@@ -330,7 +330,12 @@ bool releaseMove(uint32_t operationId);
  * witness, never the new candidate. Rejection preserves operationId and old work.
  * A separate ordinary result is reserved before superseding old observation;
  * in-flight work settles first. A known completed original cancels the unsent
- * replacement. A physical finish-before-TX can still produce a new stored start.
+ * replacement. A current checked explicit state-read sample (motion and feedback
+ * steps begun after the original's start ACK) with RUNNING clear and speed 0
+ * shows standstill, not proven arrival: it refuses before TX with status detail
+ * Probe::Action::ORIGINAL_STOPPED, or cancels an unsent replacement. The
+ * observer's own polls do not decide. Without such a sample, a physical
+ * finish-before-TX can still produce a new stored start.
  * ACK is not arrival; possible motion remains interlocked until checked stop.
  * Call from the service task. No retry, automatic stop or result recycling. */
 MotorControlRS::Status submitPositionInterrupt(uint32_t originalOperationId,

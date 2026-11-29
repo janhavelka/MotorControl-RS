@@ -227,10 +227,15 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   (or one increment short, as plain serial moves on drive 4), and ARRIVED sets
   once at the final endpoint, so it cannot separate the replacement from the
   original; an interrupt after the original had arrived but before its observer
-  saw it ran as a new start. Still missing: staging isolation while moving, a
-  completion witness for the replacement, and a refusal based on a newer
-  checked state sample ([remaining work](ess_position.md#remaining-replacement-work)).
-  Hardware: measured (I1-I4); implementation: unchanged, ACK-only.
+  saw it ran as a new start. A newer checked `read state` sample that shows
+  standstill now refuses before TX as `original_stopped` (standstill, not proven
+  arrival). Without explicit reads the race stays open. The observer concludes as
+  soon as a poll shows the end, so the window is the time since its last RUNNING
+  poll, and no held sample covers it; closing it needs a read immediately before the
+  trigger. Still missing: staging isolation while moving and a completion witness
+  for the replacement ([remaining work](ess_position.md#remaining-replacement-work)).
+  Hardware: measured (I1-I4), `original_stopped` rerun pending; implementation:
+  ACK-only plus the `original_stopped` refusal (native tests).
 - [x] Stage validated position-profile candidates and host archives without motion
   ([standalone 02](reports/2026-11-15_standalone_02_profile_staging.md)). Fresh session reads,
   one retained result slot and the shared owner preserve deadlines and evidence.

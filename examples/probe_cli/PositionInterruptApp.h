@@ -62,6 +62,23 @@ bool storedPositionCurrent(const App& a, const ESS::StoredPositionQualification&
     }
     return true;
 }
+// Wired bench 09 I3: the original can arrive before its own observer polls
+// again, and bit 3 then acts as an ordinary new start. A current checked
+// sample whose motion and feedback steps both began after the start ACK, with
+// RUNNING clear and speed word 0 (the observer's standstill fields), decides:
+// standstill, not proven arrival. Only explicit state reads fill this cache.
+// The observer's polls do not; once one shows the end the original is terminal.
+// Older, invalidated, stale, unchecked or partial samples leave the race open.
+bool originalStopped(const App& a, const App::Record& original, uint64_t now) {
+    const uint64_t ack = original.move.triggerEvidence.latestUs;
+    const auto& target = original.storedPosition.target;
+    const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
+    const auto& feedback = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::FEEDBACK)];
+    return ack && Probe::fresh(motion, target, now, a.observationAgeUs()) &&
+        Probe::fresh(feedback, target, now, a.observationAgeUs()) &&
+        motion.observedEarliestUs > ack && feedback.observedEarliestUs > ack &&
+        !motion.value.running && !feedback.value.rawSpeed;
+}
 bool pendingStop(const App& a, uint8_t address) {
     for (const auto& record : a.records)
         if (record.kind == App::OperationKind::ACTION && record.address == address &&
@@ -92,6 +109,7 @@ Probe::Action admitPositionInterrupt(App& a, uint32_t commandId, uint32_t origin
         supplied.limits.maximumRpm != old.prerequisites.limits.maximumRpm ||
         supplied.limits.maximumCommandRate != old.prerequisites.limits.maximumCommandRate ||
         supplied.limits.minimumRampTime != old.prerequisites.limits.minimumRampTime) return Probe::Action::INVALID;
+    if (originalStopped(a, *original, now)) return Probe::Action::ORIGINAL_STOPPED;
     App::Record* record = nullptr;
     for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
         if (!a.records[i].operationId) { record = &a.records[i]; break; }
@@ -140,7 +158,7 @@ bool settlePositionInterrupt(App& a, App::Record& record, uint64_t now) {
     }
     ESS::PreparedMove work;
     const auto next = ESS::nextMove(record.move, now, work);
-    const bool invalid = record.cancelContinuation || !original ||
+    const bool invalid = record.cancelContinuation || !original || originalStopped(a, *original, now) ||
         record.serialGeneration != a.serial.generation || pendingStop(a, record.address) ||
         !storedPositionCurrent(a, record.move.stored, now) || a.owner.needsRecovery() || uart.needsRecovery();
     if (!next || invalid || (terminal(a, *original) &&
@@ -157,8 +175,10 @@ void cancelInvalidPositionInterrupts(App& a, uint64_t now) {
         if (record.kind != App::OperationKind::MOVE || terminal(a, record) ||
             record.move.interruption != ESS::PositionInterruption::INTERRUPT_CURRENT || !record.requestId.owner ||
             a.owner.txAccepted(record.requestId)) continue;
+        const auto* original = findRecord(a, record.moveRelation.originalOperationId);
         if (record.cancelContinuation || record.serialGeneration != a.serial.generation ||
-            !storedPositionCurrent(a, record.move.stored, now) || pendingStop(a, record.address)) {
+            !storedPositionCurrent(a, record.move.stored, now) || pendingStop(a, record.address) ||
+            (original && originalStopped(a, *original, now))) {
             record.cancelContinuation = true;
             a.owner.cancelUnsent(record.requestId, now);
         }

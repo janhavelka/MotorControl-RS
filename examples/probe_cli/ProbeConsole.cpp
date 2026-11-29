@@ -797,6 +797,7 @@ const char* actionName(Action value) {
     case Action::REFERENCE_NOT_READY: return "reference_not_ready";
     case Action::OPERATING_LIMIT: return "operating_limit";
     case Action::TARGET_RANGE: return "target_range";
+    case Action::ORIGINAL_STOPPED: return "original_stopped";
     }
     return "failed";
 }

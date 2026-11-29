@@ -84,7 +84,7 @@ ADMISSION_FAILURES = frozenset({"busy", "recovery_required", "unavailable", "fai
     "ids_exhausted", "invalid", "already_terminal", "timing_unqualified", "unsupported", "axis_conflict",
     "unresolved", "unimplemented", "qualification_required", "reference_not_ready", "operating_limit", "invalid_arguments", "invalid_address", "invalid_value", "invalid_field",
     "unsupported_policy", "invalid_axis_configuration", "output_full", "output_capacity",
-    "failure_policy_required", "duplicate_address", "target_range"})
+    "failure_policy_required", "duplicate_address", "target_range", "original_stopped"})
 
 
 # The operator states each commissioning fact by name; this harness never supplies one.

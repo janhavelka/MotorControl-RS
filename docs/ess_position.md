@@ -480,12 +480,26 @@ absolute replacement has the original's endpoint. The route stays ACK-only.
 
 N05 remains PARTIAL. The implemented route retriggers the exact qualified stored
 profile and reports ACK, not arrival. Wired bench 09 measured the retrigger
-meaning above; the route still admits an interrupt after the original has
-physically arrived when the original's own observer has not yet seen it (I3 at
-1.05 s), which makes the write an ordinary new start. A refinement that refuses
-when a newer checked state sample already shows the original ended is not
-implemented. New targets or profiles during motion still need two kinds of
-evidence:
+meaning above. At I3's 1.05 s point the original had physically arrived before
+its own observer polled again, and the admitted write ran as an ordinary new
+start. The route now refuses that case before TX as `original_stopped`. Only
+the application's state cache decides, which only an explicit `read state`
+(console, harness or application) fills. Its motion (0x0006/7) and feedback
+steps for the original's target must both be current and checked, must both
+begin after the original's start ACK, and must show RUNNING clear and speed
+word 0. `original_stopped` means that such a sample shows standstill, not that
+arrival is proven: a sample taken between the ACK and the drive starting also
+refuses, and nothing is sent. The same sample cancels a replacement that has not
+reached the wire yet. Samples that are older than the ACK, invalidated by a later
+action TX, beyond the observation age, never checked, or missing either step do
+not decide.
+
+The original observer's own polls do not decide. As soon as a poll shows the
+end, the observer concludes and the route returns `already_terminal`. Without
+explicit reads, the race therefore stays open for the time since the
+observer's last RUNNING poll, which no held sample covers. Closing it would need
+a read immediately before the trigger. New targets or profiles during motion
+still need two kinds of evidence:
 
 - When each profile/target write takes effect, and whether the drive can hold
   those values until the new trigger. Bit 3 does not prove staging isolation.
@@ -551,7 +565,9 @@ Cancelling an active original also cancels its pending replacement. Once the
 original is terminal, cancel the replacement by its own ID. Cancelling the
 replacement never resumes the original observer and never sends a motor stop.
 
-This rejects a completion race known to the host, not every physical race. Bit 3
+This rejects a completion race known to the host, not every physical race: a
+known completed original, or a newer checked stopped state sample
+(`original_stopped`, see Remaining replacement work). Bit 3
 is not an atomic only-if-busy command. The original motion can finish between
 the last sample and the trigger, making the same write an ordinary new start.
 The native caller must explicitly accept that start-or-interrupt meaning; the

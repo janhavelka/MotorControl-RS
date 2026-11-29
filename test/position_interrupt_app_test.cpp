@@ -607,7 +607,7 @@ void testCancellationAndUnknownReplies() {
 }
 
 void testInvalidationBeforeDispatch() {
-    for (unsigned changed=0; changed<4; ++changed) {
+    for (unsigned changed=0; changed<5; ++changed) {
         fresh(); baseline(); const auto old=original(); startOriginal(old); const auto replacement=interrupt(old);
         for (unsigned i=0; i<1000 && !findRecord(*app,replacement)->requestId.owner; ++i) step();
         assert(findRecord(*app,replacement)->requestId.owner && !app->owner.txAccepted(findRecord(*app,replacement)->requestId));
@@ -619,6 +619,11 @@ void testInvalidationBeforeDispatch() {
             auto& io=app->stateCache.blocks[1]; io.value.rawInputs=1; io.value.inputs[0]=true;
             io.observedEarliestUs=io.observedLatestUs=hardware.time; io.invalidatedUs=0;
         }
+        if (changed==4) // A checked stopped sample that arrives while the replacement waits (I3).
+            for (uint8_t block : {uint8_t(0),uint8_t(2)}) {
+                auto& b=app->stateCache.blocks[block]; b.value.running=false; b.value.rawSpeed=0;
+                b.observedEarliestUs=b.observedLatestUs=hardware.time; b.invalidatedUs=0;
+            }
         terminalResult(replacement);
         assert(!view(replacement).moveContext->triggerEvidence.txAccepted && hardware.writes==writes);
         assert(axisReserved(*app,1));
@@ -766,6 +771,61 @@ void testRejectedTriggerConservesIndependentEffects() {
     assert(next == 0x1234 && hardware.writes == retainedWrites);
 }
 } // namespace
+// One console state read through the real owner: motion 0x0006/7, I/O, feedback.
+void stateRead(unsigned correlation, uint16_t motion, uint16_t speed) {
+    command("@"+std::to_string(correlation)+" read state\n"); const uint32_t id=app->latestOperationId;
+    assert(view(id).typedRead);
+    readReply(id,words({0,motion})); readReply(id,words({0,0})); readReply(id,words({0,0,speed}));
+    pump(300); assert(releaseOperation(id));
+}
+void sample(uint8_t block, uint16_t speed, uint64_t earliestUs, bool valid=true) {
+    auto& b=app->stateCache.blocks[block]; b.valid=valid; b.value.target=app->axis.target;
+    b.value.running=false; b.value.rawSpeed=speed;
+    b.observedEarliestUs=earliestUs; b.observedLatestUs=earliestUs+1; b.invalidatedUs=0;
+}
+// Wired bench 09 I3: the original arrived before its own observer saw it. A
+// checked sample newer than the start ACK with RUNNING clear and speed zero
+// refuses before TX. Running, older, invalidated, unchecked, partial and moving
+// samples do not decide, and the route admits as before.
+void testNewerStoppedSampleRefuses() {
+    const uint8_t motion=static_cast<uint8_t>(ESS::StateBlock::MOTION);
+    const uint8_t feedback=static_cast<uint8_t>(ESS::StateBlock::FEEDBACK);
+    for (unsigned c=0; c<7; ++c) {
+        fresh(); baseline(); const auto old=original(); startOriginal(old);
+        moveReply(old,words({0,4})); assert(view(old).pending && view(old).moveContext->runningObserved);
+        const uint64_t ack=view(old).moveContext->triggerEvidence.latestUs; assert(ack);
+        switch (c) {
+        case 0: stateRead(3,1,0); break; // Checked wire sample: ARRIVED, RUNNING clear, speed 0.
+        case 1: stateRead(3,4,25); break; // Checked wire sample: still running.
+        case 2: sample(motion,0,ack); sample(feedback,0,ack); break; // Not newer than the ACK.
+        case 3: sample(motion,0,ack+1); sample(feedback,0,ack+1); invalidateObservations(*app,1,hardware.time); break;
+        case 4: sample(motion,0,ack+1,false); sample(feedback,0,ack+1); break; // Never checked.
+        case 5: sample(motion,0,ack+1); break; // Speed word not sampled after the ACK.
+        case 6: sample(motion,0,ack+1); sample(feedback,7,ack+1); break; // Speed word nonzero.
+        }
+        assert(view(old).pending);
+        const auto writes=hardware.writes; const auto next=app->nextOperationId; uint32_t id=77;
+        const Saved<ESS::MoveContext> before(*view(old).moveContext);
+        const auto* oldRecord=findRecord(*app,old); // Its next poll can already be on the wire.
+        const bool polling=oldRecord->requestId.owner && app->owner.txAccepted(oldRecord->requestId);
+        const auto status=submitPositionInterrupt(old,candidate(),20,true,id);
+        if (c==0) {
+            assert(!status && id==77 && app->nextOperationId==next && hardware.writes==writes);
+            assert(status.detail==static_cast<int32_t>(Probe::Action::ORIGINAL_STOPPED));
+            before.unchanged(*view(old).moveContext);
+            assert(view(old).pending && !findRecord(*app,old)->cancelContinuation && !findRecord(*app,old)->moveRelation.replacementOperationId);
+            command("@9 position interrupt "+std::to_string(old)+"\n");
+            assert(Serial.output.find("original_stopped")!=std::string::npos);
+            assert(app->nextOperationId==next && hardware.writes==writes && view(old).pending);
+        } else {
+            assert(status && id!=77);
+            if (polling) schedule(words({0,4}));
+            waitTx(id,INTERRUPT_RELATIVE);
+            assert(hardware.writes==writes+1);
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     // Host-parser parity consumes the actual production formatter after the
     // same checked reads, original trigger and replacement ACK used above.
@@ -779,6 +839,6 @@ int main(int argc, char** argv) {
     testFullResultsAndBlockedOutputDuringInterruptStop(); testLostInterruptAckReconciliationPreservesHistory();
     testStopAtReplacementBoundaries(); testCancellationAndUnknownReplies();
     testOriginalFailureConservation(); testWitnessAgeAndImmutableDeadline(); testUnsupportedOriginsAndResultKinds();
-    testInvalidationBeforeDispatch(); testOwnerResultPressureKeepsAdmissionGuard();
+    testInvalidationBeforeDispatch(); testNewerStoppedSampleRefuses(); testOwnerResultPressureKeepsAdmissionGuard();
     testPartialEnqueueAndCancelDuringTx(); testConsoleRouteAndRetention();
 }
