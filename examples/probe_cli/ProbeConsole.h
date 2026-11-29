@@ -52,7 +52,7 @@ constexpr uint16_t CAPTURE_FIRST = 0x0130, CAPTURE_WORDS = 16;
 enum class Action : uint8_t { OK, BUSY, RECOVERY_REQUIRED, UNAVAILABLE, FAILED,
     QUEUE_FULL, RESULTS_FULL, IDS_EXHAUSTED, INVALID, ALREADY_TERMINAL,
     TIMING_UNQUALIFIED, UNSUPPORTED, AXIS_CONFLICT, UNRESOLVED, UNIMPLEMENTED, QUALIFICATION_REQUIRED, REFERENCE_NOT_READY, OPERATING_LIMIT, TARGET_RANGE,
-    ORIGINAL_STOPPED ///< position interrupt: a checked read-state sample newer than the start ACK shows standstill (not proven arrival).
+    ORIGINAL_STOPPED ///< position interrupt: RUNNING clear in a checked read-state motion sample newer than the start ACK (not proven arrival).
 };
 
 enum class DebugMode : uint8_t { OFF, RAW, DECODED };

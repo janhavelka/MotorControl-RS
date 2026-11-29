@@ -407,9 +407,10 @@ inspectable. The relation describes host ownership, not physical interruption.
 
 Only `position interrupt <original-id>` is accepted; zero, malformed IDs, extra
 tokens and unsupported original/setup/coordinate states reject before TX.
-A current checked `read state` sample taken after the original's start ACK
-that shows RUNNING clear and speed 0 rejects before TX as `original_stopped`:
-standstill, not proven arrival. The original observer's polls do not decide.
+RUNNING clear in a current checked `read state` motion sample taken after the
+original's start ACK rejects before TX as `original_stopped`. This is not
+proven arrival, and no speed word is required. The original observer's polls
+do not decide.
 Protocol 3 reports accepted command `position-interrupt`. Its terminal `move`
 and retained `result` carry `position_interrupt:true`, `stored` qualification,
 `relation` IDs, trigger/failure evidence and `completion:not_observed`.

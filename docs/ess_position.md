@@ -484,15 +484,20 @@ meaning above. At I3's 1.05 s point the original had physically arrived before
 its own observer polled again, and the admitted write ran as an ordinary new
 start. The route now refuses that case before TX as `original_stopped`. Only
 the application's state cache decides, which only an explicit `read state`
-(console, harness or application) fills. Its motion (0x0006/7) and feedback
-steps for the original's target must both be current and checked, must both
-begin after the original's start ACK, and must show RUNNING clear and speed
-word 0. `original_stopped` means that such a sample shows standstill, not that
-arrival is proven: a sample taken between the ACK and the drive starting also
-refuses, and nothing is sent. The same sample cancels a replacement that has not
-reached the wire yet. Samples that are older than the ACK, invalidated by a later
-action TX, beyond the observation age, never checked, or missing either step do
-not decide.
+(console, harness or application) fills. The rule is RUNNING clear in a
+checked motion sample (0x0006/7) for the original's target, current and newer
+than the start ACK (its read began after the ACK). No speed word and no ARRIVED
+flag is required. `original_stopped` does not prove arrival: a sample taken
+between the ACK and the drive starting also refuses, and nothing is sent. The
+same sample cancels a replacement that has not reached the wire yet. Motion
+samples that are older than the ACK, invalidated by a later action TX, beyond
+the observation age, or never checked do not decide.
+
+Image K first required speed word 0 as well. The drive (0x0029, closed loop)
+reports a residual speed word for about 100 ms after ARRIVED with RUNNING
+clear. The speed-0 condition was therefore too narrow: three of four late I3K
+interrupts became new starts. It was fixed by refusing on RUNNING clear alone
+(queue prompt 4; the image L bench rerun is pending).
 
 The original observer's own polls do not decide. As soon as a poll shows the
 end, the observer concludes and the route returns `already_terminal`. Without

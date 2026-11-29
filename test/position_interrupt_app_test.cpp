@@ -784,13 +784,15 @@ void sample(uint8_t block, uint16_t speed, uint64_t earliestUs, bool valid=true)
     b.observedEarliestUs=earliestUs; b.observedLatestUs=earliestUs+1; b.invalidatedUs=0;
 }
 // Wired bench 09 I3: the original arrived before its own observer saw it. A
-// checked sample newer than the start ACK with RUNNING clear and speed zero
-// refuses before TX. Running, older, invalidated, unchecked, partial and moving
-// samples do not decide, and the route admits as before.
+// checked motion sample newer than the start ACK with RUNNING clear refuses
+// before TX, whatever the speed word says (image K, case 7: ARRIVED with a
+// residual speed word 52 became a new start). Running, older, invalidated and
+// unchecked motion samples do not decide, and the route admits as before.
 void testNewerStoppedSampleRefuses() {
     const uint8_t motion=static_cast<uint8_t>(ESS::StateBlock::MOTION);
     const uint8_t feedback=static_cast<uint8_t>(ESS::StateBlock::FEEDBACK);
-    for (unsigned c=0; c<7; ++c) {
+    for (unsigned c : {0u,7u,1u,2u,3u,4u,5u,6u}) {
+        const bool refuses = c==0 || c==5 || c==6 || c==7;
         fresh(); baseline(); const auto old=original(); startOriginal(old);
         moveReply(old,words({0,4})); assert(view(old).pending && view(old).moveContext->runningObserved);
         const uint64_t ack=view(old).moveContext->triggerEvidence.latestUs; assert(ack);
@@ -802,6 +804,7 @@ void testNewerStoppedSampleRefuses() {
         case 4: sample(motion,0,ack+1,false); sample(feedback,0,ack+1); break; // Never checked.
         case 5: sample(motion,0,ack+1); break; // Speed word not sampled after the ACK.
         case 6: sample(motion,0,ack+1); sample(feedback,7,ack+1); break; // Speed word nonzero.
+        case 7: stateRead(3,1,52); break; // Image K I3K trial 3: ARRIVED, RUNNING clear, speed word 52.
         }
         assert(view(old).pending);
         const auto writes=hardware.writes; const auto next=app->nextOperationId; uint32_t id=77;
@@ -809,14 +812,16 @@ void testNewerStoppedSampleRefuses() {
         const auto* oldRecord=findRecord(*app,old); // Its next poll can already be on the wire.
         const bool polling=oldRecord->requestId.owner && app->owner.txAccepted(oldRecord->requestId);
         const auto status=submitPositionInterrupt(old,candidate(),20,true,id);
-        if (c==0) {
+        if (refuses) {
             assert(!status && id==77 && app->nextOperationId==next && hardware.writes==writes);
             assert(status.detail==static_cast<int32_t>(Probe::Action::ORIGINAL_STOPPED));
             before.unchanged(*view(old).moveContext);
             assert(view(old).pending && !findRecord(*app,old)->cancelContinuation && !findRecord(*app,old)->moveRelation.replacementOperationId);
             command("@9 position interrupt "+std::to_string(old)+"\n");
             assert(Serial.output.find("original_stopped")!=std::string::npos);
-            assert(app->nextOperationId==next && hardware.writes==writes && view(old).pending);
+            // The original stays untouched: only its own FC03 observer poll may follow.
+            assert(app->nextOperationId==next && view(old).pending && hardware.writes<=writes+1 &&
+                   (hardware.writes==writes || (hardware.tx.size()==8 && hardware.tx[1]==3)));
         } else {
             assert(status && id!=77);
             if (polling) schedule(words({0,4}));

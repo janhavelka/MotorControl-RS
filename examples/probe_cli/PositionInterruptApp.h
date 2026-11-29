@@ -63,21 +63,19 @@ bool storedPositionCurrent(const App& a, const ESS::StoredPositionQualification&
     return true;
 }
 // Wired bench 09 I3: the original can arrive before its own observer polls
-// again, and bit 3 then acts as an ordinary new start. A current checked
-// sample whose motion and feedback steps both began after the start ACK, with
-// RUNNING clear and speed word 0 (the observer's standstill fields), decides:
-// standstill, not proven arrival. Only explicit state reads fill this cache.
-// The observer's polls do not; once one shows the end the original is terminal.
-// Older, invalidated, stale, unchecked or partial samples leave the race open.
+// again, and bit 3 then acts as an ordinary new start. RUNNING clear in a
+// current checked motion sample (0x0006/7) whose read began after the start
+// ACK decides: not proven arrival, and a sample taken before the drive starts
+// also refuses. Refusing sends nothing. No speed word is required: on image K
+// the drive (0x0029, closed loop) reported a residual speed word for about
+// 100 ms after ARRIVED with RUNNING clear. Only explicit state reads fill this
+// cache; the observer's polls do not, and once one shows the end the original
+// is terminal. Older, invalidated, stale or unchecked samples leave the race open.
 bool originalStopped(const App& a, const App::Record& original, uint64_t now) {
     const uint64_t ack = original.move.triggerEvidence.latestUs;
-    const auto& target = original.storedPosition.target;
     const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
-    const auto& feedback = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::FEEDBACK)];
-    return ack && Probe::fresh(motion, target, now, a.observationAgeUs()) &&
-        Probe::fresh(feedback, target, now, a.observationAgeUs()) &&
-        motion.observedEarliestUs > ack && feedback.observedEarliestUs > ack &&
-        !motion.value.running && !feedback.value.rawSpeed;
+    return ack && Probe::fresh(motion, original.storedPosition.target, now, a.observationAgeUs()) &&
+        motion.observedEarliestUs > ack && !motion.value.running;
 }
 bool pendingStop(const App& a, uint8_t address) {
     for (const auto& record : a.records)

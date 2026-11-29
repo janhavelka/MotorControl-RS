@@ -1495,6 +1495,45 @@ class InputStartAnalysisTest(unittest.TestCase):
         self.assertTrue(b['ends_at_target'])
 
 
+class InterruptRefusalTest(unittest.TestCase):
+    """Queue prompt 4: refused interrupts are verdicts with their reason and frame count."""
+
+    def test_start_frames_counts_start_and_interrupt_writes_only(self):
+        def tx(at, raw):
+            return '{"kind":"TX","at_us":%d,"raw_hex":"%s"}' % (at, raw)
+        lines = [tx(10, '040600270009F9C7'), tx(20, '0406002701003851'), tx(30, '0106002700010000'),
+                 tx(40, '0403000600020000'), tx(90, '040600270001F801')]
+        self.assertEqual(starts.start_frames(lines, 4, 0, 50), 1)
+        self.assertEqual(starts.start_frames(lines, 4, 0, 100), 2)
+        self.assertIsNone(starts.start_frames(['{"type":"reply"}'], 4, 0, 100))
+
+    def test_refuse_after_end_verdicts(self):
+        stopped = [_sample(1_100_000, 1, position=1000), _sample(1_300_000, 1, position=1000)]
+        retrigger = {'index': 1, 'at_s': 0.85, 'interrupt_accepted': True, 'interrupt_sample_running': True,
+                     'start_frames': 1, 'analysis': {}}
+        refused = {'index': 2, 'at_s': 1.05, 'interrupt_accepted': False, 'start_frames': 0,
+                   'interrupt_refusal': {'ok': False, 'result': 'original_stopped', 'reason': None},
+                   'interrupt_position': 1000, 'interrupt_tx_us': 1_050_000, 'form': 'relative', 'steps': 1000,
+                   'samples': [_sample(900_000, 4, position=900)] + stopped}
+        refused['analysis'] = starts.interrupt_analysis(refused)
+        self.assertFalse(refused['analysis']['running_after_tx'] or refused['analysis']['moved_after_tx'])
+        self.assertEqual(starts.interrupt_class(refused), 'refused')
+        verdicts = starts.case_verdicts('I3K', {'trials': [retrigger, refused]}, None)
+        self.assertEqual({v for v, _ in verdicts.values()}, {'PASS'})
+        self.assertEqual(starts.interrupt_class(dict(refused, start_frames=1)), 'fail')
+        unknown = dict(refused, start_frames=None)
+        self.assertEqual(starts.case_verdicts('I3K', {'trials': [unknown]}, None)['sent'][0], 'indeterminate')
+        late = dict(retrigger, interrupt_sample_running=False)
+        self.assertEqual(starts.case_verdicts('I3K', {'trials': [late]}, None)['sent'][0], 'FAIL')
+        self.assertEqual(starts.case_verdicts('I3N', {'trials': [late]}, None)['sent'][0], 'PASS')
+        self.assertEqual(starts.interrupt_class(dict(refused, interrupt_refusal={'result': 'unavailable'})), 'fail')
+        terminal = dict(refused, interrupt_refusal={'result': 'already_terminal'})
+        self.assertEqual(starts.interrupt_class(terminal), 'refused_terminal')
+        self.assertEqual(starts.case_verdicts('I3K', {'trials': [terminal]}, None)['sent'][0], 'PASS')
+        moved = dict(refused, analysis=dict(refused['analysis'], moved_after_tx=True))
+        self.assertEqual(starts.interrupt_class(moved), 'fail')
+
+
 class InputStartsPlanTest(unittest.TestCase):
     """The 09 families: cases, named states, write list and restoration before the port."""
 

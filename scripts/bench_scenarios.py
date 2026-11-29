@@ -3313,6 +3313,9 @@ STARTS_ASSERTIONS = {
     'I2': 'NC: absolute T = P0 +/- 3000, interrupt at ~1 s, 5 runs: final position T',
     'I3': 'NC: relative 1000, interrupt near the end (0.85, 0.95, 1.05 s), 3 runs: each outcome recorded, no replay',
     'I4': 'NC-Y4 (Y0 = 4 arrival): I1 and I2 forms, 5 runs each: whether ARRIVED separates replacement from original',
+    'I3K': 'NC: I3 on the original_stopped image (0.85, 0.95, 1.05, 1.15, 1.05, 1.15 s), read state up to each interrupt: running points retrigger, points after the end refused before TX',
+    'I3N': 'NC: relative 1000, no read after the RUNNING witness, interrupt at 1.15 s: the documented open race (a new start is expected)',
+    'I1R': 'NC: one I1 trial (relative 3000, interrupt at 1.0 s): ordinary retrigger for the short regression',
     'R': 'short regression, baseline I/O: identity, config and state reads of 1, 2, 4; per drive one serial relative '
          '+1000 move and stop fast at ~0.5 s (stopped, observed); one staged group move of 1, 2, 4',
     'Z': 'restoration only, baseline I/O: no motion; the run restores the 0x0021-0x0025 words of 1, 2, 4 '
@@ -3408,6 +3411,13 @@ def _input_starts(console, args, record, run, baseline):
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views))
         found, lost = live.edges()
         detail.update(edges=found, lost_edge_windows=lost)
+        log = run.folder / 'console.log'
+        lines = log.read_text(encoding='utf-8', errors='replace').splitlines() if log.exists() else []
+        for case in detail['cases'].values():  # Start/interrupt frames per interrupt trial (debug raw).
+            for t in case.get('trials') or []:
+                if isinstance(t, dict) and t.get('interrupt_tx_us') and t.get('window_end_us'):
+                    t['start_frames'] = bench_starts.start_frames(lines, bench_starts.OWNER, t['interrupt_tx_us'],
+                                                                  t['window_end_us'])
         run.folder.write_json('input_starts.json', detail)
     for entry in scenario['left_changed']:
         run.field(entry, ending=None, restored=False, storage=entry['storage'], reason=entry['reason'])
