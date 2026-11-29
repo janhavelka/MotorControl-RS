@@ -4,6 +4,22 @@
 
 ### Added
 
+- Queue prompt 4 (standalone 03, N05 evidence): `position interrupt` and
+  `submitPositionInterrupt` refuse before TX as `original_stopped`
+  (`Probe::Action::ORIGINAL_STOPPED`). The rule is RUNNING clear in a current checked
+  `read state` motion sample for the original's target whose read began after the
+  original's start ACK. The same sample cancels a replacement not yet on the wire.
+  It does not prove arrival, and a sample taken before the drive starts also refuses.
+  The original observer's polls do not decide, so without an explicit read the
+  start-or-interrupt race stays open. Image K also required speed word 0. The drive
+  (0x0029, closed loop) reports a residual speed word for about 100 ms after ARRIVED
+  with RUNNING clear, so three of four late I3K points became new starts. Image L
+  refuses on RUNNING clear alone: both late points with such a sample were refused
+  with no motion.
+- Bench harness `position-interrupt` cases I3K, I3N and I1R. A refused interrupt is
+  recorded with its reason. Start-frame counts from raw debug are indeterminate over
+  a traffic-sequence gap or when the case did not enable raw debug; refusal verdicts
+  rest on drive-reported evidence.
 - Wired bench 20 closeout: the coverage matrix of the operation inventory with its
   final-image case map (`docs/reports/2026-11-26_wired_bench_20_case_map.json`, 625 rows,
   `--strict` 0 problems); an operation whose rows are all refusals rolls up as REFUSED,

@@ -104,10 +104,29 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Queue prompt 4, standalone 03 N05 evidence (29 November 2026,
+[report](reports/2026-11-29_standalone_03_n05_evidence.md)): Arduino image L
+(`02762438244FB6886BA6A96FB08C246A7F50E54EE8332953D3A396F8656CBF9E`, built from
+`f0dab08`: `original_stopped` on RUNNING clear in a newer checked motion sample) is on
+the board. The IDF image of the same commit
+(`915657C700D700AB1052D3907E40BF96FE334A00B28CDE902BFC35A90F11F68F`) was built, not
+flashed. Image K (`80D0B56F0E123FBF562D1D15898F9CBCF42CC474F57BB5BE2A8E5F6D0C1BC4DB`,
+`a66df4f`, the first rule with speed word 0) ran in between. Image L regression:
+baseline-compare 573/573, M2 PASS, I3K PASS (both late points with a RUNNING-clear
+sample refused with no motion, running points retriggered), I3N open race as
+documented, I1R retrigger, one input start PASS, an interlocked reset, then
+`group_stop_fast` x2 PASS. Stack free was 11,348 bytes at boot and 10,868 after the
+regression. Ending state: drives 1, 2 and 4 enabled, stopped and alarm-free, RAM only,
+nothing saved; baseline-compare 573/573 equal; bench outputs off; COM13 closed. Relay
+totals are unchanged: relay1 120, relay2 512. The interlocked reset before
+`group_stop_fast` refreshed the start-speed relation. Whether that session's own end
+revokes it again was not checked, so put an interlocked reset before the next group
+session.
+
 Period A complexity review (28 November 2026, [report](reports/2026-11-28_period_a_complexity_review.md)):
 Arduino image J (`72658819D9E871E07C619D7831A7152DF7EA01ACB66B00EDB314285FE824FE86`,
 firmware `0a61a4f`: the console dispatch split and the shared arm checks, no behavior
-change; 16 KiB loop/owner task stack) is on the board. The IDF image of the same commit
+change; 16 KiB loop/owner task stack) was on the board until image K. The IDF image of the same commit
 (`4AE9AA856374ADA1F61539EE94B79AB3D40B51DE3E2921032EC5B4D1CF24554B`) was built, not
 flashed. It repeated the image I regression: baseline-compare 573/573, M2 PASS, input
 starts (A2, B1, A7 x2, PT x2) PASS, `group_stop_fast` x4 PASS, a 0.30 h K1-mix

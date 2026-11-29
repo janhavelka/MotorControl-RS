@@ -496,8 +496,9 @@ the observation age, or never checked do not decide.
 Image K first required speed word 0 as well. The drive (0x0029, closed loop)
 reports a residual speed word for about 100 ms after ARRIVED with RUNNING
 clear. The speed-0 condition was therefore too narrow: three of four late I3K
-interrupts became new starts. It was fixed by refusing on RUNNING clear alone
-(queue prompt 4; the image L bench rerun is pending).
+interrupts became new starts. It was fixed by refusing on RUNNING clear alone. On
+image L both late I3K points that had a RUNNING-clear sample were refused with no
+motion ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md)).
 
 The original observer's own polls do not decide. As soon as a poll shows the
 end, the observer concludes and the route returns `already_terminal`. Without

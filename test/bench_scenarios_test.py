@@ -1499,13 +1499,22 @@ class InterruptRefusalTest(unittest.TestCase):
     """Queue prompt 4: refused interrupts are verdicts with their reason and frame count."""
 
     def test_start_frames_counts_start_and_interrupt_writes_only(self):
-        def tx(at, raw):
-            return '{"kind":"TX","at_us":%d,"raw_hex":"%s"}' % (at, raw)
-        lines = [tx(10, '040600270009F9C7'), tx(20, '0406002701003851'), tx(30, '0106002700010000'),
-                 tx(40, '0403000600020000'), tx(90, '040600270001F801')]
-        self.assertEqual(starts.start_frames(lines, 4, 0, 50), 1)
-        self.assertEqual(starts.start_frames(lines, 4, 0, 100), 2)
+        def tx(seq, at, raw):
+            return ('< {"type":"traffic","mode":"raw","sequence":%d,"kind":"TX","at_us":%d,"raw_hex":"%s"}'
+                    % (seq, at, raw))
+        lines = [tx(1, 5, '0403000600020000'), tx(2, 10, '040600270009F9C7'), tx(3, 20, '0406002701003851'),
+                 tx(4, 30, '0106002700010000'), tx(5, 40, '0403000600020000'), tx(6, 90, '040600270001F801'),
+                 tx(7, 200, '0403000600020000')]
+        self.assertEqual(starts.start_frames(lines, 4, 8, 50), 1)
+        self.assertEqual(starts.start_frames(lines, 4, 8, 100), 2)
+        self.assertEqual(starts.start_frames(lines, 4, 41, 89), None)  # No record inside the window.
         self.assertIsNone(starts.start_frames(['{"type":"reply"}'], 4, 0, 100))
+        self.assertIsNone(starts.start_frames(lines, 4, 0, 100))  # No record before the window.
+        # A dropped record (sequence 3 missing) leaves only a lower bound: indeterminate.
+        gap = [l for l in lines if '"sequence":3,' not in l]
+        self.assertIsNone(starts.start_frames(gap, 4, 8, 50))
+        self.assertIsNone(starts.start_frames(gap, 4, 12, 50))  # Gap between the record before and the window.
+        self.assertEqual(starts.start_frames(gap, 4, 35, 100), 1)  # Complete window after the gap.
 
     def test_refuse_after_end_verdicts(self):
         stopped = [_sample(1_100_000, 1, position=1000), _sample(1_300_000, 1, position=1000)]
@@ -1521,8 +1530,13 @@ class InterruptRefusalTest(unittest.TestCase):
         verdicts = starts.case_verdicts('I3K', {'trials': [retrigger, refused]}, None)
         self.assertEqual({v for v, _ in verdicts.values()}, {'PASS'})
         self.assertEqual(starts.interrupt_class(dict(refused, start_frames=1)), 'fail')
+        # Lossy raw debug (image L): an indeterminate count never decides; the
+        # drive-reported no-motion evidence does.
         unknown = dict(refused, start_frames=None)
-        self.assertEqual(starts.case_verdicts('I3K', {'trials': [unknown]}, None)['sent'][0], 'indeterminate')
+        self.assertEqual(starts.interrupt_class(unknown), 'refused')
+        self.assertIn('frames n/a', starts.case_verdicts('I3K', {'trials': [unknown]}, None)['sent'][1])
+        unobserved = dict(unknown, analysis={})
+        self.assertEqual(starts.interrupt_class(unobserved), 'fail')
         late = dict(retrigger, interrupt_sample_running=False)
         self.assertEqual(starts.case_verdicts('I3K', {'trials': [late]}, None)['sent'][0], 'FAIL')
         self.assertEqual(starts.case_verdicts('I3N', {'trials': [late]}, None)['sent'][0], 'PASS')

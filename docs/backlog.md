@@ -236,9 +236,20 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   poll, and no held sample covers it; closing it needs a read immediately before the
   trigger. Still missing: staging isolation while moving and a completion witness
   for the replacement ([remaining work](ess_position.md#remaining-replacement-work)).
-  Hardware: measured (I1-I4); image K I3K refused 1 of 4 late points, the other 3
-  became new starts under the speed-0 rule; the image L rerun is pending.
-  Implementation: ACK-only plus the RUNNING-clear `original_stopped` refusal (native tests).
+  Hardware: measured (I1-I4). On image L ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md))
+  every I3K late point with a newer RUNNING-clear sample was refused with no motion
+  (1.15 s x2), and the running points retriggered; image K's speed-0 rule had refused
+  1 of 4. Implementation: ACK-only plus the RUNNING-clear `original_stopped` refusal
+  (native tests). Still open: the race without such a sample (I3N, I3K 1.05 s),
+  staging isolation while moving, and a completion witness.
+- [ ] Input-start standstill rule: completion and "stopped after the stop" in
+  `InputStart.cpp` need RUNNING clear and speed word 0. Image K showed drive 4
+  reporting a residual speed word for about 100 ms after ARRIVED with RUNNING clear.
+  Check whether that only delays the conclusion or can miss it; admission is unaffected.
+- [ ] Raw debug drops records under read-state load. In the image L I3 run, 2,686 of
+  5,592 observed records were dropped, with sequence gaps in every trial window. A
+  wire frame count over such a window is indeterminate (the harness reports None).
+  Measure the observer capacity, or sample less where a wire count is needed.
 - [x] Stage validated position-profile candidates and host archives without motion
   ([standalone 02](reports/2026-11-15_standalone_02_profile_staging.md)). Fresh session reads,
   one retained result slot and the shared owner preserve deadlines and evidence.

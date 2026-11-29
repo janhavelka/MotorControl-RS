@@ -3416,8 +3416,10 @@ def _input_starts(console, args, record, run, baseline):
         for case in detail['cases'].values():  # Start/interrupt frames per interrupt trial (debug raw).
             for t in case.get('trials') or []:
                 if isinstance(t, dict) and t.get('interrupt_tx_us') and t.get('window_end_us'):
-                    t['start_frames'] = bench_starts.start_frames(lines, bench_starts.OWNER, t['interrupt_tx_us'],
-                                                                  t['window_end_us'])
+                    # Only a case that switched raw debug on can count; otherwise indeterminate.
+                    t['start_frames'] = (bench_starts.start_frames(lines, bench_starts.OWNER, t['interrupt_tx_us'],
+                                                                   t['window_end_us'])
+                                         if isinstance(case, dict) and 'debug_before' in case else None)
         run.folder.write_json('input_starts.json', detail)
     for entry in scenario['left_changed']:
         run.field(entry, ending=None, restored=False, storage=entry['storage'], reason=entry['reason'])

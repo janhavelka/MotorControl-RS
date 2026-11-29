@@ -33,6 +33,7 @@ DRIVES = list(records.FIXTURE["input_drives"])
 RUNNING, IN_POSITION, ALARM, RELEASED = 4, 1, 8, 16
 POST_RELEASE_S = 2.0
 TRAFFIC = re.compile(r'"kind":"TX","at_us":(\d+).*?"raw_hex":"([0-9A-Fa-f]*)"')
+TRAFFIC_SEQUENCE = re.compile(r'"type":"traffic".*?"sequence":(\d+).*?"at_us":(\d+)')
 START_OUTPUT, START_TERMINAL = "mosfet1", "x0"
 STOP_OUTPUT, STOP_TERMINAL = "mosfet2", "x3"
 FINITE_RPM = 60
@@ -1351,18 +1352,30 @@ def run_interrupt(live, case):
 
 def start_frames(lines: list, address: int, start_us: int, end_us: int) -> int | None:
     """FC06 0x0027 writes with the start bit (start or interrupt, not stop) to
-    ``address`` in raw TX debug lines inside the window; None without TX lines."""
-    seen, count = False, 0
+    ``address`` in raw TX debug lines inside the window. None (indeterminate)
+    without traffic records in the window, without a record on each side of it,
+    or with a gap in the traffic sequence from the record before the window to
+    the one after: the raw observer drops records under read-state load (queue
+    prompt 4, image L), and a count over a gap is only a lower bound."""
+    records = []
     for line in lines:
-        m = TRAFFIC.search(line)
-        if not m:
-            continue
-        seen = True
-        raw = m.group(2).upper()
-        if (start_us <= int(m.group(1)) <= end_us and len(raw) == 16 and int(raw[:2], 16) == address and
-                raw[2:8] == "060027" and int(raw[8:12], 16) & 1):
+        m = TRAFFIC_SEQUENCE.search(line)
+        if m:
+            records.append((int(m.group(1)), int(m.group(2)), line))
+    inside = [i for i, r in enumerate(records) if start_us <= r[1] <= end_us]
+    if not inside or inside[0] == 0 or inside[-1] == len(records) - 1:
+        return None
+    bounded = [records[i][0] for i in range(inside[0] - 1, inside[-1] + 2)]
+    if any(b != a + 1 for a, b in zip(bounded, bounded[1:])):
+        return None
+    count = 0
+    for i in inside:
+        m = TRAFFIC.search(records[i][2])
+        raw = m.group(2).upper() if m else ""
+        if (len(raw) == 16 and int(raw[:2], 16) == address and raw[2:8] == "060027" and
+                int(raw[8:12], 16) & 1):
             count += 1
-    return count if seen else None
+    return count
 
 
 def interrupt_trial(live, form, steps, at_s, index, read_before=True):
@@ -1555,9 +1568,11 @@ def run_case(live, cid):
 
 def interrupt_class(trial: dict) -> str:
     """retrigger (admitted on a running last sample), refused (original_stopped,
-    0 start frames, no motion after), refused_terminal (already_terminal: the
-    original's observer concluded first, same conditions), new_start (admitted
-    after the end), or fail / indeterminate."""
+    no motion after), refused_terminal (already_terminal: the original's
+    observer concluded first, same conditions), new_start (admitted after the
+    end), or fail. A refusal rests on the drive-reported evidence (no RUNNING
+    and no position change after the TX); a complete start-frame count other
+    than 0 fails it, and an indeterminate count (None) never decides."""
     a = trial.get("analysis") or {}
     frames = trial.get("start_frames")
     if trial.get("refused"):
@@ -1566,9 +1581,7 @@ def interrupt_class(trial: dict) -> str:
         result = (trial.get("interrupt_refusal") or {}).get("result")
         if result not in ("original_stopped", "already_terminal"):
             return "fail"
-        if frames is None:
-            return "indeterminate"
-        if frames or a.get("running_after_tx") or a.get("moved_after_tx"):
+        if frames or a.get("running_after_tx") is not False or a.get("moved_after_tx") is not False:
             return "fail"
         return "refused" if result == "original_stopped" else "refused_terminal"
     if frames is not None and frames != 1:
@@ -1581,9 +1594,10 @@ def interrupt_class(trial: dict) -> str:
 def interrupt_expectation(expect, trials, all_levels):
     """refuse_after_end: every trial retriggers or is refused before TX (a new
     start after the end fails). open_race: a new start is the documented race."""
-    classes = [(t.get("index"), t.get("at_s"), interrupt_class(t)) for t in trials]
+    classes = [(t.get("index"), t.get("at_s"), interrupt_class(t),
+                "n/a" if t.get("start_frames") is None else t.get("start_frames")) for t in trials]
     allowed = {"retrigger", "refused", "refused_terminal"} | ({"new_start"} if expect == "open_race" else set())
-    text = ", ".join("%s@%ss %s" % c for c in classes)
+    text = ", ".join("%s@%ss %s (frames %s)" % c for c in classes)
     if any(c[2] == "fail" for c in classes) or (expect == "refuse_after_end" and any(c[2] == "new_start" for c in classes)):
         return all_levels("FAIL", text)
     if any(c[2] not in allowed for c in classes):
