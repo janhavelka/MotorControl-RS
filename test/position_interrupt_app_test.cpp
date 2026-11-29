@@ -624,8 +624,13 @@ void testInvalidationBeforeDispatch() {
                 auto& b=app->stateCache.blocks[block]; b.value.running=false; b.value.rawSpeed=0;
                 b.observedEarliestUs=b.observedLatestUs=hardware.time; b.invalidatedUs=0;
             }
+        const uint64_t deadline=view(replacement).moveContext->deadlineUs;
         terminalResult(replacement);
         assert(!view(replacement).moveContext->triggerEvidence.txAccepted && hardware.writes==writes);
+        if (changed==4) { // Cancelled for the stopped sample, not by its deadline.
+            assert(view(replacement).moveContext->outcome==ActionOutcome::CANCELLED);
+            assert(view(replacement).moveContext->execution==ActionExecution::NOT_TRANSMITTED && hardware.time<deadline);
+        }
         assert(axisReserved(*app,1));
     }
 }
@@ -791,10 +796,10 @@ void sample(uint8_t block, uint16_t speed, uint64_t earliestUs, bool valid=true)
 void testNewerStoppedSampleRefuses() {
     const uint8_t motion=static_cast<uint8_t>(ESS::StateBlock::MOTION);
     const uint8_t feedback=static_cast<uint8_t>(ESS::StateBlock::FEEDBACK);
-    for (unsigned c : {0u,7u,1u,2u,3u,4u,5u,6u}) {
-        const bool refuses = c==0 || c==5 || c==6 || c==7;
+    for (unsigned c : {0u,7u,1u,2u,3u,4u,5u,6u,8u,9u}) {
+        const bool refuses = c==0 || c==5 || c==6 || c==7 || c==8;
         fresh(); baseline(); const auto old=original(); startOriginal(old);
-        moveReply(old,words({0,4})); assert(view(old).pending && view(old).moveContext->runningObserved);
+        if (c!=8) { moveReply(old,words({0,4})); assert(view(old).pending && view(old).moveContext->runningObserved); }
         const uint64_t ack=view(old).moveContext->triggerEvidence.latestUs; assert(ack);
         switch (c) {
         case 0: stateRead(3,1,0); break; // Checked wire sample: ARRIVED, RUNNING clear, speed 0.
@@ -805,6 +810,10 @@ void testNewerStoppedSampleRefuses() {
         case 5: sample(motion,0,ack+1); break; // Speed word not sampled after the ACK.
         case 6: sample(motion,0,ack+1); sample(feedback,7,ack+1); break; // Speed word nonzero.
         case 7: stateRead(3,1,52); break; // Image K I3K trial 3: ARRIVED, RUNNING clear, speed word 52.
+        case 8: // Before any observed RUNNING: RUNNING and ARRIVED clear (documented over-refusal).
+            stateRead(3,0,0); assert(!view(old).moveContext->runningObserved); break;
+        case 9: // Another target generation never decides.
+            sample(motion,0,ack+1); ++app->stateCache.blocks[motion].value.target.generation; break;
         }
         assert(view(old).pending);
         const auto writes=hardware.writes; const auto next=app->nextOperationId; uint32_t id=77;

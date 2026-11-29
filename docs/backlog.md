@@ -238,8 +238,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   for the replacement ([remaining work](ess_position.md#remaining-replacement-work)).
   Hardware: measured (I1-I4). On image L ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md))
   every I3K late point with a newer RUNNING-clear sample was refused with no motion
-  (1.15 s x2), and the running points retriggered; image K's speed-0 rule had refused
-  1 of 4. Implementation: ACK-only plus the RUNNING-clear `original_stopped` refusal
+  (1.15 s x2). This is drive-reported; the wire level is indeterminate under lossy raw
+  debug. Image K's speed-0 rule had refused 1 of 4. Implementation: ACK-only plus the RUNNING-clear `original_stopped` refusal
   (native tests). Still open: the race without such a sample (I3N, I3K 1.05 s),
   staging isolation while moving, and a completion witness.
 - [ ] Input-start standstill rule: completion and "stopped after the stop" in
@@ -250,6 +250,11 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   5,592 observed records were dropped, with sequence gaps in every trial window. A
   wire frame count over such a window is indeterminate (the harness reports None).
   Measure the observer capacity, or sample less where a wire count is needed.
+- [ ] Remaining `original_stopped` test variants from the stage c review (F6, native
+  only). Cover the stopped sample both before owner admission and while queued; cached
+  target id and address variants; the motion-sample age boundary at the freshness
+  helper; and the retained original trigger evidence and interlock state after the
+  cancel.
 - [x] Stage validated position-profile candidates and host archives without motion
   ([standalone 02](reports/2026-11-15_standalone_02_profile_staging.md)). Fresh session reads,
   one retained result slot and the shared owner preserve deadlines and evidence.

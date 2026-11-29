@@ -112,9 +112,9 @@ the board. The IDF image of the same commit
 (`915657C700D700AB1052D3907E40BF96FE334A00B28CDE902BFC35A90F11F68F`) was built, not
 flashed. Image K (`80D0B56F0E123FBF562D1D15898F9CBCF42CC474F57BB5BE2A8E5F6D0C1BC4DB`,
 `a66df4f`, the first rule with speed word 0) ran in between. Image L regression:
-baseline-compare 573/573, M2 PASS, I3K PASS (both late points with a RUNNING-clear
-sample refused with no motion, running points retriggered), I3N open race as
-documented, I1R retrigger, one input start PASS, an interlocked reset, then
+baseline-compare 573/573, M2 PASS, I3K drive-reported PASS (both late points with a
+RUNNING-clear sample refused with no motion; the wire level is indeterminate under
+lossy raw debug), I3N consistent with the open race, I1R retrigger, one input start PASS, an interlocked reset, then
 `group_stop_fast` x2 PASS. Stack free was 11,348 bytes at boot and 10,868 after the
 regression. Ending state: drives 1, 2 and 4 enabled, stopped and alarm-free, RAM only,
 nothing saved; baseline-compare 573/573 equal; bench outputs off; COM13 closed. Relay

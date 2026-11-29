@@ -16,10 +16,22 @@
   with RUNNING clear, so three of four late I3K points became new starts. Image L
   refuses on RUNNING clear alone: both late points with such a sample were refused
   with no motion.
-- Bench harness `position-interrupt` cases I3K, I3N and I1R. A refused interrupt is
-  recorded with its reason. Start-frame counts from raw debug are indeterminate over
-  a traffic-sequence gap or when the case did not enable raw debug; refusal verdicts
-  rest on drive-reported evidence.
+- Bench harness `position-interrupt` cases I3K, I3N and I1R (with a retrigger
+  expectation). A refused interrupt is recorded with its reason. After the stage c
+  review:
+  - start frames are an observed lower bound with a completeness flag (a sequence
+    gap or an undecodable record makes them incomplete);
+  - the `sent` verdict is decided apart from the drive-reported one, which needs
+    post-request reads covering the window;
+  - execution comes from the retained replacement result, and the physical class
+    from the relative endpoint;
+  - a case needs its planned trial count and a qualifying `original_stopped` refusal;
+  - the raw-debug mode is restored and verified.
+- Native tests:
+  - a stopped sample cancels a queued replacement as CANCELLED / NOT_TRANSMITTED
+    before its deadline;
+  - a RUNNING- and ARRIVED-clear sample before any RUNNING refuses;
+  - another target generation does not decide.
 - Wired bench 20 closeout: the coverage matrix of the operation inventory with its
   final-image case map (`docs/reports/2026-11-26_wired_bench_20_case_map.json`, 625 rows,
   `--strict` 0 problems); an operation whose rows are all refusals rolls up as REFUSED,

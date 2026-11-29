@@ -34,6 +34,11 @@ RUNNING, IN_POSITION, ALARM, RELEASED = 4, 1, 8, 16
 POST_RELEASE_S = 2.0
 TRAFFIC = re.compile(r'"kind":"TX","at_us":(\d+).*?"raw_hex":"([0-9A-Fa-f]*)"')
 TRAFFIC_SEQUENCE = re.compile(r'"type":"traffic".*?"sequence":(\d+).*?"at_us":(\d+)')
+POST_GAP_US = 500_000      # Longest gap between post-request reads that still covers the window.
+POST_COVER_US = 2_000_000  # Post-request reads must reach this far past the request marker.
+STALE_US = 300_000         # A newest pre-request read older than this at the marker is stale.
+RACE_MARGIN = 2            # Increments: a relative endpoint this close to start + 2 x steps fits a start after
+                           # the end (the measured endpoint error on drive 4 is 1-2 increments, wired bench 09 E1).
 START_OUTPUT, START_TERMINAL = "mosfet1", "x0"
 STOP_OUTPUT, STOP_TERMINAL = "mosfet2", "x3"
 FINITE_RPM = 60
@@ -122,7 +127,7 @@ CASES = {
                 at_s=1.15, runs=1, read_before=False, expect="open_race", levels=["sent", "drive-reported"]),
     # One ordinary retrigger for the short regression.
     "I1R": dict(family="interrupt", state="NC", kind="interrupt", form="relative", steps=3000, at_s=1.0, runs=1,
-                levels=["drive-reported"]),
+                expect="retrigger", levels=["drive-reported"]),
     "I4": dict(family="interrupt", state="NC-Y4", kind="interrupt", forms=("relative", "absolute"), steps=3000,
                at_s=1.0, runs=5, levels=["controller-timestamped", "drive-reported"]),
     # Short regression (prompt 09 step 7): quick reads of 1, 2, 4, one serial
@@ -454,6 +459,34 @@ def stop_classification(trial: dict, steps: int, stimulus_us: int | None, owner_
     return out
 
 
+def post_request_evidence(samples: list, tx: int, baseline, address: int = OWNER) -> dict:
+    """Drive-reported evidence after the request marker ``tx``, at the sampling
+    resolution. True when a post-request motion read of ``address`` reports
+    RUNNING, or any usable post-request position differs from ``baseline``.
+    False only when post-request reads cover the window: the first within
+    POST_GAP_US of the marker, no gap above POST_GAP_US, the last at least
+    POST_COVER_US after it. None (unknown) otherwise, including no baseline."""
+    own = sorted((s for s in samples if s.get("address", address) == address), key=lambda s: s["windows"]["motion"][0])
+    motion = [s for s in own if s["windows"]["motion"][0] > tx]
+    positions = [(s["windows"].get("feedback", s["windows"]["motion"])[0], stops.position(s)) for s in own]
+    positions = [(t, v) for t, v in positions if t > tx and v is not None]
+
+    def covered(times):
+        if not times:
+            return False
+        gaps = [times[0] - tx] + [b - a for a, b in zip(times, times[1:])]
+        return max(gaps) <= POST_GAP_US and times[-1] - tx >= POST_COVER_US
+
+    running = any(stops.running(s) for s in motion)
+    moved = baseline is not None and any(v != baseline for _, v in positions)
+    times = [s["windows"]["motion"][0] for s in motion]
+    return {"post_motion_reads": len(motion), "post_positions": len(positions),
+            "post_window_us": [times[0] - tx, times[-1] - tx] if times else None,
+            "running_after_tx": True if running else (False if covered(times) else None),
+            "moved_after_tx": True if moved else
+            (False if baseline is not None and covered([t for t, _ in positions]) else None)}
+
+
 def interrupt_analysis(trial: dict) -> dict:
     """I1-I4: final position against start + steps (relative: the original
     displacement), against the interrupt sample position + steps (a restart of
@@ -482,9 +515,12 @@ def interrupt_analysis(trial: dict) -> dict:
         previous = (bit, s["windows"]["motion"][0])
     out["arrived_transitions"] = arrived
     if tx:
-        after = [s for s in samples if s["windows"]["motion"][0] > tx]
-        out["running_after_tx"] = any(stops.running(s) for s in after)
-        out["moved_after_tx"] = final is not None and at_interrupt is not None and final != at_interrupt
+        out.update(post_request_evidence(samples, tx, at_interrupt))
+        before = [s for s in sorted(samples, key=lambda s: s["windows"]["motion"][0]) if s["windows"]["motion"][0] < tx]
+        if before:
+            b = before[-1]
+            out["newest_before"] = {"motion": b["motion"], "speed": b.get("speed"), "running": stops.running(b),
+                                    "age_at_marker_us": tx - b["windows"]["motion"][0]}
     edges = trial.get("edges") or []
     if tx:
         out["edges_after_interrupt"] = [{"at_us": e["at_us"] - tx, "active": e["active"]} for e in edges if e["at_us"] >= tx]
@@ -1329,12 +1365,15 @@ def run_interrupt(live, case):
     forms = case.get("forms") or [case["form"]]
     delays = case["at_s"] if isinstance(case["at_s"], tuple) else None
     # Cases with an expectation count start frames in raw traffic (the
-    # non-consuming production observer, queue prompt 4); off again after.
-    frames = bool(case.get("expect"))
-    if frames:
-        out["debug_before"] = live.checked("debug", host_args=()).get("mode")
-        live.checked("debug", host_args=("raw",))
+    # non-consuming production observer, queue prompt 4); the prior mode is
+    # restored and verified after, without masking a trial error.
+    switched, prior = False, None
     try:
+        if case.get("expect"):
+            prior = live.checked("debug", host_args=()).get("mode")
+            out["debug_before"] = prior
+            switched = True  # A lost reply to the switch may still have changed the mode.
+            live.checked("debug", host_args=("raw",))
         for form in forms:
             for index in range(case["runs"]):
                 at_s = delays[index % len(delays)] if delays else case["at_s"]
@@ -1345,37 +1384,66 @@ def run_interrupt(live, case):
                 if t.get("continued_motion"):
                     raise probe.BenchError("motion continued after the interruption trial; prepared stop sent; case ended")
     finally:
-        if frames:
-            out["debug_after"] = live.call("debug", host_args=(out.get("debug_before") or "off",)).get("mode")
+        if switched:
+            out["debug_after"] = restore_debug(live, prior, out)
     return out
 
 
-def start_frames(lines: list, address: int, start_us: int, end_us: int) -> int | None:
+def restore_debug(live, prior, out):
+    """Restore and verify the debug mode; a failure is a recorded cleanup
+    deviation, never an exception that would mask the trial result."""
+    target = prior if prior in ("off", "raw", "decoded") else "off"
+    mode, why = None, None
+    try:
+        if not getattr(live.console, "synchronized", True):
+            raise probe.BenchError("console not synchronized")
+        live.call("debug", host_args=(target,))
+        mode = live.call("debug", host_args=()).get("mode")
+        if mode != target:
+            why = "mode %s after the restore, expected %s" % (mode, target)
+    except Exception as caught:  # noqa: BLE001 - recorded, the trial error stays primary
+        why = "restore not confirmed: %s" % caught
+    if why is None and target != prior:
+        why = "prior mode unknown (%r); set %s" % (prior, target)
+    if why:
+        out["debug_cleanup"] = "debug mode cleanup: " + why
+        deviations = getattr(getattr(live, "run", None), "deviations", None)
+        if isinstance(deviations, list):
+            deviations.append(out["debug_cleanup"])
+    return mode
+
+
+def start_frames(lines: list, address: int, start_us: int, end_us: int) -> dict:
     """FC06 0x0027 writes with the start bit (start or interrupt, not stop) to
-    ``address`` in raw TX debug lines inside the window. None (indeterminate)
-    without traffic records in the window, without a record on each side of it,
-    or with a gap in the traffic sequence from the record before the window to
-    the one after: the raw observer drops records under read-state load (queue
-    prompt 4, image L), and a count over a gap is only a lower bound."""
+    ``address`` in raw TX traffic inside the window, as {"observed": n,
+    "complete": bool}. ``observed`` is a lower bound. ``complete`` is False
+    without traffic in the window, without a record on each side of it, with a
+    gap in the traffic sequence from the record before the window to the one
+    after (the raw observer drops records under read-state load), or with a TX
+    record in the window that cannot be decoded."""
     records = []
     for line in lines:
         m = TRAFFIC_SEQUENCE.search(line)
         if m:
             records.append((int(m.group(1)), int(m.group(2)), line))
     inside = [i for i, r in enumerate(records) if start_us <= r[1] <= end_us]
-    if not inside or inside[0] == 0 or inside[-1] == len(records) - 1:
-        return None
-    bounded = [records[i][0] for i in range(inside[0] - 1, inside[-1] + 2)]
-    if any(b != a + 1 for a, b in zip(bounded, bounded[1:])):
-        return None
+    complete = bool(inside) and inside[0] > 0 and inside[-1] < len(records) - 1
+    if complete:
+        bounded = [records[i][0] for i in range(inside[0] - 1, inside[-1] + 2)]
+        complete = all(b == a + 1 for a, b in zip(bounded, bounded[1:]))
     count = 0
     for i in inside:
-        m = TRAFFIC.search(records[i][2])
+        line = records[i][2]
+        if '"kind":"TX"' not in line:
+            continue
+        m = TRAFFIC.search(line)
         raw = m.group(2).upper() if m else ""
-        if (len(raw) == 16 and int(raw[:2], 16) == address and raw[2:8] == "060027" and
-                int(raw[8:12], 16) & 1):
+        if len(raw) < 4 or len(raw) % 2:
+            complete = False
+            continue
+        if len(raw) == 16 and int(raw[:2], 16) == address and raw[2:8] == "060027" and int(raw[8:12], 16) & 1:
             count += 1
-    return count
+    return {"observed": count, "complete": complete}
 
 
 def interrupt_trial(live, form, steps, at_s, index, read_before=True):
@@ -1566,43 +1634,116 @@ def run_case(live, cid):
 # --------------------------------------------------------------------------
 # Verdicts
 
+def interrupt_execution(trial: dict) -> str:
+    """refused, transmitted, not_transmitted or unknown, from the retained
+    replacement result (execution and trigger evidence), never from admission."""
+    if trial.get("refused") or not trial.get("interrupt_accepted"):
+        return "refused"
+    r = trial.get("interrupt") or {}
+    e = r.get("trigger_evidence") or {}
+    if r.get("execution") == "acknowledged" and e.get("tx_accepted"):
+        return "transmitted"
+    if r.get("execution") == "not_transmitted" and not e.get("tx_accepted"):
+        return "not_transmitted"
+    return "unknown"
+
+
 def interrupt_class(trial: dict) -> str:
-    """retrigger (admitted on a running last sample), refused (original_stopped,
-    no motion after), refused_terminal (already_terminal: the original's
-    observer concluded first, same conditions), new_start (admitted after the
-    end), or fail. A refusal rests on the drive-reported evidence (no RUNNING
-    and no position change after the TX); a complete start-frame count other
-    than 0 fails it, and an indeterminate count (None) never decides."""
+    """Drive-reported physical interpretation. refused / refused_terminal: no
+    RUNNING and no position change after the marker over a covered window;
+    retrigger: a relative endpoint between start + steps and start + 2 x steps
+    (the original was interrupted before its end); open_race: an endpoint
+    within RACE_MARGIN of start + 2 x steps (consistent with a start after the
+    end; the state at TX is unresolved); unsent: admitted, not transmitted, the
+    original's endpoint only; fail on a contradiction; indeterminate otherwise."""
     a = trial.get("analysis") or {}
-    frames = trial.get("start_frames")
-    if trial.get("refused"):
-        return "fail"
-    if not trial.get("interrupt_accepted"):
+    execution = interrupt_execution(trial)
+    if execution == "refused":
         result = (trial.get("interrupt_refusal") or {}).get("result")
-        if result not in ("original_stopped", "already_terminal"):
+        if trial.get("refused") or result not in ("original_stopped", "already_terminal"):
             return "fail"
-        if frames or a.get("running_after_tx") is not False or a.get("moved_after_tx") is not False:
+        if a.get("running_after_tx") or a.get("moved_after_tx"):
             return "fail"
+        if a.get("running_after_tx") is not False or a.get("moved_after_tx") is not False:
+            return "indeterminate"
         return "refused" if result == "original_stopped" else "refused_terminal"
-    if frames is not None and frames != 1:
+    if execution == "unknown" or trial.get("form") != "relative":
+        return "indeterminate"
+    d, steps = a.get("minus_start"), trial.get("steps")
+    if d is None or not steps or d * steps <= 0:
+        return "indeterminate"
+    d, n = abs(d), abs(steps)
+    if execution == "not_transmitted":
+        return "unsent" if abs(d - n) <= RACE_MARGIN else ("fail" if abs(d - 2 * n) <= RACE_MARGIN else "indeterminate")
+    if abs(d - 2 * n) <= RACE_MARGIN:
+        return "open_race"
+    return "retrigger" if n + RACE_MARGIN < d < 2 * n - RACE_MARGIN else "indeterminate"
+
+
+def sent_class(trial: dict) -> str:
+    """ok, fail or indeterminate for the start frames on the wire: 0 expected
+    for a refused or untransmitted interrupt, 1 for a transmitted one. Any
+    observed start beyond that fails even in a lossy window; an exact count
+    needs complete traffic."""
+    expected = {"refused": 0, "not_transmitted": 0, "transmitted": 1}.get(interrupt_execution(trial))
+    frames = trial.get("start_frames")
+    observed = frames.get("observed", 0) if isinstance(frames, dict) else 0
+    complete = isinstance(frames, dict) and frames.get("complete") is True
+    if expected is None:
+        return "indeterminate"
+    if observed > expected or (complete and observed != expected):
         return "fail"
-    if trial.get("interrupt_sample_running"):
-        return "retrigger"
-    return "new_start"
+    return "ok" if complete else "indeterminate"
 
 
-def interrupt_expectation(expect, trials, all_levels):
-    """refuse_after_end: every trial retriggers or is refused before TX (a new
-    start after the end fails). open_race: a new start is the documented race."""
-    classes = [(t.get("index"), t.get("at_s"), interrupt_class(t),
-                "n/a" if t.get("start_frames") is None else t.get("start_frames")) for t in trials]
-    allowed = {"retrigger", "refused", "refused_terminal"} | ({"new_start"} if expect == "open_race" else set())
-    text = ", ".join("%s@%ss %s (frames %s)" % c for c in classes)
-    if any(c[2] == "fail" for c in classes) or (expect == "refuse_after_end" and any(c[2] == "new_start" for c in classes)):
-        return all_levels("FAIL", text)
-    if any(c[2] not in allowed for c in classes):
-        return all_levels("indeterminate", text)
-    return all_levels("PASS", text)
+def interrupt_expectation(case, detail, trials, levels, stopped_early):
+    """Per-level verdicts for an interrupt case with an expectation.
+    refuse_after_end: retriggers, open races, refusals and untransmitted
+    replacements are allowed; an admission after a fresh RUNNING-clear sample
+    (the image K failure) fails; PASS needs at least one qualifying
+    original_stopped refusal (newest read RUNNING clear, no motion after),
+    otherwise indeterminate (no retry is demanded). open_race: retriggers and
+    open races allowed. retrigger: every trial must retrigger. Every case needs
+    its planned trial count and no stopped-early error."""
+    expect = case["expect"]
+    planned = detail.get("runs", case["runs"]) * len(case.get("forms") or [case.get("form")])
+    allowed = {"retrigger"} if expect == "retrigger" else {"retrigger", "open_race", "refused", "refused_terminal", "unsent"}
+    rows, qualifying, residual = [], [], False
+    for t in trials:
+        a = t.get("analysis") or {}
+        newest = a.get("newest_before") or {}
+        fresh_clear = (t.get("read_before", True) and newest and not newest.get("running") and
+                       newest.get("age_at_marker_us", STALE_US + 1) <= STALE_US)
+        execution, physical, sent = interrupt_execution(t), interrupt_class(t), sent_class(t)
+        admission = "fail" if (expect == "refuse_after_end" and execution != "refused" and fresh_clear) else "ok"
+        if physical == "refused" and fresh_clear and (t.get("interrupt_refusal") or {}).get("result") == "original_stopped":
+            qualifying.append(t.get("index"))
+            residual = residual or bool(newest.get("speed"))
+        drive = "fail" if admission == "fail" or physical == "fail" else (
+            "ok" if physical in allowed else ("fail" if expect == "retrigger" and physical != "indeterminate" else
+                                             "indeterminate"))
+        rows.append((t.get("index"), t.get("at_s"), execution, physical, sent, drive))
+    text = "; ".join("%s@%ss %s/%s sent:%s" % r[:5] for r in rows)
+    notes = []
+    if len(trials) < planned:
+        notes.append("%d of %d trials" % (len(trials), planned))
+    if stopped_early:
+        notes.append(stopped_early)
+    if expect == "refuse_after_end":
+        notes.append("qualifying refusals %s%s" % (qualifying or "none",
+                                                    " (residual-speed shape exercised)" if residual else ""))
+
+    def verdict(kind):
+        values = [r[4] if kind == "sent" else r[5] for r in rows]
+        if any(v == "fail" for v in values):
+            return "FAIL"
+        if len(trials) < planned or stopped_early or any(v != "ok" for v in values):
+            return "indeterminate"
+        if expect == "refuse_after_end" and not qualifying:
+            return "indeterminate"
+        return "PASS"
+    reason = text + ("; " + "; ".join(notes) if notes else "")
+    return {level: (verdict("sent" if level == "sent" else "drive"), reason) for level in levels}
 
 
 def case_verdicts(cid, detail, error, tolerance=0):
@@ -1709,7 +1850,7 @@ def case_verdicts(cid, detail, error, tolerance=0):
         if not trials:
             return all_levels("NOT RUN", stopped_early or "no trial")
         if case.get("expect"):
-            return interrupt_expectation(case["expect"], trials, all_levels)
+            return interrupt_expectation(case, detail, trials, levels, stopped_early)
         refused = [t for t in trials if t.get("refused") or not t.get("interrupt_accepted")]
         out = all_levels("PASS", "recorded")
         if case["form"] == "absolute" if "form" in case else False:

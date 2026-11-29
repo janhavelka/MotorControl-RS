@@ -1496,56 +1496,181 @@ class InputStartAnalysisTest(unittest.TestCase):
 
 
 class InterruptRefusalTest(unittest.TestCase):
-    """Queue prompt 4: refused interrupts are verdicts with their reason and frame count."""
+    """Queue prompt 4 and stage (c): refused interrupts, frame evidence and verdict levels."""
 
-    def test_start_frames_counts_start_and_interrupt_writes_only(self):
-        def tx(seq, at, raw):
-            return ('< {"type":"traffic","mode":"raw","sequence":%d,"kind":"TX","at_us":%d,"raw_hex":"%s"}'
-                    % (seq, at, raw))
+    @staticmethod
+    def tx(seq, at, raw):
+        return '< {"type":"traffic","mode":"raw","sequence":%d,"kind":"TX","at_us":%d,"raw_hex":"%s"}' % (seq, at, raw)
+
+    def test_start_frames_lower_bound_and_completeness(self):
+        tx = self.tx
         lines = [tx(1, 5, '0403000600020000'), tx(2, 10, '040600270009F9C7'), tx(3, 20, '0406002701003851'),
                  tx(4, 30, '0106002700010000'), tx(5, 40, '0403000600020000'), tx(6, 90, '040600270001F801'),
                  tx(7, 200, '0403000600020000')]
-        self.assertEqual(starts.start_frames(lines, 4, 8, 50), 1)
-        self.assertEqual(starts.start_frames(lines, 4, 8, 100), 2)
-        self.assertEqual(starts.start_frames(lines, 4, 41, 89), None)  # No record inside the window.
-        self.assertIsNone(starts.start_frames(['{"type":"reply"}'], 4, 0, 100))
-        self.assertIsNone(starts.start_frames(lines, 4, 0, 100))  # No record before the window.
-        # A dropped record (sequence 3 missing) leaves only a lower bound: indeterminate.
+        self.assertEqual(starts.start_frames(lines, 4, 8, 50), {'observed': 1, 'complete': True})
+        self.assertEqual(starts.start_frames(lines, 4, 8, 100), {'observed': 2, 'complete': True})
+        self.assertEqual(starts.start_frames(lines, 4, 41, 89), {'observed': 0, 'complete': False})
+        self.assertEqual(starts.start_frames(lines, 4, 0, 100), {'observed': 2, 'complete': False})
         gap = [l for l in lines if '"sequence":3,' not in l]
-        self.assertIsNone(starts.start_frames(gap, 4, 8, 50))
-        self.assertIsNone(starts.start_frames(gap, 4, 12, 50))  # Gap between the record before and the window.
-        self.assertEqual(starts.start_frames(gap, 4, 35, 100), 1)  # Complete window after the gap.
+        self.assertEqual(starts.start_frames(gap, 4, 8, 50), {'observed': 1, 'complete': False})
+        self.assertEqual(starts.start_frames(gap, 4, 35, 100), {'observed': 1, 'complete': True})
+        bad = lines[:4] + ['< {"type":"traffic","mode":"raw","sequence":5,"kind":"TX","at_us":40,"raw_hex":"04Z3"}'] + lines[5:]
+        self.assertEqual(starts.start_frames(bad, 4, 8, 50)['complete'], False)
 
-    def test_refuse_after_end_verdicts(self):
-        stopped = [_sample(1_100_000, 1, position=1000), _sample(1_300_000, 1, position=1000)]
-        retrigger = {'index': 1, 'at_s': 0.85, 'interrupt_accepted': True, 'interrupt_sample_running': True,
-                     'start_frames': 1, 'analysis': {}}
-        refused = {'index': 2, 'at_s': 1.05, 'interrupt_accepted': False, 'start_frames': 0,
-                   'interrupt_refusal': {'ok': False, 'result': 'original_stopped', 'reason': None},
-                   'interrupt_position': 1000, 'interrupt_tx_us': 1_050_000, 'form': 'relative', 'steps': 1000,
-                   'samples': [_sample(900_000, 4, position=900)] + stopped}
-        refused['analysis'] = starts.interrupt_analysis(refused)
-        self.assertFalse(refused['analysis']['running_after_tx'] or refused['analysis']['moved_after_tx'])
-        self.assertEqual(starts.interrupt_class(refused), 'refused')
-        verdicts = starts.case_verdicts('I3K', {'trials': [retrigger, refused]}, None)
-        self.assertEqual({v for v, _ in verdicts.values()}, {'PASS'})
-        self.assertEqual(starts.interrupt_class(dict(refused, start_frames=1)), 'fail')
-        # Lossy raw debug (image L): an indeterminate count never decides; the
-        # drive-reported no-motion evidence does.
-        unknown = dict(refused, start_frames=None)
-        self.assertEqual(starts.interrupt_class(unknown), 'refused')
-        self.assertIn('frames n/a', starts.case_verdicts('I3K', {'trials': [unknown]}, None)['sent'][1])
-        unobserved = dict(unknown, analysis={})
-        self.assertEqual(starts.interrupt_class(unobserved), 'fail')
-        late = dict(retrigger, interrupt_sample_running=False)
-        self.assertEqual(starts.case_verdicts('I3K', {'trials': [late]}, None)['sent'][0], 'FAIL')
-        self.assertEqual(starts.case_verdicts('I3N', {'trials': [late]}, None)['sent'][0], 'PASS')
-        self.assertEqual(starts.interrupt_class(dict(refused, interrupt_refusal={'result': 'unavailable'})), 'fail')
-        terminal = dict(refused, interrupt_refusal={'result': 'already_terminal'})
-        self.assertEqual(starts.interrupt_class(terminal), 'refused_terminal')
-        self.assertEqual(starts.case_verdicts('I3K', {'trials': [terminal]}, None)['sent'][0], 'PASS')
-        moved = dict(refused, analysis=dict(refused['analysis'], moved_after_tx=True))
-        self.assertEqual(starts.interrupt_class(moved), 'fail')
+    @staticmethod
+    def samples(positions, tx=1_000_000, step=250_000, motion=1, before=True):
+        out = [_sample(tx - 100_000, motion, position=positions[0])] if before else []
+        return out + [_sample(tx + step * (i + 1), motion, position=p) for i, p in enumerate(positions)]
+
+    def refused(self, samples, **extra):
+        t = {'index': 2, 'at_s': 1.15, 'form': 'relative', 'steps': 1000, 'interrupt_accepted': False,
+             'interrupt_refusal': {'ok': False, 'result': 'original_stopped', 'reason': None},
+             'interrupt_position': 1000, 'start_position': 0, 'interrupt_tx_us': 1_000_000, 'samples': samples,
+             'start_frames': {'observed': 0, 'complete': True}}
+        t.update(extra)
+        t['analysis'] = starts.interrupt_analysis(t)
+        return t
+
+    def test_post_request_evidence_is_unknown_without_covering_reads(self):
+        covered = self.refused(self.samples([1000] * 9))
+        self.assertEqual((covered['analysis']['running_after_tx'], covered['analysis']['moved_after_tx']), (False, False))
+        self.assertEqual(starts.interrupt_class(covered), 'refused')
+        empty = self.refused([])
+        self.assertEqual((empty['analysis'].get('running_after_tx'), empty['analysis'].get('moved_after_tx')), (None, None))
+        self.assertEqual(starts.interrupt_class(empty), 'indeterminate')
+        before_only = self.refused([_sample(900_000, 1, position=1000)])
+        self.assertEqual(starts.interrupt_class(before_only), 'indeterminate')
+        short = self.refused(self.samples([1000] * 3))
+        self.assertIsNone(short['analysis']['running_after_tx'])
+        missing = self.samples([1000] * 9)
+        for s in missing[1:]:
+            s['position_words'] = None
+        no_position = self.refused(missing)
+        self.assertEqual((no_position['analysis']['running_after_tx'], no_position['analysis']['moved_after_tx']),
+                         (False, None))
+        self.assertEqual(starts.interrupt_class(no_position), 'indeterminate')
+        returned = self.refused(self.samples([1000, 1000, 1040, 1000, 1000, 1000, 1000, 1000, 1000]))
+        self.assertTrue(returned['analysis']['moved_after_tx'])
+        self.assertEqual(starts.interrupt_class(returned), 'fail')
+
+    def accepted(self, minus_start, execution='acknowledged', tx_accepted=8, newest_age=120_000, newest_motion=4,
+                 frames=None, read_before=True, steps=1000, index=1):
+        tx = 1_000_000
+        samples = [_sample(tx - newest_age, newest_motion, position=900)] + \
+            [_sample(tx + 250_000 * (i + 1), 4 if i < 3 else 1, position=minus_start) for i in range(9)]
+        t = {'index': index, 'at_s': 1.05, 'form': 'relative', 'steps': steps, 'interrupt_accepted': True,
+             'interrupt': {'execution': execution, 'outcome': 'acknowledged' if tx_accepted else 'cancelled',
+                           'trigger_evidence': {'tx_accepted': tx_accepted}},
+             'interrupt_position': 900, 'start_position': 0, 'interrupt_tx_us': tx, 'samples': samples,
+             'read_before': read_before, 'start_frames': frames or {'observed': 1, 'complete': True}}
+        t['analysis'] = starts.interrupt_analysis(t)
+        return t
+
+    def test_physical_interpretation_and_execution(self):
+        self.assertEqual(starts.interrupt_class(self.accepted(1900)), 'retrigger')
+        self.assertEqual(starts.interrupt_class(self.accepted(2000)), 'open_race')
+        self.assertEqual(starts.interrupt_class(self.accepted(1000)), 'indeterminate')
+        unsent = self.accepted(1000, execution='not_transmitted', tx_accepted=0, frames={'observed': 0, 'complete': True})
+        self.assertEqual((starts.interrupt_execution(unsent), starts.interrupt_class(unsent), starts.sent_class(unsent)),
+                         ('not_transmitted', 'unsent', 'ok'))
+        lost = self.accepted(1900, execution='unknown')
+        self.assertEqual((starts.interrupt_class(lost), starts.sent_class(lost)), ('indeterminate', 'indeterminate'))
+
+    def test_sent_level_is_separate_and_lossy_counts_never_prove_zero(self):
+        covered = self.refused(self.samples([1000] * 9))
+        self.assertEqual(starts.sent_class(covered), 'ok')
+        lossy = dict(covered, start_frames={'observed': 0, 'complete': False})
+        self.assertEqual(starts.sent_class(lossy), 'indeterminate')
+        self.assertEqual(starts.sent_class(dict(covered, start_frames={'observed': 1, 'complete': False})), 'fail')
+        self.assertEqual(starts.sent_class(dict(covered, start_frames=None)), 'indeterminate')
+        double = self.accepted(1900, frames={'observed': 2, 'complete': False})
+        self.assertEqual(starts.sent_class(double), 'fail')
+        self.assertEqual(starts.sent_class(self.accepted(1900, frames={'observed': 1, 'complete': False})), 'indeterminate')
+        detail = {'trials': [self.accepted(1900, frames={'observed': 1, 'complete': False}),
+                             dict(lossy, index=2)], 'runs': 2}
+        verdicts = starts.case_verdicts('I3K', detail, None)
+        self.assertEqual((verdicts['sent'][0], verdicts['drive-reported'][0]), ('indeterminate', 'PASS'))
+
+    def test_refuse_after_end_needs_count_qualifying_refusal_and_no_admission_after_clear(self):
+        refused = self.refused(self.samples([1000] * 9))
+        refused['analysis']['newest_before'] = {'motion': 1, 'speed': 52, 'running': False, 'age_at_marker_us': 100_000}
+        retrigger = self.accepted(1900)
+        two_of_six = starts.case_verdicts('I3K', {'trials': [retrigger, refused]}, None)
+        self.assertEqual(two_of_six['drive-reported'][0], 'indeterminate')
+        self.assertIn('2 of 6 trials', two_of_six['drive-reported'][1])
+        full = starts.case_verdicts('I3K', {'trials': [retrigger, refused], 'runs': 2}, None)
+        self.assertEqual({v for v, _ in full.values()}, {'PASS'})
+        self.assertIn('residual-speed shape exercised', full['sent'][1])
+        none = starts.case_verdicts('I3K', {'trials': [retrigger, self.accepted(2000, index=2)], 'runs': 2}, None)
+        self.assertEqual(none['drive-reported'][0], 'indeterminate')
+        self.assertIn('qualifying refusals none', none['drive-reported'][1])
+        image_k = self.accepted(2000, newest_motion=1, newest_age=90_000, index=2)
+        self.assertEqual(starts.case_verdicts('I3K', {'trials': [refused, image_k], 'runs': 2}, None)['drive-reported'][0],
+                         'FAIL')
+        early = starts.case_verdicts('I3K', {'trials': [retrigger, refused], 'runs': 2}, probe.BenchError('lost'))
+        self.assertEqual(early['drive-reported'][0], 'indeterminate')
+        self.assertIn('stopped early: lost', early['drive-reported'][1])
+
+    def test_open_race_and_retrigger_expectations(self):
+        stale = self.accepted(2000, newest_motion=1, newest_age=1_100_000, read_before=False)
+        self.assertEqual(starts.interrupt_class(stale), 'open_race')
+        self.assertEqual(starts.case_verdicts('I3N', {'trials': [stale]}, None)['sent'][0], 'PASS')
+        i1r = self.accepted(4147, steps=3000, newest_age=80_000)
+        self.assertEqual(starts.case_verdicts('I1R', {'trials': [i1r]}, None)['drive-reported'][0], 'PASS')
+        late = self.accepted(6000, steps=3000)
+        self.assertEqual(starts.case_verdicts('I1R', {'trials': [late]}, None)['drive-reported'][0], 'FAIL')
+
+
+class FakeDebugLive:
+    """run_interrupt's console surface: scripted debug replies and run deviations."""
+
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), []
+        self.console = type('C', (), {'synchronized': True})()
+        self.run = type('R', (), {'deviations': []})()
+
+    def call(self, name, **kwargs):
+        self.calls.append((name, kwargs.get('host_args')))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def checked(self, name, **kwargs):
+        reply = self.call(name, **kwargs)
+        if not reply.get('ok'):
+            raise probe.BenchError('%s refused' % name)
+        return reply
+
+
+class InterruptDebugCleanupTest(unittest.TestCase):
+    CASE = dict(form='relative', steps=1000, at_s=1.15, runs=1, expect='refuse_after_end')
+
+    def test_refused_restore_is_a_recorded_deviation(self):
+        live = FakeDebugLive([{'ok': True, 'mode': 'off'}, {'ok': True, 'mode': 'raw'},
+                              {'ok': False, 'result': 'busy'}, {'ok': True, 'mode': 'raw'}])
+        with patch.object(starts, 'interrupt_trial', return_value={'index': 1}):
+            out = starts.run_interrupt(live, self.CASE)
+        self.assertEqual(out['debug_after'], 'raw')
+        self.assertIn('mode raw after the restore, expected off', out['debug_cleanup'])
+        self.assertEqual(live.run.deviations, [out['debug_cleanup']])
+
+    def test_lost_restore_reply_keeps_the_trial_error(self):
+        live = FakeDebugLive([{'ok': True, 'mode': 'off'}, {'ok': True, 'mode': 'raw'}, probe.BenchError('no reply')])
+        with patch.object(starts, 'interrupt_trial', side_effect=probe.BenchError('trial failed')):
+            with self.assertRaisesRegex(probe.BenchError, 'trial failed'):
+                starts.run_interrupt(live, self.CASE)
+        self.assertEqual(len(live.run.deviations), 1)
+        self.assertIn('no reply', live.run.deviations[0])
+
+    def test_lost_switch_reply_still_restores_and_verifies(self):
+        live = FakeDebugLive([{'ok': True, 'mode': 'off'}, probe.BenchError('switch lost'),
+                              {'ok': True, 'mode': 'off'}, {'ok': True, 'mode': 'off'}])
+        with patch.object(starts, 'interrupt_trial', return_value={'index': 1}):
+            with self.assertRaisesRegex(probe.BenchError, 'switch lost'):
+                starts.run_interrupt(live, self.CASE)
+        self.assertIn(('debug', ('off',)), live.calls)
+        self.assertEqual(live.run.deviations, [])
 
 
 class InputStartsPlanTest(unittest.TestCase):
