@@ -194,5 +194,6 @@ Arduino, ESP-IDF) on each exact commit:
 | `403eed0` | item 3 part one | 45945641724, green |
 | `0a61a4f` | item 3 finished, item 4 (image J) | 46085425611, green |
 | `637d759` | API declarations, cleanup, this report | 46090237146, green |
+| `26aeca3` | review record, CI rows, queue row (documentation only) | 46095326666, green |
 
-The commit that adds the review record and this row is documentation only.
+The commit that adds the `26aeca3` row is documentation only.
