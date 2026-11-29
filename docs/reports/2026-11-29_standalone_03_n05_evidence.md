@@ -266,4 +266,6 @@ The lead owns Git and CI.
 | `a66df4f` | `original_stopped` refusal (speed-0 rule) and native tests | 46224395049, green |
 | `f0dab08` | RUNNING-clear rule, image K regression test, harness cases | 46228908254, green |
 | `0af063d` | b3: `start_frames` gap handling, cleanup, this report | 46232558111, green |
-| stage c | audit fixes F1-F7 (harness and native tests), re-evaluated verdicts, this review | recorded with the closeout commit |
+| `2fa567e` | stage c: audit fixes F1-F7 (harness and native tests), re-evaluated verdicts, this review | 46237141941, green |
+
+The closeout commit that adds the `2fa567e` row and marks queue row 4 complete is documentation only.
