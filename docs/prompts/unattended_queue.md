@@ -30,7 +30,7 @@ States: Pending, In progress, COMPLETE, Blocked.
 | [2 Wired bench 20: soak, regression and closeout](ess_wired_bench/20_soak_regression_closeout.md) | A | Done 2026-11-26: K1 8.53 h on image H, review fixes in final image I; owner-deferred cases open | COMPLETE |
 | [3 Period A complexity review](README.md#unattended-plan-20-november-to-about-6-december-2026) | A | Done 2026-11-28: arm preflight reuse, shared arm checks, dispatch split (frame 2,464 to 160 B), selected-address helper; image J regression PASS; audit aud-20261128-015055-4fa37e, no fix round | COMPLETE |
 | [4 Standalone 03: position replacement evidence](standalone/03_position_interrupt.md) | B | Done 2026-11-29: `original_stopped` refusal (RUNNING clear after the start ACK), image K anomaly fixed, image L I3 rerun PASS (drive-reported); staging isolation NOT RUN, ACK-only kept; audit aud-20261129-065614-d68c46 fixed; standalone row 03 stays PARTIAL | COMPLETE |
-| [5 Standalone 04: paired-value encodings](standalone/04_paired_values.md) | B | Mostly superseded by wired bench 10 and 13; disposition per item | Pending |
+| [5 Standalone 04: paired-value encodings](standalone/04_paired_values.md) | B | Mostly superseded by wired bench 10 and 13; disposition per item | In progress |
 | [6 Standalone 05: homing semantics](standalone/05_homing.md) | B | Hardware moved to wired bench 11 and 12 | Pending |
 | [7 Standalone 06: stored records, I/O and tuning](standalone/06_io_and_tuning.md) | B | Hardware moved to wired bench 05-07, 13 and 15 | Pending |
 | [8 Standalone 07: reset-like and stop failures](standalone/07_drive_failures.md) | B | Hardware moved to wired bench 16 | Pending |
