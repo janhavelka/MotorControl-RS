@@ -78,7 +78,7 @@ void fresh(bool confirmed = true, uint32_t ageMs = 0) {
     for (uint8_t address : {uint8_t(1), uint8_t(2), uint8_t(4)}) {
         auto& r = registers[address];
         r[0] = 0x4EEA; r[1] = 0x29; r[2] = address; r[7] = 1;
-        r[0x11] = 1000; r[0x13] = address; r[0x19] = 1;
+        r[0x11] = 1000; r[0x13] = address; r[0x19] = 0; // Order 1 moves are refused.
         r[0x20] = 10; r[0x21] = r[0x22] = 100; r[0x23] = 60;
         r[0x100] = 2; r[0x101] = 4000;
     }

@@ -116,7 +116,7 @@ void addDrive(uint8_t address) {
     Drive d;
     d.regs[0x0000] = 0x4EEA; d.regs[0x0001] = 0x0029; d.regs[0x0002] = address;
     d.regs[0x0007] = 1;
-    d.regs[0x0010] = 0; d.regs[0x0011] = 1000; d.regs[0x0013] = address; d.regs[0x0019] = 1;
+    d.regs[0x0010] = 0; d.regs[0x0011] = 1000; d.regs[0x0013] = address; d.regs[0x0019] = 0; // Order 1 moves are refused.
     d.regs[0x0040] = 0; d.regs[0x0041] = 1; d.regs[0x0042] = 2; d.regs[0x0043] = 3; d.regs[0x0044] = 0;
     d.regs[0x0100] = 2; d.regs[0x0101] = 4000;
     d.regs[0x0020] = 10; d.regs[0x0021] = 100; d.regs[0x0022] = 100; d.regs[0x0023] = 60;

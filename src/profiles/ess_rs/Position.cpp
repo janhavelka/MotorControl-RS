@@ -13,6 +13,13 @@ Status invalid(MoveError reason, const char* message) {
 Status failed(MoveError reason, const char* message) {
     return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(reason), message);
 }
+// Wired bench 10 P3/E1: within a power cycle the drive reads pairs high word
+// first even at 0x0019 = 1. Order 1 is refused for every target write before TX
+// until a restart measurement establishes it. Reads still decode either order.
+Status orderOneRefused() {
+    return Status(Err::UNSUPPORTED, static_cast<int32_t>(MoveError::STALE_CONFIGURATION),
+        "position targets are measured at word order 0 only");
+}
 bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
@@ -140,8 +147,9 @@ Status parsePositionProfile(const uint8_t* frame, std::size_t length, uint8_t ad
 }
 std::size_t buildWritePositionProfile(uint8_t address, const PositionProfile& profile,
                                      WordOrder order, uint8_t* out, std::size_t capacity) noexcept {
+    // Order 1 is refused for every pair write until a restart measures it (wired bench 10 P3/E1).
     if (profile.accelerationTime > 2000 || profile.decelerationTime > 2000 || profile.speed > 3000 ||
-        !targetBitsInRange(profile.targetBits))
+        !targetBitsInRange(profile.targetBits) || order != WordOrder::HIGH_WORD_FIRST)
         return 0;
     uint16_t words[5] = {profile.accelerationTime, profile.decelerationTime, profile.speed, 0, 0};
     if (!encodeUint32(profile.targetBits, order, words + 3, 2)) return 0;
@@ -172,6 +180,7 @@ static Status prepareNative(MoveContext& output, const PositionCommand& command,
     const Status limits = checkPositionLimits(command.subdivision, command.speedRpm,
         command.accelerationTime, command.decelerationTime, command.limits);
     if (!limits) return limits;
+    if (command.wordOrder == WordOrder::LOW_WORD_FIRST) return orderOneRefused();
     MoveContext prepared;
     prepared.admission = MoveAdmission::NATIVE_INTENT;
     prepared.prerequisites.subdivision = command.subdivision;
@@ -255,6 +264,7 @@ static Status prepareMove(MoveContext& output, const AxisConfig& axis, const Axi
     if (!limits) return limits;
     if (!prerequisites.wordOrderKnown || prerequisites.wordOrder > WordOrder::LOW_WORD_FIRST)
         return invalid(MoveError::STALE_CONFIGURATION, "move word order is unresolved");
+    if (prerequisites.wordOrder == WordOrder::LOW_WORD_FIRST) return orderOneRefused();
     if (!prerequisites.readinessQualified || !prerequisites.serialInputsPermit ||
         !evidenceAgeValid(prerequisites.observedUs, nowUs, prerequisites.maximumAgeUs) ||
         nowUs >= prerequisites.inputEvidenceDeadlineUs ||

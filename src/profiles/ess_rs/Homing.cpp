@@ -74,7 +74,16 @@ bool validOrder(WordOrder order) { return order == WordOrder::HIGH_WORD_FIRST ||
 // (E2), which a nonmoving home cannot observe, so 35 refuses 0-5 and 8-11.
 // Moving methods admit every documented choice 0-11 (wired bench 12); the
 // expected end coordinate follows homeEndRule. Choices other than 7 decode the
-// position pair, so they need a valid active word order.
+// position pair, so they need a valid active word order. Order 1 is refused
+// wherever the order is used: wired bench 10 E1 staged [500,0] at 0x0019 = 1
+// and the drive held 0x01F40000 (high word first within a power cycle).
+bool admittedOrder(WordOrder order) { return order == WordOrder::HIGH_WORD_FIRST; }
+Status orderPolicy(WordOrder order) {
+    if (order == WordOrder::LOW_WORD_FIRST)
+        return Status(Err::UNSUPPORTED, static_cast<int32_t>(HomeError::UNRESOLVED_OFFSET),
+            "home offset and end coordinate are measured at word order 0 only");
+    return admittedOrder(order) ? Ok() : invalid(HomeError::UNRESOLVED_OFFSET, "invalid home word order");
+}
 Status offsetPolicy(const HomePrerequisites& p) {
     if (!p.auxiliaryQualified)
         return invalid(HomeError::AUXILIARY_REQUIRED, "existing active home auxiliary must be qualified");
@@ -86,14 +95,13 @@ Status offsetPolicy(const HomePrerequisites& p) {
             return p.zeroOffsetQualified ? Ok() : invalid(HomeError::UNRESOLVED_OFFSET, "zero offset must be qualified");
         if (p.auxiliary != HomingAuxiliary::KEEP_POSITION_SET_OFFSET)
             return invalid(HomeError::AUXILIARY_REQUIRED, "method 35 admits auxiliary 7 or 6 only");
-        if (!p.offsetQualified || !validOrder(p.offsetOrder))
+        if (!p.offsetQualified)
             return invalid(HomeError::UNRESOLVED_OFFSET, "offset encoding and end coordinate must be qualified");
-        return Ok();
+        return orderPolicy(p.offsetOrder);
     }
     if (!p.zeroOffsetQualified && !p.offsetQualified)
         return invalid(HomeError::UNRESOLVED_OFFSET, "zero offset or the offset encoding must be qualified");
-    if (p.auxiliary != HomingAuxiliary::KEEP_POSITION_SET_ZERO && !validOrder(p.offsetOrder))
-        return invalid(HomeError::UNRESOLVED_OFFSET, "auxiliary end coordinate needs a valid word order");
+    if (p.auxiliary != HomingAuxiliary::KEEP_POSITION_SET_ZERO) return orderPolicy(p.offsetOrder);
     return Ok();
 }
 Status inputReadiness(const HomePrerequisites& p, uint16_t inputs) {
@@ -240,6 +248,8 @@ Status prepareHome(HomeContext& output, const AxisConfig& axis, uint32_t id,
             "nonzero offset needs the measured offset encoding; method 35 admits it with auxiliary 6 only");
     const Status offset = offsetPolicy(p);
     if (!offset) return offset;
+    const Status order = zeroOffset ? Ok() : orderPolicy(p.offsetOrder); // A nonzero offset is written in this order.
+    if (!order) return order;
     if (request.searchSpeed < 5 || request.searchSpeed > 3000 || request.returnSpeed < 5 || request.returnSpeed > 300 ||
         request.rampTime < 30 || request.rampTime > 2000)
         return invalid(HomeError::INVALID_PARAMETERS, "home parameters exceed the conservative admitted raw subset");

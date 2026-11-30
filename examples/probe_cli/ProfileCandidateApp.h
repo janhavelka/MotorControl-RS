@@ -37,6 +37,8 @@ Probe::Action startProfileCandidate(void* context, uint32_t commandId, const Pro
     a.settingsRefusal = Probe::SettingsRefusal();
     if (!ESS::isValidAddress(candidate.address) || candidate.words[0] > 2000 || candidate.words[1] > 2000 ||
         candidate.words[2] > 3000 || static_cast<uint16_t>(candidate.wordOrder) > 1) return Probe::Action::INVALID;
+    // Wired bench 10 P3/E1: pair writes at order 1 are refused before TX.
+    if (candidate.wordOrder != ESS::WordOrder::HIGH_WORD_FIRST) return Probe::Action::UNSUPPORTED;
     if (!profileTargetInRange(candidate.words + 3, candidate.wordOrder)) return Probe::Action::TARGET_RANGE;
     auto& s = a.profileCandidate;
     if (s.view.operationId) return s.view.pending ? Probe::Action::BUSY : Probe::Action::RESULTS_FULL;

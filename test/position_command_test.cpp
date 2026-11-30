@@ -77,7 +77,12 @@ void rejectionAndRawAccess() {
     }
     assert(!m.prepareRelative(out, 0, 100, 10, 100));
     assert(!m.prepareRelative(out, 1, 100, 10, 10));
-    for (auto order : {E::WordOrder::HIGH_WORD_FIRST, E::WordOrder::LOW_WORD_FIRST}) {
+    { // Wired bench 10 P3/E1: order 1 target writes are refused before TX, output unchanged.
+        m.wordOrder = E::WordOrder::LOW_WORD_FIRST; const E::MoveContext kept = out;
+        const auto refused = m.prepareAbsolute(out, 1, 0x01234567, 10, 1000000);
+        assert(!refused && refused.code == Err::UNSUPPORTED && !std::memcmp(&kept, &out, sizeof(out)));
+    }
+    for (auto order : {E::WordOrder::HIGH_WORD_FIRST}) {
         m.wordOrder = order;
         assert(m.prepareAbsolute(out, 1, 0x01234567, 10, 1000000));
         assert(!out.prepared.displacementKnown && !out.reference.nativeKnown);
@@ -142,7 +147,7 @@ void acknowledgementEvidence() {
     assert(c.outcome == ActionOutcome::DEADLINE && c.uncertain);
 }
 void setupPolicies() {
-    for (auto order : {E::WordOrder::HIGH_WORD_FIRST, E::WordOrder::LOW_WORD_FIRST}) {
+    for (auto order : {E::WordOrder::HIGH_WORD_FIRST}) { // Order 1 writes are refused (above).
         for (unsigned difference = 0; difference < 7; ++difference) {
             auto m = motor(); m.setup = MoveSetup::VERIFY_AND_UPDATE; m.wordOrder = order;
             E::MoveContext c; E::PreparedMove w;

@@ -398,8 +398,9 @@ offset) at `0x0019` = 0.
   wired bench 12 ([below](#auxiliary-choices-and-offsets-with-moving-methods)).
 - The standalone application admits a nonzero offset with the home `offset`
   fact and `0x0019` known 0 in `read config`: method 35 with stored auxiliary 6,
-  or a moving method with any stored choice; otherwise `startHome` returns `unresolved`. Order 1 stays
-  refused: the offset did not follow `0x0019` = 1 within a power cycle
+  or a moving method with any stored choice; otherwise `startHome` returns `unresolved`. Order 1 is
+  refused before TX by the core (`prepareHome` and `checkHomeQualification`
+  return `UNSUPPORTED`, `UNRESOLVED_OFFSET` wherever the order is used): the offset did not follow `0x0019` = 1 within a power cycle
   ([paired writes](ess_pair_writes.md#measured-on-wired-bench-10)).
 
 Measured on drive 4 (model `0x4EEA`, firmware `0x0029`): E1 staged
@@ -425,7 +426,7 @@ choice to the end coordinate the home checks:
 
 `HomeContext::expectedKnown` (console `expected_known`) is false for the
 observed choices. Choices other than 7 decode the end pair in `offsetOrder`, so
-they need a valid word order. Method 35 keeps wired bench 10's subset. The
+they need `offsetOrder` 0; order 1 is refused before TX. Method 35 keeps wired bench 10's subset. The
 soft-limit enable route takes its reference from method 35 or from a moving
 method with auxiliary 7 (end coordinate 0). The measured coordinate of each
 choice with method 20 is in the [wired bench 12 report](reports/2026-11-19_wired_bench_12_switch_homing.md#h8-and-h9-auxiliary-choices-and-offsets).

@@ -110,7 +110,7 @@ void rawFramesAndBounds() {
 }
 void admittedNativeSnapshot() {
     for (bool relative : {false, true}) {
-        for (E::WordOrder order : {E::WordOrder::HIGH_WORD_FIRST, E::WordOrder::LOW_WORD_FIRST}) {
+        for (E::WordOrder order : {E::WordOrder::HIGH_WORD_FIRST}) { // Order 1 writes are refused before TX.
             auto intent = command(relative, order); auto c = prepare(intent);
             const Saved<E::StoredPositionQualification> stored(c.stored);
             assert(c.admission == E::MoveAdmission::NATIVE_INTENT && c.interruption == E::PositionInterruption::INTERRUPT_CURRENT);

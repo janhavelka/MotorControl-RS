@@ -237,7 +237,14 @@ void candidateComplete(uint32_t id,const Probe::ProfileCandidate& c,uint16_t bef
     candidateNoMotion();
 }
 void testCandidateAdmissionAndRetainedResults() {
-    for(const auto order:{ESS::WordOrder::HIGH_WORD_FIRST,ESS::WordOrder::LOW_WORD_FIRST}) {
+    { // Order 1 pair writes are refused before TX (wired bench 10 P3/E1).
+        candidateFresh(ESS::WordOrder::LOW_WORD_FIRST,7,0);
+        const auto before=hardware.writes; uint32_t unchanged=777;
+        const auto status=submitProfileCandidate(candidate(ESS::WordOrder::LOW_WORD_FIRST),unchanged);
+        assert(!status && status.detail==static_cast<int32_t>(Probe::Action::UNSUPPORTED));
+        assert(unchanged==777 && hardware.writes==before && !app->owner.pending() && candidateFrames.empty());
+    }
+    for(const auto order:{ESS::WordOrder::HIGH_WORD_FIRST}) {
         candidateFresh(order,order==ESS::WordOrder::HIGH_WORD_FIRST?0:7,order==ESS::WordOrder::HIGH_WORD_FIRST?7:0);
         const auto c=candidate(order); const auto before=hardware.writes;
         for(unsigned fault=0;fault<10;++fault) {

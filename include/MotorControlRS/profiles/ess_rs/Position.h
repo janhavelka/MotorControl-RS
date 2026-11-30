@@ -68,6 +68,8 @@ Status parsePositionProfile(const uint8_t*, std::size_t, uint8_t address,
 /** Stage only the reviewed 0x0021/5 profile. Does not change start speed or
  * trigger motion. Caller owns stationary admission, saved values and readback.
  * targetBits is read as two's complement and limited to +/-0x0FFFFFFF.
+ * Only order 0 (HIGH_WORD_FIRST) is admitted for this write; order 1 is
+ * unmeasured within a power cycle (wired bench 10 P3/E1).
  * Returns zero without changing the buffer for invalid values/order/capacity. */
 std::size_t buildWritePositionProfile(uint8_t address, const PositionProfile&,
                                      WordOrder, uint8_t*, std::size_t) noexcept;
@@ -99,7 +101,7 @@ struct MovePrerequisites {
      * Enables exact endpoint verification when RUNNING was missed. */
     bool positionFeedbackMatchesCommand = false;
     uint16_t accelerationTime = 0, decelerationTime = 0;
-    bool wordOrderKnown = false;
+    bool wordOrderKnown = false; ///< wordOrder must be known HIGH_WORD_FIRST; order 1 is refused before TX (UNSUPPORTED).
     bool startSpeedKnown = false;
     uint16_t startSpeed = 0; ///< Qualified native-RPM relation from existing 0x0020; plain ambiguous readback is insufficient. Never rewritten.
     WordOrder wordOrder = WordOrder::HIGH_WORD_FIRST;
@@ -234,7 +236,7 @@ struct PositionCommand {
     ReadTarget target;
     uint16_t subdivision = 0; ///< Caller-supplied active drive value; not inferred from target bits.
     PositionLimits limits;
-    WordOrder wordOrder = WordOrder::HIGH_WORD_FIRST;
+    WordOrder wordOrder = WordOrder::HIGH_WORD_FIRST; ///< Order 1 is refused before TX (UNSUPPORTED).
     uint16_t accelerationTime = 0, decelerationTime = 0, speedRpm = 0;
     MoveSetup setup = MoveSetup::WRITE_ALL;
     PositionInterruption interruption = PositionInterruption::IGNORE;

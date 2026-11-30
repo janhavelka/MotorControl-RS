@@ -255,13 +255,15 @@ void testAllPreparationGatesLeaveOutputUnchanged() {
 }
 void testSignWordOrderAndRange() {
     for (int64_t target : {int64_t(-0x0FFFFFFF), int64_t(-25), int64_t(25), int64_t(0x0FFFFFFF)}) {
-        for (Ess::WordOrder order : {Ess::WordOrder::HIGH_WORD_FIRST, Ess::WordOrder::LOW_WORD_FIRST}) {
-            auto p = prerequisites(); p.negativeTwosComplementVerified = true; p.wordOrder = order;
-            Ess::MoveContext c; assert(Ess::prepareMoveRelative(c, axis(), nullptr, 1, request(target), p, 100, 10000));
-            const uint32_t raw = static_cast<uint32_t>(target);
-            const unsigned high = order == Ess::WordOrder::HIGH_WORD_FIRST ? 3 : 4;
-            assert(c.words[high] == raw >> 16 && c.words[high == 3 ? 4 : 3] == (raw & 0xFFFF));
-        }
+        auto p = prerequisites(); p.negativeTwosComplementVerified = true;
+        Ess::MoveContext c; assert(Ess::prepareMoveRelative(c, axis(), nullptr, 1, request(target), p, 100, 10000));
+        const uint32_t raw = static_cast<uint32_t>(target);
+        assert(c.words[3] == raw >> 16 && c.words[4] == (raw & 0xFFFF));
+        // Wired bench 10 P3/E1: order 1 is refused before TX, outputs unchanged.
+        p.wordOrder = Ess::WordOrder::LOW_WORD_FIRST; const Saved<Ess::MoveContext> kept(c);
+        const Status refused = Ess::prepareMoveRelative(c, axis(), nullptr, 2, request(target), p, 100, 10000);
+        assert(!refused && refused.code == Err::UNSUPPORTED &&
+               refused.detail == static_cast<int32_t>(MoveError::STALE_CONFIGURATION)); kept.check(c);
     }
     auto a = axis(); a.nativeMinimum = std::numeric_limits<int64_t>::min(); a.nativeMaximum = std::numeric_limits<int64_t>::max();
     Ess::MoveContext c;
@@ -671,8 +673,13 @@ void testTypedPositionProfile() {
         Ess::PositionProfile profile; profile.startSpeed=30; profile.accelerationTime=100;
         profile.decelerationTime=200; profile.speed=60; profile.targetBits=0xFEDC1234;
         assert(Ess::buildReadPositionProfile(1,frame,sizeof(frame))==8 && frame[3]==0x20 && frame[5]==6);
-        assert(Ess::buildWritePositionProfile(1,profile,order,frame,sizeof(frame))==19);
-        assert(frame[1]==16 && frame[3]==0x21 && frame[5]==5 && frame[6]==10);
+        if (order == Ess::WordOrder::LOW_WORD_FIRST) { // Order 1 writes are refused; reads decode it.
+            uint8_t before[32]; std::memcpy(before,frame,sizeof(frame));
+            assert(!Ess::buildWritePositionProfile(1,profile,order,frame,sizeof(frame)) && !std::memcmp(before,frame,sizeof(frame)));
+        } else {
+            assert(Ess::buildWritePositionProfile(1,profile,order,frame,sizeof(frame))==19);
+            assert(frame[1]==16 && frame[3]==0x21 && frame[5]==5 && frame[6]==10);
+        }
         uint16_t target[2]; assert(Ess::encodeUint32(profile.targetBits,order,target,2));
         std::vector<uint8_t> bytes={1,3,12,0,30,0,100,0,200,0,60,
             uint8_t(target[0]>>8),uint8_t(target[0]),uint8_t(target[1]>>8),uint8_t(target[1])}; crc(bytes);
@@ -797,8 +804,8 @@ static void observeEndpointMove(Ess::MoveContext& c, int32_t position, uint16_t 
     assert(Ess::advanceMove(c, frame(c, b, at), at + 20));
 }
 static void testShortMoveEndpointEvidence() {
-    for (auto order : {Ess::WordOrder::HIGH_WORD_FIRST, Ess::WordOrder::LOW_WORD_FIRST}) {
-        auto c = prepareEndpointMove(order);
+    {
+        auto c = prepareEndpointMove();
         observeEndpointMove(c, 100); assert(c.state == ActionState::ACTIVE && !c.positionMatchEvidence.length); // Old arrival.
         observeEndpointMove(c, 110); assert(c.state == ActionState::ACTIVE); // Arbitrary movement is insufficient.
         observeEndpointMove(c, 125); assert(c.state == ActionState::ACTIVE && c.positionMatchEvidence.length == 19);
@@ -808,7 +815,7 @@ static void testShortMoveEndpointEvidence() {
         assert(c.state == ActionState::SUCCEEDED && c.lastObservation.length == 19);
         assert(c.positionMatchEvidence.step + 1 == c.lastObservation.step); noMoreWork(c);
     }
-    auto negative = prepareEndpointMove(Ess::WordOrder::LOW_WORD_FIRST, -100);
+    auto negative = prepareEndpointMove(Ess::WordOrder::HIGH_WORD_FIRST, -100);
     observeEndpointMove(negative, -75); observeEndpointMove(negative, -75); assert(negative.positionConfirmed);
     auto wrong = prepareEndpointMove(); observeEndpointMove(wrong, 125); observeEndpointMove(wrong, 125, 1, 0, true);
     assert(wrong.state == ActionState::FAILED && !wrong.positionConfirmed && wrong.status.code == Err::CRC_ERROR);

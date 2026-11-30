@@ -107,8 +107,10 @@ Measured on drives 1, 2 and 4 (model `0x4EEA`, firmware `0x0029`) on
   changed their words within the same power cycle. A +500 home offset staged
   low word first [500,0] ended with the coordinate [500,0], which is
   `0x01F40000` read high first: the offset does not follow `0x0019`. Whether order 1 takes effect
-  after a save and restart is unmeasured (prompt 17). Order 1 is refused for
-  every pair write.
+  after a save and restart is unmeasured (prompt 17). Every typed pair write
+  refuses order 1 before TX in the library: moves, native position commands,
+  `buildWritePositionProfile`, the home offset, limits and stored targets.
+  Reads still decode either order; order-1 reads are not witnessed.
 
 ### Measured on wired bench 13
 

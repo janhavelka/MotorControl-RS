@@ -267,7 +267,7 @@ void testHomeOffset() {
     }
     assert(drives[4].regs[0x35] == 0x0001 && drives[4].regs[0x36] == 0xE240); // 123456 high word first.
     // Order 1: refused (measured: 0x0019 = 1 is not applied to the offset in RAM).
-    drives[4].regs[0x19] = 1; selectAndRead(4); qualifyHome("offset"); contains("\"ok\":true");
+    drives[4].regs[0x19] = 1; selectAndRead(4); qualifyHome("offset"); contains("qualification_rejected");
     refused("home 35 60 30 100 500", "unresolved", 4);
     // Auxiliary 3 is refused at qualification (E2), any other drive works the same way.
     drives[4].regs[0x19] = 0; drives[4].regs[0x30] = 3; selectAndRead(4);

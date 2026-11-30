@@ -343,8 +343,15 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   held hardware limit (L5b), not run; away starts stay refused.
 - [ ] Establish whether `0x0019` = 1 takes effect after a save and restart
   (prompt 17). Within one power cycle it changed no position, target or offset
-  interpretation (wired bench 10 P3, P3D, E1). Order 1 stays refused for every
-  pair write.
+  interpretation (wired bench 10 P3, P3D, E1). Every typed pair write (moves,
+  native commands, profile builder, home offset, limits, stored targets)
+  refuses order 1 before TX in the library since standalone 04 c1. Pair reads
+  decoded at order 1 are not witnessed either.
+- [ ] FC10 pair atomicity and partial-failure semantics (vendor question;
+  standalone 04). Not documented and not measured for any window; the library
+  treats an unconfirmed pair write as unknown and never replays it.
+- [ ] W0b stored-target sign witness (owner; needs a drive-side stop on a free
+  terminal). Negative stored PT targets stay refused until then.
 - [ ] Resolve method 18's conflicting signal captions and collision methods
   -4..-1's missing trajectory/encoding. The 30 implemented methods keep their
   qualification guards. See [method dispositions](ess_homing_methods.md).

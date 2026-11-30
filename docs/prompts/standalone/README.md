@@ -1,7 +1,7 @@
 # Standalone ESS completion and qualification
 
 Prepared 2026-10-23; status reviewed 2026-11-16. **Stages 01, 02, 15 and 16 are COMPLETE (software).
-Stages 03, 05, 07, 11 and 14 are PARTIAL. Stages 04, 06, 08-10, 12, 13
+Stages 03, 04, 05, 07, 11 and 14 are PARTIAL. Stages 06, 08-10, 12, 13
 and 17 are NOT STARTED.**
 Stage 01's parameter reads are complete. The corrections and owner decisions of
 the [2 November code and promptset audit](../../reports/2026-11-02_standalone_promptset_audit.md)

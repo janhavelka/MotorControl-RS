@@ -154,7 +154,7 @@ uint32_t retainedProbe(uint32_t correlation) {
 }
 
 void testProductionPathAndCopiedResults() {
-    for (bool relative : {false,true}) for (bool lowOrder : {false,true}) {
+    for (bool relative : {false,true}) for (bool lowOrder : {false}) { // Order 1 moves are refused before TX.
         fresh(); baseline(lowOrder); const auto old=original(relative); startOriginal(old,relative);
         const auto setup=view(old).moveContext->stagingEvidence;
         const auto trigger=view(old).moveContext->triggerEvidence;

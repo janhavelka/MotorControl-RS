@@ -78,8 +78,10 @@ struct HomeRequest {
  * choices other than 7 decode it in offsetOrder (the active 0x0019 of the same
  * read generation). offsetQualified states that the offset pair encoding at
  * offsetOrder and the chosen auxiliary's end coordinate are qualified for this
- * target; wired bench 10 measured the encoding on 0x4EEA/0x0029. The operation
- * never writes auxiliary or I/O settings.
+ * target; wired bench 10 measured the encoding on 0x4EEA/0x0029. Wherever the
+ * order is used (nonzero offset, or a choice other than 7), offsetOrder must be
+ * HIGH_WORD_FIRST: order 1 is refused before TX (bench 10 E1 read [500,0] at
+ * order 1 as 0x01F40000). The operation never writes auxiliary or I/O settings.
  * referenceSemanticsQualified establishes the homing-zero/current-position
  * relation to actual command coordinates; raw zero alone cannot establish it. */
 struct HomePrerequisites {

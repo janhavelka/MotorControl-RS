@@ -249,7 +249,15 @@ void ptTargets() {
     assert(c.outcome == E::DriverOutcome::READBACK_MISMATCH && c.uncertain);
     // Bounds of the promoted claim: 0 and 0x0FFFFFFF admitted, above refused, negative unsupported.
     for (int64_t value : {int64_t(0), int64_t(E::DRIVER_LIMIT_MAGNITUDE)}) { auto ok = update(targetRequest(value, 16)); (void)ok; }
-    reject(targetRequest(int64_t(E::DRIVER_LIMIT_MAGNITUDE) + 1), prerequisites(targetRequest(1)));
+    { // Range refusal from the exact out-of-range request, so no binding mismatch can decide it.
+        const auto above = targetRequest(int64_t(E::DRIVER_LIMIT_MAGNITUDE) + 1);
+        E::DriverContext c; c.operationId = 999; Saved<E::DriverContext> saved(c);
+        const auto status = E::prepareSegmentSettings(c, target(), 12, above, prerequisites(above), 200, 9000);
+        assert(!status && status.code == Err::INVALID_CONFIG &&
+               status.detail == static_cast<int32_t>(E::DriverError::INVALID_CANDIDATE) &&
+               !std::strcmp(status.msg, "PT target outside 0..0x0FFFFFFF"));
+        saved.check(c);
+    }
     reject(targetRequest(-200), prerequisites(targetRequest(-200)), Err::UNSUPPORTED);
     // Word order 1 or unknown: refused before TX; order 1 is never promoted.
     auto p = prerequisites(r); p.wordOrder = E::WordOrder::LOW_WORD_FIRST; reject(r, p, Err::UNSUPPORTED);
@@ -274,16 +282,21 @@ void ptTargetReplyFailures() {
     const auto r = targetRequest(100000);
     std::vector<uint8_t> exception = {1, 0x90, 2}; crc(exception);
     std::vector<uint8_t> wrongEcho = {1, 0x10, 0x00, 0x6D, 0x00, 0x02}; crc(wrongEcho);
+    std::vector<uint8_t> wrongCount = {1, 0x10, 0x00, 0x6C, 0x00, 0x01}; crc(wrongCount);
     std::vector<uint8_t> shortAck = {1, 0x10, 0x00, 0x6C, 0x00, 0x02}; crc(shortAck); shortAck.pop_back();
-    for (const auto* bytes : {&exception, &wrongEcho, &shortAck}) {
+    for (const auto* bytes : {&exception, &wrongEcho, &wrongCount, &shortAck}) {
         auto c = update(r);
+        auto& out = c.progress[3]; // Prefilled, so "unchanged" differs from "zeroed".
+        out.readbackWords[0] = 0xA5A5; out.readbackWords[1] = 0x5A5A; out.readback = 0xA5A5;
         auto e = frame(c, *bytes, c.servicedUs + 2); e.transport.txAccepted = 13;
         assert(E::advanceDriver(c, e, c.servicedUs + 4));
         const bool rejected = bytes == &exception;
         assert(c.state == ReadState::FAILED && c.outcome == E::DriverOutcome::REPLY_ERROR);
-        assert(!c.progress[3].readbackKnown && c.progress[3].readbackWords[0] == 0 && c.progress[3].readbackWords[1] == 0);
-        assert(c.progress[3].execution == (rejected ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
-        assert(c.uncertain == !rejected);
+        assert(!out.acknowledged && !out.readbackKnown && out.readbackWords[0] == 0xA5A5 &&
+               out.readbackWords[1] == 0x5A5A && out.readback == 0xA5A5);
+        assert(out.execution == (rejected ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
+        assert(c.uncertain == !rejected && c.effects == field(E::DriverField::SEGMENT_PULSE_TARGET));
+        assert(work(c).kind == E::ActionWork::DONE); // Nothing is resent.
     }
 }
 void readFailuresAndLifetime() {

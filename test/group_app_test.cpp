@@ -55,7 +55,7 @@ void addDrive(uint8_t address) {
     drive.regs[0x0000] = 0x4EEA; drive.regs[0x0001] = 0x0029; drive.regs[0x0002] = address; drive.regs[0x0003] = 0;
     drive.regs[0x0007] = 1; // In position, enabled, no alarm.
     drive.regs[0x0010] = 0; drive.regs[0x0011] = 1000; // Direction, subdivision.
-    drive.regs[0x0013] = address; drive.regs[0x0019] = 1; // Custom node; word order known.
+    drive.regs[0x0013] = address; drive.regs[0x0019] = 0; // Custom node; word order known (order 1 moves are refused).
     drive.regs[0x0040] = 0; drive.regs[0x0041] = 1; drive.regs[0x0042] = 2; drive.regs[0x0043] = 3; drive.regs[0x0044] = 0;
     drive.regs[0x0100] = 2; drive.regs[0x0101] = 4000;
     drive.regs[0x0020] = 10; drive.regs[0x0021] = 100; drive.regs[0x0022] = 100; drive.regs[0x0023] = 60; // Profile.
@@ -597,7 +597,8 @@ void testStagedMoveStagesAllBeforeStarts() {
     assert(count(isStageFrame, from) == 6 && lastStage < firstStart && startsBackToBack(from, 3));
     // The start relies on the staged words: each drive holds exactly them.
     for (const auto address : {1, 2, 4}) {
-        assert(drives[static_cast<uint8_t>(address)].regs[0x0023] == 60 && drives[static_cast<uint8_t>(address)].regs[0x0024] == 200);
+        assert(drives[static_cast<uint8_t>(address)].regs[0x0023] == 60 &&
+               drives[static_cast<uint8_t>(address)].regs[0x0024] == 0 && drives[static_cast<uint8_t>(address)].regs[0x0025] == 200);
         assert(memberResult(id, address).setupExecution == ActionExecution::NOT_TRANSMITTED);
     }
     noWriteOutside({1, 2, 4}, from);
@@ -608,7 +609,7 @@ void testStagingFailureSendsNoStart() {
     for (const auto policy : {Policy::STOP_FAST, Policy::LEAVE}) for (unsigned failure = 0; failure < 2; ++failure) {
         fresh(); readyGroup();
         const auto from = frames.size();
-        if (failure == 0) drives[2].ignoredWrite = 0x0024; // Readback differs from the staged words.
+        if (failure == 0) drives[2].ignoredWrite = 0x0025; // Readback differs from the staged words (low word).
         else dropReply = [](const std::vector<uint8_t>& f) { return f[0] == 2 && f[1] == 16; }; // Lost stage reply.
         uint32_t id = 0;
         assert(submitGroupMove(groupMove(policy), id));
@@ -1148,7 +1149,7 @@ void testSelectedAxisStageThenStoredStart() {
     assert(!copyPositionStage(stage + 1, view));
     runUntil([&] { return copyPositionStage(stage, view) && !view.pending; });
     assert(view.staged && view.execution == ActionExecution::ACKNOWLEDGED && view.readbackKnown && view.txComplete);
-    assert(count(isStageFrame, from) == 2 && count(isAnyStart, from) == 0 && drives[1].regs[0x0024] == 150);
+    assert(count(isStageFrame, from) == 2 && count(isAnyStart, from) == 0 && drives[1].regs[0x0024] == 0 && drives[1].regs[0x0025] == 150);
     assert(drives[1].regs[0x0020] == 10); // Start speed is never written.
     // The stored start sends only the start word.
     from = frames.size();
@@ -1312,7 +1313,7 @@ void testMemberIntentMappingAndCopiedFrames() {
     for (const auto mode : {Mode::STAGED, Mode::SEQUENTIAL}) {
         fresh();
         drives[1].regs[0x0011] = 1000; drives[2].regs[0x0011] = 2000; drives[4].regs[0x0011] = 4000;
-        drives[2].regs[0x0019] = 0; // High word first, unlike the other members.
+        drives[2].regs[0x0019] = 0; // Every member high word first: order 1 moves are refused before TX.
         readyGroup();
         auto request = memberMoves({4, 1, 2}, Policy::LEAVE, mode);
         memberMove(request, 1).position.value = Rational(65538);
@@ -1326,9 +1327,9 @@ void testMemberIntentMappingAndCopiedFrames() {
         for (auto& intent : request.members) { intent.address = 99; intent.move.position.value = Rational(9999); }
         runUntil([&] { return terminalGroup(id); }, 2000000);
         assert(groupOp(id).result.ok && groupOp(id).result.individual);
-        exactStage(1, 60, 0x0002, 0x0001, from);
+        exactStage(1, 60, 0x0001, 0x0002, from);
         exactStage(2, 80, 0xFFFE, 0xFFFD, from);
-        exactStage(4, 100, 37, 0, from);
+        exactStage(4, 100, 0, 37, from);
         const int64_t targets[] = {65538, -65539, 37};
         std::vector<uint8_t> startOrder;
         std::size_t lastStage = 0, firstStart = frames.size();
@@ -1413,7 +1414,7 @@ void testMemberScalesAreIndependent() {
     assert(groupOp(id).result.ok);
     assert(memberResult(id, 1).effectiveNative == 500 && memberResult(id, 2).effectiveNative == -500 &&
         memberResult(id, 4).effectiveNative == 1500);
-    exactStage(1, 60, 500, 0, from); exactStage(2, 60, 0xFE0C, 0xFFFF, from); exactStage(4, 60, 1500, 0, from);
+    exactStage(1, 60, 0, 500, from); exactStage(2, 60, 0xFFFF, 0xFE0C, from); exactStage(4, 60, 0, 1500, from);
     assert(releaseOperation(id));
     // A new declaration does not infer scales or origins from raw registers.
     readyGroup();

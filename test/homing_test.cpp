@@ -1310,7 +1310,7 @@ static void testNonzeroOffset() {
     using Order = Ess::WordOrder;
     struct Case { int64_t offset; Order order; uint16_t staged[2]; };
     const Case cases[] = {{500, Order::HIGH_WORD_FIRST, {0x0000, 0x01F4}}, {-500, Order::HIGH_WORD_FIRST, {0xFFFF, 0xFE0C}},
-                          {500, Order::LOW_WORD_FIRST, {0x01F4, 0x0000}}, {0x0FFFFFFF, Order::HIGH_WORD_FIRST, {0x0FFF, 0xFFFF}},
+                          {0x0FFFFFFF, Order::HIGH_WORD_FIRST, {0x0FFF, 0xFFFF}},
                           {-0x0FFFFFFF, Order::HIGH_WORD_FIRST, {0xF000, 0x0001}}, {0, Order::HIGH_WORD_FIRST, {0, 0}}};
     for (const auto& k : cases) {
         auto p = offsetPrerequisites(k.order); auto r = request(); r.offset = k.offset;
@@ -1362,6 +1362,24 @@ static void testNonzeroOffset() {
     auto p = offsetPrerequisites(static_cast<Order>(2)); auto r = request(); r.offset = 500;
     const Saved<Ess::HomeContext> saved(c);
     assert(!Ess::prepareHome(c, axis(), 12, r, p, 100, 10000, options())); saved.check(c);
+    // Order 1 is refused before TX wherever the order is used: wired bench 10 E1
+    // staged [500,0] at order 1 and the drive held 0x01F40000. Method 35 with
+    // auxiliary 6, a moving method with a nonzero offset and auxiliary 7, and a
+    // moving method decoding its end pair with a zero offset.
+    struct OrderCase { Ess::HomingMethod method; Aux auxiliary; int64_t offset; };
+    const OrderCase orderCases[] = {{Ess::HomingMethod::METHOD_35, Aux::KEEP_POSITION_SET_OFFSET, 500},
+                                    {Ess::HomingMethod::METHOD_33, Aux::KEEP_POSITION_SET_ZERO, 500},
+                                    {Ess::HomingMethod::METHOD_33, static_cast<Aux>(4), 0}};
+    for (const auto& k : orderCases) {
+        auto q = prerequisites(k.method); q.auxiliary = k.auxiliary; q.offsetQualified = k.offset != 0;
+        auto rr = request(k.method); rr.offset = k.offset;
+        { Ess::HomeContext admitted; assert(Ess::prepareHome(admitted, axis(), 12, rr, q, 100, 10000, options())); }
+        q.offsetOrder = Order::LOW_WORD_FIRST;
+        const Saved<Ess::HomeContext> unchanged(c);
+        const auto status = Ess::prepareHome(c, axis(), 12, rr, q, 100, 10000, options());
+        assert(!status && status.code == Err::UNSUPPORTED &&
+               status.detail == static_cast<int32_t>(Ess::HomeError::UNRESOLVED_OFFSET)); unchanged.check(c);
+    }
     p.auxiliaryQualified = false; p.offsetOrder = Order::HIGH_WORD_FIRST;
     assert(Ess::checkHomeQualification(p, 100).detail == static_cast<int32_t>(Ess::HomeError::AUXILIARY_REQUIRED));
 }

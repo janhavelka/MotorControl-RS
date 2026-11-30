@@ -7,8 +7,15 @@
 - Queue prompt 5 (standalone 04, paired values): native tests for a failed FC10
   pair reply (exception, wrong start or count echo, short reply) on the soft-limit
   and stored PT target setters, and a one-word pair readback. Each ends
-  `REPLY_ERROR`, publishes no readback words and sends no further pair. No code
-  change.
+  `REPLY_ERROR`, publishes no readback words and sends no further pair. Fix
+  round c1 adds a wrong count echo for stored targets, prefilled unchanged-output
+  checks and the stored-target upper bound refused from the exact request.
+- Behavior change (queue prompt 5 c1): every typed pair write refuses word order 1
+  (`0x0019` = 1) before TX. Typed and native position moves and the standalone
+  profile candidate return `UNSUPPORTED`, `buildWritePositionProfile` returns 0,
+  and `prepareHome`/`checkHomeQualification` refuse order 1 wherever the offset
+  order is used. Wired bench 10 P3/E1 showed the drive reads pairs high word first
+  within a power cycle at order 1. Reads still decode either order.
 - Queue prompt 4 (standalone 03, N05 evidence): `position interrupt` and
   `submitPositionInterrupt` refuse before TX as `original_stopped`
   (`Probe::Action::ORIGINAL_STOPPED`). The rule is RUNNING clear in a current checked
