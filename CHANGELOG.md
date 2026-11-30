@@ -4,6 +4,11 @@
 
 ### Added
 
+- Queue prompt 5 (standalone 04, paired values): native tests for a failed FC10
+  pair reply (exception, wrong start or count echo, short reply) on the soft-limit
+  and stored PT target setters, and a one-word pair readback. Each ends
+  `REPLY_ERROR`, publishes no readback words and sends no further pair. No code
+  change.
 - Queue prompt 4 (standalone 03, N05 evidence): `position interrupt` and
   `submitPositionInterrupt` refuse before TX as `original_stopped`
   (`Probe::Action::ORIGINAL_STOPPED`). The rule is RUNNING clear in a current checked

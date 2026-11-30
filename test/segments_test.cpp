@@ -268,6 +268,24 @@ void ptTargets() {
     // Never a speed record or the start-speed record.
     auto other = targetRequest(100); other.group = E::DriverGroup::SPEED_SEGMENT; reject(other, prerequisites(other));
 }
+// Standalone 04: a rejected, wrongly echoed or short stored-target FC10 reply
+// ends the sequence with REPLY_ERROR and publishes no readback words.
+void ptTargetReplyFailures() {
+    const auto r = targetRequest(100000);
+    std::vector<uint8_t> exception = {1, 0x90, 2}; crc(exception);
+    std::vector<uint8_t> wrongEcho = {1, 0x10, 0x00, 0x6D, 0x00, 0x02}; crc(wrongEcho);
+    std::vector<uint8_t> shortAck = {1, 0x10, 0x00, 0x6C, 0x00, 0x02}; crc(shortAck); shortAck.pop_back();
+    for (const auto* bytes : {&exception, &wrongEcho, &shortAck}) {
+        auto c = update(r);
+        auto e = frame(c, *bytes, c.servicedUs + 2); e.transport.txAccepted = 13;
+        assert(E::advanceDriver(c, e, c.servicedUs + 4));
+        const bool rejected = bytes == &exception;
+        assert(c.state == ReadState::FAILED && c.outcome == E::DriverOutcome::REPLY_ERROR);
+        assert(!c.progress[3].readbackKnown && c.progress[3].readbackWords[0] == 0 && c.progress[3].readbackWords[1] == 0);
+        assert(c.progress[3].execution == (rejected ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
+        assert(c.uncertain == !rejected);
+    }
+}
 void readFailuresAndLifetime() {
     auto c=read(); auto b=reply({0x1234,0x5678,0xFFFF,50,50}); supply(c,b); b.assign(b.size(),0);
     E::SegmentObservation out; assert(E::getSegment(c,out)&&out.speed==0xFFFF&&!(out.knownFields&field(E::DriverField::SEGMENT_SPEED)));
@@ -297,5 +315,5 @@ static void testOptionalAgePolicy() {
     assert(!E::prepareSegmentSettings(c, target(), 12, r, p, 100000, 110000)); saved.check(c);
 }
 int main() {
-    ptTargets();
+    ptTargets(); ptTargetReplyFailures();
     testOptionalAgePolicy(); admissionPrecedence(); layouts(); rangesAndPolicies(); progressAndFailure(); readFailuresAndLifetime(); }

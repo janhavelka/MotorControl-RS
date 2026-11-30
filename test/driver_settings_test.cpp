@@ -300,6 +300,32 @@ void testSoftLimitPairs() {
     assert(!Ess::buildWriteMultipleRegisters(1, 0x35, four, 2, bytes, sizeof(bytes)));
     assert(Ess::buildWriteMultipleRegisters(1, 0x39, four, 2, bytes, sizeof(bytes)) == 13);
 }
+// Standalone 04: a failed FC10 pair reply (exception, wrong start or count echo,
+// short reply) or a one-word pair readback ends the sequence with REPLY_ERROR,
+// publishes no readback words and never transmits the second pair.
+void testSoftLimitPairReplyFailures() {
+    auto r = request(128 | 256); r.positiveLimit = 0x00010002; r.negativeLimit = -500;
+    const auto p = prerequisites();
+    std::vector<uint8_t> exception = {1, 0x90, 2}; crc(exception);
+    std::vector<uint8_t> wrongStart = {1, 0x10, 0, 0x39, 0, 2}; crc(wrongStart);
+    std::vector<uint8_t> wrongCount = {1, 0x10, 0, 0x37, 0, 1}; crc(wrongCount);
+    std::vector<uint8_t> shortAck = pairAck(0x37); shortAck.pop_back();
+    for (const auto* bytes : {&exception, &wrongStart, &wrongCount, &shortAck}) {
+        Ess::DriverContext c; assert(Ess::prepareDriverSettings(c, target(), 12, r, p, 200, 9000));
+        supplyPair(c, *bytes);
+        const auto expected = bytes == &exception ? ActionExecution::REJECTED : ActionExecution::UNKNOWN;
+        assert(c.state == ReadState::FAILED && c.outcome == Ess::DriverOutcome::REPLY_ERROR);
+        assert(c.progress[7].execution == expected && !c.progress[7].acknowledged && !c.progress[7].readbackKnown);
+        assert(c.progress[7].readbackWords[0] == 0 && c.progress[7].readbackWords[1] == 0);
+        assert(c.progress[8].execution == ActionExecution::NOT_TRANSMITTED && c.effects == 128u);
+        assert(c.uncertain == (expected == ActionExecution::UNKNOWN));
+        assert(work(c).kind == Ess::ActionWork::DONE);
+    }
+    Ess::DriverContext c; assert(Ess::prepareDriverSettings(c, target(), 12, r, p, 200, 9000));
+    supplyPair(c, pairAck(0x37)); supplyPair(c, reply({1}));
+    assert(c.outcome == Ess::DriverOutcome::REPLY_ERROR && c.progress[7].acknowledged && !c.progress[7].readbackKnown &&
+           c.progress[7].readbackWords[0] == 0 && c.uncertain && c.effects == 128u);
+}
 void testProgressNoRollbackAndCopiedStorage() {
     auto p = prerequisites(); auto r = request(127); r.wordOrder = Ess::WordOrder::LOW_WORD_FIRST;
     Ess::DriverContext c; assert(Ess::prepareDriverSettings(c, target(), 12, r, p, 200, 9000));
@@ -837,7 +863,7 @@ int main() {
     testWriteClosureBoundaries();
     testOptionalAgePolicy();
     testAdmissionPrecedenceAndAliasing();
-    testReadAndPairOrder(); testWholeCandidateAndPrerequisites(); testLimitDependencies(); testSoftLimitPairs();
+    testReadAndPairOrder(); testWholeCandidateAndPrerequisites(); testLimitDependencies(); testSoftLimitPairs(); testSoftLimitPairReplyFailures();
     testProgressNoRollbackAndCopiedStorage(); testFaultsCancellationAndExpiry();
     testUnconfirmedReadEvidence();
     testPositionStartSpeedSelectionAndAdmission();
