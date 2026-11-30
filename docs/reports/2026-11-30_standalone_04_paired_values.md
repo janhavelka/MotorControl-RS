@@ -164,7 +164,15 @@ covered them only for FC06 writes.
 
 ## Commits and CI
 
-The lead owns Git and CI; this session made no commit, push or dispatch.
+The lead owns Git and CI.
+
+| Commit | Content | CI |
+| --- | --- | --- |
+| `cd82e29` | stage a: queue row in progress (no code) | 46392933323, green |
+| `dd1a7b2` | stage b: per-pair disposition, pair-reply failure tests for soft limits and stored targets, this report | 46403648911, green |
+| `369485f` | stage c: order 1 refused before TX for typed moves and home offset writes, evidence kinds per pair, stronger pair-reply tests | 46417680692, green |
+
+The closeout commit that adds the `369485f` row and marks queue row 5 complete is documentation only.
 
 ## Fix round c1
 
