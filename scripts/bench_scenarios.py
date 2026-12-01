@@ -69,7 +69,7 @@ FOLDER_SCENARIOS = {
               '(relay2) and X2 = 3 (relay1) as found, 0x0017 per case through driver set over-limit, Y0 = 2 unless '
               '--polls-only, interlocked relay ONs (named running member, effect limit), read-state samples through '
               'the hold, the release and 2 s after, bits 4-6, alarm and recovery per trial; restoration',
-    'switch': 'wired bench 12: switch homing cases (--cases H0..H13, L8) on one drive (--address) with host-driven '
+    'switch': 'wired bench 12: switch homing cases (--cases H0..H9, H12, H13, L8) on one drive (--address) with host-driven '
               'switches: origin X0 (mosfet1), positive limit X1 (relay2), negative limit X2 (relay1) emulated from '
               'read-state positions (window mode, bound, preflight, live budget, travel guard), stored auxiliary per '
               'case through home auxiliary, the homing words staged by each home; restoration from the baseline',

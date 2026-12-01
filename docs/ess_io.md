@@ -416,7 +416,7 @@ Read settings and live I/O, declare the terminal facts, install them, then
 submit the ordinary `io set` or programmatic settings request. A successful
 installation sends no motor traffic and does not execute its candidate.
 
-The 27 implemented switch-homing methods need exact checked assignments,
+The 28 implemented switch-homing methods need exact checked assignments,
 declared connected inputs and externally supplied fixture qualification.
 Completion uses the [qualified status/zero contract](ess_homing.md); polled
 logical levels may miss edges and do not prove the physical trajectory.

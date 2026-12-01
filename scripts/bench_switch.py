@@ -266,14 +266,16 @@ def classify_speed(speed: float | None, v_high: float, v_low: float) -> str | No
 def final_check(g: dict, edges: list, final: int, segs: list) -> dict:
     """Final position against the method's last reference edge.
 
-    The reference switch is the origin (or the limit for 1, 2, 17). Its last
-    emulated edge before completion is the reference edge; the drive stops on
+    The reference switch is the origin (or the limit for 1, 2, 17, 18). Its last
+    emulated edge before completion (for a limit, its release) is the reference edge; the drive stops on
     the travel side within dx plus FINAL_MARGIN, or within one revolution more
     when the method uses internal Z.
     """
     row = METHODS[g["method"]]
     output = "mosfet1" if row["reference"] == "origin" else LINES[row["limit"]][0]
-    mine = [e for e in edges if e["output"] == output and e.get("switched")]
+    # A limit reference is its release; an assertion edge is not a reference.
+    mine = [e for e in edges if e["output"] == output and e.get("switched") and
+            (row["reference"] == "origin" or e.get("level") is False)]
     if not mine or not segs:
         return {"ok": False, "reason": "no reference edge or no travel", "edge": None}
     edge = mine[-1]
@@ -285,6 +287,16 @@ def final_check(g: dict, edges: list, final: int, segs: list) -> dict:
             "distance": distance, "limit": limit, "direction": direction,
             "reason": None if ok else "final %d is %d past boundary %d (allowed %d..%d)%s" % (
                 final, distance, edge["boundary"], -FINAL_MARGIN, limit, "" if edge.get("valid") else "; edge invalid")}
+
+
+def refused_trial(trial: dict, reason: str, sw=None) -> dict:
+    """A trial refused before the trigger: outputs off, no live objects, a NOT RUN verdict."""
+    trial["refused"] = reason
+    if sw is not None:
+        trial["outputs_off"] = sw.release_all()
+    trial.pop("switch", None)
+    trial["verdict"] = branch_verdict(trial)
+    return trial
 
 
 def branch_verdict(trial: dict) -> dict:
@@ -342,6 +354,7 @@ class Switcher:
     def __init__(self, live, g, v_high, v_low, budget, home_id, pre):
         self.live, self.console, self.g = live, live.console, g
         self.v_high, self.v_low, self.budget = v_high, v_low, budget
+        self.last_valid = time.monotonic()
         self.ceiling = v_high * SPEED_CEILING
         self.v_seen = 0.0
         self.home_id, self.pre = home_id, pre
@@ -456,7 +469,12 @@ class Switcher:
         """One cycle: a sample, the guard, the live checks and any level change. False ends the loop."""
         s = self.sample()
         if s is None:
+            # No usable position: the guard cannot act, so the gap budget bounds how long that may last.
+            if time.monotonic() - self.last_valid > self.budget["gap_ms"] / 1000.0:
+                self.stop("no usable position sample within G (%s ms)" % self.budget["gap_ms"])
+                return False
             return True
+        self.last_valid = time.monotonic()
         x = s["track"]
         lo, hi = self.g["guard"]
         if not lo <= x <= hi:
@@ -616,8 +634,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     refusal = preflight(g, max(v_high, v_low), budget)
     trial["preflight"] = refusal
     if refusal:
-        trial["refused"] = refusal
-        return trial
+        return refused_trial(trial, refusal)
     home = live.checked("home-read", address=address)
     h = home["homing_parameters"]
     trial["auxiliary"] = h["raw_auxiliary"]
@@ -641,18 +658,14 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     sw.renew()
     installed = live.call("home-qualification-install", host_args=(str(method), str(search), str(returning), str(ramp), *facts))
     if not installed.get("ok"):
-        trial["refused"] = "home qualification install: %s" % installed.get("result")
-        sw.release_all()
-        return trial
+        return refused_trial(trial, "home qualification install: %s" % installed.get("result"), sw)
     pre = stop.pre_start(live, address)
     sw.renew()
     args = (str(method), str(search), str(returning), str(ramp), "zero" if offset == 0 else str(offset))
     handle = live.console.begin("home", home_args=args, address=address, timeout_s=max(live.timeout, 45))
     trial["command"] = "home " + " ".join(args)
     if not handle.accepted:
-        trial["refused"] = "home: %s" % (live.console.wait(handle).get("result"))
-        sw.release_all()
-        return trial
+        return refused_trial(trial, "home: %s" % (live.console.wait(handle).get("result")), sw)
     sw.home_id, sw.pre = handle.operation_id, pre
     trial["operation_id"] = handle.operation_id
     began = time.monotonic()
@@ -684,8 +697,10 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
         last = sw.sample()
     # Wired bench 12 H6: the home's observation deadline ends observation, not the
     # search. A drive still moving after any terminal takes the stop path.
-    if last is not None and still_moving(last) and sw.stop_path is None and not stop_during:
-        sw.stop("still moving after the home terminal (%s)" % terminal.get("outcome"))
+    # A missing last sample is unknown motion, not standstill.
+    if (last is None or still_moving(last)) and sw.stop_path is None and not stop_during:
+        sw.stop("%s after the home terminal (%s)" % ("still moving" if last else "no position sample",
+                                                       terminal.get("outcome")))
         trial["stopped_after_terminal"] = True
     trial["outputs_off"] = sw.release_all()
     st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, on_sample=lambda r: sw._add(r, "end"))

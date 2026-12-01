@@ -186,6 +186,14 @@ class LiveChecks(unittest.TestCase):
         self.assertFalse(s.step())
         self.assertIn("travel guard", stops[0])
 
+    def test_missing_samples_stop_after_the_gap_budget(self):
+        s, live, gpio, stops = switcher([(0, 0)])
+        s.sample = lambda: None
+        self.assertTrue(s.step())  # Within G: keep sampling.
+        s.last_valid -= BUDGET["gap_ms"] / 1000.0 + 0.01
+        self.assertFalse(s.step())
+        self.assertIn("no usable position sample", stops[0])
+
     def test_coordinate_change_freezes(self):
         track = [(2980, 0), (3005, 100000), (3030, 200000), (0, 300000), (25, 400000)]
         s, live, gpio, stops = switcher(track)
@@ -303,6 +311,20 @@ class Analysis(unittest.TestCase):
         self.assertEqual(sw.branch_verdict(dict(trial, edges=bad))["drive-reported"], "indeterminate")
         self.assertEqual(sw.branch_verdict({"method": 24, "branch": "approaching", "refused": "x"})["drive-reported"],
                          "NOT RUN")
+        # A limit reference is its release: an assertion edge alone does not pass.
+        g18 = sw.geometry(18, "approaching", 0)
+        on = {"output": "relay2", "level": True, "boundary": 3000, "dx": 80.0, "valid": True, "switched": True}
+        off = dict(on, level=False, boundary=2999)
+        self.assertFalse(sw.final_check(g18, [on], 2960, [{"sign": -1}])["ok"])
+        self.assertTrue(sw.final_check(g18, [on, off], 2960, [{"sign": -1}])["ok"])
+        # A refused trial gets a NOT RUN verdict and no live object.
+        class Sw:
+            def release_all(self):
+                return True
+        refused = sw.refused_trial({"method": 18, "branch": "active", "switch": Sw()}, "home: refused", Sw())
+        self.assertEqual(refused["verdict"]["drive-reported"], "NOT RUN")
+        self.assertNotIn("switch", refused)
+        self.assertTrue(refused["outputs_off"])
         # Internal Z: one revolution more is allowed.
         self.assertTrue(sw.final_check(sw.geometry(8, "approaching", 0), edges, 3900, segs)["ok"])
 

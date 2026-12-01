@@ -209,8 +209,11 @@ electrical timing.
 Method 18 (standalone 05, 1 December 2026, drive 1): an experiment image
 admitted both limit roles, and the harness put either the positive-limit line
 (X1, function 2) or the negative-limit line (X2, function 3) ahead in the
-positive direction. With the positive line, both branches reversed and released
-at the line and reported HOMED, twice each. With the negative line, all four
-searches ran on to the travel guard. The production image then ran method 18
+positive direction. With the positive line, the approaching branch searched to
+the line, reversed and stopped at its release; the active branch returned
+directly to the release. Both reported HOMED, twice each. With the negative
+line, all four searches ran on to the travel guard. The conclusion holds for
+that drive, firmware `0x0029` and X1 = 2, X2 = 3; a configuration without
+function 3 assigned was not tested. The production image then ran method 18
 through the ordinary route (case H1). See the [report](reports/2026-12-01_standalone_05_homing.md). Collision methods −1..−4 stay unresolved for the reasons above;
 a run needs a mechanical stop and the vendor's negative encoding.

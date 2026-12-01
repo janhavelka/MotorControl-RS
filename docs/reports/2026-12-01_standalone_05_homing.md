@@ -86,8 +86,8 @@ the host guard ended every negative trial with `stop fast`.
    X2 = 3/X1 = 0 for H−, at 60/30/100.
    - The run left both functions as found, so there was no I/O write (D15). It
      used 16/12/100, the wired bench 12 emulation speeds within the budget.
-   - The unasserted line cannot affect the result, so the discrimination is the
-     same.
+   - The unasserted line was never active, so it could not reverse the search.
+     A configuration with that function unassigned (0) was not tested.
    - There was no dead-man stop; the guard was host-side, as in wired bench 12.
 
 ## N06 disposition
@@ -109,7 +109,7 @@ Remaining N06 work: order 1 after restart (prompt 17) and the standalone
 | Position reads exactly 0 | Wired bench 12, auxiliary 7: 10/10 (HW-06) | Confirmed for auxiliary 7 |
 | Bits 5/6 | Wired bench 11 S4: soft-limit overtravel only, never set by inputs 2/3 | Resolved |
 | INPUT_STATUS polarity | Wired bench 05: reported after polarity (polarity 1 inverts the bits) | Resolved |
-| X0-X3 power-up functions (V-01) | Wired bench 11 L1/L3: power-up X1 = 2 and X2 = 3 act | Resolved |
+| X0-X3 power-up functions (V-01) | Wired bench 11 L1/L3: power-up X1 = 2 and X2 = 3 act | Resolved for X1 and X2; X0 and X3 not observed |
 | > 10 ms input level (hardware p9) | Wired bench 09: 10 ms pulses start function 7, 5 ms do not; polling does not measure a home input | Partial |
 | `0x0017` limit reaction | Wired bench 11: a limit stops motion toward it, no alarm; a home reverses on its own limit | Resolved for limits |
 
@@ -155,6 +155,29 @@ physical switch fixture.
 - Q07 physical switch qualification (real switch fixture).
 - H10 home start input (wired bench 12).
 - Method 35 HOMED from a homed state (wired bench 20).
+
+## Audit (stage c)
+
+One OpenAI audit (`aud-20261201-142154-ed27fc`, gpt-6.2-astra, depth complex)
+reviewed `e38378c..1250448`. Its assessment was "significant issues".
+
+| Finding | Disposition |
+| --- | --- |
+| F1 `caps` listed `home_method_18` as unresolved | Agreed, fixed; the native test now checks it is absent |
+| F2 a missing position sample skipped the harness travel guard; after a terminal only the last sample was checked | Agreed (existing wired bench 12 harness), fixed: no usable sample within G takes the stop path, and a missing last sample counts as unknown motion; test added |
+| F3 the limit final check accepted an assertion edge | Agreed, fixed: a limit reference is its release edge; test added. Rate phases remain observations |
+| F4 a refused trial had no verdict and kept the live switcher | Agreed, fixed: `refused_trial` turns outputs off and gives NOT RUN; test added |
+| F5 wording broader than the evidence | Agreed: branch trajectories stated separately, conclusion scoped to the tested assignments, V-01 limited to X1/X2 |
+| F6 inventory note said there was no nonzero offset encoding | Agreed: the note now names the order-0 containing window. The coverage table had no zero-only claim |
+| F7 the raw method 18 typed-read fixture was deleted | Agreed: restored as `method18` (implemented); host checker simplified |
+| F8 final CI and evidence links missing | Evidence arrays now cite this report; CI is below |
+| F9 stale counts and case list | Agreed: `ess_io.md` count, harness docstring, scenario help `H0..H9, H12, H13, L8` |
+
+Rejected: none. The fixes went to the harness, the console string and the
+tests. Image P on the board predates the `caps` string fix; the motor behavior
+is unchanged and no reflash was needed. Open questions from the audit: the
+`0x0017` effect during homing is not isolated from a home's own reversal
+(unchanged open item).
 
 ## Commits and CI
 

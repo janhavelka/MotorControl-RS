@@ -65,7 +65,7 @@ for line in subprocess.check_output([sys.argv[1], "--home-fixtures"], text=True,
 assert seen == expected
 print(f"PASS: {len(seen)} actual core/console homing terminals accepted by Python")
 
-expected_reads = {"success", "unknown", "implemented", "exception", "cancelled", "deadline"}
+expected_reads = {"success", "unknown", "implemented", "method18", "exception", "cancelled", "deadline"}
 seen_reads = set()
 for line in subprocess.check_output([sys.argv[1], "--home-read-fixtures"], text=True, timeout=10).splitlines():
     fixture = json.loads(line, object_pairs_hook=unique_object)
@@ -80,7 +80,7 @@ for line in subprocess.check_output([sys.argv[1], "--home-read-fixtures"], text=
         assert value["offset_signed_resolution"] == 7
         assert value["offset_scale_resolution"] == 5
         assert value["method_support"] == {"success": "implemented", "unknown": "unknown",
-                                            "implemented": "implemented"}[name]
+                                            "implemented": "implemented", "method18": "implemented"}[name]
         for mutate in (lambda r: r["homing_parameters"].update(raw_offset_words=[1, 2]),
                        lambda r: r["homing_parameters"].update(offset_word_order_resolution=0),
                        lambda r: r["homing_parameters"].update(offset_signed_resolution=0),

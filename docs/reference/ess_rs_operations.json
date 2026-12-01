@@ -1248,7 +1248,8 @@
         "evidence": [
           "docs/reports/2026-11-02_standalone_14_bench_regression.md",
           "docs/reports/2026-11-16_hil_regression.md",
-          "docs/reports/2026-11-19_wired_bench_12_switch_homing.md"
+          "docs/reports/2026-11-19_wired_bench_12_switch_homing.md",
+          "docs/reports/2026-12-01_standalone_05_homing.md"
         ],
         "reason": "Exact FC10 0x0031/6 staging for methods 33, 34, 35 (earlier) and, wired bench 12 (19 November 2026, drive 1, emulated switches), for methods 1-14, 17 and 19-30 at native 16/12/100 with auxiliary 9; every starting branch completed. Standalone 05 (1 December 2026): method 18 on an experiment image with both limit roles admitted, positive-limit line twice per branch, negative-limit line to the travel guard; then the ordinary route on the production image. Emulated switches, no independent switch or shaft observation."
       },
@@ -1450,7 +1451,8 @@
           "docs/reports/2026-11-02_standalone_14_bench_regression.md",
           "docs/reports/2026-11-16_hil_regression.md",
           "docs/reports/2026-11-19_wired_bench_07_stop_release_inputs.md",
-          "docs/reports/2026-11-19_wired_bench_12_switch_homing.md"
+          "docs/reports/2026-11-19_wired_bench_12_switch_homing.md",
+          "docs/reports/2026-12-01_standalone_05_homing.md"
         ],
         "reason": "Methods 33, 34 and 35 and stop during a method 34 search on a free shaft; switch methods 1-14, 17 and 19-30 on drive 1 with host-driven switches (wired bench 12): every branch completed through the ordinary home route; representatives on drives 2 and 4. Wired bench 07 S4 (19 November 2026, drive 4): a 200 ms stop input during the method 33 and 34 search stopped it; no home reported HOMED (cancelled when a fresh read showed the input, QUALIFICATION_REVOKED)."
       },
@@ -3114,7 +3116,7 @@
     "Prompt10 implements absolute/wrapped finite positioning and explicit zero-only device clear through the same owner and public preparation/operation APIs. Motion/clear physical qualification remains NOT_RUN; host arithmetic/read-only checks never replace independent shaft or linear travel evidence.",
     "Prompt12 derives pair_write_policy for every writable pair from the same register ledger: exact reviewed FC10 windows, split-FC06 denial and unresolved interpretation/wire-form reasons. This adds no typed-write or hardware credit; see docs/ess_pair_writes.md.",
     "Prompt13 implements seven typed single-word settings and raw paired-limit reads; unavailable limit-pair writes remain UNSUPPORTED. Settings enum choices receive WRITE coverage separately from native action choices. ACK/readback never imply active or saved settings.",
-    "All35 homing methods remain accounted for; executable1-14/17-30/33-35 receive native staging/trigger coverage. The28 switch methods, including18 (positive limit, standalone 05), are implemented; collision methods remain unresolved. Physical qualification is separate. Existing auxiliary7 is a prerequisite, never typed setter coverage. Offset write obligation is IN_PROGRESS: zero-only complete reviewed window, no nonzero encoding or pair expansion.",
+    "All35 homing methods remain accounted for; executable1-14/17-30/33-35 receive native staging/trigger coverage. The28 switch methods, including18 (positive limit, standalone 05), are implemented; collision methods remain unresolved. Physical qualification is separate. Existing auxiliary7 is a prerequisite, never typed setter coverage. Offset write obligation is IN_PROGRESS: order-0 nonzero offsets go through the containing 0x0031/6 window (method 35 with auxiliary 6, moving methods; wired bench 10 and 12, method 20 on the bench); order 1 and the standalone 0x0035/2 pair stay refused.",
     "Prompt15 implements all18 documented input assignments and eight resolved output assignments; custom2 remains unresolved. Register readback is distinct from physical switch/load operation and unconfirmed FC06 execution. No external switch/load is required for independent serial-only modes.",
     "Prompt16 accounts separately for all16 PT records, all16 PV records and all16 shared start-speed words; all16 PT reserved slots remain ACCOUNTED_RESERVED. Stored PT target-pair setters remained UNSUPPORTED until wired bench 13 W0a promoted them (order 0, non-negative targets; stored_position_pair_write); negative PV/start encoding remains guarded. Storage16 is distinct from maximum8 externally selected combinations on four-input ESS drives. PT5ms setup/hold is not inherited by PV. No serial segment execution command exists. Shared EXTERNAL_POSITION_MODE and PV_TRIGGER_MODE reuse existing driver_settings_read/update coverage rather than duplicate operations.",
     "Prompt17 control settings are native configuration, not commanded torque/current modes. Raw algorithm3 remains unknown; RS20 peak-current dial ratings do not establish maximum-effective-current0102 limits, and percent prose referencing2042 does not establish an0102 denominator. Exact independent qualification is required before affected writes.",

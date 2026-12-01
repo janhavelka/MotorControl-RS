@@ -355,8 +355,7 @@ def check_typed_read(item: dict, kind: str, address: int | None) -> None:
                 "homing offset words differ from retained RX")
         method = decoded_words[1]
         known_method = method in (*range(1, 15), *range(17, 31), 33, 34, 35)
-        support = ("unknown" if not known_method else "implemented" if method in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 33, 34, 35) else
-                   "unimplemented")
+        support = "implemented" if known_method else "unknown"  # Every known positive method is implemented.
         for key, value in (("auxiliary_known", decoded_words[0] <= 11), ("method_known", known_method),
                            ("search_speed_in_range", 5 <= decoded_words[2] <= 3000),
                            ("return_speed_in_range", 5 <= decoded_words[3] <= 300),
