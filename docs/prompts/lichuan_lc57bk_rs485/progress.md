@@ -289,6 +289,10 @@ passed native GCC, Clang, all four Arduino environments and ESP-IDF 5.5.5
 S3/S2 builds. Source, installed and firmware verification used the stage
 sources independently of concurrent work on later LC operations.
 
+The [priority and measurement follow-up](https://github.com/janhavelka/MotorControl-RS/commit/8618f493199d96df3729ddbfbad35113fb4c5cfc)
+also passed native GCC, Clang, Arduino and ESP-IDF on its
+[exact-commit CI run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46724734423).
+
 ## Stage 03 handoff
 
 The [installed core](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h)

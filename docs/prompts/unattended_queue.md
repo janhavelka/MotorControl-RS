@@ -50,7 +50,7 @@ States: Pending, In progress, COMPLETE, Blocked.
 | [21 Lichuan shared 01: existing code and tooling](lichuan_shared/01_existing_code_and_tooling.md) | C | Done 2026-12-01. Both offline bundles and ESS prerequisite regressions passed. Family codec and 02b gates are in the [handoff](../reports/2026-12-01_lichuan_shared_prerequisite.md). | COMPLETE |
 | [22 LC57BK 01: source policy and native coverage](lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | C | [Reviewed access policy and stage 02 handoff](lichuan_lc57bk_rs485/progress.md). Hardware NOT RUN. | COMPLETE |
 | [23 LC57BK 02: checked codecs](lichuan_lc57bk_rs485/02_codec.md) | C | [Codec and package verification](lichuan_lc57bk_rs485/progress.md#stage-02-handoff). Hardware NOT RUN. | COMPLETE |
-| [24 Lichuan shared 02 with LC57BK 02b: profile integration](lichuan_shared/02_profile_integration_contract.md) | C | Also [LC57BK 02b](lichuan_lc57bk_rs485/02b_profile_integration.md) | Pending |
+| [24 Lichuan shared 02 with LC57BK 02b: profile integration](lichuan_shared/02_profile_integration_contract.md) | C | [Owner-backed probe, integration checks and memory measurements](lichuan_lc57bk_rs485/progress.md#stage-02b-handoff). LC hardware NOT RUN. | COMPLETE |
 | [25 LC57BK 03: typed reads and discovery](lichuan_lc57bk_rs485/03_reads_and_discovery.md) | C | [Typed reads and fixture-bound declarations](lichuan_lc57bk_rs485/progress.md#stage-03-handoff). Hardware NOT RUN. | COMPLETE |
 | [26 LC57BK 04: actions and stop](lichuan_lc57bk_rs485/04_actions_and_stop.md) | C | [Acknowledged actions and priority stop](lichuan_lc57bk_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. | COMPLETE |
 | [27 LC57BK 05: finite positioning](lichuan_lc57bk_rs485/05_finite_position.md) | C | | Pending |
