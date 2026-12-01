@@ -34,9 +34,10 @@ that ran the wired bench, sized by the plan's weekly usage (FULL stage, SMALL
 slice or skip) with a daily floor: when no queue prompt has completed for 24
 hours, runs are FULL until one does, unless the week is drained. The
 [unattended queue](unattended_queue.md) numbers every remaining prompt and
-period review and records their state. Each run does one stage: (a) brief, (b)
-implementation through the prompt's executor, (c) independent review of the
-diff and fixes, (d) local checks, commit, CI and completion.
+period review and records their state. One continuous session per queue
+prompt, which may span several runs (owner, 2026-11-30), works through the
+stages in order: (a) brief, (b) implementation and bench, (c) independent
+review of the diff and fixes, (d) local checks, commit, CI and completion.
 
 Each prompt ends with a cleanup pass: CHANGELOG, READMEs and guides, Doxygen on
 changed public API, no dead code or stale comments in touched files. Review
