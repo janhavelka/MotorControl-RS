@@ -30,7 +30,9 @@ step. Both Lichuan checkers compare the retained extracts page by page against
 the original PDFs using the pinned PyMuPDF version. They also check the
 register, vector and model ledgers. LC57BK also checks its named operations,
 checks the generated access table and catalogue, compares all 21 published
-frame literals with the vector ledger and exercises the compiled codecs. Quick then exports the reviewed core-only
+frame literals with the vector ledger and exercises the compiled codecs. LC57BK
+probe, owner and application suites cover the integration. A separate parity
+suite feeds both firmware frontends' fake-port transcripts to the bench client. Quick then exports the reviewed core-only
 package, checks every ZIP member and its bytes, extracts that archive, builds/installs it, and
 builds/runs independent source and exact-version `find_package` consumers.
 Every public header compiles alone in strict C++11 and C++17; C++17 consumers

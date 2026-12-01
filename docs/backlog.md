@@ -965,7 +965,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Deliver [checked LC57BK codecs and register catalogue](prompts/lichuan_lc57bk_rs485/progress.md#stage-02-handoff).
   Native tests cover published and rejected frames. Source and installed
   consumers link the ESS and LC codecs independently of their catalogues.
-- [ ] Integrate the LC57BK probe and operation APIs in the existing MotorControl-RS package,
+- [x] Register the compiled LC57BK candidate, checked owner validator and
+  [owner-backed probe](prompts/lichuan_lc57bk_rs485/progress.md#stage-02b-handoff).
+  The probe supplies responder evidence only. Both firmware frontends expose it.
+- [ ] Deliver LC57BK typed reads, settings and motion in the existing package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately

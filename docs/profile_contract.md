@@ -8,7 +8,9 @@ records the remaining gaps; the register catalogue alone is not callable
 coverage. Leadshine iEM-RS is a contrasting design case, not an implementation.
 
 The LC57BK-R / RC profile provides checked wire codecs and a descriptive
-register catalogue. Its [operation ledger](reference/lichuan_lc57bk_rs485_operations.json)
+register catalogue. Its bounded probe reads one raw subdivision word and reports
+responder-only confidence. The owner and both standalone frontends implement
+the same probe. Its [operation ledger](reference/lichuan_lc57bk_rs485_operations.json)
 records native codec tests separately from typed operations and hardware evidence.
 
 The [release scope](releases/1.0.0.md) identifies the bench-tested subset and

@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | 01 | SOFTWARE COMPLETE | NOT RUN | Source and operation inventory, access policy and verification |
 | 02 | SOFTWARE COMPLETE | NOT RUN | [Checked codecs, register catalogue and package evidence](#stage-02-handoff) |
-| 02b | NOT STARTED | NOT RUN | Profile inventory, validator and owner-backed `lc57 probe` |
+| 02b | SOFTWARE COMPLETE | LC hardware NOT RUN | [Owner-backed probe and both firmware frontends](#stage-02b-handoff) |
 | 03 | NOT STARTED | NOT RUN | Typed reads, declared variant and fixture-bound status interpretation |
 | 04 | NOT STARTED | NOT RUN | Explicit actions, reset and stop outcomes |
 | 05 | NOT STARTED | NOT RUN | Finite segment staging and qualified common targets |
@@ -199,3 +199,33 @@ codecs and neither descriptive catalogue in each codec-only executable.
 The [shared-envelope run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46700447673)
 and [codec implementation run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46701434063)
 both passed native GCC, native Clang, full Arduino and full ESP-IDF 5.5.5.
+
+## Stage 02b handoff
+
+The [inventory and validator commit](https://github.com/janhavelka/MotorControl-RS/commit/2942984)
+adds the LC57BK candidate and guards both concrete probe overloads. The installed
+probe reads one subdivision word with FC03 at 0x0010. Its normal reply retains
+the raw word. Its checked exceptions retain the raw code. Codes 02/03/04
+establish rejection, while 05/FF retain unknown execution. FC10 validation
+uses the original transmitted words, including when checking the reply.
+The admitted wire bounds remain 23 bytes TX and 41 bytes RX.
+
+The [application API](../../../examples/probe_cli/ProbeApp.h) inspects the active
+binding, submits a probe and copies terminal results. Programmatic users
+acknowledge delivery and explicitly release the operation. Two LC records share
+the owner with ESS through a separate producer. Target reservations cover both
+families on the active bus. Each record retains its binding and serial tuple.
+Both firmware frontends accept `@ID lc57 probe [address]`. Host configuration
+must already match the caller-declared 9600/19200/38400 8N1 tuple. No device
+communication settings change. The ESS turnaround measurement applies only
+to the recorded ESS tuple.
+
+FieldCore `b5ab02a9` still binds its RodTester motor module to ESS. Its owner
+uses 21 TX bytes, 192 RX bytes and 8N1 at 9600/19200/38400/57600/115200.
+It would need a separate LC route and larger TX storage for the 23-byte
+homing request. FieldCore remained read-only.
+
+LC-D01..LC-D19 retain their stage 01 dispositions. Stage 03 owns typed reads
+and variant/status declarations. Stage 04 owns named stop policies. Stage 11
+owns LC scan scheduling. A compiled candidate and a checked reply supply no
+model, firmware, readiness, scale or release qualification. LC hardware NOT RUN.

@@ -66,6 +66,21 @@ bool beginApplication(const Esp32S3Uart::Pins&, bool receiverDisabledDuringTrans
 /// One bounded cooperative console/owner service turn, including an idle yield.
 void serviceApplication();
 
+/** Snapshot the active bus binding for one non-changing LC57BK probe. The host
+ * tuple is caller-declared. Rebinding, recovery and serial changes expire it. */
+struct Lc57ProbeTarget {
+    MotorControlRS::ReadTarget target;
+    HostTuple tuple;
+    uint32_t serialGeneration = 0, configurationGeneration = 0;
+};
+MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
+MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
+/** Copy historical terminal evidence without consuming it. Acknowledge delivery
+ * separately, then call releaseOperation. Local cancellation never sends a stop. */
+bool copyLc57ProbeResult(uint32_t operationId, Probe::Lc57ProbeResult& output);
+bool acknowledgeLc57ProbeDelivery(uint32_t operationId);
+bool cancelLc57Probe(uint32_t operationId);
+
 /** Copy a fresh terminal baseline with caller facts unset and declared wiring
  * copied. ASSIGN uses selected-axis IO settings; other purposes use CONFIG.
  * Group members support FINITE_MOVE inputs only. Rejection preserves output. */

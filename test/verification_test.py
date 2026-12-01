@@ -37,7 +37,7 @@ class VerificationFailures(unittest.TestCase):
         suffix = ".exe" if verify.os.name == "nt" else ""
         tests = [{"name": name, "command": [str(build / (binary + suffix))]} for name, binary in
                  [("foo", "foo_test"), ("units_preview", "units_preview"),
-                  *[(n, n + "_test") for n in ("codec_independent", "probe_app_load", "idf_move_app",
+                  *[(n, n + "_test") for n in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_move_app",
                                               "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app", "idf_position_start_speed_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_stop_path_app", "idf_motion_profile_app", "idf_io_qualification_app", "idf_input_start_app")]]]
         tests.append({"name": "foo_python", "command": [sys.executable, str(root / "test/foo_test.py")]})
         for name, script, args in (("version_generated", "generate_version.py", ["check"]),
@@ -116,7 +116,7 @@ class VerificationFailures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             listing, build = self.inventory(root)
-            for name in ("codec_independent", "probe_app_load", "idf_move_app",
+            for name in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_move_app",
                          "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app", "idf_position_start_speed_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_motion_profile_app"):
                 with self.subTest(name=name):
                     missing = copy.deepcopy(listing)
@@ -127,6 +127,23 @@ class VerificationFailures(unittest.TestCase):
                     next(t for t in wrong["tests"] if t["name"] == name)["command"] = ["echo"]
                     with self.assertRaisesRegex(RuntimeError, "missing or wrong native test"):
                         verify.check_inventory(root, wrong, build)
+
+    def test_lc57_parity_requires_distinct_frontends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            listing, build = self.inventory(root)
+            script = root / "test/lc57_console_parity_test.py"
+            script.touch()
+            suffix = ".exe" if verify.os.name == "nt" else ""
+            args = [str((build / (name + suffix)).resolve()) for name in ("lc57_app_test", "idf_lc57_app_test")]
+            command = [sys.executable, str(script), *args]
+            entry = {"name": "lc57_console_parity", "command": command}
+            listing["tests"].append(entry)
+            verify.check_inventory(root, listing, build)
+            for bad in (args[:1], args[::-1], [args[0], args[0]]):
+                entry["command"] = command[:2] + bad
+                with self.assertRaisesRegex(RuntimeError, "wrong LC57 application fixtures"):
+                    verify.check_inventory(root, listing, build)
 
     def test_host_requires_both_frontends_for_interrupt_stop_velocity_profile_and_group(self):
         with tempfile.TemporaryDirectory() as directory:

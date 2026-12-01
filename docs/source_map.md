@@ -21,6 +21,7 @@ baselines and verification; this map describes current code.
 | [Discovery.h](../include/MotorControlRS/Discovery.h), [Discovery.cpp](../src/Discovery.cpp) | Finite profile inventory, probe capabilities and outcomes |
 | [Traffic.h](../include/MotorControlRS/Traffic.h), [Traffic.cpp](../src/Traffic.cpp) | Bounded caller-owned passive traffic records and cursors |
 | [Codec.h](../include/MotorControlRS/profiles/ess_rs/Codec.h), [Codec.cpp](../src/profiles/ess_rs/Codec.cpp) | ESS builders, checked response parsing, raw exceptions and pair word order |
+| [LC codec](../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h), [LC discovery](../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h) | Bounded wire requests, checked replies and one non-changing subdivision probe |
 | [rtu/Frame.h](../src/rtu/Frame.h) | Private framing/CRC/overlap mechanics without transport or device policy |
 | [Registers.h](../include/MotorControlRS/profiles/ess_rs/Registers.h), [Types.h](../include/MotorControlRS/profiles/ess_rs/Types.h), [Access.h](../src/profiles/ess_rs/Access.h) | Generated register descriptors/enums and compact codec access policy from one ledger |
 | [Defaults.h](../include/MotorControlRS/profiles/ess_rs/Defaults.h) | Explicit bench conversion assumptions; no device configuration or detection |
@@ -31,7 +32,7 @@ baselines and verification; this map describes current code.
 | [Communication.h](../include/MotorControlRS/profiles/ess_rs/Communication.h), [Persistence.h](../include/MotorControlRS/profiles/ess_rs/Persistence.h) | Explicit communication/save/restore operations with retained uncertainty |
 | [Version.h](../include/MotorControlRS/Version.h) | Generated version constants from `library.json` |
 
-Profile implementations live in [src/profiles/ess_rs](../src/profiles/ess_rs).
+Profile implementations live in [ESS](../src/profiles/ess_rs) and [LC57BK](../src/profiles/lichuan_lc57bk_rs485).
 Concrete `next...` functions yield a request, wait or result; `advance...`
 functions consume supplied evidence and time. There is no generic `Sequence.h`
 or `Commands.h` engine to import. Public common forwarding overloads call the
@@ -49,6 +50,8 @@ claim readiness, physical completion or complete native command coverage.
 | [HostSerial.h](../examples/common/HostSerial.h), [BoardPins.h](../examples/common/BoardPins.h) | Host tuple timing/capability and standalone board configuration |
 | [ProbeApp.cpp](../examples/probe_cli/ProbeApp.cpp) and its operation helpers | Application-owned concrete contexts/caches, private record-kind dispatch, independent lifecycle/ownership facts, operation admission, sequence driving and results |
 | [ProbeConsole.cpp](../examples/probe_cli/ProbeConsole.cpp), [ConsoleText.cpp](../examples/probe_cli/ConsoleText.cpp) | One command inventory, strict parsing, human/JSON rendering and bounded output |
+| [Lc57App.h](../examples/probe_cli/Lc57App.h), [Lc57Console.cpp](../examples/probe_cli/Lc57Console.cpp) | Bounded probe records, endpoint admission, delivery and the `lc57` grammar |
+| [Lc57RtuValidator.cpp](../examples/common/Lc57RtuValidator.cpp), [ConsoleTraffic.cpp](../examples/probe_cli/ConsoleTraffic.cpp) | Original-request validation, family exception classification and passive profile-associated decoding |
 | [HomeConsoleParser.cpp](../examples/probe_cli/HomeConsoleParser.cpp), [HomeConsoleFormat.cpp](../examples/probe_cli/HomeConsoleFormat.cpp) | Private HOME grammar and bounded formatting; Console retains admission, correlation and emission |
 | [DebugSession.h](../examples/probe_cli/DebugSession.h), [DebugSession.cpp](../examples/probe_cli/DebugSession.cpp) | Application-owned, noncopyable capture storage and at most one optional traffic record per service turn |
 | [ProbePlatform.h](../examples/probe_cli/ProbePlatform.h), [ArduinoPlatform.cpp](../examples/probe_cli/ArduinoPlatform.cpp), [IdfPlatform.cpp](../examples/probe_idf/main/IdfPlatform.cpp) | Small independent startup/time/USB/idle/diagnostic adapters |

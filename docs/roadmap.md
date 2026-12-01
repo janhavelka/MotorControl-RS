@@ -115,8 +115,9 @@ the full standalone regression or qualify wired inputs and outputs.
 The [Lichuan LC57BK-R / RC promptset](prompts/lichuan_lc57bk_rs485/README.md)
 now supplies a concrete second-profile research target, preserved manuals and
 revised delivery stages. Its [stage 02 handoff](prompts/lichuan_lc57bk_rs485/progress.md#stage-02-handoff)
-records the checked codec and package verification. The owner-backed probe is
-next. Exact-revision resolution and physical qualification remain open.
+records the checked codec and package verification. The
+[stage 02b probe](prompts/lichuan_lc57bk_rs485/progress.md#stage-02b-handoff)
+runs through the shared owner. Stage 03 adds typed reads and qualified declarations. Exact-revision resolution and physical qualification remain open.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,
@@ -134,7 +135,7 @@ current evidence. Quick and full verification check both research bundles.
 The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
 records the ESS sequence and owner contracts available to each family. TL57
 still needs its named operation ledger, codec and package checks. LC57BK stage
-02b delivers the first owner-backed probe and application/console route.
+02b supplies the first owner-backed probe and application/console route.
 Advertised hardware support requires a qualified fixture.
 
 Other RS485 profiles require a concrete target and reviewed sources. CANopen

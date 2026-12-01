@@ -4,6 +4,10 @@
 
 ### Added
 
+- Registered the LC57BK candidate and its non-changing `lc57 probe` route in
+  the standalone application. Both frontends retain the admitted profile,
+  endpoint and raw exception evidence. LC hardware remains untested.
+
 - Added the LC57BK-R / RC register catalogue and checked FC03, FC06 and FC10
   codecs. Source and installed consumers exercise both families without linking
   either descriptive catalogue into codec-only applications. Hardware NOT RUN.

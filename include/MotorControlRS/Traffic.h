@@ -65,7 +65,7 @@ private:
     std::size_t capacity_, head_ = 0, size_ = 0;
     uint64_t sequence_ = 0, transaction_ = 0;
     uint32_t overwritten_ = 0, dropped_ = 0;
-    bool enabled_ = false, splitRx_ = false;
+    bool enabled_ = false, splitRx_ = false, copiedRequest_ = false;
     DriveProfile profile_ = DriveProfile::UNKNOWN;
     TrafficRecord pending_;
 };

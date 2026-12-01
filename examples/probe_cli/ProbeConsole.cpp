@@ -7,7 +7,6 @@
 #include "IoQualificationConsole.h"
 #include "ConsoleReport.h"
 #include "MotorControlRS/Version.h"
-#include "MotorControlRS/profiles/ess_rs/Traffic.h"
 #include "MotorControlRS/profiles/ess_rs/Registers.h"
 #include "MotorControlRS/profiles/ess_rs/Segments.h"
 #include "MotorControlRS/profiles/ess_rs/ControlSettings.h"
@@ -62,7 +61,7 @@ bool boardWiring(char* output, std::size_t capacity, std::size_t& used, const Bo
         static_cast<unsigned>(board.inputs[3]), static_cast<unsigned>(board.outputs[0]), static_cast<unsigned>(board.outputs[1]));
 }
 
-enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, CAPTURE_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, GROUP, BENCH, ARM, DISARM };
+enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, CAPTURE_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, GROUP, BENCH, ARM, DISARM };
 struct Entry { const char* name; Command command; const char* syntax; const char* effect; bool bus; const char* description; };
 const Entry COMMANDS[] = {
     {"moveby", Command::MOVE_BY, "moveby VALUE [steps|deg|turn|mm]", "finite_relative_move_with_readonly_preparation", true, "Move by an amount; default unit is command steps. Round to nearest command step, ties to even."},
@@ -89,6 +88,7 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
+    {"lc57", Command::LC57, "lc57 probe [address]", "read_subdivision_for_responsiveness_only", true, "Read one LC57BK subdivision word to check for a responder."},
     {"probe", Command::PROBE, "probe [address]", "read_model_word_only", true, "Read one model word to check communication."},
     {"capture-read", Command::CAPTURE_READ, "capture-read [address]", "read_0x0130_16_words_for_capture_qualification", true, "Read a fixed 16-word window for transport timing diagnostics."},
     {"read", Command::READ, "read identity|config|state [address]", "checked_nonchanging_read", true, "Refresh drive identity, configuration or state through checked reads."},
@@ -540,7 +540,7 @@ const char* helpGroup(Command command) {
     case Command::HELP: case Command::VERSION: case Command::CAPS: case Command::PROFILE:
         return "Getting started";
     case Command::SETTINGS: case Command::READ: case Command::READ_IDENTITY: case Command::READ_CONFIG: case Command::READ_STATE:
-    case Command::PROBE: case Command::STATUS: case Command::HEALTH: case Command::MONITOR:
+    case Command::LC57: case Command::PROBE: case Command::STATUS: case Command::HEALTH: case Command::MONITOR:
         return "Read and observe";
     case Command::MOVE_BY: case Command::MOVE_TO: case Command::MOTION: case Command::SPEED: case Command::ACCEL: case Command::DECEL:
     case Command::MOVE: case Command::POSITION: case Command::VELOCITY: case Command::HOME: case Command::ENABLE:
@@ -570,6 +570,7 @@ const char* helpExample(Command command, const Host& host) {
     case Command::MOTION: return "motion\n  motion write\n  motion stored";
     case Command::SUBDIVISION: return "subdivision\n  subdivision options\n  subdivision 1600";
     case Command::STEPS_PER_TURN: return "stepsperturn 1000  (only if this is your established scale)";
+    case Command::LC57: return "lc57 probe 1";
     case Command::PROBE: return "probe 1";
     case Command::READ: return "read config 1\n  read state 1";
     case Command::DEBUG: return "debug decoded\n  debug off";
@@ -867,12 +868,15 @@ const char* actionStateName(Core::ActionState state) {
 const char* memberAdmission(uint32_t operationId, Action admission) {
     return operationId ? "admitted" : admission == Action::OK ? "not_attempted" : actionName(admission);
 }
+} // namespace
+
 const char* outcomeName(Rtu::Outcome value) {
     switch (value) {
     case Rtu::Outcome::QUEUE_EXPIRED: return "queue_expired";
     case Rtu::Outcome::TRANSPORT: return "transport";
     case Rtu::Outcome::SUCCESS: return "success";
     case Rtu::Outcome::DEVICE_REJECTED: return "device_rejected";
+    case Rtu::Outcome::CHECKED_EXCEPTION: return "checked_exception";
     case Rtu::Outcome::INVALID_REPLY: return "invalid_reply";
     case Rtu::Outcome::CANCELLED: return "cancelled";
     case Rtu::Outcome::DISPATCH_EXPIRED: return "dispatch_expired";
@@ -890,8 +894,6 @@ const char* cancellationName(Rtu::Cancellation value) {
     return "unknown";
 }
 
-} // namespace
-
 bool Console::welcome() noexcept {
     if (outputPending()) return false;
     const Format saved=outputFormat_;
@@ -901,49 +903,6 @@ bool Console::welcome() noexcept {
     emit(0,true);
     outputFormat_=saved;
     return true;
-}
-
-bool Console::reportTraffic(const Core::TrafficRecord& record, DebugMode mode,
-                          const Core::TrafficRecord* request) noexcept {
-    if (mode==DebugMode::OFF || mode>DebugMode::DECODED || outputPending() || !host_.emitLine ||
-        record.length>Core::TRAFFIC_MAX_BYTES) return false;
-    char raw[Core::TRAFFIC_MAX_BYTES*2+1], expected[Core::TRAFFIC_MAX_BYTES*2+1];
-    hex(record.bytes,record.length,raw,sizeof(raw));
-    const bool matching=request && request->transaction==record.transaction && request->length<=Core::TRAFFIC_MAX_BYTES;
-    hex(matching?request->bytes:nullptr,matching?request->length:0,expected,sizeof(expected));
-    std::size_t used=0;
-    if (!append(output_,sizeof(output_),used,
-        "{\"type\":\"traffic\",\"profile\":\"ess_rs\",\"mode\":\"%s\",\"sequence\":%llu,\"transaction\":%llu,\"kind\":\"%s\",\"at_us\":%llu,\"start_us\":%llu,\"end_us\":%llu,\"uncertainty_us\":%lu,\"length\":%u,\"code\":%u,\"complete\":%s,\"raw_hex\":\"%s\",\"expected_request_hex\":\"%s\",\"expected_request_sequence\":%llu,\"decode_status\":",
-        mode==DebugMode::RAW?"raw":"decoded",static_cast<unsigned long long>(record.sequence),
-        static_cast<unsigned long long>(record.transaction),Core::trafficKindName(record.kind),
-        static_cast<unsigned long long>(record.atUs),static_cast<unsigned long long>(record.startUs),
-        static_cast<unsigned long long>(record.endUs),static_cast<unsigned long>(record.uncertaintyUs),
-        record.length,record.code,boolean(record.complete),raw,mode==DebugMode::DECODED && record.kind==Core::TrafficKind::RX?expected:"",static_cast<unsigned long long>(mode==DebugMode::DECODED && record.kind==Core::TrafficKind::RX && matching?request->sequence:0))) return false;
-    if (mode==DebugMode::DECODED && (record.kind==Core::TrafficKind::TX || record.kind==Core::TrafficKind::RX)) {
-        Ess::TrafficDecoded decoded; Ess::FrameError frameError=Ess::FrameError::NONE;
-        const auto status=Ess::decodeTraffic(record,matching?request:nullptr,decoded,&frameError);
-        if (!append(output_,sizeof(output_),used,"\"%s\",\"decode_detail\":%ld,\"frame_error\":%u,\"decoded\":",Core::errToString(status.code),static_cast<long>(status.detail),static_cast<unsigned>(frameError))) return false;
-        if (status || (status.code==Core::Err::EXCEPTION && decoded.isException)) {
-            if (!append(output_,sizeof(output_),used,"{\"address\":%u,\"function\":%u,\"register_start\":%u,\"register_count\":%u,\"exception\":%s,\"exception_code\":%u,\"words\":[",decoded.address,decoded.function,decoded.start,decoded.count,boolean(decoded.isException),decoded.exceptionCode)) return false;
-            for (std::size_t i=0;i<decoded.wordCount;++i)
-                if (!append(output_,sizeof(output_),used,"%s%u",i?",":"",decoded.words[i])) return false;
-            if (!append(output_,sizeof(output_),used,"],\"function_name\":\"%s\",\"register_names\":[",decoded.function==3?"read_registers":decoded.function==6?"write_register":"write_registers")) return false;
-            for (std::size_t i=0;i<decoded.count;++i) {
-                const auto* descriptor=Ess::findRegister(static_cast<uint16_t>(decoded.start+i));
-                if (descriptor) {
-                    if (!append(output_,sizeof(output_),used,"%s\"%s\"",i?",":"",descriptor->name)) return false;
-                } else if (!append(output_,sizeof(output_),used,"%snull",i?",":"")) return false;
-            }
-            if (!append(output_,sizeof(output_),used,"]}")) return false;
-        } else if (!append(output_,sizeof(output_),used,"null")) return false;
-    } else if (!append(output_,sizeof(output_),used,"null,\"decode_detail\":0,\"frame_error\":0,\"decoded\":null")) return false;
-    if (!append(output_,sizeof(output_),used,"}")) return false;
-    // Direct, nonblocking, best-effort delivery. No pending-output reservation.
-    if (trafficFormat_ == Format::HUMAN) {
-        if (!renderHuman(output_,pendingOutput_,sizeof(pendingOutput_))) return false;
-        return host_.emitLine(host_.context,pendingOutput_,std::strlen(pendingOutput_));
-    }
-    return host_.emitLine(host_.context,output_,used);
 }
 
 bool Console::outstanding(uint32_t id) const noexcept {
@@ -1012,7 +971,7 @@ bool Console::serviceOutput() noexcept {
     return true;
 }
 
-void Console::error(uint32_t id, const char* command, const char* reason) noexcept {
+void Console::error(uint32_t id, const char* command, const char* reason, const char* profile) noexcept {
     if (outputFormat_ == Format::HUMAN) {
         std::size_t used=0;
         const bool fits=append(output_,sizeof(output_),used,"ERROR: %s: ",command) &&
@@ -1023,8 +982,8 @@ void Console::error(uint32_t id, const char* command, const char* reason) noexce
         emit(0,true); return;
     }
     std::snprintf(output_, sizeof(output_),
-        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":false,\"result\":\"%s\"}",
-        static_cast<unsigned long>(id), command, reason);
+        "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":false,\"result\":\"%s\"}",
+        profile, static_cast<unsigned long>(id), command, reason);
     emit();
 }
 
@@ -1053,15 +1012,15 @@ void Console::retainStopReply(uint32_t id, const char* command, Action result, u
 }
 
 void Console::action(uint32_t id, const char* command, Action result, uint8_t address, uint32_t operationId,
-                     bool ordinaryStop, uint32_t replacedOperationId, bool stopEscalation) noexcept {
+                     bool ordinaryStop, uint32_t replacedOperationId, bool stopEscalation, const char* profile) noexcept {
     const bool typed = std::strcmp(command, "read-identity") == 0 || std::strcmp(command, "read-config") == 0 || std::strcmp(command, "read-state") == 0 || std::strcmp(command, "velocity-read") == 0 || std::strcmp(command, "home-read") == 0;
     const bool motor = std::strcmp(command, "position-interrupt") == 0 || std::strcmp(command, "home-auxiliary") == 0 || std::strcmp(command, "motion-profile-start-speed") == 0 || std::strcmp(command, "enable") == 0 || std::strcmp(command, "motor-release") == 0 || std::strcmp(command, "alarm-clear") == 0 || std::strcmp(command, "position-clear") == 0 || std::strcmp(command, "stop") == 0 || std::strncmp(command, "move-", 5) == 0 || std::strcmp(command, "velocity") == 0 || std::strcmp(command, "home") == 0 || std::strcmp(command, "driver") == 0 || (std::strcmp(command, "io") == 0 || std::strcmp(command, "segment") == 0 || std::strcmp(command, "control") == 0 || std::strcmp(command, "tuning") == 0) ||
         std::strcmp(command, "motion-profile-stage") == 0 || std::strcmp(command, "group-set") == 0 || std::strcmp(command, "group-move") == 0 ||
         std::strcmp(command, "group-stop") == 0 || std::strcmp(command, "group-read-state") == 0;
     std::snprintf(output_, sizeof(output_),
-        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
-        static_cast<unsigned long>(id), command, boolean(result == Action::OK),
-        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
+        "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
+        profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
+        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
         static_cast<unsigned long>(operationId), typed ? (std::strcmp(command, "read-identity") == 0 ? ",\"read_kind\":\"identity\"" : std::strcmp(command, "read-config") == 0 ? ",\"read_kind\":\"config\"" : std::strcmp(command, "velocity-read") == 0 ? ",\"read_kind\":\"velocity_parameters\"" : std::strcmp(command, "home-read") == 0 ? ",\"read_kind\":\"homing_parameters\"" : ",\"read_kind\":\"state\"") : "");
     if (result == Action::OK && ordinaryStop) {
         std::size_t used = std::strlen(output_) - 1;
@@ -1839,6 +1798,7 @@ void Console::dispatch() noexcept {
     if (entry->command == Command::IO && count > first + 1 && !std::strcmp(tokens[first + 1], "qualification")) {
         ioQualificationRoute(id, tokens + first + 2, count - first - 2); return;
     }
+    if (entry->command == Command::LC57) { lc57Route(id, tokens + first + 1, count - first - 1); return; }
     if (entry->command == Command::DISCOVER) { discoverRoute(id, tokens, first, count); return; }
     if (entry->command == Command::PROFILE && count >= first + 2 && !std::strcmp(tokens[first+1], "list")) { profileListRoute(id, tokens, first, count); return; }
     if (entry->command == Command::DEBUG) { debugRoute(id, tokens, first, count); return; }
@@ -2792,10 +2752,10 @@ void Console::profileListRoute(uint32_t id, char**, std::size_t first, std::size
             error(id,"profile-list","inventory_error"); return;
         }
         fits = (!i || append(output_,sizeof(output_),used,",")) && append(output_,sizeof(output_),used,
-            "{\"manufacturer\":\"%s\",\"manufacturer_name\":\"%s\",\"profile\":\"%s\",\"name\":\"%s\",\"probe\":%s,\"identity\":%s,\"nonchanging\":%s,\"exact_model\":%s,\"firmware\":%s,\"minimum_address\":%u,\"maximum_address\":%u,\"probe_first\":%u,\"probe_count\":%u,\"identity_first\":%u,\"identity_count\":%u}",
+            "{\"manufacturer\":\"%s\",\"manufacturer_name\":\"%s\",\"profile\":\"%s\",\"name\":\"%s\",\"probe\":%s,\"identity\":%s,\"nonchanging\":%s,\"exact_model\":%s,\"firmware\":%s,\"minimum_address\":%u,\"maximum_address\":%u,\"probe_first\":%u,\"probe_count\":%u,\"identity_first\":%u,\"identity_count\":%u,\"compiled\":true,\"qualified_release_subset\":%s,\"probe_hardware_tested\":%s}",
             profile.manufacturerId,profile.manufacturerName,profile.profileId,profile.profileName,
             boolean(caps.probe),boolean(caps.identity),boolean(caps.nonChanging),boolean(caps.exactModel),boolean(caps.firmware),
-            caps.minimumAddress,caps.maximumAddress,caps.probeFirst,caps.probeCount,caps.identityFirst,caps.identityCount);
+            caps.minimumAddress,caps.maximumAddress,caps.probeFirst,caps.probeCount,caps.identityFirst,caps.identityCount,boolean(profile.qualifiedReleaseSubset),boolean(caps.probeHardwareTested));
     }
     if (fits && append(output_,sizeof(output_),used,"]}")) emit();
     else error(id,"profile-list","output_capacity");
@@ -3233,6 +3193,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         case Command::RESULT: return host_.result != nullptr;
         case Command::CANCEL: return host_.cancel != nullptr;
         case Command::RELEASE: return host_.release != nullptr;
+        case Command::LC57: return host_.startLc57Probe != nullptr;
         case Command::PROBE: return host_.startProbe != nullptr;
         case Command::RECOVER: return host_.recover != nullptr;
         case Command::STATS: return host_.snapshot || host_.resetStats;
@@ -3318,8 +3279,8 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
             boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
             boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
         std::size_t used=std::strlen(output_);if(used) --used;
-        if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+        if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
+            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),host_.discovery ? "[\"ess_rs\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
             boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
             error(id,"caps","output_capacity");return;
         }
@@ -3356,15 +3317,22 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         action(id, entry->name, result, 0, result == Action::OK ? operationId : 0); return;
     }
     if (entry->command == Command::CANCEL || entry->command == Command::RELEASE) {
+        ResultView target;
+        const bool lc = host_.result && host_.result(host_.context, operationId, target) && target.lc57Probe;
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
-        action(id, entry->name, result, 0, operationId); return;
+        action(id, entry->name, result, 0, operationId, false, 0, false, lc ? LC57_PROFILE_ID : "ess_rs"); return;
     }
     if (entry->command == Command::RESULT) {
         ResultView view;
         if (!host_.result(host_.context, operationId, view)) { error(id, entry->name, "unavailable"); return; }
         if (view.simpleMotion) { formatSimpleMotion(id, *view.simpleMotion, true); return; }
         setReportSerial(&view.serialTuple, view.serialGeneration);
+        if (view.lc57Probe) {
+            if (!formatLc57Probe(id, view.commandId, view.address, view.operationId, *view.lc57Probe, true, view.pending))
+                error(id, "result", "output_full", LC57_PROFILE_ID);
+            return;
+        }
         if (view.profileStage) {
             if (!formatProfileStage(id, view.commandId, *view.profileStage, true)) error(id, "result", "output_full");
             return;
@@ -3529,13 +3497,15 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         break;
     case Command::STATUS:
         std::snprintf(output_, sizeof(output_),
-            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"status\",\"ok\":true,\"uptime_ms\":%llu,\"ready\":%s,\"timing_qualified\":%s,\"busy\":%s,\"transmit_enabled\":%s,\"recovery_required\":%s,\"phase\":\"%s\",\"transport\":\"%s\",\"codec\":\"%s\",\"detail\":%ld,\"frame_error\":%u,\"last_probe_known\":%s,\"last_probe_ok\":%s,\"probe_address\":%s,\"model_address\":%s,\"raw_model\":%s,\"age_ms\":%s,\"stale_after_ms\":%lu}",
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"status\",\"ok\":true,\"uptime_ms\":%llu,\"ready\":%s,\"timing_qualified\":%s,\"busy\":%s,\"transmit_enabled\":%s,\"recovery_required\":%s,\"phase\":\"%s\",\"transport\":\"%s\",\"codec\":\"%s\",\"detail\":%ld,\"frame_error\":%u,\"last_probe_known\":%s,\"last_probe_ok\":%s,\"probe_address\":%s,\"model_address\":%s,\"raw_model\":%s,\"age_ms\":%s,\"stale_after_ms\":%lu,\"lc57_probe\":{\"known\":%s,\"responsive\":%s,\"address\":%u,\"generation\":%lu,\"operation_id\":%lu}}",
             static_cast<unsigned long>(id), static_cast<unsigned long long>(data.uptimeMs), boolean(data.ready), boolean(data.timingQualified),
             boolean(data.busy), boolean(data.transmitEnabled), boolean(data.recoveryRequired), Rtu::phaseName(data.phase), Rtu::reasonName(data.transport),
             data.codecChecked ? MotorControlRS::errToString(data.codec.code) : "NOT_CHECKED",
             data.codecChecked ? static_cast<long>(data.codec.detail) : 0L,
             data.codecChecked ? static_cast<unsigned>(data.frameError) : 0U,
-            boolean(data.probeKnown), boolean(data.probeKnown && data.probeOk), probeAddress, modelAddress, rawModel, age, static_cast<unsigned long>(data.staleAfterMs));
+            boolean(data.probeKnown), boolean(data.probeKnown && data.probeOk), probeAddress, modelAddress, rawModel, age, static_cast<unsigned long>(data.staleAfterMs),
+            boolean(data.lc57ProbeKnown), boolean(data.lc57ProbeResponsive), data.lc57ProbeAddress,
+            static_cast<unsigned long>(data.lc57ProbeGeneration), static_cast<unsigned long>(data.lc57ProbeOperationId));
         break;
     case Command::HEALTH: {
         const char* communication = !data.ready ? "unavailable" : data.recoveryRequired ? "failed" :

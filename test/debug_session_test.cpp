@@ -2,6 +2,7 @@
 // Exercise the private session boundary with the real console, without App or
 // implementation inclusion. Faults enter through its ordinary output sink.
 #include "../examples/probe_cli/DebugSession.h"
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -43,7 +44,7 @@ void mode(Probe::DebugSession& debug, Probe::DebugMode value) {
 void boundedService(Probe::DebugMode selected) {
     Probe::DebugSession debug; Sink sink; Probe::Console console(sink.host(), Probe::Format::JSON);
     mode(debug, selected);
-    debug.capture.begin(10);
+    debug.capture.begin(10, MotorControlRS::DriveProfile::ESS_RS);
     debug.capture.transmitted(PROBE, sizeof(PROBE), true, 20);
     for (unsigned i = 0; i < sizeof(REPLY); ++i) debug.capture.received(REPLY[i], 30+i, 31+i, 0, 31+i);
     debug.capture.flushReceived(true, 40);
@@ -68,6 +69,44 @@ void boundedService(Probe::DebugMode selected) {
     debug.capture.begin(60); debug.capture.received(1, 60, 61, 0, 61); debug.capture.flushReceived(true, 62);
     debug.service(console, false);
     assert(sink.lines.back().find("\"expected_request_hex\":\"\"") != std::string::npos);
+}
+void profileAssociation() {
+    namespace LC = MotorControlRS::Lichuan_LC57BK_RS485;
+    using MotorControlRS::DriveProfile;
+    Probe::DebugSession debug; Sink sink; Probe::Console console(sink.host(), Probe::Format::JSON);
+    mode(debug, Probe::DebugMode::DECODED);
+    uint8_t bytes[LC::MAX_REQUEST_LEN];
+    const std::size_t length = LC::buildReadRegisters(1, 0x0010, 1, bytes, sizeof(bytes));
+    assert(length == 8);
+    debug.capture.begin(1, DriveProfile::LICHUAN_LC57BK);
+    debug.capture.received(0xAB, 2, 3, 0, 3);  // Pre-TX bus traffic has no request.
+    debug.capture.transmitted(bytes, length, true, 4);
+    for (unsigned i = 0; i < sizeof(REPLY); ++i) debug.capture.received(REPLY[i], 11+i, 12+i, 0, 12+i);
+    debug.capture.flushReceived(true, 20);
+    debug.capture.event(TrafficKind::END, 21);
+    debug.capture.received(0xCD, 22, 23, 0, 23); // After closure, the previous target cannot own this byte.
+    debug.capture.flushReceived(false, 24);
+    uint64_t cursor = 0; TrafficRecord record;
+    for (unsigned i = 0; i < 5; ++i) {
+        assert(debug.capture.copyAfter(cursor, record));
+        assert(record.profile == (i == 0 || i == 4 ? DriveProfile::UNKNOWN : DriveProfile::LICHUAN_LC57BK));
+        debug.service(console, false);
+        const auto& line = sink.lines.back();
+        if (i == 0 || i == 4) {
+            assert(line.find("\"profile\":\"unknown\"") != std::string::npos);
+            assert(line.find("\"decoded\":null") != std::string::npos);
+        } else {
+            assert(line.find("\"profile\":\"lichuan_lc57bk_rs485\"") != std::string::npos);
+            if (i == 2) {
+                assert(line.find("\"register_start\":16") != std::string::npos);
+                assert(line.find("\"words\":[60]") != std::string::npos);
+            }
+        }
+    }
+    debug.capture.begin(30, DriveProfile::ESS_RS);
+    debug.capture.transmitted(PROBE, sizeof(PROBE), true, 31);
+    debug.service(console, false);
+    assert(sink.lines.back().find("DRIVER_MODEL") != std::string::npos);
 }
 void pressureAndPendingOutput() {
     Probe::DebugSession debug; Sink sink; Probe::Console console(sink.host(), Probe::Format::JSON);
@@ -138,7 +177,7 @@ void saturatingCounters() {
 } // namespace
 int main() {
     boundedService(Probe::DebugMode::RAW); boundedService(Probe::DebugMode::DECODED);
-    pressureAndPendingOutput(); lossSkipAndDisable(); saturatingCounters();
+    profileAssociation(); pressureAndPendingOutput(); lossSkipAndDisable(); saturatingCounters();
     std::printf("Storage bytes: DebugSession=%zu TrafficRecord=%zu TrafficCapture=%zu\n",
         sizeof(Probe::DebugSession), sizeof(TrafficRecord), sizeof(MotorControlRS::TrafficCapture));
 }

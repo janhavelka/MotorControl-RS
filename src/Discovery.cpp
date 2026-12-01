@@ -12,13 +12,14 @@ struct Entry {
     const char* manufacturerName;
     const char* profileId;
     const char* profileName;
+    bool qualifiedReleaseSubset;
     DiscoveryCapabilities (*capabilities)();
 };
 constexpr Entry entries[] = {
     {Manufacturer::STEPPERONLINE, DriveProfile::ESS_RS, "stepperonline", "STEPPERONLINE", "ess_rs", "ESS-RS",
-     ESS_RS::probeCapabilities},
+     true, ESS_RS::probeCapabilities},
     {Manufacturer::LICHUAN, DriveProfile::LICHUAN_LC57BK, "lichuan", "Lichuan", "lichuan_lc57bk_rs485",
-     "LC57BK-R/RC RS485", Lichuan_LC57BK_RS485::probeCapabilities}
+     "LC57BK-R/RC RS485", false, Lichuan_LC57BK_RS485::probeCapabilities}
 };
 }
 std::size_t discoveryProfileCount() noexcept { return sizeof(entries) / sizeof(entries[0]); }
@@ -29,6 +30,7 @@ Status getDiscoveryProfile(std::size_t index, DiscoveryProfile& output) noexcept
     output.manufacturer = entry.manufacturer; output.profile = entry.profile;
     output.manufacturerId = entry.manufacturerId; output.manufacturerName = entry.manufacturerName;
     output.profileId = entry.profileId; output.profileName = entry.profileName;
+    output.qualifiedReleaseSubset = entry.qualifiedReleaseSubset;
     return Ok();
 }
 Status getDiscoveryCapabilities(DriveProfile profile, DiscoveryCapabilities& output) noexcept {

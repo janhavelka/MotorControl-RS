@@ -3,9 +3,12 @@
 ESS presence probes, typed identity/configuration reads and bounded scans are
 implemented through the shared application owner. See the
 [discovery API](ess_discovery.md) and [read API](ess_reads.md) for actual types,
-commands and limits. Other manufacturers are not implemented. The Lichuan
-promptsets authorize candidate implementation; future inventory entries must
-distinguish compiled query candidates from hardware-qualified support.
+commands and limits. The second compiled candidate, `lichuan_lc57bk_rs485`,
+offers one non-changing probe. LC-USER p6 documents 0x0010 as the subdivision
+setting. `lc57 probe [address]` reads one word and reports the raw value.
+A valid normal or exception reply identifies a responder only. LC scanning,
+identity and firmware resolution remain unavailable. Local inventory exposes
+physical probe evidence per candidate. [LC source policy](reference/13_lichuan_lc57bk_rs485.md).
 
 This contract defines query evidence, side effects and application ownership.
 Discovery performs reviewed reads only. A valid responder does not establish
@@ -152,7 +155,7 @@ Without such a context, a fault ends the scan.
 
 - `profile list` is the local manufacturer/profile catalog; `caps` includes
   probe/discovery availability and gaps.
-- `probe` prepares the selected profile's minimal query. Protocol 3 has no
+- `probe` prepares the ESS query and `lc57 probe` prepares the LC57BK query. Protocol 3 has no
   `ping` alias.
 - `read identity` explicitly requests supported identity fields.
 - `discover [manufacturer stepperonline | profile ess_rs] [bounds...]` performs the

@@ -119,7 +119,8 @@ Probe::Action admitPositionInterrupt(App& a, uint32_t commandId, uint32_t origin
         command.prepareAbsolute(record->move, a.nextOperationId, bits, now, deadline);
     if (!prepared) { clearRecord(*record); return Probe::Action::INVALID; }
     record->kind = App::OperationKind::MOVE; record->operationId = a.nextOperationId++;
-    record->commandId = commandId; record->address = original->address;
+    record->commandId = commandId;
+    record->bind(original->move.target, original->configurationGeneration, original->coordinateGeneration);
     record->serialTuple = original->serialTuple; record->serialGeneration = original->serialGeneration;
     record->deadlineUs = deadline; record->axisReserved = record->interruptWaiting = true;
     record->moveRelation.originalOperationId = originalId;

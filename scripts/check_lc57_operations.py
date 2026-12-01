@@ -288,6 +288,12 @@ def check(ledger):
         expected = dict(coverage)
         if name in CODEC_OPERATIONS or name == "probe":
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name)
+        if name == "probe":
+            expected["cli"] = {"syntax": "lc57 probe [address]", "app_test": "test/lc57_app_test.cpp",
+                               "case": "consoleParity", "bench_test": "test/lc57_console_parity_test.py"}
+            route = expected["cli"]
+            if not (ROOT / route["bench_test"]).is_file() or f"void {route['case']}()" not in source_text(ROOT / route["app_test"]):
+                raise ValueError("LC57BK probe CLI is missing its application or bench parity test")
         for field in expected:
             if op.get(field, defaults[field]) != expected[field]:
                 raise ValueError(f"{name}: unjustified {field} claim")

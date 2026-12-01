@@ -26,11 +26,11 @@ void inventoryAndGuards() {
         assert(caps.minimumAddress == 1 && caps.maximumAddress == 247 && caps.probeRequestBytes == 8);
         assert(caps.probeReplyBytes == 7 && caps.exceptionReplyBytes == 5 && caps.probeCount == 1);
         if (i == 0) {
-            assert(profile.profile == DriveProfile::ESS_RS && caps.identity && caps.probeHardwareTested);
+            assert(profile.profile == DriveProfile::ESS_RS && profile.qualifiedReleaseSubset && caps.identity && caps.probeHardwareTested);
         } else {
             assert(profile.profile == DriveProfile::LICHUAN_LC57BK && profile.manufacturer == Manufacturer::LICHUAN);
             assert(!std::strcmp(profile.profileId, "lichuan_lc57bk_rs485") && !std::strcmp(profile.manufacturerId, "lichuan"));
-            assert(!caps.identity && !caps.identityCount && !caps.probeHardwareTested && caps.probeFirst == 0x0010);
+            assert(!profile.qualifiedReleaseSubset && !caps.identity && !caps.identityCount && !caps.probeHardwareTested && caps.probeFirst == 0x0010);
         }
     }
     Lc::PreparedProbe lc;

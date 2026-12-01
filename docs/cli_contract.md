@@ -17,6 +17,15 @@ emergency-stop request and `probe` for presence. The former `?`, `ver`, `ping`,
 `reset`, `health check`, `help advanced` and `profile ess_rs` operation aliases
 are unavailable. Automation must use the matching protocol-3 client.
 
+The LC57BK family uses the same `@ID`, `result`, `cancel`, `release`, `status`
+and `recover` services. Its JSON profile is `lichuan_lc57bk_rs485`. The top-level
+`probe`, motion verbs and `discover` continue to select ESS. Use `profile list`
+to inspect compiled candidates, their qualified release subsets and their
+fixture-specific probe evidence.
+Decoded debug output uses the admitted transaction profile. Unassociated
+receive bytes carry profile `unknown` and remain raw. The [LC operation
+ledger](reference/lichuan_lc57bk_rs485_operations.json) records callable coverage.
+
 ## API and application boundary
 
 Every motor command calls the same installed common/profile preparation and
@@ -55,6 +64,7 @@ guides define complete arguments and prerequisites.
 | `config`, `host`, `useaddr`, `wiring` | Host selection/configuration; no drive-setting writes. `wiring` shows and overrides the session [terminal declarations](#terminal-wiring-declarations) and their sources |
 | `status`, `health`, `stats`, `drv`, `memory`, `result` | Passive cached diagnostics and retained results |
 | `stats reset` | Clear local counters; preserve faults, observations and uncertainty |
+| `lc57 probe [address]` | FC03 subdivision read at 0x0010 on the active 9600/19200/38400 8N1 tuple. Reports the raw word and responder confidence. |
 | `probe [address]` | Minimal checked model read; no hidden identity/state sweep |
 | `read identity\|config\|state [address]` | Explicit non-changing [typed reads](ess_reads.md) |
 | `settings`, `subdivision [INTEGER\|options]` | Read actual settings; an explicit integer requests checked subdivision configuration |

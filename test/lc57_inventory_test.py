@@ -155,6 +155,7 @@ class PublicCodecCoverage(unittest.TestCase):
         self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe"})
         for name, updates in (("read_words", {"api": "position_words"}),
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
+                              ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),
                               ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"})):
             with self.subTest(operation=name, updates=updates):
                 changed = copy.deepcopy(self.ledger)

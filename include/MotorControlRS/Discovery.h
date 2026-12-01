@@ -19,6 +19,7 @@ struct DiscoveryProfile {
     const char* manufacturerName = "STEPPERONLINE";
     const char* profileId = "ess_rs";
     const char* profileName = "ESS-RS";
+    bool qualifiedReleaseSubset = false; ///< The release records physical evidence for named operations and fixtures.
 };
 struct DiscoveryCapabilities {
     bool probe = false, identity = false, nonChanging = false;

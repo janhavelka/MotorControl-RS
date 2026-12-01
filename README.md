@@ -17,8 +17,9 @@ The 1.0.0 tag fixes that release's source; the current branch may contain later
 maintenance documented in the changelog.
 
 The current branch also provides checked FC03, FC06 and FC10 codecs for
-Lichuan LC57BK-R / RC. They have host-test coverage. Owner integration and
-physical qualification remain open. See the [LC57BK handoff](docs/prompts/lichuan_lc57bk_rs485/progress.md).
+Lichuan LC57BK-R / RC and an owner-backed `lc57 probe [address]` on a
+caller-declared 9600, 19200 or 38400 baud 8N1 bus. A checked subdivision read
+records responsiveness. LC identity, motion and physical qualification remain open. See the [LC57BK handoff](docs/prompts/lichuan_lc57bk_rs485/progress.md).
 
 ## Supported scope
 

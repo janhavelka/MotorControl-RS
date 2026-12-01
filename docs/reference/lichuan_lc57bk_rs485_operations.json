@@ -37,7 +37,7 @@
     "transaction": "Correlate exact unicast address, function, length, byte count, CRC and echo. FC03 returns words, FC06 echoes the request, FC10 echoes start/count. Local echo has no independent origin. Partial/lost writes retain unknown execution, including a prefix of a staged operation. No automatic replay. An acknowledgement never proves movement or completion.",
     "units": "Native words use the source range without rounding. Unknown scales, signed representations, coordinate origins or path policy prevent dependent common conversions before TX. Wire words are 16 bits, big endian. Native position pairs have the low word at the lower address. Command pulses and encoder counts require separate scales.",
     "timing": "There is no established device-wide response bound, inter-command interval, atomic grouped snapshot, completion time or keepalive. The application supplies immutable deadlines, arbitration, RX framing and stop service.",
-    "verification": "Stage 02 native cases in public_surface exercise the checked wire APIs and host helpers. An operation's api names its public_surface entry. Typed drive operations, CLI routes and hardware evidence are tracked independently."
+    "verification": "Native cases in public_surface exercise the checked wire APIs, host helpers and non-changing probe. An operation's api names its public_surface entry. The probe's cli field links its command and owner-backed parity tests. Other typed drive operations and hardware evidence remain independently tracked."
   },
   "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D06", "LC-D07", "LC-D08", "LC-D09", "LC-D10", "LC-D11", "LC-D12", "LC-D13", "LC-D14", "LC-D15", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
   "wire_policy": {
@@ -203,6 +203,12 @@
       "completion": "Validated FC03 reports responsiveness only. Scans and identity claims have separate policies.",
       "stage": "02b",
       "api": "probe",
+      "cli": {
+        "syntax": "lc57 probe [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "consoleParity",
+        "bench_test": "test/lc57_console_parity_test.py"
+      },
       "implementation": "IMPLEMENTED",
       "native": "PASS",
       "documentation": "DOCUMENTED",

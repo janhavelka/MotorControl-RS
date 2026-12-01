@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Application-owned finite scan. Included after the existing host/tuple adapters.
 // One query at a time uses the same cooperative bus owner and checked validator.
-MotorControlRS::ReadEvent discoveryEvent(const Rtu::Completion& result, uint32_t operation) {
-    MotorControlRS::ReadEvent event;
-    event.operationId = operation;
-    event.kind = result.transport.reason == Rtu::Reason::FRAME ? ReadEventKind::FRAME :
-        result.outcome == Rtu::Outcome::CANCELLED ? ReadEventKind::CANCEL : ReadEventKind::TRANSPORT_FAILURE;
-    copyCompletion(event, result);
-    return event;
-}
 void discoveryEnd(App& a, Probe::DiscoveryOutcome outcome) {
     if (a.discovery.outcome == Probe::DiscoveryOutcome::NONE) a.discovery.outcome = outcome;
     a.discovery.phase = Probe::DiscoveryPhase::RESTORING;
@@ -127,15 +119,8 @@ void serviceDiscovery(App& a, uint64_t now) {
                 // Correlation failure is never a responder or a reason to continue.
                 finding.probe.status = checked; finding.probe.outcome = ProbeOutcome::TRANSPORT_ERROR;
                 fault = true;
-            } else if (event.kind == ReadEventKind::TRANSPORT_FAILURE) {
-                if (result->transport.reason == Rtu::Reason::NO_RESPONSE) finding.probe.outcome = ProbeOutcome::NO_RESPONSE;
-                else if (result->transport.reason == Rtu::Reason::REQUEST_DEADLINE ||
-                    result->outcome == Rtu::Outcome::QUEUE_EXPIRED || result->outcome == Rtu::Outcome::DISPATCH_EXPIRED)
-                    finding.probe.outcome = ProbeOutcome::DEADLINE;
-                else if (result->transport.reason == Rtu::Reason::LENGTH) finding.probe.outcome = ProbeOutcome::MALFORMED;
-                else if (result->transport.reason == Rtu::Reason::TIMING_UNCERTAIN || result->transport.reason == Rtu::Reason::GAP)
-                    finding.probe.outcome = ProbeOutcome::TIMING_UNQUALIFIED;
-            }
+            } else if (event.kind == ReadEventKind::TRANSPORT_FAILURE)
+                finding.probe.outcome = probeTransportOutcome(*result);
             if (scan.settings.identity && finding.probe.outcome == ProbeOutcome::RESPONDER && !fault && !scan.cancelRequested)
                 scan.phase = DiscoveryPhase::IDENTITY;
             if (checked && scan.settings.pastSilent && discoverySilent(*result, finding.probe)) {
@@ -232,6 +217,7 @@ Probe::Action discoveryCommand(void* context, const Probe::DiscoveryCommand* com
         scan.released = true; return Probe::Action::OK;
     }
     if (command->kind != DiscoveryCommandKind::BEGIN) return Probe::Action::INVALID;
+    if (command->settings.profile != MotorControlRS::DriveProfile::ESS_RS) return Probe::Action::UNSUPPORTED;
     if (scan.owned || (scan.operationId && !scan.released)) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || !a.serial.activeKnown || a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;

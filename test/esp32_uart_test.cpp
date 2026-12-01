@@ -613,6 +613,17 @@ void testHostInvalidNoMutation() {
         assert(!Esp32S3Uart::supports(invalid) && !uart.reconfigure(invalid));
         assert(!hostTiming(invalid, timing) && timing.replyGapUs == 123);
     }
+    using MotorControlRS::DriveProfile;
+    for (uint32_t baud : {4800U, 9600U, 19200U, 38400U, 57600U, 115200U}) {
+        HostTuple tuple; tuple.baud = baud;
+        HostTiming timing; timing.replyGapUs = 123;
+        const bool admitted = baud == 9600 || baud == 19200 || baud == 38400;
+        assert(hostTiming(tuple, timing, DriveProfile::LICHUAN_LC57BK) == admitted);
+        assert(timing.replyGapUs == (admitted ? timing.runner.gap35Us : 123));
+        tuple.format = HostFormat::E8_1;
+        assert(!hostTiming(tuple, timing, DriveProfile::LICHUAN_LC57BK));
+        assert(!hostTiming(tuple, timing, DriveProfile::UNKNOWN));
+    }
     HostTuple invalid; invalid.format = static_cast<HostFormat>(255);
     assert(!uart.reconfigure(invalid));
     assert(hardware.configCalls == configs && hardware.timerCalls == timerCalls && hardware.rxResets == resets);

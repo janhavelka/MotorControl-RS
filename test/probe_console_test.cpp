@@ -223,7 +223,7 @@ void send(Probe::Console& console, const std::string& input) {
 
 void debugFixtures() {
     Fake fake; auto host=fake.host(); Probe::Console console(host, Probe::Format::JSON);
-    MotorControlRS::TrafficRecord tx; tx.kind=MotorControlRS::TrafficKind::TX;
+    MotorControlRS::TrafficRecord tx; tx.profile=MotorControlRS::DriveProfile::ESS_RS; tx.kind=MotorControlRS::TrafficKind::TX;
     tx.sequence=1; tx.transaction=1; tx.atUs=100; tx.complete=true;
     tx.length=static_cast<uint16_t>(Ess::buildReadRegisters(1,0,1,tx.bytes,sizeof(tx.bytes)));
     assert(console.reportTraffic(tx,Probe::DebugMode::DECODED));
@@ -236,7 +236,7 @@ void debugFixtures() {
     rx.sequence=4; rx.complete=false; rx.length=3;
     assert(console.reportTraffic(rx,Probe::DebugMode::RAW));
     MotorControlRS::TrafficRecord end; end.kind=MotorControlRS::TrafficKind::END;
-    end.sequence=5; end.transaction=1; end.atUs=300; end.code=1;
+    end.profile=MotorControlRS::DriveProfile::ESS_RS; end.sequence=5; end.transaction=1; end.atUs=300; end.code=1;
     assert(console.reportTraffic(end,Probe::DebugMode::DECODED));
     for (const auto& line:fake.lines) std::puts(line.c_str());
 }
@@ -254,7 +254,7 @@ void testDebugTranslationAndOutputIsolation() {
     fake.contains("\"memory\":{\"valid\":true,\"stack_free_bytes\":2345,\"internal_free\":12345,\"psram_free\":54321}");
     assert(fake.snapshots==1);
     assert(fake.debugCalls==1 && fake.debugState.mode==Probe::DebugMode::DECODED);
-    MotorControlRS::TrafficRecord tx; tx.kind=MotorControlRS::TrafficKind::TX;
+    MotorControlRS::TrafficRecord tx; tx.profile=MotorControlRS::DriveProfile::ESS_RS; tx.kind=MotorControlRS::TrafficKind::TX;
     tx.sequence=1; tx.transaction=1; tx.atUs=100; tx.complete=true;
     tx.length=static_cast<uint16_t>(Ess::buildReadRegisters(1,0,1,tx.bytes,sizeof(tx.bytes)));
     assert(console.reportTraffic(tx,Probe::DebugMode::DECODED));

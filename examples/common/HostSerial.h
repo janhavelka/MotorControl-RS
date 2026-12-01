@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "RtuRunner.h"
+#include <MotorControlRS/Discovery.h>
 
 namespace MotorControlRSExample {
 /** Reviewed ESS host formats; application support, outside the installed core. */
@@ -41,8 +42,14 @@ struct HostTiming {
  * uses its 304-us first-reply exception; all other tuples use ordinary t3.5.
  * TX budget covers the application's 32-byte buffer plus capture/setup margin.
  */
-inline bool hostTiming(const HostTuple& tuple, HostTiming& output) noexcept {
+inline bool hostTiming(const HostTuple& tuple, HostTiming& output,
+                       MotorControlRS::DriveProfile profile = MotorControlRS::DriveProfile::ESS_RS) noexcept {
+    using MotorControlRS::DriveProfile;
     if (!reviewedHostTuple(tuple)) return false;
+    if (profile == DriveProfile::LICHUAN_LC57BK) {
+        if (tuple.format != HostFormat::N8_1 ||
+            (tuple.baud != 9600 && tuple.baud != 19200 && tuple.baud != 38400)) return false;
+    } else if (profile != DriveProfile::ESS_RS) return false;
     HostTiming value;
     const uint32_t bits = bitsPerCharacter(tuple.format), baud = tuple.baud;
     if (!Rtu::setRtuTiming(baud, static_cast<uint8_t>(bits), value.runner)) return false;
@@ -62,7 +69,7 @@ inline bool hostTiming(const HostTuple& tuple, HostTiming& output) noexcept {
     value.runner.captureTimeoutUs = 10000;
     const uint32_t txBudget = 32 * value.characterMaxUs + 10000 + 40;
     value.runner.txTimeoutUs = txBudget > 20000 ? txBudget : 20000;
-    value.replyGapUs = baud == 115200 && tuple.format == HostFormat::N8_1 ? 304 : value.runner.gap35Us;
+    value.replyGapUs = profile == DriveProfile::ESS_RS && baud == 115200 && tuple.format == HostFormat::N8_1 ? 304 : value.runner.gap35Us;
     output = value;
     return true;
 }

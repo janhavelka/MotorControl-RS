@@ -4428,6 +4428,70 @@ class Framing(unittest.TestCase):
                    and entry["response"].get("result") == "accepted"]
         self.assertEqual(len(accepts), 1)
 
+    def test_lc57_probe_lifecycle_and_exception_meaning(self):
+        serial = dict(known=True, baud=38400, format="8N1", generation=3)
+        for code in (None, 2, 5, 255):
+            with self.subTest(code=code):
+                def handler(request_id, command, args):
+                    if command == "lc57":
+                        self.assertEqual(args, ["probe", "17"])
+                        prefix = bytes((17, 3, 2, 0x12, 0x34)) if code is None else bytes((17, 0x83, code))
+                        frame = prefix + bench.wire_crc(prefix).to_bytes(2, "little")
+                        accepted = reply(request_id, "lc57-probe", profile=bench.lc57.PROFILE,
+                                         result="accepted", operation_id=102, address=17)
+                        terminal = dict(accepted, command_id=request_id, type="lc57_probe", host_serial=serial,
+                            ok=code is None, pending=False, stale=False, first=16, count=1, tx_accepted=8,
+                            reason="FRAME", timing_qualified=True,
+                            owner_outcome="success" if code is None else "device_rejected" if code == 2 else "checked_exception",
+                            cancellation="none",
+                            manufacturer_confirmed=False, exact_model_confirmed=False, confidence="responder_only",
+                            rx_hex=frame.hex(), received_length=len(frame), raw_subdivision=0x1234 if code is None else None,
+                            outcome="responder" if code is None else "exception", status="OK" if code is None else "EXCEPTION",
+                            detail=code or 0, frame_error=0 if code is None else 10,
+                            execution="acknowledged" if code is None else "rejected" if code == 2 else "unknown")
+                        del terminal["result"]
+                        return encoded(accepted) + encoded(terminal)
+                    if command == "release":
+                        return encoded(reply(request_id, command, profile=bench.lc57.PROFILE, result="done", operation_id=102))
+                    return Serial.normal(request_id, command, args)
+                console = self.session(handler)
+                result = console.command("lc57-probe", address=17, timeout_s=0.1)
+                self.assertEqual(result["detail"], code or 0)
+                self.assertEqual(self.port.writes[-2:], [b"@2 lc57 probe 17\n", b"@3 release 102\n"])
+                if code in (5, 255):
+                    with self.assertRaisesRegex(bench.BenchError, "overclaims rejection"):
+                        bench.lc57.check_probe(dict(result, execution="rejected"), 17, False)
+                if code is None:
+                    with self.assertRaisesRegex(bench.BenchError, "wrong checked word"):
+                        bench.lc57.check_probe(dict(result, raw_subdivision=0), 17, False)
+
+    def test_foreign_profile_is_rejected_for_both_probe_routes(self):
+        for expected, foreign in (("probe", bench.lc57.PROFILE), ("lc57-probe", "ess_rs")):
+            with self.subTest(expected=expected):
+                def handler(request_id, command, args):
+                    if command in ("probe", "lc57"):
+                        return encoded(reply(request_id, expected, profile=foreign, result="accepted", operation_id=102, address=1))
+                    return Serial.normal(request_id, command, args)
+                console = self.session(handler)
+                with self.assertRaisesRegex(bench.BenchError, "profile"):
+                    console.command(expected, address=1, timeout_s=0.1)
+
+    def test_traffic_without_a_profile_cannot_publish_decoded_words(self):
+        console = self.session()
+        item = traffic_record(2, "RX", "raw")
+        item.update(mode="decoded", profile="unknown")
+        console._check_traffic(item)
+        with self.assertRaisesRegex(bench.BenchError, "translation"):
+            console._check_traffic(dict(item, sequence=3, decoded={"words": [4]}))
+
+    def test_lc57_cache_keeps_its_own_address_and_generation(self):
+        unknown = dict(known=False, responsive=False, address=0, generation=0, operation_id=0)
+        bench.lc57.check_cached_probe(unknown)
+        bench.lc57.check_cached_probe(dict(known=True, responsive=True, address=2, generation=7, operation_id=13))
+        for update in ({"responsive": True}, {"address": 2}, {"generation": True}, {"operation_id": 13}):
+            with self.subTest(update=update), self.assertRaises(bench.BenchError):
+                bench.lc57.check_cached_probe(dict(unknown, **update))
+
     def test_typed_reads_fragmented_and_explicitly_released(self):
         for kind in ("identity", "config", "state"):
             with self.subTest(kind=kind):

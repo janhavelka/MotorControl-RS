@@ -1,8 +1,7 @@
 # Lichuan LC57BK-R / RC RS485 profile promptset
 
-**Stages 01 and 02 SOFTWARE COMPLETE.** The [handoff](progress.md#stage-02-handoff)
-records the checked wire API and register catalogue. Stage 02b owns the first
-probe, validator and console route.
+**Stages 01, 02 and 02b SOFTWARE COMPLETE.** The [handoff](progress.md#stage-02b-handoff)
+records the checked wire API, register catalogue and owner-backed probe.
 Physical qualification is NOT RUN.
 
 The [2 November audit](audit.md) was checked against current source and original

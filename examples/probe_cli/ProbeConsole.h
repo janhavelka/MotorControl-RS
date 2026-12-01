@@ -12,6 +12,7 @@
 #include "SimpleMotion.h"
 #include "MoveRelation.h"
 #include "DiscoveryScan.h"
+#include "Lc57Console.h"
 #include "QualificationConsole.h"
 #include "IoQualification.h"
 #include "DriveGroup.h"
@@ -33,6 +34,9 @@
 #include "MotorControlRS/profiles/ess_rs/Persistence.h"
 
 namespace MotorControlRSExample { namespace Probe {
+
+const char* outcomeName(Rtu::Outcome value);
+const char* cancellationName(Rtu::Cancellation value);
 
 constexpr std::size_t LINE_CAPACITY = 128;
 /** Bound of one group member in a terminal group line, and of its common fields.
@@ -241,6 +245,9 @@ struct Snapshot {
     bool probeKnown = false;
     bool probeOk = false;
     uint8_t probeAddress = 0; ///< Address of latest transmitted attempt, not the default target.
+    bool lc57ProbeKnown = false, lc57ProbeResponsive = false;
+    uint8_t lc57ProbeAddress = 0;
+    uint32_t lc57ProbeGeneration = 0, lc57ProbeOperationId = 0;
     bool modelKnown = false; ///< Last checked successful model is retained across failed reads.
     uint8_t modelAddress = 0; ///< Target of rawModel and its observation/delivery timestamps.
     uint32_t modelOperationId = 0; ///< Successful observation's operation ID; zero while unknown.
@@ -319,6 +326,7 @@ struct ProbeResult {
  * Raw frame pointers are borrowed only
  * until the result callback's caller finishes formatting this view. */
 struct ResultView {
+    const Lc57ProbeResult* lc57Probe = nullptr; ///< Borrowed during inspection, including pending records.
     const ProfileCandidateResult* profileStage = nullptr;
     const SimpleMotionView* simpleMotion = nullptr;
     HostTuple serialTuple;
@@ -372,6 +380,7 @@ struct Host {
     bool (*emitLine)(void*, const char*, std::size_t) = nullptr;
     void (*snapshot)(void*, Snapshot&) = nullptr;
     Action (*startProbe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    Action (*startLc57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     /** Optional fixed CAPTURE_FIRST/CAPTURE_WORDS timing read. Same retained
      * lifetime as startProbe; reports captureRead=true, never refreshes model. */
     Action (*startCaptureRead)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
@@ -516,6 +525,8 @@ public:
     uint64_t inputDropped() const noexcept { return inputDropped_; }
     /** True transfers the terminal line to the console/sink; false changes nothing.
      * A blocked sink retains exactly one line. Never retry a transferred result. */
+    bool reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
+                         const HostTuple* serial, uint32_t generation) noexcept;
     bool reportProbe(uint32_t id, uint8_t address, uint32_t operationId, const ProbeResult& result,
                      const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
     bool reportRecovery(uint32_t id, uint32_t operationId, const Rtu::RecoveryResult& result,
@@ -549,9 +560,10 @@ private:
     bool appendReportSerial(std::size_t& used) noexcept;
     void dispatch() noexcept;
     void beginWork() noexcept;
-    void error(uint32_t id, const char* command, const char* reason) noexcept;
+    void error(uint32_t id, const char* command, const char* reason, const char* profile = "ess_rs") noexcept;
     void action(uint32_t id, const char* command, Action result, uint8_t address = 0, uint32_t operationId = 0,
-                bool ordinaryStop = false, uint32_t replacedOperationId = 0, bool stopEscalation = false) noexcept;
+                bool ordinaryStop = false, uint32_t replacedOperationId = 0, bool stopEscalation = false,
+                const char* profile = "ess_rs") noexcept;
     void retainStopReply(uint32_t id, const char* command, Action result, uint8_t address, uint32_t operationId,
                          bool ordinaryStop = false, uint32_t replacedOperationId = 0, bool stopEscalation = false) noexcept;
     void parameterRead(uint32_t id, MotorControlRS::ESS_RS::ReadKind, const char* address) noexcept;
@@ -568,6 +580,9 @@ private:
     uint8_t selectedAddress() const noexcept;
     // Console::dispatch command routes: the line's tokens and the index of its command token.
     void discoverRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
+    void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
+    bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                         const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
     void profileListRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void debugRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void positionClearFactsRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;

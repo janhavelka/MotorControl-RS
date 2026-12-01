@@ -110,8 +110,8 @@ The subdirectories have distinct purposes:
   [original manuals](vendor/lichuan_lc57bk_rs485/README.md),
   [native operation ledger](reference/lichuan_lc57bk_rs485_operations.json) and
   [stage handoff](prompts/lichuan_lc57bk_rs485/progress.md).
-  The checked wire codecs and register catalogue have host coverage. The
-  owner-backed probe and physical qualification remain open.
+  The codecs, register catalogue and owner-backed responsiveness probe have
+  host coverage. Physical LC qualification remains open.
 - [Lichuan TLO57R / TLC57R evidence](reference/14_lichuan_tl57_rs485.md),
   [original manuals](vendor/lichuan_tl57_rs485/README.md) and
   [separate promptset](prompts/lichuan_tl57_rs485/README.md):

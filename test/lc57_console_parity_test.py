@@ -1,0 +1,68 @@
+"""Pass both applications' real probe transcripts through the bench client."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import bench_probe as bench
+
+
+def check(executable):
+    output = subprocess.check_output([executable, "--lc57-fixtures"], text=True, timeout=30)
+    console = bench.Console(None, clock=lambda: 0)
+    requests = {100: "debug", 101: "profile-list", 102: "lc57-probe", 103: "result", 104: "result", 105: "release",
+                106: "lc57-probe", 107: "lc57-probe", 108: "lc57-probe", 116: "release", 117: "release", 118: "release"}
+    expected_codes = {102: None, 106: 4, 107: 5, 108: 255}
+    handles = {}
+    seen = set()
+    transmissions = {}
+    responses = []
+    current = None
+    for line in output.splitlines():
+        item = json.loads(line, object_pairs_hook=bench.unique_object)
+        if item["type"] == "traffic":
+            console._dispatch(item)
+            assert item["profile"] == bench.lc57.PROFILE and item["mode"] == "decoded", item
+            if item["kind"] == "TX":
+                assert item["raw_hex"] == "02030010000185FC", item
+                transmissions[item["sequence"]] = item["transaction"]
+            if item["kind"] == "RX":
+                assert transmissions[item["expected_request_sequence"]] == item["transaction"], item
+                assert item["decoded"]["register_start"] == 16, item
+                responses.append(item["decoded"]["exception_code"])
+            continue
+        request = item["id"]
+        if request not in handles:
+            command = requests[request]
+            handle = bench.Command(console, request, command, 0, 1, 2 if command == "lc57-probe" else None,
+                                   None, current if command in ("result", "release") else None)
+            if command == "debug":
+                handle.host_args = ("decoded",)
+            handles[request] = handle
+            console.pending[request] = handle
+        handle = handles[request]
+        console._dispatch(item)
+        if handle.command == "lc57-probe" and item["type"] == "reply":
+            assert handle.accepted and item["address"] == 2, item
+            current = handle.operation_id
+        if item["type"] == "lc57_probe":
+            code = expected_codes[request]
+            assert request not in seen and item["detail"] == (code or 0), item
+            assert item["execution"] == ("acknowledged" if code is None else "rejected" if code == 4 else "unknown"), item
+            seen.add(request)
+        if request == 103:
+            assert item["pending"] is True, item
+        if request == 104:
+            assert item["pending"] is False and item["ok"], item
+    assert set(handles) == set(requests) and seen == set(expected_codes), (set(handles), seen)
+    assert len(transmissions) == 4 and responses == [0, 4, 5, 255], responses
+    assert all(handle.terminal is not None for handle in handles.values()) and not console.operations
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("expected the Arduino and IDF native application test executables")
+    for binary in sys.argv[1:]:
+        check(binary)
+    print("Both LC57BK application transcripts passed client validation.")

@@ -74,6 +74,7 @@ Probe::Action startMemberRead(App& a, App::GroupMember& m, ESS::ReadKind kind, u
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned() ||
         a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
+    if (lc57Reserved(a, m.address)) return Probe::Action::AXIS_CONFLICT;
     if (m.axis.target.generation != a.bindingGeneration) return Probe::Action::UNAVAILABLE;
     App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
@@ -97,9 +98,9 @@ Probe::Action startMemberRead(App& a, App::GroupMember& m, ESS::ReadKind kind, u
     const auto admitted = admitStep(a, *record, sampled);
     if (admitted != Rtu::BusAdmission::ACCEPTED) { clearRecord(*record); return readAdmission(admitted); }
     record->serialTuple = a.serial.active; record->serialGeneration = a.serial.generation;
-    record->operationId = a.nextOperationId++; record->address = m.address;
+    record->operationId = a.nextOperationId++;
+    record->bind(m.axis.target, m.axis.generation, m.axis.generation);
     record->deadlineUs = record->read.deadlineUs; record->kind = App::OperationKind::TYPED_READ;
-    record->configurationGeneration = m.axis.generation;
     operationId = record->operationId;
     return Probe::Action::OK;
 }
@@ -567,6 +568,8 @@ Probe::Action startGroupSet(App& a, uint32_t commandId, const Probe::GroupComman
     }
     const auto ready = groupAdmissionReady(a);
     if (ready != Probe::Action::OK) return ready;
+    for (std::size_t i = 0; i < command.count; ++i)
+        if (lc57Reserved(a, command.addresses[i])) { reply.address = command.addresses[i]; return Probe::Action::AXIS_CONFLICT; }
     if (groupBusy(a)) return Probe::Action::BUSY;
     auto& op = a.group.set;
     if (op.result.operationId && !op.delivered) return Probe::Action::RESULTS_FULL;
@@ -614,8 +617,11 @@ Probe::Action startGroupRead(App& a, uint32_t commandId, Probe::GroupReply& repl
     auto& op = a.group.read;
     if (groupSequencing(a) || a.group.set.result.pending) return Probe::Action::BUSY;
     if (op.result.operationId && !op.delivered) return Probe::Action::RESULTS_FULL;
-    for (uint8_t i = 0; i < a.group.count; ++i)
-        if (!memberCurrent(a, a.group.members[i])) { reply.address = a.group.members[i].address; return Probe::Action::UNAVAILABLE; }
+    for (uint8_t i = 0; i < a.group.count; ++i) {
+        const auto& member = a.group.members[i];
+        if (lc57Reserved(a, member.address)) { reply.address = member.address; return Probe::Action::AXIS_CONFLICT; }
+        if (!memberCurrent(a, member)) { reply.address = member.address; return Probe::Action::UNAVAILABLE; }
+    }
     if (!freeRecord(a)) return Probe::Action::RESULTS_FULL;
     beginGroupOperation(a, op, Probe::GroupOperationKind::READ_STATE, commandId, uart.sample());
     op.result.count = a.group.count;
@@ -770,9 +776,10 @@ Probe::Action startGroupMove(App& a, uint32_t commandId, const Probe::GroupMoveR
         auto& record = a.records[GROUP_MOVE_FIRST + i];
         const auto& m = a.group.members[i];
         record.serialTuple = a.serial.active; record.serialGeneration = a.serial.generation;
-        record.operationId = a.nextOperationId++; record.address = m.address;
+        record.operationId = a.nextOperationId++;
+        record.bind(m.axis.target, m.axis.generation, m.axis.generation);
         record.deadlineUs = deadline; record.kind = App::OperationKind::MOVE; record.axisReserved = true;
-        record.groupChild = record.groupWaiting = true; record.configurationGeneration = m.axis.generation;
+        record.groupChild = record.groupWaiting = true;
         record.ioQualificationMask = moveIoMask(m.ioQualifications);
         op.result.members[i].address = m.address; op.result.members[i].operationId = record.operationId;
         op.result.members[i].request = *groupIntent(supplied, individual, m.address);

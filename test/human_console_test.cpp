@@ -343,6 +343,7 @@ void debugStreamPresentation() {
     Fake fake;
     Probe::Console console(fake.host());
     Core::TrafficRecord tx;
+    tx.profile = Core::DriveProfile::ESS_RS;
     tx.kind = Core::TrafficKind::TX;
     tx.sequence = tx.transaction = 1;
     tx.complete = true;

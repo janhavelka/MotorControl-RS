@@ -1,7 +1,7 @@
 # 02b — Register LC57BK and its console family
 
 Execute under [the execution contract](execution_contract.md), after 02.
-Status: NOT STARTED. Apply the [shared integration contract](../lichuan_shared/02_profile_integration_contract.md)
+Status: SOFTWARE COMPLETE. [Implementation and verification handoff](progress.md#stage-02b-handoff). Apply the [shared integration contract](../lichuan_shared/02_profile_integration_contract.md)
 once; append to the existing seam if TL57 landed first.
 
 ## Deliver
