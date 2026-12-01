@@ -38,6 +38,28 @@ inline bool validCrc(const uint8_t* bytes, std::size_t length) noexcept {
     return crc16(bytes, length - 2) == expected;
 }
 
+enum class ReplyError : uint8_t { NONE, ARGUMENT, LENGTH, ADDRESS, FUNCTION, BYTE_COUNT, CRC, EXCEPTION };
+
+// The profile validates the request and supplies its expected normal reply length.
+// An exception code is readable at byte 2 only after EXCEPTION is returned.
+inline ReplyError checkReply(const uint8_t* frame, std::size_t length, uint8_t address,
+                             uint8_t function, std::size_t normalLength) noexcept {
+    if (!frame) return ReplyError::ARGUMENT;
+    if (length < 5 || length > normalLength || length > MAX_FRAME_LEN) return ReplyError::LENGTH;
+    if (frame[0] != address) return ReplyError::ADDRESS;
+    const bool exception = frame[1] == static_cast<uint8_t>(function | 0x80);
+    if (!exception && frame[1] != function) return ReplyError::FUNCTION;
+    if (length != (exception ? 5 : normalLength)) return ReplyError::LENGTH;
+    if (!exception && function == 0x03 && frame[2] != normalLength - 5) return ReplyError::BYTE_COUNT;
+    if (!validCrc(frame, length)) return ReplyError::CRC;
+    return exception ? ReplyError::EXCEPTION : ReplyError::NONE;
+}
+
+// Both supported write replies echo two big-endian words after the function.
+inline bool matchesEcho(const uint8_t* frame, uint16_t start, uint16_t valueOrCount) noexcept {
+    return readWord(frame + 2) == start && readWord(frame + 4) == valueOrCount;
+}
+
 inline std::size_t finishFrame(uint8_t* bytes, std::size_t payloadLength) noexcept {
     const uint16_t crc = crc16(bytes, payloadLength);
     bytes[payloadLength] = static_cast<uint8_t>(crc);

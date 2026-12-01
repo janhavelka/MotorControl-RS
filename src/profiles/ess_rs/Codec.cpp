@@ -46,30 +46,24 @@ Status writeWindow(uint8_t address, uint16_t start, uint16_t count) noexcept {
 
 Status checkReply(const uint8_t* frame, std::size_t length, uint8_t address,
                   uint8_t function, std::size_t normalLength, FrameError* error) noexcept {
-    if (!frame) return argumentError(invalid(0, "null reply"), error);
-    // Reject arbitrary lengths before touching bytes or scanning a CRC.
-    if (length < EXCEPTION_RESPONSE_LEN || length > normalLength) {
-        return frameError(FrameError::LENGTH, error);
-    }
-    if (frame[0] != address) return frameError(FrameError::ADDRESS, error);
-    const bool exception = frame[1] == static_cast<uint8_t>(function | 0x80);
-    if (frame[1] != function && !exception) return frameError(FrameError::FUNCTION, error);
-    const std::size_t required = exception ? EXCEPTION_RESPONSE_LEN : normalLength;
-    if (length != required) return frameError(FrameError::LENGTH, error);
-    if (!exception && function == READ && frame[2] != normalLength - 5) {
-        return frameError(FrameError::BYTE_COUNT, error);
-    }
-    if (!Rtu::validCrc(frame, length)) return frameError(FrameError::CRC, error);
-    if (exception) {
+    switch (Rtu::checkReply(frame, length, address, function, normalLength)) {
+    case Rtu::ReplyError::NONE:       return Ok();
+    case Rtu::ReplyError::ARGUMENT:   return argumentError(invalid(0, "null reply"), error);
+    case Rtu::ReplyError::LENGTH:     return frameError(FrameError::LENGTH, error);
+    case Rtu::ReplyError::ADDRESS:    return frameError(FrameError::ADDRESS, error);
+    case Rtu::ReplyError::FUNCTION:   return frameError(FrameError::FUNCTION, error);
+    case Rtu::ReplyError::BYTE_COUNT: return frameError(FrameError::BYTE_COUNT, error);
+    case Rtu::ReplyError::CRC:        return frameError(FrameError::CRC, error);
+    case Rtu::ReplyError::EXCEPTION:
         if (error) *error = FrameError::EXCEPTION;
         return Status(Err::EXCEPTION, frame[2], "device exception (raw code)");
     }
-    return Ok();
+    return frameError(FrameError::FUNCTION, error);
 }
 
 Status checkEcho(const uint8_t* frame, uint16_t reg, uint16_t value,
                  FrameError* error) noexcept {
-    if (Rtu::readWord(frame + 2) != reg || Rtu::readWord(frame + 4) != value) {
+    if (!Rtu::matchesEcho(frame, reg, value)) {
         return frameError(FrameError::ECHO, error);
     }
     return Ok();

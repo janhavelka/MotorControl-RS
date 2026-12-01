@@ -432,6 +432,10 @@ void testExceptionsAndPrecedence() {
 
 void testWriteResponses() {
     FrameError error = FrameError::CRC;
+    // Sharing the envelope with LC57BK preserves ESS's normal-function length check.
+    const uint8_t shortNormal[] = {1, 0x06, 0x04, 0x10, 0x00};
+    const Status truncated = parseWriteSingleRegister(shortNormal, sizeof(shortNormal), 1, 0x0023, 60, &error);
+    assert(truncated.code == Err::FRAME_ERROR && error == FrameError::LENGTH);
     assert(parseWriteSingleRegister(SINGLE_WRITE, sizeof(SINGLE_WRITE), 1, 0x0023, 60, &error));
     assert(error == FrameError::NONE);
     assert(parseWriteMultipleRegisters(MULTIPLE_RESPONSE, sizeof(MULTIPLE_RESPONSE), 1, 0x0024, 2, &error));
