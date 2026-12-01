@@ -2,18 +2,16 @@
 
 import contextlib
 import hashlib
-import importlib.util
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
 
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("repository_check", ROOT / "scripts/check_repository.py")
-checker = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(checker)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import check_repository as checker
 
 
 class RepositoryChecks(unittest.TestCase):
@@ -48,7 +46,9 @@ class RepositoryChecks(unittest.TestCase):
                 record = {"path": relative, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
                 if extension == ".pdf":
                     record["pages"] = 1
-                if name.startswith("lichuan_"):
+                originals = checker.ORIGINALS.get(name.removesuffix("_sources.json"))
+                if originals:
+                    record["id"] = originals[relative]
                     record["format"] = extension[1:]
                     if extension == ".pdf":
                         record["text_extract"] = f"pdf-extracted-md/{Path(relative).stem}.md"
@@ -120,11 +120,14 @@ class RepositoryChecks(unittest.TestCase):
             second_extract = second["text_extract"]
             second["text_extract"] = first_extract
             first["format"] = "html"
+            first["id"], second["id"] = second["id"], first["id"]
             self.write("docs/reference/" + name, json.dumps(manifest))
             findings = checker.check_references(self.root)
             self.assertIn(f"{first['path']}: expected format pdf", findings)
             self.assertIn(f"{first['path']}: expected text_extract {first_extract!r}", findings)
             self.assertIn(f"{second['path']}: expected text_extract {second_extract!r}", findings)
+            self.assertIn(f"{first['path']}: expected source ID {second['id']}", findings)
+            self.assertIn(f"{second['path']}: expected source ID {first['id']}", findings)
 
     def test_checksum_mismatch_at_unchanged_size(self):
         self.snapshots()

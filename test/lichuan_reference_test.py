@@ -37,8 +37,11 @@ class SourceChecks(unittest.TestCase):
             "url": "https://origin.invalid/manual.pdf",
             "resolved_url": "https://cdn.invalid/manual.pdf?expired_signature=1",
             "referer": "https://origin.invalid/",
+            "text_extract": "pdf-extracted-md/manual.md",
         }
         self.path = self.docs / self.record["path"]
+        self.originals = {self.record["path"]: self.record["id"]}
+        checker.check_extract(self.record, self.data, regenerate=True)
 
     def write_snapshot(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -47,17 +50,17 @@ class SourceChecks(unittest.TestCase):
     def test_restore_uses_stable_origin_and_preserves_existing_snapshot(self):
         response = Mock(content=self.data)
         with patch("requests.get", return_value=response) as get:
-            checker.check_sources([self.record], 1, download_missing=True)
+            checker.check_sources([self.record], self.originals, download_missing=True)
             self.assertEqual(get.call_args.args[0], self.record["url"])
             self.assertEqual(self.path.read_bytes(), self.data)
             get.reset_mock()
-            checker.check_sources([self.record], 1, download_missing=True)
+            checker.check_sources([self.record], self.originals, download_missing=True)
             get.assert_not_called()
 
     def test_changed_download_is_never_saved(self):
         with patch("requests.get", return_value=Mock(content=b"changed")):
             with self.assertRaisesRegex(ValueError, "snapshot differs"):
-                checker.check_sources([self.record], 1, download_missing=True)
+                checker.check_sources([self.record], self.originals, download_missing=True)
         self.assertFalse(self.path.exists())
 
     def test_changed_existing_file_is_not_replaced(self):
@@ -65,7 +68,7 @@ class SourceChecks(unittest.TestCase):
         self.path.write_bytes(b"changed existing snapshot")
         with patch("requests.get") as get:
             with self.assertRaisesRegex(ValueError, "snapshot differs"):
-                checker.check_sources([self.record], 1, download_missing=True)
+                checker.check_sources([self.record], self.originals, download_missing=True)
             get.assert_not_called()
         self.assertEqual(self.path.read_bytes(), b"changed existing snapshot")
 
@@ -73,7 +76,28 @@ class SourceChecks(unittest.TestCase):
         self.write_snapshot()
         self.record["pages"] = 1
         with self.assertRaisesRegex(ValueError, "page count differs"):
-            checker.check_sources([self.record], 1)
+            checker.check_sources([self.record], self.originals)
+
+    def test_bundle_requires_the_original_identity_format_and_extract(self):
+        self.write_snapshot()
+        for field, value in (("id", "OTHER"), ("format", "html"), ("text_extract", None),
+                             ("text_extract", "pdf-extracted-md/other.md")):
+            changed = dict(self.record)
+            if value is None:
+                del changed[field]
+            else:
+                changed[field] = value
+            with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, "expected"):
+                checker.check_sources([changed], self.originals)
+
+    def test_bundle_rejects_bad_html_even_when_hash_matches(self):
+        data = b"<script>invalid product snapshot</script>"
+        path = self.docs / "product.html"
+        path.write_bytes(data)
+        record = {"id": "PRODUCT", "format": "html", "path": path.name,
+                  "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        with self.assertRaisesRegex(ValueError, "HTML signature"):
+            checker.check_sources([record], {path.name: "PRODUCT"})
 
     def test_offline_sources_do_not_require_requests(self):
         self.write_snapshot()
@@ -85,37 +109,47 @@ class SourceChecks(unittest.TestCase):
             return original_import(name, *args, **kwargs)
 
         with patch("builtins.__import__", side_effect=without_requests):
-            checker.check_sources([self.record], 1)
+            checker.check_sources([self.record], self.originals)
 
     def test_extract_rejects_missing_pages_labels_and_changed_text(self):
         self.write_snapshot()
-        self.record["text_extract"] = "extract/manual.md"
-        checker.check_sources([self.record], 1, extract=True)
         destination = self.docs / self.record["text_extract"]
         expected = destination.read_text(encoding="utf-8")
-        for broken in ("", expected.split("## PDF page 2")[0],
+        for broken in ("", expected.replace("# manual.pdf", "# another.pdf"), "Unsupported source claim\n" + expected,
+                       expected.split("## PDF page 2")[0],
                        expected.replace("## PDF page 2", "## PDF page 3"),
                        expected.replace("First source page", "Invented source page")):
             with self.subTest(broken=broken):
                 destination.write_text(broken, encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "extract pages/text differ"):
-                    checker.check_sources([self.record], 1)
+                    checker.check_sources([self.record], self.originals)
                 self.assertEqual(self.path.read_bytes(), self.data)
+                self.assertEqual(destination.read_text(encoding="utf-8"), broken)
         # Platform newline conversion is not evidence corruption.
         destination.write_bytes(expected.replace("\n", "\r\n").encode("utf-8"))
-        checker.check_sources([self.record], 1)
+        checker.check_sources([self.record], self.originals)
 
     def test_extract_cannot_overwrite_an_original(self):
         self.write_snapshot()
         self.record["text_extract"] = self.record["path"]
         with self.assertRaisesRegex(ValueError, "overlap"):
-            checker.check_sources([self.record], 1, extract=True)
+            checker.check_sources([self.record], self.originals, extract=True)
         self.assertEqual(self.path.read_bytes(), self.data)
+
+    def test_regeneration_preserves_tl_notice_and_page_whitespace(self):
+        self.record["id"] = "TL-USER"
+        checker.check_extract(self.record, self.data, regenerate=True)
+        extract = (self.docs / self.record["text_extract"]).read_text(encoding="utf-8")
+        with fitz.open(stream=self.data, filetype="pdf") as pdf:
+            first, second = [page.get_text(sort=True) for page in pdf]
+        self.assertEqual(extract, "# manual.pdf\n\nPhysical PDF pages start at 1. "
+                         "Search aid only; original tables and figures are authoritative.\n\n\n"
+                         f"## PDF page 1\n\n{first}\n\n## PDF page 2\n\n{second}")
 
     def test_paths_cannot_escape_docs(self):
         self.record["path"] = "../outside.pdf"
         with self.assertRaisesRegex(ValueError, "escapes docs"):
-            checker.check_sources([self.record], 1, download_missing=True)
+            checker.check_sources([self.record], self.originals, download_missing=True)
 
     def test_duplicate_source_ids_and_path_aliases_are_rejected(self):
         for field, value in (("id", "MANUAL"), ("path", "vendor/../vendor/manual.pdf")):
@@ -123,7 +157,7 @@ class SourceChecks(unittest.TestCase):
             second[field] = value
             with self.subTest(field=field):
                 with self.assertRaisesRegex(ValueError, "distinct original"):
-                    checker.check_sources([self.record, second], 2)
+                    checker.check_sources([self.record, second], {**self.originals, "vendor/second.pdf": "SECOND"})
 
 
 class VectorChecks(unittest.TestCase):
@@ -326,8 +360,118 @@ class FamilyLedgerChecks(unittest.TestCase):
             with self.subTest(field=field), patch.dict(row, {field: value}), self.assertRaises(ValueError):
                 self.check_tl()
 
+    def test_tl_output_policy_keeps_the_published_conflict(self):
+        output = self.tl["definitions"]["output_functions"]
+        allowed = output["host_allowed_values"]
+        for changes in ({"host_allowed_values": allowed + [11]}, {"printed_range": [0, 11]},
+                        {"issue_ids": []}):
+            with self.subTest(changes=changes), patch.dict(output, changes), self.assertRaisesRegex(ValueError, "TL-D04"):
+                self.check_tl()
+        del output["host_allowed_values"]
+        with self.assertRaisesRegex(ValueError, "TL-D04"):
+            self.check_tl()
+
+    def test_tl_defaults_and_local_values_agree_with_their_codebooks(self):
+        rows = {r["address"]: r for r in self.tl["registers"]}
+        for address in (0x11, 0x1C):
+            with self.subTest(address=address), patch.dict(rows[address], default=7):
+                with self.assertRaisesRegex(ValueError, "documented selector"):
+                    self.check_tl()
+            other = "output_functions" if address == 0x11 else "input_functions"
+            with self.subTest(address=address), patch.dict(rows[address], definition=other):
+                with self.assertRaisesRegex(ValueError, "selector requires"):
+                    self.check_tl()
+                del rows[address]["definition"]
+                with self.assertRaisesRegex(ValueError, "selector requires"):
+                    self.check_tl()
+        # A printed default is independent from host admission of a selector.
+        with patch.dict(rows[0x1C], default=11):
+            self.check_tl()
+        with patch.dict(rows[0x28]["values"], {"0": 115200.0}):
+            with self.assertRaisesRegex(ValueError, "named definition"):
+                self.check_tl()
+        with patch.dict(rows[0x4], {"values": None}):
+            with self.assertRaisesRegex(ValueError, "named definition"):
+                self.check_tl()
+        with patch.dict(rows[0x40], default=19):
+            with self.assertRaisesRegex(ValueError, "documented values"):
+                self.check_tl()
+
+    def test_tl_pairs_and_supplementary_notes_preserve_their_evidence(self):
+        rows = self.tl["registers"]
+        member = next(r for r in rows if r.get("pair_start") == r["address"] - 1)
+        for changes in ({"value_range": [0, 1]}, {"units": "rpm"}):
+            with self.subTest(changes=changes), patch.dict(member, changes), self.assertRaisesRegex(ValueError, "pair"):
+                self.check_tl()
+        high = next(r for r in rows if r["address"] == member["pair_start"])
+        with patch.dict(member, name_en=high["name_en"]), self.assertRaisesRegex(ValueError, "pair names"):
+            self.check_tl()
+        with patch.dict(member, access_evidence="FULLY_QUALIFIED"), self.assertRaisesRegex(ValueError, "access evidence"):
+            self.check_tl()
+        note = next(r for r in rows if "semantic_note" in r)
+        del note["semantic_sources"]
+        with self.assertRaisesRegex(ValueError, "PDF citations"):
+            self.check_tl()
+
+    def test_lc_register_count_is_an_integer(self):
+        ledger = checker.read_ledger(lc57.PREFIX, "registers")
+        ledger["register_count"] = 127.0
+        with self.assertRaisesRegex(ValueError, "127"):
+            lc57.check_registers(ledger, self.sources(lc57.PREFIX),
+                                 checker.review_issue_ids("13_lichuan_lc57bk_rs485.md", "LC"))
+
+
+class ResearchSchemaChecks(unittest.TestCase):
+    def test_duplicate_fields_and_unqualified_status_claims(self):
+        with tempfile.TemporaryDirectory() as directory:
+            docs = Path(directory)
+            path = docs / "reference" / "test_registers.json"
+            path.parent.mkdir()
+            for record, error in (
+                    ('{"hardware": "PASS", "hardware": "NOT_TESTED"}', "duplicate JSON field"),
+                    ('{"pdf_page": 2, "pdf_page": 3}', "duplicate JSON field"),
+                    ('{"hardware": "PASS"}', "hardware status"),
+                    ('{"implementation": "IMPLEMENTED"}', "implementation status")):
+                path.write_text('{"schema_version": 1, "supplement": ' + record + '}', encoding="utf-8")
+                with self.subTest(record=record), patch.object(checker, "DOCS", docs), self.assertRaisesRegex(ValueError, error):
+                    checker.read_ledger("test", "registers")
+
+    def test_family_frames_require_their_own_fields_and_evidence_types(self):
+        for family in (lc57, tl57):
+            vectors = checker.read_ledger(family.PREFIX, "vectors")["vectors"]
+            sources = FamilyLedgerChecks.sources(family.PREFIX)
+            if family is tl57:
+                args = (sources, checker.review_issue_ids("14_lichuan_tl57_rs485.md", "TL"))
+                cases = (("source", "LC-USER"), ("shape_valid", 1), ("crc_matches", 1), ("hardware", "PASS"))
+                required = "shape_valid"
+            else:
+                args = (sources,)
+                cases = (("sources", [{"source_id": "LC-OP", "pdf_page": 1}]), ("bytes", 8.0), ("crc_matches", 1))
+                required = "bytes"
+            for field, value in cases:
+                with self.subTest(family=family.PREFIX, field=field), patch.dict(vectors[0], {field: value}):
+                    with self.assertRaises(ValueError):
+                        family.check_published_vectors(vectors, *args)
+            del vectors[0][required]
+            with self.subTest(missing=required), self.assertRaises(ValueError):
+                family.check_published_vectors(vectors, *args)
+
 
 class CommandLineChecks(unittest.TestCase):
+    def test_candidate_metadata_cites_the_family_product_snapshot(self):
+        for family, group, field, wrong_source in (
+                (lc57, "manufacturer_candidates", "source", "LC-USER"),
+                (tl57, "models", "source_id", "TL-USER")):
+            def read_data(prefix, suffix):
+                ledger = checker.read_ledger(prefix, suffix)
+                if suffix == "models":
+                    ledger[group][0][field] = wrong_source
+                return ledger
+
+            with self.subTest(family=family.PREFIX), patch.object(family, "read_ledger", side_effect=read_data):
+                with patch.object(sys, "argv", ["checker", "--check"]), self.assertRaisesRegex(ValueError, "product snapshot"):
+                    family.main()
+
     def test_check_rejects_mutating_options_before_loading_sources(self):
         scripts = Path(__file__).resolve().parents[1] / "scripts"
         for name in ("prepare_lichuan_references.py", "prepare_lichuan_tl57_references.py"):

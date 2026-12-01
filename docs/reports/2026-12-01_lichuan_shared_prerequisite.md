@@ -66,9 +66,12 @@ the same pin. [Ubuntu extraction run](https://github.com/janhavelka/MotorControl
   checked settings and I/O reads. Assignment retains that exact baseline.
   Other purposes may refresh levels while keeping the original fact expiry.
   Rebinding, a changed wiring declaration, a changed assignment or polarity,
-  and a possibly applied settings write invalidate dependent records. The
-  settings route checks all four input records for the requested purpose and
-  verifies live effective levels. Member facts are separate. The legacy
+  and a possibly applied settings write invalidate dependent records.
+  `settingsInputFacts` checks all four input records for the requested purpose
+  and verifies live effective levels. Some settings, including a subdivision-only
+  change, also have a passive path with operation-specific checks on assignments,
+  wiring and current levels. I/O assignment checks the terminals affected by the
+  change. Member facts are separate. The legacy
   `timing_qualified=false` field remains a protocol-3 status field.
 
 ## Reuse boundary
@@ -85,7 +88,8 @@ target, event, arithmetic and serial tuple rules to share during the
 The remaining ESS maintenance is tracked in [standalone 17](../prompts/standalone/17_application_cleanup.md).
 
 Neither family has an installed public header or named operation ledger yet.
-The family ledger stages own their coverage checkers. With the first family
+LC57BK stage 01 delivers its ledger and coverage checker. TL57 stage 01
+delivers its ledger and stage 02 adds its coverage checker. With the first family
 codec, narrow the ESS inventory to common and ESS headers and retain its
 unclassified-function regression. Each codec stage must exercise source and
 installed consumers and check its binary for descriptive catalogue strings
@@ -102,3 +106,22 @@ All 17 focused CTest suites passed in `build/verify/q6_dev`. They cover
 actions, velocity, homing, runner, bus owner, bus scheduling, qualification
 routes and the Arduino and ESP-IDF fixtures for velocity, stop, home, group
 and I/O qualification. Both frontend fixtures use host-side UART and SDK fakes.
+
+## Independent audit of prompt 01
+
+The audit started at `129bba4`. Removing a manual's extract path or changing
+the title above page 1 could pass a standalone family check. Both verification
+paths now use the same seven source IDs and paths. Each family checks the
+manual title, its original search-aid notice and the numbered page text.
+Explicit regeneration into a temporary directory reproduced all five extracts.
+
+The TL checker accepted output function 11 in the host allowlist and 7 as an
+I/O function default. The corrected checks preserve the TL-D04 conflict,
+validate selector defaults against documented codes and check both signed
+pair halves for order, units and range. Frame records must use their family's
+citation fields and boolean CRC evidence. Duplicate JSON fields and
+unsupported implementation or hardware claims fail during ledger loading.
+
+All 33 family reference tests, 24 repository tests and 15 verifier tests passed
+locally, along with both complete offline bundles and the 17 ESS runtime
+regressions. FieldCore remained a read-only reference. Hardware was not run.

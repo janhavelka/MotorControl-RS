@@ -61,7 +61,12 @@ In research schema version 1, each supplementary citation contains a manifest
 citation first in `default_sources`. A definition maps bit indices 0..15 or
 unsigned 16-bit codes to names (integer rates for software baud). Its
 `printed_range` retains the printed endpoints even when a listed function
-falls outside them. Its `host_allowed_values` may select only listed codes.
+falls outside them. TL-D04 records all three output-function facts. The
+printed range is 0..3, the function table includes 11, and the reviewed host
+list contains 0..5, 9 and 10. Cited I/O selector defaults must name published
+functions. The host list applies separately. Register copies of a definition
+retain its exact value types. The two words of a signed pair describe the same
+range and units. Supplementary semantic notes retain their PDF citations.
 Issue IDs refer to the TL-D rows in this review. Register and model rows track
 `implementation: NOT_IMPLEMENTED` and `hardware: NOT_TESTED` independently.
 Published frames also carry a hardware status independent of their CRC.

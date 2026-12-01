@@ -193,6 +193,7 @@ class Verification:
     def offline_references(self):
         scripts = self.root / "scripts"
         require_file(scripts / "_lichuan_reference_tools.py")
+        require_file(scripts / "_lichuan_sources.py")
         for name, script in OFFLINE_BUNDLES:
             self.run(name, [sys.executable, require_file(scripts / script), "--check"])
 

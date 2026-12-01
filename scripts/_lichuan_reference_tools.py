@@ -10,15 +10,26 @@ from pathlib import Path
 import re
 
 import fitz
+from _lichuan_sources import has_html_doctype, source_layout_errors
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
+VECTOR_FIELDS = {"id", "published_hex", "shape", "calculated_crc_hex", "crc_matches", "disposition"}
+
+
+def research_object(pairs):
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("duplicate JSON field in research ledger")
+    # Check every explicit claim, including optional fields in supplementary data.
+    check_research_status(record, required=())
+    return record
 
 
 def read_ledger(prefix, suffix):
     path = DOCS / "reference" / f"{prefix}_{suffix}.json"
-    ledger = json.loads(path.read_text(encoding="utf-8"))
-    if type(ledger.get("schema_version")) is not int or ledger["schema_version"] != 1:
+    ledger = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=research_object)
+    if not isinstance(ledger, dict) or type(ledger.get("schema_version")) is not int or ledger["schema_version"] != 1:
         raise ValueError(f"unsupported research schema: {path.name}")
     return ledger
 
@@ -46,11 +57,10 @@ def has_text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def check_research_status(record, *, implementation=True, hardware=True):
-    if (implementation or "implementation" in record) and record.get("implementation") != "NOT_IMPLEMENTED":
-        raise ValueError("invalid research implementation status")
-    if (hardware or "hardware" in record) and record.get("hardware") != "NOT_TESTED":
-        raise ValueError("invalid research hardware status")
+def check_research_status(record, required=("implementation", "hardware")):
+    for field, expected in (("implementation", "NOT_IMPLEMENTED"), ("hardware", "NOT_TESTED")):
+        if (field in required or field in record) and record.get(field) != expected:
+            raise ValueError(f"invalid research {field} status")
 
 
 def check_citations(citations, by_id):
@@ -70,35 +80,43 @@ def checked_path(relative):
 
 
 def check_bytes(record, data):
-    if len(data) != record["bytes"] or hashlib.sha256(data).hexdigest() != record["sha256"]:
+    if (type(record["bytes"]) is not int or len(data) != record["bytes"]
+            or hashlib.sha256(data).hexdigest() != record["sha256"]):
         raise ValueError(f"snapshot differs from manifest: {record['path']}")
     if record["format"] == "pdf":
         if not data.startswith(b"%PDF-"):
             raise ValueError(f"not a PDF: {record['path']}")
         with fitz.open(stream=data, filetype="pdf") as pdf:
-            if len(pdf) != record["pages"]:
+            if type(record["pages"]) is not int or len(pdf) != record["pages"]:
                 raise ValueError(f"PDF page count differs: {record['path']}")
+    elif record["format"] == "html" and not has_html_doctype(data):
+        raise ValueError(f"invalid HTML signature: {record['path']}")
 
 
 def check_extract(record, data, regenerate=False):
     destination = checked_path(record["text_extract"])
     with fitz.open(stream=data, filetype="pdf") as pdf:
-        pages = [page.get_text(sort=True).strip() for page in pdf]
+        pages = [page.get_text(sort=True) for page in pdf]
+    notice = ("Physical PDF pages start at 1. Search aid only; original tables and figures are authoritative."
+              if record["id"].startswith("TL-") else
+              "Physical PDF page numbers start at 1.\nSearch aid only: tables may be reordered; inspect the original PDF.")
+    header = f"# {Path(record['path']).name}\n\n{notice}\n"
     if regenerate:
-        content = [f"# {Path(record['path']).name}\n\nPhysical PDF page numbers start at 1.\n"
-                   "Search aid only: tables may be reordered; inspect the original PDF.\n"]
-        content += [f"\n## PDF page {number}\n\n{text}\n" for number, text in enumerate(pages, 1)]
+        content = [header]
+        content += [f"\n## PDF page {number}\n\n{text}" for number, text in enumerate(pages, 1)]
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text("\n".join(content), encoding="utf-8", newline="\n")
     if not destination.is_file():
         raise ValueError(f"missing extract: {destination}")
     parts = re.split(r"^## PDF page (\d+)\n\n", destination.read_text(encoding="utf-8"), flags=re.MULTILINE)
-    if (parts[1::2] != [str(n) for n in range(1, len(pages) + 1)]
-            or [part.strip() for part in parts[2::2]] != pages):
+    if (parts[0].rstrip() != header.rstrip()
+            or parts[1::2] != [str(n) for n in range(1, len(pages) + 1)]
+            or [part.strip() for part in parts[2::2]] != [text.strip() for text in pages]):
         raise ValueError(f"extract pages/text differ from PDF: {destination}")
 
 
-def check_sources(records, expected_count, download_missing=False, extract=False):
+def check_sources(records, originals, download_missing=False, extract=False):
+    expected_count = len(originals)
     paths = [checked_path(record["path"]) for record in records]
     ids = [record["id"] for record in records]
     if len(records) != expected_count or len(set(paths)) != expected_count or len(set(ids)) != expected_count:
@@ -107,9 +125,11 @@ def check_sources(records, expected_count, download_missing=False, extract=False
     # Validate all destinations before any --extract write can damage an original.
     if len(set(extracts)) != len(extracts) or set(paths) & set(extracts):
         raise ValueError("extract paths overlap each other or preserved sources")
+    for record in records:
+        errors = source_layout_errors(record, originals)
+        if errors:
+            raise ValueError("; ".join(errors))
     for record, path in zip(records, paths):
-        if record.get("text_extract") and record["format"] != "pdf":
-            raise ValueError("only PDF sources can have text extracts")
         if not path.exists() and download_missing:
             import requests
 
@@ -177,14 +197,17 @@ def check_vectors(vectors, by_id, expected_count, valid_disposition, rejected_di
             or len({vector["id"] for vector in vectors}) != expected_count):
         raise ValueError(f"expected {expected_count} distinct published frames and IDs")
     for vector, frame in zip(vectors, frames):
-        if len(frame) < 5 or ("bytes" in vector and vector["bytes"] != len(frame)):
+        if not has_text(vector["id"]):
+            raise ValueError("missing frame ID")
+        if len(frame) < 5 or ("bytes" in vector and
+                              (type(vector["bytes"]) is not int or vector["bytes"] != len(frame))):
             raise ValueError(f"frame byte count differs: {vector['id']}")
         crc = crc16(frame[:-2])
         matches = crc == frame[-2:]
-        if crc.hex(" ").upper() != vector["calculated_crc_hex"] or matches != vector["crc_matches"]:
+        if crc.hex(" ").upper() != vector["calculated_crc_hex"] or matches is not vector["crc_matches"]:
             raise ValueError(f"CRC disposition differs: {vector['id']}")
         shape_valid = valid_shape(frame, vector["shape"])
-        if "shape_valid" in vector and shape_valid != vector["shape_valid"]:
+        if "shape_valid" in vector and shape_valid is not vector["shape_valid"]:
             raise ValueError(f"shape disposition differs: {vector['id']}")
         disposition = valid_disposition if matches and shape_valid else rejected_disposition
         if vector["disposition"] != disposition:
@@ -193,7 +216,4 @@ def check_vectors(vectors, by_id, expected_count, valid_disposition, rejected_di
             sources = vector["sources"]
         else:
             sources = [{"source_id": vector["source"], "pdf_page": vector["pdf_page"]}]
-        if not sources:
-            raise ValueError(f"missing frame provenance: {vector['id']}")
-        for source in sources:
-            check_page(source["source_id"], source["pdf_page"], by_id)
+        check_citations(sources, by_id)

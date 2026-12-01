@@ -985,7 +985,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
   disposition, including rejected or narrowed audit proposals.
 - [x] Verify both preserved Lichuan bundles during quick/full verification.
   The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
-  records the checked metadata and the ESS stop, homing and input regressions.
+  records the checked metadata, the independent audit of both standalone
+  checkers and the ESS stop, homing and input regressions.
 - [ ] With each family codec, check its named operations and its codec-only
   source and installed consumers. Scope the ESS checker to common and ESS
   headers when the first family checker takes ownership of its public headers.

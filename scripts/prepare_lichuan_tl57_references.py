@@ -8,9 +8,10 @@ import argparse
 import re
 
 from _lichuan_reference_tools import (
-    check_citations, check_fields, check_issue_ids, check_page, check_research_status, check_sources,
-    check_vectors, has_text, read_ledger, review_issue_ids,
+    VECTOR_FIELDS, check_citations, check_fields, check_issue_ids, check_page, check_research_status,
+    check_sources, check_vectors, has_text, read_ledger, review_issue_ids,
 )
+from _lichuan_sources import ORIGINALS
 
 
 PREFIX = "lichuan_tl57_rs485"
@@ -29,6 +30,7 @@ TYPE_LIMITS = {
     "signed_16": (-32768, 32767),
     "signed_32_bit_pair": (-2147483648, 2147483647),
 }
+ACCESS_EVIDENCE = ("RO", "RW", "setting_or_command; exact access policy requires stage 01 review")
 
 
 def check_range(bounds, minimum, maximum):
@@ -50,10 +52,10 @@ def check_definition(name, definition, by_id, issues):
     check_fields(definition, {field, "sources"}, {"printed_range", "issue_ids", "note", "host_allowed_values"}, name)
     if "note" in definition and not has_text(definition["note"]):
         raise ValueError(f"invalid definition note: {name}")
-    check_citations(definition.get("sources"), by_id)
+    check_citations(definition["sources"], by_id)
     if "issue_ids" in definition:
         check_issue_ids(definition["issue_ids"], issues)
-    mapping = definition.get(field)
+    mapping = definition[field]
     if not isinstance(mapping, dict) or not mapping:
         raise ValueError(f"missing {field} in definition {name}")
     codes = set()
@@ -77,11 +79,17 @@ def check_definition(name, definition, by_id, issues):
         check_values(allowed, 0, maximum)
         if not codes.issuperset(allowed):
             raise ValueError(f"undocumented host code in {name}")
+    if name == "output_functions":
+        # TL-D04: p8 lists function 11 but maps forced-control bits only for 9/10.
+        if (set(definition.get("host_allowed_values", [])) != {0, 1, 2, 3, 4, 5, 9, 10}
+                or definition.get("printed_range") != [0, 3] or 11 not in codes
+                or "TL-D04" not in definition.get("issue_ids", [])):
+            raise ValueError("output function policy differs from reviewed TL-D04 disposition")
 
 
 def check_row_metadata(row, definitions, by_id, issues):
     check_fields(row, ROW_FIELDS, SUPPLEMENTARY_FIELDS, "TL register")
-    if not has_text(row["parameter"]) or not has_text(row["access_evidence"]):
+    if not has_text(row["parameter"]) or row["access_evidence"] not in ACCESS_EVIDENCE:
         raise ValueError("invalid register parameter or access evidence")
     if row["units"] is not None and not has_text(row["units"]):
         raise ValueError("invalid register units")
@@ -90,8 +98,8 @@ def check_row_metadata(row, definitions, by_id, issues):
         raise ValueError("invalid extracted table cells")
     check_issue_ids(row["issue_ids"], issues)
     check_research_status(row)
-    if "semantic_sources" in row:
-        check_citations(row["semantic_sources"], by_id)
+    if "semantic_sources" in row or "semantic_note" in row:
+        check_citations(row.get("semantic_sources"), by_id)
     semantic_type = row["semantic_type"]
     if (type(row["word_width_bits"]) is not int or row["word_width_bits"] != 16
             or (semantic_type is not None and not isinstance(semantic_type, str))
@@ -112,20 +120,33 @@ def check_row_metadata(row, definitions, by_id, issues):
         check_values(allowed, lower, upper)
         if "documented_values" in row and not set(allowed).issubset(row["documented_values"]):
             raise ValueError("allowed values include an undocumented code")
+    name = row.get("definition")
+    if row["address"] in range(0x0011, 0x0016) and name != "input_functions":
+        raise ValueError("input function selector requires its input definition")
+    if row["address"] in (0x001C, 0x001D) and name != "output_functions":
+        raise ValueError("output function selector requires its output definition")
+    if "definition" in row and (not has_text(name) or name not in definitions):
+        raise ValueError("unknown register definition")
+    codes = definitions.get(name, {}).get("values", {})
+    if "values" in row:
+        values = row["values"]
+        if (not codes or values != codes
+                or any(type(value) is not type(codes[key]) for key, value in values.items())):
+            raise ValueError("register values differ from named definition")
     default = row["default"]
     if default is not None:
         if type(default) is not int or not lower <= default <= upper:
             raise ValueError("invalid documented default")
+        if name in ("input_functions", "output_functions") and default not in {int(key, 0) for key in codes}:
+            raise ValueError("I/O function default has no documented selector")
+        if "documented_values" in row and default not in row["documented_values"]:
+            raise ValueError("default absent from documented values")
         check_citations(row.get("default_sources"), by_id)
         if row.get("default_source") != row["default_sources"][0]:
             raise ValueError("primary default source differs from first citation")
         check_citations([row["default_source"]], by_id)
     elif "default_source" in row or "default_sources" in row:
         raise ValueError("default citation without a documented default")
-    if "definition" in row and row["definition"] not in definitions:
-        raise ValueError("unknown register definition")
-    if "values" in row and row["values"] != definitions.get(row.get("definition"), {}).get("values"):
-        raise ValueError("register values differ from named definition")
 
 
 def check_registers(ledger, by_id, issues):
@@ -157,8 +178,26 @@ def check_registers(ledger, by_id, issues):
                     or row["address"] not in (start, start + 1)
                     or any(by_address.get(a, {}).get("pair_start") != start for a in (start, start + 1))):
                 raise ValueError("incomplete or inconsistent documented pair")
+            if any(row[key] != by_address[start][key] for key in ("units", "value_range")):
+                raise ValueError("signed pair members disagree on units or range")
+            if row["address"] == start:
+                high, low = row["name_en"], by_address[start + 1]["name_en"]
+                if not high.endswith("_high") or low != high.removesuffix("_high") + "_low":
+                    raise ValueError("signed pair names must identify the high word then the matching low word")
         elif "pair_start" in row or "pair_order" in row:
             raise ValueError("pair metadata on a single word")
+
+
+def check_published_vectors(vectors, by_id, issues):
+    fields = VECTOR_FIELDS | {"shape_valid", "sources", "source_context", "notes", "issue_ids", "hardware"}
+    for vector in vectors:
+        check_fields(vector, fields, set(), "TL frame")
+        check_issue_ids(vector["issue_ids"], issues)
+        check_research_status(vector, required=("hardware",))
+        if (not has_text(vector["source_context"]) or not isinstance(vector["notes"], list)
+                or not all(has_text(note) for note in vector["notes"])):
+            raise ValueError("invalid TL frame notes or source context")
+    check_vectors(vectors, by_id, 53, "WIRE_VALID_REVIEW_SEMANTICS", "REJECT_PUBLISHED_FRAME")
 
 
 def main():
@@ -170,22 +209,19 @@ def main():
     if args.check and (args.download_missing or args.extract):
         parser.error("--check cannot be combined with --download-missing or --extract")
     records = read_ledger(PREFIX, "sources")["references"]
-    by_id = check_sources(records, 4, args.download_missing, args.extract)
+    by_id = check_sources(records, ORIGINALS[PREFIX], args.download_missing, args.extract)
     issues = review_issue_ids("14_lichuan_tl57_rs485.md", "TL")
     check_registers(read_ledger(PREFIX, "registers"), by_id, issues)
     vectors = read_ledger(PREFIX, "vectors")["vectors"]
-    check_vectors(vectors, by_id, 53, "WIRE_VALID_REVIEW_SEMANTICS", "REJECT_PUBLISHED_FRAME")
-    for vector in vectors:
-        check_issue_ids(vector["issue_ids"], issues)
-        check_research_status(vector, implementation=False)
+    check_published_vectors(vectors, by_id, issues)
     models = read_ledger(PREFIX, "models")["models"]
     if len(models) != 6 or len({m["model"] for m in models}) != 6:
         raise ValueError("expected six RS485 model candidates")
     for model in models:
         check_issue_ids(model["issue_ids"], issues)
         check_research_status(model)
-        if model["source_id"] not in by_id:
-            raise ValueError("unknown model source")
+        if model["source_id"] != "TL-WEB":
+            raise ValueError("TL model must cite the TL product snapshot")
     print(f"PASS: 4 preserved sources/extracts, 203 register words, {len(vectors)} frame checks, 6 model candidates; no hardware I/O")
 
 

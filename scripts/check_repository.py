@@ -17,6 +17,7 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
+from _lichuan_sources import ORIGINALS, has_html_doctype, source_layout_errors
 
 REFERENCE_PATHS = {
     "sources.json": {
@@ -36,17 +37,7 @@ REFERENCE_PATHS = {
         "vendor/contrasts/Applied_Motion_Host_Command_Reference_920-0002W.pdf",
         "vendor/contrasts/Makerbase_SERVO42_57D_Modbus_V1.0.9.pdf",
     },
-    "lichuan_lc57bk_rs485_sources.json": {
-        "vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_Operation_Manual_CN.pdf",
-        "vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_User_Manual_V1.1_CN.pdf",
-        "vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_Product_Page_2026-10-23.html",
-    },
-    "lichuan_tl57_rs485_sources.json": {
-        "vendor/lichuan_tl57_rs485/Lichuan_TL57-R_User_Manual_CN.pdf",
-        "vendor/lichuan_tl57_rs485/Lichuan_TL57-R_Operation_Manual_CN.pdf",
-        "vendor/lichuan_tl57_rs485/Lichuan_TL-R_Serial_Examples_CN.pdf",
-        "vendor/lichuan_tl57_rs485/Lichuan_TL57-R_Product_Page_2026-10-23.html",
-    },
+    **{f"{family}_sources.json": set(originals) for family, originals in ORIGINALS.items()},
 }
 SIBLING_REFERENCES = {"FieldCore-node", "SHZK-PT", "VTN4xx", "VibWire-108"}
 GENERATED_DIRECTORIES = {"build", ".pio", ".git", ".venv", "__pycache__"}
@@ -72,6 +63,7 @@ def check_references(root):
     docs = (root / "docs").resolve()
     for name, expected in REFERENCE_PATHS.items():
         manifest = docs / "reference" / name
+        originals = ORIGINALS.get(name.removesuffix("_sources.json"))
         data = load_json(manifest, errors)
         if data is None:
             continue
@@ -111,22 +103,16 @@ def check_references(root):
                 (suffix == ".pdf" and raw.startswith(b"%PDF-")) or
                 (suffix == ".zip" and raw.startswith(b"PK\x03\x04")) or
                 (suffix == ".step" and b"ISO-10303-21" in raw[:200]) or
-                (suffix == ".html" and raw[:15].lower() == b"<!doctype html>")
+                (suffix == ".html" and has_html_doctype(raw))
             )
             if not signature_ok:
                 errors.append(f"{relative}: invalid {suffix} signature")
             if suffix == ".pdf" and (type(record.get("pages")) is not int or record["pages"] <= 0):
                 errors.append(f"{relative}: missing/invalid recorded PDF page count")
-            if name.startswith("lichuan_"):
-                if record.get("format") != suffix[1:]:
-                    errors.append(f"{relative}: expected format {suffix[1:]}")
-                if suffix == ".pdf":
-                    extract = f"pdf-extracted-md/{parts.stem}.md"
-                    if record.get("text_extract") != extract:
-                        errors.append(f"{relative}: expected text_extract {extract!r}")
-                        continue
-                elif "text_extract" in record:
-                    errors.append(f"{relative}: only PDF sources have text extracts")
+            if originals:
+                layout_errors = source_layout_errors(record, originals)
+                if layout_errors:
+                    errors.extend(layout_errors)
                     continue
             for field in ("text_extract", "review"):
                 if field not in record:

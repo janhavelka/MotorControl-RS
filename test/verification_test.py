@@ -64,7 +64,7 @@ class VerificationFailures(unittest.TestCase):
             scripts.mkdir()
             inputs = [scripts / filename for filename in ("prepare_serial_contrasts.py",
                       "prepare_lichuan_references.py", "prepare_lichuan_tl57_references.py",
-                      "_lichuan_reference_tools.py")]
+                      "_lichuan_reference_tools.py", "_lichuan_sources.py")]
             for path in inputs:
                 path.touch()
             verification = verify.Verification(root, root / "output")
