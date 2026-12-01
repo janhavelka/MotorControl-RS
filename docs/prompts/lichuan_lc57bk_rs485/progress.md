@@ -438,14 +438,25 @@ setup policies fail before writes.
 On the Xtensa target ABI the standalone app adds two 1296-byte retained
 position slots and a pointer plus alignment in each of four LC records,
 for 2624 bytes of application PSRAM storage. ESS records and urgent LC stop
-records carry no position context. Runtime heap and stack watermarks remain
-unmeasured.
+records carry no position context. The S3 load-timer ELF reports 1,344,736
+bytes for the application object and 10,480 bytes per ESS record. Runtime
+heap and stack watermarks remain unmeasured.
 
 Seventeen focused host suites passed. They cover exact conversion and range
 checks, all eight segment write plans, immutable evidence, stale completion,
 partial writes, lost trigger replies, local cancel and two-axis priority stop.
 Both fake-port frontends exercise the native and common CLI paths. The
 installed consumers compile the public position API.
+
+Windows quick verification passed all 138 CTest suites, both source and
+installed consumers and both codec-only symbol checks. All four local Arduino
+builds passed. Native ESP-IDF firmware was built in CI with the pinned 5.5.5 SDK.
+
+The [implementation commit](https://github.com/janhavelka/MotorControl-RS/commit/f7bd2471735aa120114856d4b6bea5d8aee0624c)
+passed native GCC and Clang, all four Arduino environments, and the ESP-IDF
+5.5.5 S3/S2 targets in [exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46751324087/attempts/2).
+The first Arduino attempt stopped on HTTP 500 while fetching the pinned
+Xtensa toolchain. Rerunning that job passed.
 
 FieldCore `b5ab02a9` currently admits only the ESS finite-motion sequence
 through its device module and its own owner. It shares the coordinate vocabulary
