@@ -392,6 +392,11 @@ console output and two-axis stop capacity. The Windows quick verifier passed
 all 137 CTest suites, source and installed consumers, and codec-only symbol
 checks.
 
+The [implementation commit](https://github.com/janhavelka/MotorControl-RS/commit/27396cd204e1cbd771d7113c0b6bd994244914c8)
+passed its [exact-commit CI run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46740641015)
+on 2026-12-01. Native GCC and Clang, all four Arduino environments and the
+ESP-IDF 5.5.5 S3/S2 firmware builds completed successfully.
+
 Hardware **NOT RUN**. Stage 05 can use the explicit LC priority stop and
 coordinate invalidation. It still needs its segment, scale, stationary and
 completion prerequisites.
