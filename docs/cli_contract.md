@@ -70,6 +70,38 @@ appear only after all steps succeed and the binding remains current.
 passive copies and explicit delivery acknowledgement and release. Identity,
 serial fault causes and LC scans are unavailable.
 
+## LC57BK actions
+
+| Command | Effect |
+| --- | --- |
+| `lc57 stop emergency [address]` | Send control word `0x0040` at `0x2402` with priority. The manual says the drive remains enabled. This command uses RS485. A safety-rated electrical stop or torque release requires separate hardware or drive behavior. |
+| `lc57 alarm reset [allow-enable-change] [address]` | Read `0x0008` and `0x001E`, then write `0x0008=0` followed by `0x0008=1`. The option explicitly permits ending at 1 when the initial setting is 0. Holding torque may be lost during the sequence. |
+| `lc57 position zero [address]` | Send `0x0021` at `0x2402` with current caller-qualified stationary evidence. An acknowledged or possibly executed write invalidates the device-coordinate generation. |
+
+Use the ordinary [application API](../examples/probe_cli/ProbeApp.h) for the
+same admission and retained result lifecycle. Reset retains each write and
+stops on an uncertain or rejected step. With a matching status declaration,
+it also reads the current alarm bit at `0x2401` after both acknowledgements.
+That sample reports the current alarm level. The behavior of clear-on-enable,
+input precedence, and loss of torque still need fixture evidence.
+
+An admitted emergency stop cancels local continuation on the same LC endpoint
+and lets an in-flight transaction settle through the owner. Its result has a
+separate operation ID. The interrupted action and the stop both retain the
+correlation and execution evidence. An interlocked bus can leave the queued
+stop unsent. Recovery and a subsequent stop each require a new explicit
+request. Cancellation sends no stop. Ordinary actions reserve capacity for
+their endpoint's priority stop. Retained stop records require delivery and
+release before reuse.
+
+The action result records protocol acknowledgement, known rejection, or
+uncertainty. Physical completion remains unobserved, including after a
+checked echo or an expired deadline. `lc57 stop normal` remains unavailable
+until the owned JOG route. Separate enable/release, configured or direct stop
+policies, custom ramps, device-queue guarantees and pause/resume are unavailable.
+The config read retains both raw stop-time settings. Their ramp effect remains
+unqualified.
+
 ## API and application boundary
 
 Every motor command calls the same installed common/profile preparation and

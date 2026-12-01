@@ -15,7 +15,7 @@ bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
 Status command(const ActionRequest& request, uint16_t& reg, uint16_t& value) {
-    if (request.kind > ActionKind::CLEAR_POSITION || request.stop.behavior > StopBehavior::DIRECT ||
+    if (request.kind > ActionKind::CLEAR_POSITION || request.stop.behavior > StopBehavior::PROFILE_EMERGENCY ||
         request.stop.deviceQueue > DeviceQueue::DISCARD)
         return invalid(ActionError::INVALID_POLICY, "invalid action policy");
     if (request.kind != ActionKind::STOP && (request.stop.behavior != StopBehavior::UNSPECIFIED ||
@@ -38,6 +38,9 @@ Status command(const ActionRequest& request, uint16_t& reg, uint16_t& value) {
     case ActionKind::STOP:
         if (request.stop.behavior == StopBehavior::UNSPECIFIED)
             return invalid(ActionError::INVALID_POLICY, "stop behavior must be explicit");
+        if (request.stop.behavior == StopBehavior::PROFILE_NORMAL || request.stop.behavior == StopBehavior::PROFILE_EMERGENCY)
+            return Status(Err::UNSUPPORTED, static_cast<int32_t>(ActionError::UNSUPPORTED_POLICY),
+                "ESS requires its configured-deceleration or direct stop policy");
         if (request.stop.customDeceleration || request.stop.deviceQueue != DeviceQueue::UNSPECIFIED)
             return Status(Err::UNSUPPORTED, static_cast<int32_t>(ActionError::UNSUPPORTED_POLICY),
                 "ESS stop has no reviewed custom ramp or device queue guarantee");

@@ -8,7 +8,8 @@
 namespace MotorControlRS {
 
 enum class ActionKind : uint8_t { ENABLE, RELEASE, CLEAR_ALARM, STOP, CLEAR_POSITION };
-enum class StopBehavior : uint8_t { UNSPECIFIED, CONFIGURED_DECELERATION, DIRECT };
+/** Profile-specific stops use the drive's documented command semantics. */
+enum class StopBehavior : uint8_t { UNSPECIFIED, CONFIGURED_DECELERATION, DIRECT, PROFILE_NORMAL, PROFILE_EMERGENCY };
 /** UNSPECIFIED explicitly requests no device-queue guarantee. It does not mean
  * preserve or discard. Host continuation cancellation is application-owned. */
 enum class DeviceQueue : uint8_t { UNSPECIFIED, PRESERVE, DISCARD };

@@ -1,7 +1,7 @@
 # Lichuan LC57BK-R / RC RS485 profile promptset
 
-**Stages 01, 02, 02b and 03 SOFTWARE COMPLETE.** The [handoff](progress.md#stage-03-handoff)
-records the typed reads, fixture declarations and verification evidence.
+**Stages 01, 02, 02b, 03 and 04 SOFTWARE COMPLETE.** The [handoff](progress.md#stage-04-handoff)
+records the explicit actions, priority stop and verification evidence.
 Physical qualification is NOT RUN.
 
 The [2 November audit](audit.md) was checked against current source and original

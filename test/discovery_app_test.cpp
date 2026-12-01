@@ -566,7 +566,7 @@ void fullOrdinaryResultsCannotConsumeScanOrStopStorage() {
     }
     // The drive group's move pool adds ordinary owner results. An independent
     // producer holds those, so every ordinary owner result is unread again.
-    const unsigned filled = RESULT_SLOTS - URGENT_RECORDS;
+    const unsigned filled = RESULT_SLOTS - OWNER_URGENT_RECORDS;
     std::vector<Rtu::RequestId> held(filled - REQUEST_CAPACITY);
     uint8_t probeBytes[8]; const auto probeLength = ESS::buildProbe(1, probeBytes, sizeof(probeBytes));
     for (std::size_t i = 0; i < held.size(); ++i) {

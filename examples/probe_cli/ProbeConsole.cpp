@@ -88,7 +88,9 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|alarm", "lc57_host_facts_and_nonchanging_reads", true,
+    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position", "lc57_reads_facts_and_explicit_actions", true,
+        "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
+        "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
         "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help."},
     {"probe", Command::PROBE, "probe [address]", "read_model_word_only", true, "Read one model word to check communication."},
     {"capture-read", Command::CAPTURE_READ, "capture-read [address]", "read_0x0130_16_words_for_capture_qualification", true, "Read a fixed 16-word window for transport timing diagnostics."},
@@ -916,16 +918,16 @@ bool Console::humanResult(uint32_t operationId) const noexcept {
         if (item.operationId == operationId) return item.format == Format::HUMAN;
     return false;
 }
-std::size_t Console::availableSlot(bool stop, bool groupStop) const noexcept {
+std::size_t Console::availableSlot(bool stop, bool groupStop, bool lcStop) const noexcept {
     // Nine ordinary correlations, four ordinary stop slots, then two group stops.
-    const std::size_t begin = groupStop ? OUTSTANDING_CAPACITY + 3 : stop ? OUTSTANDING_CAPACITY - 1 : 0;
-    const std::size_t end = groupStop ? OUTSTANDING_SLOTS : stop ? OUTSTANDING_CAPACITY + 3 : OUTSTANDING_CAPACITY - 1;
+    const std::size_t begin = lcStop ? LC57_STOP_FIRST : groupStop ? OUTSTANDING_CAPACITY + 3 : stop ? OUTSTANDING_CAPACITY - 1 : 0;
+    const std::size_t end = lcStop ? OUTSTANDING_SLOTS : groupStop ? LC57_STOP_FIRST : stop ? OUTSTANDING_CAPACITY + 3 : OUTSTANDING_CAPACITY - 1;
     for (std::size_t i = begin; i < end; ++i)
         if (!outstanding_[i].commandId) return i;
     return OUTSTANDING_SLOTS;
 }
-bool Console::track(uint32_t id, uint32_t operationId, bool stop, bool groupStop) noexcept {
-    const std::size_t slot = availableSlot(stop, groupStop);
+bool Console::track(uint32_t id, uint32_t operationId, bool stop, bool groupStop, bool lcStop) noexcept {
+    const std::size_t slot = availableSlot(stop, groupStop, lcStop);
     if (slot == OUTSTANDING_SLOTS) return false;
     auto& item = outstanding_[slot];
     item.commandId = id; item.operationId = operationId; item.format = outputFormat_;
@@ -960,13 +962,13 @@ bool Console::serviceOutput() noexcept {
     }
     if (stopReplies_[0].pending) {
         const StopReply reply = stopReplies_[0];
-        for (std::size_t i = 0; i + 1 < STOP_REPLY_CAPACITY; ++i) stopReplies_[i] = stopReplies_[i + 1];
-        stopReplies_[STOP_REPLY_CAPACITY - 1] = StopReply();
+        for (std::size_t i = 0; i + 1 < STOP_REPLY_STORAGE; ++i) stopReplies_[i] = stopReplies_[i + 1];
+        stopReplies_[STOP_REPLY_STORAGE - 1] = StopReply();
         outputFormat_ = reply.format;
         // action emits at most this one additional line. Each nested call
         // removes one retained reply, so the depth is bounded by their capacity.
         action(reply.id, reply.command, reply.result, reply.address, reply.operationId,
-               reply.ordinaryStop, reply.replacedOperationId, reply.stopEscalation);
+               reply.ordinaryStop, reply.replacedOperationId, reply.stopEscalation, reply.profile);
         return !outputPending_;
     }
     return true;
@@ -990,23 +992,29 @@ void Console::error(uint32_t id, const char* command, const char* reason, const 
 
 void Console::retainStopReply(uint32_t id, const char* command, Action result, uint8_t address,
                               uint32_t operationId, bool ordinaryStop, uint32_t replacedOperationId,
-                              bool stopEscalation) noexcept {
+                              bool stopEscalation, const char* profile) noexcept {
+    // The added storage follows accepted LC correlations. ESS refusals keep
+    // the same quota when the LC routes are idle.
+    std::size_t capacity = STOP_REPLY_CAPACITY;
+    for (const auto& reply : stopReplies_)
+        if (reply.pending && reply.result == Action::OK && !std::strcmp(reply.profile, LC57_PROFILE_ID)) ++capacity;
+    if (result == Action::OK && !std::strcmp(profile, LC57_PROFILE_ID)) ++capacity;
     std::size_t slot = 0;
-    while (slot < STOP_REPLY_CAPACITY && stopReplies_[slot].pending) ++slot;
-    if (slot == STOP_REPLY_CAPACITY) {
-        // Never discard an accepted operation's correlation. At most six
-        // accepted stop admissions fit; excess refusal replies may be dropped.
+    while (slot < capacity && stopReplies_[slot].pending) ++slot;
+    if (slot == capacity) {
+        // Keep accepted operation correlations. Excess refusals may be dropped.
         while (slot && stopReplies_[slot - 1].result == Action::OK) --slot;
         ++inputDropped_;
         if (!slot) return;
         --slot;
         // Append the new admission after older accepted replies. Their operation
         // IDs must remain ordered even when a refusal frees a queue position.
-        for (std::size_t i = slot; i + 1 < STOP_REPLY_CAPACITY; ++i) stopReplies_[i] = stopReplies_[i + 1];
-        slot = STOP_REPLY_CAPACITY - 1;
+        for (std::size_t i = slot; i + 1 < capacity; ++i) stopReplies_[i] = stopReplies_[i + 1];
+        slot = capacity - 1;
     }
     StopReply& reply = stopReplies_[slot];
     reply.pending = true; reply.id = id; reply.command = command;
+    reply.profile = profile;
     reply.address = address; reply.result = result; reply.operationId = operationId;
     reply.ordinaryStop = ordinaryStop; reply.replacedOperationId = replacedOperationId;
     reply.stopEscalation = stopEscalation; reply.format = outputFormat_;
@@ -1017,7 +1025,8 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     const bool typed = std::strcmp(command, "read-identity") == 0 || std::strcmp(command, "read-config") == 0 || std::strcmp(command, "read-state") == 0 || std::strcmp(command, "velocity-read") == 0 || std::strcmp(command, "home-read") == 0;
     const bool motor = std::strcmp(command, "position-interrupt") == 0 || std::strcmp(command, "home-auxiliary") == 0 || std::strcmp(command, "motion-profile-start-speed") == 0 || std::strcmp(command, "enable") == 0 || std::strcmp(command, "motor-release") == 0 || std::strcmp(command, "alarm-clear") == 0 || std::strcmp(command, "position-clear") == 0 || std::strcmp(command, "stop") == 0 || std::strncmp(command, "move-", 5) == 0 || std::strcmp(command, "velocity") == 0 || std::strcmp(command, "home") == 0 || std::strcmp(command, "driver") == 0 || (std::strcmp(command, "io") == 0 || std::strcmp(command, "segment") == 0 || std::strcmp(command, "control") == 0 || std::strcmp(command, "tuning") == 0) ||
         std::strcmp(command, "motion-profile-stage") == 0 || std::strcmp(command, "group-set") == 0 || std::strcmp(command, "group-move") == 0 ||
-        std::strcmp(command, "group-stop") == 0 || std::strcmp(command, "group-read-state") == 0;
+        std::strcmp(command, "group-stop") == 0 || std::strcmp(command, "group-read-state") == 0 ||
+        std::strcmp(command, "lc57-action") == 0;
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
@@ -3320,7 +3329,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     if (entry->command == Command::CANCEL || entry->command == Command::RELEASE) {
         ResultView target;
         const bool lc = host_.result && host_.result(host_.context, operationId, target) &&
-            (target.lc57Probe || target.lc57Read);
+            (target.lc57Probe || target.lc57Read || target.lc57Action);
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false, lc ? LC57_PROFILE_ID : "ess_rs"); return;
@@ -3337,6 +3346,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         }
         if (view.lc57Read) {
             if (!formatLc57Read(id, view.commandId, view.address, view.operationId, *view.lc57Read, true, view.pending))
+                error(id, "result", "output_full", LC57_PROFILE_ID);
+            return;
+        }
+        if (view.lc57Action) {
+            if (!formatLc57Action(id, view.commandId, view.address, view.operationId, *view.lc57Action, true, view.pending))
                 error(id, "result", "output_full", LC57_PROFILE_ID);
             return;
         }

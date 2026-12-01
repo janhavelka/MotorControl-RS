@@ -267,6 +267,50 @@
       "cases": [
         "statusAndVariant"
       ]
+    },
+    "action_sequence": {
+      "header": "Actions.h",
+      "symbols": [
+        "actionCapabilities",
+        "nextAction",
+        "advanceAction"
+      ],
+      "test": "test/lc57_actions_test.cpp",
+      "cases": [
+        "policies",
+        "stopEvidence",
+        "correlationAndCancellation"
+      ]
+    },
+    "emergency_stop": {
+      "header": "Actions.h",
+      "symbols": [
+        "prepareStop"
+      ],
+      "test": "test/lc57_actions_test.cpp",
+      "cases": [
+        "policies"
+      ]
+    },
+    "alarm_reset": {
+      "header": "Actions.h",
+      "symbols": [
+        "prepareAlarmReset"
+      ],
+      "test": "test/lc57_actions_test.cpp",
+      "cases": [
+        "resetSequence"
+      ]
+    },
+    "zero_position": {
+      "header": "Actions.h",
+      "symbols": [
+        "prepareClearPosition"
+      ],
+      "test": "test/lc57_actions_test.cpp",
+      "cases": [
+        "positionZero"
+      ]
     }
   },
   "operations": [
@@ -812,7 +856,15 @@
       "stage": "04",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D02", "LC-D11"]
+      "issue_ids": ["LC-D02", "LC-D11"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "alarm_reset",
+      "cli": {
+        "syntax": "lc57 alarm reset [allow-enable-change] [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "resetAndZeroRoutes"
+      }
     },
     {
       "id": "input_polarity",
@@ -1722,6 +1774,14 @@
       "issue_ids": ["LC-D02", "LC-D07", "LC-D11"],
       "choices": {
         "64": "emergency deceleration; abandon current command"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "emergency_stop",
+      "cli": {
+        "syntax": "lc57 stop emergency [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "actionParity"
       }
     },
     {
@@ -1780,6 +1840,14 @@
       "issue_ids": ["LC-D02", "LC-D04", "LC-D09", "LC-D16", "LC-D19"],
       "choices": {
         "33": "set current position as zero"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "zero_position",
+      "cli": {
+        "syntax": "lc57 position zero [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "resetAndZeroRoutes"
       }
     },
     {
@@ -2063,16 +2131,16 @@
   ],
   "issue_dispositions": {
     "LC-D01": "Use the declared R/RC variant and qualify command versus feedback/encoder scales independently; configured encoder lines do not identify installed hardware. Stage 03 exposes the declared variant, configured lines and loop mode. Only declared RC in closed loop selects feedback as an encoder candidate.",
-    "LC-D02": "0x2401 is a working status hypothesis, never an automatic ready/alarm gate. Unqualified reads publish raw candidates. Bind statusWordQualified to endpoint, tuple and configuration generation. Guard Position N setup and start separately. Stage 03 supplies the ordinary set/clear route and post-acknowledgement status predicates. The declaration is fixture-specific.",
+    "LC-D02": "0x2401 is a working status hypothesis, never an automatic ready/alarm gate. Unqualified reads publish raw candidates. Bind statusWordQualified to endpoint, tuple and configuration generation. Guard Position N setup and start separately. Stage 03 supplies the ordinary set/clear route and post-acknowledgement status predicates. The declaration is fixture-specific. Stage 04 uses only the qualified working address for an optional current alarm sample after reset.",
     "LC-D03": "Index by explicit wire address. Preserve conflicting PA labels across parameter table, segment narrative and homing diagrams.",
     "LC-D04": "Accept only nonnegative native position encodings up to 0x7FFFFFFF for planned writes. Check the prepared native result after conversion; do not infer feedback sign, coherence or scale.",
     "LC-D05": "Use low CRC byte first from the verified vectors. Reject the malformed published exception. No permissive parser exception for caption/byte numbering defects.",
     "LC-D06": "Neither PA_049 nor SW6 has a reviewed serial setter. Declare active tuple and switches; the operation-guide screenshot concerns different tooling. Stage 03 uses the active 9600/19200/38400 8N1 host binding.",
-    "LC-D07": "Clear before position start as shown. Zero also stops JOG. Busy start, rearm, pause resume, physical ramp and successor cancellation remain unresolved.",
+    "LC-D07": "Clear before position start as shown. Zero also stops JOG. Busy start, rearm, pause resume, physical ramp and successor cancellation remain unresolved. Stage 04 implements the acknowledged 0x40 command and leaves normal JOG stop gated.",
     "LC-D08": "Validate particular DI/DO codes, polarity and masks. Zero has no documented no-function meaning. Keep bits beyond real terminals raw. Stage 03 retains raw function and state words and reports documented DI polarity. Unlisted assignments remain unknown.",
     "LC-D09": "Separate FC03 0x0312 command-coordinate words from 0x0314 feedback. P17 calls the former current position. Stage 03 reports two independent raw pairs and leaves pair coherence unqualified.",
     "LC-D10": "Supply, current, wattage and brake options must match the actual hardware; do not derive electrical defaults from conflicting listing values.",
-    "LC-D11": "Read 0x0008/0x001E before explicit reset. Write 0 then 1 only with acceptance of ending enable level. Torque release and DI precedence unresolved.",
+    "LC-D11": "Read 0x0008/0x001E before explicit reset. Write 0 then 1 only with acceptance of ending enable level. Torque release and DI precedence unresolved. Stage 04 checks both stored settings, reports partial writes, and requires explicit acceptance to end default-disabled at 1.",
     "LC-D12": "Use host unicast 1..247; software-address table says 1..255 and requires physical switch selection. No broadcast or address writes during discovery.",
     "LC-D13": "Keep LC57BK-R/RC-82N220 separate from manufacturer candidate 82N230 until nameplate/revision evidence. Do not equate shaft or brake variants.",
     "LC-D14": "Save/factory-restore requests self-clear. Self-clear or ACK does not prove durability/latency; exact saved scope, endurance and restart effects need qualification.",

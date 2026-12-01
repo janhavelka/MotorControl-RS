@@ -118,9 +118,11 @@ revised delivery stages. Its [stage 02 handoff](prompts/lichuan_lc57bk_rs485/pro
 records the checked codec and package verification. The
 [stage 02b probe](prompts/lichuan_lc57bk_rs485/progress.md#stage-02b-handoff)
 runs through the shared owner. [Stage 03](prompts/lichuan_lc57bk_rs485/progress.md#stage-03-handoff)
-adds bounded typed reads and fixture-bound declarations. Stage 04 owns
-explicit actions and stop. Exact-revision resolution and physical qualification
-remain open.
+adds bounded typed reads and fixture-bound declarations.
+[Stage 04](prompts/lichuan_lc57bk_rs485/progress.md#stage-04-handoff) adds
+acknowledged emergency stop, alarm reset and position zero. Stage 05 owns
+finite segment-based positioning. Exact-revision resolution and physical
+qualification remain open.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

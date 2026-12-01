@@ -267,7 +267,7 @@ Status getState(const ReadContext& context, StateObservation& output) noexcept {
         const uint16_t raw = observed.rawStatusWord;
         observed.flags.decoded = true;
         observed.flags.ready = (raw & 1u) != 0;
-        observed.flags.alarm = (raw & 2u) != 0;
+        observed.flags.alarm = (raw & STATUS_ALARM_MASK) != 0;
         observed.flags.positionCompleteBit = (raw & 4u) != 0;
         observed.flags.homeCompleteBit = (raw & 8u) != 0;
         observed.flags.speedReached = (raw & 16u) != 0;

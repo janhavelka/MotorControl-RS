@@ -1,4 +1,4 @@
-"""Pass both applications' probe and retained read transcripts through the bench client."""
+"""Pass both applications' probe and retained operation transcripts through the bench client."""
 import json
 from pathlib import Path
 import subprocess
@@ -13,7 +13,7 @@ def check(executable):
     console = bench.Console(None, clock=lambda: 0)
     requests = {100: "debug", 101: "profile-list", 102: "lc57-probe", 103: "result", 104: "result", 105: "release",
                 106: "lc57-probe", 107: "lc57-probe", 108: "lc57-probe", 116: "release", 117: "release", 118: "release",
-                121: "result", 122: "result"}
+                121: "result", 122: "result", 123: "result", 124: "result"}
     expected_codes = {102: None, 106: 4, 107: 5, 108: 255}
     handles = {}
     seen = set()
@@ -36,7 +36,7 @@ def check(executable):
         request = item["id"]
         if request not in handles:
             command = requests[request]
-            operation = item["operation_id"] if request in (121, 122) else current if command in ("result", "release") else None
+            operation = item["operation_id"] if request in (121, 122, 123, 124) else current if command in ("result", "release") else None
             handle = bench.Command(console, request, command, 0, 1, 2 if command == "lc57-probe" else None,
                                    None, operation)
             if command == "debug":
@@ -61,6 +61,10 @@ def check(executable):
             assert item["pending"] is True and item["read_kind"] == "state", item
         if request == 122:
             assert item["ok"] and item["completed_steps"] == 8 and item["raw_status_2401"] == 0x803F, item
+        if request == 123:
+            assert item["pending"] and item["action_kind"] == "emergency_stop", item
+        if request == 124:
+            assert item["ok"] and item["execution"] == "acknowledged" and item["completion"] == "not_observed", item
     assert set(handles) == set(requests) and seen == set(expected_codes), (set(handles), seen)
     assert len(transmissions) == 4 and responses == [0, 4, 5, 255], responses
     assert all(handle.terminal is not None for handle in handles.values()) and not console.operations

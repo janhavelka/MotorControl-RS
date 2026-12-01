@@ -539,6 +539,195 @@ void typedReadFailures() {
     releaseRead(timed);
 }
 
+Probe::Lc57ActionCommand emergency() {
+    Probe::Lc57ActionCommand request;
+    request.stop.behavior = StopBehavior::PROFILE_EMERGENCY;
+    return request;
+}
+Probe::Lc57ActionCommand resetAlarm(bool allow = false) {
+    Probe::Lc57ActionCommand request;
+    request.kind = ActionKind::CLEAR_ALARM; request.allowEnableChange = allow;
+    return request;
+}
+uint32_t doAction(uint8_t address, const Probe::Lc57ActionCommand& request) {
+    uint32_t id = 0;
+    assert(submitLc57Action(target(address), request, id) && id);
+    return id;
+}
+Probe::Lc57ActionResult finishAction(uint32_t id) {
+    Probe::Lc57ActionResult result;
+    for (unsigned i = 0; i < 60000; ++i) {
+        if (copyLc57ActionResult(id, result)) return result;
+        step();
+    }
+    assert(false && "LC57BK action did not terminate");
+    return result;
+}
+void retireAction(uint32_t id) {
+    assert(!releaseOperation(id) && acknowledgeLc57ActionDelivery(id) && releaseOperation(id));
+    Probe::Lc57ActionResult unchanged;
+    unchanged.action.operationId = 987;
+    assert(!copyLc57ActionResult(id, unchanged) && unchanged.action.operationId == 987);
+}
+void actionReply(const std::vector<uint8_t>& bytes) {
+    scheduleReply(std::max(hardware.time, hardware.writeStarted + 8 * uint64_t(hardware.txCharacterUs)) + 4000,
+                  bytes, hardware.txCharacterUs);
+}
+void writeFrame(unsigned previous, uint8_t address, uint16_t reg, uint16_t value) {
+    waitReadTx(previous);
+    assert(hardware.tx == frame({address, 6, static_cast<uint8_t>(reg >> 8), static_cast<uint8_t>(reg),
+        static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)}));
+}
+void actionParity() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    const auto stop = doAction(2, emergency());
+    writeFrame(0, 2, 0x2402, 0x40);
+    actionReply(hardware.tx);
+    const auto direct = finishAction(stop);
+    assert(direct.action.outcome == ActionOutcome::ACKNOWLEDGED && direct.action.execution == ActionExecution::ACKNOWLEDGED);
+    assert(direct.action.completion == ActionCompletion::NOT_OBSERVED);
+    retireAction(stop);
+    command("@131 lc57 stop emergency 2"); contains("accepted");
+    const auto cli = app->latestOperationId;
+    writeFrame(1, 2, 0x2402, 0x40);
+    actionReply(hardware.tx);
+    const auto result = finishAction(cli);
+    assert(result.action.outcome == direct.action.outcome);
+    assert(!std::memcmp(result.action.observations[0].raw, direct.action.observations[0].raw, 8));
+    for (unsigned i = 0; i < 1200; ++i) step();
+    contains("\"type\":\"lc57_action\""); contains("\"completion\":\"not_observed\"");
+    command("@132 result " + std::to_string(cli)); contains("\"action_kind\":\"emergency_stop\"");
+    command("@133 release " + std::to_string(cli)); contains("done");
+    command("@134 lc57 stop normal 2"); contains("unsupported");
+    command("@135 lc57 enable 2"); contains("unsupported");
+    command("@136 lc57 release 2"); contains("unsupported");
+    assert(hardware.writes == 2);
+
+    for (uint8_t code : {4, 5, 255}) {
+        const auto id = doAction(2, emergency());
+        writeFrame(hardware.writes, 2, 0x2402, 0x40);
+        actionReply(frame({2, 0x86, code}));
+        const auto rejected = finishAction(id);
+        assert(rejected.action.status.code == Err::EXCEPTION && rejected.action.status.detail == code);
+        assert(rejected.action.execution == (code == 4 ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
+        retireAction(id);
+    }
+    writeResponseConfirmed = false;
+    const auto echoed = doAction(2, emergency());
+    writeFrame(5, 2, 0x2402, 0x40);
+    actionReply(hardware.tx);
+    const auto ambiguous = finishAction(echoed);
+    assert(ambiguous.action.outcome == ActionOutcome::UNCONFIRMED_RESPONSE &&
+        ambiguous.action.execution == ActionExecution::UNKNOWN && hardware.writes == 6);
+    retireAction(echoed);
+}
+
+void resetAndZeroRoutes() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    command("@141 lc57 alarm reset 2"); contains("accepted");
+    auto cli = app->latestOperationId;
+    readReply(0, 0x0008, 1, {0});
+    readReply(1, 0x001E, 1, {1});
+    assert(finishAction(cli).action.execution == ActionExecution::NOT_TRANSMITTED && hardware.writes == 2);
+    for (unsigned i = 0; i < 1200; ++i) step();
+    command("@142 release " + std::to_string(cli)); contains("done");
+    command("@143 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+    command("@144 lc57 alarm reset allow-enable-change 2"); contains("accepted");
+    cli = app->latestOperationId;
+    readReply(2, 0x0008, 1, {0}); readReply(3, 0x001E, 1, {1});
+    writeFrame(4, 2, 0x0008, 0); actionReply(hardware.tx);
+    writeFrame(5, 2, 0x0008, 1); actionReply(hardware.tx);
+    readReply(6, 0x2401, 1, {0x8002});
+    const auto reset = finishAction(cli);
+    assert(reset.action.acknowledgedWrites == 2 && reset.action.postResetAlarmKnown && reset.action.postResetAlarm);
+    assert(reset.action.outcome == ActionOutcome::ACKNOWLEDGED && hardware.writes == 7);
+    for (unsigned i = 0; i < 1200; ++i) step();
+    contains("\"post_reset_alarm\":true");
+    command("@145 release " + std::to_string(cli)); contains("done");
+
+    Probe::Lc57ActionCommand zero; zero.kind = ActionKind::CLEAR_POSITION;
+    uint32_t unchanged = 999;
+    assert(!submitLc57Action(target(2), zero, unchanged) && unchanged == 999);
+    for (bool confirmed : {true, false}) {
+        writeResponseConfirmed = confirmed;
+        command("@146 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+        const auto prior = target(2);
+        const unsigned before = hardware.writes;
+        command("@147 lc57 position zero 2"); contains("accepted");
+        cli = app->latestOperationId;
+        writeFrame(before, 2, 0x2402, 0x21);
+        actionReply(hardware.tx);
+        const auto cleared = finishAction(cli);
+        assert(cleared.action.execution == (confirmed ? ActionExecution::ACKNOWLEDGED : ActionExecution::UNKNOWN));
+        assert(cleared.action.coordinateMayHaveChanged && cleared.coordinateGenerationAfter == prior.coordinateGeneration + 1);
+        assert(target(2).coordinateGeneration == cleared.coordinateGenerationAfter && target(3).coordinateGeneration == 1);
+        assert(!submitLc57Action(prior, zero, unchanged) && unchanged == 999);
+        assert(!submitLc57Action(target(2), zero, unchanged));
+        for (unsigned i = 0; i < 1200; ++i) step();
+        command("@148 release " + std::to_string(cli)); contains("done");
+    }
+    assert(hardware.writes == 9);
+}
+
+void priorityActions() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    const auto resetA = doAction(2, resetAlarm());
+    const auto resetB = doAction(3, resetAlarm());
+    uint32_t ignored = 999;
+    assert(!submitLc57Action(target(4), emergency(), ignored) && ignored == 999);
+    const auto stopA = doAction(2, emergency());
+    const auto stopB = doAction(3, emergency());
+    assert(!submitLc57Action(target(2), emergency(), ignored));
+    writeFrame(0, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    writeFrame(1, 3, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(stopA).interruptedOperationId == resetA);
+    assert(finishAction(stopB).interruptedOperationId == resetB);
+    assert(finishAction(resetA).interruptingStopId == stopA && finishAction(resetB).interruptingStopId == stopB);
+    assert(finishAction(resetA).action.execution == ActionExecution::NOT_TRANSMITTED && hardware.writes == 2);
+    for (auto id : {resetA, resetB, stopA, stopB}) retireAction(id);
+
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        fresh(); changeBaud(38400); writeResponseConfirmed = true;
+        const auto reset = doAction(2, resetAlarm());
+        readReply(0, 0x0008, 1, {1}); readReply(1, 0x001E, 1, {1});
+        writeFrame(2, 2, 0x0008, 0);
+        if (mode == 1) {
+            actionReply(hardware.tx);
+            for (unsigned i = 0; i < 4000 && lc57Record(*app, reset)->requestId.owner; ++i) step();
+            assert(!lc57Record(*app, reset)->requestId.owner && lc57Record(*app, reset)->action.action.step == 3);
+        }
+        const auto priority = doAction(2, emergency());
+        if (mode == 0) actionReply(hardware.tx);
+        if (mode != 2) {
+            writeFrame(3, 2, 0x2402, 0x40);
+            actionReply(hardware.tx);
+        }
+        const auto original = finishAction(reset);
+        const auto stopped = finishAction(priority);
+        assert(original.action.outcome == ActionOutcome::CANCELLED && original.action.execution == ActionExecution::UNKNOWN);
+        assert(original.action.acknowledgedWrites == (mode == 2 ? 0 : 1));
+        assert(original.interruptingStopId == priority && stopped.interruptedOperationId == reset);
+        assert(stopped.action.completion == ActionCompletion::NOT_OBSERVED);
+        assert(stopped.action.execution == (mode == 2 ? ActionExecution::NOT_TRANSMITTED : ActionExecution::ACKNOWLEDGED));
+        assert(hardware.writes == (mode == 2 ? 3 : 4));
+        retireAction(reset); retireAction(priority);
+    }
+
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    Serial.writeCapacity = 0;
+    for (unsigned id = 200; id < 210; ++id) command("@" + std::to_string(id) + " status");
+    assert(app->console.outputPending());
+    command("@210 lc57 stop emergency 2");
+    const auto blockedStop = app->latestOperationId;
+    writeFrame(0, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(blockedStop).action.execution == ActionExecution::ACKNOWLEDGED);
+    Serial.writeCapacity = 4096;
+    for (unsigned i = 0; i < 3000; ++i) step();
+    contains("\"id\":210,\"command\":\"lc57-action\"");
+    contains("\"type\":\"lc57_action\",\"profile\":\"lichuan_lc57bk_rs485\"");
+    command("@211 release " + std::to_string(blockedStop)); contains("done");
+}
+
 void fixtures() {
     fresh(); changeBaud(38400);
     for (unsigned i = 0; i < 120; ++i) step(); // Drain the interactive startup banner.
@@ -577,6 +766,16 @@ void fixtures() {
     command("@122 result " + std::to_string(historical)); contains("\"status_word_qualified\":false");
     std::fputs(Serial.output.c_str(), stdout);
     releaseRead(historical);
+
+    writeResponseConfirmed = true;
+    const auto stop = doAction(2, emergency());
+    command("@123 result " + std::to_string(stop)); contains("\"pending\":true");
+    std::fputs(Serial.output.c_str(), stdout);
+    writeFrame(8, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(stop).action.outcome == ActionOutcome::ACKNOWLEDGED);
+    command("@124 result " + std::to_string(stop)); contains("\"completion\":\"not_observed\"");
+    std::fputs(Serial.output.c_str(), stdout);
+    retireAction(stop);
 }
 }
 
@@ -592,4 +791,7 @@ int main(int argc, char** argv) {
     typedProfileReadRoutes();
     typedReadQualifications();
     typedReadFailures();
+    actionParity();
+    resetAndZeroRoutes();
+    priorityActions();
 }

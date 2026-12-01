@@ -38,6 +38,9 @@ LC57BK [typed reads](../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Rea
 retain checked step frames and fixture-bound declarations. The shared firmware
 uses the [LC application routes](../examples/probe_cli/Lc57App.h) and the
 [LC console](../examples/probe_cli/Lc57Console.cpp).
+The [LC action context](../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h)
+and [owner-backed actions](../examples/probe_cli/Lc57ActionsApp.h) retain each
+step's execution evidence and correlate priority interruption.
 Concrete `next...` functions yield a request, wait or result; `advance...`
 functions consume supplied evidence and time. There is no generic `Sequence.h`
 or `Commands.h` engine to import. Public common forwarding overloads call the

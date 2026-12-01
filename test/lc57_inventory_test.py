@@ -153,7 +153,8 @@ class PublicCodecCoverage(unittest.TestCase):
     def test_only_callable_subsets_have_api_and_native_evidence(self):
         implemented = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "IMPLEMENTED"}
         self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe",
-                                      "status", "command_position", "speed_feedback", "stationary"})
+                                      "status", "command_position", "speed_feedback", "stationary",
+                                      "emergency_stop", "alarm_reset", "zero_position"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
         self.assertEqual(partial, {"default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout",
                                   "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
@@ -165,7 +166,9 @@ class PublicCodecCoverage(unittest.TestCase):
                               ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),
                               ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"}),
                               ("status", {"api": "read_config"}), ("subdivision", {"implementation": "IMPLEMENTED"}),
-                              ("stationary", {"hardware": "PASS"}), ("identity", {"api": "read_state"})):
+                              ("stationary", {"hardware": "PASS"}), ("identity", {"api": "read_state"}),
+                              ("jog_stop", {"implementation": "IMPLEMENTED"}),
+                              ("emergency_stop", {"api": "alarm_reset"}), ("zero_position", {"hardware": "PASS"})):
             with self.subTest(operation=name, updates=updates):
                 changed = copy.deepcopy(self.ledger)
                 next(op for op in changed["operations"] if op["id"] == name).update(updates)

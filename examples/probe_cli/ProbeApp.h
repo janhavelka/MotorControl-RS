@@ -71,7 +71,7 @@ void serviceApplication();
 struct Lc57ProbeTarget {
     MotorControlRS::ReadTarget target;
     HostTuple tuple;
-    uint32_t serialGeneration = 0, configurationGeneration = 0;
+    uint32_t serialGeneration = 0, configurationGeneration = 0, coordinateGeneration = 0;
 };
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
@@ -90,6 +90,12 @@ MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget&,
 bool copyLc57ReadResult(uint32_t operationId, Probe::Lc57ReadResult& output);
 bool acknowledgeLc57ReadDelivery(uint32_t operationId);
 bool cancelLc57Read(uint32_t operationId);
+
+/** Submit the documented LC57BK emergency stop, alarm reset or position zero. */
+MotorControlRS::Status submitLc57Action(const Lc57ProbeTarget&, const Probe::Lc57ActionCommand&, uint32_t& operationId);
+bool copyLc57ActionResult(uint32_t operationId, Probe::Lc57ActionResult& output);
+bool acknowledgeLc57ActionDelivery(uint32_t operationId);
+bool cancelLc57Action(uint32_t operationId);
 
 /** A host-only fixture declaration. Success returns the new facts with their binding.
  * Reinspect the target after a change. The caller must revoke stationary evidence

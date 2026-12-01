@@ -6,7 +6,7 @@
 | 02 | SOFTWARE COMPLETE | NOT RUN | [Checked codecs, register catalogue and package evidence](#stage-02-handoff) |
 | 02b | SOFTWARE COMPLETE | LC hardware NOT RUN | [Owner-backed probe and both firmware frontends](#stage-02b-handoff) |
 | 03 | SOFTWARE COMPLETE | NOT RUN | [Typed reads, variant and fixture declarations](#stage-03-handoff) |
-| 04 | NOT STARTED | NOT RUN | Explicit actions, reset and stop outcomes |
+| 04 | SOFTWARE COMPLETE | NOT RUN | [Explicit actions, reset and stop outcomes](#stage-04-handoff) |
 | 05 | NOT STARTED | NOT RUN | Finite segment staging and qualified common targets |
 | 06 | NOT STARTED | NOT RUN | JOG, velocity, stop and pause |
 | 07 | NOT STARTED | NOT RUN | Stored segments, chain controls and settings context |
@@ -347,3 +347,51 @@ The [implementation commit](https://github.com/janhavelka/MotorControl-RS/commit
 passed its [exact-commit CI run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46730841530)
 on 2026-12-01. Native GCC and Clang, all four Arduino environments and the
 ESP-IDF 5.5.5 S3/S2 firmware builds completed successfully.
+
+## Stage 04 handoff
+
+The [LC action API](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h)
+and [standalone routes](../../cli_contract.md#lc57bk-actions) implement
+`PROFILE_EMERGENCY` at `0x2402=0x40`, ordered alarm reset, and explicit
+device position zero at `0x2402=0x21`. LC-USER physical pages 6, 8, 11 and 16
+and LC-OP page 6 supply the command and setting evidence. The reset reads
+`0x0008` and `0x001E` before writing. It requires explicit acceptance to
+change default enable from 0 to 1. An attributed write echo is an acknowledgement.
+A partial reset retains each write, and a checked `0x2401` sample after both
+writes can report a current alarm under a matching fixture declaration.
+
+The application admits urgent stops through the existing owner and reserves
+two LC stop records and console correlations. Each admitted ordinary action
+holds stop capacity for its endpoint. Priority admission suppresses queued
+continuation and retains the in-flight evidence and both operation IDs. A
+faulted bus can leave a stop unsent. A possible write is never replayed.
+A possible position-zero effect advances the affected coordinate generation
+and revokes the earlier host facts. Its admission requires current stationary
+evidence. The result retains the pre- and post-action generations.
+
+LC-D02 still gates the working status address. LC-D07 leaves observed stop,
+device-queue effects, physical ramp behavior and the `0x00` JOG stop path
+unqualified or deferred. LC-D11 leaves immediate enable/release behavior,
+reset dependency on PA_030, holding-torque effects and terminal precedence
+open. Pause and resume stay outside this stage. ESS explicitly rejects both
+appended profile stop policies. The named ledger keeps unsupported operations
+and physical evidence visible.
+
+FieldCore `b5ab02a9` retains its independent ESS owner and module. It would
+need LC reset sequencing, write provenance, urgent scheduling and coordinate
+invalidation in its own consumer. The core uses no FieldCore types.
+
+The Windows fake-port application uses 1,465,360 bytes, up from 1,457,032.
+Each LC record uses 2,032 bytes and includes a 584-byte action context.
+The ESS record uses 12,128 bytes. These measurements came from the native
+debug build. Controller heap and stack watermarks remain unmeasured.
+
+Fourteen focused suites passed, including Arduino and ESP-IDF fake-port
+cases for queued, in-flight and waiting interruption, lost replies, blocked
+console output and two-axis stop capacity. The Windows quick verifier passed
+all 137 CTest suites, source and installed consumers, and codec-only symbol
+checks.
+
+Hardware **NOT RUN**. Stage 05 can use the explicit LC priority stop and
+coordinate invalidation. It still needs its segment, scale, stationary and
+completion prerequisites.

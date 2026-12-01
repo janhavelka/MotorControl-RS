@@ -32,6 +32,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
@@ -265,6 +266,12 @@ int main() {
         Lc::ReadRequest selection; selection.kind = Lc::ReadKind::VELOCITY_PARAMETERS;
         if (!Lc::readCapabilities().state || !Lc::prepareRead(read, binding, selection, 2, 100, 1000) ||
             !Lc::nextRead(read, 100, work) || work.first != 0x2409 || work.count != 3 || work.length != 8) return 113;
+        Lc::ActionBinding actionBinding; actionBinding.read = binding; actionBinding.coordinateGeneration = 1;
+        Lc::ActionContext action;
+        Lc::PreparedAction step;
+        StopPolicy stop; stop.behavior = StopBehavior::PROFILE_EMERGENCY;
+        if (!Lc::prepareStop(action, actionBinding, 3, stop, 100, 1000) || !Lc::nextAction(action, 100, step) ||
+            step.reg != 0x2402 || step.value != 0x40 || !step.write || !step.urgent) return 114;
     }
     ReadContext operation;
     if (!prepareIdentity(operation, target, 3, 100, 1000)) return 1;

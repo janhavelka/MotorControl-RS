@@ -52,7 +52,7 @@ States: Pending, In progress, COMPLETE, Blocked.
 | [23 LC57BK 02: checked codecs](lichuan_lc57bk_rs485/02_codec.md) | C | [Codec and package verification](lichuan_lc57bk_rs485/progress.md#stage-02-handoff). Hardware NOT RUN. | COMPLETE |
 | [24 Lichuan shared 02 with LC57BK 02b: profile integration](lichuan_shared/02_profile_integration_contract.md) | C | Also [LC57BK 02b](lichuan_lc57bk_rs485/02b_profile_integration.md) | Pending |
 | [25 LC57BK 03: typed reads and discovery](lichuan_lc57bk_rs485/03_reads_and_discovery.md) | C | [Typed reads and fixture-bound declarations](lichuan_lc57bk_rs485/progress.md#stage-03-handoff). Hardware NOT RUN. | COMPLETE |
-| [26 LC57BK 04: actions and stop](lichuan_lc57bk_rs485/04_actions_and_stop.md) | C | | Pending |
+| [26 LC57BK 04: actions and stop](lichuan_lc57bk_rs485/04_actions_and_stop.md) | C | [Acknowledged actions and priority stop](lichuan_lc57bk_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. | COMPLETE |
 | [27 LC57BK 05: finite positioning](lichuan_lc57bk_rs485/05_finite_position.md) | C | | Pending |
 | [28 LC57BK 06: jog, velocity and pause](lichuan_lc57bk_rs485/06_velocity_and_pause.md) | C | | Pending |
 | [29 LC57BK 07: segments](lichuan_lc57bk_rs485/07_segments.md) | C | | Pending |

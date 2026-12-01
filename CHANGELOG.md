@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added LC57BK emergency stop, ordered alarm reset and stationary-qualified
+  position zero. Priority stop preserves interrupted work and uncertain
+  execution evidence. LC hardware NOT RUN.
 - Added bounded LC57BK configuration, state, segment, JOG and homing reads.
   The ordinary API and both consoles expose variant, status and stationary
   declarations bound to the fixture and configuration. LC hardware NOT RUN.

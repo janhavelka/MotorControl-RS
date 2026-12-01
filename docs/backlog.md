@@ -971,6 +971,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Deliver [LC57BK typed reads and fixture declarations](prompts/lichuan_lc57bk_rs485/progress.md#stage-03-handoff).
   The ordinary API and both consoles retain raw evidence and provide conditional
   status interpretation. Calibration, physical qualification and scans remain open.
+- [x] Deliver [LC57BK explicit actions and priority stop](prompts/lichuan_lc57bk_rs485/progress.md#stage-04-handoff).
+  Software covers acknowledged emergency stop, reset and position zero.
+  Physical stop, enable/release and reset effects still need fixture evidence.
 - [ ] Deliver LC57BK settings and motion in the existing package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.

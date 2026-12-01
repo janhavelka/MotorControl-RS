@@ -9,6 +9,7 @@
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
 
 constexpr uint16_t STATUS_WORD = 0x2401; ///< Working address, LC-USER p8. See LC-D02.
+constexpr uint16_t STATUS_ALARM_MASK = 0x0002; ///< Interpret only with matching fixture evidence.
 constexpr uint8_t READ_MAX_STEPS = 8;
 constexpr uint8_t READ_MAX_REPLY_BYTES = 27; ///< Largest typed read block, not a device limit.
 constexpr uint8_t INPUT_COUNT = 4;

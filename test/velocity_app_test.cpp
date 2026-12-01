@@ -319,7 +319,7 @@ void urgentPressureDefersWithinOriginalDeadline() {
         r.expected.function=3; r.expected.count=1; r.validator=Rtu::essValidator();
         // Every urgent result stays occupied: the stop and escalation records of
         // the selected address and of the drive-group pool.
-        Rtu::RequestId reserved[URGENT_RECORDS];
+        Rtu::RequestId reserved[OWNER_URGENT_RECORDS];
         for (auto& slot : reserved) {
             r.wire.deadlineUs=nowUs()+REQUEST_US;
             assert(app->owner.admitUrgent(r,nowUs(),slot) == Rtu::BusAdmission::ACCEPTED);
@@ -342,7 +342,7 @@ void urgentPressureDefersWithinOriginalDeadline() {
             assert(!view(id).pending && !view(id).velocityContext->needsStop);
         } else {
             advanceHardware(deadline); serviceApplication();
-            assert(!view(id).pending && view(id).velocityContext->needsStop && hardware.writes == 3 + URGENT_RECORDS);
+            assert(!view(id).pending && view(id).velocityContext->needsStop && hardware.writes == 3 + OWNER_URGENT_RECORDS);
             assert(view(id).velocityContext->stop.outcome == ActionOutcome::DEADLINE);
         }
         assert(view(id).velocityContext->deadlineUs == deadline);

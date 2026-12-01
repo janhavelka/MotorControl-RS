@@ -140,20 +140,31 @@ const char* probeOutcome(MotorControlRS::ProbeOutcome value) {
 }
 
 void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
+    if (count && !std::strcmp(args[0], "stop")) { lc57ActionRoute(id, args, count); return; }
     if (outputPending()) { ++inputDropped_; return; }
+    if (count >= 2 && ((!std::strcmp(args[0], "alarm") && !std::strcmp(args[1], "reset")) ||
+        (!std::strcmp(args[0], "position") && !std::strcmp(args[1], "zero")))) {
+        lc57ActionRoute(id, args, count); return;
+    }
     if (count && !std::strcmp(args[0], "read")) { lc57ReadRoute(id, args + 1, count - 1); return; }
     if (count && !std::strcmp(args[0], "qualify")) { lc57QualificationRoute(id, args + 1, count - 1); return; }
     if (count == 1 && !std::strcmp(args[0], "caps")) {
         const auto read = LC::readCapabilities();
         const auto probe = LC::probeCapabilities();
+        const auto actions = LC::actionCapabilities();
         std::snprintf(output_, sizeof(output_),
             "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"lc57-caps\",\"ok\":true,"
             "\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"segment\":true,\"jog_parameters\":%s,"
             "\"homing_parameters\":%s,\"scan\":false,\"probe_first\":%u,\"probe_count\":%u,"
-            "\"max_read_steps\":%u,\"max_read_reply_bytes\":%u,\"alarm_cause_read\":false}",
+            "\"max_read_steps\":%u,\"max_read_reply_bytes\":%u,\"alarm_cause_read\":false,"
+            "\"emergency_stop\":%s,\"alarm_reset\":%s,\"position_zero\":%s,"
+            "\"normal_stop\":%s,\"enable\":%s,\"release\":%s,\"observed_stop\":%s,\"device_queue_guarantee\":%s}",
             LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(read.probe), boolean(read.identity),
             boolean(read.config), boolean(read.state), boolean(read.velocityParameters), boolean(read.homingParameters),
-            probe.probeFirst, probe.probeCount, read.maxSteps, read.maxReplyBytes);
+            probe.probeFirst, probe.probeCount, read.maxSteps, read.maxReplyBytes,
+            boolean(actions.emergencyStop), boolean(actions.alarmReset), boolean(actions.clearPosition),
+            boolean(actions.normalStop), boolean(actions.enable), boolean(actions.release),
+            boolean(actions.observedStop), boolean(actions.deviceQueueGuarantee));
         emit();
         return;
     }
@@ -186,6 +197,116 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
     const Action result = available ? host_.startLc57Probe(host_.context, id, target, operation) : Action::BUSY;
     if (result == Action::OK) track(id, operation);
     action(id, "lc57-probe", result, target, result == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+}
+
+void Console::lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    using MotorControlRS::ActionKind;
+    using MotorControlRS::StopBehavior;
+    const char* command = "lc57-action";
+    Lc57ActionCommand request;
+    const bool stop = !std::strcmp(args[0], "stop");
+    std::size_t next = 2;
+    if (stop) {
+        if (count >= 2 && !std::strcmp(args[1], "emergency")) request.stop.behavior = StopBehavior::PROFILE_EMERGENCY;
+        else if (count >= 2 && !std::strcmp(args[1], "normal")) request.stop.behavior = StopBehavior::PROFILE_NORMAL;
+        else { error(id, command, "unsupported_policy", LC57_PROFILE_ID); return; }
+    } else if (!std::strcmp(args[0], "alarm")) {
+        request.kind = ActionKind::CLEAR_ALARM;
+        if (count > next && !std::strcmp(args[next], "allow-enable-change")) { request.allowEnableChange = true; ++next; }
+    } else request.kind = ActionKind::CLEAR_POSITION;
+    uint32_t address = count == next ? selectedAddress() : 0;
+    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
+        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
+    }
+    if (!host_.startLc57Action) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
+    beginWork();
+    uint32_t operation = 0;
+    const auto target = static_cast<uint8_t>(address);
+    const auto result = availableSlot(false, false, stop) == OUTSTANDING_SLOTS ? Action::BUSY :
+        host_.startLc57Action(host_.context, id, target, request, operation);
+    if (result == Action::OK) track(id, operation, false, false, stop);
+    if (stop && outputPending()) retainStopReply(id, command, result, target, operation, false, 0, false, LC57_PROFILE_ID);
+    else action(id, command, result, target, operation, false, 0, false, LC57_PROFILE_ID);
+}
+
+bool Console::reportLc57Action(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ActionResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    if (outputPending()) return false;
+    setReportSerial(serial, generation);
+    for (auto& item : outstanding_) {
+        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
+        outputFormat_ = item.format;
+        syntax_ = helpCommand_ = nullptr;
+        if (!formatLc57Action(id, id, address, operationId, result, false, false)) return false;
+        if (item.operationId == operationId) item.transferred = true;
+        return true;
+    }
+    return false;
+}
+
+bool Console::formatLc57Action(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Lc57ActionResult& result, bool inspection, bool pending) noexcept {
+    using MotorControlRS::ActionKind;
+    using MotorControlRS::ActionState;
+    const auto& action = result.action;
+    const char* kind = action.kind == ActionKind::STOP ? "emergency_stop" :
+        action.kind == ActionKind::CLEAR_ALARM ? "alarm_reset" : "position_zero";
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"action_kind\":\"%s\","
+        "\"interrupted_operation_id\":%lu,\"interrupting_stop_id\":%lu,"
+        "\"binding_generation\":%lu,\"configuration_generation\":%lu,\"deadline_us\":%llu,\"dispatch_deadline_us\":%llu",
+        inspection ? "reply" : "lc57_action", LC57_PROFILE_ID, static_cast<unsigned long>(id),
+        inspection ? "result" : "lc57-action", static_cast<unsigned long>(commandId),
+        static_cast<unsigned long>(operationId), address, boolean(pending), kind,
+        static_cast<unsigned long>(result.interruptedOperationId), static_cast<unsigned long>(result.interruptingStopId),
+        static_cast<unsigned long>(action.binding.read.target.generation),
+        static_cast<unsigned long>(action.binding.read.configurationGeneration),
+        static_cast<unsigned long long>(action.deadlineUs), static_cast<unsigned long long>(action.dispatchDeadlineUs))) return false;
+    if (pending) {
+        if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        const bool ok = action.state == ActionState::SUCCEEDED && !result.stale;
+        char prior[8] = "null", clear[8] = "null", alarm[8] = "null", status[8] = "null";
+        if (action.defaultEnableKnown) std::snprintf(prior, sizeof(prior), "%u", action.rawDefaultEnable);
+        if (action.clearOnEnableKnown) std::snprintf(clear, sizeof(clear), "%u", action.rawClearOnEnable);
+        if (action.postResetAlarmKnown) {
+            std::snprintf(status, sizeof(status), "%u", action.rawPostResetStatus);
+            std::snprintf(alarm, sizeof(alarm), "%s", boolean(action.postResetAlarm));
+        }
+        if (!append(output_, sizeof(output_), used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"owner_outcome\":\"%s\",\"reason\":\"%s\","
+            "\"cancellation\":\"%s\",\"execution\":\"%s\",\"completion\":\"not_observed\",\"acknowledged_writes\":%u,"
+            "\"status\":\"%s\",\"detail\":%ld,\"prior_default_enable\":%s,\"clear_on_enable\":%s,"
+            "\"post_reset_status\":%s,\"post_reset_alarm\":%s,\"allow_enable_change\":%s,"
+            "\"coordinate_may_have_changed\":%s,\"coordinate_generation_before\":%lu,\"coordinate_generation_after\":%lu,"
+            "\"steps\":[",
+            boolean(ok), boolean(result.stale), motorOutcome(action.outcome), outcomeName(result.ownerOutcome),
+            Rtu::reasonName(result.reason), cancellationName(result.cancellation), executionName(action.execution),
+            action.acknowledgedWrites, MotorControlRS::errToString(action.status.code), static_cast<long>(action.status.detail),
+            prior, clear, status, alarm, boolean(action.allowEnableChange), boolean(action.coordinateMayHaveChanged),
+            static_cast<unsigned long>(action.binding.coordinateGeneration),
+            static_cast<unsigned long>(result.coordinateGenerationAfter))) return false;
+        for (const auto& step : action.observations) {
+            if (!step.reg) break;
+            char raw[2 * sizeof(step.raw) + 1];
+            hex(step.raw, step.length, raw, sizeof(raw));
+            if (!append(output_, sizeof(output_), used,
+                "%s{\"reg\":%u,\"value\":%u,\"write\":%s,\"rx_hex\":\"%s\",\"received_length\":%u,"
+                "\"tx_accepted\":%u,\"tx_complete\":%s,\"qualified\":%s,\"response_confirmed\":%s,"
+                "\"earliest_us\":%llu,\"latest_us\":%llu,\"execution\":\"%s\",\"status\":\"%s\",\"detail\":%ld}",
+                &step == action.observations ? "" : ",", step.reg, step.value, boolean(step.write), raw,
+                static_cast<unsigned>(step.receivedLength), static_cast<unsigned>(step.txAccepted), boolean(step.txComplete),
+                boolean(step.qualified), boolean(step.responseConfirmed), static_cast<unsigned long long>(step.earliestUs),
+                static_cast<unsigned long long>(step.latestUs), executionName(step.execution),
+                MotorControlRS::errToString(step.status.code), static_cast<long>(step.status.detail))) return false;
+        }
+        if (!append(output_, sizeof(output_), used, "]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
 }
 
 void Console::lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept {
@@ -281,12 +402,13 @@ bool Console::formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, u
     if (!append(output_, sizeof(output_), used,
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
         "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"read_kind\":\"%s\","
-        "\"binding_generation\":%lu,\"configuration_generation\":%lu",
+        "\"binding_generation\":%lu,\"configuration_generation\":%lu,\"interrupting_stop_id\":%lu",
         inspection ? "reply" : "lc57_read", LC57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "lc57-read", static_cast<unsigned long>(commandId),
         static_cast<unsigned long>(operationId), address, boolean(pending), readKind(read.request.kind),
         static_cast<unsigned long>(read.binding.target.generation),
-        static_cast<unsigned long>(read.binding.configurationGeneration))) return false;
+        static_cast<unsigned long>(read.binding.configurationGeneration),
+        static_cast<unsigned long>(result.interruptingStopId))) return false;
     if (pending) {
         if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
     } else {
@@ -342,10 +464,11 @@ bool Console::formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, 
     std::size_t used = 0;
     if (!append(output_, sizeof(output_), used,
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
-        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s",
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"interrupting_stop_id\":%lu",
         inspection ? "reply" : "lc57_probe", LC57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "lc57-probe", static_cast<unsigned long>(commandId),
-        static_cast<unsigned long>(operationId), address, boolean(pending))) return false;
+        static_cast<unsigned long>(operationId), address, boolean(pending),
+        static_cast<unsigned long>(result.interruptingStopId))) return false;
     if (pending) {
         if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
     } else {

@@ -1,8 +1,9 @@
 # 04 — Explicit actions, stop and uncertainty
 
 Execute this stage under [the execution contract](execution_contract.md), after
-02-03. Status: NOT STARTED. Resolve operation-specific LC-D02/D07/D11 evidence;
-independent acknowledged-action paths may remain useful without physical completion.
+02-03. Status: SOFTWARE COMPLETE. See the [handoff](progress.md#stage-04-handoff).
+LC-D02/D07/D11 still gate hardware interpretation. The delivered actions
+report acknowledgement and transport uncertainty independently of physical completion.
 
 ## Work
 

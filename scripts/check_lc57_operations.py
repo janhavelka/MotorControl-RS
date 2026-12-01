@@ -55,11 +55,22 @@ READ_OPERATIONS = {
     "home_parameters": ("PARTIAL", "read_home", "lc57 read home [address]", "typedProfileReadRoutes"),
     "stationary": ("IMPLEMENTED", "stationary", "lc57 qualify ADDRESS stationary set|clear", "typedReadQualifications"),
 }
+ACTION_SURFACE = {
+    "action_sequence": ("actionCapabilities nextAction advanceAction", ["policies", "stopEvidence", "correlationAndCancellation"]),
+    "emergency_stop": ("prepareStop", ["policies"]),
+    "alarm_reset": ("prepareAlarmReset", ["resetSequence"]),
+    "zero_position": ("prepareClearPosition", ["positionZero"]),
+}
+ACTION_OPERATIONS = {
+    "emergency_stop": ("lc57 stop emergency [address]", "actionParity"),
+    "alarm_reset": ("lc57 alarm reset [allow-enable-change] [address]", "resetAndZeroRoutes"),
+    "zero_position": ("lc57 position zero [address]", "resetAndZeroRoutes"),
+}
 
 
 def check_public_surface(surface):
     groups = {**CODEC_OPERATIONS, **HOST_HELPERS, "probe": "probeCapabilities prepareProbe checkProbe",
-              **{name: fields[0] for name, fields in READ_SURFACE.items()}}
+              **{name: fields[0] for name, fields in {**READ_SURFACE, **ACTION_SURFACE}.items()}}
     check_fields(surface, groups.keys(), set(), "LC57BK public surface")
     declared = {(path.relative_to(PUBLIC).as_posix(), symbol)
                 for path in PUBLIC.rglob("*.h") for symbol in public_functions(path)}
@@ -74,6 +85,8 @@ def check_public_surface(surface):
         }.get(name, ("Codec.h", "test/lc57_codec_test.cpp"))
         if name in READ_SURFACE:
             header, test = "Reads.h", "test/lc57_reads_test.cpp"
+        if name in ACTION_SURFACE:
+            header, test = "Actions.h", "test/lc57_actions_test.cpp"
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -84,8 +97,9 @@ def check_public_surface(surface):
                 or not all(isinstance(case, str) and re.fullmatch(r"[a-zA-Z_]\w*", case) for case in cases)
                 or len(cases) != len(set(cases))):
             raise ValueError(f"{name}: missing or invalid native test evidence")
-        if name in READ_SURFACE and cases != READ_SURFACE[name][1]:
-            raise ValueError(f"{name}: missing required typed-read evidence")
+        required = READ_SURFACE.get(name) or ACTION_SURFACE.get(name)
+        if required and cases != required[1]:
+            raise ValueError(f"{name}: missing required operation evidence")
         if test not in tests:
             tests[test] = source_text(ROOT / test)
         source = tests[test]
@@ -327,9 +341,15 @@ def check(ledger):
             implementation, api, syntax, case = READ_OPERATIONS[name]
             expected.update(implementation=implementation, native="PASS", api=api,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
+        if name in ACTION_OPERATIONS:
+            syntax, case = ACTION_OPERATIONS[name]
+            expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
+                            cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
+        if name in READ_OPERATIONS or name in ACTION_OPERATIONS:
+            case = expected["cli"]["case"]
             app = source_text(ROOT / expected["cli"]["app_test"])
             if not re.search(rf"^void {case}\(\)", app, re.MULTILINE) or f"{case}();" not in app.partition("int main(")[2]:
-                raise ValueError(f"{name}: LC57BK read CLI is missing its executed owner-backed test")
+                raise ValueError(f"{name}: LC57BK CLI is missing its executed owner-backed test")
         for field in expected:
             if op.get(field, defaults[field]) != expected[field]:
                 raise ValueError(f"{name}: unjustified {field} claim")

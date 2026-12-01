@@ -4004,7 +4004,11 @@ class Console:
         payload, but must satisfy the same kind and original-command correlation.
         """
         if item.get("profile") == lc57.PROFILE:
-            if "read_kind" in item:
+            if "action_kind" in item:
+                if original is not None or "read_kind" in item:
+                    raise BenchError("LC57BK action does not match the retained command")
+                lc57.check_action(item, pending)
+            elif "read_kind" in item:
                 if original is not None:
                     raise BenchError("LC57BK read does not match the retained probe command")
                 lc57.check_read(item, pending)

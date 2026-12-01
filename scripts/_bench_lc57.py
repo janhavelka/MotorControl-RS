@@ -152,3 +152,67 @@ def check_read(item, pending):
                 and item.get("measured_position_known") is False
                 and item.get("encoder_feedback_selected") is (item.get("variant") == "rc" and item.get("loop_mode") == "closed"),
                 "unsupported status or encoder claim")
+
+
+def check_action(item, pending):
+    """Validate retained action evidence without treating an echo as completion."""
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 action: " + message)
+
+    def bounded(value, high):
+        return type(value) is int and 0 <= value <= high
+
+    plans = {
+        "emergency_stop": ((0x2402, 0x40, True),),
+        "position_zero": ((0x2402, 0x21, True),),
+        "alarm_reset": ((0x0008, 0, False), (0x001E, 0, False), (0x0008, 0, True), (0x0008, 1, True), (0x2401, 0, False)),
+    }
+    kind, address = item.get("action_kind"), item.get("address")
+    require(item.get("profile") == PROFILE and item.get("pending") is pending
+            and bounded(address, 247) and address and isinstance(kind, str) and kind in plans,
+            "wrong family, address, kind or lifecycle")
+    for key in ("binding_generation", "configuration_generation"):
+        require(bounded(item.get(key), 0xFFFFFFFF) and item[key], "missing binding")
+    dispatch, deadline = item.get("dispatch_deadline_us"), item.get("deadline_us")
+    require(bounded(dispatch, 0xFFFFFFFFFFFFFFFF) and bounded(deadline, 0xFFFFFFFFFFFFFFFF)
+            and 0 < dispatch <= deadline, "invalid deadline bounds")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item
+                and "execution" not in item, "pending action publishes execution")
+        return
+    require(item.get("completion") == "not_observed" and type(item.get("stale")) is bool,
+            "unsupported completion claim")
+    execution_names = ("not_transmitted", "acknowledged", "rejected", "unknown")
+    outcome = item.get("outcome")
+    require(outcome in ("acknowledged", "reply_error", "transport_error", "cancelled", "deadline",
+                       "timing_unqualified", "unconfirmed_response") and item.get("execution") in execution_names
+            and item.get("ok") is (outcome == "acknowledged" and not item["stale"]), "invalid action disposition")
+    steps = item.get("steps")
+    require(isinstance(steps, list) and len(steps) <= len(plans[kind]), "wrong action plan length")
+    acked = 0
+    for step, (reg, value, write) in zip(steps, plans[kind]):
+        require(isinstance(step, dict) and step.get("reg") == reg and step.get("value") == value
+                and step.get("write") is write, "wrong command word or register")
+        raw_hex, received = step.get("rx_hex"), step.get("received_length")
+        require(isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,8}", raw_hex)
+                and bounded(received, 65535) and len(raw_hex) == 2 * min(received, 8)
+                and bounded(step.get("tx_accepted"), 8) and step.get("execution") in execution_names,
+                "invalid frame or execution evidence")
+        if step["execution"] == "acknowledged":
+            raw = bytes.fromhex(raw_hex)
+            require(write and step.get("status") == "OK" and step["tx_accepted"] == 8
+                    and step.get("tx_complete") is True and step.get("qualified") is True
+                    and step.get("response_confirmed") is True
+                    and bounded(step.get("earliest_us"), deadline) and bounded(step.get("latest_us"), deadline)
+                    and step["earliest_us"] <= step["latest_us"]
+                    and raw[:6] == bytes((address, 6, reg >> 8, reg & 255, value >> 8, value & 255))
+                    and len(raw) == 8 and wire_crc(raw) == 0, "missing attributed write echo")
+            acked += 1
+    require(item.get("acknowledged_writes") == acked and
+            (outcome != "acknowledged" or acked == (2 if kind == "alarm_reset" else 1)), "wrong write count")
+    if kind == "position_zero":
+        before, after = (item.get(f"coordinate_generation_{suffix}") for suffix in ("before", "after"))
+        changed = item.get("coordinate_may_have_changed")
+        require(type(changed) is bool and bounded(before, 0xFFFFFFFF) and bounded(after, 0xFFFFFFFF)
+                and before and after == before + int(changed), "wrong coordinate invalidation")

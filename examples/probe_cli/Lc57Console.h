@@ -4,10 +4,12 @@
 #include "../common/RtuBusOwner.h"
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 
 namespace MotorControlRSExample { namespace Probe {
 
 constexpr const char* LC57_PROFILE_ID = "lichuan_lc57bk_rs485";
+constexpr std::size_t LC57_STOP_OPERATIONS = 2;
 
 struct Lc57ProbeResult {
     MotorControlRS::Lichuan_LC57BK_RS485::ProbeObservation observation;
@@ -15,6 +17,7 @@ struct Lc57ProbeResult {
     Rtu::Reason reason = Rtu::Reason::NONE;
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     bool stale = false;
+    uint32_t interruptingStopId = 0;
 };
 
 struct Lc57ReadResult {
@@ -23,6 +26,21 @@ struct Lc57ReadResult {
     Rtu::Reason reason = Rtu::Reason::NONE;
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     bool stale = false;
+    uint32_t interruptingStopId = 0;
+};
+
+struct Lc57ActionCommand {
+    MotorControlRS::ActionKind kind = MotorControlRS::ActionKind::STOP;
+    MotorControlRS::StopPolicy stop;
+    bool allowEnableChange = false;
+};
+struct Lc57ActionResult {
+    MotorControlRS::Lichuan_LC57BK_RS485::ActionContext action;
+    Rtu::Outcome ownerOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    bool stale = false;
+    uint32_t interruptedOperationId = 0, interruptingStopId = 0, coordinateGenerationAfter = 0;
 };
 
 enum class Lc57Fact : uint8_t { VARIANT, STATUS_WORD, STATIONARY };

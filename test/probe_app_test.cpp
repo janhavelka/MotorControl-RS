@@ -655,8 +655,8 @@ void testStopUsesReservedCapacityAndFullAdmissionPreservesWork() {
     using namespace MotorControlRS;
     fresh(); timerCapture(); qualifyActions();
     const uint32_t active = actionAdmission(ActionKind::ENABLE);
-    // Fill the owner's whole urgent quota (selected and group stop pools).
-    std::vector<App::Record> occupied(URGENT_RECORDS); // Heap: 32 records are too large for a stack.
+    // Fill every owner urgent slot. The fake requests bypass application pool admission.
+    std::vector<App::Record> occupied(OWNER_URGENT_RECORDS);
     ESS::ActionContext stopContext; ReadTarget target; target.id = target.address = target.generation = 1;
     assert(ESS::prepareNormalStop(stopContext, target, 999, nowUs(), nowUs() + REQUEST_US));
     ESS::PreparedAction work; assert(ESS::nextAction(stopContext, nowUs(), work));
@@ -778,8 +778,8 @@ void testRepeatedStopAdmissionFailureKeepsPreviousResult() {
     command("@1 stop normal\n"); const auto previous = view(0).operationId;
     actionStep(previous); actionStep(previous, registerReply({0, 0})); pump(1000);
     const auto saved = *view(previous).actionContext;
-    // Fill the owner's whole urgent quota (selected and group stop pools).
-    std::vector<App::Record> occupied(URGENT_RECORDS); // This pool is too large for a stack.
+    // Fill every owner urgent slot. The fake requests bypass application pool admission.
+    std::vector<App::Record> occupied(OWNER_URGENT_RECORDS);
     ESS::ActionContext stopContext; ReadTarget target; target.id = target.address = target.generation = 1;
     assert(ESS::prepareNormalStop(stopContext, target, 999, nowUs(), nowUs() + REQUEST_US));
     ESS::PreparedAction work; assert(ESS::nextAction(stopContext, nowUs(), work));
@@ -1621,7 +1621,7 @@ void testMonitorPressurePreservesUnreadForegroundResults() {
     const auto retained = view(1).probe;
     // The drive group's move pool adds ordinary owner results. An independent
     // producer holds those, so every ordinary owner result is unread again.
-    std::vector<Rtu::RequestId> held(RESULT_SLOTS - URGENT_RECORDS - REQUEST_CAPACITY);
+    std::vector<Rtu::RequestId> held(RESULT_SLOTS - OWNER_URGENT_RECORDS - REQUEST_CAPACITY);
     uint8_t probeBytes[8]; const auto probeLength = ESS::buildProbe(1, probeBytes, sizeof(probeBytes));
     for (auto& id : held) {
         Rtu::BusRequest request;
