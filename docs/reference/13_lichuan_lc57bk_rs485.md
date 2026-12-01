@@ -1,7 +1,7 @@
 # Lichuan LC57BK-R / RC RS485 implementation evidence
 
-Reviewed 2026-10-23; audit corrections checked 2026-11-15. **Research complete for the collected documents; profile
-implementation NOT STARTED; hardware NOT TESTED.** The requested family is the
+Reviewed 2026-10-23, with audit corrections checked 2026-11-15. **Checked wire
+codecs are implemented. Hardware NOT TESTED.** The requested family is the
 backpack integrated NEMA23 LC57BK-R (open loop) / LC57BK-RC (closed loop).
 The selected listing option suggests LC57BK-RC-102N300, but a delivered nameplate,
 hardware revision and firmware have not been observed.

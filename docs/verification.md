@@ -29,13 +29,14 @@ links. The contrast, LC57BK and TL57 bundles each run in a separate offline
 step. Both Lichuan checkers compare the retained extracts page by page against
 the original PDFs using the pinned PyMuPDF version. They also check the
 register, vector and model ledgers. LC57BK also checks its named operations,
-regenerates its private access table in check mode and exercises the compiled
-read/write boundaries. Quick then exports the reviewed core-only
+checks the generated access table and catalogue, compares all 21 published
+frame literals with the vector ledger and exercises the compiled codecs. Quick then exports the reviewed core-only
 package, checks every ZIP member and its bytes, extracts that archive, builds/installs it, and
 builds/runs independent source and exact-version `find_package` consumers.
 Every public header compiles alone in strict C++11 and C++17; C++17 consumers
-disable RTTI. Both codec-only consumers must omit descriptive catalogue strings
-and symbols. The static CMake target exports the configured install include path.
+disable RTTI. The codec-only source and installed consumers each link both
+profiles and check that both descriptive catalogues are absent from the binary.
+The static CMake target exports the configured install include path.
 No examples, Python, vendor files or sibling repository are package dependencies.
 
 Full additionally builds the four pinned Arduino environments and native IDF

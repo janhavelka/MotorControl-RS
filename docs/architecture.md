@@ -378,8 +378,10 @@ The application owns bounded scanning and endpoint restoration.
 
 The [serial comparison](reference/08_serial_protocol_review.md) demonstrates
 why limits, read effects, representation and exception meaning stay in each
-profile. The private `src/rtu/Frame.h` shares mechanics only; strict ESS reply
-checks are not relaxed for other manufacturers' extensions.
+profile. ESS and LC57BK use the private `src/rtu/Frame.h` to check address,
+function, length, FC03 byte count, CRC and write echoes. Each codec validates
+its own register windows and maps the neutral envelope result to its diagnostics.
+LC57BK checks the original FC10 words before accepting a reply.
 
 ## Explicit native commands and shared sequences
 

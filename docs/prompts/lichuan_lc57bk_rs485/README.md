@@ -1,7 +1,8 @@
 # Lichuan LC57BK-R / RC RS485 profile promptset
 
-**Stage 01 SOFTWARE COMPLETE.** The [handoff](progress.md) records the source
-policy for stage 02. The device API and firmware integration are pending.
+**Stages 01 and 02 SOFTWARE COMPLETE.** The [handoff](progress.md#stage-02-handoff)
+records the checked wire API and register catalogue. Stage 02b owns the first
+probe, validator and console route.
 Physical qualification is NOT RUN.
 
 The [2 November audit](audit.md) was checked against current source and original
@@ -73,7 +74,8 @@ negative-encoding qualification, probe register, limits or bench settings.
 
 Quick and full verification check the preserved sources offline. CTest validates
 the [operation ledger](../../reference/lichuan_lc57bk_rs485_operations.json),
-compares the generated private access table and exercises rejected policy changes.
+compares the generated access table and register catalogue, and exercises the
+checked codecs against the published frames.
 Run `python scripts/check_lc57_operations.py` and
 `python scripts/generate_lc57_registers.py --check` for the focused policy checks.
 

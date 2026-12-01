@@ -16,6 +16,10 @@ See [all documentation](docs/README.md), [changelog](CHANGELOG.md) and
 The 1.0.0 tag fixes that release's source; the current branch may contain later
 maintenance documented in the changelog.
 
+The current branch also provides checked FC03, FC06 and FC10 codecs for
+Lichuan LC57BK-R / RC. They have host-test coverage. Owner integration and
+physical qualification remain open. See the [LC57BK handoff](docs/prompts/lichuan_lc57bk_rs485/progress.md).
+
 ## Supported scope
 
 | Area | Included |

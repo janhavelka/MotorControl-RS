@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added the LC57BK-R / RC register catalogue and checked FC03, FC06 and FC10
+  codecs. Source and installed consumers exercise both families without linking
+  either descriptive catalogue into codec-only applications. Hardware NOT RUN.
 - Added the LC57BK-R / RC native operation ledger, checked private access table
   and verification of disputed addresses and incomplete register pairs.
 - Quick and full verification now check the LC57BK and TL57 source bundles,

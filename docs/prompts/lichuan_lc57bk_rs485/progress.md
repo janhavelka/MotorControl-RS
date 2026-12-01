@@ -3,7 +3,7 @@
 | Stage | Software | Physical evidence | Handoff |
 | --- | --- | --- | --- |
 | 01 | SOFTWARE COMPLETE | NOT RUN | Source and operation inventory, access policy and verification |
-| 02 | NOT STARTED | NOT RUN | Checked FC03/06/10 codecs and source/installed codec consumers |
+| 02 | SOFTWARE COMPLETE | NOT RUN | [Checked codecs, register catalogue and package evidence](#stage-02-handoff) |
 | 02b | NOT STARTED | NOT RUN | Profile inventory, validator and owner-backed `lc57 probe` |
 | 03 | NOT STARTED | NOT RUN | Typed reads, declared variant and fixture-bound status interpretation |
 | 04 | NOT STARTED | NOT RUN | Explicit actions, reset and stop outcomes |
@@ -161,3 +161,41 @@ its own source/installed link tests.
 The policy commit passed native GCC, native Clang, full Arduino and full
 ESP-IDF 5.5.5 verification. The job summaries retain the test and build logs.
 [CI run 46695085179](https://github.com/janhavelka/MotorControl-RS/actions/runs/46695085179).
+
+## Stage 02 handoff
+
+The C++11 [codec](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h)
+builds FC03, FC06 and FC10 requests and checks complete replies in caller-owned
+storage. FC03 uses the requested start and count. FC06 takes an explicit
+setting, action or commissioning kind. FC10 takes the original words, start
+and count, including when checking its echo. The separate [register catalogue](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h)
+describes the 127 transcribed words in address order.
+
+The largest request is the 23-byte homing setup. The longest reviewed FC03
+reply is 41 bytes. In FC10 target pairs the low word comes first and the high
+word is limited to 0x7FFF. Reads retain all raw bits. A checked exception
+retains its raw code. Only 02, 03 and 04 establish device rejection. A write
+echo supplies no evidence of completion or persistence.
+
+The [shared RTU change](https://github.com/janhavelka/MotorControl-RS/commit/23db1d1323df2f540b364d5b1a804169e840ff8f)
+preserves ESS error precedence and numeric diagnostics. The [LC codec commit](https://github.com/janhavelka/MotorControl-RS/commit/1bbdae0f5ad0a7672290429136025cdfd6ba9424)
+adds the checked API and its source and installed package consumers. Its tests
+exercise all 21 published frames, including rejection of the malformed p19
+example. They check all 256 exception bytes and exercise partial pairs,
+reserved gaps, bad echoes, overlapping buffers and unchanged outputs.
+
+Stage 02b owns the binding, owner validator, discovery entry and CLI probe.
+It must retain the FC06 kind and original FC10 payload. The current FieldCore
+motor adapter at `b5ab02a9` uses ESS and has a 21-byte TX limit. Its 192-byte
+RX capacity covers the LC reply bound. No FieldCore code changed.
+LC-D01..LC-D19 stay open. Position N writes remain guarded, and the status
+address, model, encoder, readiness and physical completion remain unqualified.
+Hardware NOT RUN.
+
+On 2026-12-01 local quick verification passed all 130 CTest suites and both sets of package
+consumers. Public headers compiled alone under C++11 and C++17. The C++17
+consumers ran with RTTI disabled. The symbol and string checks found both
+codecs and neither descriptive catalogue in each codec-only executable.
+The [shared-envelope run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46700447673)
+and [codec implementation run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46701434063)
+both passed native GCC, native Clang, full Arduino and full ESP-IDF 5.5.5.

@@ -1,7 +1,7 @@
 # 02 — Implement checked LC57BK-R codecs
 
 Execute this stage under [the execution contract](execution_contract.md), after
-01's reviewed policy. Status: NOT STARTED. All work can be verified on the host.
+01's reviewed policy. Status: SOFTWARE COMPLETE. See the [stage handoff](progress.md#stage-02-handoff).
 
 ## Work
 

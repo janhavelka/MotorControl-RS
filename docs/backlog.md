@@ -962,7 +962,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Record [LC57BK native operation coverage](reference/lichuan_lc57bk_rs485_operations.json)
   and generate its private access table. The [stage 01 handoff](prompts/lichuan_lc57bk_rs485/progress.md)
   records disputed writes, evidence requirements and the first codec subset.
-- [ ] Implement the LC57BK profile in the existing MotorControl-RS package,
+- [x] Deliver [checked LC57BK codecs and register catalogue](prompts/lichuan_lc57bk_rs485/progress.md#stage-02-handoff).
+  Native tests cover published and rejected frames. Source and installed
+  consumers link the ESS and LC codecs independently of their catalogues.
+- [ ] Integrate the LC57BK probe and operation APIs in the existing MotorControl-RS package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately
@@ -990,9 +993,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
   The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
   records the checked metadata, the independent audit of both standalone
   checkers and the ESS stop, homing and input regressions.
-- [ ] With each family codec, check its named operations and its codec-only
-  source and installed consumers. Scope the ESS checker to common and ESS
-  headers when the first family checker takes ownership of its public headers.
+- [ ] Extend the operation and codec-only package checks to TL57 when its codec lands.
+  The LC checker covers the LC public surface. The ESS checker owns common and ESS headers.
   The [02b integration contract](prompts/lichuan_shared/02_profile_integration_contract.md)
   owns the first ordinary owner-backed probe and subsequent family dispatch.
 - [ ] Develop CANopen in a separate future library, initially the verified

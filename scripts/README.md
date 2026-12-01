@@ -18,7 +18,7 @@ Missing checks fail. Verification opens no serial port and changes no drive.
 | `check_ess_operations.py` | Register/API/CLI coverage accounting; `--details` prints the full inventory |
 | `generate_ess_registers.py` | Generate register tables and documentation from the reviewed ledger; `--check` verifies |
 | `check_lc57_operations.py` | Check LC57BK native operation coverage, source citations and host access policy |
-| `generate_lc57_registers.py` | Generate the private LC57BK access table. Use `--check` to detect drift. |
+| `generate_lc57_registers.py` | Generate the LC57BK access table and descriptive register catalogue. Use `--check` to detect drift. |
 | `generate_version.py` | `sync` generates `Version.h` from `library.json`; `check` verifies |
 | `prepare_lichuan_references.py` | Offline `--check` of Lichuan research snapshots/ledgers; `--extract` regenerates search aids; no serial I/O |
 | `prepare_lichuan_tl57_references.py` | Separate TL57 research bundle checks using the same private source/frame validation helpers |
