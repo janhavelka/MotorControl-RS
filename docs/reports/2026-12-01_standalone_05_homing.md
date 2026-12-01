@@ -147,7 +147,7 @@ physical switch fixture.
 - Python harness tests (`bench_switch_test`, `bench_probe_test`,
   `bench_scenarios_test`).
 - Arduino `bench_s3_load_timer` build (image P).
-- See Commits and CI for the final run.
+- The final run is under Commits and CI.
 
 ## Open items
 
@@ -183,3 +183,11 @@ is unchanged and no reflash was needed. Open questions from the audit: the
 
 - `949a829`: experiment flag, test and H11 harness.
 - `cc767f6`: method 18 promotion.
+- `1250448`: report and docs. Its CI run 46666439500 failed in the Arduino job
+  on a PlatformIO platform download (HTTP status 618), before any build.
+- `69dca29`: audit fixes. CI run 46668423919 ("Verify core and firmware") on
+  this exact commit passed: native (gcc), native (clang), arduino, idf.
+- Local at `69dca29`: `verify.py --mode quick` PASS (`build/verify/q6_d`), ESP-IDF
+  5.5.5 `examples/probe_idf` build, Arduino `bench_s3_load_timer` build, register
+  generator `--check`, operations, repository and promptset checks PASS.
+- The closeout commit that records this is documentation only.
