@@ -33,6 +33,11 @@ baselines and verification; this map describes current code.
 | [Version.h](../include/MotorControlRS/Version.h) | Generated version constants from `library.json` |
 
 Profile implementations live in [ESS](../src/profiles/ess_rs) and [LC57BK](../src/profiles/lichuan_lc57bk_rs485).
+
+LC57BK [typed reads](../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h)
+retain checked step frames and fixture-bound declarations. The shared firmware
+uses the [LC application routes](../examples/probe_cli/Lc57App.h) and the
+[LC console](../examples/probe_cli/Lc57Console.cpp).
 Concrete `next...` functions yield a request, wait or result; `advance...`
 functions consume supplied evidence and time. There is no generic `Sequence.h`
 or `Commands.h` engine to import. Public common forwarding overloads call the

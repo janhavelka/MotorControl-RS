@@ -208,6 +208,10 @@ public:
     }
     std::size_t pending() const noexcept { return count_; }
     bool active() const noexcept { return active_ != NONE; }
+    /** Borrow the selected request's metadata until the next owner mutation. */
+    const Expectation* activeExpectation() const noexcept {
+        return active() ? &storage_.results[active_].completion.expected : nullptr;
+    }
     bool valid() const noexcept { return valid_; }
     /** Cooperative exclusive host configuration ownership. Refuses queued,
      * active, recovering, faulted or DE-unsettled work. Retained results survive.

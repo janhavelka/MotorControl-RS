@@ -81,6 +81,25 @@ bool copyLc57ProbeResult(uint32_t operationId, Probe::Lc57ProbeResult& output);
 bool acknowledgeLc57ProbeDelivery(uint32_t operationId);
 bool cancelLc57Probe(uint32_t operationId);
 
+/** Uses the current LC binding from inspectLc57ProbeTarget and one absolute read budget.
+ * The operation result remains available until acknowledged and explicitly released.
+ */
+MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget&,
+    const MotorControlRS::Lichuan_LC57BK_RS485::ReadRequest&, uint32_t& operationId);
+/** Passive copy. The stale flag marks historical evidence from a superseded binding. */
+bool copyLc57ReadResult(uint32_t operationId, Probe::Lc57ReadResult& output);
+bool acknowledgeLc57ReadDelivery(uint32_t operationId);
+bool cancelLc57Read(uint32_t operationId);
+
+/** A host-only fixture declaration. Success returns the new facts with their binding.
+ * Reinspect the target after a change. The caller must revoke stationary evidence
+ * after external activity and redeclare facts after unobserved configuration changes.
+ */
+MotorControlRS::Status setLc57Qualification(const Lc57ProbeTarget&, const Probe::Lc57QualificationCommand&,
+    MotorControlRS::Lichuan_LC57BK_RS485::ReadQualification& output);
+MotorControlRS::Status inspectLc57Qualification(const Lc57ProbeTarget&,
+    MotorControlRS::Lichuan_LC57BK_RS485::ReadQualification& output);
+
 /** Copy a fresh terminal baseline with caller facts unset and declared wiring
  * copied. ASSIGN uses selected-axis IO settings; other purposes use CONFIG.
  * Group members support FINITE_MOVE inputs only. Rejection preserves output. */

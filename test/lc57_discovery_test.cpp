@@ -18,6 +18,7 @@ ActiveSerialTuple tuple(uint32_t baud = 19200) {
 }
 void inventoryAndGuards() {
     assert(discoveryProfileCount() == 2);
+    bool essSeen = false, lcSeen = false;
     for (std::size_t i = 0; i < discoveryProfileCount(); ++i) {
         DiscoveryProfile profile;
         DiscoveryCapabilities caps;
@@ -25,14 +26,23 @@ void inventoryAndGuards() {
         assert(caps.probe && caps.nonChanging && !caps.exactModel && !caps.firmware);
         assert(caps.minimumAddress == 1 && caps.maximumAddress == 247 && caps.probeRequestBytes == 8);
         assert(caps.probeReplyBytes == 7 && caps.exceptionReplyBytes == 5 && caps.probeCount == 1);
-        if (i == 0) {
-            assert(profile.profile == DriveProfile::ESS_RS && profile.qualifiedReleaseSubset && caps.identity && caps.probeHardwareTested);
+        if (profile.profile == DriveProfile::ESS_RS) {
+            assert(!essSeen && profile.manufacturer == Manufacturer::STEPPERONLINE);
+            assert(!std::strcmp(profile.manufacturerId, "stepperonline") && !std::strcmp(profile.manufacturerName, "STEPPERONLINE"));
+            assert(!std::strcmp(profile.profileId, "ess_rs") && !std::strcmp(profile.profileName, "ESS-RS"));
+            assert(profile.qualifiedReleaseSubset && caps.identity && caps.probeHardwareTested);
+            assert(caps.probeFirst == 0 && caps.identityFirst == 0 && caps.identityCount == 4);
+            essSeen = true;
         } else {
-            assert(profile.profile == DriveProfile::LICHUAN_LC57BK && profile.manufacturer == Manufacturer::LICHUAN);
-            assert(!std::strcmp(profile.profileId, "lichuan_lc57bk_rs485") && !std::strcmp(profile.manufacturerId, "lichuan"));
-            assert(!profile.qualifiedReleaseSubset && !caps.identity && !caps.identityCount && !caps.probeHardwareTested && caps.probeFirst == 0x0010);
+            assert(!lcSeen && profile.profile == DriveProfile::LICHUAN_LC57BK && profile.manufacturer == Manufacturer::LICHUAN);
+            assert(!std::strcmp(profile.manufacturerId, "lichuan") && !std::strcmp(profile.manufacturerName, "Lichuan"));
+            assert(!std::strcmp(profile.profileId, "lichuan_lc57bk_rs485") && !std::strcmp(profile.profileName, "LC57BK-R/RC RS485"));
+            assert(!profile.qualifiedReleaseSubset && !caps.identity && !caps.identityFirst && !caps.identityCount &&
+                !caps.probeHardwareTested && caps.probeFirst == 0x0010);
+            lcSeen = true;
         }
     }
+    assert(essSeen && lcSeen);
     Lc::PreparedProbe lc;
     ESS_RS::PreparedProbe ess;
     // Both concrete storage types reject foreign/unknown profiles without publishing bytes.

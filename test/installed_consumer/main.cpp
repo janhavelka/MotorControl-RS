@@ -31,6 +31,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
@@ -255,6 +256,16 @@ int main() {
         lcProbe.length != 8 || lcProbe.bytes[3] != 0x10 ||
         !MotorControlRS::checkProbe(lcProbe, probeEvent, 230, lcObservation) ||
         lcObservation.confidence != ProbeConfidence::RESPONDER_ONLY || lcObservation.rawSubdivision != 0x0305) return 112;
+    {
+        namespace Lc = Lichuan_LC57BK_RS485;
+        Lc::ReadBinding binding; binding.target = target; binding.activeSerial = lcTuple;
+        binding.configurationGeneration = 3;
+        Lc::ReadContext read;
+        Lc::PreparedRead work;
+        Lc::ReadRequest selection; selection.kind = Lc::ReadKind::VELOCITY_PARAMETERS;
+        if (!Lc::readCapabilities().state || !Lc::prepareRead(read, binding, selection, 2, 100, 1000) ||
+            !Lc::nextRead(read, 100, work) || work.first != 0x2409 || work.count != 3 || work.length != 8) return 113;
+    }
     ReadContext operation;
     if (!prepareIdentity(operation, target, 3, 100, 1000)) return 1;
     PreparedRead request;

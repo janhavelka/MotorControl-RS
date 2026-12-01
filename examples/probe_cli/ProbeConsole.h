@@ -327,6 +327,7 @@ struct ProbeResult {
  * until the result callback's caller finishes formatting this view. */
 struct ResultView {
     const Lc57ProbeResult* lc57Probe = nullptr; ///< Borrowed during inspection, including pending records.
+    const Lc57ReadResult* lc57Read = nullptr;
     const ProfileCandidateResult* profileStage = nullptr;
     const SimpleMotionView* simpleMotion = nullptr;
     HostTuple serialTuple;
@@ -381,6 +382,10 @@ struct Host {
     void (*snapshot)(void*, Snapshot&) = nullptr;
     Action (*startProbe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startLc57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    Action (*startLc57Read)(void*, uint32_t commandId, uint8_t address,
+        const MotorControlRS::Lichuan_LC57BK_RS485::ReadRequest&, uint32_t& operationId) = nullptr;
+    Action (*lc57Qualification)(void*, uint8_t address, const Lc57QualificationCommand*,
+        MotorControlRS::Lichuan_LC57BK_RS485::ReadQualification&) = nullptr;
     /** Optional fixed CAPTURE_FIRST/CAPTURE_WORDS timing read. Same retained
      * lifetime as startProbe; reports captureRead=true, never refreshes model. */
     Action (*startCaptureRead)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
@@ -527,6 +532,8 @@ public:
      * A blocked sink retains exactly one line. Never retry a transferred result. */
     bool reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
                          const HostTuple* serial, uint32_t generation) noexcept;
+    bool reportLc57Read(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ReadResult& result,
+                        const HostTuple* serial, uint32_t generation) noexcept;
     bool reportProbe(uint32_t id, uint8_t address, uint32_t operationId, const ProbeResult& result,
                      const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
     bool reportRecovery(uint32_t id, uint32_t operationId, const Rtu::RecoveryResult& result,
@@ -581,8 +588,12 @@ private:
     // Console::dispatch command routes: the line's tokens and the index of its command token.
     void discoverRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
+    void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void lc57QualificationRoute(uint32_t id, char** args, std::size_t count) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
+    bool formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                        const Lc57ReadResult&, bool inspection, bool pending) noexcept;
     void profileListRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void debugRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void positionClearFactsRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;

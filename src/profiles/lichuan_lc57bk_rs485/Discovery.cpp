@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h"
+#include "ReadTuple.h"
 #include "../../ProbeEvidence.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
@@ -23,8 +24,7 @@ Status prepareProbe(PreparedProbe& output, const ReadTarget& target, uint32_t op
         return invalid(ReadError::INVALID_TARGET, "invalid probe target");
     if (!operationId) return invalid(ReadError::INVALID_OPERATION, "zero probe operation id");
     if (deadlineUs <= nowUs) return invalid(ReadError::INVALID_DEADLINE, "expired probe deadline");
-    if (!activeSerial.known || activeSerial.dataBits != 8 || activeSerial.parity != SerialParity::NONE ||
-        activeSerial.stopBits != 1 || (activeSerial.baud != 9600 && activeSerial.baud != 19200 && activeSerial.baud != 38400))
+    if (!Detail::validReadTuple(activeSerial))
         return invalid(ReadError::INVALID_TUPLE, "LC57BK requires a declared 9600/19200/38400 8N1 tuple");
     PreparedProbe prepared;
     prepared.target = target; prepared.operationId = operationId;

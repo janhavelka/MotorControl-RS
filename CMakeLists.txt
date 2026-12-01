@@ -6,6 +6,7 @@ set(MOTORCONTROLRS_SOURCES
     "src/Traffic.cpp"
     "src/Discovery.cpp"
     "src/profiles/lichuan_lc57bk_rs485/Discovery.cpp"
+    "src/profiles/lichuan_lc57bk_rs485/Reads.cpp"
     "src/profiles/lichuan_lc57bk_rs485/Codec.cpp"
     "src/profiles/lichuan_lc57bk_rs485/Registers.cpp"
     "src/profiles/ess_rs/Discovery.cpp"
@@ -63,7 +64,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(CTest)
     # Distributed source packages contain the core; repository tests stay here.
     if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test")
-        foreach(suite bench_io stop_path_app qualification_routes_app human_console console_text debug_session discovery discovery_app discovery_console persistence persistence_console persistence_app traffic motion_profile_app position_start_speed_app homing_auxiliary_app communication communication_console communication_app commissioning_owner units axis registers codec lc57_app lc57_discovery lc57_owner lc57_access lc57_codec lc57_registers reads actions position position_command position_interrupt velocity homing driver_settings segments control_settings control_app tuning tuning_app host_app host_console io io_app io_qualification_app driver_app home_app runner bus_owner bus_scheduling probe_console esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app capture_service fixture_wiring fixture_wiring_app connected_setters_app input_start input_start_app paired_values_app)
+        foreach(suite bench_io stop_path_app qualification_routes_app human_console console_text debug_session discovery discovery_app discovery_console persistence persistence_console persistence_app traffic motion_profile_app position_start_speed_app homing_auxiliary_app communication communication_console communication_app commissioning_owner units axis registers codec lc57_app lc57_discovery lc57_owner lc57_access lc57_codec lc57_registers lc57_reads reads actions position position_command position_interrupt velocity homing driver_settings segments control_settings control_app tuning tuning_app host_app host_console io io_app io_qualification_app driver_app home_app runner bus_owner bus_scheduling probe_console esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app capture_service fixture_wiring fixture_wiring_app connected_setters_app input_start input_start_app paired_values_app)
             add_executable(${suite}_test "test/${suite}_test.cpp")
             target_link_libraries(${suite}_test PRIVATE MotorControlRS)
             set_target_properties(${suite}_test PROPERTIES

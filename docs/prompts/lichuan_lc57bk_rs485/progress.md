@@ -5,7 +5,7 @@
 | 01 | SOFTWARE COMPLETE | NOT RUN | Source and operation inventory, access policy and verification |
 | 02 | SOFTWARE COMPLETE | NOT RUN | [Checked codecs, register catalogue and package evidence](#stage-02-handoff) |
 | 02b | SOFTWARE COMPLETE | LC hardware NOT RUN | [Owner-backed probe and both firmware frontends](#stage-02b-handoff) |
-| 03 | NOT STARTED | NOT RUN | Typed reads, declared variant and fixture-bound status interpretation |
+| 03 | SOFTWARE COMPLETE | NOT RUN | [Typed reads, variant and fixture declarations](#stage-03-handoff) |
 | 04 | NOT STARTED | NOT RUN | Explicit actions, reset and stop outcomes |
 | 05 | NOT STARTED | NOT RUN | Finite segment staging and qualified common targets |
 | 06 | NOT STARTED | NOT RUN | JOG, velocity, stop and pause |
@@ -288,3 +288,57 @@ that case. The [integration run](https://github.com/janhavelka/MotorControl-RS/a
 passed native GCC, Clang, all four Arduino environments and ESP-IDF 5.5.5
 S3/S2 builds. Source, installed and firmware verification used the stage
 sources independently of concurrent work on later LC operations.
+
+## Stage 03 handoff
+
+The [installed core](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h)
+and [owner-backed application](../../../examples/probe_cli/ProbeApp.h) now read
+configuration, state, stored segment, JOG and homing parameter blocks. The
+five-step configuration plan reads `0x0008/1`, `0x0010/8`, `0x001E/11`,
+`0x0300/1` and `0x2413/2`. The eight-step state plan keeps disjoint blocks
+separate. It reads both position pairs in `0x0312/4` and emits separate raw
+low/high values. Typed publication requires completion of the full plan with
+checked, attributed, on-time frames. Cancelling leaves local evidence and
+settles any current transaction. The 27-byte maximum typed reply applies to
+these plans. The codec still admits the reviewed 41-byte frame.
+
+Use [the LC commands](../../cli_contract.md#lc57bk-reads-and-fixture-facts)
+or the matching application API. Both console frontends use the same context
+and validator. The operation ledger records typed read subsets separately
+from settings writes. LC status uses working address `0x2401`. Unqualified
+state publishes both raw status words without interpreted flags. A caller
+declaration enables bit interpretation for the specific target, tuple and
+configuration generation. The completion predicates need new post-ACK
+evidence. The Position N setup and start remain guarded.
+
+LC-D01, D02, D06, D08, D09, D15, D16 and D17 remain open. The reads preserve
+unknown bits and words, including the protection mask and disputed status
+candidate. Only declared RC in closed loop selects feedback as an encoder
+candidate. R excludes index methods 16–19. No signed or scaled native
+position, wire-level alarm cause, terminal electrical state or physical standstill
+is established. The preserved tables label segment speed in rpm and JOG and
+homing ramp examples in ms. The segment ramp, delay and stop-time words
+remain raw. Unavailable identity and LC scan routes refuse before transmission.
+
+The selected FieldCore reference at `b5ab02a9` keeps its own ESS-only motor
+module, owner, 21-byte TX, 192-byte RX and 8N1 serial support. The LC core
+needs no FieldCore types. A future LC consumer there needs a profile-specific
+validator and LC admission, tuple, declaration and evidence handling.
+
+The Windows fake-port application uses 1,457,032 bytes, up from 1,453,528.
+Each of the two LC records uses 1,432 bytes, including a 1,080-byte read
+context. The ESS record uses 12,128 bytes. These measurements came from
+the native debug build. Controller heap and stack watermarks for this stage
+remain unmeasured.
+
+Nine focused CTest suites and the Windows quick verifier passed. Quick
+verification passed all 136 CTest suites, both source and installed consumers,
+and both codec-only symbol checks.
+
+The focused checks cover exact read plans, frame retention, generation
+correlation, cancellation, deadlines, qualified status, ambiguous responders,
+read capability metadata and API/CLI parity. The existing ESS discovery tests
+check unchanged wire vectors. The verification record below tracks the pushed
+implementation. Hardware **NOT RUN**. No 12A read result was available.
+Stage 04 may use raw enable/reset settings and caller stationary evidence.
+Physical stop observation and machine admission still need fixture evidence.

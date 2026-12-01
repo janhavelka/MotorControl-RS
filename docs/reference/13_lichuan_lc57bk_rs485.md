@@ -318,6 +318,8 @@ command/stop prerequisites for physical testing.
   vibration, brake delays and DI filters lack printed units. Brake relevance
   to a brake-equipped model is a use inference, not a documented model filter.
 
+### Alarm LED table
+
 The only detailed fault-cause display is the LED table (LC-USER p19; LC-OP p7
 has only the first six rows). There is no serial blink-code register.
 
@@ -338,6 +340,11 @@ reason not to assume exact zero-speed at rest. These remedies belong in help
 with explicit actions; they do not establish automated recovery semantics.
 
 ## Reviewed wire policy
+
+Stage 03 exposes the segment ramp and delay words and both stop-time words
+without a unit conversion. LC-USER pp9–10 and p16 print the values and segment
+speed in rpm. The relevant time rows and position example give no unit.
+The JOG ramp example and homing ramp rows explicitly label milliseconds.
 
 These initial host windows are derived from contiguous documented table rows,
 not device maxima or demonstrated coherent snapshots. The only printed FC03

@@ -14,24 +14,29 @@ inline bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
 
-// Both probes bind to one request, one endpoint and one absolute deadline.
-template<class Prepared>
-Status checkEvent(const Prepared& prepared, const ReadEvent& event, uint64_t nowUs) noexcept {
-    if (!sameTarget(prepared.target, event.target) || prepared.operationId != event.operationId || event.step != 0)
-        return invalid(ReadError::WRONG_CORRELATION, "probe event correlation mismatch");
-    if (nowUs < prepared.startedUs) return invalid(ReadError::CLOCK_ERROR, "probe clock moved backwards");
-    if (event.kind > ReadEventKind::DEADLINE || event.txAccepted > prepared.length)
-        return invalid(ReadError::INVALID_EVENT, "invalid probe event");
+inline Status checkReadEvent(const ReadTarget& target, uint32_t operation, uint8_t step,
+        uint64_t startedUs, uint64_t deadlineUs, std::size_t txLength,
+        const ReadEvent& event, uint64_t nowUs) noexcept {
+    if (!sameTarget(target, event.target) || operation != event.operationId || step != event.step)
+        return invalid(ReadError::WRONG_CORRELATION, "read event correlation mismatch");
+    if (nowUs < startedUs) return invalid(ReadError::CLOCK_ERROR, "read clock moved backwards");
+    if (event.kind > ReadEventKind::DEADLINE || event.txAccepted > txLength)
+        return invalid(ReadError::INVALID_EVENT, "invalid read event");
     if (event.kind == ReadEventKind::FRAME) {
-        if (!event.frame || event.txAccepted != prepared.length || (event.qualified && (event.earliestUs < prepared.startedUs ||
+        if (!event.frame || event.txAccepted != txLength || (event.qualified && (event.earliestUs < startedUs ||
             event.earliestUs > event.latestUs || event.latestUs > nowUs)) ||
             (!event.qualified && (event.earliestUs || event.latestUs)))
-            return invalid(ReadError::INVALID_EVENT, "invalid probe frame envelope");
+            return invalid(ReadError::INVALID_EVENT, "invalid read frame envelope");
     } else if ((!event.frame && event.length) || event.qualified || event.earliestUs || event.latestUs ||
-               (event.kind == ReadEventKind::DEADLINE && nowUs < prepared.deadlineUs)) {
-        return invalid(ReadError::INVALID_EVENT, "invalid local probe envelope");
+               (event.kind == ReadEventKind::DEADLINE && nowUs < deadlineUs)) {
+        return invalid(ReadError::INVALID_EVENT, "invalid local read envelope");
     }
     return Ok();
+}
+template<class Prepared>
+Status checkEvent(const Prepared& prepared, const ReadEvent& event, uint64_t nowUs) noexcept {
+    return checkReadEvent(prepared.target, prepared.operationId, 0, prepared.startedUs, prepared.deadlineUs,
+                          prepared.length, event, nowUs);
 }
 
 // Copy bounded evidence before the profile interprets a qualified, on-time frame.

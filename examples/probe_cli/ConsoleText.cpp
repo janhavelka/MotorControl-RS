@@ -752,7 +752,8 @@ bool renderHuman(const char* json, char* output, std::size_t capacity) noexcept 
     Writer writer(output, capacity);
     const Value command = member(report, "command");
     const bool settings = equal(member(report, "type"), "motor_settings");
-    const bool configuration = equal(command, "read-config") || equal(member(report, "read_kind"), "config");
+    const bool configuration = !equal(member(report, "profile"), "lichuan_lc57bk_rs485") &&
+        (equal(command, "read-config") || equal(member(report, "read_kind"), "config"));
     const bool profile = equal(command, "motion-profile");
     const bool drive = equal(command, "driver") || equal(member(report, "driver_group"), "drive");
     const bool startSpeed = equal(command, "motion-profile-start-speed") || equal(member(report, "driver_group"), "position_start_speed");

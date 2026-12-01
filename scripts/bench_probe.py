@@ -4004,7 +4004,12 @@ class Console:
         payload, but must satisfy the same kind and original-command correlation.
         """
         if item.get("profile") == lc57.PROFILE:
-            lc57.check_probe(item, original.address if original else None, pending)
+            if "read_kind" in item:
+                if original is not None:
+                    raise BenchError("LC57BK read does not match the retained probe command")
+                lc57.check_read(item, pending)
+            else:
+                lc57.check_probe(item, original.address if original else None, pending)
             return
         candidate = item.get("profile_stage", False)
         if type(candidate) is not bool or (original is not None and candidate != (original.command == "motion-profile-stage")):

@@ -4,6 +4,9 @@
 
 ### Added
 
+- Added bounded LC57BK configuration, state, segment, JOG and homing reads.
+  The ordinary API and both consoles expose variant, status and stationary
+  declarations bound to the fixture and configuration. LC hardware NOT RUN.
 - Registered the LC57BK candidate and its non-changing `lc57 probe` route in
   the standalone application. Both frontends retain the admitted profile,
   endpoint and raw exception evidence. LC hardware remains untested.

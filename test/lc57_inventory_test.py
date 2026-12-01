@@ -150,13 +150,22 @@ class PublicCodecCoverage(unittest.TestCase):
     def setUpClass(cls):
         cls.ledger = inventory.load_ledger()
 
-    def test_only_wire_operations_and_probe_have_api_and_native_evidence(self):
+    def test_only_callable_subsets_have_api_and_native_evidence(self):
         implemented = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "IMPLEMENTED"}
-        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe"})
+        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe",
+                                      "status", "command_position", "speed_feedback", "stationary"})
+        partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
+        self.assertEqual(partial, {"default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout",
+                                  "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
+                                  "fault_detection", "stop_times", "input_states", "output_states", "feedback_position",
+                                  "segment_records", "segment_position_mode", "segment_successor", "jog_profile",
+                                  "home_parameters"})
         for name, updates in (("read_words", {"api": "position_words"}),
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
                               ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),
-                              ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"})):
+                              ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"}),
+                              ("status", {"api": "read_config"}), ("subdivision", {"implementation": "IMPLEMENTED"}),
+                              ("stationary", {"hardware": "PASS"}), ("identity", {"api": "read_state"})):
             with self.subTest(operation=name, updates=updates):
                 changed = copy.deepcopy(self.ledger)
                 next(op for op in changed["operations"] if op["id"] == name).update(updates)

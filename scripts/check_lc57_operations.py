@@ -31,10 +31,35 @@ CODEC_OPERATIONS = {
 }
 HOST_HELPERS = {"crc": "calcCrc16", "position_words": "joinPositionWords",
                 "register_catalogue": "registerCount registerAt findRegister"}
+READ_SURFACE = {
+    "read_sequence": ("readCapabilities validateReadBinding sameReadBinding prepareRead nextRead advanceRead",
+                      ["configuration", "rejectionAndDeadlines", "capabilities"]),
+    "read_config": ("getConfig", ["configuration"]),
+    "read_state": ("getState encoderIndexCandidate positionCompletion homeComplete", ["configuration", "statusAndVariant"]),
+    "read_segment": ("getSegment", ["positionProfiles"]),
+    "read_jog": ("getVelocityParameters", ["positionProfiles"]),
+    "read_home": ("getHomingParameters", ["positionProfiles"]),
+    "stationary": ("stationaryEvidence", ["statusAndVariant"]),
+}
+READ_OPERATIONS = {
+    **dict.fromkeys(("default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout", "power_on_home",
+                     "clear_alarm_on_enable", "input_polarity", "input_functions", "fault_detection", "stop_times"),
+                    ("PARTIAL", "read_config", "lc57 read config [address]", "typedReadConsoleParity")),
+    **dict.fromkeys(("input_states", "output_states", "feedback_position"),
+                    ("PARTIAL", "read_state", "lc57 read state [address]", "typedReadQualifications")),
+    **dict.fromkeys(("status", "command_position", "speed_feedback"),
+                    ("IMPLEMENTED", "read_state", "lc57 read state [address]", "typedReadQualifications")),
+    **dict.fromkeys(("segment_records", "segment_position_mode", "segment_successor"),
+                    ("PARTIAL", "read_segment", "lc57 read segment INDEX [address]", "typedProfileReadRoutes")),
+    "jog_profile": ("PARTIAL", "read_jog", "lc57 read jog [address]", "typedProfileReadRoutes"),
+    "home_parameters": ("PARTIAL", "read_home", "lc57 read home [address]", "typedProfileReadRoutes"),
+    "stationary": ("IMPLEMENTED", "stationary", "lc57 qualify ADDRESS stationary set|clear", "typedReadQualifications"),
+}
 
 
 def check_public_surface(surface):
-    groups = {**CODEC_OPERATIONS, **HOST_HELPERS, "probe": "probeCapabilities prepareProbe checkProbe"}
+    groups = {**CODEC_OPERATIONS, **HOST_HELPERS, "probe": "probeCapabilities prepareProbe checkProbe",
+              **{name: fields[0] for name, fields in READ_SURFACE.items()}}
     check_fields(surface, groups.keys(), set(), "LC57BK public surface")
     declared = {(path.relative_to(PUBLIC).as_posix(), symbol)
                 for path in PUBLIC.rglob("*.h") for symbol in public_functions(path)}
@@ -47,6 +72,8 @@ def check_public_surface(surface):
             "probe": ("Discovery.h", "test/lc57_discovery_test.cpp"),
             "register_catalogue": ("Registers.h", "test/lc57_registers_test.cpp"),
         }.get(name, ("Codec.h", "test/lc57_codec_test.cpp"))
+        if name in READ_SURFACE:
+            header, test = "Reads.h", "test/lc57_reads_test.cpp"
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -57,6 +84,8 @@ def check_public_surface(surface):
                 or not all(isinstance(case, str) and re.fullmatch(r"[a-zA-Z_]\w*", case) for case in cases)
                 or len(cases) != len(set(cases))):
             raise ValueError(f"{name}: missing or invalid native test evidence")
+        if name in READ_SURFACE and cases != READ_SURFACE[name][1]:
+            raise ValueError(f"{name}: missing required typed-read evidence")
         if test not in tests:
             tests[test] = source_text(ROOT / test)
         source = tests[test]
@@ -294,6 +323,13 @@ def check(ledger):
             route = expected["cli"]
             if not (ROOT / route["bench_test"]).is_file() or f"void {route['case']}()" not in source_text(ROOT / route["app_test"]):
                 raise ValueError("LC57BK probe CLI is missing its application or bench parity test")
+        if name in READ_OPERATIONS:
+            implementation, api, syntax, case = READ_OPERATIONS[name]
+            expected.update(implementation=implementation, native="PASS", api=api,
+                            cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
+            app = source_text(ROOT / expected["cli"]["app_test"])
+            if not re.search(rf"^void {case}\(\)", app, re.MULTILINE) or f"{case}();" not in app.partition("int main(")[2]:
+                raise ValueError(f"{name}: LC57BK read CLI is missing its executed owner-backed test")
         for field in expected:
             if op.get(field, defaults[field]) != expected[field]:
                 raise ValueError(f"{name}: unjustified {field} claim")

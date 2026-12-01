@@ -117,7 +117,10 @@ now supplies a concrete second-profile research target, preserved manuals and
 revised delivery stages. Its [stage 02 handoff](prompts/lichuan_lc57bk_rs485/progress.md#stage-02-handoff)
 records the checked codec and package verification. The
 [stage 02b probe](prompts/lichuan_lc57bk_rs485/progress.md#stage-02b-handoff)
-runs through the shared owner. Stage 03 adds typed reads and qualified declarations. Exact-revision resolution and physical qualification remain open.
+runs through the shared owner. [Stage 03](prompts/lichuan_lc57bk_rs485/progress.md#stage-03-handoff)
+adds bounded typed reads and fixture-bound declarations. Stage 04 owns
+explicit actions and stop. Exact-revision resolution and physical qualification
+remain open.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

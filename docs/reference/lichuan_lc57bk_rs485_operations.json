@@ -37,7 +37,7 @@
     "transaction": "Correlate exact unicast address, function, length, byte count, CRC and echo. FC03 returns words, FC06 echoes the request, FC10 echoes start/count. Local echo has no independent origin. Partial/lost writes retain unknown execution, including a prefix of a staged operation. No automatic replay. An acknowledgement never proves movement or completion.",
     "units": "Native words use the source range without rounding. Unknown scales, signed representations, coordinate origins or path policy prevent dependent common conversions before TX. Wire words are 16 bits, big endian. Native position pairs have the low word at the lower address. Command pulses and encoder counts require separate scales.",
     "timing": "There is no established device-wide response bound, inter-command interval, atomic grouped snapshot, completion time or keepalive. The application supplies immutable deadlines, arbitration, RX framing and stop service.",
-    "verification": "Native cases in public_surface exercise the checked wire APIs, host helpers and non-changing probe. An operation's api names its public_surface entry. The probe's cli field links its command and owner-backed parity tests. Other typed drive operations and hardware evidence remain independently tracked."
+    "verification": "Native cases in public_surface exercise the checked wire APIs, host helpers, probe and typed reads. An operation's api names its public_surface entry. The cli field links the available route and owner-backed tests. Other typed drive operations and hardware evidence remain independently tracked."
   },
   "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D06", "LC-D07", "LC-D08", "LC-D09", "LC-D10", "LC-D11", "LC-D12", "LC-D13", "LC-D14", "LC-D15", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
   "wire_policy": {
@@ -186,6 +186,87 @@
       "symbols": ["registerCount", "registerAt", "findRegister"],
       "test": "test/lc57_registers_test.cpp",
       "cases": ["main"]
+    },
+    "read_sequence": {
+      "header": "Reads.h",
+      "symbols": [
+        "readCapabilities",
+        "validateReadBinding",
+        "sameReadBinding",
+        "prepareRead",
+        "nextRead",
+        "advanceRead"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "configuration",
+        "rejectionAndDeadlines",
+        "capabilities"
+      ]
+    },
+    "read_config": {
+      "header": "Reads.h",
+      "symbols": [
+        "getConfig"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "configuration"
+      ]
+    },
+    "read_state": {
+      "header": "Reads.h",
+      "symbols": [
+        "getState",
+        "encoderIndexCandidate",
+        "positionCompletion",
+        "homeComplete"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "configuration",
+        "statusAndVariant"
+      ]
+    },
+    "read_segment": {
+      "header": "Reads.h",
+      "symbols": [
+        "getSegment"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "positionProfiles"
+      ]
+    },
+    "read_jog": {
+      "header": "Reads.h",
+      "symbols": [
+        "getVelocityParameters"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "positionProfiles"
+      ]
+    },
+    "read_home": {
+      "header": "Reads.h",
+      "symbols": [
+        "getHomingParameters"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "positionProfiles"
+      ]
+    },
+    "stationary": {
+      "header": "Reads.h",
+      "symbols": [
+        "stationaryEvidence"
+      ],
+      "test": "test/lc57_reads_test.cpp",
+      "cases": [
+        "statusAndVariant"
+      ]
     }
   },
   "operations": [
@@ -407,6 +488,14 @@
       "choices": {
         "0": "default disabled",
         "1": "default enabled"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -460,7 +549,15 @@
       "stage": "09a",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D01", "LC-D16"]
+      "issue_ids": ["LC-D01", "LC-D16"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
+      }
     },
     {
       "id": "motor_currents",
@@ -494,7 +591,15 @@
       "stage": "09a",
       "documentation": "CONFLICTING",
       "availability": "CONDITIONAL",
-      "issue_ids": ["LC-D01", "LC-D13", "LC-D16"]
+      "issue_ids": ["LC-D01", "LC-D13", "LC-D16"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
+      }
     },
     {
       "id": "fir_filter",
@@ -530,6 +635,14 @@
       "choices": {
         "0": "open loop",
         "1": "closed loop"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -547,7 +660,15 @@
       "stage": "09d",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D18", "LC-D19"]
+      "issue_ids": ["LC-D18", "LC-D19"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
+      }
     },
     {
       "id": "power_on_home",
@@ -567,6 +688,14 @@
       "choices": {
         "0": "disabled on power-up",
         "1": "enabled on power-up"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -657,6 +786,14 @@
       "choices": {
         "0": "do not clear on enable",
         "1": "clear on enable"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -698,6 +835,14 @@
         "1": "DI2",
         "2": "DI3",
         "3": "DI4"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -768,6 +913,14 @@
         "42": "segment selector CMD2",
         "44": "pause",
         "45": "motor release"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -819,6 +972,14 @@
         "1": "DI2",
         "2": "DI3",
         "3": "DI4"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_state",
+      "cli": {
+        "syntax": "lc57 read state [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
       }
     },
     {
@@ -840,6 +1001,14 @@
       "choices": {
         "0": "DO1",
         "1": "DO2"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_state",
+      "cli": {
+        "syntax": "lc57 read state [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
       }
     },
     {
@@ -933,6 +1102,14 @@
         "7": "position deviation",
         "13": "homing timeout",
         "14": "homing error"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
       }
     },
     {
@@ -985,6 +1162,14 @@
         "3": "home complete",
         "4": "speed reached",
         "5": "limit triggered"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "read_state",
+      "cli": {
+        "syntax": "lc57 read state [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
       }
     },
     {
@@ -1002,7 +1187,15 @@
       "stage": "03",
       "documentation": "CONFLICTING",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D04", "LC-D09", "LC-D16"]
+      "issue_ids": ["LC-D04", "LC-D09", "LC-D16"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "read_state",
+      "cli": {
+        "syntax": "lc57 read state [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
+      }
     },
     {
       "id": "feedback_position",
@@ -1020,7 +1213,15 @@
       "stage": "03",
       "documentation": "AMBIGUOUS",
       "availability": "CONDITIONAL",
-      "issue_ids": ["LC-D01", "LC-D04", "LC-D09", "LC-D13", "LC-D16"]
+      "issue_ids": ["LC-D01", "LC-D04", "LC-D09", "LC-D13", "LC-D16"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_state",
+      "cli": {
+        "syntax": "lc57 read state [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
+      }
     },
     {
       "id": "speed_feedback",
@@ -1036,7 +1237,15 @@
       "stage": "03",
       "documentation": "AMBIGUOUS",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D04", "LC-D16"]
+      "issue_ids": ["LC-D04", "LC-D16"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "read_state",
+      "cli": {
+        "syntax": "lc57 read state [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
+      }
     },
     {
       "id": "stationary",
@@ -1054,7 +1263,15 @@
       "stage": "03",
       "documentation": "NOT_DOCUMENTED",
       "availability": "UNKNOWN",
-      "issue_ids": ["LC-D02", "LC-D04", "LC-D07", "LC-D16"]
+      "issue_ids": ["LC-D02", "LC-D04", "LC-D07", "LC-D16"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "stationary",
+      "cli": {
+        "syntax": "lc57 qualify ADDRESS stationary set|clear",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadQualifications"
+      }
     },
     {
       "id": "digital_no_function",
@@ -1129,7 +1346,7 @@
         {"source_id": "LC-OP", "pdf_page": 6}
       ],
       "access": "READ_WRITE",
-      "effects": "In each eight-word stride: mode, target low/high, speed in rpm, acceleration/deceleration in ms and delay in ms. The eighth word is a gap. Bit7 selects position path, bits8..10 successor, bit15 chaining.",
+      "effects": "In each eight-word stride: mode, target low/high, speed in rpm, raw acceleration/deceleration time and raw delay. The eighth word is a gap. Bit7 selects position path, bits8..10 successor, bit15 chaining.",
       "prerequisites": "Reserve the axis, inhibit serial and physical starts, validate every field and the complete pair, then stage settings without starting or saving.",
       "completion": "Independent checked readback per record. Lost/partial writes can leave a mixed profile. No atomic group claim.",
       "stage": "07",
@@ -1145,6 +1362,14 @@
         "5": "segment 5 starts at 0x2628, seven words",
         "6": "segment 6 starts at 0x2630, seven words",
         "7": "segment 7 starts at 0x2638, seven words"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_segment",
+      "cli": {
+        "syntax": "lc57 read segment INDEX [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedProfileReadRoutes"
       }
     },
     {
@@ -1168,6 +1393,14 @@
       "choices": {
         "7": "0 absolute, 1 relative",
         "15": "0 terminate after this record, 1 jump after delay"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_segment",
+      "cli": {
+        "syntax": "lc57 read segment INDEX [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedProfileReadRoutes"
       }
     },
     {
@@ -1197,6 +1430,14 @@
         "5": "successor slot 5",
         "6": "successor slot 6",
         "7": "successor slot 7"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_segment",
+      "cli": {
+        "syntax": "lc57 read segment INDEX [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedProfileReadRoutes"
       }
     },
     {
@@ -1307,7 +1548,15 @@
       "stage": "06",
       "documentation": "AMBIGUOUS",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D03", "LC-D07", "LC-D16"]
+      "issue_ids": ["LC-D03", "LC-D07", "LC-D16"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_jog",
+      "cli": {
+        "syntax": "lc57 read jog [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedProfileReadRoutes"
+      }
     },
     {
       "id": "jog_start",
@@ -1436,13 +1685,21 @@
         {"source_id": "LC-USER", "pdf_page": 11}
       ],
       "access": "READ_WRITE",
-      "effects": "Two separate native ms settings. Their names do not prove which command or input uses each ramp.",
+      "effects": "Two separate native time words. Their names do not establish units or which command or input uses each ramp.",
       "prerequisites": "Select the explicit setting while quiescent; no assumed ramp physics or travel guarantee.",
       "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
       "stage": "09d",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D03", "LC-D07"]
+      "issue_ids": ["LC-D03", "LC-D07"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_config",
+      "cli": {
+        "syntax": "lc57 read config [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedReadConsoleParity"
+      }
     },
     {
       "id": "emergency_stop",
@@ -1584,7 +1841,15 @@
       "stage": "08",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D03", "LC-D04", "LC-D16", "LC-D17", "LC-D19"]
+      "issue_ids": ["LC-D03", "LC-D04", "LC-D16", "LC-D17", "LC-D19"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "read_home",
+      "cli": {
+        "syntax": "lc57 read home [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "typedProfileReadRoutes"
+      }
     },
     {
       "id": "home_start",
@@ -1797,23 +2062,23 @@
     }
   ],
   "issue_dispositions": {
-    "LC-D01": "Use the declared R/RC variant and qualify command versus feedback/encoder scales independently; configured encoder lines do not identify installed hardware.",
-    "LC-D02": "0x2401 is a working status hypothesis, never an automatic ready/alarm gate. Unqualified reads publish raw candidates. Bind statusWordQualified to endpoint, tuple and configuration generation. Guard Position N setup and start separately.",
+    "LC-D01": "Use the declared R/RC variant and qualify command versus feedback/encoder scales independently; configured encoder lines do not identify installed hardware. Stage 03 exposes the declared variant, configured lines and loop mode. Only declared RC in closed loop selects feedback as an encoder candidate.",
+    "LC-D02": "0x2401 is a working status hypothesis, never an automatic ready/alarm gate. Unqualified reads publish raw candidates. Bind statusWordQualified to endpoint, tuple and configuration generation. Guard Position N setup and start separately. Stage 03 supplies the ordinary set/clear route and post-acknowledgement status predicates. The declaration is fixture-specific.",
     "LC-D03": "Index by explicit wire address. Preserve conflicting PA labels across parameter table, segment narrative and homing diagrams.",
     "LC-D04": "Accept only nonnegative native position encodings up to 0x7FFFFFFF for planned writes. Check the prepared native result after conversion; do not infer feedback sign, coherence or scale.",
     "LC-D05": "Use low CRC byte first from the verified vectors. Reject the malformed published exception. No permissive parser exception for caption/byte numbering defects.",
-    "LC-D06": "Neither PA_049 nor SW6 has a reviewed serial setter. Declare active tuple and switches; the operation-guide screenshot concerns different tooling.",
+    "LC-D06": "Neither PA_049 nor SW6 has a reviewed serial setter. Declare active tuple and switches; the operation-guide screenshot concerns different tooling. Stage 03 uses the active 9600/19200/38400 8N1 host binding.",
     "LC-D07": "Clear before position start as shown. Zero also stops JOG. Busy start, rearm, pause resume, physical ramp and successor cancellation remain unresolved.",
-    "LC-D08": "Validate particular DI/DO codes, polarity and masks. Zero has no documented no-function meaning. Keep bits beyond real terminals raw.",
-    "LC-D09": "Separate FC03 0x0312 command-coordinate words from 0x0314 feedback. P17 calls the former current position.",
+    "LC-D08": "Validate particular DI/DO codes, polarity and masks. Zero has no documented no-function meaning. Keep bits beyond real terminals raw. Stage 03 retains raw function and state words and reports documented DI polarity. Unlisted assignments remain unknown.",
+    "LC-D09": "Separate FC03 0x0312 command-coordinate words from 0x0314 feedback. P17 calls the former current position. Stage 03 reports two independent raw pairs and leaves pair coherence unqualified.",
     "LC-D10": "Supply, current, wattage and brake options must match the actual hardware; do not derive electrical defaults from conflicting listing values.",
     "LC-D11": "Read 0x0008/0x001E before explicit reset. Write 0 then 1 only with acceptance of ending enable level. Torque release and DI precedence unresolved.",
     "LC-D12": "Use host unicast 1..247; software-address table says 1..255 and requires physical switch selection. No broadcast or address writes during discovery.",
     "LC-D13": "Keep LC57BK-R/RC-82N220 separate from manufacturer candidate 82N230 until nameplate/revision evidence. Do not equate shaft or brake variants.",
     "LC-D14": "Save/factory-restore requests self-clear. Self-clear or ACK does not prove durability/latency; exact saved scope, endurance and restart effects need qualification.",
-    "LC-D15": "No identity word, serial detailed alarm code, coherent grouping guarantee or device-wide maximum. All bulk limits are bounded host choices.",
-    "LC-D16": "Target and feedback scales and JOG/Position N speed units remain unestablished. Only segment and homing speeds state rpm; do not import ESS scale.",
-    "LC-D17": "Read actual terminal assignments, polarity and levels. A wiring declaration or unconnected terminal does not disable a stop, limit or trigger.",
+    "LC-D15": "No identity word, serial detailed alarm code, coherent grouping guarantee or device-wide maximum. All bulk limits are bounded host choices. Stage 03 exposes read capabilities and the physical LED table in help. Identity and fault-cause reads stay unavailable.",
+    "LC-D16": "Target and feedback scales and JOG/Position N speed units remain unestablished. Only segment and homing speeds state rpm; do not import ESS scale. Stage 03 reports low/high bits and raw speed words without a physical scale.",
+    "LC-D17": "Read actual terminal assignments, polarity and levels. A wiring declaration or unconnected terminal does not disable a stop, limit or trigger. Stage 03 exposes documented assignments and raw terminal state. Stationarity remains a caller-qualified fact.",
     "LC-D18": "Fault-enable mask is settings only. 16515 is a troubleshooting value omitting timeout and phase-loss bits, never the default or actual alarm cause.",
     "LC-D19": "Methods 4..19 have different sensors and travel phases. A new Bit3 witnesses home detection only under qualified status. No established final coordinate, post-travel completion or host origin."
   }

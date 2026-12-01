@@ -88,7 +88,8 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"lc57", Command::LC57, "lc57 probe [address]", "read_subdivision_for_responsiveness_only", true, "Read one LC57BK subdivision word to check for a responder."},
+    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|alarm", "lc57_host_facts_and_nonchanging_reads", true,
+        "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help."},
     {"probe", Command::PROBE, "probe [address]", "read_model_word_only", true, "Read one model word to check communication."},
     {"capture-read", Command::CAPTURE_READ, "capture-read [address]", "read_0x0130_16_words_for_capture_qualification", true, "Read a fixed 16-word window for transport timing diagnostics."},
     {"read", Command::READ, "read identity|config|state [address]", "checked_nonchanging_read", true, "Refresh drive identity, configuration or state through checked reads."},
@@ -1020,7 +1021,7 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
-        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
+        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
         static_cast<unsigned long>(operationId), typed ? (std::strcmp(command, "read-identity") == 0 ? ",\"read_kind\":\"identity\"" : std::strcmp(command, "read-config") == 0 ? ",\"read_kind\":\"config\"" : std::strcmp(command, "velocity-read") == 0 ? ",\"read_kind\":\"velocity_parameters\"" : std::strcmp(command, "home-read") == 0 ? ",\"read_kind\":\"homing_parameters\"" : ",\"read_kind\":\"state\"") : "");
     if (result == Action::OK && ordinaryStop) {
         std::size_t used = std::strlen(output_) - 1;
@@ -3318,7 +3319,8 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     }
     if (entry->command == Command::CANCEL || entry->command == Command::RELEASE) {
         ResultView target;
-        const bool lc = host_.result && host_.result(host_.context, operationId, target) && target.lc57Probe;
+        const bool lc = host_.result && host_.result(host_.context, operationId, target) &&
+            (target.lc57Probe || target.lc57Read);
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false, lc ? LC57_PROFILE_ID : "ess_rs"); return;
@@ -3330,6 +3332,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         setReportSerial(&view.serialTuple, view.serialGeneration);
         if (view.lc57Probe) {
             if (!formatLc57Probe(id, view.commandId, view.address, view.operationId, *view.lc57Probe, true, view.pending))
+                error(id, "result", "output_full", LC57_PROFILE_ID);
+            return;
+        }
+        if (view.lc57Read) {
+            if (!formatLc57Read(id, view.commandId, view.address, view.operationId, *view.lc57Read, true, view.pending))
                 error(id, "result", "output_full", LC57_PROFILE_ID);
             return;
         }

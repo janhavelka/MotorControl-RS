@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
-// LC57BK probe admission and retained results in the standalone owner task.
+// LC57BK read admission and retained evidence in the standalone owner task.
 App::Lc57Record* lc57Record(App& a, uint32_t operation) {
     for (auto& record : a.lc57) if (record.operationId == operation) return &record;
     return nullptr;
+}
+
+uint32_t lc57Generation(const App& a, uint8_t address) {
+    if (address > 247) return 0;
+    const uint32_t generation = a.lc57Generations[address];
+    return generation ? generation : 1;
 }
 
 Lc57ProbeTarget lc57Target(const App& a, uint8_t address) {
@@ -11,70 +17,104 @@ Lc57ProbeTarget lc57Target(const App& a, uint8_t address) {
     value.target.generation = a.bindingGeneration;
     value.tuple = a.serial.active;
     value.serialGeneration = a.serial.generation;
-    // The read-only profile has no settings writer or established coordinate system.
-    // Its configuration expires with the endpoint binding.
-    value.configurationGeneration = a.bindingGeneration;
+    value.configurationGeneration = lc57Generation(a, address);
     return value;
 }
 
-Probe::Action admitLc57Probe(App& a, uint32_t command, const Lc57ProbeTarget& target,
-                             bool programmatic, uint32_t& operation) {
+LC57::ReadBinding lc57ReadBinding(const Lc57ProbeTarget& target) {
+    LC57::ReadBinding binding;
+    binding.target = target.target;
+    binding.configurationGeneration = target.configurationGeneration;
+    binding.activeSerial = communicationTuple(target.tuple);
+    return binding;
+}
+
+bool matchesLc57Target(const App& a, const Lc57ProbeTarget& target) {
+    const uint8_t address = target.target.address;
+    return address && address < 248 && target.target.id == address &&
+        target.target.generation == a.bindingGeneration && target.configurationGeneration == lc57Generation(a, address) &&
+        target.configurationGeneration != UINT32_MAX && target.serialGeneration == a.serial.generation &&
+        a.serial.activeKnown && sameTuple(target.tuple, a.serial.active);
+}
+
+bool lc57Conflict(const App& a, uint8_t address) {
+    if (axisReserved(a, address)) return true;
+    const auto* active = a.owner.activeExpectation();
+    if (active && (!active->address || active->address == address)) return true;
+    for (const auto& ess : a.records)
+        if (ess.operationId && !terminal(a, ess) && (ess.address == address || ess.broadcastFrame)) return true;
+    return false;
+}
+
+Probe::Action lc57Admission(App& a, const Lc57ProbeTarget& target, HostTiming& timing, App::Lc57Record*& record) {
     using MotorControlRS::DriveProfile;
     if (!platformReady || !a.serial.activeKnown) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned() ||
         a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
-    const uint8_t address = target.target.address;
-    if (!address || address > 247 || target.target.id != address || target.target.generation != a.bindingGeneration ||
-        target.configurationGeneration != a.bindingGeneration ||
-        target.serialGeneration != a.serial.generation || !sameTuple(target.tuple, a.serial.active))
-        return Probe::Action::INVALID;
-    HostTiming timing;
+    if (!matchesLc57Target(a, target)) return Probe::Action::INVALID;
     if (!hostTiming(target.tuple, timing, DriveProfile::LICHUAN_LC57BK)) return Probe::Action::UNSUPPORTED;
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
-    if (axisReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
-    for (const auto& ess : a.records)
-        if (ess.operationId && !terminal(a, ess) && (ess.address == address || ess.broadcastFrame))
-            return Probe::Action::AXIS_CONFLICT;
-    auto* record = lc57Record(a, 0);
-    if (!record) return Probe::Action::RESULTS_FULL;
+    if (lc57Conflict(a, target.target.address)) return Probe::Action::AXIS_CONFLICT;
+    record = lc57Record(a, 0);
+    return record ? Probe::Action::OK : Probe::Action::RESULTS_FULL;
+}
+
+Rtu::BusAdmission admitLc57Step(App& a, const MotorControlRS::ReadTarget& target, uint16_t first,
+        uint16_t count, const uint8_t* bytes, std::size_t length, const HostTiming& timing,
+        uint64_t deadline, uint64_t now, Rtu::RequestId& id) {
+    Rtu::BusRequest request;
+    request.producer = 1;
+    request.expected.profile = MotorControlRS::DriveProfile::LICHUAN_LC57BK;
+    request.expected.target = target.id;
+    request.expected.targetGeneration = target.generation;
+    request.expected.address = target.address;
+    request.expected.function = 3;
+    request.expected.first = first;
+    request.expected.count = count;
+    request.validator = Rtu::lc57Validator();
+    request.wire.bytes = bytes;
+    request.wire.length = length;
+    request.wire.replyLength = 5u + 2u * count;
+    request.wire.replyGapUs = timing.replyGapUs;
+    request.wire.responseTimeoutUs = timing.responseTimeoutUs;
+    request.wire.deadlineUs = deadline;
+    return a.owner.admit(request, now, id);
+}
+
+void bindLc57Record(App& a, App::Lc57Record& record, const Lc57ProbeTarget& target,
+        uint32_t command, bool programmatic, uint64_t deadline, const Rtu::RequestId& request, uint32_t& operation) {
+    record.profile = MotorControlRS::DriveProfile::LICHUAN_LC57BK;
+    record.operationId = a.nextOperationId++;
+    record.commandId = command;
+    record.bind(target.target, target.configurationGeneration, 0);
+    record.serialTuple = target.tuple;
+    record.serialGeneration = target.serialGeneration;
+    record.axisReserved = true;
+    record.deadlineUs = deadline;
+    record.requestId = request;
+    record.programmatic = programmatic;
+    operation = a.latestOperationId = record.operationId;
+}
+
+Probe::Action admitLc57Probe(App& a, uint32_t command, const Lc57ProbeTarget& target,
+                             bool programmatic, uint32_t& operation) {
+    HostTiming timing;
+    App::Lc57Record* record = nullptr;
+    const auto admission = lc57Admission(a, target, timing, record);
+    if (admission != Probe::Action::OK) return admission;
     const uint64_t now = uart.sample();
     if (now > UINT64_MAX - REQUEST_US) return Probe::Action::INVALID;
     LC57::PreparedProbe prepared;
-    if (!MotorControlRS::prepareProbe(prepared, DriveProfile::LICHUAN_LC57BK, target.target,
-            a.nextOperationId, now, now + REQUEST_US, communicationTuple(target.tuple)))
-        return Probe::Action::INVALID;
-    Rtu::BusRequest request;
-    request.producer = 1;
-    request.expected.profile = prepared.profile;
-    request.expected.target = target.target.id;
-    request.expected.targetGeneration = target.target.generation;
-    request.expected.address = address;
-    request.expected.function = 3;
-    request.expected.first = 0x0010;
-    request.expected.count = 1;
-    request.validator = Rtu::lc57Validator();
-    request.wire.bytes = prepared.bytes;
-    request.wire.length = prepared.length;
-    request.wire.replyLength = 7;
-    request.wire.replyGapUs = timing.replyGapUs;
-    request.wire.responseTimeoutUs = timing.responseTimeoutUs;
-    request.wire.deadlineUs = prepared.deadlineUs;
+    if (!LC57::prepareProbe(prepared, target.target, a.nextOperationId, now, now + REQUEST_US,
+            communicationTuple(target.tuple))) return Probe::Action::INVALID;
+    const auto caps = LC57::probeCapabilities();
     Rtu::RequestId id;
-    const auto admission = admissionResult(a.owner.admit(request, now, id));
-    if (admission != Probe::Action::OK) return admission;
-    record->profile = prepared.profile;
-    record->operationId = a.nextOperationId++;
-    record->commandId = command;
-    record->bind(target.target, target.configurationGeneration, 0);
-    record->serialTuple = target.tuple;
-    record->serialGeneration = target.serialGeneration;
-    record->axisReserved = true;
-    record->deadlineUs = prepared.deadlineUs;
-    record->requestId = id;
+    const auto sent = admissionResult(admitLc57Step(a, target.target, caps.probeFirst, caps.probeCount,
+        prepared.bytes, prepared.length, timing, prepared.deadlineUs, now, id));
+    if (sent != Probe::Action::OK) return sent;
+    bindLc57Record(a, *record, target, command, programmatic, prepared.deadlineUs, id, operation);
     record->prepared = prepared;
-    record->programmatic = programmatic;
-    operation = a.latestOperationId = record->operationId;
     return Probe::Action::OK;
 }
 
@@ -85,13 +125,260 @@ Probe::Action startLc57Probe(void* context, uint32_t command, uint8_t address, u
 
 bool currentLc57(const App& a, const App::Lc57Record& r) {
     return a.serial.activeKnown && a.serial.generation == r.serialGeneration &&
-        r.bindingGeneration == a.bindingGeneration && r.configurationGeneration == a.bindingGeneration &&
+        r.bindingGeneration == a.bindingGeneration && r.configurationGeneration == lc57Generation(a, r.address) &&
         sameTuple(a.serial.active, r.serialTuple);
+}
+
+bool currentLc57Facts(const App& a, const App::Lc57Facts& facts) {
+    const uint8_t address = facts.qualification.binding.target.address;
+    return address && a.serial.activeKnown && facts.serialGeneration == a.serial.generation &&
+        LC57::sameReadBinding(facts.qualification.binding, lc57ReadBinding(lc57Target(a, address)));
+}
+
+App::Lc57Facts* lc57Facts(App& a, uint8_t address) {
+    for (auto& facts : a.lc57Facts)
+        if (facts.qualification.binding.target.address == address && currentLc57Facts(a, facts)) return &facts;
+    return nullptr;
+}
+
+void invalidateLc57Facts(App& a, App::Lc57Facts& facts) {
+    const uint8_t address = facts.qualification.binding.target.address;
+    a.lc57Generations[address] = lc57Generation(a, address) + 1;
+    facts = App::Lc57Facts();
+}
+
+// A selected write may reach the endpoint even if its eventual reply is lost.
+// Apply this at dispatch for every producer, including commissioning and groups.
+void invalidateLc57FactsForWrite(App& a) {
+    const auto* expected = a.owner.activeExpectation();
+    if (!expected || (expected->function != 6 && expected->function != 0x10)) return;
+    for (auto& facts : a.lc57Facts) {
+        if (!currentLc57Facts(a, facts)) continue;
+        if (!expected->address || expected->address == facts.qualification.binding.target.address)
+            invalidateLc57Facts(a, facts);
+    }
+}
+
+Probe::Action lc57Qualification(App& a, const Lc57ProbeTarget& target, const Probe::Lc57QualificationCommand* command,
+        LC57::ReadQualification& output) {
+    using Probe::Action;
+    if (!platformReady || !matchesLc57Target(a, target)) return Action::INVALID;
+    HostTiming timing;
+    if (!hostTiming(target.tuple, timing, MotorControlRS::DriveProfile::LICHUAN_LC57BK)) return Action::UNSUPPORTED;
+    const uint8_t address = target.target.address;
+    auto* facts = lc57Facts(a, address);
+    LC57::ReadQualification next;
+    next.binding = lc57ReadBinding(target);
+    if (facts) next = facts->qualification;
+    if (!command) { output = next; return Action::OK; }
+    const bool setting = command->fact == Probe::Lc57Fact::VARIANT ?
+        command->variant != LC57::Variant::UNDECLARED : command->enabled;
+    if (setting) {
+        if (a.serial.blocked || a.serial.configuring || a.owner.recovering() || a.owner.needsRecovery() || uart.needsRecovery())
+            return Action::RECOVERY_REQUIRED;
+        if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Action::BUSY;
+        if (lc57Conflict(a, address)) return Action::AXIS_CONFLICT;
+    }
+    bool changed = false;
+    switch (command->fact) {
+    case Probe::Lc57Fact::VARIANT:
+        if (command->variant > LC57::Variant::CLOSED_LOOP_RC) return Action::INVALID;
+        changed = next.variant != command->variant;
+        if (changed) {
+            next.variant = command->variant;
+            next.statusWordQualified = next.stationaryQualified = false;
+            next.stationaryObservedUs = 0;
+        }
+        break;
+    case Probe::Lc57Fact::STATUS_WORD:
+        changed = next.statusWordQualified != command->enabled;
+        next.statusWordQualified = command->enabled;
+        break;
+    case Probe::Lc57Fact::STATIONARY: {
+        if (command->enabled && command->observedUs > uart.sample()) return Action::INVALID;
+        const uint64_t observed = command->enabled ? command->observedUs : 0;
+        changed = next.stationaryQualified != command->enabled || next.stationaryObservedUs != observed;
+        next.stationaryQualified = command->enabled;
+        next.stationaryObservedUs = observed;
+        break;
+    }
+    default: return Action::INVALID;
+    }
+    if (!changed) { output = next; return Action::OK; }
+    const uint32_t generation = target.configurationGeneration;
+    if (generation >= UINT32_MAX - 1) return Action::IDS_EXHAUSTED;
+    if (!facts) {
+        for (auto& slot : a.lc57Facts) if (!currentLc57Facts(a, slot)) { facts = &slot; break; }
+        if (!facts) return Action::RESULTS_FULL;
+        *facts = App::Lc57Facts();
+    }
+    a.lc57Generations[address] = generation + 1;
+    next.binding.configurationGeneration = generation + 1;
+    facts->qualification = next;
+    facts->serialGeneration = target.serialGeneration;
+    if (next.variant == LC57::Variant::UNDECLARED && !next.statusWordQualified && !next.stationaryQualified)
+        *facts = App::Lc57Facts();
+    output = next;
+    return Action::OK;
+}
+
+Probe::Action lc57QualificationCommand(void* context, uint8_t address,
+        const Probe::Lc57QualificationCommand* command, LC57::ReadQualification& output) {
+    App& a = *static_cast<App*>(context);
+    if (!address || address > 247) return Probe::Action::INVALID;
+    const auto target = lc57Target(a, address);
+    if (command && command->fact == Probe::Lc57Fact::STATIONARY && command->enabled) {
+        auto observed = *command;
+        observed.observedUs = uart.sample();
+        return lc57Qualification(a, target, &observed, output);
+    }
+    return lc57Qualification(a, target, command, output);
+}
+
+Probe::Action admitLc57Read(App& a, uint32_t command, const Lc57ProbeTarget& target,
+        const LC57::ReadRequest& requested, bool programmatic, uint32_t& operation) {
+    HostTiming timing;
+    App::Lc57Record* record = nullptr;
+    const auto admission = lc57Admission(a, target, timing, record);
+    if (admission != Probe::Action::OK) return admission;
+    constexpr uint64_t budget = LC57::READ_MAX_STEPS * uint64_t(REQUEST_US);
+    const uint64_t now = uart.sample();
+    if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
+    const auto* facts = lc57Facts(a, target.target.address);
+    LC57::ReadContext& read = record->read.read;
+    const auto prepared = LC57::prepareRead(read, lc57ReadBinding(target), requested, a.nextOperationId,
+        now, now + budget, facts ? &facts->qualification : nullptr);
+    if (!prepared) return prepared.code == MotorControlRS::Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
+    LC57::PreparedRead work;
+    if (!LC57::nextRead(read, now, work)) return Probe::Action::INVALID;
+    Rtu::RequestId id;
+    const auto sent = admissionResult(admitLc57Step(a, target.target, work.first, work.count,
+        work.bytes, work.length, timing, work.deadlineUs, now, id));
+    if (sent != Probe::Action::OK) return sent;
+    bindLc57Record(a, *record, target, command, programmatic, work.deadlineUs, id, operation);
+    record->typed = true;
+    return Probe::Action::OK;
+}
+
+Probe::Action startLc57Read(void* context, uint32_t command, uint8_t address,
+        const LC57::ReadRequest& requested, uint32_t& operation) {
+    App& a = *static_cast<App*>(context);
+    if (!address || address > 247) return Probe::Action::INVALID;
+    return admitLc57Read(a, command, lc57Target(a, address), requested, false, operation);
+}
+
+void noteLc57Configuration(App& a, App::Lc57Record& r) {
+    auto* facts = lc57Facts(a, r.address);
+    if (!facts) return;
+    LC57::ConfigObservation config;
+    LC57::StateObservation state;
+    bool changed = false;
+    if (LC57::getConfig(r.read.read, config)) {
+        const uint16_t observed[] = {config.rawSubdivision, config.rawEncoderLines, config.rawLoopMode, config.homeTimeoutMs,
+            config.rawDefaultEnable, config.rawPowerOnHome, config.rawClearOnEnable, config.rawInputPolarity,
+            config.rawFaultDetectionMask, config.rawStopTime, config.rawEmergencyStopTime,
+            config.inputs[0].raw, config.inputs[1].raw, config.inputs[2].raw, config.inputs[3].raw};
+        static_assert(sizeof(observed) == sizeof(facts->config), "LC57BK stored configuration evidence");
+        changed = (facts->configKnown && std::memcmp(facts->config, observed, sizeof(observed))) ||
+            (facts->loopKnown && facts->rawLoopMode != config.rawLoopMode);
+        std::memcpy(facts->config, observed, sizeof(observed));
+        facts->configKnown = facts->loopKnown = true;
+        facts->rawLoopMode = config.rawLoopMode;
+    } else if (LC57::getState(r.read.read, state)) {
+        changed = facts->loopKnown && facts->rawLoopMode != state.rawLoopMode;
+        facts->loopKnown = true;
+        facts->rawLoopMode = state.rawLoopMode;
+    }
+    if (changed) {
+        invalidateLc57Facts(a, *facts);
+        r.read.stale = true;
+        r.read.read.qualification = LC57::ReadQualification();
+    }
+}
+
+void serviceLc57Read(App& a, App::Lc57Record& r, uint64_t now) {
+    auto& result = r.read;
+    auto& read = result.read;
+    LC57::ReadResponse response;
+    response.configurationGeneration = r.configurationGeneration;
+    auto& event = response.transport;
+    event.target = read.binding.target;
+    event.operationId = r.operationId;
+    event.step = read.step;
+    result.stale = !currentLc57(a, r);
+    const bool cancelled = result.stale || r.cancelRequested;
+    if (r.requestId.owner) {
+        const auto* completion = a.owner.result(r.requestId);
+        if (!completion) return;
+        event = discoveryEvent(*completion, r.operationId);
+        event.step = read.step;
+        result.outcome = completion->outcome;
+        result.reason = completion->transport.reason;
+        result.cancellation = completion->cancellation;
+        response.responseConfirmed = event.qualified && completion->transport.txComplete &&
+            (completion->outcome == Rtu::Outcome::SUCCESS || completion->validation.code == MotorControlRS::Err::EXCEPTION);
+        if (cancelled) {
+            event.kind = ReadEventKind::CANCEL;
+            event.qualified = response.responseConfirmed = false;
+            event.earliestUs = event.latestUs = 0;
+            if (result.cancellation == Rtu::Cancellation::NONE)
+                result.cancellation = result.stale ? Rtu::Cancellation::GENERATION : Rtu::Cancellation::REQUEST;
+        } else if (now >= read.deadlineUs && (completion->outcome == Rtu::Outcome::QUEUE_EXPIRED ||
+            completion->transport.reason == Rtu::Reason::REQUEST_DEADLINE)) {
+            event.kind = ReadEventKind::DEADLINE;
+        }
+        const auto status = LC57::advanceRead(read, response, now);
+        a.owner.release(r.requestId);
+        r.requestId = Rtu::RequestId();
+        if (!status) {
+            read.status = status; read.state = ReadState::FAILED;
+            read.outcome = MotorControlRS::ReadOutcome::REPLY_ERROR;
+        }
+        if (read.state != ReadState::ACTIVE) {
+            if (read.state == ReadState::SUCCEEDED && !result.stale) noteLc57Configuration(a, r);
+            r.settled = true; r.axisReserved = false;
+        }
+        return;
+    }
+    if (cancelled) {
+        event.kind = ReadEventKind::CANCEL;
+        result.outcome = Rtu::Outcome::CANCELLED;
+        result.cancellation = result.stale ? Rtu::Cancellation::GENERATION : Rtu::Cancellation::REQUEST;
+    } else if (now >= read.deadlineUs) {
+        event.kind = ReadEventKind::DEADLINE;
+        result.outcome = Rtu::Outcome::QUEUE_EXPIRED;
+        result.reason = Rtu::Reason::REQUEST_DEADLINE;
+    } else {
+        LC57::PreparedRead work;
+        HostTiming timing;
+        if (LC57::nextRead(read, now, work) &&
+            hostTiming(r.serialTuple, timing, r.profile) && !a.owner.needsRecovery() && !a.owner.recovering()) {
+            const auto admitted = admitLc57Step(a, event.target, work.first, work.count,
+                work.bytes, work.length, timing, work.deadlineUs, now, r.requestId);
+            if (admitted == Rtu::BusAdmission::ACCEPTED || admitted == Rtu::BusAdmission::QUEUE_FULL ||
+                admitted == Rtu::BusAdmission::RESULTS_FULL) return;
+        }
+        event.kind = ReadEventKind::TRANSPORT_FAILURE;
+        result.outcome = Rtu::Outcome::TRANSPORT;
+        result.reason = Rtu::Reason::NONE;
+    }
+    const auto ended = LC57::advanceRead(read, response, now);
+    if (!ended) {
+        read.status = ended; read.state = ReadState::FAILED;
+        read.outcome = MotorControlRS::ReadOutcome::TRANSPORT_ERROR;
+    }
+    r.settled = true; r.axisReserved = false;
 }
 
 void serviceLc57(App& a, uint64_t now) {
     for (auto& r : a.lc57) {
-        if (!r.operationId || r.settled) continue;
+        if (!r.operationId) continue;
+        if (r.typed) {
+            if (r.settled) r.read.stale = r.read.stale || !currentLc57(a, r);
+            else serviceLc57Read(a, r, now);
+            continue;
+        }
+        if (r.settled) continue;
         const auto* completion = a.owner.result(r.requestId);
         if (!completion) continue;
         const auto event = discoveryEvent(*completion, r.operationId);

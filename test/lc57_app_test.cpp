@@ -305,6 +305,240 @@ void groupReservation() {
     assert(startGroupRead(*app, 71, refused) == Probe::Action::OK);
     assert(!submitLc57Probe(target(2), operation) && !operation);
 }
+
+uint32_t read(uint8_t address, LC57::ReadKind kind) {
+    LC57::ReadRequest request; request.kind = kind;
+    uint32_t id = 0;
+    assert(submitLc57Read(target(address), request, id) && id);
+    return id;
+}
+void waitReadTx(unsigned previous) {
+    for (unsigned i = 0; i < 8000 && hardware.writes == previous; ++i) step();
+    assert(hardware.writes == previous + 1);
+}
+void readReply(unsigned previous, uint16_t start, uint8_t count, std::initializer_list<uint16_t> words) {
+    assert(count == words.size());
+    waitReadTx(previous);
+    assert(hardware.tx == frame({2, 3, static_cast<uint8_t>(start >> 8), static_cast<uint8_t>(start), 0, count}));
+    std::vector<uint8_t> bytes = {2, 3, static_cast<uint8_t>(2 * count)};
+    for (const auto word : words) {
+        bytes.push_back(static_cast<uint8_t>(word >> 8));
+        bytes.push_back(static_cast<uint8_t>(word));
+    }
+    scheduleReply(std::max(hardware.time, hardware.writeStarted + 8 * uint64_t(hardware.txCharacterUs)) + 4000,
+                  frame(bytes), hardware.txCharacterUs);
+}
+Probe::Lc57ReadResult finishRead(uint32_t id) {
+    Probe::Lc57ReadResult result;
+    for (unsigned i = 0; i < 60000; ++i) {
+        if (copyLc57ReadResult(id, result)) return result;
+        step();
+    }
+    assert(false && "LC57BK read did not terminate");
+    return result;
+}
+void releaseRead(uint32_t id) {
+    assert(!releaseOperation(id) && !acknowledgeLc57ProbeDelivery(id));
+    assert(acknowledgeLc57ReadDelivery(id) && releaseOperation(id));
+    Probe::Lc57ReadResult unchanged; unchanged.read.operationId = 987;
+    assert(!copyLc57ReadResult(id, unchanged) && unchanged.read.operationId == 987);
+}
+void stateReplies(unsigned previous, uint16_t mode, uint16_t status) {
+    readReply(previous++, 0x0015, 1, {mode});
+    readReply(previous++, 0x030B, 1, {0x8002});
+    readReply(previous++, 0x030D, 1, {0x4001});
+    readReply(previous++, 0x0312, 4, {0xAAAA, 0xDDDD, 0xBBBB, 0xCCCC});
+    readReply(previous++, 0x0317, 1, {0});
+    readReply(previous++, 0x0319, 1, {0});
+    readReply(previous++, 0x2401, 1, {status});
+    readReply(previous, 0x2403, 1, {0xF123});
+}
+void configReplies(unsigned previous, uint16_t subdivision = 1000) {
+    readReply(previous++, 0x0008, 1, {1});
+    readReply(previous++, 0x0010, 8, {subdivision, 1, 2, 4096, 20, 1, 300, 1});
+    readReply(previous++, 0x001E, 11, {0, 0x8004, 0, 1, 34, 2, 0, 3, 37, 4, 38});
+    readReply(previous++, 0x0300, 1, {0x4083});
+    readReply(previous, 0x2413, 2, {123, 456});
+}
+
+void typedReadConsoleParity() {
+    fresh(); changeBaud(38400);
+    const uint32_t native = read(2, LC57::ReadKind::CONFIG);
+    Probe::Lc57ReadResult untouched; untouched.read.operationId = 999;
+    assert(!copyLc57ReadResult(native, untouched) && untouched.read.operationId == 999);
+    assert(!cancelLc57Probe(native) && !submitLc57Probe(target(2), untouched.read.operationId));
+    configReplies(0);
+    const auto expected = finishRead(native);
+    LC57::ConfigObservation observed;
+    assert(!expected.stale && LC57::getConfig(expected.read, observed));
+    assert(observed.rawSubdivision == 1000 && observed.rawPowerOnHome == 1 && observed.rawFaultDetectionMask == 0x4083);
+    assert(observed.inputs[0].function == LC57::InputFunction::STOP && observed.rawStopTime == 123);
+    releaseRead(native);
+
+    command("@81 lc57 read config 2"); contains("accepted");
+    const auto cli = app->latestOperationId;
+    command("@82 result " + std::to_string(cli)); contains("\"pending\":true"); contains("\"read_kind\":\"config\"");
+    assert(Serial.output.find("raw_subdivision") == std::string::npos);
+    configReplies(5);
+    const auto actual = finishRead(cli);
+    assert(actual.read.step == expected.read.step);
+    for (uint8_t i = 0; i < actual.read.step; ++i) {
+        const auto& a = actual.read.observations[i];
+        const auto& e = expected.read.observations[i];
+        assert(a.first == e.first && a.count == e.count && a.length == e.length &&
+            !std::memcmp(a.raw, e.raw, a.length));
+    }
+    for (unsigned i = 0; i < 1200; ++i) step();
+    contains("\"type\":\"lc57_read\""); contains("\"raw_subdivision\":1000"); contains("\"raw_fault_detection_mask\":16515");
+    command("@83 result " + std::to_string(cli)); contains("\"raw_stop_time\":123"); contains("\"command\":\"result\"");
+    command("@84 release " + std::to_string(cli)); contains("done"); contains("lichuan_lc57bk_rs485");
+    assert(!copyLc57ReadResult(cli, untouched));
+
+    command("@85 lc57 caps"); contains("\"identity\":false"); contains("\"scan\":false");
+    command("@86 lc57 alarm help"); contains("led_table"); contains("0x0300");
+    command("@87 lc57 scan 2"); contains("unsupported");
+    command("@88 lc57 read identity 2"); contains("unsupported");
+    command("@89 lc57 read alarm 2"); contains("unsupported");
+    command("@90 lc57 read segment 8 2"); contains("invalid_segment");
+    assert(hardware.writes == 10);
+}
+
+void typedProfileReadRoutes() {
+    fresh(); changeBaud(38400);
+    struct Route {
+        LC57::ReadKind kind;
+        const char* text;
+        uint16_t first;
+        uint8_t count, segment;
+        std::initializer_list<uint16_t> words;
+        const char* decoded;
+    };
+    const Route routes[] = {
+        {LC57::ReadKind::SEGMENT, "segment 7", 0x2638, 7, 7, {0x8580, 3, 1, 150, 100, 110, 50}, "\"successor\":5"},
+        {LC57::ReadKind::VELOCITY_PARAMETERS, "jog", 0x2409, 3, 0, {333, 100, 200}, "\"raw_speed\":333"},
+        {LC57::ReadKind::HOMING_PARAMETERS, "home", 0x240C, 7, 0, {18, 123, 0, 100, 50, 222, 333}, "\"raw_method\":18"},
+    };
+    for (const auto& route : routes) {
+        LC57::ReadRequest request; request.kind = route.kind; request.segment = route.segment;
+        uint32_t ordinary = 0;
+        assert(submitLc57Read(target(2), request, ordinary));
+        readReply(hardware.writes, route.first, route.count, route.words);
+        const auto expected = finishRead(ordinary);
+        assert(expected.read.outcome == ReadOutcome::SUCCESS && !expected.stale);
+        releaseRead(ordinary);
+        const auto before = hardware.writes;
+        command(std::string("@111 lc57 read ") + route.text + " 2"); contains("accepted");
+        const auto cli = app->latestOperationId;
+        readReply(before, route.first, route.count, route.words);
+        const auto actual = finishRead(cli);
+        const auto& a = actual.read.observations[0];
+        const auto& e = expected.read.observations[0];
+        assert(actual.read.outcome == ReadOutcome::SUCCESS && a.length == e.length &&
+            !std::memcmp(a.raw, e.raw, a.length));
+        for (unsigned i = 0; i < 1200; ++i) step();
+        contains(route.decoded);
+        command("@112 release " + std::to_string(cli)); contains("done");
+    }
+    assert(hardware.writes == 6);
+}
+
+void typedReadQualifications() {
+    fresh(); changeBaud(38400);
+    LC57::ReadQualification facts; auto old = target(2);
+    assert(inspectLc57Qualification(old, facts) && !facts.statusWordQualified && !facts.stationaryQualified);
+    Probe::Lc57QualificationCommand change;
+    change.variant = LC57::Variant::CLOSED_LOOP_RC;
+    assert(setLc57Qualification(old, change, facts) && facts.variant == LC57::Variant::CLOSED_LOOP_RC);
+    assert(!inspectLc57Qualification(old, facts));
+    command("@91 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+    command("@92 lc57 qualify 3"); contains("\"status_word_qualified\":false"); contains("\"variant\":\"undeclared\"");
+    assert(!hardware.writes);
+    const auto id = read(2, LC57::ReadKind::STATE);
+    stateReplies(0, 1, 0x8029);
+    LC57::StateObservation state;
+    auto result = finishRead(id);
+    assert(LC57::getState(result.read, state) && state.flags.decoded && state.flags.ready && state.flags.limit &&
+           state.flags.homeCompleteBit && state.encoderFeedbackSelected && state.rawAlternateStatus == 0xF123);
+    assert(inspectLc57Qualification(target(2), facts) && !facts.stationaryQualified);
+    releaseRead(id);
+
+    command("@93 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    assert(inspectLc57Qualification(target(2), facts) &&
+        LC57::stationaryEvidence(facts, facts.binding, uart.sample()));
+    assert(LC57::buildWriteSingleRegister(2, 0x2403, 0, LC57::SingleWrite::SETTING, nullptr, 0) == 0);
+    assert(LC57::validateWriteSingleRegisterRequest(2, 0x2403, 0, LC57::SingleWrite::SETTING).code == Err::UNSUPPORTED);
+
+    // A checked change in loop mode invalidates both declarations and the read's current projection.
+    command("@94 lc57 read state 2"); contains("accepted");
+    const auto changed = app->latestOperationId;
+    stateReplies(8, 0, 0x8029);
+    result = finishRead(changed);
+    assert(result.stale && LC57::getState(result.read, state) && !state.flags.decoded && !state.encoderFeedbackSelected);
+    for (unsigned i = 0; i < 1200; ++i) step();
+    contains("\"stale\":true"); assert(Serial.output.find("status_flags") == std::string::npos);
+    assert(inspectLc57Qualification(target(2), facts) && !facts.statusWordQualified && !facts.stationaryQualified);
+    command("@95 release " + std::to_string(changed)); contains("done");
+
+    command("@96 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+    const auto obsolete = target(2);
+    const auto cancelled = read(2, LC57::ReadKind::STATE);
+    command("@97 lc57 qualify 2 status clear"); contains("\"status_word_qualified\":false");
+    result = finishRead(cancelled);
+    assert(result.stale && result.read.outcome == ReadOutcome::CANCELLED);
+    releaseRead(cancelled);
+    assert(!inspectLc57Qualification(obsolete, facts) && hardware.writes == 16);
+    command("@98 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    changeBaud(19200); changeBaud(38400);
+    assert(inspectLc57Qualification(target(2), facts) && !facts.statusWordQualified && !facts.stationaryQualified);
+
+    // A write dispatched by the other profile invalidates only its endpoint.
+    change.fact = Probe::Lc57Fact::STATUS_WORD; change.enabled = true;
+    assert(setLc57Qualification(target(1), change, facts));
+    assert(setLc57Qualification(target(2), change, facts));
+    StopPolicy policy; policy.behavior = StopBehavior::DIRECT;
+    uint32_t stop = 0;
+    assert(submitStop(1, policy, stop) && stop);
+    waitReadTx(16);
+    assert(inspectLc57Qualification(target(1), facts) && !facts.statusWordQualified);
+    assert(inspectLc57Qualification(target(2), facts) && facts.statusWordQualified);
+}
+
+void typedReadFailures() {
+    fresh(); changeBaud(38400);
+    const auto id = read(2, LC57::ReadKind::CONFIG);
+    readReply(0, 0x0008, 1, {1});
+    waitReadTx(1);
+    assert(cancelLc57Read(id));
+    auto response = frame({2, 3, 16, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8});
+    scheduleReply(std::max(hardware.time, hardware.writeStarted + 8 * uint64_t(hardware.txCharacterUs)) + 4000,
+        response, hardware.txCharacterUs);
+    auto result = finishRead(id);
+    LC57::ConfigObservation incomplete;
+    assert(result.read.outcome == ReadOutcome::CANCELLED && result.read.step == 1 &&
+        result.read.observations[1].length == response.size() && !LC57::getConfig(result.read, incomplete));
+    assert(hardware.writes == 2);
+    releaseRead(id);
+
+    fresh(); changeBaud(38400);
+    const auto ambiguous = read(2, LC57::ReadKind::VELOCITY_PARAMETERS);
+    waitReadTx(0);
+    response = frame({2, 3, 6, 0, 1, 0, 2, 0, 3});
+    auto two = response; two.insert(two.end(), response.begin(), response.end());
+    scheduleReply(hardware.writeStarted + 8 * uint64_t(hardware.txCharacterUs) + 4000, two, hardware.txCharacterUs);
+    result = finishRead(ambiguous);
+    LC57::VelocityParametersObservation jog;
+    assert(result.read.state == ReadState::FAILED && !LC57::getVelocityParameters(result.read, jog));
+    assert(!result.read.step && hardware.writes == 1 && app->owner.needsRecovery());
+    releaseRead(ambiguous);
+
+    fresh(); changeBaud(38400);
+    const auto timed = read(2, LC57::ReadKind::STATE);
+    waitReadTx(0);
+    result = finishRead(timed);
+    assert(result.read.state == ReadState::FAILED && result.reason == Rtu::Reason::NO_RESPONSE && hardware.writes == 1);
+    releaseRead(timed);
+}
+
 void fixtures() {
     fresh(); changeBaud(38400);
     for (unsigned i = 0; i < 120; ++i) step(); // Drain the interactive startup banner.
@@ -332,6 +566,17 @@ void fixtures() {
         command("@" + std::to_string(code ? commandId + 10 : 105) + " release " + std::to_string(operation));
         contains("done"); std::fputs(Serial.output.c_str(), stdout);
     }
+    fresh(); changeBaud(38400);
+    for (unsigned i = 0; i < 120; ++i) step();
+    const auto historical = read(2, LC57::ReadKind::STATE);
+    command("@121 result " + std::to_string(historical)); contains("\"pending\":true");
+    std::fputs(Serial.output.c_str(), stdout);
+    stateReplies(0, 1, 0x803F);
+    const auto result = finishRead(historical);
+    assert(!result.stale && result.read.state == ReadState::SUCCEEDED);
+    command("@122 result " + std::to_string(historical)); contains("\"status_word_qualified\":false");
+    std::fputs(Serial.output.c_str(), stdout);
+    releaseRead(historical);
 }
 }
 
@@ -343,4 +588,8 @@ int main(int argc, char** argv) {
     mixedOutputAndReuse();
     staleDuringAdmissionAndFlight();
     groupReservation();
+    typedReadConsoleParity();
+    typedProfileReadRoutes();
+    typedReadQualifications();
+    typedReadFailures();
 }

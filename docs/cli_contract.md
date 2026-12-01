@@ -26,6 +26,50 @@ Decoded debug output uses the admitted transaction profile. Unassociated
 receive bytes carry profile `unknown` and remain raw. The [LC operation
 ledger](reference/lichuan_lc57bk_rs485_operations.json) records callable coverage.
 
+## LC57BK reads and fixture facts
+
+| Command | Effect |
+| --- | --- |
+| `lc57 probe [address]` | Check responsiveness with FC03 at `0x0010/1`. |
+| `lc57 read config [address]` | Read enable, subdivision, encoder lines, loop mode, home timeout and power-on home, input assignments and polarity, clear-on-enable, fault mask and two stop-time words. |
+| `lc57 read state [address]` | Read loop mode, DI/DO state, commanded and feedback pairs, speed words and both status candidates. |
+| `lc57 read segment INDEX [address]` | Read one seven-word stored position record at index 0–7. |
+| `lc57 read jog [address]` / `lc57 read home [address]` | Read the documented JOG or homing configuration block. |
+| `lc57 caps` / `lc57 alarm help` | Inspect callable reads or find the documented [alarm LED table](reference/13_lichuan_lc57bk_rs485.md#alarm-led-table). |
+| `lc57 qualify ADDRESS` | Inspect caller declarations for this binding. |
+| `lc57 qualify ADDRESS variant r\|rc\|clear` | Declare the fixture variant or clear the declaration. |
+| `lc57 qualify ADDRESS status set\|clear` | Install or revoke fixture evidence for interpreting `0x2401`. |
+| `lc57 qualify ADDRESS stationary set\|clear` | Declare observed rest on the fixture at the current host time, or revoke it. |
+
+Use the supported active 9600/19200/38400 8N1 tuple. Omitted read addresses use
+the selected address. Qualification commands require an explicit address and
+send no frame. The application stores declarations for up to four endpoints.
+Recovery, rebinding, host tuple changes, detected changes in the observed
+configuration and writes dispatched to the endpoint revoke the facts.
+Changing variant revokes status and stationary declarations. Clear stationary
+evidence after external activity. The caller must redeclare facts when a
+configuration change occurs outside the application's observations.
+
+The state read assembles `0x0312/2` and `0x0314/2` low-word first as separate
+raw pairs. Coherence, signedness and physical scales remain open. Encoder
+feedback selection requires declared RC hardware and a read of closed-loop
+mode. There is no measured position field. Status starts unqualified. A
+qualified `0x2401` publishes its ready, alarm, position-complete, home-complete,
+speed-reached and limit bits. The completion bits are status levels.
+Post-acknowledgement transitions or independently qualified endpoint evidence
+are required for completion claims. `0x2403` stays raw and Position N writes
+remain guarded. `0x0300` is the stored fault-detection enable mask.
+Stationary evidence comes from the caller and is never installed from speed
+or position samples.
+
+Read admission yields an operation ID and a fixed deadline. The terminal
+`lc57_read` result retains each attempted window and reply. Typed fields
+appear only after all steps succeed and the binding remains current.
+`result`, `cancel` and `release` use the same operation ID. The
+[application API](../examples/probe_cli/ProbeApp.h) exposes submission,
+passive copies and explicit delivery acknowledgement and release. Identity,
+serial fault causes and LC scans are unavailable.
+
 ## API and application boundary
 
 Every motor command calls the same installed common/profile preparation and
