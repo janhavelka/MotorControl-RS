@@ -38,19 +38,93 @@ class RepositoryChecks(unittest.TestCase):
             records = []
             for relative in sorted(paths):
                 extension = Path(relative).suffix.lower()
-                raw = {".pdf": b"%PDF-1.4\nfixture", ".zip": b"PK\x03\x04fixture", ".step": b"ISO-10303-21;\nfixture"}[extension]
+                raw = {
+                    ".pdf": b"%PDF-1.4\nfixture",
+                    ".zip": b"PK\x03\x04fixture",
+                    ".step": b"ISO-10303-21;\nfixture",
+                    ".html": b"<!DOCTYPE html>\n<html>fixture</html>",
+                }[extension]
                 self.write("docs/" + relative, raw)
                 record = {"path": relative, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
                 if extension == ".pdf":
                     record["pages"] = 1
+                if name.startswith("lichuan_"):
+                    record["format"] = extension[1:]
+                    if extension == ".pdf":
+                        record["text_extract"] = f"pdf-extracted-md/{Path(relative).stem}.md"
+                        self.write("docs/" + record["text_extract"], "fixture")
                 records.append(record)
             manifests[name] = {"references": records}
             self.write("docs/reference/" + name, json.dumps(manifests[name]))
         return manifests
 
-    def test_all_fourteen_original_snapshots(self):
+    def test_all_original_snapshots(self):
         self.snapshots()
         self.assertEqual(checker.check_references(self.root), [])
+
+    def test_lichuan_snapshots_missing_or_tampered(self):
+        manifests = self.snapshots()
+        names = ("lichuan_lc57bk_rs485_sources.json", "lichuan_tl57_rs485_sources.json")
+        for name in names:
+            for record in manifests[name]["references"]:
+                relative = record["path"]
+                path = self.root / "docs" / relative
+                raw = path.read_bytes()
+                with self.subTest(path=relative):
+                    path.unlink()
+                    findings = checker.check_references(self.root)
+                    self.assertTrue(any(f"{relative}: missing/unreadable" in item for item in findings), findings)
+                    path.write_bytes(raw[:-1] + b"X")
+                    self.assertEqual(checker.check_references(self.root), [f"{relative}: SHA-256 mismatch"])
+                    path.write_bytes(raw)
+
+    def test_lichuan_manifests_require_exact_paths(self):
+        manifests = self.snapshots()
+        for name in ("lichuan_lc57bk_rs485_sources.json", "lichuan_tl57_rs485_sources.json"):
+            manifest = manifests[name]
+            product = next(r for r in manifest["references"] if r["path"].endswith(".html"))
+            raw = (self.root / "docs" / product["path"]).read_bytes()
+            product["path"] = "vendor/other_product.html"
+            self.write("docs/" + product["path"], raw)
+            self.write("docs/reference/" + name, json.dumps(manifest))
+            with self.subTest(manifest=name):
+                findings = checker.check_references(self.root)
+                self.assertTrue(any(name in item and "reviewed reference paths" in item for item in findings), findings)
+
+    def test_lichuan_formats_and_page_metadata(self):
+        manifests = self.snapshots()
+        expected = []
+        for name in ("lichuan_lc57bk_rs485_sources.json", "lichuan_tl57_rs485_sources.json"):
+            for record in manifests[name]["references"]:
+                relative = record["path"]
+                suffix = Path(relative).suffix
+                if suffix == ".pdf":
+                    raw = b"<!DOCTYPE html>\n<html>error</html>"
+                    record["pages"] = True
+                    expected.append(f"{relative}: missing/invalid recorded PDF page count")
+                else:
+                    # A marker in the body cannot identify the original format.
+                    raw = b"%PDF-1.7" + b" " * 2048 + b"<!DOCTYPE html>"
+                self.write("docs/" + relative, raw)
+                record.update(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
+                expected.append(f"{relative}: invalid {suffix} signature")
+            self.write("docs/reference/" + name, json.dumps(manifests[name]))
+        self.assertCountEqual(checker.check_references(self.root), expected)
+
+    def test_lichuan_manifests_cannot_omit_or_redirect_pdf_comparisons(self):
+        manifests = self.snapshots()
+        for name in ("lichuan_lc57bk_rs485_sources.json", "lichuan_tl57_rs485_sources.json"):
+            manifest = manifests[name]
+            first, second = [r for r in manifest["references"] if r["format"] == "pdf"][:2]
+            first_extract = first.pop("text_extract")
+            second_extract = second["text_extract"]
+            second["text_extract"] = first_extract
+            first["format"] = "html"
+            self.write("docs/reference/" + name, json.dumps(manifest))
+            findings = checker.check_references(self.root)
+            self.assertIn(f"{first['path']}: expected format pdf", findings)
+            self.assertIn(f"{first['path']}: expected text_extract {first_extract!r}", findings)
+            self.assertIn(f"{second['path']}: expected text_extract {second_extract!r}", findings)
 
     def test_checksum_mismatch_at_unchanged_size(self):
         self.snapshots()
