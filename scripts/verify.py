@@ -136,6 +136,19 @@ def check_test_log(path):
         raise RuntimeError(f"a required test was skipped or empty: {path}")
 
 
+def check_codec_link(contents, symbols):
+    """Both packaged codecs must be linked without either descriptive register catalogue."""
+    for label in (b"DRIVER_MODEL", b"A table default/model code is not proof",
+                  b"Half-current delay", b"Segment 7 delay (ms)"):
+        if label in contents:
+            raise RuntimeError("codec-only consumer pulled descriptive catalogue strings")
+    for profile, builder in (("ESS_RS", "buildProbe"), ("Lichuan_LC57BK_RS485", "buildWriteMultipleRegisters")):
+        if f"MotorControlRS::{profile}::{builder}(" not in symbols:
+            raise RuntimeError(f"codec-only consumer did not link the {profile} codec")
+        if re.search(profile + r"::(?:(?:registerCount|registerAt|findRegister)\(|.*CATALOGUE)", symbols):
+            raise RuntimeError(f"codec-only consumer linked {profile} catalogue symbols")
+
+
 def export_core(root, destination):
     metadata = json.loads((root / "library.json").read_text(encoding="utf-8"))
     allowed = {"include/", "src/", "CMakeLists.txt", "library.json", "LICENSE", "README.md", "CHANGELOG.md"}
@@ -272,16 +285,13 @@ def main(argv=None):
                                f"-DMOTORCONTROLRS_EXPECTED_VERSION={version}", *options)
             verification.tests(mode+"-tests", build)
             binary = build / ("codec_consumer.exe" if os.name == "nt" else "codec_consumer")
-            if b"DRIVER_MODEL" in binary.read_bytes() or b"A table default/model code is not proof" in binary.read_bytes():
-                raise RuntimeError("codec-only consumer pulled descriptive catalogue strings")
             cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
             nm = re.search(r"^CMAKE_NM:FILEPATH=(.+)$", cache, re.M)
             if not nm:
                 raise RuntimeError("compiler symbol inspector CMAKE_NM is required")
             verification.run(mode+"-codec-symbols", [nm.group(1).strip(), "-C", binary])
             symbols = (output / verification.results[-1]["log"]).read_text(encoding="utf-8", errors="replace")
-            if re.search(r"ESS_RS::(registerCount|registerAt|findRegister)|ESS_RS::.*CATALOGUE", symbols):
-                raise RuntimeError("codec-only consumer linked catalogue symbols")
+            check_codec_link(binary.read_bytes(), symbols)
         if args.mode == "full" and args.firmware in ("all", "arduino"):
             pio = shutil.which("pio") or shutil.which("platformio")
             if not pio and os.name == "nt":

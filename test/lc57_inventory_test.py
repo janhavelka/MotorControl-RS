@@ -1,8 +1,10 @@
 """Verify the LC57BK source denominator and the boundaries of its generated access table."""
 import copy
 import io
+import json
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,20 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import check_lc57_operations as inventory
 import generate_lc57_registers as generator
+
+
+class PublishedVectors(unittest.TestCase):
+    def test_cpp_fixtures_match_every_published_frame(self):
+        source = (inventory.ROOT / "test/lc57_codec_test.cpp").read_text(encoding="utf-8")
+        ledger = inventory.ROOT / "docs/reference/lichuan_lc57bk_rs485_vectors.json"
+        vectors = json.loads(ledger.read_text(encoding="utf-8"))["vectors"]
+        expected = {v["id"]: bytes.fromhex(v["published_hex"]) for v in vectors}
+        self.assertEqual(len(expected), 21)
+        declarations = re.findall(r"constexpr uint8_t manual_(\w+)\[\] = \{([^}]+)\};", source)
+        self.assertEqual(len(declarations), len(expected))
+        fixtures = {name: bytes(int(v.strip(), 16) for v in values.split(","))
+                    for name, values in declarations}
+        self.assertEqual(fixtures, expected)
 
 
 class OperationInventory(unittest.TestCase):
@@ -114,13 +130,75 @@ class OperationInventory(unittest.TestCase):
     def test_generator_check_detects_drift_without_rewriting(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Access.h"
-            with mock.patch.object(generator, "OUTPUT", path), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            catalogue = path.with_name("RegisterTable.inc")
+            with mock.patch.object(generator, "OUTPUT", path), mock.patch.object(generator, "CATALOGUE", catalogue), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(generator.main([]), 0)
                 self.assertEqual(generator.main(["--check"]), 0)
-                stale = path.read_bytes() + b"// stale\n"
-                path.write_bytes(stale)
-                self.assertEqual(generator.main(["--check"]), 1)
-                self.assertEqual(path.read_bytes(), stale)
+                for artifact in (path, catalogue):
+                    with self.subTest(artifact=artifact.name):
+                        original = artifact.read_bytes()
+                        stale = original + b"// stale\n"
+                        artifact.write_bytes(stale)
+                        self.assertEqual(generator.main(["--check"]), 1)
+                        self.assertEqual(artifact.read_bytes(), stale)
+                        artifact.write_bytes(original)
+
+
+class PublicCodecCoverage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ledger = inventory.load_ledger()
+
+    def test_only_checked_wire_operations_have_api_and_native_evidence(self):
+        implemented = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "IMPLEMENTED"}
+        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes"})
+        for name, updates in (("read_words", {"api": "position_words"}),
+                              ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
+                              ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"})):
+            with self.subTest(operation=name, updates=updates):
+                changed = copy.deepcopy(self.ledger)
+                next(op for op in changed["operations"] if op["id"] == name).update(updates)
+                with self.assertRaises(ValueError):
+                    inventory.check(changed)
+
+    def test_unclassified_and_missing_lc_declarations(self):
+        header = inventory.PUBLIC / "Codec.h"
+        original = Path.read_text
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                def changed_header(path, *args, **kwargs):
+                    source = original(path, *args, **kwargs)
+                    if path != header:
+                        return source
+                    if missing:
+                        return source.replace("parseWriteSingleRegister(", "renamedWriteParser(")
+                    return source + "\nbool uncatalogued() noexcept;\n"
+
+                with mock.patch.object(Path, "read_text", changed_header):
+                    with self.assertRaisesRegex(ValueError, "LC57BK public functions"):
+                        inventory.check_public_surface(self.ledger["public_surface"])
+
+    def test_producing_api_and_executed_native_cases(self):
+        for changes in ({"symbols": ["isDocumentedRejection"]}, {"header": "../ess_rs/Codec.h"},
+                        {"test": "test/codec_test.cpp"}, {"cases": ["requestPolicyTypo"]},
+                        {"cases": ["exceptions"]}):
+            with self.subTest(changes=changes):
+                surface = copy.deepcopy(self.ledger["public_surface"])
+                surface["position_words"].update(changes)
+                with self.assertRaises(ValueError):
+                    inventory.check_public_surface(surface)
+
+        original = Path.read_text
+        def skipped_case(path, *args, **kwargs):
+            source = original(path, *args, **kwargs)
+            if path.name == "lc57_codec_test.cpp":
+                return source.replace("    exceptions();", "    // exceptions();")
+            return source
+
+        with mock.patch.object(Path, "read_text", skipped_case):
+            with self.assertRaisesRegex(ValueError, "no executed native test case exceptions"):
+                inventory.check_public_surface(self.ledger["public_surface"])
 
 
 if __name__ == "__main__":

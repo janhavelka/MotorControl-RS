@@ -37,7 +37,7 @@
     "transaction": "Correlate exact unicast address, function, length, byte count, CRC and echo. FC03 returns words, FC06 echoes the request, FC10 echoes start/count. Local echo has no independent origin. Partial/lost writes retain unknown execution, including a prefix of a staged operation. No automatic replay. An acknowledgement never proves movement or completion.",
     "units": "Native words use the source range without rounding. Unknown scales, signed representations, coordinate origins or path policy prevent dependent common conversions before TX. Wire words are 16 bits, big endian. Native position pairs have the low word at the lower address. Command pulses and encoder counts require separate scales.",
     "timing": "There is no established device-wide response bound, inter-command interval, atomic grouped snapshot, completion time or keepalive. The application supplies immutable deadlines, arbitration, RX framing and stop service.",
-    "verification": "Current checks cover research metadata, published frame syntax and access policy on the host. A later codec test, sequence test or named fixture record is required to change its own evidence field."
+    "verification": "Stage 02 native cases in public_surface exercise the checked wire APIs and host helpers. An operation's api names its public_surface entry. Typed drive operations, CLI routes and hardware evidence are tracked independently."
   },
   "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D06", "LC-D07", "LC-D08", "LC-D09", "LC-D10", "LC-D11", "LC-D12", "LC-D13", "LC-D14", "LC-D15", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
   "wire_policy": {
@@ -136,7 +136,51 @@
     "fc06": "LC-USER §§4,5.1,5.5,5.6,6.2. The scalar address list is reviewed for codec shape only. Typed writes validate the particular field, terminal, mask, calibration, machine state and variant. Actions and communication changes take dedicated routes, and FC06 never writes pair halves.",
     "fc10": "LC-USER pp8–10,16,18 and LC-OP pp5–6. The published requests show four distinct FC10 windows. Other windows derive from section 6.3 and contiguous RW members of the same record. Admit exact FC10 windows only. Preserve stride holes. Host limits of 18 read words and seven write words do not claim device maxima or all-or-none execution.",
     "exceptions": "LC-USER §6.4 p19 labels 02 illegal address, 03 illegal data, 04 execution refused. Other exception bytes retain unknown execution. Reject printed 01 06 04 10 00. Independently derived 01 86 04 43 A3 is not a vendor snapshot.",
-    "evidence": "Named stages are future owners. Exact SHA-256 and revision metadata come from sources.manifest. Per-operation sources are physical page numbers. Current schema selects no default target, drive state, timing or restoration."
+    "evidence": "Each operation names its owning stage. Exact SHA-256 and revision metadata come from sources.manifest. Per-operation sources are physical page numbers. Current schema selects no default target, drive state, timing or restoration."
+  },
+  "public_surface": {
+    "read_words": {
+      "header": "Codec.h",
+      "symbols": ["validateReadRegistersRequest", "buildReadRegisters", "validateReadResponseExpected", "parseRegisters"],
+      "test": "test/lc57_codec_test.cpp",
+      "cases": ["requestPolicy", "publishedFrames", "readReplies", "exceptions", "bufferBounds"]
+    },
+    "write_word": {
+      "header": "Codec.h",
+      "symbols": ["validateWriteSingleRegisterRequest", "buildWriteSingleRegister", "parseWriteSingleRegister"],
+      "test": "test/lc57_codec_test.cpp",
+      "cases": ["requestPolicy", "publishedFrames", "writeReplies", "exceptions", "bufferBounds"]
+    },
+    "write_words": {
+      "header": "Codec.h",
+      "symbols": ["validateWriteMultipleRegistersRequest", "buildWriteMultipleRegisters", "parseWriteMultipleRegisters"],
+      "test": "test/lc57_codec_test.cpp",
+      "cases": ["requestPolicy", "publishedFrames", "writeReplies", "exceptions", "bufferBounds"]
+    },
+    "exception_codes": {
+      "header": "Codec.h",
+      "symbols": ["isDocumentedRejection"],
+      "test": "test/lc57_codec_test.cpp",
+      "cases": ["exceptions"]
+    },
+    "crc": {
+      "header": "Codec.h",
+      "symbols": ["calcCrc16"],
+      "test": "test/lc57_codec_test.cpp",
+      "cases": ["publishedFrames"]
+    },
+    "position_words": {
+      "header": "Codec.h",
+      "symbols": ["joinPositionWords"],
+      "test": "test/lc57_codec_test.cpp",
+      "cases": ["readReplies"]
+    },
+    "register_catalogue": {
+      "header": "Registers.h",
+      "symbols": ["registerCount", "registerAt", "findRegister"],
+      "test": "test/lc57_registers_test.cpp",
+      "cases": ["main"]
+    }
   },
   "operations": [
     {
@@ -192,6 +236,9 @@
       "prerequisites": "Known unicast tuple, series-specific address policy, expectation and output capacity.",
       "completion": "Check exact slave/function/byte count/length/CRC before publishing. Retain raw exceptions.",
       "stage": "02",
+      "api": "read_words",
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D05", "LC-D09", "LC-D15"]
@@ -214,6 +261,9 @@
       "prerequisites": "Choose explicit operation and validated value. Exclude paired halves and disputed writes.",
       "completion": "Normal reply echoes all request fields; an identical local echo has unresolved origin.",
       "stage": "02",
+      "api": "write_word",
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D02", "LC-D05", "LC-D07", "LC-D14", "LC-D15"]
@@ -234,6 +284,9 @@
       "prerequisites": "Consecutive reviewed RW words, no gap, no isolated half, one coherent candidate before first write.",
       "completion": "Normal reply returns the requested start and count. Acceptance does not establish atomic application or motion.",
       "stage": "02",
+      "api": "write_words",
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D15"]
@@ -250,6 +303,9 @@
       "prerequisites": "Correlate to one transmitted request. The printed FC06 exception sample has the wrong function and CRC.",
       "completion": "02/03/04 classify a documented rejection; preserve any other code with execution unknown.",
       "stage": "02",
+      "api": "exception_codes",
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D05"],

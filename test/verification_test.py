@@ -15,6 +15,20 @@ spec.loader.exec_module(verify)
 
 
 class VerificationFailures(unittest.TestCase):
+    def test_packaged_codecs_link_without_catalogues(self):
+        ess = "MotorControlRS::ESS_RS::"
+        lc = "MotorControlRS::Lichuan_LC57BK_RS485::"
+        builders = ess + "buildProbe()\n" + lc + "buildWriteMultipleRegisters()"
+        verify.check_codec_link(b"", builders)
+        for label in (b"DRIVER_MODEL", b"Half-current delay"):
+            with self.subTest(label=label), self.assertRaisesRegex(RuntimeError, "catalogue strings"):
+                verify.check_codec_link(label, builders)
+        for profile in (ess, lc):
+            with self.subTest(profile=profile), self.assertRaisesRegex(RuntimeError, "catalogue symbols"):
+                verify.check_codec_link(b"", builders + "\n" + profile + "findRegister(unsigned short)")
+            with self.subTest(missing=profile), self.assertRaisesRegex(RuntimeError, "did not link"):
+                verify.check_codec_link(b"", builders.replace(profile, "Other::"))
+
     def inventory(self, root):
         (root / "test").mkdir()
         (root / "test/foo_test.py").touch()

@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import sys
 
+from _profile_surface import public_functions
+
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / "docs/reference/ess_rs_operations.json"
 spec = importlib.util.spec_from_file_location("ess_register_catalogue", ROOT / "scripts/generate_ess_registers.py")
@@ -29,9 +31,6 @@ LIMITS_ROUTE_HANDLER = ROOT / "examples/probe_cli/PositionLimitsApp.h"
 # Wired bench 17: stated communication and persistence facts; grammar in ProbeConsole.cpp.
 FACTS_ROUTE_HANDLERS = {"communication-qualification-": ROOT / "examples/probe_cli/CommunicationApp.h",
                         "persistence-qualification-": ROOT / "examples/probe_cli/PersistenceApp.h"}
-PUBLIC_DECLARATION = re.compile(
-    r"^(?:(?:inline|constexpr)\s+)*(?:const\s+)?[A-Za-z_][\w:]*(?:\s*\*)?\s+([A-Za-z_]\w*)\s*\(", re.MULTILINE)
-
 # Delivered completion operations need their actual producer and lifecycle,
 # not an unrelated declaration, raw codec or observation getter. These bounded
 # source checks supplement the real native/package consumers; they do not parse
@@ -229,6 +228,10 @@ def local_file(value):
 
 
 def check(inventory, ledger):
+    public = ROOT / "include/MotorControlRS"
+    profiles = public / "profiles"
+    headers = {h for h in public.rglob("*.h") if profiles not in h.parents or (profiles / "ess_rs") in h.parents}
+
     def keys(value, allowed, label):
         if not isinstance(value, dict) or set(value) - set(allowed.split()):
             raise ValueError("unknown fields or invalid object: " + label)
@@ -371,10 +374,8 @@ def check(inventory, ledger):
                 raise ValueError("stored position interruption requires its exact producing API/route")
         keys(api, "header symbols", "api")
         header = local_file(api.get("header"))
-        try:
-            header.relative_to(ROOT / "include/MotorControlRS")
-        except ValueError:
-            raise ValueError("public API must not depend on examples: " + op_id) from None
+        if header not in headers:
+            raise ValueError("ESS operation requires a common or ESS public header: " + op_id)
         symbols = api.get("symbols", [])
         if len(symbols) != len(set(symbols)) or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in symbols):
             raise ValueError("invalid API symbols: " + op_id)
@@ -461,20 +462,18 @@ def check(inventory, ledger):
                 for gap in inventory.get("gaps", [])):
             raise ValueError("unimplemented writable choice needs a named owning gap: " + choice["id"])
 
-    # All installed free-function declarations must have an explicit role.
+    # Each common and ESS free function must have an explicit role.
     # Member APIs (TrafficCapture/Status) retain their documented owner contract.
     surfaced = set()
     for item in inventory.get("public_surface", []):
         keys(item, "header symbols classification cli_topics reason", "public surface")
         header = local_file(item.get("header"))
-        try:
-            header.relative_to(ROOT / "include/MotorControlRS")
-        except ValueError:
-            raise ValueError("surface map must use installed public headers") from None
+        if header not in headers:
+            raise ValueError("surface map requires a common or ESS public header")
         if (item.get("classification") not in {"DEVICE_OPERATION", "SEQUENCER", "OBSERVATION", "HOST_CONFIGURATION", "CONVERSION", "CODEC", "METADATA", "DIAGNOSTIC"}
                 or not item.get("reason") or not item.get("symbols") or not header.is_file()):
             raise ValueError("invalid public surface classification")
-        declared = set(PUBLIC_DECLARATION.findall(header.read_text(encoding="utf-8")))
+        declared = public_functions(header)
         for symbol in item["symbols"]:
             key = (header, symbol)
             if symbol not in declared or key in surfaced:
@@ -483,8 +482,7 @@ def check(inventory, ledger):
         for topic in item.get("cli_topics", []):
             if not isinstance(topic, str) or topic not in metadata:
                 raise ValueError("public surface CLI topic absent from production inventory: " + str(topic))
-    declarations = {(header.resolve(), symbol) for header in (ROOT / "include/MotorControlRS").rglob("*.h")
-                    for symbol in PUBLIC_DECLARATION.findall(header.read_text(encoding="utf-8"))}
+    declarations = {(header, symbol) for header in headers for symbol in public_functions(header)}
     missing = declarations - surfaced
     if missing:
         raise ValueError("unclassified installed public functions: " + ", ".join(sorted(str(header.relative_to(ROOT)) + ":" + symbol for header, symbol in missing)))

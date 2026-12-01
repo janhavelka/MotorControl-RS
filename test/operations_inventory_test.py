@@ -1,15 +1,14 @@
 """Validate coverage links and prevent source evidence from becoming API qualification."""
 import copy
-import importlib.util
 import json
 from pathlib import Path
+import sys
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("operations", ROOT / "scripts/check_ess_operations.py")
-operations = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(operations)
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_ess_operations as operations
 INVENTORY = json.loads(operations.INVENTORY.read_text(encoding="utf-8"))
 LEDGER = json.loads(operations.catalogue.LEDGER.read_text(encoding="utf-8"))
 
@@ -569,6 +568,26 @@ class Coverage(unittest.TestCase):
         self.rejected(lambda value: value["public_surface"][0].update(classification="SUPPORTED"))
         self.rejected(lambda value: value["public_surface"][0].update(cli_topics=["invented-command"]))
         self.rejected(lambda value: value["public_surface"][0].update(cli_topics=["invented_no_handler"]))
+
+    def test_unclassified_common_and_ess_functions_fail_but_lc_is_independent(self):
+        public = ROOT / "include/MotorControlRS"
+        read_text = Path.read_text
+        for header, owned in (("Units.h", True), ("profiles/ess_rs/Codec.h", True),
+                              ("profiles/lichuan_lc57bk_rs485/Codec.h", False)):
+            with self.subTest(header=header):
+                def with_declaration(path, *args, **kwargs):
+                    source = read_text(path, *args, **kwargs)
+                    if path == public / header:
+                        return source + "\nbool unclassifiedPublicFunction() noexcept;\n"
+                    return source
+
+                with mock.patch.object(Path, "read_text", with_declaration):
+                    if owned:
+                        with self.assertRaisesRegex(ValueError, "unclassifiedPublicFunction"):
+                            operations.check(INVENTORY, LEDGER)
+                    else:
+                        self.assertTrue((public / header).is_file())
+                        operations.check(INVENTORY, LEDGER)
 
     def test_evidence_needs_file_and_explicit_reason(self):
         self.rejected(lambda value: value["operations"][0]["hardware"].update(evidence=[]))

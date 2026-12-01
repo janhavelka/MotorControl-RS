@@ -11,6 +11,7 @@ from _lichuan_reference_tools import (
     check_citations, check_fields, check_issue_ids, check_sources, has_text, read_ledger, review_issue_ids,
 )
 from _lichuan_sources import ORIGINALS
+from _profile_surface import public_functions, source_text
 from prepare_lichuan_references import PREFIX, check_published_vectors, check_registers
 
 
@@ -18,6 +19,57 @@ ROOT = Path(__file__).resolve().parents[1]
 LEDGER = ROOT / "docs/reference" / f"{PREFIX}_operations.json"
 REVIEW = "13_lichuan_lc57bk_rs485.md"
 SEGMENTS = range(0x2600, 0x2640, 8)
+PUBLIC = ROOT / "include/MotorControlRS/profiles" / PREFIX
+
+# These are distinct wire contracts. A parser from a different function or a
+# catalogue lookup cannot implement a read, write or exception disposition.
+CODEC_OPERATIONS = {
+    "read_words": "validateReadRegistersRequest buildReadRegisters validateReadResponseExpected parseRegisters",
+    "write_word": "validateWriteSingleRegisterRequest buildWriteSingleRegister parseWriteSingleRegister",
+    "write_words": "validateWriteMultipleRegistersRequest buildWriteMultipleRegisters parseWriteMultipleRegisters",
+    "exception_codes": "isDocumentedRejection",
+}
+HOST_HELPERS = {"crc": "calcCrc16", "position_words": "joinPositionWords",
+                "register_catalogue": "registerCount registerAt findRegister"}
+
+
+def check_public_surface(surface):
+    groups = {**CODEC_OPERATIONS, **HOST_HELPERS}
+    check_fields(surface, groups.keys(), set(), "LC57BK public surface")
+    declared = {(path.relative_to(PUBLIC).as_posix(), symbol)
+                for path in PUBLIC.rglob("*.h") for symbol in public_functions(path)}
+    classified = set()
+    tests = {}
+    for name, symbols in groups.items():
+        entry = surface[name]
+        check_fields(entry, {"header", "symbols", "test", "cases"}, set(), name)
+        catalogue = name == "register_catalogue"
+        header = "Registers.h" if catalogue else "Codec.h"
+        expected = symbols.split()
+        if (entry["header"] != header or not isinstance(entry["symbols"], list)
+                or sorted(entry["symbols"]) != sorted(expected)):
+            raise ValueError(f"{name}: wrong producing LC57BK API")
+        classified.update((header, symbol) for symbol in expected)
+        test = "test/lc57_registers_test.cpp" if catalogue else "test/lc57_codec_test.cpp"
+        cases = entry["cases"]
+        if (entry["test"] != test or not isinstance(cases, list) or not cases
+                or not all(isinstance(case, str) and re.fullmatch(r"[a-zA-Z_]\w*", case) for case in cases)
+                or len(cases) != len(set(cases))):
+            raise ValueError(f"{name}: missing or invalid native test evidence")
+        if test not in tests:
+            tests[test] = source_text(ROOT / test)
+        source = tests[test]
+        main = source.partition("int main()")[2]
+        bodies = []
+        for case in cases:
+            body = re.search(rf"^(?:void|int) {case}\(\)\s*\{{(.*?)^\}}", source, re.MULTILINE | re.DOTALL)
+            if not body or (case != "main" and not re.search(rf"\b{case}\(\);", main)):
+                raise ValueError(f"{name}: no executed native test case {case} in {test}")
+            bodies.append(body.group(1))
+        if not any(re.search(rf"\b{symbol}\s*\(", body) for symbol in expected for body in bodies):
+            raise ValueError(f"{name}: cited cases do not exercise the named public API")
+    if classified != declared:
+        raise ValueError(f"unclassified or missing LC57BK public functions: {sorted(classified ^ declared)}")
 
 # Parameter rows alone miss terminal choices, prose-only actions, and commands
 # sharing a single register. Keep those reviewed denominators explicit.
@@ -174,7 +226,7 @@ def check(ledger):
     check_published_vectors(vectors, by_id)
 
     check_fields(ledger, {"schema_version", "profile", "sources", "defaults", "issue_ids",
-                         "wire_policy", "wire_basis", "operations", "issue_dispositions"}, set(), "ledger")
+                         "wire_policy", "wire_basis", "operations", "issue_dispositions", "public_surface"}, set(), "ledger")
     if type(ledger["schema_version"]) is not int or ledger["schema_version"] != 1:
         raise ValueError("unknown LC57BK operation ledger schema")
     expected_sources = {name: f"{PREFIX}_{name}.json" for name in ("registers", "vectors", "models")}
@@ -202,7 +254,8 @@ def check(ledger):
     check_fields(defaults, descriptions | coverage.keys(), set(), "defaults")
     for field, value in coverage.items():
         if defaults[field] != value:
-            raise ValueError(f"stage 01 cannot claim {field} coverage")
+            raise ValueError(f"future operations cannot inherit {field} coverage")
+    check_public_surface(ledger["public_surface"])
     check_fields(ledger["wire_basis"], {"fc03", "fc06", "fc10", "exceptions", "evidence"}, set(), "wire basis")
     if not all(has_text(defaults[k]) for k in descriptions) or not all(map(has_text, ledger["wire_basis"].values())):
         raise ValueError("missing coverage default or policy basis")
@@ -229,8 +282,14 @@ def check(ledger):
         if op["stage"] not in {"02", "02b", "03", "04", "05", "06", "07", "08", "09a", "09b",
                                "09c", "09d", "10", "11", "12A", "12B"}:
             raise ValueError(f"{name}: unknown owning stage")
-        for field in coverage:
-            if field in op and op[field] != defaults[field]:
+        implemented = name in CODEC_OPERATIONS
+        if implemented != (op["stage"] == "02"):
+            raise ValueError(f"{name}: stage 02 implements only the checked wire operations")
+        expected = dict(coverage)
+        if implemented:
+            expected.update(implementation="IMPLEMENTED", native="PASS", api=name)
+        for field in expected:
+            if op.get(field, defaults[field]) != expected[field]:
                 raise ValueError(f"{name}: unjustified {field} claim")
         check_issue_ids(op["issue_ids"], issues)
         linked_issues.update(op["issue_ids"])

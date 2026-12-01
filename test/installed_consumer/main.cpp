@@ -29,6 +29,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/ess_rs/Codec.h>
 #include <MotorControlRS/profiles/ess_rs/Defaults.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
 #include <cstring>
@@ -150,6 +151,9 @@ bool admittedSwitchHomes(const MotorControlRS::ReadTarget& target) {
 } // namespace
 
 int main() {
+    namespace Lc = MotorControlRS::Lichuan_LC57BK_RS485;
+    const auto* disputed = Lc::findRegister(0x2403);
+    if (!disputed || std::strcmp(disputed->parameter, "PA_060") || Lc::findRegister(0x2607)) return 120;
     MotorControlRS::ESS_RS::PersistenceContext persistence;
     MotorControlRS::ESS_RS::PersistencePrerequisites backup;
     if (MotorControlRS::ESS_RS::prepareSave(persistence, MotorControlRS::ReadTarget(), 1, backup, 100, 200)) return 99;
