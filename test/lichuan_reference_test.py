@@ -14,6 +14,8 @@ import fitz
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import _lichuan_reference_tools as checker
+import prepare_lichuan_references as lc57
+import prepare_lichuan_tl57_references as tl57
 
 
 class SourceChecks(unittest.TestCase):
@@ -221,6 +223,108 @@ class VectorChecks(unittest.TestCase):
                 vector.update(edits)
                 with self.assertRaises(ValueError):
                     self.check([vector])
+
+
+class FamilyLedgerChecks(unittest.TestCase):
+    def setUp(self):
+        self.tl = checker.read_ledger(tl57.PREFIX, "registers")
+        self.tl_sources = self.sources(tl57.PREFIX)
+        self.tl_issues = checker.review_issue_ids("14_lichuan_tl57_rs485.md", "TL")
+
+    @staticmethod
+    def sources(prefix):
+        return {r["id"]: r for r in checker.read_ledger(prefix, "sources")["references"]}
+
+    def check_tl(self):
+        tl57.check_registers(self.tl, self.tl_sources, self.tl_issues)
+
+    def test_tl_gap_and_pair_membership(self):
+        self.tl["missing_addresses_through_0x0119"].pop()
+        with self.assertRaisesRegex(ValueError, "gap"):
+            self.check_tl()
+        self.tl = checker.read_ledger(tl57.PREFIX, "registers")
+        member = next(r for r in self.tl["registers"] if r.get("pair_start") == r["address"] - 1)
+        del member["pair_start"]
+        with self.assertRaisesRegex(ValueError, "pair"):
+            self.check_tl()
+
+    def test_tl_semantic_and_default_citations(self):
+        rows = self.tl["registers"]
+        semantic = next(r for r in rows if "semantic_sources" in r)["semantic_sources"]
+        defaults = next(r for r in rows if len(r.get("default_sources", [])) > 1)
+        for citation, changes in (
+                (semantic[0], {"pdf_page": 0}), (semantic[0], {"source_id": "TL-WEB"}),
+                (defaults["default_source"], {"source_id": "TYPO"}),
+                (defaults["default_sources"][-1], {"pdf_page": True}),
+                (defaults["default_sources"][-1], {"source_id": "TYPO"})):
+            with self.subTest(changes=changes), patch.dict(citation, changes):
+                with self.assertRaisesRegex(ValueError, "PDF provenance|primary default"):
+                    self.check_tl()
+        with patch.dict(defaults, default_sources=[]):
+            with self.assertRaisesRegex(ValueError, "missing PDF"):
+                self.check_tl()
+
+    def test_tl_definitions_and_ranges(self):
+        definitions = self.tl["definitions"]
+        output = definitions["output_functions"]
+        rows = self.tl["registers"]
+        subdivision = next(row for row in rows if row["address"] == 0x0023)
+        home_method = next(row for row in rows if "documented_values" in row)
+        # Documented code 11 and host code 10 both exceed the printed upper bound 3.
+        self.assertIn("11", output["values"])
+        self.assertIn(10, output["host_allowed_values"])
+        self.assertEqual(output["printed_range"], [0, 3])
+        self.check_tl()
+        for mapping, changes in (
+                (output, {"printed_range": [3, 0]}), (output, {"printed_range": ["0", 3]}),
+                (output, {"host_allowed_values": [7]}), (output, {"note": 1}),
+                (output["sources"][0], {"pdf_page": 100}),
+                (output, {"issue_ids": ["LC-D04"]}), (output["values"], {"1": 123}),
+                (definitions["status_bits"]["bits"], {"16": "out_of_word"}),
+                (definitions["auxiliary_commands"]["values"], {"65536": "out_of_word"}),
+                (definitions["software_baud"]["values"], {"0": True}),
+                (rows[0], {"definition": "typo"}), (rows[0], {"value_range": [0, 65536]}),
+                (rows[0], {"word_width_bits": 16.0}), (rows[0], {"semantic_source": []}),
+                (subdivision, {"default": 1}), (home_method, {"allowed_values": [19]}),
+                (home_method, {"allowed_values": [60000]})):
+            with self.subTest(changes=changes), patch.dict(mapping, changes):
+                with self.assertRaises(ValueError):
+                    self.check_tl()
+
+    def test_family_status_and_issue_references(self):
+        for family, review, prefix, field in (
+                (tl57, "14_lichuan_tl57_rs485.md", "TL", "issue_ids"),
+                (lc57, "13_lichuan_lc57bk_rs485.md", "LC", "issues")):
+            ledger = checker.read_ledger(family.PREFIX, "registers")
+            sources = self.sources(family.PREFIX)
+            issues = checker.review_issue_ids(review, prefix)
+            for changes, error in (({"hardware": "PASS"}, "hardware"),
+                                   ({"implementation": "NOT_TESTED"}, "implementation"),
+                                   ({field: [f"{prefix}-D99"]}, "issue IDs")):
+                with self.subTest(family=prefix, changes=changes), patch.dict(ledger["registers"][0], changes):
+                    with self.assertRaisesRegex(ValueError, error):
+                        family.check_registers(ledger, sources, issues)
+
+    def test_lc_semantic_notes_and_defaults(self):
+        ledger = checker.read_ledger(lc57.PREFIX, "registers")
+        sources = self.sources(lc57.PREFIX)
+        issues = checker.review_issue_ids("13_lichuan_lc57bk_rs485.md", "LC")
+        row = next(r for r in ledger["registers"] if "semantic_notes" in r)
+        for mapping, changes in ((row, {"default": 0}), (row, {"semantic_source": []}),
+                                 (row, {"range": [0, 1]}),
+                                 (row["semantic_notes"][0], {"source": "LC-PRODUCT"}),
+                                 (row["semantic_notes"][0], {"pdf_page": 999}),
+                                 (row["semantic_notes"][0], {"text": ""})):
+            with self.subTest(changes=changes), patch.dict(mapping, changes):
+                with self.assertRaises(ValueError):
+                    lc57.check_registers(ledger, sources, issues)
+
+    def test_tl_transcribed_cells_and_units_have_their_original_types(self):
+        row = self.tl["registers"][0]
+        for field, value in (("parameter", 123), ("access_evidence", False),
+                             ("units", []), ("extracted_cells", [1])):
+            with self.subTest(field=field), patch.dict(row, {field: value}), self.assertRaises(ValueError):
+                self.check_tl()
 
 
 class CommandLineChecks(unittest.TestCase):

@@ -51,11 +51,14 @@ python scripts/prepare_lichuan_references.py --check
 python test/lichuan_reference_test.py
 ```
 
-The dedicated verifier checks original bytes/page counts, extraction contents,
-ledger structure and frame CRC/shape assertions. It does not close
-semantic uncertainties or substitute for tests of a future codec. It is not yet
-registered in the product verifier; prompt 01 must integrate appropriate
-reference checks when implementation starts.
+Quick and full verification check the original bytes, physical page counts,
+extracts, ledger structure and frame CRC/shape. In research schema version 1,
+each register's optional `semantic_notes` list cites a preserved PDF by
+`source`, a one-based `pdf_page` and a nonempty `text`. All 127 table defaults
+are blank. Register `issues` and model `issue_ids` refer to the LC-D rows in
+this review. Registers and models record `implementation: NOT_IMPLEMENTED`
+and `hardware: NOT_TESTED` independently. Software and fixture evidence belong
+in the family operations ledger as each stage lands.
 
 ## Model scope and hardware facts
 

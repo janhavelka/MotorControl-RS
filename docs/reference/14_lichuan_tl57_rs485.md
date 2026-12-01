@@ -56,6 +56,15 @@ defaults on p. 12, plus the subdivision default 1000 on TL-EX pp. 7, 9 and
 TL-OP p. 8 (14 known row defaults in total). Shared definitions preserve merged status/function/command
 tables rather than losing them in flattened row cells. These source defaults
 are not observations of active settings or authorization to restore them.
+In research schema version 1, each supplementary citation contains a manifest
+`source_id` and a one-based `pdf_page`. A known default records its primary
+citation first in `default_sources`. A definition maps bit indices 0..15 or
+unsigned 16-bit codes to names (integer rates for software baud). Its
+`printed_range` retains the printed endpoints even when a listed function
+falls outside them. Its `host_allowed_values` may select only listed codes.
+Issue IDs refer to the TL-D rows in this review. Register and model rows track
+`implementation: NOT_IMPLEMENTED` and `hardware: NOT_TESTED` independently.
+Published frames also carry a hardware status independent of their CRC.
 The [six-model ledger](lichuan_tl57_rs485_models.json) separates listing claims
 from manufacturer values and actual hardware evidence.
 

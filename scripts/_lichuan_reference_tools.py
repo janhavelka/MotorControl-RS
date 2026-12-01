@@ -5,6 +5,7 @@ or permission to transmit. Profile-specific evidence remains in each checker.
 """
 
 import hashlib
+import json
 from pathlib import Path
 import re
 
@@ -12,6 +13,53 @@ import fitz
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
+
+
+def read_ledger(prefix, suffix):
+    path = DOCS / "reference" / f"{prefix}_{suffix}.json"
+    ledger = json.loads(path.read_text(encoding="utf-8"))
+    if type(ledger.get("schema_version")) is not int or ledger["schema_version"] != 1:
+        raise ValueError(f"unsupported research schema: {path.name}")
+    return ledger
+
+
+def review_issue_ids(review, prefix):
+    text = (DOCS / "reference" / review).read_text(encoding="utf-8")
+    ids = re.findall(rf"^\|\s*({prefix}-D[0-9]+)\s*\|", text, re.MULTILINE)
+    if not ids or len(ids) != len(set(ids)):
+        raise ValueError(f"missing or duplicate issue IDs in {review}")
+    return set(ids)
+
+
+def check_issue_ids(ids, known):
+    if (not isinstance(ids, list) or any(not isinstance(i, str) or i not in known for i in ids)
+            or len(ids) != len(set(ids))):
+        raise ValueError(f"invalid issue IDs: {ids}")
+
+
+def check_fields(record, required, optional, label):
+    if not isinstance(record, dict) or not required <= record.keys() or record.keys() - required - optional:
+        raise ValueError(f"missing or unexpected {label} fields")
+
+
+def has_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_research_status(record, *, implementation=True, hardware=True):
+    if (implementation or "implementation" in record) and record.get("implementation") != "NOT_IMPLEMENTED":
+        raise ValueError("invalid research implementation status")
+    if (hardware or "hardware" in record) and record.get("hardware") != "NOT_TESTED":
+        raise ValueError("invalid research hardware status")
+
+
+def check_citations(citations, by_id):
+    if not isinstance(citations, list) or not citations:
+        raise ValueError("missing PDF citations")
+    for citation in citations:
+        if not isinstance(citation, dict) or citation.keys() != {"source_id", "pdf_page"}:
+            raise ValueError("invalid PDF citation fields")
+        check_page(citation["source_id"], citation["pdf_page"], by_id)
 
 
 def checked_path(relative):
@@ -84,7 +132,7 @@ def check_sources(records, expected_count, download_missing=False, extract=False
 
 
 def check_page(source_id, page, by_id):
-    source = by_id.get(source_id)
+    source = by_id.get(source_id) if isinstance(source_id, str) else None
     if source is None or source.get("format") != "pdf" or type(page) is not int or not 1 <= page <= source["pages"]:
         raise ValueError(f"invalid PDF provenance: {source_id} page {page}")
 
