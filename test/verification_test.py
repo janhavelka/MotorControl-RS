@@ -36,6 +36,31 @@ class VerificationFailures(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "missing required"):
                 verify.require_file(Path(directory) / "generator.py")
 
+    def test_offline_reference_commands_and_inputs(self):
+        bundles = (("offline-contrasts", "prepare_serial_contrasts.py"),
+                   ("offline-lichuan-lc57bk", "prepare_lichuan_references.py"),
+                   ("offline-lichuan-tl57", "prepare_lichuan_tl57_references.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            inputs = [scripts / filename for _, filename in bundles]
+            inputs.append(scripts / "_lichuan_reference_tools.py")
+            for path in inputs:
+                path.touch()
+            verification = verify.Verification(root, root / "output")
+            with mock.patch.object(verification, "run") as run:
+                verification.offline_references()
+                self.assertEqual(run.call_args_list, [
+                    mock.call(name, [sys.executable, scripts / filename, "--check"])
+                    for name, filename in bundles])
+                for path in inputs:
+                    with self.subTest(missing=path.name):
+                        path.unlink()
+                        with self.assertRaisesRegex(RuntimeError, "missing required"):
+                            verification.offline_references()
+                        path.touch()
+
     def test_unregistered_suite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

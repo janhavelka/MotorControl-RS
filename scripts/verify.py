@@ -15,6 +15,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+OFFLINE_BUNDLES = (
+    ("offline-contrasts", "prepare_serial_contrasts.py"),
+    ("offline-lichuan-lc57bk", "prepare_lichuan_references.py"),
+    ("offline-lichuan-tl57", "prepare_lichuan_tl57_references.py"),
+)
+
 
 def require_file(path):
     if not path.is_file():
@@ -184,6 +190,12 @@ class Verification:
             tail = log.read_text(encoding="utf-8", errors="replace")[-5000:]
             raise RuntimeError(f"{name} failed ({result.returncode}); {log}\n{tail}")
 
+    def offline_references(self):
+        scripts = self.root / "scripts"
+        require_file(scripts / "_lichuan_reference_tools.py")
+        for name, script in OFFLINE_BUNDLES:
+            self.run(name, [sys.executable, require_file(scripts / script), "--check"])
+
     def cmake(self, name, source, build, *options):
         self.run(name+"-configure", ["cmake", "-S", source, "-B", build, "-G", "Ninja",
                                     "-DCMAKE_BUILD_TYPE=Release", *options])
@@ -219,15 +231,16 @@ def main(argv=None):
             raise RuntimeError("CTest 3.26+ is required for fail-on-zero-tests behavior")
         summary["ctest"] = ctest_version
         for name in ("generate_version.py", "generate_ess_registers.py", "check_ess_operations.py",
-                     "check_repository.py", "prepare_serial_contrasts.py"):
+                     "check_repository.py"):
             require_file(ROOT / "scripts" / name)
-        for name in ("units_test.cpp", "repository_check_test.py", "verification_test.py", "generator_test.py"):
+        for name in ("units_test.cpp", "repository_check_test.py", "verification_test.py", "generator_test.py",
+                     "lichuan_reference_test.py"):
             require_file(ROOT / "test" / name)
         if output.exists():
             raise RuntimeError(f"use a new empty build directory: {output}")
         output.mkdir(parents=True)
         verification = Verification(ROOT, output)
-        verification.run("offline-contrasts", [sys.executable, ROOT / "scripts/prepare_serial_contrasts.py", "--check"])
+        verification.offline_references()
         native = output / "native"
         verification.run("native-configure", ["cmake", "-S", ROOT, "-B", native, "-G", "Ninja",
                          "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=ON", f"-DPython3_EXECUTABLE={sys.executable}"])
