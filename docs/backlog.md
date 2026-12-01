@@ -983,12 +983,14 @@ more drives (now addresses 1, 2 and 4, star wiring).
   [TL57](prompts/lichuan_tl57_rs485/audit_application.md) and
   [shared](prompts/lichuan_shared/audit_application.md) records retain each
   disposition, including rejected or narrowed audit proposals.
-- [ ] Execute the [shared code/tooling prerequisites](prompts/lichuan_shared/01_existing_code_and_tooling.md)
-  and family 02b integration stages. C1/C14 still leave a finite velocity run's
-  own stop unsent; fix them before physical velocity testing. The unsent stop
-  takes the bounded held-stop recovery path once; an uncertain transmitted
-  start or stop is never replayed. Other ESS items retain their current
-  dispositions and stage-specific checks in the shared review.
+- [x] Verify both preserved Lichuan bundles during quick/full verification.
+  The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
+  records the checked metadata and the ESS stop, homing and input regressions.
+- [ ] With each family codec, check its named operations and its codec-only
+  source and installed consumers. Scope the ESS checker to common and ESS
+  headers when the first family checker takes ownership of its public headers.
+  The [02b integration contract](prompts/lichuan_shared/02_profile_integration_contract.md)
+  owns the first ordinary owner-backed probe and subsequent family dispatch.
 - [ ] Develop CANopen in a separate future library, initially the verified
   CL86-C subset, after obtaining firmware-matched manual/EDS and transport
   evidence. Preserve the common motion vocabulary; extract shared types only

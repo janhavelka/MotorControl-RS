@@ -47,7 +47,7 @@ States: Pending, In progress, COMPLETE, Blocked.
 | [18 Multi-drive 07: ignored broadcast starts and stops](ess_multi_drive/07_broadcast_misses.md) | B | Needs drives powered one at a time: deferred | Pending |
 | [19 Standalone 13: coverage and release-scope closeout](standalone/13_closeout.md) | B | After every other standalone row | Pending |
 | [20 Period B complexity review](README.md#unattended-plan-20-november-to-about-6-december-2026) | B | | Pending |
-| [21 Lichuan shared 01: existing code and tooling](lichuan_shared/01_existing_code_and_tooling.md) | C | | Pending |
+| [21 Lichuan shared 01: existing code and tooling](lichuan_shared/01_existing_code_and_tooling.md) | C | Done 2026-12-01. Both offline bundles and ESS prerequisite regressions passed. Family codec and 02b gates are in the [handoff](../reports/2026-12-01_lichuan_shared_prerequisite.md). | COMPLETE |
 | [22 LC57BK 01: source policy and native coverage](lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | C | | Pending |
 | [23 LC57BK 02: checked codecs](lichuan_lc57bk_rs485/02_codec.md) | C | | Pending |
 | [24 Lichuan shared 02 with LC57BK 02b: profile integration](lichuan_shared/02_profile_integration_contract.md) | C | Also [LC57BK 02b](lichuan_lc57bk_rs485/02b_profile_integration.md) | Pending |

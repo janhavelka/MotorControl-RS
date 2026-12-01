@@ -28,8 +28,8 @@ version checks, operation inventory, offline reference hashes and local Markdown
 links. The contrast, LC57BK and TL57 bundles each run in a separate offline
 step. Both Lichuan checkers compare the retained extracts page by page against
 the original PDFs using the pinned PyMuPDF version. They also check the
-register, vector and model ledgers. Quick then exports the reviewed core-only package, checks every ZIP member
-and its bytes, extracts that archive, builds/installs it, and
+register, vector and model ledgers. Quick then exports the reviewed core-only
+package, checks every ZIP member and its bytes, extracts that archive, builds/installs it, and
 builds/runs independent source and exact-version `find_package` consumers.
 Every public header compiles alone in strict C++11 and C++17; C++17 consumers
 disable RTTI. Both codec-only consumers must omit descriptive catalogue strings

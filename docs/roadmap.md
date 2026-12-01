@@ -131,12 +131,12 @@ Both sets received the [October source/code audit](reports/2026-10-23_lichuan_pr
 and independent November audits. The 15 November application records for
 [LC57BK](prompts/lichuan_lc57bk_rs485/audit_application.md) and
 [TL57](prompts/lichuan_tl57_rs485/audit_application.md) check every finding against
-current evidence. Their [shared prerequisites](prompts/lichuan_shared/README.md)
-schedule substantial code and verification changes before dependent stages;
-02b delivers a real probe and family application/console route before later
-features. Prompt/evidence corrections complete neither profile implementation
-nor physical qualification. Candidate implementation may proceed from the
-preserved sources; advertised hardware support requires a qualified fixture.
+current evidence. Quick and full verification check both research bundles.
+The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
+records the ESS sequence and owner contracts available to each family. Each
+family still needs a named operation ledger, codec and package checks. Stage
+02b delivers its first owner-backed probe and application/console route.
+Advertised hardware support requires a qualified fixture.
 
 Other RS485 profiles require a concrete target and reviewed sources. CANopen
 belongs in a separate future library with the agreed motion vocabulary; no

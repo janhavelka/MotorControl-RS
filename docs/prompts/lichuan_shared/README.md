@@ -16,13 +16,12 @@ remain dated evidence, including findings superseded by later source changes.
 
 | Work | When to execute | Completion evidence |
 | --- | --- | --- |
-| [01 Existing code and tooling](01_existing_code_and_tooling.md) | Execute each bounded block before the family stage that depends on it. Reference-only work can proceed independently. | Focused regressions and exact-commit CI for major implementation or verification changes. |
+| [01 Existing code and tooling](01_existing_code_and_tooling.md) | Reference checks and ESS prerequisite review complete. Each family owns its later codec, motion and integration checks. | [Implementation and host test record](../../reports/2026-12-01_lichuan_shared_prerequisite.md) |
 | [02 Profile integration contract](02_profile_integration_contract.md) | With the first family's 02b; reuse and extend with the second. | Real owner-backed probe, API/CLI parity, cross-profile admission and retained-result tests on both firmware platforms. |
 
-These are implementation work orders, not completed-code claims. Do not rerun
-already delivered ESS work or take ownership of the active standalone and
-multi-drive promptsets. Coordinate any shared-file implementation with their
-owners. FieldCore remains a read-only integration reference.
+Use the reviewed ESS mechanics when the corresponding family work begins.
+Standalone and multi-drive stages retain ownership of their remaining changes.
+FieldCore remains a read-only integration reference.
 
 For each block, inspect current source and workflows, retain unrelated changes,
 run relevant local checks, and commit/push only owned work. Follow

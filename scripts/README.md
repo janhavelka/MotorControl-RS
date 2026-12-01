@@ -274,9 +274,9 @@ never overwrites snapshots. Both Lichuan checkers use
 `_lichuan_reference_tools.py` for snapshot integrity, ordered extract-page/text
 checks and published-frame shape/CRC/provenance checks. They use the pinned
 PyMuPDF version in `requirements-verification.txt`; line-ending and page-boundary
-whitespace differences are ignored. Neither checker performs motor I/O. The
-tooling regressions are registered with CTest; the two bundle checks remain
-standalone until their profile stages register them. See the
+whitespace differences are ignored. CTest runs the tooling regressions. Quick
+and full verification run both bundle checks offline, including the PDF
+comparisons on Ubuntu CI. See the
 [TL57 inventory](../docs/vendor/lichuan_tl57_rs485/README.md) and
 [promptset audit](../docs/reports/2026-10-23_lichuan_promptset_audit.md).
 

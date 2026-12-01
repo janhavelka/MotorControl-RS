@@ -1,6 +1,7 @@
 """Failure gates must reject absent/empty checks rather than report PASS."""
 import importlib.util
 import copy
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -36,24 +37,38 @@ class VerificationFailures(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "missing required"):
                 verify.require_file(Path(directory) / "generator.py")
 
-    def test_offline_reference_commands_and_inputs(self):
-        bundles = (("offline-contrasts", "prepare_serial_contrasts.py"),
+    def test_quick_and_full_stop_on_failed_bundle_before_build(self):
+        scripts = verify.ROOT / "scripts"
+        bundles = [("offline-contrasts", "prepare_serial_contrasts.py"),
                    ("offline-lichuan-lc57bk", "prepare_lichuan_references.py"),
-                   ("offline-lichuan-tl57", "prepare_lichuan_tl57_references.py"))
+                   ("offline-lichuan-tl57", "prepare_lichuan_tl57_references.py")]
+        for mode in ("quick", "full"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "output"
+                with mock.patch.object(verify, "tool"), mock.patch.object(
+                        verify.subprocess, "check_output", return_value="ctest version 3.26"), mock.patch.object(
+                        verify.subprocess, "run", side_effect=[mock.Mock(returncode=code) for code in (0, 0, 1)]):
+                    self.assertEqual(verify.main(["--mode", mode, "--build-dir", str(output)]), 1)
+                summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+                self.assertEqual(summary["status"], "FAIL")
+                self.assertEqual([item["check"] for item in summary["checks"]], [name for name, _ in bundles])
+                self.assertEqual([item["exit"] for item in summary["checks"]], [0, 0, 1])
+                for item, (_, script) in zip(summary["checks"], bundles):
+                    command = json.loads((output / item["log"]).read_text(encoding="utf-8").splitlines()[0])
+                    self.assertEqual(command, [sys.executable, str(scripts / script), "--check"])
+
+    def test_offline_reference_inputs_are_required(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
             scripts.mkdir()
-            inputs = [scripts / filename for _, filename in bundles]
-            inputs.append(scripts / "_lichuan_reference_tools.py")
+            inputs = [scripts / filename for filename in ("prepare_serial_contrasts.py",
+                      "prepare_lichuan_references.py", "prepare_lichuan_tl57_references.py",
+                      "_lichuan_reference_tools.py")]
             for path in inputs:
                 path.touch()
             verification = verify.Verification(root, root / "output")
-            with mock.patch.object(verification, "run") as run:
-                verification.offline_references()
-                self.assertEqual(run.call_args_list, [
-                    mock.call(name, [sys.executable, scripts / filename, "--check"])
-                    for name, filename in bundles])
+            with mock.patch.object(verification, "run"):
                 for path in inputs:
                     with self.subTest(missing=path.name):
                         path.unlink()

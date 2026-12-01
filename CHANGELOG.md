@@ -4,6 +4,8 @@
 
 ### Added
 
+- Quick and full verification now check the LC57BK and TL57 source bundles,
+  PDF extracts and research ledgers offline.
 - Queue prompt 6 (standalone 05, homing): homing method 18 is implemented on
   the positive limit (function 2), no index, the mirror of method 17. The wired
   bench 12 H11 experiment on drive 1 supported the positive-limit line on both

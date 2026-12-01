@@ -1,8 +1,8 @@
 # Shared prerequisite: current sequence defects and reference checks
 
-Execute once for the first Lichuan profile, in small tested commits. Reinspect
-the current source before each block: standalone and multi-drive work may have
-resolved an item. Do not duplicate their prompts or revert their behavior.
+Shared 01 was executed on 1 December 2026. See the [implementation and
+verification record](../../reports/2026-12-01_lichuan_shared_prerequisite.md).
+Review the landed source before each dependent family stage.
 The [audit application](audit_application.md) records the 15 November review;
 it is evidence, not a claim that the work below is implemented.
 
@@ -75,7 +75,8 @@ not become an analyzer admission requirement.
 ## 4. Make preserved Lichuan evidence part of regular verification
 
 T2/T6 flag conflicts, T4 shape bounds and T5 offline imports were corrected by
-the audit application. Preserve those regressions. T1 and T3 remain work:
+the audit application. Preserve those regressions. T1 and T3 now have the
+following verification requirements:
 
 - Add separate `offline-lichuan-lc57bk` and `offline-lichuan-tl57` verification
   steps beside `offline-contrasts`, invoking each script with `--check`.

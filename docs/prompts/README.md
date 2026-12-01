@@ -9,7 +9,7 @@ entry gates. Run active instructions only; finished prompts belong in the
 | [ESS wired bench](ess_wired_bench/README.md) | Created 18 November 2026; 01 run on 18 November (status in its README) | Every ESS feature the wired bench can exercise: software gaps, hardware evidence, full regression (01, 20). It takes over the superseded hardware parts below. |
 | [Standalone ESS](standalone/README.md) | PARTIAL; 02, 15 and 16 are archived after software completion | 03-14 and 17 retain source, implementation and cleanup work. The hardware work of 03-07, 10, 11 and 14 moved to the wired bench set; 08, 09 and 12 keep theirs. |
 | [ESS multi-drive](ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 are [archived](../archive/prompts/ess_multi_drive/README.md) | 05 input-start software; the hardware parts of 05, 06 and 07 moved to the wired bench set (08, 09, 19). Stage 03 remains NOT APPLICABLE while broadcast is NO-GO. |
-| [Lichuan shared integration](lichuan_shared/README.md) | NOT STARTED | Shared 01/02 prerequisites before either family extends the application. |
+| [Lichuan shared integration](lichuan_shared/README.md) | 01 reference checks and ESS prerequisite review complete | 02 runs with the first family's 02b. |
 | [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | NOT STARTED | Profile, ordinary application routes and qualification. |
 | [Lichuan TLO57R / TLC57R](lichuan_tl57_rs485/README.md) | NOT STARTED | Separate profile, ordinary application routes and qualification. |
 
