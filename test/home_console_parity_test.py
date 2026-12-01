@@ -65,7 +65,7 @@ for line in subprocess.check_output([sys.argv[1], "--home-fixtures"], text=True,
 assert seen == expected
 print(f"PASS: {len(seen)} actual core/console homing terminals accepted by Python")
 
-expected_reads = {"success", "unknown", "implemented", "unresolved", "exception", "cancelled", "deadline"}
+expected_reads = {"success", "unknown", "implemented", "exception", "cancelled", "deadline"}
 seen_reads = set()
 for line in subprocess.check_output([sys.argv[1], "--home-read-fixtures"], text=True, timeout=10).splitlines():
     fixture = json.loads(line, object_pairs_hook=unique_object)
@@ -80,7 +80,7 @@ for line in subprocess.check_output([sys.argv[1], "--home-read-fixtures"], text=
         assert value["offset_signed_resolution"] == 7
         assert value["offset_scale_resolution"] == 5
         assert value["method_support"] == {"success": "implemented", "unknown": "unknown",
-                                            "implemented": "implemented", "unresolved": "unresolved"}[name]
+                                            "implemented": "implemented"}[name]
         for mutate in (lambda r: r["homing_parameters"].update(raw_offset_words=[1, 2]),
                        lambda r: r["homing_parameters"].update(offset_word_order_resolution=0),
                        lambda r: r["homing_parameters"].update(offset_signed_resolution=0),
@@ -105,7 +105,7 @@ for executable in sys.argv[2:]:
     records = [json.loads(line, object_pairs_hook=unique_object) for line in
                subprocess.check_output([executable, "--emit-console-results"], text=True, timeout=20).splitlines() if line.startswith("{")]
     records = [r for r in records if r.get("home") is True and r.get("command") == "result"]
-    assert len(records) == 32 and [r["method"] for r in records] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 35, 35]
+    assert len(records) == 33 and [r["method"] for r in records] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 35, 35]
     for record in records:
         Console._check_home(record, 1, None)
         if record["ok"]:
@@ -206,7 +206,7 @@ for executable in sys.argv[2:]:
                     try: Console._check_home(broken, 1, None)
                     except BenchError: pass
                     else: raise AssertionError((field, contradiction, "contradictory transition accepted"))
-    assert [r["ok"] for r in records] == [True] * 30 + [False, False]
+    assert [r["ok"] for r in records] == [True] * 31 + [False, False]
     assert records[-2]["qualification_revoked"] and records[-2]["zero_evidence"] == records[-2]["failure_evidence"]
     assert records[-1]["outcome"] == "reply_error" and records[-1]["detail"] == 15 and records[-1]["raw_motion"] == 0x8003
     # Checked unknown status precedes input/activity failure classification.

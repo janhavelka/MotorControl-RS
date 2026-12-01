@@ -1250,9 +1250,9 @@
           "docs/reports/2026-11-16_hil_regression.md",
           "docs/reports/2026-11-19_wired_bench_12_switch_homing.md"
         ],
-        "reason": "Exact FC10 0x0031/6 staging for methods 33, 34, 35 (earlier) and, wired bench 12 (19 November 2026, drive 1, emulated switches), for methods 1-14, 17 and 19-30 at native 16/12/100 with auxiliary 9; every starting branch completed. Emulated switches, no independent switch or shaft observation."
+        "reason": "Exact FC10 0x0031/6 staging for methods 33, 34, 35 (earlier) and, wired bench 12 (19 November 2026, drive 1, emulated switches), for methods 1-14, 17 and 19-30 at native 16/12/100 with auxiliary 9; every starting branch completed. Standalone 05 (1 December 2026): method 18 on an experiment image with both limit roles admitted, positive-limit line twice per branch, negative-limit line to the travel guard; then the ordinary route on the production image. Emulated switches, no independent switch or shaft observation."
       },
-      "reason": "Qualified native-word staging supports methods1-14/17/19-30/33-35. Positive-limit-assisted7-10/23-26 require origin/function1 and positive-limit/function2; negative-limit-assisted11-14/27-30 require origin/function1 and negative-limit/function3 on every branch. Methods1-14 require internal Z. All switch methods require exact function/polarity/wiring/logical-level qualification. Whole candidate validates before exact 0x0031/6 staging; the stored auxiliary choice is an active-policy prerequisite (7 or 6 with method 35, 0-11 with moving methods, wired bench 12).",
+      "reason": "Qualified native-word staging supports methods1-14/17-30/33-35. Positive-limit-assisted7-10/23-26 require origin/function1 and positive-limit/function2; negative-limit-assisted11-14/27-30 require origin/function1 and negative-limit/function3 on every branch. Methods1-14 require internal Z. All switch methods require exact function/polarity/wiring/logical-level qualification. Whole candidate validates before exact 0x0031/6 staging; the stored auxiliary choice is an active-policy prerequisite (7 or 6 with method 35, 0-11 with moving methods, wired bench 12).",
       "choices": [
         "HomingMethod.METHOD_1",
         "HomingMethod.METHOD_2",
@@ -1269,6 +1269,7 @@
         "HomingMethod.METHOD_13",
         "HomingMethod.METHOD_14",
         "HomingMethod.METHOD_17",
+        "HomingMethod.METHOD_18",
         "HomingMethod.METHOD_19",
         "HomingMethod.METHOD_20",
         "HomingMethod.METHOD_21",
@@ -3113,7 +3114,7 @@
     "Prompt10 implements absolute/wrapped finite positioning and explicit zero-only device clear through the same owner and public preparation/operation APIs. Motion/clear physical qualification remains NOT_RUN; host arithmetic/read-only checks never replace independent shaft or linear travel evidence.",
     "Prompt12 derives pair_write_policy for every writable pair from the same register ledger: exact reviewed FC10 windows, split-FC06 denial and unresolved interpretation/wire-form reasons. This adds no typed-write or hardware credit; see docs/ess_pair_writes.md.",
     "Prompt13 implements seven typed single-word settings and raw paired-limit reads; unavailable limit-pair writes remain UNSUPPORTED. Settings enum choices receive WRITE coverage separately from native action choices. ACK/readback never imply active or saved settings.",
-    "All35 homing methods remain accounted for; executable1-14/17/19-30/33-35 receive native staging/trigger coverage. The27 planned switch methods are implemented;18 and collision methods remain unresolved. Physical qualification is separate. Existing auxiliary7 is a prerequisite, never typed setter coverage. Offset write obligation is IN_PROGRESS: zero-only complete reviewed window, no nonzero encoding or pair expansion.",
+    "All35 homing methods remain accounted for; executable1-14/17-30/33-35 receive native staging/trigger coverage. The28 switch methods, including18 (positive limit, standalone 05), are implemented; collision methods remain unresolved. Physical qualification is separate. Existing auxiliary7 is a prerequisite, never typed setter coverage. Offset write obligation is IN_PROGRESS: zero-only complete reviewed window, no nonzero encoding or pair expansion.",
     "Prompt15 implements all18 documented input assignments and eight resolved output assignments; custom2 remains unresolved. Register readback is distinct from physical switch/load operation and unconfirmed FC06 execution. No external switch/load is required for independent serial-only modes.",
     "Prompt16 accounts separately for all16 PT records, all16 PV records and all16 shared start-speed words; all16 PT reserved slots remain ACCOUNTED_RESERVED. Stored PT target-pair setters remained UNSUPPORTED until wired bench 13 W0a promoted them (order 0, non-negative targets; stored_position_pair_write); negative PV/start encoding remains guarded. Storage16 is distinct from maximum8 externally selected combinations on four-input ESS drives. PT5ms setup/hold is not inherited by PV. No serial segment execution command exists. Shared EXTERNAL_POSITION_MODE and PV_TRIGGER_MODE reuse existing driver_settings_read/update coverage rather than duplicate operations.",
     "Prompt17 control settings are native configuration, not commanded torque/current modes. Raw algorithm3 remains unknown; RS20 peak-current dial ratings do not establish maximum-effective-current0102 limits, and percent prose referencing2042 does not establish an0102 denominator. Exact independent qualification is required before affected writes.",
@@ -3138,13 +3139,12 @@
       ],
       "owner": "14",
       "disposition": "PARTIAL",
-      "reason": "Thirty methods 1-14/17/19-30/33-35 implemented; wired bench 12 ran 1-14, 17 and 19-30 on the bench with host-driven switches. Method 18 stays unresolved: its experiment record (prompt 12 item 4) was not built and H11 did not run. Collision methods -1..-4 stay unresolved: no trajectory, no negative wire form, no hard stop on a free shaft (G3) and no vendor encoding.",
+      "reason": "Thirty-one methods 1-14/17-30/33-35 implemented; wired bench 12 ran 1-14, 17 and 19-30 on the bench with host-driven switches. Standalone 05 (1 December 2026) ran the method 18 experiment (wired bench 12 H11): the positive-limit line reversed and released the search on both branches twice; the negative-limit line ran to the travel guard every time, so method 18 is implemented on the positive limit. Collision methods -1..-4 stay unresolved: no trajectory, no negative wire form, no hard stop on a free shaft (G3) and no vendor encoding.",
       "choices": [
         "HomingMethod.COLLISION_MINUS_4",
         "HomingMethod.COLLISION_MINUS_3",
         "HomingMethod.COLLISION_MINUS_2",
-        "HomingMethod.COLLISION_MINUS_1",
-        "HomingMethod.METHOD_18"
+        "HomingMethod.COLLISION_MINUS_1"
       ]
     },
     {
@@ -3467,7 +3467,7 @@
         "revokeHome"
       ],
       "classification": "SEQUENCER",
-      "reason": "Method metadata and bounded1-14/17/19-30/33-35 subset; other source methods remain gaps.",
+      "reason": "Method metadata and bounded1-14/17-30/33-35 subset; other source methods remain gaps.",
       "cli_topics": [
         "home",
         "profile"
@@ -3479,7 +3479,7 @@
         "getHomeReference"
       ],
       "classification": "OBSERVATION",
-      "reason": "Method metadata and bounded1-14/17/19-30/33-35 subset; other source methods remain gaps.",
+      "reason": "Method metadata and bounded1-14/17-30/33-35 subset; other source methods remain gaps.",
       "cli_topics": [
         "home",
         "profile"
@@ -3494,7 +3494,7 @@
         "checkHomeQualification"
       ],
       "classification": "METADATA",
-      "reason": "Method metadata and bounded1-14/17/19-30/33-35 subset; other source methods remain gaps.",
+      "reason": "Method metadata and bounded1-14/17-30/33-35 subset; other source methods remain gaps.",
       "cli_topics": [
         "home",
         "profile"
@@ -3506,7 +3506,7 @@
         "prepareHome"
       ],
       "classification": "DEVICE_OPERATION",
-      "reason": "Method metadata and bounded1-14/17/19-30/33-35 subset; other source methods remain gaps.",
+      "reason": "Method metadata and bounded1-14/17-30/33-35 subset; other source methods remain gaps.",
       "cli_topics": [
         "home",
         "profile"

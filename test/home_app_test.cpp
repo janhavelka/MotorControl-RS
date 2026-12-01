@@ -148,19 +148,19 @@ ESS::HomePrerequisites installed(bool expectedValid = true) {
     assert(inspectHomeQualification(p,valid) && valid == expectedValid); return p;
 }
 void qualify(bool oldHomed = false, int method = 35, uint16_t inputs = 0, uint16_t polarity = 0) {
-    const bool limit = method == 1 || method == 2 || method == 17;
+    const bool limit = method == 1 || method == 2 || method == 17 || method == 18;
     const bool origin = (method >= 3 && method <= 6) || (method >= 19 && method <= 22);
     const bool positive = (method >= 7 && method <= 10) || (method >= 23 && method <= 26);
     const bool negative = (method >= 11 && method <= 14) || (method >= 27 && method <= 30);
     if (positive || negative) command("@88 wiring x1 connected\n");
     if (limit || origin || positive || negative) command("@89 wiring x0 connected\n");
-    checkedBaseline(method,oldHomed,polarity,(origin || positive || negative) ? 1 : limit ? (method == 2 ? 2 : 3) : 0,inputs,positive ? 2 : negative ? 3 : 0);
+    checkedBaseline(method,oldHomed,polarity,(origin || positive || negative) ? 1 : limit ? (method == 2 || method == 18 ? 2 : 3) : 0,inputs,positive ? 2 : negative ? 3 : 0);
     auto qualification = supplied(method);
-    if (limit) qualification.availableInputs = method == 2 ? 2 : 4;
+    if (limit) qualification.availableInputs = method == 2 || method == 18 ? 2 : 4;
     if (origin) qualification.availableInputs = 1;
     if (positive) qualification.availableInputs = 3;
     if (negative) qualification.availableInputs = 5;
-    if (method == 17 || (method >= 19 && method <= 30)) qualification.indexQualified = false;
+    if (method >= 17 && method <= 30) qualification.indexQualified = false;
     const auto writes = hardware.writes; assert(installHomeQualification(qualification));
     assert(hardware.writes == writes && installed().qualifiedMethod == static_cast<ESS::HomingMethod>(method));
     baselineWrites = hardware.writes;
@@ -178,12 +178,12 @@ void limitBranchesThroughPublicAndConsoleRoutes() {
     // Physical PDF32,33,50-51: inactive1/17 search negative, inactive2
     // positive; all reverse onto the effective release edge. Active branches
     // start directly at low speed. The drive owns that path, not these samples.
-    for (const int method : {1,2,17}) for (const bool active : {false,true})
+    for (const int method : {1,2,17,18}) for (const bool active : {false,true})
         for (const bool console : {false,true}) {
             fresh(); qualify(true,method,active ? 1 : 0,1);
             const auto qualification = installed();
-            assert(qualification.inputFunctions[0] == (method == 2 ? 2 : 3));
-            assert(qualification.indexQualified == (method != 17));
+            assert(qualification.inputFunctions[0] == (method == 2 || method == 18 ? 2 : 3));
+            assert(qualification.indexQualified == (method < 17));
             uint32_t id = 0;
             if (console) {
                 command("@80 home " + std::to_string(method) + " 60 30 100 zero\n");
@@ -454,7 +454,7 @@ void limitAssistedAdmissionUsesBothInputs() {
     }
 }
 void switchAdmissionUsesCheckedFacts() {
-    for (const int method : {1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,19,20,21,22,23,24,25,26,27,28,29,30}) {
+    for (const int method : {1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30}) {
         fresh(); qualify(false,method); const auto qualified = installed();
         for (unsigned fault = 0; fault < 12; ++fault) {
             auto candidate = qualified;
@@ -472,7 +472,7 @@ void switchAdmissionUsesCheckedFacts() {
             if (fault == 11) candidate.qualifiedUs = hardware.time + 1;
             assert(!installHomeQualification(candidate) && !sentCount());
         }
-        if (method != 17 && method < 19) {
+        if (method < 17) {
             auto noIndex = qualified; noIndex.indexQualified = false;
             assert(!installHomeQualification(noIndex) && !sentCount());
         } else assert(!qualified.indexQualified);
@@ -486,7 +486,7 @@ void switchAdmissionUsesCheckedFacts() {
             if (fault == 5) candidate.rampTime = 29;
             if (fault == 6) candidate.rampTime = 2001;
             if (fault == 7) candidate.offset = 1;
-            if (fault == 8) candidate.method = ESS::HomingMethod::METHOD_18;
+            if (fault == 8) candidate.method = ESS::HomingMethod::COLLISION_MINUS_1;
             uint32_t unchanged = 77;
             assert(!submitHome(candidate,unchanged) && unchanged == 77 && !sentCount());
         }
@@ -509,7 +509,7 @@ void switchAdmissionUsesCheckedFacts() {
     }
 }
 void switchFailuresAndInterruption() {
-    for (const int method : {1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,19,20,21,22,23,24,25,26,27,28,29,30}) for (unsigned scenario = 0; scenario < 11; ++scenario) {
+    for (const int method : {1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30}) for (unsigned scenario = 0; scenario < 11; ++scenario) {
         fresh(); qualify(true,method,1); const auto id = admit(method);
         if (scenario != 0) reply(id);
         if (scenario > 1) reply(id);
@@ -884,8 +884,8 @@ void productionAndFixtureGates() {
         assert(host(app).startHome(app,2,1,mismatch,unchanged) == Probe::Action::INVALID);
         assert(unchanged == 77 && !sentCount() && !app->owner.pending() && !axisReserved(*app,1));
     }
-    for (int method : {18,-4,-3,-2,-1,0,15,16,31,32,36}) {
-        const auto expected = method == 18 || method < 0 ? Probe::Action::UNRESOLVED : Probe::Action::INVALID;
+    for (int method : {-4,-3,-2,-1,0,15,16,31,32,36}) {
+        const auto expected = method < 0 ? Probe::Action::UNRESOLVED : Probe::Action::INVALID;
         assert(host(app).startHome(app,2,1,request(method),unchanged) == expected);
         assert(unchanged == 77 && !sentCount() && !app->owner.pending());
         const std::string command = "@" + std::to_string(method + 100) + " home " + std::to_string(method) + " 60 30 100 zero\n";
@@ -1603,7 +1603,7 @@ void emitQualificationReplies() {
     emit("@815 position-clear qualification revoke");
 }
 void emitConsoleResults() {
-    for (const int method : {1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35}) {
+    for (const int method : {1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35}) {
         fresh(); qualify(false,method); const auto id = admit(method); reply(id); reply(id);
         if (method != 35) reply(id,observed(4));
         reply(id,observed(3)); reply(id,words(0,0));

@@ -133,7 +133,7 @@ QUALIFICATION_REFUSALS = QUALIFICATION_FACT_REFUSALS | frozenset({
     "mapping_not_recorded", "mapping_contradicts_record",
     "stored_ramp_out_of_range", "stored_word_differs", "axis_configuration_unknown", "qualification_rejected", "qualification_required",
     "busy", "axis_conflict", "unavailable", "invalid", "unresolved", "unimplemented", "invalid_arguments", "invalid_address", "failed"})
-SWITCH_HOME_METHODS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30)
+SWITCH_HOME_METHODS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30)
 
 
 def qualification_arguments(command: str, tokens: tuple[str, ...]) -> None:

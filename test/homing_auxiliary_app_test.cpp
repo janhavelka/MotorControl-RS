@@ -270,7 +270,7 @@ void testConsoleAndHomeQualificationBoundary() {
     assert(!rejected && rejected.detail == static_cast<int32_t>(ESS::HomeError::STALE_CONFIGURATION) && guarded.operationId == 987);
     assert(startHome(app, 22, 1, home, unchanged) != Probe::Action::OK && unchanged == 77 && hardware.writes == writes);
     for (int method : {33, 34, 35}) assert(ESS::homeMethod(static_cast<ESS::HomingMethod>(method))->support == ESS::HomeSupport::IMPLEMENTED);
-    for (int method : {-4, -3, -2, -1, 18}) {
+    for (int method : {-4, -3, -2, -1}) {
         home.method = static_cast<ESS::HomingMethod>(method);
         assert(startHome(app, 23, 1, home, unchanged) == Probe::Action::UNRESOLVED && hardware.writes == writes);
     }

@@ -236,7 +236,7 @@ void homeFactsAreNamed() {
                              "@24 home qualification install 33 4 30 100", "@25 home qualification revoke extra", "@26 home qualification all"}) {
         command(line); saying("\"result\":\"invalid_arguments\"");
     }
-    command("@27 home qualification install 18 60 30 100 mechanics"); saying("\"result\":\"unresolved\"");
+    command("@27 home qualification install -1 60 30 100 mechanics"); saying("\"result\":\"unresolved\"");
     command("@28 home qualification install 15 60 30 100 mechanics"); saying("\"result\":\"invalid\"");
     assert(wire.size() == frames);
     command("@29 home qualification"); saying("\"present\":false");

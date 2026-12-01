@@ -3507,7 +3507,7 @@
         {
           "name": "METHOD_18",
           "value": 18,
-          "description": "Method 18: reference positive limit; use cited diagrams for starting-state-dependent paths. Prose and drawn trajectory agree on the positive limit; only the figure captions say negative. Confirm on a switch fixture.",
+          "description": "Method 18: reference positive limit; use cited diagrams for starting-state-dependent paths. Prose, drawn trajectory and the standalone 05 switch experiment agree on the positive limit; the figure captions saying negative are a caption error.",
           "pages": [
             51
           ]

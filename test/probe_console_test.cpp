@@ -1751,9 +1751,11 @@ void testHomeRoutesAndDescriptors() {
     f.contains("\"method\":1,\"support\":\"implemented\",\"inputs\":4,\"index\":true,\"moves\":true,\"reason\":6");
     f.contains("\"method\":2,\"support\":\"implemented\",\"inputs\":2,\"index\":true,\"moves\":true,\"reason\":7");
     f.contains("\"method\":17,\"support\":\"implemented\",\"inputs\":4,\"index\":false,\"moves\":true,\"reason\":8");
+    f.contains("\"method\":18,\"support\":\"implemented\",\"inputs\":2,\"index\":false,\"moves\":true,\"reason\":33");
     f.contains("\"6\":\"negative_limit_then_index\"");
     f.contains("\"7\":\"positive_limit_then_index\"");
     f.contains("\"8\":\"negative_limit_release\"");
+    f.contains("\"33\":\"positive_limit_release\"");
     const struct { int method, reason, inputs; bool index; const char* description; } origins[] = {
         {3,9,1,true,"origin_falling_negative_then_index"},
         {4,10,1,true,"origin_rising_positive_then_index"},
@@ -1789,7 +1791,7 @@ void testHomeRoutesAndDescriptors() {
         f.contains(reason.c_str());
     }
     assert(!f.homes && !f.probes && f.lines.back().size() < Probe::OUTPUT_CAPACITY);
-    send(c, "@10 caps\n"); f.contains("\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35]");
+    send(c, "@10 caps\n"); f.contains("\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35]");
     send(c, "@2 home 35 60 30 100 zero\n");
     assert(f.homes == 1 && f.homeRequest.method == Ess::HomingMethod::METHOD_35 && f.homeRequest.configurationGeneration == 3);
     send(c, "@3 home 33 5 300 2000 zero 2\n");
@@ -2646,14 +2648,12 @@ void homeReadFixtures(bool print = false) {
     const uint8_t unknown[] = {1,3,14,0xFF,0xFF,0xFF,0xFC,0xF1,0x23,0xE2,0x34,0xD3,0x45,0xC4,0x56,0xB5,0x67,0x38,1};
     const uint8_t zero[] = {1,3,14,0,7,0,35,0,60,0,30,0,100,0,0,0,0,0xCE,0x1E};
     const uint8_t exception[] = {1,0x83,2,0xC0,0xF1};
-    uint8_t unresolved[19]; std::memcpy(unresolved,normal,sizeof(unresolved)); unresolved[6] = 18;
-    sealTypedReply(unresolved,sizeof(unresolved));
-    for (const char* name : {"success","unknown","implemented","unresolved","exception","cancelled","deadline"}) {
+    for (const char* name : {"success","unknown","implemented","exception","cancelled","deadline"}) {
         ReadTarget target; target.id = target.address = 1; target.generation = 9;
         Ess::ReadContext c; assert(Ess::prepareHomingParameters(c,target,100,3,100,1000));
         ReadEvent event; event.target = target; event.operationId = 100;
         event.frame = !std::strcmp(name,"unknown") ? unknown : !std::strcmp(name,"implemented") ? zero :
-            !std::strcmp(name,"unresolved") ? unresolved : !std::strcmp(name,"exception") ? exception : normal;
+            !std::strcmp(name,"exception") ? exception : normal;
         event.length = !std::strcmp(name,"exception") ? sizeof(exception) : sizeof(normal);
         event.qualified = true; event.earliestUs = 200; event.latestUs = 220; event.txAccepted = 8;
         uint64_t delivered = 230;

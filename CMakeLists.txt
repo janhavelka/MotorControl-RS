@@ -84,21 +84,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             target_compile_options(codec_independent_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic)
         endif()
         add_test(NAME codec_independent COMMAND codec_independent_test)
-        # Method 18 bench experiment image: Homing.cpp compiled with the
-        # experiment flag; the executable's copy takes precedence over the
-        # archive's object. Production builds never define the flag.
-        add_executable(homing_method18_experiment_test test/homing_method18_experiment_test.cpp
-            src/profiles/ess_rs/Homing.cpp)
-        target_link_libraries(homing_method18_experiment_test PRIVATE MotorControlRS)
-        target_compile_definitions(homing_method18_experiment_test PRIVATE MOTORCONTROLRS_METHOD18_EXPERIMENT=1)
-        set_target_properties(homing_method18_experiment_test PROPERTIES
-            CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
-        if(MSVC)
-            target_compile_options(homing_method18_experiment_test PRIVATE /UNDEBUG)
-        else()
-            target_compile_options(homing_method18_experiment_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic)
-        endif()
-        add_test(NAME homing_method18_experiment COMMAND homing_method18_experiment_test)
         # Keep source membership explicit while grouping identical fixture
         # dependencies so console/owner edits stay consistent within each group.
         foreach(suite human_console probe_console host_console communication_console debug_session

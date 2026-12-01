@@ -41,14 +41,7 @@ const HomeMethodDescriptor METHODS[HOME_METHOD_COUNT] = {
     {HomingMethod::METHOD_13, HomeSupport::IMPLEMENTED, 5, true, true, "origin rising then first internal Z in positive low-speed direction; qualified origin and negative limit and index required"},
     {HomingMethod::METHOD_14, HomeSupport::IMPLEMENTED, 5, true, true, "origin falling then first internal Z in negative low-speed direction; qualified origin and negative limit and index required"},
     {HomingMethod::METHOD_17, HomeSupport::IMPLEMENTED, 4, false, true, "negative-limit release in positive low-speed direction; qualified limit required, no index"},
-#if MOTORCONTROLRS_METHOD18_EXPERIMENT
-    // Bench experiment image only (standalone 05, wired bench 12 H11): both
-    // limit roles are required so that neither hypothesis' input revokes the
-    // home. No production build or CI job defines this flag.
-    {HomingMethod::METHOD_18, HomeSupport::IMPLEMENTED, 6, false, true, "method 18 experiment image: sampled limit input under test"},
-#else
-    {HomingMethod::METHOD_18, HomeSupport::UNRESOLVED, 2, false, true, "heading, prose and trajectory say positive limit; negative-limit figure captions look like a caption error; sampled firmware input needs a switch fixture"},
-#endif
+    {HomingMethod::METHOD_18, HomeSupport::IMPLEMENTED, 2, false, true, "positive-limit release in negative low-speed direction; qualified limit required, no index (standalone 05 switch experiment)"},
     {HomingMethod::METHOD_19, HomeSupport::IMPLEMENTED, 1, false, true, "origin falling in negative low-speed direction; qualified origin required, no index"},
     {HomingMethod::METHOD_20, HomeSupport::IMPLEMENTED, 1, false, true, "origin rising in positive low-speed direction; qualified origin required, no index"},
     {HomingMethod::METHOD_21, HomeSupport::IMPLEMENTED, 1, false, true, "origin falling in positive low-speed direction; qualified origin required, no index"},

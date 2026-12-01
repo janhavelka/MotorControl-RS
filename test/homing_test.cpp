@@ -78,8 +78,7 @@ void testDescriptorsAndNoTraffic() {
         assert(Ess::homeMethod(d->method) == d && d->requiredInputs == inputs[i] && d->reason && *d->reason);
         assert(d->requiresIndex == ((values[i] >= 1 && values[i] <= 14) || values[i] == 33 || values[i] == 34));
         assert(d->moves == (values[i] != 35));
-        if (values[i] >= 33 || (values[i] >= 1 && values[i] <= 14) || values[i] == 17 ||
-            (values[i] >= 19 && values[i] <= 30))
+        if (values[i] >= 33 || (values[i] >= 1 && values[i] <= 14) || (values[i] >= 17 && values[i] <= 30))
             assert(d->support == Ess::HomeSupport::IMPLEMENTED);
         else {
             const Saved<Ess::HomeContext> saved(c);
@@ -481,7 +480,12 @@ const SwitchCase LIMIT_CASES[] = {
     // Independently reviewed p50-51: inactive -H to negative rising then +L;
     // active directly +L. Stop at negative falling, with no Z dependency.
     {Ess::HomingMethod::METHOD_17, {3,0}, 4, false,
-        {1,16,0,49,0,6,12,0,17,0,60,0,30,0,100,0,0,0,0,0x01,0xA7}}
+        {1,16,0,49,0,6,12,0,17,0,60,0,30,0,100,0,0,0,0,0x01,0xA7}},
+    // Mirror of 17, p51-52 and the standalone 05 switch experiment: inactive
+    // +H to positive rising then -L; active directly -L. Stop at positive
+    // falling, with no Z dependency.
+    {Ess::HomingMethod::METHOD_18, {2,0}, 2, false,
+        {1,16,0,49,0,6,12,0,18,0,60,0,30,0,100,0,0,0,0,0x0E,0xE3}}
 };
 // Each method word and CRC was derived separately from physical PDF p34-37,
 // p52-55 and the documented FC10 window; no production builder supplies it.
@@ -1050,7 +1054,7 @@ static void testPerMethodForbiddenInputs() {
     using M = Ess::HomingMethod;
     const uint16_t ORIGIN = 1, POSITIVE = 2, NEGATIVE = 4;
     const struct { M method; uint8_t required; uint16_t forbidden; } rows[] = {
-        {M::METHOD_1, 4, POSITIVE}, {M::METHOD_2, 2, NEGATIVE}, {M::METHOD_17, 4, POSITIVE},
+        {M::METHOD_1, 4, POSITIVE}, {M::METHOD_2, 2, NEGATIVE}, {M::METHOD_17, 4, POSITIVE}, {M::METHOD_18, 2, NEGATIVE},
         {M::METHOD_3, 1, 6}, {M::METHOD_4, 1, 6}, {M::METHOD_5, 1, 6}, {M::METHOD_6, 1, 6},
         {M::METHOD_19, 1, 6}, {M::METHOD_20, 1, 6}, {M::METHOD_21, 1, 6}, {M::METHOD_22, 1, 6},
         {M::METHOD_7, 3, NEGATIVE}, {M::METHOD_8, 3, NEGATIVE}, {M::METHOD_9, 3, NEGATIVE}, {M::METHOD_10, 3, NEGATIVE},
@@ -1163,9 +1167,10 @@ static void testWriteReplyClassification() {
     assert(started.execution == ActionExecution::UNKNOWN && started.state == ActionState::ACTIVE);
     consume(started, 3); consume(started);
     assert(started.completion == ActionCompletion::OBSERVED && started.outcome == ActionOutcome::UNCONFIRMED_RESPONSE && started.uncertain);
-    // H-04: method 18 stays guarded; only its explanation changes.
+    // H-04, standalone 05: the switch experiment confirmed the positive limit.
     const auto* method18 = Ess::homeMethod(Ess::HomingMethod::METHOD_18);
-    assert(method18 && method18->support == Ess::HomeSupport::UNRESOLVED && std::strstr(method18->reason, "caption"));
+    assert(method18 && method18->support == Ess::HomeSupport::IMPLEMENTED && method18->requiredInputs == 2 &&
+           !method18->requiresIndex && method18->moves);
 }
 // A plausible trigger echo permits reads, never acknowledgement or a reference.
 static void testUnconfirmedTriggerObservation() {

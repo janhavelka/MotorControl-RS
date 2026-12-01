@@ -703,7 +703,7 @@ void testHomingParameterMembershipIsNotExecutableSupport() {
         assert(out.rawMethod == code && out.methodKnown == known);
         if (known) {
             assert(static_cast<uint16_t>(out.method) == code);
-            assert(out.methodSupport == (code == 18 ? HomeSupport::UNRESOLVED : HomeSupport::IMPLEMENTED));
+            assert(out.methodSupport == HomeSupport::IMPLEMENTED);
         } else assert(out.methodSupport == HomeSupport::UNRESOLVED);
     }
     for (uint16_t auxiliary : {uint16_t(0),uint16_t(7),uint16_t(11),uint16_t(12),uint16_t(0xFFFF)}) {
@@ -720,7 +720,7 @@ void testHomingParameterMembershipIsNotExecutableSupport() {
         if (method->support == HomeSupport::IMPLEMENTED) ++implemented;
         else if (method->support == HomeSupport::UNIMPLEMENTED) ++pending; else ++unresolved;
     }
-    assert(implemented == 30 && pending == 0 && unresolved == 5);
+    assert(implemented == 31 && pending == 0 && unresolved == 4);
 }
 void testHomingParameterPreparationAndPublicationFailuresPreserveOutput() {
     ReadContext output = homingParameters(); const Saved<ReadContext> unchanged(output);
