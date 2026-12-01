@@ -1,0 +1,1749 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "id": "lichuan_lc57bk_rs485",
+    "namespace": "MotorControlRS::Lichuan_LC57BK_RS485",
+    "models": "LC57BK-R (open loop) and LC57BK-RC (closed loop) only. Exact nameplate, firmware, encoder and brake are unobserved. The family model ledger distinguishes all eight listing selections from the 82N230 manufacturer candidate.",
+    "revision": "LC-USER V1.1 / 20250517 in filename only. Internal revision table blank. LC-OP revision unstated. Compatibility with an installed drive requires fixture evidence.",
+    "release_support": false,
+    "listing_candidates": [
+      "LC57BK-R-56N100",
+      "LC57BK-RC-56N100",
+      "LC57BK-R-82N220",
+      "LC57BK-RC-82N220",
+      "LC57BK-R-102N300",
+      "LC57BK-RC-102N300",
+      "LC57BK-R-112N350",
+      "LC57BK-RC-112N350"
+    ]
+  },
+  "sources": {
+    "registers": "lichuan_lc57bk_rs485_registers.json",
+    "models": "lichuan_lc57bk_rs485_models.json",
+    "vectors": "lichuan_lc57bk_rs485_vectors.json",
+    "manifest": "lichuan_lc57bk_rs485_sources.json",
+    "review": "13_lichuan_lc57bk_rs485.md"
+  },
+  "defaults": {
+    "implementation": "NOT_IMPLEMENTED",
+    "native": "NOT_TESTED",
+    "hardware": "NOT_TESTED",
+    "api": null,
+    "cli": null,
+    "fixture": null,
+    "source_fields": "For each numeric address, join the registers ledger by address. It supplies the printed PA label, description, range, access, null default, exact parameter-table pages and row-specific issues. Use wire addresses even where narrative PA numbers differ. Sources resolve by manifest ID to revision, original path and SHA-256.",
+    "access_contract": "READ_WRITE covers both a typed read and a separate explicit candidate write with checked readback. READ covers observations only. ACTION has explicit prerequisites and effects. EXTERNAL has no serial request for the physical event. UNAVAILABLE describes a requested operation lacking an established serial representation.",
+    "persistence": "Persistence scope and activation delay are unresolved for settings. Read active values, separate volatile writes from explicit save and verify durability after a controlled restart.",
+    "transaction": "Correlate exact unicast address, function, length, byte count, CRC and echo. FC03 returns words, FC06 echoes the request, FC10 echoes start/count. Local echo has no independent origin. Partial/lost writes retain unknown execution, including a prefix of a staged operation. No automatic replay. An acknowledgement never proves movement or completion.",
+    "units": "Native words use the source range without rounding. Unknown scales, signed representations, coordinate origins or path policy prevent dependent common conversions before TX. Wire words are 16 bits, big endian. Native position pairs have the low word at the lower address. Command pulses and encoder counts require separate scales.",
+    "timing": "There is no established device-wide response bound, inter-command interval, atomic grouped snapshot, completion time or keepalive. The application supplies immutable deadlines, arbitration, RX framing and stop service.",
+    "verification": "Current checks cover research metadata, published frame syntax and access policy on the host. A later codec test, sequence test or named fixture record is required to change its own evidence field."
+  },
+  "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D06", "LC-D07", "LC-D08", "LC-D09", "LC-D10", "LC-D11", "LC-D12", "LC-D13", "LC-D14", "LC-D15", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
+  "wire_policy": {
+    "unicast": [1, 247],
+    "functions": [3, 6, 16],
+    "word_order": "low_word_first",
+    "fc03_windows": [
+      [16, 1],
+      [2, 2],
+      [6, 18],
+      [25, 16],
+      [47, 2],
+      [54, 1],
+      [768, 1],
+      [779, 1],
+      [781, 1],
+      [786, 4],
+      [791, 1],
+      [793, 1],
+      [9216, 1],
+      [9217, 1],
+      [9219, 1],
+      [9225, 3],
+      [9228, 7],
+      [9235, 2],
+      [9728, 7],
+      [9736, 7],
+      [9744, 7],
+      [9752, 7],
+      [9760, 7],
+      [9768, 7],
+      [9776, 7],
+      [9784, 7]
+    ],
+    "fc03_example_windows": [
+      [786, 2]
+    ],
+    "pair_starts": [786, 788, 9220, 9229, 9729, 9737, 9745, 9753, 9761, 9769, 9777, 9785],
+    "fc06_settings": [2, 3, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 47, 48, 768, 9216, 9225, 9226, 9227, 9228, 9231, 9232, 9233, 9234, 9235, 9236, 9728, 9731, 9732, 9733, 9734, 9736, 9739, 9740, 9741, 9742, 9744, 9747, 9748, 9749, 9750, 9752, 9755, 9756, 9757, 9758, 9760, 9763, 9764, 9765, 9766, 9768, 9771, 9772, 9773, 9774, 9776, 9779, 9780, 9781, 9782, 9784, 9787, 9788, 9789, 9790],
+    "fc06_actions": [
+      {
+        "address": 8,
+        "values": [0, 1]
+      },
+      {
+        "address": 1008,
+        "values": [1]
+      },
+      {
+        "address": 1009,
+        "values": [1]
+      },
+      {
+        "address": 9218,
+        "values": [0, 16, 17, 18, 19, 20, 21, 22, 23, 32, 33, 48, 49, 50, 51, 52, 53, 54, 55, 56, 64, 80, 81, 82, 83, 84, 85, 86, 87, 88, 128]
+      }
+    ],
+    "fc06_commissioning": [54],
+    "fc10_example_windows": [
+      [9728, 6],
+      [9225, 3],
+      [9228, 7],
+      [9729, 2]
+    ],
+    "fc10_table_windows": [
+      [9728, 7],
+      [9736, 6],
+      [9736, 7],
+      [9737, 2],
+      [9744, 6],
+      [9744, 7],
+      [9745, 2],
+      [9752, 6],
+      [9752, 7],
+      [9753, 2],
+      [9760, 6],
+      [9760, 7],
+      [9761, 2],
+      [9768, 6],
+      [9768, 7],
+      [9769, 2],
+      [9776, 6],
+      [9776, 7],
+      [9777, 2],
+      [9784, 6],
+      [9784, 7],
+      [9785, 2],
+      [9229, 2]
+    ],
+    "guarded_writes": [9219, 9220, 9221, 9222, 9223, 9224],
+    "max_tx_bytes": 23,
+    "max_rx_bytes": 41
+  },
+  "wire_basis": {
+    "fc03": "LC-USER §§4 and 6.1 (pp6–10,17). One printed 0x0312/2 example. The other windows in the source review are host-selected, contiguous, side-effect-reviewed reads. Admit pair-complete subranges only. Read 0x0008 as an enable setting; exclude reads of 0x2402, 0x03F0 and 0x03F1.",
+    "fc06": "LC-USER §§4,5.1,5.5,5.6,6.2. The scalar address list is reviewed for codec shape only. Typed writes validate the particular field, terminal, mask, calibration, machine state and variant. Actions and communication changes take dedicated routes, and FC06 never writes pair halves.",
+    "fc10": "LC-USER pp8–10,16,18 and LC-OP pp5–6. The published requests show four distinct FC10 windows. Other windows derive from section 6.3 and contiguous RW members of the same record. Admit exact FC10 windows only. Preserve stride holes. Host limits of 18 read words and seven write words do not claim device maxima or all-or-none execution.",
+    "exceptions": "LC-USER §6.4 p19 labels 02 illegal address, 03 illegal data, 04 execution refused. Other exception bytes retain unknown execution. Reject printed 01 06 04 10 00. Independently derived 01 86 04 43 A3 is not a vendor snapshot.",
+    "evidence": "Named stages are future owners. Exact SHA-256 and revision metadata come from sources.manifest. Per-operation sources are physical page numbers. Current schema selects no default target, drive state, timing or restoration."
+  },
+  "operations": [
+    {
+      "id": "probe",
+      "label": "Bounded responsiveness probe",
+      "addresses": [16],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 17}
+      ],
+      "access": "READ",
+      "effects": "The manual documents the subdivision register and FC03. The host selects a non-changing one-word read as its probe and infers endpoint responsiveness from a validated reply.",
+      "prerequisites": "Known tuple and address; request exactly 0x0010/1.",
+      "completion": "Validated FC03 reports responsiveness only. Scans and identity claims have separate policies.",
+      "stage": "02b",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D01", "LC-D06", "LC-D12", "LC-D15"]
+    },
+    {
+      "id": "identity",
+      "label": "Automatic manufacturer, model, revision and encoder identity",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 3},
+        {"source_id": "LC-USER", "pdf_page": 4},
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 17}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "No protocol identity register is established. The eight listing selections are candidates.",
+      "prerequisites": "Take the variant and firmware from independent fixture evidence. 82N230 is distinct from 82N220 until confirmed.",
+      "completion": "A compatible reply, encoder setting or loop-mode selection cannot identify hardware.",
+      "stage": "03",
+      "documentation": "NOT_DOCUMENTED",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D01", "LC-D10", "LC-D13", "LC-D15"]
+    },
+    {
+      "id": "read_words",
+      "label": "Sparse FC03 reads and pair-complete subranges",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 17}
+      ],
+      "access": "READ",
+      "effects": "Read the exact windows in wire_policy. The p17 fixture reads two words starting at 0x0312.",
+      "prerequisites": "Known unicast tuple, series-specific address policy, expectation and output capacity.",
+      "completion": "Check exact slave/function/byte count/length/CRC before publishing. Retain raw exceptions.",
+      "stage": "02",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D05", "LC-D09", "LC-D15"]
+    },
+    {
+      "id": "write_word",
+      "label": "Checked FC06 scalar requests and named action echoes",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 15},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 17},
+        {"source_id": "LC-USER", "pdf_page": 18}
+      ],
+      "access": "ACTION",
+      "effects": "Build only an admitted scalar, dedicated action or commissioned address change. Never join separate writes to manufacture a pair.",
+      "prerequisites": "Choose explicit operation and validated value. Exclude paired halves and disputed writes.",
+      "completion": "Normal reply echoes all request fields; an identical local echo has unresolved origin.",
+      "stage": "02",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D05", "LC-D07", "LC-D14", "LC-D15"]
+    },
+    {
+      "id": "write_words",
+      "label": "Checked FC10 group and complete pair requests",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 18}
+      ],
+      "access": "ACTION",
+      "effects": "Use exact reviewed record windows. Keep published fixtures separate from table-derived groupings.",
+      "prerequisites": "Consecutive reviewed RW words, no gap, no isolated half, one coherent candidate before first write.",
+      "completion": "Normal reply returns the requested start and count. Acceptance does not establish atomic application or motion.",
+      "stage": "02",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D15"]
+    },
+    {
+      "id": "exception_codes",
+      "label": "Modbus exception replies",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "READ",
+      "effects": "Decode the raw exception byte after validating function OR 0x80.",
+      "prerequisites": "Correlate to one transmitted request. The printed FC06 exception sample has the wrong function and CRC.",
+      "completion": "02/03/04 classify a documented rejection; preserve any other code with execution unknown.",
+      "stage": "02",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D05"],
+      "choices": {
+        "2": "illegal address",
+        "3": "illegal data",
+        "4": "execution refused"
+      }
+    },
+    {
+      "id": "half_current",
+      "label": "Half-current delay and ratio",
+      "addresses": [2, 3],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Adjust half-current behavior in native values; the time and ratio units are unstated.",
+      "prerequisites": "Reserve the addressed axis, read prior settings and inhibit physical and serial starts during the update.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": []
+    },
+    {
+      "id": "motor_identification",
+      "label": "Motor parameter self-identification",
+      "addresses": [6],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Enabling can identify the motor and configure current gains; p19 gives an operator troubleshooting procedure.",
+      "prerequisites": "Explicit commissioning and quiescence. Never invoke identification as recovery.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": [],
+      "choices": {
+        "0": "Do not identify automatically; use default current gains",
+        "1": "Automatic identification and current gain configuration"
+      }
+    },
+    {
+      "id": "direction_level",
+      "label": "Forward direction level",
+      "addresses": [7],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changing polarity can reinterpret coordinates. Numeric 0/1 direction meaning is unspecified.",
+      "prerequisites": "Explicit native-level setting only. Invalidate prior origin and dependent target generation.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "AMBIGUOUS",
+      "availability": "DOCUMENTED",
+      "issue_ids": [],
+      "choices": {
+        "0": "level zero, shaft direction unresolved",
+        "1": "level one, shaft direction unresolved"
+      }
+    },
+    {
+      "id": "default_enable",
+      "label": "Default enable level",
+      "addresses": [8],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes the configured default enable. Immediate holding and external-input precedence are unresolved.",
+      "prerequisites": "Read 0x0008/1 and alarm-clear-on-enable first. No ordinary FC06 writer for enable or incidental changes.",
+      "completion": "Readback establishes the setting. Commanded torque, release and a cleared alarm need separate evidence.",
+      "stage": "04",
+      "documentation": "AMBIGUOUS",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D11"],
+      "choices": {
+        "0": "default disabled",
+        "1": "default enabled"
+      }
+    },
+    {
+      "id": "enable_release",
+      "label": "Immediate serial enable and release",
+      "addresses": [8],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "Default enable is not an established immediate serial torque command. DI function 45 is a physical release signal.",
+      "prerequisites": "No generic enable/disable mapping until immediate effect, alarm-clear coupling and DI precedence are established.",
+      "completion": "Refuse the requested guarantee before TX.",
+      "stage": "04",
+      "documentation": "AMBIGUOUS",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D11", "LC-D17"]
+    },
+    {
+      "id": "loop_gains",
+      "label": "Current, position and velocity gains and feedforward",
+      "addresses": [9, 10, 11, 12, 13, 14, 15],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Each word is a separate native setting. Keep Kp/Ki, Kvff and Kaff distinct; source units are unspecified.",
+      "prerequisites": "Use a selected tuning word, explicit commissioning, prior read, and a quiescent motor. Do not follow the whine remedy automatically.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09b",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": []
+    },
+    {
+      "id": "subdivision",
+      "label": "Command pulses per motor revolution",
+      "addresses": [16],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-OP", "pdf_page": 4}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes the command subdivision. It does not establish that the target or returned position words use it.",
+      "prerequisites": "Explicitly bind the scale and variant then invalidate origin and prepared targets after a possible write.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D01", "LC-D16"]
+    },
+    {
+      "id": "motor_currents",
+      "label": "Open-loop/standby current and closed-loop peak current",
+      "addresses": [17, 18],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-OP", "pdf_page": 4}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Per-mode current settings affect drive output. Source units are unspecified. These are configuration, not a torque mode.",
+      "prerequisites": "Factory-set values. Require explicit commissioning and actual applicable mode.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D10"]
+    },
+    {
+      "id": "encoder_lines",
+      "label": "Configured encoder line count",
+      "addresses": [19],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 3},
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "RW setting with a 4096-line / 16384-pulse example. Other encoder claims conflict.",
+      "prerequisites": "Require explicit RC hardware/encoder calibration. Do not identify a motor or change loop mode by inference. Invalidate scale and origin.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "CONFLICTING",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D01", "LC-D13", "LC-D16"]
+    },
+    {
+      "id": "fir_filter",
+      "label": "Position input FIR filter",
+      "addresses": [20],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes the native position-input FIR setting. Time units are unspecified.",
+      "prerequisites": "Reserve the addressed axis, read prior settings and inhibit physical and serial starts during the update.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09b",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": []
+    },
+    {
+      "id": "loop_mode",
+      "label": "Drive open/closed-loop selection",
+      "addresses": [21],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes control mode. A chosen mode does not add a physical encoder.",
+      "prerequisites": "Match the commissioned motor. Invalidate interpretation after an attempted change.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09a",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D01", "LC-D16"],
+      "choices": {
+        "0": "open loop",
+        "1": "closed loop"
+      }
+    },
+    {
+      "id": "home_timeout",
+      "label": "Homing time limit",
+      "addresses": [22],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Homing timeout is in ms. The printed range includes zero; its special meaning is unspecified.",
+      "prerequisites": "Read with power-on home and fault-detection mask. Do not infer the homing-timeout protection is enabled.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09d",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D18", "LC-D19"]
+    },
+    {
+      "id": "power_on_home",
+      "label": "Automatic homing on power-up",
+      "addresses": [23],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Setting 1 can cause motion at the next power-up.",
+      "prerequisites": "Explicit commissioning, appropriate home sensors and future-start scope. Do not change as part of motion setup.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09d",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D17", "LC-D19"],
+      "choices": {
+        "0": "disabled on power-up",
+        "1": "enabled on power-up"
+      }
+    },
+    {
+      "id": "following_error",
+      "label": "Position deviation alarm threshold",
+      "addresses": [25],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes threshold for deviation protection. Source unit and open-loop meaning are unresolved.",
+      "prerequisites": "Reserve the addressed axis, read prior settings and inhibit physical and serial starts during the update.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09d",
+      "documentation": "AMBIGUOUS",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D01", "LC-D18"]
+    },
+    {
+      "id": "vibration",
+      "label": "Low-speed vibration suppression coefficient",
+      "addresses": [26],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes native suppression setting; there is no physical-unit conversion.",
+      "prerequisites": "Reserve the addressed axis, read prior settings and inhibit physical and serial starts during the update.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09b",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": []
+    },
+    {
+      "id": "arrival_threshold",
+      "label": "Position arrival threshold",
+      "addresses": [27],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes native arrival threshold. This does not establish calibrated target or home tolerance.",
+      "prerequisites": "Reserve the addressed axis, read prior settings and inhibit physical and serial starts during the update.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09b",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D16", "LC-D19"]
+    },
+    {
+      "id": "brake_delays",
+      "label": "Brake application and release delays",
+      "addresses": [28, 29],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 7}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes separate native delays. Model/brake applicability and time units require qualification.",
+      "prerequisites": "Establish actual brake option, assigned brake output and connected load.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09d",
+      "documentation": "AMBIGUOUS",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D13", "LC-D17"]
+    },
+    {
+      "id": "clear_alarm_on_enable",
+      "label": "Alarm clearing on enable",
+      "addresses": [30],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Changes whether enable should clear alarms. Precedence during the documented reset sequence is unresolved.",
+      "prerequisites": "Commission only with explicit enable and fault handling policy.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09d",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D11"],
+      "choices": {
+        "0": "do not clear on enable",
+        "1": "clear on enable"
+      }
+    },
+    {
+      "id": "alarm_reset",
+      "label": "Explicit enable-affecting alarm reset",
+      "addresses": [8, 30],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "ACTION",
+      "effects": "After reading both settings, write 0 then 1 to 0x0008. May temporarily lose holding torque and ends default-enabled.",
+      "prerequisites": "Refuse if starting at 0 unless caller accepts ending at 1. Never fold into probe or transport recovery.",
+      "completion": "Track both writes independently. Alarm-clear observation requires qualified alarm status; a later alarm remains possible.",
+      "stage": "04",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D11"]
+    },
+    {
+      "id": "input_polarity",
+      "label": "Input polarity mask",
+      "addresses": [31],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 7}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Bits 0..3 select DI1..DI4. OFF=NC and ON=NO. Preserve unknown higher bits.",
+      "prerequisites": "Declare actual wiring and read assignments, mask and current levels; changes can immediately assert a function.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08", "LC-D17"],
+      "choices": {
+        "0": "DI1",
+        "1": "DI2",
+        "2": "DI3",
+        "3": "DI4"
+      }
+    },
+    {
+      "id": "output_polarity",
+      "label": "Output polarity mask",
+      "addresses": [32],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Bits 0..1 select DO1..DO2. OFF=NO and ON=NC. Higher bits remain raw.",
+      "prerequisites": "Declare connected load and quiescence. Update only reviewed mask bits under explicit control.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08"],
+      "choices": {
+        "0": "DO1",
+        "1": "DO2"
+      }
+    },
+    {
+      "id": "input_filters",
+      "label": "DI1 through DI4 filter time",
+      "addresses": [33, 35, 37, 39],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Each terminal has a separate filter setting; time units are unspecified.",
+      "prerequisites": "Use the selected terminal and qualified wiring. Changing filtering can affect motion-trigger detection.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D17"]
+    },
+    {
+      "id": "input_functions",
+      "label": "DI1 through DI4 function assignment",
+      "addresses": [34, 36, 38, 40],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-OP", "pdf_page": 3}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Configure one of four physical inputs. A range of 0..65535 includes undocumented encodings; zero is not a proven disable function.",
+      "prerequisites": "Declare NPN wiring, qualify actual assignment, polarity and level for the intended purpose. Block unsafe partial reassignment or already-active edges.",
+      "completion": "Checked readback confirms assignment only. A physical edge and its effect require separate observation.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08", "LC-D11", "LC-D17"],
+      "choices": {
+        "32": "internal position segment trigger",
+        "33": "home trigger",
+        "34": "stop",
+        "35": "positive JOG / speed-segment trigger",
+        "36": "negative JOG / speed-segment trigger",
+        "37": "positive limit",
+        "38": "negative limit",
+        "39": "origin",
+        "40": "segment selector CMD0",
+        "41": "segment selector CMD1",
+        "42": "segment selector CMD2",
+        "44": "pause",
+        "45": "motor release"
+      }
+    },
+    {
+      "id": "output_functions",
+      "label": "DO1 and DO2 function assignment",
+      "addresses": [47, 48],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Configure digital extension, alarm, brake, arrival or input mirrors. Alarm/brake/arrival are printed as default NC functions. Zero has no documented no-function meaning.",
+      "prerequisites": "Qualify the load, polarity and selected terminal. Do not invent a third output from extra state bits.",
+      "completion": "Readback establishes assigned function only; connected-load effects need fixture evidence.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08", "LC-D17"],
+      "choices": {
+        "1": "host digital output extension",
+        "2": "alarm output",
+        "4": "brake output",
+        "8": "position arrived",
+        "16": "mirror DI1",
+        "17": "mirror DI2",
+        "18": "mirror DI3",
+        "19": "mirror DI4"
+      }
+    },
+    {
+      "id": "input_states",
+      "label": "Digital input state",
+      "addresses": [779],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 10}
+      ],
+      "access": "READ",
+      "effects": "Publish raw 16-bit state. Bit0..Bit4 is printed for four terminals. Interpret only the four established DI terminals.",
+      "prerequisites": "Use checked unicast FC03 with the exact request and current tuple/binding.",
+      "completion": "A checked reply establishes only the addressed raw observation.",
+      "stage": "03",
+      "documentation": "CONFLICTING",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08", "LC-D17"],
+      "choices": {
+        "0": "DI1",
+        "1": "DI2",
+        "2": "DI3",
+        "3": "DI4"
+      }
+    },
+    {
+      "id": "output_states",
+      "label": "Digital output state",
+      "addresses": [781],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 10}
+      ],
+      "access": "READ",
+      "effects": "Publish raw 16-bit state. Bit0..Bit2 is printed for two outputs; unresolved bits have no named terminal.",
+      "prerequisites": "Use checked unicast FC03 with the exact request and current tuple/binding.",
+      "completion": "A checked reply establishes only the addressed raw observation.",
+      "stage": "03",
+      "documentation": "CONFLICTING",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08"],
+      "choices": {
+        "0": "DO1",
+        "1": "DO2"
+      }
+    },
+    {
+      "id": "output_extension",
+      "label": "Host digital output extension",
+      "addresses": [9216],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Bits 0 and 1 address DO1 and DO2. A write can switch the external load.",
+      "prerequisites": "Require that terminal's selected function 1, qualified load and polarity. Preserve output ownership and unknown bits.",
+      "completion": "Readback of the word and the separate output-state observation do not establish external switching.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D08", "LC-D17"],
+      "choices": {
+        "0": "DO1",
+        "1": "DO2"
+      }
+    },
+    {
+      "id": "external_input_events",
+      "label": "Physical stop, limit, origin, home, JOG, pause and release inputs",
+      "addresses": [34, 36, 38, 40, 779],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-OP", "pdf_page": 3}
+      ],
+      "access": "EXTERNAL",
+      "effects": "Physical terminal events affect motion subject to their function assignment and polarity.",
+      "prerequisites": "Read per-terminal settings and input levels; qualify the exact input needed. Unconnected wiring grants no bypass.",
+      "completion": "No serial pulse command is established. Observe the actual fixture event separately from configuration readback.",
+      "stage": "09c",
+      "documentation": "DOCUMENTED",
+      "availability": "EXTERNAL_ONLY",
+      "issue_ids": ["LC-D07", "LC-D08", "LC-D11", "LC-D17"]
+    },
+    {
+      "id": "external_segment_select",
+      "label": "Select and start a segment with external DI",
+      "addresses": [34, 36, 38, 40, 779],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 12}
+      ],
+      "access": "EXTERNAL",
+      "effects": "Use DI function 32 plus one to three CMD0..2 selector inputs (40/41/42). Select segment before triggering.",
+      "prerequisites": "Configure actual terminals, inhibit unintended triggers during staging and qualify external event ownership.",
+      "completion": "No serial simulation of a DI edge. Which moves occurred requires separate observation.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "EXTERNAL_ONLY",
+      "issue_ids": ["LC-D08", "LC-D17"],
+      "choices": {
+        "0": "CMD0..2 select segment 0 (CMD0 least significant)",
+        "1": "CMD0..2 select segment 1 (CMD0 least significant)",
+        "2": "CMD0..2 select segment 2 (CMD0 least significant)",
+        "3": "CMD0..2 select segment 3 (CMD0 least significant)",
+        "4": "CMD0..2 select segment 4 (CMD0 least significant)",
+        "5": "CMD0..2 select segment 5 (CMD0 least significant)",
+        "6": "CMD0..2 select segment 6 (CMD0 least significant)",
+        "7": "CMD0..2 select segment 7 (CMD0 least significant)"
+      }
+    },
+    {
+      "id": "fault_detection",
+      "label": "Fault-detection enable mask",
+      "addresses": [768],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Bits identify enabled detectors. Retain all other bits raw. P19 cites 16515 (0x4083) as a troubleshooting value, not a default. Never use as a cause register.",
+      "prerequisites": "Separate explicit protection change. Read current mask with appropriate device quiescence. Source range 1..65535 excludes zero.",
+      "completion": "Readback proves configuration only; phase-loss and home-timeout bits are absent from 0x4083.",
+      "stage": "09d",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D15", "LC-D18"],
+      "choices": {
+        "0": "overcurrent",
+        "1": "overvoltage",
+        "3": "phase loss",
+        "7": "position deviation",
+        "13": "homing timeout",
+        "14": "homing error"
+      }
+    },
+    {
+      "id": "fault_led",
+      "label": "Detailed alarm causes and manual remedies",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 19},
+        {"source_id": "LC-OP", "pdf_page": 7}
+      ],
+      "access": "EXTERNAL",
+      "effects": "Read the physical red LED pattern. Only a summary alarm bit is documented on the bus. Counts 5 and 6 are unspecified; LC-OP lists only its first six rows.",
+      "prerequisites": "Visually establish the actual pattern and model. Keep the fault cause independent from configuration, command outcome and link failure.",
+      "completion": "No serial detailed-fault register. Do not reset, re-home or factory-restore automatically.",
+      "stage": "03",
+      "documentation": "DOCUMENTED",
+      "availability": "EXTERNAL_ONLY",
+      "issue_ids": ["LC-D02", "LC-D14", "LC-D15", "LC-D18"],
+      "choices": {
+        "2": "overvoltage; check input supply voltage",
+        "3": "undervoltage; check input supply voltage; no mask bit documented",
+        "4": "phase loss; possible open motor lead; source directs factory service",
+        "7": "position deviation; check speed and stalled motor; applicability depends on feedback",
+        "8": "EEPROM fault; manual suggests parameter initialization, restart, then service if persistent",
+        "9": "home timeout; manual asks operator to check PA_055 against 16515",
+        "10": "home error; check homing parameters and switch, then explicit reset and re-home",
+        "steady_or_1": "overcurrent; steady red or one flash per three seconds. LC-USER discusses motor wiring and service if the fault persists. LC-OP directs factory service."
+      }
+    },
+    {
+      "id": "status",
+      "label": "Working and competing run-status words",
+      "addresses": [9217, 9219],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "READ",
+      "effects": "Return separate raw candidates. P8 uses 0x2401. P11 uses 0x2403 which is also Position N mode. Bit2 is command-complete / positioning-complete. No RUNNING bit.",
+      "prerequisites": "Raw reads need only binding. Typed status uses 0x2401 only. Its statusWordQualified fact defaults false and requires caller-supplied fixture evidence for the target, tuple and configuration generation. Revoke on change. Qualification leaves the separate Position N write guard in place.",
+      "completion": "No readiness, alarm or completion assertion while unqualified. A typed status sample remains time-bound and cannot prove a new action alone.",
+      "stage": "03",
+      "documentation": "CONFLICTING",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D07", "LC-D17", "LC-D19"],
+      "choices": {
+        "0": "ready",
+        "1": "alarm",
+        "2": "command complete / positioning complete",
+        "3": "home complete",
+        "4": "speed reached",
+        "5": "limit triggered"
+      }
+    },
+    {
+      "id": "command_position",
+      "label": "Command-coordinate position pair",
+      "addresses": [786, 787],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 17}
+      ],
+      "access": "READ",
+      "effects": "Lower address holds the low word. P17 calls this current position; p10 describes commanded position. Retain the raw pair.",
+      "prerequisites": "Read both words in one checked FC03. Signedness, atomicity and common conversion require evidence.",
+      "completion": "The R variant can publish command-coordinate evidence. It does not measure shaft position.",
+      "stage": "03",
+      "documentation": "CONFLICTING",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D04", "LC-D09", "LC-D16"]
+    },
+    {
+      "id": "feedback_position",
+      "label": "Feedback position pair",
+      "addresses": [788, 789],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 3},
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 10}
+      ],
+      "access": "READ",
+      "effects": "Return raw low/high words. The return register alone does not establish sign, physical units, scale or coherence.",
+      "prerequisites": "Require an RC variant with actual encoder, applicable feedback mode and separately qualified scale for physical interpretation.",
+      "completion": "Open-loop or unqualified raw feedback cannot establish a measured position or endpoint.",
+      "stage": "03",
+      "documentation": "AMBIGUOUS",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D01", "LC-D04", "LC-D09", "LC-D13", "LC-D16"]
+    },
+    {
+      "id": "speed_feedback",
+      "label": "Speed feedback and absolute-speed feedback",
+      "addresses": [791, 793],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 10}
+      ],
+      "access": "READ",
+      "effects": "Two separate words with an omitted intervening address. Keep raw values; signedness and units remain unresolved.",
+      "prerequisites": "Separate checked reads; actual variant/scale required for physical interpretation.",
+      "completion": "Neither zero nor repeated equal values alone proves the shaft stopped.",
+      "stage": "03",
+      "documentation": "AMBIGUOUS",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D04", "LC-D16"]
+    },
+    {
+      "id": "stationary",
+      "label": "Qualified stationary evidence",
+      "addresses": [786, 787, 788, 789, 791, 793],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 19}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "No dedicated RUNNING or standstill witness is established. Retain a caller-qualified, revocable observation before operations that require rest.",
+      "prerequisites": "Bind to current target, tuple, scale, configuration and measurement context.",
+      "completion": "A stop echo, speed-reached bit or unchanged samples cannot establish standstill without fixture qualification.",
+      "stage": "03",
+      "documentation": "NOT_DOCUMENTED",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D02", "LC-D04", "LC-D07", "LC-D16"]
+    },
+    {
+      "id": "digital_no_function",
+      "label": "Disable a terminal assignment by writing no-function",
+      "addresses": [34, 36, 38, 40, 47, 48],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "Function zero has no stated meaning in the LC table.",
+      "prerequisites": "Keep unknown raw assignments observable. Never use a polarity change as silent disable.",
+      "completion": "Reject a requested no-function mapping before TX.",
+      "stage": "09c",
+      "documentation": "NOT_DOCUMENTED",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D08", "LC-D17"]
+    },
+    {
+      "id": "position_n",
+      "label": "Position N mode, low/high target, speed and ramps",
+      "addresses": [9219, 9220, 9221, 9222, 9223, 9224],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 16}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Contiguous RW declaration conflicts with status at its first word. Bit7 clears for absolute and sets for relative. Lower word comes first; signed targets and speed units are unresolved.",
+      "prerequisites": "No writes to these six words or dependent start until the status/mode overlap is resolved. Preserve all documented source rows.",
+      "completion": "Raw 0x2403 is only an observation; a FC06 echo cannot distinguish status from mode.",
+      "stage": "05",
+      "documentation": "CONFLICTING",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D16"],
+      "choices": {
+        "0": "bit7 clear: absolute",
+        "128": "bit7 set: relative"
+      }
+    },
+    {
+      "id": "start_position_n",
+      "label": "Start the separately configured Position N target (control 0x18)",
+      "addresses": [9218, 9219],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "ACTION",
+      "effects": "Documented m=8 position start references the disputed Position N setup.",
+      "prerequisites": "Initial host policy excludes 0x18. Confirm the status/mode conflict before any dependent trigger.",
+      "completion": "Reject this start before TX under current policy.",
+      "stage": "05",
+      "documentation": "CONFLICTING",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D07", "LC-D16"],
+      "choices": {
+        "24": "start Position N"
+      }
+    },
+    {
+      "id": "segment_records",
+      "label": "Eight indexed seven-word segment records",
+      "addresses": [9728, 9729, 9730, 9731, 9732, 9733, 9734, 9736, 9737, 9738, 9739, 9740, 9741, 9742, 9744, 9745, 9746, 9747, 9748, 9749, 9750, 9752, 9753, 9754, 9755, 9756, 9757, 9758, 9760, 9761, 9762, 9763, 9764, 9765, 9766, 9768, 9769, 9770, 9771, 9772, 9773, 9774, 9776, 9777, 9778, 9779, 9780, 9781, 9782, 9784, 9785, 9786, 9787, 9788, 9789, 9790],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 18},
+        {"source_id": "LC-OP", "pdf_page": 5},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "In each eight-word stride: mode, target low/high, speed in rpm, acceleration/deceleration in ms and delay in ms. The eighth word is a gap. Bit7 selects position path, bits8..10 successor, bit15 chaining.",
+      "prerequisites": "Reserve the axis, inhibit serial and physical starts, validate every field and the complete pair, then stage settings without starting or saving.",
+      "completion": "Independent checked readback per record. Lost/partial writes can leave a mixed profile. No atomic group claim.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D03", "LC-D04", "LC-D07", "LC-D16", "LC-D17"],
+      "choices": {
+        "0": "segment 0 starts at 0x2600, seven words",
+        "1": "segment 1 starts at 0x2608, seven words",
+        "2": "segment 2 starts at 0x2610, seven words",
+        "3": "segment 3 starts at 0x2618, seven words",
+        "4": "segment 4 starts at 0x2620, seven words",
+        "5": "segment 5 starts at 0x2628, seven words",
+        "6": "segment 6 starts at 0x2630, seven words",
+        "7": "segment 7 starts at 0x2638, seven words"
+      }
+    },
+    {
+      "id": "segment_position_mode",
+      "label": "Stored position path and jump-enable flags",
+      "addresses": [9728, 9736, 9744, 9752, 9760, 9768, 9776, 9784],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Bit7 selects absolute/relative; bit15 selects automatic transition. Successor selection is separate. Unknown bits remain raw on read.",
+      "prerequisites": "Do not set bit15 in a single finite positioning request. Refuse unsupported bits before staging.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D03", "LC-D07"],
+      "choices": {
+        "7": "0 absolute, 1 relative",
+        "15": "0 terminate after this record, 1 jump after delay"
+      }
+    },
+    {
+      "id": "segment_successor",
+      "label": "Segment successor selector, bits 8..10",
+      "addresses": [9728, 9736, 9744, 9752, 9760, 9768, 9776, 9784],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Bits 8..10 select the destination slot with bit8 least significant.",
+      "prerequisites": "Require bounded graph validation for automatic paths. A cyclic graph can repeat indefinitely.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D03", "LC-D07"],
+      "choices": {
+        "0": "successor slot 0",
+        "1": "successor slot 1",
+        "2": "successor slot 2",
+        "3": "successor slot 3",
+        "4": "successor slot 4",
+        "5": "successor slot 5",
+        "6": "successor slot 6",
+        "7": "successor slot 7"
+      }
+    },
+    {
+      "id": "automatic_path",
+      "label": "Automatic segment transition after delay",
+      "addresses": [9728, 9734, 9736, 9742, 9744, 9750, 9752, 9758, 9760, 9766, 9768, 9774, 9776, 9782, 9784, 9790],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "ACTION",
+      "effects": "After completion and delay, bit15 transfers control to the slot selected by bits8..10. Repeated cycles are possible.",
+      "prerequisites": "No implicit chaining in finite moves. Require an explicit bounded graph, stop policy and route-specific evidence.",
+      "completion": "A start ACK and single complete bit cannot establish every planned transition or tail cancellation.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D02", "LC-D07", "LC-D17"]
+    },
+    {
+      "id": "position_rearm",
+      "label": "Clear run control before a position start",
+      "addresses": [9218],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "ACTION",
+      "effects": "Explicitly write 0 to the shared control word before issuing 0x10..0x17. P12 calls for manual clearing between starts.",
+      "prerequisites": "Reserve control and target; zero also stops an active JOG. Reconcile any earlier command first.",
+      "completion": "An uncertain clear/staging outcome forbids any subsequent start. There is no automatic clear-after-start or recovery replay.",
+      "stage": "05",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D07"],
+      "choices": {
+        "0": "explicit pre-start clear"
+      }
+    },
+    {
+      "id": "segment_start",
+      "label": "Start a selected internal position segment",
+      "addresses": [9218, 9728, 9736, 9744, 9752, 9760, 9768, 9776, 9784],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "ACTION",
+      "effects": "Control values 0x10..0x17 execute slots 0..7. The source distinguishes serial starts from DI starts.",
+      "prerequisites": "Use the explicit clear/start sequence, validated record, held reservation and single finite path. Read motion-relevant assignments and state, qualify any requested scale/origin.",
+      "completion": "Both native completion paths require fresh, qualified status after ACK with Bit2 set and the alarm and limit bits clear. Additionally require either an intervening post-ACK Bit2 clear sample or a qualified position comparison matching the endpoint. Common target arrival requires the endpoint comparison and the same status.",
+      "stage": "05",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D07", "LC-D09", "LC-D16", "LC-D17"],
+      "choices": {
+        "16": "start segment 0",
+        "17": "start segment 1",
+        "18": "start segment 2",
+        "19": "start segment 3",
+        "20": "start segment 4",
+        "21": "start segment 5",
+        "22": "start segment 6",
+        "23": "start segment 7"
+      }
+    },
+    {
+      "id": "position_target",
+      "label": "Finite absolute/relative demand using a stored segment",
+      "addresses": [9728, 9729, 9730, 9736, 9737, 9738, 9744, 9745, 9746, 9752, 9753, 9754, 9760, 9761, 9762, 9768, 9769, 9770, 9776, 9777, 9778, 9784, 9785, 9786],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 12},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 18}
+      ],
+      "access": "ACTION",
+      "effects": "Prepare a native target in 0..2147483647, low word first, high word 0..32767. Bit7 of mode selects absolute or relative. Negative native encodings are unresolved.",
+      "prerequisites": "For common coordinates establish relevant native scale and endpoint requirements first. Relative displacement has no independent origin prerequisite. Reject unavailable sign/scale before staging.",
+      "completion": "Common arrival requires fresh post-ACK qualified status with Bit2 set, alarm and limit clear, and a qualified position match at the expected endpoint. Command and feedback units and signedness are independent. A lost trigger reply leaves execution unknown. An active stop/pause input may truncate the path without setting a dedicated status bit.",
+      "stage": "05",
+      "documentation": "AMBIGUOUS",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D07", "LC-D09", "LC-D16", "LC-D17"]
+    },
+    {
+      "id": "jog_profile",
+      "label": "JOG native speed and ramps",
+      "addresses": [9225, 9226, 9227],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "READ_WRITE",
+      "effects": "FC10 0x2409/3 stages speed and ramps. The example uses 50 and 100 ms. Native speed unit and ramp reference speed are unresolved.",
+      "prerequisites": "Keep common rpm conversions conditional. No synthetic acceleration units. Inhibit existing JOG and external triggers while staging.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "06",
+      "documentation": "AMBIGUOUS",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D03", "LC-D07", "LC-D16"]
+    },
+    {
+      "id": "jog_start",
+      "label": "Forward or reverse JOG with host-bounded duration",
+      "addresses": [9218, 9225, 9226, 9227],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "ACTION",
+      "effects": "Write whole control word 0x38 forward or 0x58 reverse. The application must dispatch the explicit first stop at finite expiry.",
+      "prerequisites": "No zero-speed run, indefinite mode or re-trigger. Prepare stop, retain stop obligation and independent dispatch/wire deadlines.",
+      "completion": "ACK implies no shaft-speed witness. If transmission was possible, never replay the start; only a wholly unsent stop can use bounded recovery.",
+      "stage": "06",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D07", "LC-D16", "LC-D17"],
+      "choices": {
+        "56": "forward JOG",
+        "88": "reverse JOG"
+      }
+    },
+    {
+      "id": "indefinite_jog",
+      "label": "Hold native JOG indefinitely or update its speed during motion",
+      "addresses": [9218, 9225],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "Duration/latching and online updates are unstated. No drive watchdog, cyclic refresh or automatic expiry is established.",
+      "prerequisites": "Host policy exposes finite requests with an explicit stop only.",
+      "completion": "Refuse indefinite service and unsupported live-update guarantees.",
+      "stage": "06",
+      "documentation": "AMBIGUOUS",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D07", "LC-D16"]
+    },
+    {
+      "id": "jog_stop",
+      "label": "Stop an owned active native JOG (control 0x00)",
+      "addresses": [9218],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 17},
+        {"source_id": "LC-USER", "pdf_page": 18},
+        {"source_id": "LC-OP", "pdf_page": 5}
+      ],
+      "access": "ACTION",
+      "effects": "PROFILE_NORMAL = whole-word 0 only for the owned active 0x38 or 0x58 JOG. Zero is also used to rearm position.",
+      "prerequisites": "Interrupt through urgent owner admission after settling the in-flight transaction. Keep original stop deadline and execution uncertainty.",
+      "completion": "ACK gives stopped-unobserved until a separately qualified witness. No other mode inherits this mapping.",
+      "stage": "06",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D07"],
+      "choices": {
+        "0": "stop an owned JOG"
+      }
+    },
+    {
+      "id": "speed_segment_positive",
+      "label": "Positive segment-speed trigger",
+      "addresses": [9218, 9731, 9739, 9747, 9755, 9763, 9771, 9779, 9787],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "ACTION",
+      "effects": "Controls 0x30..0x37 start positive speed using the selected segment speed.",
+      "prerequisites": "Finite host run with held stop obligation. No implicit online update or borrowed jog stop. Prepare 0x40 with mode-specific scope.",
+      "completion": "Speed-reached is a qualified status bit, not independent speed or standstill. Source does not establish a segment-specific normal stop.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D07", "LC-D16", "LC-D17"],
+      "choices": {
+        "48": "positive speed using segment 0",
+        "49": "positive speed using segment 1",
+        "50": "positive speed using segment 2",
+        "51": "positive speed using segment 3",
+        "52": "positive speed using segment 4",
+        "53": "positive speed using segment 5",
+        "54": "positive speed using segment 6",
+        "55": "positive speed using segment 7"
+      }
+    },
+    {
+      "id": "speed_segment_negative",
+      "label": "Negative segment-speed trigger",
+      "addresses": [9218, 9731, 9739, 9747, 9755, 9763, 9771, 9779, 9787],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "ACTION",
+      "effects": "Controls 0x50..0x57 select reverse speed using the segment. Direction comes from the control choice.",
+      "prerequisites": "Finite host run with held stop obligation. Use the actual indexed record, qualified inputs and explicit 0x40 stop policy.",
+      "completion": "A checked echo is separate from execution and speed. No repetitive trigger on a missed reply.",
+      "stage": "07",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D07", "LC-D16", "LC-D17"],
+      "choices": {
+        "80": "negative speed using segment 0",
+        "81": "negative speed using segment 1",
+        "82": "negative speed using segment 2",
+        "83": "negative speed using segment 3",
+        "84": "negative speed using segment 4",
+        "85": "negative speed using segment 5",
+        "86": "negative speed using segment 6",
+        "87": "negative speed using segment 7"
+      }
+    },
+    {
+      "id": "stop_times",
+      "label": "Stop and emergency stop deceleration time settings",
+      "addresses": [9235, 9236],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Two separate native ms settings. Their names do not prove which command or input uses each ramp.",
+      "prerequisites": "Select the explicit setting while quiescent; no assumed ramp physics or travel guarantee.",
+      "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
+      "stage": "09d",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D03", "LC-D07"]
+    },
+    {
+      "id": "emergency_stop",
+      "label": "Emergency deceleration and abandon current command",
+      "addresses": [9218, 9236],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 19},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "ACTION",
+      "effects": "PROFILE_EMERGENCY = 0x40. Drive remains enabled. This does not establish torque removal or a safety-rated stop.",
+      "prerequisites": "Urgent reserved route; settle the in-flight transaction. DeviceQueue::UNSPECIFIED. Do not promise successor discard or configured deceleration.",
+      "completion": "Separate interrupted-run and stop results. ACK acknowledges the command; standstill and physical deceleration require separate qualification.",
+      "stage": "04",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D07", "LC-D11"],
+      "choices": {
+        "64": "emergency deceleration; abandon current command"
+      }
+    },
+    {
+      "id": "pause",
+      "label": "Pause current operation (control 0x80)",
+      "addresses": [9218],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "ACTION",
+      "effects": "Pause can permit continuation. DI 44 is a separate physical event.",
+      "prerequisites": "Reserve active operation, record its state and separate any stop obligation. Do not infer queue/rearm behavior.",
+      "completion": "ACK does not prove rest or guarantee retained progress.",
+      "stage": "06",
+      "documentation": "AMBIGUOUS",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D07", "LC-D17"],
+      "choices": {
+        "128": "pause"
+      }
+    },
+    {
+      "id": "resume",
+      "label": "Resume after a pause",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "Manual states that paused operation can continue but gives no serial resume value, ordering or busy semantics.",
+      "prerequisites": "No guessed clear/start sequence and no replay of the preceding trigger.",
+      "completion": "Fail serial resume preparation until the documented representation or exact-firmware evidence is established.",
+      "stage": "06",
+      "documentation": "AMBIGUOUS",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D07"]
+    },
+    {
+      "id": "zero_position",
+      "label": "Set current position to zero (control 0x21)",
+      "addresses": [9218],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11}
+      ],
+      "access": "ACTION",
+      "effects": "Explicitly changes the drive coordinate basis. Invalidate host origin, reference and prepared target generations.",
+      "prerequisites": "Host requires qualified stationary evidence and no competing owner. The source gives no idle-only interlock.",
+      "completion": "ACK alone cannot establish a mechanical datum or observed new coordinates. Obtain checked, calibrated post-command evidence if requested.",
+      "stage": "04",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D02", "LC-D04", "LC-D09", "LC-D16", "LC-D19"],
+      "choices": {
+        "33": "set current position as zero"
+      }
+    },
+    {
+      "id": "home_method",
+      "label": "Homing method and search paths",
+      "addresses": [9228],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 13},
+        {"source_id": "LC-USER", "pdf_page": 14},
+        {"source_id": "LC-USER", "pdf_page": 15},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Sixteen methods: eight initial searches and eight variants that travel to the configured native position after the search. Methods 12/13 have two branches depending on initial position; Z methods use low speed.",
+      "prerequisites": "Read timeout, power-on home, fault mask and assigned inputs. Qualify actual switch/limit or accessible Z index. Open-loop R cannot use Z; a declared RC encoder alone does not establish an index.",
+      "completion": "Register readback confirms selected method. The manual diagrams search methods only. Bit3 alone cannot prove post-home travel, a rest offset or physical origin.",
+      "stage": "08",
+      "documentation": "DOCUMENTED",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
+      "choices": {
+        "4": "negative toward origin switch, decelerate, reverse to switch release",
+        "5": "positive toward origin switch, decelerate, reverse to switch release (diagram); p13 summary contains direction typo",
+        "6": "method 4 then travel to configured home position",
+        "7": "method 5 then travel to configured home position",
+        "8": "negative limit, decelerate, reverse to limit release",
+        "9": "positive limit, decelerate, reverse to limit release",
+        "10": "method 8 then travel to configured home position",
+        "11": "method 9 then travel to configured home position",
+        "12": "negative-limit plus origin; seek origin/release or reverse from limit and find origin, depending on starting position",
+        "13": "positive-limit plus origin; seek origin/release or reverse from limit and find origin, depending on starting position",
+        "14": "method 12 then travel to configured home position",
+        "15": "method 13 then travel to configured home position",
+        "16": "negative low-speed Z-index search; stop on detected Z",
+        "17": "positive low-speed Z-index search; stop on detected Z",
+        "18": "method 16 then travel to configured home position",
+        "19": "method 17 then travel to configured home position"
+      }
+    },
+    {
+      "id": "home_parameters",
+      "label": "Home target, high/low speeds and ramps",
+      "addresses": [9228, 9229, 9230, 9231, 9232, 9233, 9234],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 13},
+        {"source_id": "LC-USER", "pdf_page": 14},
+        {"source_id": "LC-USER", "pdf_page": 15},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "READ_WRITE",
+      "effects": "FC10 0x240C/7 is a 23-byte request. Target is a complete low/high pair through 0x7FFFFFFF. Speeds have rpm units; ramp times use ms.",
+      "prerequisites": "Validate the complete candidate and applicable method. A nonnegative example does not qualify negative encoding, position scale or post-home travel.",
+      "completion": "Checked readback confirms staged native words only. Keep partial setup separate from any later trigger.",
+      "stage": "08",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D03", "LC-D04", "LC-D16", "LC-D17", "LC-D19"]
+    },
+    {
+      "id": "home_start",
+      "label": "Start selected homing method (control 0x20)",
+      "addresses": [9218, 9228],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 13},
+        {"source_id": "LC-USER", "pdf_page": 14},
+        {"source_id": "LC-USER", "pdf_page": 15},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "ACTION",
+      "effects": "Starts homing using the staged parameters. Invalidate previous reference/observed home with a possible start.",
+      "prerequisites": "Explicit native ACK-only path requires correct method/input prerequisites. Qualify status address before promising observed detection. Use a configured time/travel budget.",
+      "completion": "Require a new post-trigger Bit3 low then high and checked no alarm for observed home. Unknown trigger stays unknown; never replay, grant a reference or assert final travel from Bit3.",
+      "stage": "08",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D07", "LC-D17", "LC-D18", "LC-D19"],
+      "choices": {
+        "32": "start selected home method"
+      }
+    },
+    {
+      "id": "software_address",
+      "label": "Software address setting PA_054",
+      "addresses": [54],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-OP", "pdf_page": 4}
+      ],
+      "access": "READ_WRITE",
+      "effects": "Stored address range is 1..255; host unicast is 1..247. SW1..3 all ON selects the software setting. No wire read exposes DIP positions.",
+      "prerequisites": "Commissioning-only route. Require known old/new tuple, explicit DIP declaration, endpoint reservation, stop/restoration and an activation/reconciliation plan.",
+      "completion": "Readback at one endpoint does not prove a guaranteed transition or persistence. After possible TX with a lost ACK, do not replay.",
+      "stage": "10",
+      "documentation": "AMBIGUOUS",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D06", "LC-D12", "LC-D14"]
+    },
+    {
+      "id": "software_baud",
+      "label": "PA_049 software baud setting mentioned only in LC-OP",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-OP", "pdf_page": 4},
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 7}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "No table wire address or selector encoding for PA_049. SW4/SW5 select physical baud; COM versus RS485 scope is unresolved.",
+      "prerequisites": "Require a reviewed address, encoding, active-link meaning, activation and restart policy before exposing a setter.",
+      "completion": "Unsupported before TX. No PA-label arithmetic, guessed scan or implicit host tuple change.",
+      "stage": "10",
+      "documentation": "AMBIGUOUS",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D03", "LC-D06", "LC-D14"]
+    },
+    {
+      "id": "dip_address",
+      "label": "Physical address selector",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 7},
+        {"source_id": "LC-OP", "pdf_page": 4}
+      ],
+      "access": "EXTERNAL",
+      "effects": "SW1..SW3 select fixed 1..7 or all-ON software selection. No serial selector-state register.",
+      "prerequisites": "Read the actual switches or use an explicit caller declaration. A software-address read is separate.",
+      "completion": "A responding endpoint does not identify its switch positions.",
+      "stage": "10",
+      "documentation": "DOCUMENTED",
+      "availability": "EXTERNAL_ONLY",
+      "issue_ids": ["LC-D06", "LC-D12"],
+      "choices": {
+        "ON/ON/ON": "stored software address",
+        "OFF/ON/ON": "1",
+        "ON/OFF/ON": "2",
+        "OFF/OFF/ON": "3",
+        "ON/ON/OFF": "4",
+        "OFF/ON/OFF": "5",
+        "ON/OFF/OFF": "6",
+        "OFF/OFF/OFF": "7"
+      }
+    },
+    {
+      "id": "dip_baud",
+      "label": "Physical baud selector and caller serial tuple",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 4},
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-OP", "pdf_page": 3},
+        {"source_id": "LC-OP", "pdf_page": 4}
+      ],
+      "access": "EXTERNAL",
+      "effects": "SW4/SW5 select baud; no software/default row or documented SW6 meaning. Operation guide mentions default 38400/address 1 and a separate USB-to-TTL commissioning port.",
+      "prerequisites": "Caller supplies complete tested serial tuple. 8N1 is an initial host assumption; literal COM tooling does not establish RS485 framing.",
+      "completion": "Only a checked response at that tuple establishes responsiveness. No serial command to change DIP positions.",
+      "stage": "10",
+      "documentation": "DOCUMENTED",
+      "availability": "EXTERNAL_ONLY",
+      "issue_ids": ["LC-D06", "LC-D12"],
+      "choices": {
+        "ON/ON": "4800",
+        "OFF/ON": "9600",
+        "ON/OFF": "19200",
+        "OFF/OFF": "38400"
+      }
+    },
+    {
+      "id": "save",
+      "label": "Save parameters to nonvolatile storage",
+      "addresses": [1008],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 15}
+      ],
+      "access": "ACTION",
+      "effects": "Write 1 to save parameters; source says command self-clears without another write. Frequent saves may cause drive faults.",
+      "prerequisites": "Explicit commissioned save only. Establish stable settings, stopped/trigger-inhibited drive, wear and restart scope.",
+      "completion": "No save reply is printed. A checked FC06 echo or self-cleared zero cannot establish completion, persisted fields, timing or survival of restart.",
+      "stage": "10",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D05", "LC-D14"],
+      "choices": {
+        "1": "request save"
+      }
+    },
+    {
+      "id": "factory_restore",
+      "label": "Restore factory parameters",
+      "addresses": [1009],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 10},
+        {"source_id": "LC-USER", "pdf_page": 16},
+        {"source_id": "LC-USER", "pdf_page": 19},
+        {"source_id": "LC-OP", "pdf_page": 6}
+      ],
+      "access": "ACTION",
+      "effects": "Write 1 to initialize factory settings. Source states self-clear. May invalidate motion settings, address, enable and power-on home assumptions.",
+      "prerequisites": "Explicit destructive-operation acceptance, restoration plan, restart control and independent safeguards. Never use as automatic fault recovery.",
+      "completion": "No operation-specific reply is printed. Requalify all affected settings/tuple and verify after controlled restart; never restore a motion trigger.",
+      "stage": "10",
+      "documentation": "DOCUMENTED",
+      "availability": "DOCUMENTED",
+      "issue_ids": ["LC-D05", "LC-D06", "LC-D11", "LC-D14"],
+      "choices": {
+        "1": "request factory initialization"
+      }
+    },
+    {
+      "id": "manual_fault_recovery",
+      "label": "Troubleshooting and operator recovery procedures",
+      "addresses": [6, 9, 10, 11, 13, 768, 9218, 1009],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 19},
+        {"source_id": "LC-OP", "pdf_page": 7}
+      ],
+      "access": "EXTERNAL",
+      "effects": "For an enabled motor that will not start, p19 suggests emergency stop, inspect stored position settings, then a separate start. For whine it lists PA_006=0 and reducing gains PA_009/010 and PA_011/013. For hunting it calls for checking load inertia and increasing deceleration time. The fault_led entries describe the individual LED remedies.",
+      "prerequisites": "Require cause-specific evidence and separate authorization for each setting, reset, restore or later start. The whine-remedy restart verb is unclear.",
+      "completion": "These are operator procedures. No automatic replay, tunings, factory restore or aggregate successful-recovery claim.",
+      "stage": "04",
+      "documentation": "DOCUMENTED",
+      "availability": "EXTERNAL_ONLY",
+      "issue_ids": ["LC-D07", "LC-D11", "LC-D14", "LC-D18"]
+    },
+    {
+      "id": "common_stop_modes",
+      "label": "Configured-deceleration, direct stop, queue discard and torque removal",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 8},
+        {"source_id": "LC-USER", "pdf_page": 9},
+        {"source_id": "LC-USER", "pdf_page": 11},
+        {"source_id": "LC-USER", "pdf_page": 16}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "No established serial mappings delivering these exact common guarantees. 0x40 abandons the current command but remains enabled.",
+      "prerequisites": "Choose the bounded documented JOG or emergency stop only with its actual operation semantics.",
+      "completion": "Refuse unsupported guarantees before TX; neither local cancellation nor a missed refresh stops the drive.",
+      "stage": "04",
+      "documentation": "NOT_DOCUMENTED",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D07", "LC-D11"]
+    },
+    {
+      "id": "torque_control",
+      "label": "Current or torque command mode",
+      "addresses": [],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 3},
+        {"source_id": "LC-USER", "pdf_page": 6}
+      ],
+      "access": "UNAVAILABLE",
+      "effects": "Motor current settings configure open/closed-loop operation; no documented serial torque-demand mode.",
+      "prerequisites": "Keep gains, current and protection settings separate from runtime torque control.",
+      "completion": "No command bytes or achieved torque can be reported.",
+      "stage": "09a",
+      "documentation": "NOT_DOCUMENTED",
+      "availability": "UNKNOWN",
+      "issue_ids": ["LC-D10", "LC-D15"]
+    }
+  ],
+  "issue_dispositions": {
+    "LC-D01": "Use the declared R/RC variant and qualify command versus feedback/encoder scales independently; configured encoder lines do not identify installed hardware.",
+    "LC-D02": "0x2401 is a working status hypothesis, never an automatic ready/alarm gate. Unqualified reads publish raw candidates. Bind statusWordQualified to endpoint, tuple and configuration generation. Guard Position N setup and start separately.",
+    "LC-D03": "Index by explicit wire address. Preserve conflicting PA labels across parameter table, segment narrative and homing diagrams.",
+    "LC-D04": "Accept only nonnegative native position encodings up to 0x7FFFFFFF for planned writes. Check the prepared native result after conversion; do not infer feedback sign, coherence or scale.",
+    "LC-D05": "Use low CRC byte first from the verified vectors. Reject the malformed published exception. No permissive parser exception for caption/byte numbering defects.",
+    "LC-D06": "Neither PA_049 nor SW6 has a reviewed serial setter. Declare active tuple and switches; the operation-guide screenshot concerns different tooling.",
+    "LC-D07": "Clear before position start as shown. Zero also stops JOG. Busy start, rearm, pause resume, physical ramp and successor cancellation remain unresolved.",
+    "LC-D08": "Validate particular DI/DO codes, polarity and masks. Zero has no documented no-function meaning. Keep bits beyond real terminals raw.",
+    "LC-D09": "Separate FC03 0x0312 command-coordinate words from 0x0314 feedback. P17 calls the former current position.",
+    "LC-D10": "Supply, current, wattage and brake options must match the actual hardware; do not derive electrical defaults from conflicting listing values.",
+    "LC-D11": "Read 0x0008/0x001E before explicit reset. Write 0 then 1 only with acceptance of ending enable level. Torque release and DI precedence unresolved.",
+    "LC-D12": "Use host unicast 1..247; software-address table says 1..255 and requires physical switch selection. No broadcast or address writes during discovery.",
+    "LC-D13": "Keep LC57BK-R/RC-82N220 separate from manufacturer candidate 82N230 until nameplate/revision evidence. Do not equate shaft or brake variants.",
+    "LC-D14": "Save/factory-restore requests self-clear. Self-clear or ACK does not prove durability/latency; exact saved scope, endurance and restart effects need qualification.",
+    "LC-D15": "No identity word, serial detailed alarm code, coherent grouping guarantee or device-wide maximum. All bulk limits are bounded host choices.",
+    "LC-D16": "Target and feedback scales and JOG/Position N speed units remain unestablished. Only segment and homing speeds state rpm; do not import ESS scale.",
+    "LC-D17": "Read actual terminal assignments, polarity and levels. A wiring declaration or unconnected terminal does not disable a stop, limit or trigger.",
+    "LC-D18": "Fault-enable mask is settings only. 16515 is a troubleshooting value omitting timeout and phase-loss bits, never the default or actual alarm cause.",
+    "LC-D19": "Methods 4..19 have different sensors and travel phases. A new Bit3 witnesses home detection only under qualified status. No established final coordinate, post-travel completion or host origin."
+  }
+}

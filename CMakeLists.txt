@@ -60,7 +60,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(CTest)
     # Distributed source packages contain the core; repository tests stay here.
     if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test")
-        foreach(suite bench_io stop_path_app qualification_routes_app human_console console_text debug_session discovery discovery_app discovery_console persistence persistence_console persistence_app traffic motion_profile_app position_start_speed_app homing_auxiliary_app communication communication_console communication_app commissioning_owner units axis registers codec reads actions position position_command position_interrupt velocity homing driver_settings segments control_settings control_app tuning tuning_app host_app host_console io io_app io_qualification_app driver_app home_app runner bus_owner bus_scheduling probe_console esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app capture_service fixture_wiring fixture_wiring_app connected_setters_app input_start input_start_app paired_values_app)
+        foreach(suite bench_io stop_path_app qualification_routes_app human_console console_text debug_session discovery discovery_app discovery_console persistence persistence_console persistence_app traffic motion_profile_app position_start_speed_app homing_auxiliary_app communication communication_console communication_app commissioning_owner units axis registers codec lc57_access reads actions position position_command position_interrupt velocity homing driver_settings segments control_settings control_app tuning tuning_app host_app host_console io io_app io_qualification_app driver_app home_app runner bus_owner bus_scheduling probe_console esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app capture_service fixture_wiring fixture_wiring_app connected_setters_app input_start input_start_app paired_values_app)
             add_executable(${suite}_test "test/${suite}_test.cpp")
             target_link_libraries(${suite}_test PRIVATE MotorControlRS)
             set_target_properties(${suite}_test PROPERTIES
@@ -219,6 +219,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_version.py check)
             add_test(NAME registers_generated COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_ess_registers.py --check)
+            add_test(NAME lc57_registers_generated COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_lc57_registers.py --check)
             add_test(NAME register_gaps COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/generator_test.py)
             add_test(NAME bench_probe COMMAND ${Python3_EXECUTABLE}
@@ -261,6 +263,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_ess_operations.py)
             add_test(NAME operations_inventory_failures COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/operations_inventory_test.py)
+            add_test(NAME lc57_operations_inventory COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_lc57_operations.py)
+            add_test(NAME lc57_inventory_failures COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/test/lc57_inventory_test.py)
             add_test(NAME repository_checks COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_repository.py)
             add_test(NAME repository_check_failures COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/repository_check_test.py)
             add_test(NAME lichuan_reference_failures COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/lichuan_reference_test.py)

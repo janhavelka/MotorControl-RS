@@ -28,6 +28,8 @@ class VerificationFailures(unittest.TestCase):
         tests.append({"name": "foo_python", "command": [sys.executable, str(root / "test/foo_test.py")]})
         for name, script, args in (("version_generated", "generate_version.py", ["check"]),
                 ("registers_generated", "generate_ess_registers.py", ["--check"]),
+                ("lc57_registers_generated", "generate_lc57_registers.py", ["--check"]),
+                ("lc57_operations_inventory", "check_lc57_operations.py", []),
                 ("repository_checks", "check_repository.py", []), ("operations_inventory", "check_ess_operations.py", [])):
             tests.append({"name": name, "command": [sys.executable, str(root / "scripts" / script), *args]})
         return {"tests": tests}, build
@@ -149,6 +151,8 @@ class VerificationFailures(unittest.TestCase):
                     ("foo_python", [sys.executable, str(root / "test/foo_test.py"), "-k", "one_case"]),
                     ("version_generated", [sys.executable, str(root / "scripts/generate_version.py")]),
                     ("registers_generated", [sys.executable, str(root / "scripts/generate_ess_registers.py")]),
+                    ("lc57_registers_generated", [sys.executable, str(root / "scripts/generate_lc57_registers.py")]),
+                    ("lc57_operations_inventory", [sys.executable, str(root / "scripts/check_ess_operations.py")]),
                     ("repository_checks", [sys.executable, str(root / "scripts/check_repository.py"), "--section", "metadata"]),
                     ("version_generated", [sys.executable, str(root / "elsewhere/generate_version.py"), "check"])):
                 changed = copy.deepcopy(listing)

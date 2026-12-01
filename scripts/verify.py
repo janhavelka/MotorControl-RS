@@ -115,6 +115,8 @@ def check_inventory(root, listing, build):
             python_command(registered, path, [])
     for name, script, arguments in (("version_generated", "generate_version.py", ["check"]),
             ("registers_generated", "generate_ess_registers.py", ["--check"]),
+            ("lc57_registers_generated", "generate_lc57_registers.py", ["--check"]),
+            ("lc57_operations_inventory", "check_lc57_operations.py", []),
             ("repository_checks", "check_repository.py", []), ("operations_inventory", "check_ess_operations.py", [])):
         if name not in by_name:
             raise RuntimeError(f"missing required CTest check: {name}")
@@ -232,10 +234,10 @@ def main(argv=None):
             raise RuntimeError("CTest 3.26+ is required for fail-on-zero-tests behavior")
         summary["ctest"] = ctest_version
         for name in ("generate_version.py", "generate_ess_registers.py", "check_ess_operations.py",
-                     "check_repository.py"):
+                     "generate_lc57_registers.py", "check_lc57_operations.py", "check_repository.py"):
             require_file(ROOT / "scripts" / name)
         for name in ("units_test.cpp", "repository_check_test.py", "verification_test.py", "generator_test.py",
-                     "lichuan_reference_test.py"):
+                     "lichuan_reference_test.py", "lc57_inventory_test.py"):
             require_file(ROOT / "test" / name)
         if output.exists():
             raise RuntimeError(f"use a new empty build directory: {output}")
