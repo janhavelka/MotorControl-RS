@@ -118,7 +118,7 @@ The subdirectories have distinct purposes:
 - [Development archive](archive/README.md): completed prompts, superseded drafts,
   implementation/audit reports, candidate artifacts and the historical bench ledger.
 
-ESS reads, setters, stored-profile interruption and the 27 switch homing methods
+ESS reads, setters, stored-profile interruption and the 28 switch homing methods
 are covered by the operation guides above. Their
 [final audit](reports/2026-11-02_ess_final_audit.md) and dated reports retain delivery
 evidence. The [standalone prompts](prompts/standalone/README.md) cover remaining

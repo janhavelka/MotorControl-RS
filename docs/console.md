@@ -600,13 +600,14 @@ startup policy, unchecked. Its minimum is checked without adjusting desired spee
 
 ## Limit- and origin-reference homing
 
-`home methods` and `caps` list implemented methods1–14/17/19–30/33–35. After ordinary
+`home methods` and `caps` list implemented methods1–14/17–30/33–35. After ordinary
 checked reads and [stating the facts](cli_contract.md#qualification-routes) with
 `home qualification install`, use
-`home 1|2|17 SEARCH_NATIVE RETURN_NATIVE RAMP_NATIVE zero [address]` with one
+`home 1|2|17|18 SEARCH_NATIVE RETURN_NATIVE RAMP_NATIVE zero [address]` with one
 method number. Origin methods use the same syntax, for example
 `home 20 60 30 100 zero`. Method1 requires a connected negative limit plus internal Z,
-2 a connected positive limit plus Z, and17 a negative limit without Z.
+2 a connected positive limit plus Z,17 a negative limit without Z and18 a
+positive limit without Z.
 Methods3–6 require a connected function-1 origin plus Z;19–22 require the origin
 without Z. Each method has its own edge and direction; consult `home methods`
 and the [method guide](ess_homing_methods.md) before supplying qualification.
@@ -617,8 +618,8 @@ The host does not infer which of the three physical starting locations occurred.
 Methods11–14 and27–30 require origin and negative limit for all three locations;
 only11–14 require Z. For example, `home 28 60 30 100 zero` uses the same qualified
 application route. Method28's drawings are associated by spatial path, not their
-exchanged a/b labels. `caps` lists all30 implemented choices and separately
-reports method18 and collision homing as unresolved.
+exchanged a/b labels. `caps` lists all31 implemented choices and separately
+reports collision homing as unresolved.
 `home qualification` inspects supplied facts and changes nothing. A home that
 fails after a possible trigger reports that the drive may still be moving; nothing
 stops it automatically, so use `stop`, then `read state`.

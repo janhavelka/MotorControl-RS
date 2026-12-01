@@ -363,8 +363,9 @@ Stages 02, 03, 04, 05 and 07 are implemented, together with stage 08's shared
 homing qualification path, stage 09's methods 1, 2 and 17, and stage 10's
 origin methods 3–6 and 19–22, and stage 11's origin/positive-limit methods
 7–10 and 23–26. Stage 12 adds negative-limit-assisted11–14 and27–30;
-help and coverage distinguish all thirty implemented methods from unresolved18
-and collision methods. All27 planned switch choices are implemented in software;
+help and coverage distinguish all thirty-one implemented methods from the
+unresolved collision methods. Standalone 05 added method 18 (positive limit);
+all28 switch choices are implemented in software;
 none of these support lists imply physical qualification.
 
 | Stage | Command | Ordinary application path |
@@ -497,9 +498,9 @@ implementations. `home qualification` inspects the future slot without installin
 facts or renewing age. Programmatic `submitHome`/`copyHomeResult` and console home use
 the same owner route. Protocol3 retains independent fixture/live ages, logical
 inputs and copied revocation; a settled final-zero reply cannot override a
-revoked admission. Methods1–14/17/19–30/33–35 are the implemented subset. Switch methods require the
+revoked admission. Methods1–14/17–30/33–35 are the implemented subset. Switch methods require the
 method-specific checked input binding and caller qualification;1–14 require Z,
-17/19–30 do not. `caps` and `home methods` advertise the same thirty choices.
+17–30 do not. `caps` and `home methods` advertise the same thirty-one choices.
 
 ## Terminal qualification
 

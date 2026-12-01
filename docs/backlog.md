@@ -352,12 +352,13 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   treats an unconfirmed pair write as unknown and never replays it.
 - [ ] W0b stored-target sign witness (owner; needs a drive-side stop on a free
   terminal). Negative stored PT targets stay refused until then.
-- [ ] Resolve method 18's conflicting signal captions and collision methods
-  -4..-1's missing trajectory/encoding. The 30 implemented methods keep their
-  qualification guards. See [method dispositions](ess_homing_methods.md).
-  [Wired bench 12](reports/2026-11-19_wired_bench_12_switch_homing.md) did not run method 18 (H11): its exact-target experiment
-  record for an unresolved descriptor was not built. Collision methods need a
-  mechanical stop (owner, deferred) and the vendor's negative encoding.
+- [x] Method 18's conflicting captions: implementation and bench evidence
+  [standalone 05](reports/2026-12-01_standalone_05_homing.md) (1 December 2026). The firmware samples
+  the positive limit; method 18 is implemented with function 2, no index.
+- [ ] Collision methods -4..-1: missing trajectory and negative encoding. They
+  need a mechanical stop (owner, deferred) and the vendor's negative encoding.
+  The 31 implemented methods keep their qualification guards. See
+  [method dispositions](ess_homing_methods.md).
 - [ ] Resolve shared-start 1: firmware `0x0029` acknowledges writes to `0x0130`
   with a source-confirmed echo and keeps reading 0 (1, 10, 60 and 180 on
   16 November). Records 2 and 16 store their values. Ask the vendor; keep the

@@ -16,8 +16,9 @@ require internal Z; 19–22 use the origin edge without index. Methods 7–10 an
 Methods 33 and 34 implement
 negative/positive internal-Z search, and 35 uses the current mechanical position.
 Methods 11–14 and 27–30 use origin plus negative-limit reversal, with internal Z
-required only for 11–14. All 27 planned switch methods now have software paths;
-method 18 and collision methods −1 through −4 have unresolved source semantics.
+required only for 11–14. All 28 switch methods now have software paths;
+method 18 uses the positive limit ([standalone 05](reports/2026-12-01_standalone_05_homing.md)). Collision methods −1
+through −4 have unresolved source semantics.
 See the [complete method table](ess_homing_methods.md) for trajectories,
 prerequisites, source conflicts and external-input fixture requirements.
 
@@ -32,6 +33,7 @@ active logical limits are admitted under exact caller qualification:
 | 1 | Negative limit, function 3 | Negative high-speed search to activation, then positive low-speed return | Positive low-speed return | First internal Z after limit release |
 | 2 | Positive limit, function 2 | Positive high-speed search to activation, then negative low-speed return | Negative low-speed return | First internal Z after limit release |
 | 17 | Negative limit, function 3 | Negative high-speed search to activation, then positive low-speed return | Positive low-speed return | Limit release; no index qualification required |
+| 18 | Positive limit, function 2 | Positive high-speed search to activation, then negative low-speed return | Negative low-speed return | Limit release; no index qualification required |
 
 For these switch methods `observeInputs=true` is mandatory. Supply exact
 function/polarity readback, declared connected wiring, current logical levels
@@ -48,7 +50,9 @@ An unchanged sampled limit does not prove a stuck sensor: missed input edges
 are tolerated when the qualified status/zero completion contract below is met.
 If RUNNING or the fresh HOMED transition is missing, poll/deadline exhaustion
 leaves completion unobserved. No atomic input/status snapshot is promised.
-Method 18 remains unresolved independently of method 17.
+Method 18 is the mirror of method 17 on the positive limit. Its figure captions
+say negative limit; the switch experiment of [standalone 05](reports/2026-12-01_standalone_05_homing.md) showed
+that the firmware samples the positive limit (function 2).
 
 ## Input levels during home
 
@@ -412,7 +416,7 @@ the offset.
 ## Auxiliary choices and offsets with moving methods
 
 Added by [wired bench 12](reports/2026-11-19_wired_bench_12_switch_homing.md).
-A moving method (1-14, 17, 19-30, 33, 34) admits every stored auxiliary choice
+A moving method (1-14, 17-30, 33, 34) admits every stored auxiliary choice
 0-11 under the `auxiliary` fact, with a zero offset (`zero-offset` or `offset`
 fact) or a nonzero one (`offset` fact, `0x0019` known 0). `homeEndRule` maps the
 choice to the end coordinate the home checks:
@@ -464,7 +468,7 @@ coordinate policy as motion. `prepareHome` still requires the stated
 qualification of the active choice: method 35 with 7 (zero offset) or 6 (qualified
 offset, [above](#nonzero-home-offset)); a moving method with any choice 0-11 and a
 zero or qualified offset ([below](#auxiliary-choices-and-offsets-with-moving-methods));
-exact native parameters and methods1–14/17/19–30/33–35. A stored/readback choice
+exact native parameters and methods1–14/17–30/33–35. A stored/readback choice
 never grants any of those qualifications.
 
 Bench, 16 November 2026: every choice 0..11 was written and read back on drives
@@ -530,7 +534,8 @@ Stage09 implements limit-reference1/2/17 alongside33/34/35. Stage10 adds
 origin-reference3/4/5/6/19/20/21/22. Stage11 adds positive-limit-assisted
 methods7/8/9/10/23/24/25/26. Stage12 adds negative-limit-assisted
 methods11/12/13/14/27/28/29/30, completing the27 planned switch-method partition.
-Method18, collision methods and physical qualification remain unresolved.
+Standalone 05 added method 18 (positive limit) after its switch experiment.
+Collision methods and physical switch qualification remain open.
 
 The public [ProbeApp.h](../examples/probe_cli/ProbeApp.h) exposes `installHomeQualification`,
 `inspectHomeQualification`, `revokeHomeQualification`, `submitHome` and

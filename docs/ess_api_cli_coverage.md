@@ -94,7 +94,7 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Homing auxiliary | `home auxiliary CHOICE` | One-field checked prior/FC06/readback API, all twelve stored choices; active-policy qualification remains independent |
 | Homing parameters | `home read [address]` | ESS `Reads.h` single seven-word read, raw result, explicit interpretation/support and ordinary application submit/copy/release |
 | Qualification routes | `home qualification install`/`revoke`, `velocity qualification install`/`revoke`, `position-clear qualification [install clear-semantics|revoke]`, `motion-profile start-speed relation` | Named facts to `installHomeQualification`/`revokeHomeQualification`, `installVelocityQualification`/`revokeVelocityQualification`, `installPositionClearQualification`/`inspectPositionClearQualification`/`revokePositionClearQualification` and `installPositionStartSpeedRelation`; local, no register effect |
-| Homing | `home methods`, `home qualification`, `home ...` | `installHomeQualification`/`inspectHomeQualification`/`revokeHomeQualification`, `submitHome`/`copyHomeResult` and ESS bounded sequence; only1-14/17/19-30/33-35 implemented; qualification inspection performs no device operation |
+| Homing | `home methods`, `home qualification`, `home ...` | `installHomeQualification`/`inspectHomeQualification`/`revokeHomeQualification`, `submitHome`/`copyHomeResult` and ESS bounded sequence; only1-14/17-30/33-35 implemented; qualification inspection performs no device operation |
 | Driver and optional I/O | `driver read|set`, `io read|set` | ESS whole-candidate driver preparation and checked readback |
 | Stored records | `segment position|speed|start INDEX read|set` | One indexed helper per real layout; no serial record trigger |
 | Control and tuning | `control read|set`, `tuning GROUP read|set` | ESS typed parameter validation and common settings sequence |
@@ -197,7 +197,7 @@ The remaining gaps are tracked by feature, independently of hardware evidence:
 | Area | Open obligation | Actual boundary |
 | --- | --- | --- |
 | Position | Native ignore-versus-interrupt position command | PARTIAL: typed bit-3 core and ordinary owner/app/CLI admit only qualified exact native stored retrigger, ACK-only, with independent retained results and stop priority. Broader staging/completion attribution remains evidence-gated. |
-| Homing | Unresolved homing methods | 30 implemented, zero unimplemented, five unresolved (18 and -4..-1); physical switch/index qualification remains separate from software support |
+| Homing | Unresolved homing methods | 31 implemented, zero unimplemented, four unresolved (-4..-1); physical switch/index qualification remains separate from software support |
 | Homing | Nonzero homing offset and additional paired-write forms | Zero-only reviewed staging does not resolve offset order, signedness or units |
 | Settings | Limit and stored-position paired setters | Reviewed write restrictions stay in the source denominator; no split FC06 workaround |
 | Tuning | Earlier collision entries `0x003B/0x003C` | Unspecified access stays unresolved; no alias to the later collision pair |

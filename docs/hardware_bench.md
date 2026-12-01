@@ -104,11 +104,24 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Queue prompt 6, standalone 05 homing (1 December 2026,
+[report](reports/2026-12-01_standalone_05_homing.md)): Arduino image P
+(`F41D5A33BAA307BECEB4E4C1861563303CDEACEF27BE09BBACF3A610C8D196B2`, built from
+`cc767f6`: method 18 implemented on the positive limit) is on the board. Before it,
+the method 18 experiment image X (`949a829`, experiment flag, not a production
+image) replaced image L (`f0dab08`). Each flash had baseline-compare 573/573 and
+`before_flash_check` before it, and the post-flash check and 573/573 after it.
+Ending state: drives 1, 2 and 4 enabled, stopped and alarm-free, RAM only,
+nothing saved; home words and auxiliary at baseline; baseline-compare 573/573
+equal; bench outputs off; COM13 closed. Relay totals: relay1 124, relay2 521
+(4 and 9 more ON operations). No group session ran, so the interlocked reset
+before the next group session is still due.
+
 Queue prompt 4, standalone 03 N05 evidence (29 November 2026,
 [report](reports/2026-11-29_standalone_03_n05_evidence.md)): Arduino image L
 (`02762438244FB6886BA6A96FB08C246A7F50E54EE8332953D3A396F8656CBF9E`, built from
-`f0dab08`: `original_stopped` on RUNNING clear in a newer checked motion sample) is on
-the board. The IDF image of the same commit
+`f0dab08`: `original_stopped` on RUNNING clear in a newer checked motion sample) was on
+the board until image X. The IDF image of the same commit
 (`915657C700D700AB1052D3907E40BF96FE334A00B28CDE902BFC35A90F11F68F`) was built, not
 flashed. Image K (`80D0B56F0E123FBF562D1D15898F9CBCF42CC474F57BB5BE2A8E5F6D0C1BC4DB`,
 `a66df4f`, the first rule with speed word 0) ran in between. Image L regression:

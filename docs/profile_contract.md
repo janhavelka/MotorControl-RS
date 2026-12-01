@@ -11,7 +11,7 @@ The [release scope](releases/1.0.0.md) identifies the bench-tested subset and
 unperformed qualification. Model/firmware mappings, physical feedback units,
 electrical timing and independent shaft measurements remain unresolved. Current
 settings are not torque/current motion; stored segment configuration supplies
-no serial trigger. Homing methods 1–14, 17, 19–30 and 33–35 require their exact documented prerequisites.
+no serial trigger. Homing methods 1–14, 17–30 and 33–35 require their exact documented prerequisites.
 Limit/origin methods require checked input bindings;1–14 also require internal Z.
 Software support does not qualify physical switch or index behavior.
 

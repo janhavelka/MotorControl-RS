@@ -62,9 +62,9 @@ Several `c)` captions incorrectly say the origin is inactive while depicting
 it active. Method 18's heading, Origin and Deceleration lines, both prose branches
 and drawn trajectory (H forward then -L reverse, the shape of method 2 and the
 mirror of method 17) all say positive limit. Only its figure captions say
-“negative limit”, which reads as a caption error. Its support stays unresolved
-until a switch fixture confirms the input the firmware samples, because firmware
-that really used function 3 would run past the switch at high speed.
+“negative limit”. The [standalone 05 experiment](reports/2026-12-01_standalone_05_homing.md) confirmed
+the positive limit on the firmware (see [below](#bench-disposition-wired-bench-12)),
+so the captions are a caption error and method 18 is implemented.
 
 The maintained inactive-caption/active-drawing conflicts are method 10 p43, 13 p48, 14 p50,
 26 p61, 29 p65 and 30 p67. Method 28 has a separate discrepancy: the p63(a)
@@ -73,7 +73,7 @@ negative-limit reversal. The p64 drawing following (b) shows direct acquisition,
 while (b)'s prose describes limit reversal. The two drawings appear exchanged.
 Both paths end at the negative low-speed origin rising edge. Preserve both
 spatial branches in source-derived tests; do not use the a/b letters as reliable
-path identifiers or generalize this interpretation to unresolved method 18.
+path identifiers or generalize this interpretation to other methods.
 See the [stage 01 source review](reports/2026-10-29_ess_software_contracts.md).
 
 The 1 November positive-limit review corrects an earlier attribution to method
@@ -83,15 +83,15 @@ and a direct positive low-speed exit at the falling edge. Their active branches
 are retained explicitly. The [positive-limit family paths](ess_homing.md#origin-plus-positive-limit-methods)
 separate all three starting locations for every method.
 
-The implemented subset is 1–14, 17, 19–30 and 33–35. Method 35 takes auxiliary 7
+The implemented subset is 1–14, 17–30 and 33–35. Method 35 takes auxiliary 7
 (zero offset) or 6 (stated offset); the moving methods take every auxiliary choice
-0-11 with a zero or stated offset (wired bench 12). All 27 planned switch methods
-(3 + 8 + 8 + 8) have software paths and ran on the bench with host-driven switches
+0-11 with a zero or stated offset (wired bench 12). All 28 switch methods
+(4 + 8 + 8 + 8) have software paths and ran on the bench with host-driven switches
 ([below](#bench-disposition-wired-bench-12)). Their shared
 [admission and observation contract](ess_homing.md#planned-auxiliary-setting-and-switch-method-integration-not-implemented)
 keeps trajectories in the drive and sampled evidence in the host; it does not
-require a host reconstruction of every physical edge. Method 18
-and the four collision methods report unresolved source semantics separately.
+require a host reconstruction of every physical edge. The four collision
+methods report unresolved source semantics separately.
 Unwired or disabled optional external inputs do not exclude 33–35. Internal Z
 is a motor capability requiring qualification, not an external input terminal.
 Software implementation establishes no physical homing qualification.
@@ -206,7 +206,11 @@ switch: these results qualify the drive's sampled trajectory against ideal
 edges with a bounded position error, not a real sensor, its bounce or its
 electrical timing.
 
-Method 18 stays unresolved: the experiment record of prompt 12 item 4 (an
-exact-target admission for an unresolved descriptor) was not built and H11
-did not run. Collision methods −1..−4 stay unresolved for the reasons above;
+Method 18 (standalone 05, 1 December 2026, drive 1): an experiment image
+admitted both limit roles, and the harness put either the positive-limit line
+(X1, function 2) or the negative-limit line (X2, function 3) ahead in the
+positive direction. With the positive line, both branches reversed and released
+at the line and reported HOMED, twice each. With the negative line, all four
+searches ran on to the travel guard. The production image then ran method 18
+through the ordinary route (case H1). See the [report](reports/2026-12-01_standalone_05_homing.md). Collision methods −1..−4 stay unresolved for the reasons above;
 a run needs a mechanical stop and the vendor's negative encoding.

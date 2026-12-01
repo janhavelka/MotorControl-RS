@@ -33,7 +33,7 @@ provide torque/current motion; stored segments require external triggers.
 Other manufacturers and CANopen are not implemented.
 
 The current branch adds native velocity/homing reads, start-speed and homing-auxiliary
-setters, stored-profile interruption and 27 switch homing methods. The console
+setters, stored-profile interruption and 28 switch homing methods. The console
 also stages validated position-profile archives without starting motion; see
 [candidate staging](docs/ess_position.md#candidate-profile-staging). The console
 can install explicit homing, velocity, position-clear and per-terminal I/O facts;

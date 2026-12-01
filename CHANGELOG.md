@@ -4,6 +4,14 @@
 
 ### Added
 
+- Queue prompt 6 (standalone 05, homing): homing method 18 is implemented on
+  the positive limit (function 2), no index, the mirror of method 17. The wired
+  bench 12 H11 experiment on drive 1 supported the positive-limit line on both
+  branches twice; the negative-limit line ran to the travel guard every time.
+  `home methods` reports reason 33 `positive_limit_release` (reason 2 is no
+  longer used), `caps` lists 18, and the typed home read reports it implemented.
+  The production image then ran `home 18` through the ordinary route, both
+  branches twice. Collision methods −1..−4 remain unresolved.
 - Queue prompt 5 (standalone 04, paired values): native tests for a failed FC10
   pair reply (exception, wrong start or count echo, short reply) on the soft-limit
   and stored PT target setters, and a one-word pair readback. Each ends

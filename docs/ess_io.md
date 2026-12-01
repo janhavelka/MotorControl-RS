@@ -420,8 +420,8 @@ The 27 implemented switch-homing methods need exact checked assignments,
 declared connected inputs and externally supplied fixture qualification.
 Completion uses the [qualified status/zero contract](ess_homing.md); polled
 logical levels may miss edges and do not prove the physical trajectory.
-Setting a function alone does not make a method ready. Method 18 and negative
-collision methods remain unresolved. Methods 33/34/35 have no required external
+Setting a function alone does not make a method ready. Negative collision
+methods remain unresolved. Methods 33/34/35 have no required external
 terminal and retain their index, readiness, parameter, completion and reference
 qualifications. Physical switch/index qualification remains separate.
 

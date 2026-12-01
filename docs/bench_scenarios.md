@@ -529,7 +529,8 @@ a deassertion, the D14 interlock with the drive as a named member (effect
 `dx`; a gap over G, a decision over D, a speed over 1.25 x H, a window crossed
 unseen, the travel guard (12,000 increments) or a drive still moving after the
 home's terminal (its 30 s observation deadline ends observation only) takes `stop fast`. H0 measures
-the budget; H1-H5 run every branch of methods 1-14, 17 and 19-30; H6 has no
+the budget; H1-H5 run every branch of methods 1-14 and 17-30 (18 since
+standalone 05); H6 has no
 origin (guard); H7 stops mid-search; H8/H9 run method 20 with auxiliary 0-11
 and offsets; L8 asserts an unused limit during a search; H12 (drive 4) times Y0
 = 3 against HOMED; H13 (drive 4) binds the soft limits after a switch home. The
