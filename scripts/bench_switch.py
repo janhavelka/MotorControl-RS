@@ -36,6 +36,7 @@ switch position, shaft observation or electrical timing.
 """
 import time
 
+import _bench_evidence as evidence
 import bench_limits as limits
 import bench_probe as probe
 import bench_records as records
@@ -88,6 +89,15 @@ for _base, _index in ((0, True), (16, False)):
     for _m, (_a, _b, _c) in _NEG.items():
         METHODS[_m + _base] = {"family": "negative", "limit": "negative", "direction": -1, "index": _index,
                                "reference": "origin", "paths": {"approaching": _a, "beyond": _b, "active": _c}}
+# Method 18 (standalone 05, wired bench 12 item 4/H11): only an experiment
+# image admits it. Rows follow the heading, prose and drawing (+H to the
+# limit, -L until its release, no Z); ``line`` in the geometry selects the
+# hypothesis: the positive-limit line, or the negative-limit line placed in
+# the positive direction (active at and above its threshold).
+METHODS[18] = {"family": "limit", "limit": "positive", "direction": 1, "index": False, "reference": "limit",
+               "paths": {"approaching": "+-", "active": "-"}}
+HYPOTHESES = ("positive", "negative")
+GUARD_H11 = 6000             # Prompt 12 item 4: travel guard of the method 18 experiment.
 BRANCHES = ("approaching", "beyond", "active")
 
 
@@ -100,7 +110,7 @@ def rate(word: int, subdivision: int = SUBDIVISION) -> float:
 # Geometry and decisions (pure)
 
 def geometry(method: int, branch: str, start: int, *, window=WINDOW, approach=APPROACH, gap=LIMIT_GAP,
-             guard=GUARD, origin=True) -> dict:
+             guard=GUARD, origin=True, line=None) -> dict:
     """Switch layout relative to the start ``s`` (prompt 12 bench step 2).
 
     approaching: origin [s + d*approach, s + d*(approach + window)], the
@@ -109,7 +119,9 @@ def geometry(method: int, branch: str, start: int, *, window=WINDOW, approach=AP
     ending ``gap`` before it (behind the start). Limit methods: the limit
     ``approach`` ahead (approaching) or 500 behind the start (active).
     ``origin=False`` leaves the origin out (H6: a switch that never asserts).
-    The other limit is never asserted.
+    The other limit is never asserted. ``line`` (limit methods only) puts that
+    limit line where the method's limit would be, active on the search side
+    of its threshold (method 18's hypotheses).
     """
     row = METHODS[method]
     if branch not in row["paths"]:
@@ -121,7 +133,10 @@ def geometry(method: int, branch: str, start: int, *, window=WINDOW, approach=AP
     def span(p, q):
         return [min(p, q), max(p, q)]
     if row["family"] == "limit":
-        g[row["limit"]] = start + d * approach if branch == "approaching" else start - d * 500
+        name = line or row["limit"]
+        g[name] = start + d * approach if branch == "approaching" else start - d * 500
+        g["line"] = name
+        g["sense"] = {name: d}
         return g
     if branch == "approaching":
         near, far = start + d * approach, start + d * (approach + window)
@@ -142,10 +157,11 @@ def levels(g: dict, position: int) -> dict:
     out = {"mosfet1": False, "relay2": False, "relay1": False}
     if g["origin"] is not None:
         out["mosfet1"] = g["origin"][0] <= position <= g["origin"][1]
+    sense = g.get("sense") or {}
     if g["positive"] is not None:
-        out["relay2"] = position >= g["positive"]
+        out["relay2"] = (position - g["positive"]) * sense.get("positive", 1) >= 0
     if g["negative"] is not None:
-        out["relay1"] = position <= g["negative"]
+        out["relay1"] = (position - g["negative"]) * sense.get("negative", -1) >= 0
     return out
 
 
@@ -268,7 +284,7 @@ def final_check(g: dict, edges: list, final: int, segs: list) -> dict:
     when the method uses internal Z.
     """
     row = METHODS[g["method"]]
-    output = "mosfet1" if row["reference"] == "origin" else LINES[row["limit"]][0]
+    output = "mosfet1" if row["reference"] == "origin" else LINES[g.get("line") or row["limit"]][0]
     mine = [e for e in edges if e["output"] == output and e.get("switched")]
     if not mine or not segs:
         return {"ok": False, "reason": "no reference edge or no travel", "edge": None}
@@ -584,7 +600,7 @@ def initial_outputs(g: dict, start: int) -> list:
 
 
 def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, budget, origin=True,
-               stop_during=None, soft_limits=False, foreign_limit=None, freeze_after=None):
+               stop_during=None, soft_limits=False, foreign_limit=None, freeze_after=None, line=None, guard=GUARD):
     """One home of ``method`` from ``branch``, emulated switches, analysis inputs.
 
     The stored auxiliary choice is the run's (``home auxiliary`` before); the
@@ -601,7 +617,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     live.checked("read-config", address=address)
     first = stop.sample(live.checked("read-state", address=address))
     start = stop.position(first)
-    g = geometry(method, branch, start, origin=origin)
+    g = geometry(method, branch, start, origin=origin, line=line, guard=guard)
     if foreign_limit is not None:
         # L8 (prompt 11, handed to 12): a limit the method does not use, asserted ahead of the search.
         g[foreign_limit] = start + g["direction"] * 1000
@@ -692,6 +708,28 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     return finish_trial(trial, sw)
 
 
+def hypothesis_summary(trials: list) -> dict:
+    """Method 18: a hypothesis is supported when each branch passed at least twice at the drive-reported
+    level and none of its trials failed; rejected when one failed (guard stop, other path, no HOMED)."""
+    out, supported = {}, []
+    for h in HYPOTHESES:
+        mine = [t for t in trials if t.get("hypothesis") == h]
+        passes = {b: sum(1 for t in mine if t["branch"] == b and t["verdict"]["drive-reported"] == "PASS")
+                  for b in METHODS[18]["paths"]}
+        failed = [t for t in mine if t["verdict"]["drive-reported"] == "FAIL" or
+                  (t.get("stop_path") or "").startswith("travel guard")]
+        counts = ", ".join("%s %d" % kv for kv in passes.items())
+        if failed:
+            out[h] = "rejected (%s)" % "; ".join("%s#%s: %s" % (t["branch"], t.get("index"), t.get("stop_path") or
+                                                                t["verdict"]["reason"]) for t in failed)
+        elif mine and all(n >= 2 for n in passes.values()):
+            out[h] = "supported (%s)" % counts
+            supported.append(h)
+        else:
+            out[h] = "open (%s)" % counts
+    return {"hypotheses": out, "supported": supported[0] if len(supported) == 1 else None}
+
+
 def finish_trial(trial: dict, sw) -> dict:
     """Pure part of a branch: path, speeds, edges, final check (sw only supplies records)."""
     samples = [s for s in sw.samples if s["source"] in ("loop", "interlock", "stop", "end")]
@@ -755,6 +793,12 @@ CASES = {
     "H9": dict(kind="auxiliary", methods=(20,), branches=("approaching",), offsets=(2000, -2000),
                levels=["drive-reported"],
                assertion="method 20, offset +-2000, auxiliary 0-11: offset motion for 0-5 and end coordinate"),
+    "H11": dict(kind="hypotheses", methods=(18,), branches=("approaching", "active"), hypotheses=HYPOTHESES,
+                levels=["drive-reported", "controller-timestamped"],
+                assertion="method 18 experiment image (wired bench 12 item 4): each hypothesis' limit line ahead in "
+                          "the positive direction, inactive and active start, guard 6000; a hypothesis is supported "
+                          "when both branches pass twice (reversal and release at the line, HOMED), rejected when a "
+                          "trial runs to the guard or follows another path"),
     "H12": dict(kind="homed-output", methods=(24,), branches=("approaching",), levels=["controller-timestamped"],
                 assertion="drive 4, Y0 = 3 (homing complete): the aux1 edge of the home's completion lies between "
                           "the last HOMED-low and the first HOMED-high sample, else indeterminate"),
@@ -844,6 +888,20 @@ def run_cases(live, args, cases):
                 continue
             if case["kind"] == "soft-limits":
                 out["trials"].append(soft_limit_home(live, args, budget))
+                continue
+            if case["kind"] == "hypotheses":
+                ensure_auxiliary(live, args.auxiliary)
+                for index in range(runs):
+                    for line in case["hypotheses"]:
+                        for branch in branches:
+                            trial = run_branch(live, 18, branch, search=args.search, returning=args.return_speed,
+                                               budget=budget, line=line, guard=GUARD_H11)
+                            trial.update(index=index + 1, hypothesis=line)
+                            out["trials"].append(trial)
+                            path = trial.get("stop_path") or ""
+                            # A guard stop rejects the hypothesis; any other stop path ends the run.
+                            if path and not path.startswith(("travel guard", "edge")):
+                                raise probe.BenchError("stop path: %s" % path)
                 continue
             if case["kind"] == "foreign-limit":
                 ensure_auxiliary(live, args.auxiliary)
@@ -995,6 +1053,16 @@ def case_verdicts(run, cid, detail, error):
             t["method"], t["branch"], (t.get("terminal") or {}).get("outcome"), t.get("stopped"), t.get("stop_path"))
             for t in trials)
         run.verdict(cid, "drive-reported", "FAIL" if bad else "PASS", reason, ["switch.json"])
+        return
+    if case["kind"] == "hypotheses":
+        summary = hypothesis_summary(trials)
+        stamped = [t["verdict"]["controller-timestamped"] for t in trials]
+        for level in levels:
+            verdict = "PASS" if summary["supported"] else "FAIL"
+            if level == "controller-timestamped" and "indeterminate" in stamped:
+                verdict = "indeterminate"
+            run.verdict(cid, level, verdict, "; ".join("%s: %s" % kv for kv in summary["hypotheses"].items()),
+                        ["switch.json"])
         return
     if case["kind"] == "auxiliary":
         results = [t.get("auxiliary_result") or {} for t in trials]

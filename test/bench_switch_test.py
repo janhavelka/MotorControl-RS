@@ -104,12 +104,55 @@ class Geometry(unittest.TestCase):
         self.assertIsNone(sw.geometry(20, "approaching", 0, origin=False)["origin"])
 
     def test_method_rows(self):
-        expected = set(range(1, 15)) | {17} | set(range(19, 31))
+        expected = set(range(1, 15)) | {17, 18} | set(range(19, 31))
         self.assertEqual(set(sw.METHODS), expected)
+        self.assertEqual(sw.METHODS[18]["paths"], {"approaching": "+-", "active": "-"})
+        self.assertFalse(sw.METHODS[18]["index"])
         self.assertEqual(sw.METHODS[25]["paths"], {"approaching": "+-", "beyond": "+-+-", "active": "+-"})
         self.assertEqual(sw.METHODS[13]["paths"]["beyond"], "-+-+")
         self.assertTrue(sw.METHODS[9]["index"] and not sw.METHODS[25]["index"])
         self.assertEqual(sw.METHODS[22]["paths"], {"approaching": "-", "active": "+-"})
+
+    def test_method18_lines(self):
+        # Positive hypothesis: the positive line 3000 ahead, active at and above it.
+        g = sw.geometry(18, "approaching", 0, line="positive", guard=sw.GUARD_H11)
+        self.assertEqual((g["positive"], g["negative"], g["line"], g["guard"]), (3000, None, "positive", [-6000, 6000]))
+        self.assertFalse(sw.levels(g, 2999)["relay2"])
+        self.assertTrue(sw.levels(g, 3000)["relay2"])
+        # Negative hypothesis: the negative line in the same place, also active at and above it.
+        g = sw.geometry(18, "approaching", 0, line="negative")
+        self.assertEqual((g["positive"], g["negative"], g["line"]), (None, 3000, "negative"))
+        self.assertEqual(sw.levels(g, 2999), {"mosfet1": False, "relay2": False, "relay1": False})
+        self.assertEqual(sw.levels(g, 3100), {"mosfet1": False, "relay2": False, "relay1": True})
+        g = sw.geometry(18, "active", 0, line="negative")
+        self.assertEqual(g["negative"], -500)
+        self.assertTrue(sw.levels(g, 0)["relay1"])
+        self.assertFalse(sw.levels(g, -501)["relay1"])
+        # Other methods keep their senses.
+        self.assertTrue(sw.levels(sw.geometry(17, "active", 0), 0)["relay1"])
+        self.assertTrue(sw.levels(sw.geometry(2, "active", 0), 0)["relay2"])
+        # The final check follows the line of the hypothesis.
+        edges = [{"output": "relay1", "level": False, "boundary": -500, "dx": 80, "valid": True, "switched": True}]
+        segs = [{"sign": -1, "start": 0, "end": -560}]
+        self.assertTrue(sw.final_check(g, edges, -560, segs)["ok"])
+        self.assertFalse(sw.final_check(sw.geometry(18, "active", 0, line="positive"), edges, -560, segs)["ok"])
+
+    def test_hypothesis_summary(self):
+        def trial(h, branch, index, verdict="PASS", stop_path=None):
+            return {"hypothesis": h, "branch": branch, "index": index, "stop_path": stop_path,
+                    "verdict": {"drive-reported": verdict, "reason": None if verdict == "PASS" else "path"}}
+        good = [trial("positive", b, i) for i in (1, 2) for b in ("approaching", "active")]
+        guard = [trial("negative", "approaching", 1, "indeterminate", "travel guard: 6001 outside [-6000, 6000]"),
+                 trial("negative", "active", 1, "FAIL")]
+        out = sw.hypothesis_summary(good + guard)
+        self.assertEqual(out["supported"], "positive")
+        self.assertTrue(out["hypotheses"]["positive"].startswith("supported"))
+        self.assertTrue(out["hypotheses"]["negative"].startswith("rejected"))
+        once = sw.hypothesis_summary(good[:2])
+        self.assertIsNone(once["supported"])
+        self.assertTrue(once["hypotheses"]["positive"].startswith("open"))
+        both = sw.hypothesis_summary(good + [dict(t, hypothesis="negative") for t in good])
+        self.assertIsNone(both["supported"])  # Two supported hypotheses decide nothing.
 
     def test_rate(self):
         self.assertEqual(sw.rate(60), 1000.0)

@@ -69,7 +69,7 @@ FOLDER_SCENARIOS = {
               '(relay2) and X2 = 3 (relay1) as found, 0x0017 per case through driver set over-limit, Y0 = 2 unless '
               '--polls-only, interlocked relay ONs (named running member, effect limit), read-state samples through '
               'the hold, the release and 2 s after, bits 4-6, alarm and recovery per trial; restoration',
-    'switch': 'wired bench 12: switch homing cases (--cases H0..H9) on one drive (--address) with host-driven '
+    'switch': 'wired bench 12: switch homing cases (--cases H0..H13, L8) on one drive (--address) with host-driven '
               'switches: origin X0 (mosfet1), positive limit X1 (relay2), negative limit X2 (relay1) emulated from '
               'read-state positions (window mode, bound, preflight, live budget, travel guard), stored auxiliary per '
               'case through home auxiliary, the homing words staged by each home; restoration from the baseline',
@@ -631,6 +631,10 @@ def _folder_arguments(parser, args):
             parser.error('switch --repetitions within 1..3')
         if {'H12', 'H13'} & set(args.cases) and args.address != records.FIXTURE['y0_owner']:
             parser.error('switch H12 and H13 run on drive %d' % records.FIXTURE['y0_owner'])
+        if 'H11' in args.cases and (args.cases != ['H11'] or args.address != 1 or
+                                    not bench_sw.evidence.METHOD18_EXPERIMENT):
+            parser.error('switch H11 runs alone on drive 1 against the method 18 experiment image '
+                         '(MOTORCONTROLRS_METHOD18_EXPERIMENT=1 in the environment)')
     if args.scenario == 'pt-segments':
         if not args.cases or any(c not in bench_pt.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('pt-segments needs --cases from %s' % ', '.join(bench_pt.CASES))
@@ -2908,7 +2912,8 @@ def _switch_plan(args, baseline, facts):
                 'after the terminal: three read state, bench off, read state until stopped',
                 'restoration: stop fast on 1, 2, 4, then home restore of the first home read and home auxiliary 0']
     bounds = {'subdivision': 1000, 'search_word': args.search, 'return_word': args.return_speed, 'ramp_word': 100,
-              'rate_high': v_high, 'rate_low': v_low, 'guard_increments': bench_sw.GUARD,
+              'rate_high': v_high, 'rate_low': v_low,
+              'guard_increments': bench_sw.GUARD_H11 if list(args.cases) == ['H11'] else bench_sw.GUARD,
               'window': bench_sw.WINDOW, 'approach': bench_sw.APPROACH, 'limit_gap': bench_sw.LIMIT_GAP,
               'budget_gap_ms': args.budget_gap_ms, 'budget_decision_ms': args.budget_decision_ms,
               'edge_ms': bench_sw.D_EDGE_MS, 'hold_ms': int(3 * (args.budget_gap_ms + args.budget_decision_ms)),
