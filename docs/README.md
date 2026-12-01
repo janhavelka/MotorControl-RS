@@ -107,9 +107,10 @@ The subdirectories have distinct purposes:
 - [Searchable extracts](pdf-extracted-md/README.md): search aids; original PDF tables and diagrams remain authoritative.
 - [Reference software](vendor/software/README.md): vendor files retain their own licensing.
 - [Lichuan LC57BK-R / RC evidence](reference/13_lichuan_lc57bk_rs485.md),
-  [original manuals](vendor/lichuan_lc57bk_rs485/README.md) and
-  [implementation promptset](prompts/lichuan_lc57bk_rs485/README.md):
-  RS485 research only; this profile is not implemented or hardware-qualified.
+  [original manuals](vendor/lichuan_lc57bk_rs485/README.md),
+  [native operation ledger](reference/lichuan_lc57bk_rs485_operations.json) and
+  [stage handoff](prompts/lichuan_lc57bk_rs485/progress.md).
+  Device codecs and physical qualification remain open.
 - [Lichuan TLO57R / TLC57R evidence](reference/14_lichuan_tl57_rs485.md),
   [original manuals](vendor/lichuan_tl57_rs485/README.md) and
   [separate promptset](prompts/lichuan_tl57_rs485/README.md):

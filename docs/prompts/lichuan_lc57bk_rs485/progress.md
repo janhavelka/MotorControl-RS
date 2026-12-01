@@ -1,0 +1,163 @@
+# LC57BK-R / RC RS485 progress
+
+| Stage | Software | Physical evidence | Handoff |
+| --- | --- | --- | --- |
+| 01 | SOFTWARE COMPLETE | NOT RUN | Source and operation inventory, access policy and verification |
+| 02 | NOT STARTED | NOT RUN | Checked FC03/06/10 codecs and source/installed codec consumers |
+| 02b | NOT STARTED | NOT RUN | Profile inventory, validator and owner-backed `lc57 probe` |
+| 03 | NOT STARTED | NOT RUN | Typed reads, declared variant and fixture-bound status interpretation |
+| 04 | NOT STARTED | NOT RUN | Explicit actions, reset and stop outcomes |
+| 05 | NOT STARTED | NOT RUN | Finite segment staging and qualified common targets |
+| 06 | NOT STARTED | NOT RUN | JOG, velocity, stop and pause |
+| 07 | NOT STARTED | NOT RUN | Stored segments, chain controls and settings context |
+| 08 | NOT STARTED | NOT RUN | Method-specific homing and explicit coordinate changes |
+| 09a | NOT STARTED | NOT RUN | Motor/current settings and encoder calibration |
+| 09b | NOT STARTED | NOT RUN | Gains, filters and arrival settings |
+| 09c | NOT STARTED | NOT RUN | Terminal assignments, polarity and I/O |
+| 09d | NOT STARTED | NOT RUN | Protection, braking and timing |
+| 10 | NOT STARTED | NOT RUN | Commissioning, save and factory restore |
+| 11 | NOT STARTED | NOT RUN | Mixed-profile ownership, scanning and console integration |
+| 12A | NOT STARTED | NOT RUN | Fixture-specific first contact, Q1–Q12 |
+| 12B | NOT STARTED | NOT RUN | Reconcile callable software against the ledger and qualify named operations |
+
+## Stage 01 handoff, 2026-12-01
+
+Reviewed the LC-USER physical parameter, operation and protocol pages 6–19,
+including the homing diagrams, against LC-OP pp3–7 and the retained product
+page. Offline verification found three preserved sources, 127 distinct register
+rows, 21 example frames (20 valid and one malformed) and eight listing variants.
+The ledger groups the native features into 75 named entries. Each entry inherits
+separate implementation, protocol-test and hardware states.
+All 127 table default cells are blank. Use wire addresses when the narrative PA
+labels disagree. The eight segment records each have seven documented words at
+stride eight. The unused eighth word stays outside both read and write plans.
+The [source review](../../reference/13_lichuan_lc57bk_rs485.md) gives the page
+references and the [operations ledger](../../reference/lichuan_lc57bk_rs485_operations.json)
+keeps LC-D01 through LC-D19 open alongside the affected capabilities.
+
+The stage 01 host checks passed for the preserved bundle
+(`prepare_lichuan_references.py --check`), named operations
+(`check_lc57_operations.py`), generated access table
+(`generate_lc57_registers.py --check`), inventory regressions
+(`test/lc57_inventory_test.py`) and local documentation links
+(`check_repository.py --section docs`).
+An independent host comparison exercised the compiled FC03 and FC10 access
+functions at every 16-bit start address for counts 0–19. All 1,310,720
+start/count pairs matched the separately enumerated source-policy windows.
+
+The candidate is LC57BK-RC-102N300 from the selected 3.0 Nm listing. The
+listing records R (open-loop) and RC (closed-loop) versions of 56N100, 82N220,
+102N300 and 112N350. The product page's 82N230 designation remains separate.
+The listing screenshots are unavailable for fresh inspection. LC-USER filename
+V1.1 (20250517) has a blank internal revision table. LC-OP gives no revision.
+No delivered nameplate, firmware, encoder resolution or exact LC fixture has
+been observed. The 1000 PPR, 4096 lines/16384 pulses and 16384 PPR statements
+remain distinct from the configurable command subdivision.
+
+### Stage 02 wire policy
+
+Use the reviewed [FC03 windows and reply bounds](../../reference/13_lichuan_lc57bk_rs485.md#reviewed-wire-policy)
+and the ledger-generated private access table. The first codec uses host
+unicast addresses 1–247. PA_054 prints 1–255 for its stored setting. Accept
+only complete pairs within a reviewed read window. The longest admitted read
+is 18 words (41 reply bytes). Only `0x0312/2` has a printed read frame.
+Device-wide maxima and atomic snapshots remain unknown.
+
+Ordinary FC06 permits only listed scalar settings. Exclude pair halves,
+undocumented addresses and Position N setup at `0x2403..0x2408`. Keep PA_008,
+control `0x2402`, save `0x03F0` and restore `0x03F1` on explicit action paths.
+Treat the stored address `0x0036` as commissioning. LC-OP mentions PA_049
+without a wire address or value map. The hole at `0x0031` stays closed.
+Neither DI nor DO has a documented no-function code. The alarm-reset sequence
+writes PA_008 first to zero, then one. Enable/release/input precedence is open.
+
+The four literal FC10 windows are `0x2600/6`, `0x2601/2`, `0x2409/3` and
+`0x240C/7`. Across all 27 admitted FC10 windows, 23 are table-derived.
+Section 6.3 and the table also support a six- or seven-word segment
+record at `0x2600+8k`, its two-word target at `0x2601+8k` (k = 0..7), and
+the homing-position pair at `0x240D/2`. Maximum planned TX is 23 bytes.
+Transmit high byte first within each word and low word first within a position
+pair. Keep the 13-byte pair fixture despite p18's CRC byte labels. Reject the
+printed exception `01 06 04 10 00`. The high-bit example `01 86 04 43 A3`
+is derived. Only checked exception codes 02, 03 and 04 establish rejection.
+Keep other checked codes raw with execution unknown.
+
+### Status, motion and identity gates
+
+- **02b/03.** Reserve `Manufacturer::LICHUAN` and `DriveProfile::LICHUAN_LC57BK`
+  for the real probe. FC03 `0x0010/1` can establish responsiveness only.
+  Manufacturer, model and firmware have no identifying read. Stage 03 starts
+  with raw reads of `0x2401` and `0x2403`. Bind `statusWordQualified` (default
+  false) to target, serial tuple and configuration generation. Require the
+  ordinary set/clear route and invalidate on rebinding or relevant changes.
+  Use the working `0x2401` bit interpretation only with that evidence. The
+  competing RW Position N mode at `0x2403` remains independently write-guarded.
+  Keep commanded `0x0312/2` and feedback `0x0314/2` separate. R has no encoder
+  observation. RC needs qualified hardware, loop mode and scale for measured
+  position. Stationary admission also needs its own generation-bound fact.
+- **05.** A native acknowledged-command request may stage the caller's named
+  finite segment, clear control, then start with `0x10+k` after quiescence and
+  input admission. It exposes missing readiness/alarm/completion evidence.
+  Common requests need the applicable scales, origin and relative basis before
+  any writes. Check the prepared native value for unsupported negatives. A
+  logical absolute target may map through its origin to a nonnegative value.
+  With qualified status, require Bit1/Bit5 clear and Bit2 set, plus a new
+  post-ACK Bit2 clear-to-set observation or a qualified endpoint match. The
+  edge alone records drive completion with endpoint unverified. Common target
+  arrival requires qualified endpoint comparison and status evidence. Reject
+  an unavailable guarantee before staging. Preserve unknown trigger execution.
+- **08.** Home uses `0x240C/7`, then `0x2402=0x20`. Read timeout, power-on
+  home, protection mask and applicable input facts first. Use native
+  acknowledged-only results while status interpretation is unqualified.
+  Qualified home observation requires a new post-trigger Bit3 low-to-high
+  transition with no alarm. Methods 4–15 need their particular switch inputs.
+  Methods 16–19 require qualified index hardware. Methods 6/7/10/11/14/15/18/19
+  add post-home travel with a separate completion witness. Bit3 supplies
+  neither final coordinate nor a host origin. `0x21` set-present-zero is a
+  separate stationary action. Uncertain staging or start never triggers replay.
+
+### Integration boundaries checked
+
+At library base `c854863`, common discovery and its public enums expose ESS
+only. Common axis preparation works on explicit units, reference and generation.
+Private `src/rtu/Frame.h` provides word/CRC/buffer helpers. The application
+owner accepts profile validators and separate dispatch deadlines. Its
+`SequenceId` correlates requests for a producer. `ProbeApp.cpp::axisReserved`
+enforces address-specific operation ownership in the application, which also
+installs the ESS validator. The application supplies 32 TX/64 RX bytes within
+the runner's 256-byte frame bound. Check each later operation's caller-owned
+buffer. Use `MotorControlRS::Lichuan_LC57BK_RS485`
+under `profiles/lichuan_lc57bk_rs485/` in the same package. Stage 01 adds no
+public API, command, dispatch entry or drive operation.
+
+Core CMake and native ESP-IDF share an explicit source list. Source/installed
+consumers exercise C++11/C++17, standalone headers and a codec-only executable.
+PlatformIO exports core paths without vendor documents. Stage 02 must register
+the LC codec sources, extend codec-only consumer/symbol checks and scope ESS
+coverage to ESS/common headers as its first LC public header lands.
+
+FieldCore-node `b5ab02a9` was inspected read-only. A diff from the preparation
+review at `c40ea834` showed identical motor module and owner transaction sources.
+Its `Rs485MotorModule` uses ESS contexts, finite move evidence freshness and
+zero motor retries.
+`Rs485OwnerTransaction.h` provides 21 TX/192 RX bytes and admits 8N1 at
+9600/19200/38400/57600/115200. It cannot carry the 23-byte LC homing request
+or select the documented 4800 baud option. Those remain consumer integration
+gaps. Hardware NOT RUN. The ESS bench supplies no LC qualification.
+
+### Verification record
+
+The [policy commit](https://github.com/janhavelka/MotorControl-RS/commit/108b4385d5681a314fda214c572b026d2cf3f000)
+adds the operations ledger, checker, generator and private `Access.h`.
+CMake registers the generated-file check, operation inventory, Python failure
+tests and C++11 access test. The quick verifier checks the registration commands.
+
+Local quick verification passed all 128 CTest suites and both source and
+installed package consumers, including the codec-only symbol checks. The core
+source ZIP contains the private LC access header. The manuals and descriptive
+ledger remain in the repository. Stage 02 owns the first callable LC codec and
+its own source/installed link tests.
+
+The policy commit passed native GCC, native Clang, full Arduino and full
+ESP-IDF 5.5.5 verification. The job summaries retain the test and build logs.
+[CI run 46695085179](https://github.com/janhavelka/MotorControl-RS/actions/runs/46695085179).

@@ -1,8 +1,9 @@
 # 01 — Resolve source policy and native coverage
 
 Execute this stage under [the execution contract](execution_contract.md).
-Status: NOT STARTED. Research inputs already exist; do not redownload unchanged
-manuals or confuse transcription with an implemented profile.
+Status: SOFTWARE COMPLETE. See the [stage handoff](progress.md). Research
+inputs already exist; do not redownload unchanged manuals or confuse
+transcription with an implemented profile.
 
 ## Work
 

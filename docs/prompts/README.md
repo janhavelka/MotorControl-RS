@@ -10,7 +10,7 @@ entry gates. Run active instructions only; finished prompts belong in the
 | [Standalone ESS](standalone/README.md) | PARTIAL; 02, 15 and 16 are archived after software completion | 03-14 and 17 retain source, implementation and cleanup work. The hardware work of 03-07, 10, 11 and 14 moved to the wired bench set; 08, 09 and 12 keep theirs. |
 | [ESS multi-drive](ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 are [archived](../archive/prompts/ess_multi_drive/README.md) | 05 input-start software; the hardware parts of 05, 06 and 07 moved to the wired bench set (08, 09, 19). Stage 03 remains NOT APPLICABLE while broadcast is NO-GO. |
 | [Lichuan shared integration](lichuan_shared/README.md) | 01 reference checks and ESS prerequisite review complete | 02 runs with the first family's 02b. |
-| [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | NOT STARTED | Profile, ordinary application routes and qualification. |
+| [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | 01 SOFTWARE COMPLETE | [Stage 02 codec handoff](lichuan_lc57bk_rs485/progress.md). Runtime integration and physical qualification are pending. |
 | [Lichuan TLO57R / TLC57R](lichuan_tl57_rs485/README.md) | NOT STARTED | Separate profile, ordinary application routes and qualification. |
 
 ## Unattended plan, 20 November to about 6 December 2026

@@ -114,10 +114,9 @@ the full standalone regression or qualify wired inputs and outputs.
 
 The [Lichuan LC57BK-R / RC promptset](prompts/lichuan_lc57bk_rs485/README.md)
 now supplies a concrete second-profile research target, preserved manuals and
-revised delivery stages. Source collection/extraction is complete for the retained
-manuals; code implementation, exact-revision resolution and Lichuan physical
-qualification remain separate open milestones. Preserve ESS behavior while
-adding this profile to the same package.
+revised delivery stages. Its [stage 01 handoff](prompts/lichuan_lc57bk_rs485/progress.md)
+records the reviewed sparse access policy and native coverage. Next comes the
+checked codec. Exact-revision resolution and physical qualification remain open.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,
@@ -133,8 +132,9 @@ and independent November audits. The 15 November application records for
 [TL57](prompts/lichuan_tl57_rs485/audit_application.md) check every finding against
 current evidence. Quick and full verification check both research bundles.
 The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
-records the ESS sequence and owner contracts available to each family. Each
-family still needs a named operation ledger, codec and package checks. Stage
+records the ESS sequence and owner contracts available to each family. TL57
+still needs its named operation ledger. Both families need codecs and their
+source and installed consumer checks. Stage
 02b delivers its first owner-backed probe and application/console route.
 Advertised hardware support requires a qualified fixture.
 

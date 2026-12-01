@@ -1,7 +1,8 @@
 # Lichuan LC57BK-R / RC RS485 profile promptset
 
-Prepared 2026-10-23. **Source collection and prompt preparation complete.
-All implementation stages are NOT STARTED; Lichuan hardware is NOT TESTED.**
+**Stage 01 SOFTWARE COMPLETE.** The [handoff](progress.md) records the source
+policy for stage 02. The device API and firmware integration are pending.
+Physical qualification is NOT RUN.
 
 The [2 November audit](audit.md) was checked against current source and original
 pages on 15 November. [Finding dispositions](audit_application.md) record corrections,
@@ -68,16 +69,13 @@ These are research inputs, not implemented profile tables or proof that the
 listing ships the documented revision. Do not reuse ESS's register whitelist,
 negative-encoding qualification, probe register, limits or bench settings.
 
-## Preparation verification
+## Verification
 
-Run `python scripts/prepare_lichuan_references.py --check` and
-`python scripts/check_repository.py` for this documentation bundle. No product
-source, firmware or hardware behavior changes in this prompt correction.
-The tooling regression is registered in CMake; real-bundle checks are not yet
-registered in `verify.py`. Stage 01 owns that major registration change unless
-the shared tooling stage lands it first.
-Local checks do not imply remote CI or HIL ran. Implementation stages follow
-the impact-based verification policy in the execution contract and AGENTS.md.
+Quick and full verification check the preserved sources offline. CTest validates
+the [operation ledger](../../reference/lichuan_lc57bk_rs485_operations.json),
+compares the generated private access table and exercises rejected policy changes.
+Run `python scripts/check_lc57_operations.py` and
+`python scripts/generate_lc57_registers.py --check` for the focused policy checks.
 
 Preparation checks on 2026-10-23 passed: the dedicated source/ledger verifier,
 repository reference/link/metadata checks, Python syntax compilation, rejection

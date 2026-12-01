@@ -4,6 +4,8 @@
 
 ### Added
 
+- Added the LC57BK-R / RC native operation ledger, checked private access table
+  and verification of disputed addresses and incomplete register pairs.
 - Quick and full verification now check the LC57BK and TL57 source bundles,
   PDF extracts and research ledgers offline.
 - Queue prompt 6 (standalone 05, homing): homing method 18 is implemented on

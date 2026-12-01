@@ -7,6 +7,8 @@ The selected listing option suggests LC57BK-RC-102N300, but a delivered nameplat
 hardware revision and firmware have not been observed.
 
 This review feeds the [staged promptset](../prompts/lichuan_lc57bk_rs485/README.md).
+The [stage 01 operation ledger](lichuan_lc57bk_rs485_operations.json) records
+page sources, guarded features and the reviewed host windows for the first codec.
 The [2026-10-23 correctness audit](../reports/2026-10-23_lichuan_promptset_audit.md)
 records the subsequent source/code recheck and corrections.
 The [November audit dispositions](../prompts/lichuan_lc57bk_rs485/audit_application.md)

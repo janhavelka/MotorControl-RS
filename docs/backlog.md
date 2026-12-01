@@ -959,7 +959,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Prepare the [Lichuan LC57BK-R / RC RS485 source bundle and promptset](prompts/lichuan_lc57bk_rs485/README.md):
   two exact-family manuals, 127 parameter rows, 21 audited frames and eight
   listing variants. This completes research preparation, not profile code.
-- [ ] Implement the Lichuan profile in the existing MotorControl-RS package,
+- [x] Record [LC57BK native operation coverage](reference/lichuan_lc57bk_rs485_operations.json)
+  and generate its private access table. The [stage 01 handoff](prompts/lichuan_lc57bk_rs485/progress.md)
+  records disputed writes, evidence requirements and the first codec subset.
+- [ ] Implement the LC57BK profile in the existing MotorControl-RS package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately
