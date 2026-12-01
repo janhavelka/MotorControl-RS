@@ -59,9 +59,8 @@ namespace MotorControlRS {
 inline Status prepareProbe(ESS_RS::PreparedProbe& output, DriveProfile profile,
         const ReadTarget& target, uint32_t operationId, uint64_t nowUs, uint64_t deadlineUs,
         const ActiveSerialTuple& activeSerial = ActiveSerialTuple()) noexcept {
-    DiscoveryCapabilities capabilities;
-    const Status supported = getDiscoveryCapabilities(profile, capabilities);
-    return supported ? ESS_RS::prepareProbe(output, target, operationId, nowUs, deadlineUs, activeSerial) : supported;
+    if (profile != DriveProfile::ESS_RS) return Status(Err::UNSUPPORTED, 0, "expected ESS-RS probe profile");
+    return ESS_RS::prepareProbe(output, target, operationId, nowUs, deadlineUs, activeSerial);
 }
 /** Common route using the selected profile's concrete request and evidence. */
 inline Status checkProbe(const ESS_RS::PreparedProbe& prepared, const ReadEvent& event,

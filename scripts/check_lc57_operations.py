@@ -34,7 +34,7 @@ HOST_HELPERS = {"crc": "calcCrc16", "position_words": "joinPositionWords",
 
 
 def check_public_surface(surface):
-    groups = {**CODEC_OPERATIONS, **HOST_HELPERS}
+    groups = {**CODEC_OPERATIONS, **HOST_HELPERS, "probe": "probeCapabilities prepareProbe checkProbe"}
     check_fields(surface, groups.keys(), set(), "LC57BK public surface")
     declared = {(path.relative_to(PUBLIC).as_posix(), symbol)
                 for path in PUBLIC.rglob("*.h") for symbol in public_functions(path)}
@@ -43,14 +43,15 @@ def check_public_surface(surface):
     for name, symbols in groups.items():
         entry = surface[name]
         check_fields(entry, {"header", "symbols", "test", "cases"}, set(), name)
-        catalogue = name == "register_catalogue"
-        header = "Registers.h" if catalogue else "Codec.h"
+        header, test = {
+            "probe": ("Discovery.h", "test/lc57_discovery_test.cpp"),
+            "register_catalogue": ("Registers.h", "test/lc57_registers_test.cpp"),
+        }.get(name, ("Codec.h", "test/lc57_codec_test.cpp"))
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
             raise ValueError(f"{name}: wrong producing LC57BK API")
         classified.update((header, symbol) for symbol in expected)
-        test = "test/lc57_registers_test.cpp" if catalogue else "test/lc57_codec_test.cpp"
         cases = entry["cases"]
         if (entry["test"] != test or not isinstance(cases, list) or not cases
                 or not all(isinstance(case, str) and re.fullmatch(r"[a-zA-Z_]\w*", case) for case in cases)
@@ -282,11 +283,10 @@ def check(ledger):
         if op["stage"] not in {"02", "02b", "03", "04", "05", "06", "07", "08", "09a", "09b",
                                "09c", "09d", "10", "11", "12A", "12B"}:
             raise ValueError(f"{name}: unknown owning stage")
-        implemented = name in CODEC_OPERATIONS
-        if implemented != (op["stage"] == "02"):
+        if (name in CODEC_OPERATIONS) != (op["stage"] == "02"):
             raise ValueError(f"{name}: stage 02 implements only the checked wire operations")
         expected = dict(coverage)
-        if implemented:
+        if name in CODEC_OPERATIONS or name == "probe":
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name)
         for field in expected:
             if op.get(field, defaults[field]) != expected[field]:

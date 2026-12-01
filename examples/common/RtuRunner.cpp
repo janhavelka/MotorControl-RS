@@ -97,8 +97,7 @@ void Runner::record(Event event, uint64_t atUs, uint8_t byte, uint16_t count,
                     uint64_t wireStartUs, uint32_t uncertaintyUs) noexcept {
     if (traffic_) {
         using MotorControlRS::TrafficKind;
-        if (event == Event::START) traffic_->begin(atUs);
-        else if (event == Event::TX_DONE) traffic_->event(TrafficKind::TX_END, atUs, count, uncertaintyUs);
+        if (event == Event::TX_DONE) traffic_->event(TrafficKind::TX_END, atUs, count, uncertaintyUs);
         else if (event == Event::DIRECTION) traffic_->event(TrafficKind::DIRECTION, atUs, byte, uncertaintyUs);
         else if (event == Event::END) {
             traffic_->flushReceived(result_.reason == Reason::FRAME, atUs, result_.rxLength);
@@ -254,7 +253,7 @@ bool Runner::expired(uint64_t nowUs) const noexcept {
     return deadlineUs_ && nowUs >= deadlineUs_;
 }
 
-Admission Runner::start(const Request& request, uint64_t nowUs) noexcept {
+Admission Runner::start(const Request& request, uint64_t nowUs, MotorControlRS::DriveProfile profile) noexcept {
     if (needsRecovery()) return Admission::RECOVERY_REQUIRED;
     if (busy()) return Admission::BUSY;
     if (!accepts(request) || (request.deadlineUs && nowUs >= request.deadlineUs)) return Admission::INVALID;
@@ -279,6 +278,7 @@ Admission Runner::start(const Request& request, uint64_t nowUs) noexcept {
     txUncertaintyUs_ = rxUncertaintyUs_ = releaseUncertaintyUs_ = 0;
     increment(stats_.started);
     phase_ = Phase::WAIT_BUS;
+    if (traffic_) traffic_->begin(nowUs, profile);
     record(Event::START, nowUs, 0, static_cast<uint16_t>(txLength_));
     return Admission::STARTED;
 }

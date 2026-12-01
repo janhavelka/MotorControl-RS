@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 #pragma once
+#include "MotorControlRS/Discovery.h"
 #include <cstddef>
 #include <stdint.h>
 
@@ -21,6 +22,7 @@ struct TrafficRecord {
     uint32_t uncertaintyUs = 0;
     uint16_t length = 0, code = 0;
     TrafficKind kind = TrafficKind::RX;
+    DriveProfile profile = DriveProfile::UNKNOWN; ///< Association from the admitted transaction.
     bool complete = false;
     uint8_t bytes[TRAFFIC_MAX_BYTES] = {};
 };
@@ -48,7 +50,7 @@ public:
     bool copyAfter(uint64_t& cursor, TrafficRecord& output) const noexcept;
     void clear() noexcept; ///< Clears diagnostics only; sequence remains monotonic.
 
-    void begin(uint64_t atUs) noexcept;
+    void begin(uint64_t atUs, DriveProfile profile = DriveProfile::UNKNOWN) noexcept;
     /** Copies 0..256 accepted bytes; invalid/oversize inputs increment dropped(). */
     void transmitted(const uint8_t* bytes, std::size_t accepted, bool full,
                      uint64_t atUs) noexcept;
@@ -64,6 +66,7 @@ private:
     uint64_t sequence_ = 0, transaction_ = 0;
     uint32_t overwritten_ = 0, dropped_ = 0;
     bool enabled_ = false, splitRx_ = false;
+    DriveProfile profile_ = DriveProfile::UNKNOWN;
     TrafficRecord pending_;
 };
 const char* trafficKindName(TrafficKind kind) noexcept;

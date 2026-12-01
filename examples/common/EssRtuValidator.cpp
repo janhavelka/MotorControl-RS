@@ -10,7 +10,7 @@ uint16_t readWord(const uint8_t* bytes) noexcept {
     return static_cast<uint16_t>((static_cast<uint16_t>(bytes[0]) << 8) | bytes[1]);
 }
 bool checkRequest(const Expectation& expected, const Request& request) noexcept {
-    if (!request.bytes || request.length > MAX_FRAME) return false;
+    if (expected.profile != MotorControlRS::DriveProfile::ESS_RS || !request.bytes || request.length > MAX_FRAME) return false;
     uint8_t built[21]; // Largest reviewed ESS request, not a device-wide FC10 limit.
     std::size_t length = 0, replyLength = 0;
     switch (expected.function) {
@@ -38,6 +38,8 @@ bool checkRequest(const Expectation& expected, const Request& request) noexcept 
            std::memcmp(built, request.bytes, length) == 0;
 }
 MotorControlRS::Status checkReply(const Expectation& expected, const uint8_t* bytes, std::size_t length) noexcept {
+    if (expected.profile != MotorControlRS::DriveProfile::ESS_RS)
+        return MotorControlRS::Status(MotorControlRS::Err::UNSUPPORTED, 0, "expected ESS-RS transaction");
     switch (expected.function) {
     case 3: {
         uint16_t words[Ess::MAX_READ_REGISTERS];

@@ -139,6 +139,12 @@
     "evidence": "Each operation names its owning stage. Exact SHA-256 and revision metadata come from sources.manifest. Per-operation sources are physical page numbers. Current schema selects no default target, drive state, timing or restoration."
   },
   "public_surface": {
+    "probe": {
+      "header": "Discovery.h",
+      "symbols": ["probeCapabilities", "prepareProbe", "checkProbe"],
+      "test": "test/lc57_discovery_test.cpp",
+      "cases": ["probeEvidence"]
+    },
     "read_words": {
       "header": "Codec.h",
       "symbols": ["validateReadRegistersRequest", "buildReadRegisters", "validateReadResponseExpected", "parseRegisters"],
@@ -196,6 +202,9 @@
       "prerequisites": "Known tuple and address; request exactly 0x0010/1.",
       "completion": "Validated FC03 reports responsiveness only. Scans and identity claims have separate policies.",
       "stage": "02b",
+      "api": "probe",
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D01", "LC-D06", "LC-D12", "LC-D15"]

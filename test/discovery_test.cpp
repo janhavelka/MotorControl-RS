@@ -39,12 +39,12 @@ void seal(uint8_t* bytes, std::size_t size) {
     bytes[size - 2] = static_cast<uint8_t>(crc); bytes[size - 1] = static_cast<uint8_t>(crc >> 8);
 }
 void inventoryAndPreparation() {
-    assert(discoveryProfileCount() == 1);
+    assert(discoveryProfileCount() == 2);
     DiscoveryProfile profile; assert(getDiscoveryProfile(0, profile));
     assert(profile.manufacturer == Manufacturer::STEPPERONLINE && profile.profile == DriveProfile::ESS_RS);
     assert(!std::strcmp(profile.manufacturerId, "stepperonline") && !std::strcmp(profile.profileId, "ess_rs"));
     Saved<DiscoveryProfile> savedProfile(profile);
-    assert(getDiscoveryProfile(1, profile).code == Err::UNSUPPORTED); savedProfile.check(profile);
+    assert(getDiscoveryProfile(discoveryProfileCount(), profile).code == Err::UNSUPPORTED); savedProfile.check(profile);
     assert(getDiscoveryProfile(std::numeric_limits<std::size_t>::max(), profile).code == Err::UNSUPPORTED);
     DiscoveryCapabilities caps; assert(getDiscoveryCapabilities(DriveProfile::ESS_RS, caps));
     assert(caps.probe && caps.identity && caps.nonChanging && !caps.exactModel && !caps.firmware);
@@ -52,7 +52,7 @@ void inventoryAndPreparation() {
     assert(caps.probeFirst == 0 && caps.probeCount == 1 && caps.identityFirst == 0 && caps.identityCount == 4);
     assert(caps.probeRequestBytes == 8 && caps.probeReplyBytes == 7 && caps.exceptionReplyBytes == 5);
     Saved<DiscoveryCapabilities> savedCaps(caps);
-    assert(getDiscoveryCapabilities(static_cast<DriveProfile>(1), caps).code == Err::UNSUPPORTED); savedCaps.check(caps);
+    assert(getDiscoveryCapabilities(DriveProfile::UNKNOWN, caps).code == Err::UNSUPPORTED); savedCaps.check(caps);
     ESS_RS::PreparedProbe p = prepared(); Saved<ESS_RS::PreparedProbe> saved(p);
     const uint8_t expected[] = {1, 3, 0, 0, 0, 1, 0x84, 0x0A};
     assert(p.length == 8 && !std::memcmp(p.bytes, expected, 8));

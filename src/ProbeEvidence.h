@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "MotorControlRS/Discovery.h"
+#include <cstring>
+
+namespace MotorControlRS { namespace ProbeDetail {
+inline Status invalid(ReadError reason, const char* message) {
+    return Status(Err::INVALID_CONFIG, static_cast<int32_t>(reason), message);
+}
+inline Status failure(ReadError reason, const char* message) {
+    return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(reason), message);
+}
+inline bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
+    return a.id == b.id && a.address == b.address && a.generation == b.generation;
+}
+
+// Both probes bind to one request, one endpoint and one absolute deadline.
+template<class Prepared>
+Status checkEvent(const Prepared& prepared, const ReadEvent& event, uint64_t nowUs) noexcept {
+    if (!sameTarget(prepared.target, event.target) || prepared.operationId != event.operationId || event.step != 0)
+        return invalid(ReadError::WRONG_CORRELATION, "probe event correlation mismatch");
+    if (nowUs < prepared.startedUs) return invalid(ReadError::CLOCK_ERROR, "probe clock moved backwards");
+    if (event.kind > ReadEventKind::DEADLINE || event.txAccepted > prepared.length)
+        return invalid(ReadError::INVALID_EVENT, "invalid probe event");
+    if (event.kind == ReadEventKind::FRAME) {
+        if (!event.frame || event.txAccepted != prepared.length || (event.qualified && (event.earliestUs < prepared.startedUs ||
+            event.earliestUs > event.latestUs || event.latestUs > nowUs)) ||
+            (!event.qualified && (event.earliestUs || event.latestUs)))
+            return invalid(ReadError::INVALID_EVENT, "invalid probe frame envelope");
+    } else if ((!event.frame && event.length) || event.qualified || event.earliestUs || event.latestUs ||
+               (event.kind == ReadEventKind::DEADLINE && nowUs < prepared.deadlineUs)) {
+        return invalid(ReadError::INVALID_EVENT, "invalid local probe envelope");
+    }
+    return Ok();
+}
+
+// Copy bounded evidence before the profile interprets a qualified, on-time frame.
+template<class Prepared, class Observation>
+void observe(const Prepared& prepared, const ReadEvent& event, uint64_t nowUs, uint16_t first,
+             Observation& observed) noexcept {
+    observed.profile = prepared.profile; observed.target = prepared.target;
+    observed.operationId = prepared.operationId; observed.activeSerial = prepared.activeSerial;
+    auto& provenance = observed.provenance;
+    provenance.first = first; provenance.count = 1;
+    provenance.event = event.kind; provenance.attemptedUs = prepared.startedUs;
+    provenance.deliveredUs = nowUs; provenance.transportDetail = event.transportDetail;
+    provenance.txAccepted = event.txAccepted; provenance.executionUnknown = event.executionUnknown;
+    provenance.qualified = event.qualified;
+    provenance.earliestUs = event.earliestUs; provenance.latestUs = event.latestUs;
+    if (event.frame) {
+        provenance.receivedLength = event.length;
+        provenance.length = event.length < sizeof(provenance.raw) ? event.length : sizeof(provenance.raw);
+        if (provenance.length) std::memcpy(provenance.raw, event.frame, provenance.length);
+    }
+    if (event.kind == ReadEventKind::CANCEL) {
+        observed.outcome = ProbeOutcome::CANCELLED;
+        observed.status = failure(ReadError::CANCELLED, "probe locally cancelled");
+    } else if (event.kind == ReadEventKind::TRANSPORT_FAILURE) {
+        observed.outcome = ProbeOutcome::TRANSPORT_ERROR;
+        observed.status = failure(ReadError::TRANSPORT_FAILURE, "probe transport failed");
+    } else if (event.kind == ReadEventKind::DEADLINE) {
+        observed.outcome = event.length ? ProbeOutcome::DEADLINE : ProbeOutcome::NO_RESPONSE;
+        observed.status = failure(ReadError::DEADLINE_EXPIRED, "probe deadline expired");
+    } else if (!event.qualified) {
+        observed.outcome = ProbeOutcome::TIMING_UNQUALIFIED;
+        observed.status = failure(ReadError::TIMING_UNQUALIFIED, "probe closure timing is unqualified");
+    } else if (event.latestUs > prepared.deadlineUs) {
+        observed.outcome = ProbeOutcome::DEADLINE;
+        observed.status = failure(ReadError::DEADLINE_EXPIRED, "probe closure exceeds deadline");
+    }
+}
+}} // namespace MotorControlRS::ProbeDetail

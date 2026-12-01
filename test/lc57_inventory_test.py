@@ -150,9 +150,9 @@ class PublicCodecCoverage(unittest.TestCase):
     def setUpClass(cls):
         cls.ledger = inventory.load_ledger()
 
-    def test_only_checked_wire_operations_have_api_and_native_evidence(self):
+    def test_only_wire_operations_and_probe_have_api_and_native_evidence(self):
         implemented = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "IMPLEMENTED"}
-        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes"})
+        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe"})
         for name, updates in (("read_words", {"api": "position_words"}),
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
                               ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"})):

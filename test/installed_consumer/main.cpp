@@ -30,6 +30,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/ess_rs/Defaults.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
@@ -235,7 +236,7 @@ int main() {
         replacement.completion != ActionCompletion::NOT_OBSERVED) return 111;
     DiscoveryCapabilities discovery;
     ESS_RS::PreparedProbe probe;
-    if (discoveryProfileCount() != 1 || !getDiscoveryCapabilities(DriveProfile::ESS_RS, discovery) ||
+    if (discoveryProfileCount() != 2 || !getDiscoveryCapabilities(DriveProfile::ESS_RS, discovery) ||
         !discovery.nonChanging || !MotorControlRS::prepareProbe(probe, DriveProfile::ESS_RS, target, 1, 100, 1000) ||
         probe.length != 8) return 100;
     const uint8_t probeReply[] = {1, 3, 2, 3, 5, 0x78, 0xB7};
@@ -245,6 +246,15 @@ int main() {
     ESS_RS::ProbeObservation responder;
     if (!MotorControlRS::checkProbe(probe, probeEvent, 230, responder) || responder.outcome != ProbeOutcome::RESPONDER ||
         responder.rawModel != 0x0305 || responder.confidence != ProbeConfidence::RESPONDER_MODEL_UNRESOLVED) return 101;
+    ActiveSerialTuple lcTuple;
+    lcTuple.known = true; lcTuple.baud = 19200; lcTuple.dataBits = 8;
+    lcTuple.parity = SerialParity::NONE; lcTuple.stopBits = 1;
+    Lichuan_LC57BK_RS485::PreparedProbe lcProbe;
+    Lichuan_LC57BK_RS485::ProbeObservation lcObservation;
+    if (!MotorControlRS::prepareProbe(lcProbe, DriveProfile::LICHUAN_LC57BK, target, 1, 100, 1000, lcTuple) ||
+        lcProbe.length != 8 || lcProbe.bytes[3] != 0x10 ||
+        !MotorControlRS::checkProbe(lcProbe, probeEvent, 230, lcObservation) ||
+        lcObservation.confidence != ProbeConfidence::RESPONDER_ONLY || lcObservation.rawSubdivision != 0x0305) return 112;
     ReadContext operation;
     if (!prepareIdentity(operation, target, 3, 100, 1000)) return 1;
     PreparedRead request;

@@ -80,7 +80,7 @@ BusAdmission BusOwner::admit(const BusRequest& request, uint64_t nowUs, RequestI
     if (recovering()) return BusAdmission::RECOVERING;
     const uint64_t dispatch = request.dispatchDeadlineUs ? request.dispatchDeadlineUs : request.wire.deadlineUs;
     if (!request.wire.deadlineUs || !runner_.accepts(request.wire) || !sequenceValid(request) ||
-        !request.validator.checkRequest || !request.validator.checkReply ||
+        !request.validator.checkRequest || (bool(request.validator.checkReply) == bool(request.validator.checkReplyWithRequest)) ||
         request.expected.address != request.wire.bytes[0] || request.expected.function != request.wire.bytes[1] ||
         dispatch > request.wire.deadlineUs || request.notBeforeUs >= dispatch ||
         (urgent && request.notBeforeUs > nowUs) ||
@@ -152,11 +152,17 @@ void BusOwner::collect() noexcept {
     completion.transport = runner_.result();
     std::memcpy(completion.raw, runner_.received(), completion.transport.rxLength);
     if (completion.transport.reason == Reason::FRAME) {
-        completion.validation = activeValidator_.checkReply(completion.expected, completion.raw,
-                                                            completion.transport.rxLength);
+        bool rejectionKnown = true; // Established legacy validator contract.
+        if (activeValidator_.checkReplyWithRequest) {
+            rejectionKnown = false;
+            completion.validation = activeValidator_.checkReplyWithRequest(completion.expected,
+                runner_.transmitted(), completion.txLength, completion.raw, completion.transport.rxLength, rejectionKnown);
+        } else {
+            completion.validation = activeValidator_.checkReply(completion.expected, completion.raw, completion.transport.rxLength);
+        }
         if (completion.validation) completion.outcome = Outcome::SUCCESS;
         else if (completion.validation.code == MotorControlRS::Err::EXCEPTION)
-            completion.outcome = Outcome::DEVICE_REJECTED;
+            completion.outcome = rejectionKnown ? Outcome::DEVICE_REJECTED : Outcome::CHECKED_EXCEPTION;
         else { completion.outcome = Outcome::INVALID_REPLY; runner_.rejectFrame(); }
     } else completion.outcome = completion.transport.reason == Reason::CANCELLED ? Outcome::CANCELLED :
         completion.transport.reason == Reason::SILENT ? Outcome::SENT : Outcome::TRANSPORT;
@@ -403,7 +409,7 @@ void BusOwner::service(uint64_t nowUs, bool recoveryReady) noexcept {
     }
     if (selected == NONE) return;
     PendingSlot& pending = queued(selected);
-    if (runner_.start(pending.request.wire, nowUs) != Admission::STARTED) return;
+    if (runner_.start(pending.request.wire, nowUs, pending.request.expected.profile) != Admission::STARTED) return;
     active_ = pending.resultSlot; activeValidator_ = pending.request.validator;
     if (!storage_.results[active_].completion.urgent)
         nextProducer_ = (pending.request.producer + 1) % storage_.producerCapacity;

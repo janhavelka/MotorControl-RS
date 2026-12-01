@@ -3,6 +3,7 @@
 
 #include "RtuRunner.h"
 #include <MotorControlRS/Status.h>
+#include <MotorControlRS/Discovery.h>
 
 namespace MotorControlRSExample { namespace Rtu {
 
@@ -32,16 +33,21 @@ struct Expectation {
     uint32_t targetGeneration = 0;
     uint16_t first = 0, count = 0, value = 0;
     uint8_t address = 0, function = 0;
+    MotorControlRS::DriveProfile profile = MotorControlRS::DriveProfile::ESS_RS;
 };
 
 /** Both callbacks are bounded, synchronous, non-reentrant and retain no pointers.
  * checkRequest verifies profile access, CRC, exact bytes/expectations/reply size.
- * checkReply calls the checked profile parser; EXCEPTION is a checked rejection.
+ * Select one reply callback. The request-aware form also receives the immutable
+ * transmitted bytes and states whether a checked exception establishes rejection.
+ * The legacy callback treats each checked exception as a rejection.
  * Every other error interlocks the runner until explicit recovery. No borrowed
  * callback context is retained; all per-request expectations are copied values. */
 struct Validator {
     bool (*checkRequest)(const Expectation&, const Request&) = nullptr;
     MotorControlRS::Status (*checkReply)(const Expectation&, const uint8_t*, std::size_t) = nullptr;
+    MotorControlRS::Status (*checkReplyWithRequest)(const Expectation&, const uint8_t*, std::size_t,
+                                                     const uint8_t*, std::size_t, bool& rejectionKnown) = nullptr;
 };
 
 struct BusRequest {
@@ -60,7 +66,8 @@ enum class BusAdmission : uint8_t {
 /** SENT: a transmit-only frame left with a silent window and no byte heard.
  * It is never an acknowledgement; executionUnknown stays true. */
 enum class Outcome : uint8_t {
-    QUEUE_EXPIRED, TRANSPORT, SUCCESS, DEVICE_REJECTED, INVALID_REPLY, CANCELLED, DISPATCH_EXPIRED, SENT
+    QUEUE_EXPIRED, TRANSPORT, SUCCESS, DEVICE_REJECTED, INVALID_REPLY, CANCELLED, DISPATCH_EXPIRED, SENT,
+    CHECKED_EXCEPTION ///< Valid exception with unknown execution under the admitted profile.
 };
 enum class Cancel : uint8_t { CANCELLED, ALREADY_TERMINAL, INVALID };
 enum class Cancellation : uint8_t { NONE, REQUEST, GENERATION, RECOVERY };

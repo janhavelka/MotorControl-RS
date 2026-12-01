@@ -8,8 +8,8 @@
 
 namespace MotorControlRS {
 
-enum class Manufacturer : uint8_t { STEPPERONLINE };
-enum class DriveProfile : uint8_t { ESS_RS };
+enum class Manufacturer : uint8_t { STEPPERONLINE, LICHUAN };
+enum class DriveProfile : uint8_t { ESS_RS, LICHUAN_LC57BK, UNKNOWN = 0xFF };
 /** Static local inventory only; names have static lifetime. A profile is a query
  * candidate, not a manufacturer/model identification established by a reply. */
 struct DiscoveryProfile {
@@ -27,6 +27,7 @@ struct DiscoveryCapabilities {
     uint8_t probeRequestBytes = 0, probeReplyBytes = 0, exceptionReplyBytes = 0;
     /** Optional register-profile query metadata; not a universal serial layout. */
     uint16_t probeFirst = 0, probeCount = 0, identityFirst = 0, identityCount = 0;
+    bool probeHardwareTested = false; ///< Physical probe evidence exists for a recorded fixture.
 };
 std::size_t discoveryProfileCount() noexcept;
 /** All fallible inventory/preparation calls leave output unchanged on error. */

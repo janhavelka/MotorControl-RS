@@ -198,7 +198,8 @@ public:
     Runner(const Runner&) = delete;
     Runner& operator=(const Runner&) = delete;
 
-    Admission start(const Request& request, uint64_t nowUs) noexcept;
+    Admission start(const Request& request, uint64_t nowUs,
+                    MotorControlRS::DriveProfile profile = MotorControlRS::DriveProfile::UNKNOWN) noexcept;
     bool accepts(const Request& request) const noexcept; ///< Shape/storage check, no I/O.
     bool checkClock(uint64_t nowUs) noexcept; ///< Observe owner time without I/O; regression interlocks.
     bool storageOverlaps(const void* data, std::size_t bytes) const noexcept; ///< Storage check, no I/O.
@@ -224,6 +225,7 @@ public:
     bool transmitEnabled() const noexcept { return de_; } ///< True also if DE is uncertain.
     Phase phase() const noexcept { return phase_; }
     const Result& result() const noexcept { return result_; }
+    const uint8_t* transmitted() const noexcept { return storage_.tx; } ///< Copied request until the next accepted start.
     const Stats& stats() const noexcept { return stats_; }
     void clearStats() noexcept { stats_ = Stats(); } ///< Does not clear outcome/interlock.
     std::size_t traceSize() const noexcept { return traceSize_; }

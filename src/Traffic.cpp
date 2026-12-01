@@ -33,6 +33,7 @@ void TrafficCapture::append(TrafficRecord& record) noexcept {
     if (sequence_ == std::numeric_limits<uint64_t>::max()) { enabled_ = false; return; }
     record.sequence = ++sequence_;
     record.transaction = transaction_;
+    record.profile = profile_;
     records_[head_] = record;
     head_ = (head_ + 1) % capacity_;
     if (size_ < capacity_) ++size_;
@@ -49,10 +50,11 @@ bool TrafficCapture::copyAfter(uint64_t& cursor, TrafficRecord& output) const no
     }
     return false;
 }
-void TrafficCapture::begin(uint64_t atUs) noexcept {
+void TrafficCapture::begin(uint64_t atUs, DriveProfile profile) noexcept {
     flushReceived(false, atUs);
     if (transaction_ == std::numeric_limits<uint64_t>::max()) { enabled_ = false; return; }
     ++transaction_;
+    profile_ = profile;
     splitRx_ = false;
 }
 void TrafficCapture::transmitted(const uint8_t* bytes, std::size_t accepted, bool full,
@@ -94,7 +96,6 @@ void TrafficCapture::flushReceived(bool complete, uint64_t atUs, std::size_t exp
 }
 void TrafficCapture::event(TrafficKind kind, uint64_t atUs, uint16_t code,
                           uint32_t uncertaintyUs) noexcept {
-    if (!enabled_) return;
     TrafficRecord record;
     record.kind = kind;
     record.atUs = atUs;
@@ -102,6 +103,7 @@ void TrafficCapture::event(TrafficKind kind, uint64_t atUs, uint16_t code,
     record.code = code;
     record.uncertaintyUs = uncertaintyUs;
     append(record);
+    if (kind == TrafficKind::END) profile_ = DriveProfile::UNKNOWN;
 }
 const char* trafficKindName(TrafficKind kind) noexcept {
     switch (kind) {

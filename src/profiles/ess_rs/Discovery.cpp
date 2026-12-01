@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/ess_rs/Discovery.h"
 #include "MotorControlRS/profiles/ess_rs/Registers.h"
-#include <cstring>
+#include "../../ProbeEvidence.h"
 
 namespace MotorControlRS { namespace ESS_RS {
 namespace {
-Status invalid(ReadError reason, const char* message) {
-    return Status(Err::INVALID_CONFIG, static_cast<int32_t>(reason), message);
-}
-Status failure(ReadError reason, const char* message) {
-    return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(reason), message);
-}
-bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
-    return a.id == b.id && a.address == b.address && a.generation == b.generation;
-}
+using ProbeDetail::invalid;
 bool validTuple(const ActiveSerialTuple& tuple) {
     return !tuple.known || (tuple.baud && tuple.dataBits >= 5 && tuple.dataBits <= 8 &&
         tuple.parity >= SerialParity::NONE && tuple.parity <= SerialParity::ODD &&
@@ -24,6 +16,7 @@ bool validTuple(const ActiveSerialTuple& tuple) {
 DiscoveryCapabilities probeCapabilities() noexcept {
     DiscoveryCapabilities caps;
     const ReadCapabilities reads = readCapabilities();
+    caps.probeHardwareTested = true;
     caps.probe = reads.probe; caps.identity = reads.identity; caps.nonChanging = true;
     caps.minimumAddress = 1; caps.maximumAddress = 247;
     caps.probeRequestBytes = READ_REQUEST_LEN;
@@ -59,51 +52,12 @@ Status checkProbe(const PreparedProbe& prepared, const ReadEvent& event,
     if (!valid) return valid;
     if (prepared.length != expected.length || std::memcmp(prepared.bytes, expected.bytes, expected.length))
         return invalid(ReadError::INVALID_STATE, "probe request snapshot was changed");
-    if (!sameTarget(prepared.target, event.target) || prepared.operationId != event.operationId || event.step != 0)
-        return invalid(ReadError::WRONG_CORRELATION, "probe event correlation mismatch");
-    if (nowUs < prepared.startedUs) return invalid(ReadError::CLOCK_ERROR, "probe clock moved backwards");
-    if (event.kind > ReadEventKind::DEADLINE || event.txAccepted > prepared.length)
-        return invalid(ReadError::INVALID_EVENT, "invalid probe event");
-    if (event.kind == ReadEventKind::FRAME) {
-        if (!event.frame || event.txAccepted != prepared.length || (event.qualified && (event.earliestUs < prepared.startedUs ||
-            event.earliestUs > event.latestUs || event.latestUs > nowUs)) ||
-            (!event.qualified && (event.earliestUs || event.latestUs)))
-            return invalid(ReadError::INVALID_EVENT, "invalid probe frame envelope");
-    } else if ((!event.frame && event.length) || event.qualified || event.earliestUs || event.latestUs ||
-               (event.kind == ReadEventKind::DEADLINE && nowUs < prepared.deadlineUs)) {
-        return invalid(ReadError::INVALID_EVENT, "invalid local probe envelope");
-    }
+    const Status envelope = ProbeDetail::checkEvent(prepared, event, nowUs);
+    if (!envelope) return envelope;
     ProbeObservation observed;
-    observed.profile = prepared.profile; observed.target = prepared.target;
-    observed.operationId = prepared.operationId; observed.activeSerial = prepared.activeSerial;
+    ProbeDetail::observe(prepared, event, nowUs, Registers::DRIVER_MODEL, observed);
     ReadStepObservation& provenance = observed.provenance;
-    provenance.first = Registers::DRIVER_MODEL; provenance.count = 1;
-    provenance.event = event.kind; provenance.attemptedUs = prepared.startedUs;
-    provenance.deliveredUs = nowUs; provenance.transportDetail = event.transportDetail;
-    provenance.txAccepted = event.txAccepted; provenance.executionUnknown = event.executionUnknown;
-    provenance.qualified = event.qualified;
-    provenance.earliestUs = event.earliestUs; provenance.latestUs = event.latestUs;
-    if (event.frame) {
-        provenance.receivedLength = event.length;
-        provenance.length = event.length < sizeof(provenance.raw) ? event.length : sizeof(provenance.raw);
-        if (provenance.length) std::memcpy(provenance.raw, event.frame, provenance.length);
-    }
-    if (event.kind == ReadEventKind::CANCEL) {
-        observed.outcome = ProbeOutcome::CANCELLED;
-        observed.status = failure(ReadError::CANCELLED, "probe locally cancelled");
-    } else if (event.kind == ReadEventKind::TRANSPORT_FAILURE) {
-        observed.outcome = ProbeOutcome::TRANSPORT_ERROR;
-        observed.status = failure(ReadError::TRANSPORT_FAILURE, "probe transport failed");
-    } else if (event.kind == ReadEventKind::DEADLINE) {
-        observed.outcome = event.length ? ProbeOutcome::DEADLINE : ProbeOutcome::NO_RESPONSE;
-        observed.status = failure(ReadError::DEADLINE_EXPIRED, "probe deadline expired");
-    } else if (!event.qualified) {
-        observed.outcome = ProbeOutcome::TIMING_UNQUALIFIED;
-        observed.status = failure(ReadError::TIMING_UNQUALIFIED, "probe closure timing is unqualified");
-    } else if (event.latestUs > prepared.deadlineUs) {
-        observed.outcome = ProbeOutcome::DEADLINE;
-        observed.status = failure(ReadError::DEADLINE_EXPIRED, "probe closure exceeds deadline");
-    } else {
+    if (observed.outcome == ProbeOutcome::NONE) {
         uint16_t model = 0;
         observed.status = parseProbe(event.frame, event.length, prepared.target.address,
             model, &provenance.frameError);
