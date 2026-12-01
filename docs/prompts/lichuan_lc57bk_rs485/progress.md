@@ -342,3 +342,8 @@ check unchanged wire vectors. The verification record below tracks the pushed
 implementation. Hardware **NOT RUN**. No 12A read result was available.
 Stage 04 may use raw enable/reset settings and caller stationary evidence.
 Physical stop observation and machine admission still need fixture evidence.
+
+The [implementation commit](https://github.com/janhavelka/MotorControl-RS/commit/5e0b0267fee296965bffa99e387b0fcc388febe7)
+passed its [exact-commit CI run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46730841530)
+on 2026-12-01. Native GCC and Clang, all four Arduino environments and the
+ESP-IDF 5.5.5 S3/S2 firmware builds completed successfully.
