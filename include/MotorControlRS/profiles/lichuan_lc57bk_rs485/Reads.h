@@ -174,6 +174,8 @@ Status getHomingParameters(const ReadContext&, HomingParametersObservation&) noe
 enum class PositionCompletion : uint8_t { UNOBSERVED, NATIVE_COMPLETE, QUALIFIED_ENDPOINT };
 /** The caller supplies the confirmed trigger ACK closure, a retained post-ACK low sample
  * if available, and any independently qualified endpoint comparison from this observation.
+ * Distinct observations of one operation may share an operation ID when the caller
+ * correlates their steps and their qualified response windows do not overlap.
  * A native transition does not establish target arrival or stationarity.
  */
 PositionCompletion positionCompletion(const StateObservation& current, const StateObservation* earlierLow,

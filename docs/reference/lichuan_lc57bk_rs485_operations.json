@@ -37,7 +37,7 @@
     "transaction": "Correlate exact unicast address, function, length, byte count, CRC and echo. FC03 returns words, FC06 echoes the request, FC10 echoes start/count. Local echo has no independent origin. Partial/lost writes retain unknown execution, including a prefix of a staged operation. No automatic replay. An acknowledgement never proves movement or completion.",
     "units": "Native words use the source range without rounding. Unknown scales, signed representations, coordinate origins or path policy prevent dependent common conversions before TX. Wire words are 16 bits, big endian. Native position pairs have the low word at the lower address. Command pulses and encoder counts require separate scales.",
     "timing": "There is no established device-wide response bound, inter-command interval, atomic grouped snapshot, completion time or keepalive. The application supplies immutable deadlines, arbitration, RX framing and stop service.",
-    "verification": "Native cases in public_surface exercise the checked wire APIs, host helpers, probe and typed reads. An operation's api names its public_surface entry. The cli field links the available route and owner-backed tests. Other typed drive operations and hardware evidence remain independently tracked."
+    "verification": "Native cases in public_surface exercise checked wire APIs, host helpers, probe, reads, actions and finite positioning. An operation's api names its public_surface entry. The cli field links the available route and owner-backed tests. Other typed drive operations and hardware evidence remain independently tracked."
   },
   "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D06", "LC-D07", "LC-D08", "LC-D09", "LC-D10", "LC-D11", "LC-D12", "LC-D13", "LC-D14", "LC-D15", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
   "wire_policy": {
@@ -311,6 +311,24 @@
       "cases": [
         "positionZero"
       ]
+    },
+    "position_sequence": {
+      "header": "Position.h",
+      "symbols": ["nextMove", "advanceMove"],
+      "test": "test/lc57_position_test.cpp",
+      "cases": ["nativePlan", "uncertaintyAndCancellation", "qualifiedCompletion"]
+    },
+    "position_native": {
+      "header": "Position.h",
+      "symbols": ["prepareNativeMove"],
+      "test": "test/lc57_position_test.cpp",
+      "cases": ["nativePlan", "preparationGuards"]
+    },
+    "position_common": {
+      "header": "Position.h",
+      "symbols": ["prepareMove"],
+      "test": "test/lc57_position_test.cpp",
+      "cases": ["exactTargets", "endpointEvidence"]
     }
   },
   "operations": [
@@ -1530,6 +1548,14 @@
       "issue_ids": ["LC-D07"],
       "choices": {
         "0": "explicit pre-start clear"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "position_native",
+      "cli": {
+        "syntax": "lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "nativePositionParity"
       }
     },
     {
@@ -1560,6 +1586,14 @@
         "21": "start segment 5",
         "22": "start segment 6",
         "23": "start segment 7"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "position_native",
+      "cli": {
+        "syntax": "lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "nativePositionParity"
       }
     },
     {
@@ -1582,7 +1616,15 @@
       "stage": "05",
       "documentation": "AMBIGUOUS",
       "availability": "CONDITIONAL",
-      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D07", "LC-D09", "LC-D16", "LC-D17"]
+      "issue_ids": ["LC-D02", "LC-D03", "LC-D04", "LC-D07", "LC-D09", "LC-D16", "LC-D17"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "position_common",
+      "cli": {
+        "syntax": "lc57 position common SLOT abs|cmd|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "commonPositionRoute"
+      }
     },
     {
       "id": "jog_profile",

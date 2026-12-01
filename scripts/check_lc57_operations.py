@@ -66,11 +66,25 @@ ACTION_OPERATIONS = {
     "alarm_reset": ("lc57 alarm reset [allow-enable-change] [address]", "resetAndZeroRoutes"),
     "zero_position": ("lc57 position zero [address]", "resetAndZeroRoutes"),
 }
+POSITION_SURFACE = {
+    "position_sequence": ("nextMove advanceMove", ["nativePlan", "uncertaintyAndCancellation", "qualifiedCompletion"]),
+    "position_native": ("prepareNativeMove", ["nativePlan", "preparationGuards"]),
+    "position_common": ("prepareMove", ["exactTargets", "endpointEvidence"]),
+}
+POSITION_NATIVE_SYNTAX = ("lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS "
+                          "ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]")
+POSITION_COMMON_SYNTAX = ("lc57 position common SLOT abs|cmd|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS "
+                          "MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]")
+POSITION_OPERATIONS = {
+    "position_rearm": ("IMPLEMENTED", "position_native", POSITION_NATIVE_SYNTAX, "nativePositionParity"),
+    "segment_start": ("PARTIAL", "position_native", POSITION_NATIVE_SYNTAX, "nativePositionParity"),
+    "position_target": ("PARTIAL", "position_common", POSITION_COMMON_SYNTAX, "commonPositionRoute"),
+}
 
 
 def check_public_surface(surface):
     groups = {**CODEC_OPERATIONS, **HOST_HELPERS, "probe": "probeCapabilities prepareProbe checkProbe",
-              **{name: fields[0] for name, fields in {**READ_SURFACE, **ACTION_SURFACE}.items()}}
+              **{name: fields[0] for name, fields in {**READ_SURFACE, **ACTION_SURFACE, **POSITION_SURFACE}.items()}}
     check_fields(surface, groups.keys(), set(), "LC57BK public surface")
     declared = {(path.relative_to(PUBLIC).as_posix(), symbol)
                 for path in PUBLIC.rglob("*.h") for symbol in public_functions(path)}
@@ -87,6 +101,8 @@ def check_public_surface(surface):
             header, test = "Reads.h", "test/lc57_reads_test.cpp"
         if name in ACTION_SURFACE:
             header, test = "Actions.h", "test/lc57_actions_test.cpp"
+        if name in POSITION_SURFACE:
+            header, test = "Position.h", "test/lc57_position_test.cpp"
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -97,7 +113,7 @@ def check_public_surface(surface):
                 or not all(isinstance(case, str) and re.fullmatch(r"[a-zA-Z_]\w*", case) for case in cases)
                 or len(cases) != len(set(cases))):
             raise ValueError(f"{name}: missing or invalid native test evidence")
-        required = READ_SURFACE.get(name) or ACTION_SURFACE.get(name)
+        required = READ_SURFACE.get(name) or ACTION_SURFACE.get(name) or POSITION_SURFACE.get(name)
         if required and cases != required[1]:
             raise ValueError(f"{name}: missing required operation evidence")
         if test not in tests:
@@ -337,15 +353,15 @@ def check(ledger):
             route = expected["cli"]
             if not (ROOT / route["bench_test"]).is_file() or f"void {route['case']}()" not in source_text(ROOT / route["app_test"]):
                 raise ValueError("LC57BK probe CLI is missing its application or bench parity test")
-        if name in READ_OPERATIONS:
-            implementation, api, syntax, case = READ_OPERATIONS[name]
+        if name in READ_OPERATIONS or name in POSITION_OPERATIONS:
+            implementation, api, syntax, case = (READ_OPERATIONS | POSITION_OPERATIONS)[name]
             expected.update(implementation=implementation, native="PASS", api=api,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
         if name in ACTION_OPERATIONS:
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        if name in READ_OPERATIONS or name in ACTION_OPERATIONS:
+        if name in READ_OPERATIONS or name in ACTION_OPERATIONS or name in POSITION_OPERATIONS:
             case = expected["cli"]["case"]
             app = source_text(ROOT / expected["cli"]["app_test"])
             if not re.search(rf"^void {case}\(\)", app, re.MULTILINE) or f"{case}();" not in app.partition("int main(")[2]:

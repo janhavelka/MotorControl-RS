@@ -1,7 +1,8 @@
 # 05 — Common units and finite positioning
 
 Execute this stage under [the execution contract](execution_contract.md), after
-03-04. Status: NOT STARTED. LC-D01/D02/D03/D04/D07/D09 directly affect this stage.
+03-04. Status: SOFTWARE COMPLETE. Hardware NOT RUN. See the [handoff](progress.md#stage-05-handoff).
+LC-D01/D02/D03/D04/D07/D09 directly affect this stage.
 
 ## Work
 

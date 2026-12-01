@@ -7,7 +7,182 @@
 namespace MotorControlRSExample { namespace Probe {
 namespace {
 namespace LC = MotorControlRS::Lichuan_LC57BK_RS485;
+namespace Core = MotorControlRS;
 using namespace ConsoleReport;
+
+bool wordNumber(const char* text, uint16_t& output) {
+    uint32_t value = 0;
+    if (!ConsoleNumbers::number(text, value) || value > UINT16_MAX) return false;
+    output = static_cast<uint16_t>(value);
+    return true;
+}
+
+bool positionScale(const char* text, Core::UnitScale& output) {
+    Core::Rational value;
+    if (!Core::parseExactNumber(text, value) || value.numerator <= 0 ||
+        value.numerator > UINT32_MAX || value.denominator > UINT32_MAX) return false;
+    output = Core::UnitScale(static_cast<uint32_t>(value.numerator),
+        static_cast<uint32_t>(value.denominator), Core::ScaleSource::QUALIFIED);
+    return true;
+}
+
+bool fixtureInputs(const char* mask, const char* value, LC::MovePrerequisites& facts) {
+    uint32_t rawMask = 0, rawValue = 0;
+    if (!ConsoleNumbers::number(mask, rawMask) || !ConsoleNumbers::number(value, rawValue) ||
+        rawMask > 15 || (rawValue & ~rawMask)) return false;
+    facts.inputMask = static_cast<uint8_t>(rawMask);
+    facts.inputValue = static_cast<uint8_t>(rawValue);
+    return true;
+}
+
+bool commonPositionOption(char* token, Lc57PositionCommand& request) {
+    char* value = std::strchr(token, '=');
+    if (!value) return false;
+    *value++ = '\0';
+    auto& units = request.axis.units;
+    auto& target = request.move.position;
+    if (!std::strcmp(token, "gear")) return positionScale(value, units.motorTurnsPerLoadTurn);
+    if (!std::strcmp(token, "fullsteps")) return positionScale(value, units.fullStepsPerMotorTurn);
+    if (!std::strcmp(token, "lead")) return positionScale(value, units.millimetresPerLoadTurn);
+    if (!std::strcmp(token, "origin")) {
+        Core::Rational origin;
+        if (!Core::parseExactNumber(value, origin) || origin.denominator != 1) return false;
+        request.axis.originKnown = true;
+        request.axis.originNative = origin.numerator;
+        request.axis.originSource = Core::ScaleSource::QUALIFIED;
+        return true;
+    }
+    if (!std::strcmp(token, "polarity")) {
+        if (!std::strcmp(value, "1")) units.commandPolarity = 1;
+        else if (!std::strcmp(value, "-1")) units.commandPolarity = -1;
+        else return false;
+        return true;
+    }
+    if (!std::strcmp(token, "approx")) {
+        target.approximate = target.unit == Core::PositionUnit::RADIANS &&
+            ConsoleNumbers::allowance(value, target.maximumApproximationError) && target.maximumApproximationError > 0;
+        return target.approximate;
+    }
+    char* second = std::strchr(value, ':');
+    if (!second) return false;
+    *second++ = '\0';
+    if (!std::strcmp(token, "inputs")) return fixtureInputs(value, second, request.facts);
+    if (!std::strcmp(token, "path")) return target.wrapped &&
+        ConsoleNumbers::anglePath(value, target.path) && ConsoleNumbers::halfTurnTie(second, target.tie);
+    if (!std::strcmp(token, "round")) return ConsoleNumbers::rounding(value, target.rounding) &&
+        ConsoleNumbers::allowance(second, target.maximumQuantizationError);
+    return false;
+}
+
+bool positionRamps(char** args, Lc57PositionCommand& request) {
+    auto& segment = request.position.segment;
+    auto& limits = request.facts.limits;
+    return wordNumber(args[0], segment.speedRpm) && wordNumber(args[1], segment.accelerationMs) &&
+        wordNumber(args[2], segment.decelerationMs) && wordNumber(args[3], limits.maximumRpm) &&
+        wordNumber(args[4], limits.minimumRampMs);
+}
+
+bool parseNativePosition(char** args, std::size_t count, Lc57PositionCommand& request, std::size_t& next) {
+    if (count < 11 || !positionRamps(args + 4, request) || std::strcmp(args[10], "triggers-inhibited")) return false;
+    auto& segment = request.position.segment;
+    if (!std::strcmp(args[2], "rel")) segment.mode = LC::POSITION_RELATIVE_MODE;
+    else if (std::strcmp(args[2], "abs")) return false;
+    if (!ConsoleNumbers::number(args[3], segment.targetBits)) return false;
+    if (!std::strcmp(args[9], "observe")) request.position.completion = LC::MoveCompletion::NATIVE_COMPLETE;
+    else if (std::strcmp(args[9], "ack")) return false;
+    next = 11;
+    if (next < count && !std::strcmp(args[next], "inputs")) {
+        if (count - next < 3 || !fixtureInputs(args[next + 1], args[next + 2], request.facts)) return false;
+        next += 3;
+    }
+    return true;
+}
+
+bool parseCommonPosition(char** args, std::size_t count, Lc57PositionCommand& request, std::size_t& next) {
+    if (count < 15 || std::strcmp(args[13], "qualified") || std::strcmp(args[14], "triggers-inhibited") ||
+        !positionRamps(args + 6, request) || !wordNumber(args[11], request.facts.expectedSubdivision) ||
+        !positionScale(args[12], request.axis.units.commandStepsPerMotorTurn)) return false;
+    auto& position = request.move.position;
+    position.relative = !std::strcmp(args[2], "cmd");
+    position.wrapped = !std::strcmp(args[2], "angle");
+    if (!position.relative && !position.wrapped && std::strcmp(args[2], "abs")) return false;
+    if (!Core::parseExactNumber(args[3], position.value) || !ConsoleNumbers::positionUnit(args[4], position.unit) ||
+        !ConsoleNumbers::coordinateFrame(args[5], position.frame)) return false;
+    position.basis = Core::RelativeBasis::COMMANDED;
+    request.facts.relativeBasis = position.basis;
+    request.facts.relativeBasisVerified = position.relative;
+    if (position.relative) request.axis.supportedRelativeBases = 1u << static_cast<unsigned>(position.basis);
+    request.facts.nativeScaleQualified = true;
+    request.facts.commandedPositionQualified = true;
+    request.move.ramp = Core::MoveRamp::VERIFIED_CONFIGURED;
+    request.move.speedRpm = request.position.segment.speedRpm;
+    request.position.completion = LC::MoveCompletion::TARGET_ARRIVAL;
+    next = 15;
+    while (next < count && std::strchr(args[next], '=')) {
+        if (!commonPositionOption(args[next], request)) return false;
+        for (std::size_t prior = 15; prior < next; ++prior)
+            if (!std::strcmp(args[prior], args[next])) return false;
+        ++next;
+    }
+    return true;
+}
+
+const char* positionRefusal(const Core::Status& refusal) {
+    if (refusal.detail >= LC::POSITION_AXIS_ERROR_BASE) {
+        switch (static_cast<Core::AxisError>(refusal.detail - LC::POSITION_AXIS_ERROR_BASE)) {
+        case Core::AxisError::MISSING_ORIGIN: return "missing_origin";
+        case Core::AxisError::MISSING_REFERENCE: return "missing_reference";
+        case Core::AxisError::FRACTIONAL_TARGET: return "fractional_target";
+        case Core::AxisError::QUANTIZATION_ERROR: return "quantization_error";
+        case Core::AxisError::LIMIT: return "target_range";
+        case Core::AxisError::APPROXIMATION_REQUIRED: return "approximation_required";
+        default: return nullptr;
+        }
+    }
+    switch (static_cast<Core::MoveError>(refusal.detail)) {
+    case Core::MoveError::UNRESOLVED_UNITS: return "unresolved_units";
+    case Core::MoveError::UNRESOLVED_SIGN: return "unresolved_sign";
+    case Core::MoveError::UNRESOLVED_BASIS: return "unresolved_basis";
+    case Core::MoveError::UNRESOLVED_RAMP: return "unresolved_ramp";
+    case Core::MoveError::STALE_CONFIGURATION: return "stale_configuration";
+    default: return nullptr;
+    }
+}
+
+const char* completionPolicy(LC::MoveCompletion policy) {
+    switch (policy) {
+    case LC::MoveCompletion::ACKNOWLEDGED: return "acknowledged";
+    case LC::MoveCompletion::NATIVE_COMPLETE: return "native_complete";
+    case LC::MoveCompletion::TARGET_ARRIVAL: return "target_arrival";
+    }
+    return "unknown";
+}
+
+const char* positionCompletionName(LC::PositionCompletion completion) {
+    switch (completion) {
+    case LC::PositionCompletion::UNOBSERVED: return "unobserved";
+    case LC::PositionCompletion::NATIVE_COMPLETE: return "native_complete";
+    case LC::PositionCompletion::QUALIFIED_ENDPOINT: return "qualified_endpoint";
+    }
+    return "unknown";
+}
+
+bool positionWriteEvidence(char* output, std::size_t capacity, std::size_t& used,
+                           const LC::MoveStepObservation& step) {
+    if (!step.function) return append(output, capacity, used, "null");
+    const auto& evidence = step.evidence;
+    char raw[2 * sizeof(evidence.raw) + 1];
+    hex(evidence.raw, evidence.length, raw, sizeof(raw));
+    return append(output, capacity, used,
+        "{\"function\":%u,\"first\":%u,\"count\":%u,\"value\":%u,\"rx_hex\":\"%s\","
+        "\"received_length\":%u,\"tx_accepted\":%u,\"tx_complete\":%s,\"qualified\":%s,\"response_confirmed\":%s,"
+        "\"earliest_us\":%llu,\"latest_us\":%llu,\"execution\":\"%s\",\"status\":\"%s\",\"detail\":%ld}",
+        step.function, evidence.reg, step.count, evidence.value, raw, static_cast<unsigned>(evidence.receivedLength),
+        static_cast<unsigned>(evidence.txAccepted), boolean(evidence.txComplete), boolean(evidence.qualified),
+        boolean(evidence.responseConfirmed), static_cast<unsigned long long>(evidence.earliestUs),
+        static_cast<unsigned long long>(evidence.latestUs), executionName(evidence.execution),
+        Core::errToString(evidence.status.code), static_cast<long>(evidence.status.detail));
+}
 
 const char* variantName(LC::Variant variant) {
     switch (variant) {
@@ -147,6 +322,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
         lc57ActionRoute(id, args, count); return;
     }
     if (count && !std::strcmp(args[0], "read")) { lc57ReadRoute(id, args + 1, count - 1); return; }
+    if (count && !std::strcmp(args[0], "position")) { lc57PositionRoute(id, args + 1, count - 1); return; }
     if (count && !std::strcmp(args[0], "qualify")) { lc57QualificationRoute(id, args + 1, count - 1); return; }
     if (count == 1 && !std::strcmp(args[0], "caps")) {
         const auto read = LC::readCapabilities();
@@ -158,13 +334,16 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
             "\"homing_parameters\":%s,\"scan\":false,\"probe_first\":%u,\"probe_count\":%u,"
             "\"max_read_steps\":%u,\"max_read_reply_bytes\":%u,\"alarm_cause_read\":false,"
             "\"emergency_stop\":%s,\"alarm_reset\":%s,\"position_zero\":%s,"
-            "\"normal_stop\":%s,\"enable\":%s,\"release\":%s,\"observed_stop\":%s,\"device_queue_guarantee\":%s}",
+            "\"normal_stop\":%s,\"enable\":%s,\"release\":%s,\"observed_stop\":%s,\"device_queue_guarantee\":%s,"
+            "\"native_position_acknowledged\":%s,\"native_position_observed\":%s,\"common_position_target_arrival\":%s,"
+            "\"position_n\":false,\"position_setup\":\"write_all\",\"position_ramp_unit\":\"ms\"}",
             LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(read.probe), boolean(read.identity),
             boolean(read.config), boolean(read.state), boolean(read.velocityParameters), boolean(read.homingParameters),
             probe.probeFirst, probe.probeCount, read.maxSteps, read.maxReplyBytes,
             boolean(actions.emergencyStop), boolean(actions.alarmReset), boolean(actions.clearPosition),
             boolean(actions.normalStop), boolean(actions.enable), boolean(actions.release),
-            boolean(actions.observedStop), boolean(actions.deviceQueueGuarantee));
+            boolean(actions.observedStop), boolean(actions.deviceQueueGuarantee),
+            boolean(host_.startLc57Position), boolean(host_.startLc57Position), boolean(host_.startLc57Position));
         emit();
         return;
     }
@@ -197,6 +376,113 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
     const Action result = available ? host_.startLc57Probe(host_.context, id, target, operation) : Action::BUSY;
     if (result == Action::OK) track(id, operation);
     action(id, "lc57-probe", result, target, result == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+}
+
+void Console::lc57PositionRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* command = "lc57-position";
+    Lc57PositionCommand request;
+    request.common = count && !std::strcmp(args[0], "common");
+    if (!count || (!request.common && std::strcmp(args[0], "native"))) {
+        error(id, command, "unsupported", LC57_PROFILE_ID); return;
+    }
+    std::size_t next = 0;
+    uint32_t slot = 0;
+    const bool parsed = request.common ? parseCommonPosition(args, count, request, next) :
+        parseNativePosition(args, count, request, next);
+    if (!parsed || !ConsoleNumbers::number(args[1], slot) || slot > 7) {
+        error(id, command, "invalid_arguments", LC57_PROFILE_ID); return;
+    }
+    uint32_t address = count == next ? selectedAddress() : 0;
+    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
+        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
+    }
+    if (!host_.startLc57Position) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
+    request.position.segment.segment = static_cast<uint8_t>(slot);
+    request.position.ramp = Core::MoveRamp::VERIFIED_CONFIGURED;
+    request.facts.inputTriggerInhibited = true;
+    const auto target = static_cast<uint8_t>(address);
+    const bool available = availableSlot() != OUTSTANDING_SLOTS;
+    Core::Status refusal;
+    uint32_t operation = 0;
+    if (available) beginWork();
+    const auto admitted = available ? host_.startLc57Position(host_.context, id, target, request, operation, refusal) : Action::BUSY;
+    if (!refusal) {
+        if (const char* reason = positionRefusal(refusal)) { error(id, command, reason, LC57_PROFILE_ID); return; }
+    }
+    if (admitted == Action::OK) track(id, operation);
+    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+}
+
+bool Console::reportLc57Position(uint32_t id, uint8_t address, uint32_t operationId, const Lc57PositionResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    if (outputPending()) return false;
+    setReportSerial(serial, generation);
+    for (auto& item : outstanding_) {
+        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
+        outputFormat_ = item.format;
+        syntax_ = helpCommand_ = nullptr;
+        if (!formatLc57Position(id, id, address, operationId, result, false, false)) return false;
+        if (item.operationId == operationId) item.transferred = true;
+        return true;
+    }
+    return false;
+}
+
+bool Console::formatLc57Position(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Lc57PositionResult& result, bool inspection, bool pending) noexcept {
+    const auto& move = result.move;
+    const auto& segment = move.command.segment;
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"position_kind\":\"%s\",\"completion_policy\":\"%s\","
+        "\"segment\":%u,\"binding_generation\":%lu,\"configuration_generation\":%lu,\"coordinate_generation\":%lu,"
+        "\"deadline_us\":%llu,\"interrupting_stop_id\":%lu",
+        inspection ? "reply" : "lc57_position", LC57_PROFILE_ID, static_cast<unsigned long>(id),
+        inspection ? "result" : "lc57-position", static_cast<unsigned long>(commandId),
+        static_cast<unsigned long>(operationId), address, boolean(pending), move.common ? "common" : "native",
+        completionPolicy(move.command.completion), segment.segment, static_cast<unsigned long>(move.binding.read.target.generation),
+        static_cast<unsigned long>(move.binding.read.configurationGeneration), static_cast<unsigned long>(move.binding.coordinateGeneration),
+        static_cast<unsigned long long>(move.deadlineUs), static_cast<unsigned long>(result.interruptingStopId))) return false;
+    if (pending) {
+        if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        char status[8] = "null", delay[8] = "null", endpoint[24] = "null", completionStatus[8] = "null";
+        if (move.admissionStatusKnown) std::snprintf(status, sizeof(status), "%u", move.rawAdmissionStatus);
+        if (move.delayKnown) std::snprintf(delay, sizeof(delay), "%u", move.rawDelay);
+        if (move.prepared.endpointKnown) std::snprintf(endpoint, sizeof(endpoint), "%lld",
+            static_cast<long long>(move.prepared.endpointNative));
+        if (move.latestStatus.flags.decoded)
+            std::snprintf(completionStatus, sizeof(completionStatus), "%u", move.latestStatus.rawStatusWord);
+        const char* endpointSource = move.command.completion != LC::MoveCompletion::TARGET_ARRIVAL ? "null" :
+            move.prerequisites.endpointSource == LC::EndpointSource::ENCODER ? "\"encoder\"" : "\"commanded\"";
+        if (!append(output_, sizeof(output_), used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"owner_outcome\":\"%s\",\"reason\":\"%s\",\"cancellation\":\"%s\","
+            "\"execution\":\"%s\",\"setup_execution\":\"%s\",\"clear_execution\":\"%s\",\"completion\":\"%s\","
+            "\"status\":\"%s\",\"detail\":%ld,\"mode\":%u,\"native_target\":%lu,\"speed_rpm\":%u,"
+            "\"acceleration_ms\":%u,\"deceleration_ms\":%u,\"raw_subdivision\":%u,\"raw_inputs\":%u,\"raw_input_polarity\":%u,"
+            "\"stage_verified\":%s,\"raw_delay\":%s,\"admission_status_known\":%s,\"raw_admission_status\":%s,"
+            "\"endpoint_source\":%s,\"endpoint_native\":%s,\"endpoint_matched\":%s,\"polls\":%u,"
+            "\"raw_completion_status\":%s,\"post_start_complete_low_observed\":%s,\"writes\":[",
+            boolean(move.state == Core::ActionState::SUCCEEDED && !result.stale), boolean(result.stale), motorOutcome(move.outcome),
+            outcomeName(result.ownerOutcome), Rtu::reasonName(result.reason), cancellationName(result.cancellation),
+            executionName(move.execution), executionName(move.setupExecution), executionName(move.clearExecution),
+            positionCompletionName(move.completion), Core::errToString(move.status.code), static_cast<long>(move.status.detail),
+            segment.mode, static_cast<unsigned long>(segment.targetBits), segment.speedRpm, segment.accelerationMs,
+            segment.decelerationMs, move.rawSubdivision, move.rawInputs, move.rawInputPolarity, boolean(move.stageVerified),
+            delay, boolean(move.admissionStatusKnown), status,
+            endpointSource, endpoint, boolean(move.endpointMatched), move.polls, completionStatus,
+            boolean(move.positionLowObserved)) ||
+            !positionWriteEvidence(output_, sizeof(output_), used, move.stagingEvidence) ||
+            !append(output_, sizeof(output_), used, ",") ||
+            !positionWriteEvidence(output_, sizeof(output_), used, move.clearEvidence) ||
+            !append(output_, sizeof(output_), used, ",") ||
+            !positionWriteEvidence(output_, sizeof(output_), used, move.triggerEvidence) ||
+            !append(output_, sizeof(output_), used, "]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
 }
 
 void Console::lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept {

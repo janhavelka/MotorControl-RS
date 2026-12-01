@@ -30,6 +30,7 @@
 #include <MotorControlRS/profiles/ess_rs/Tuning.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
 #include <MotorControlRS/profiles/ess_rs/Velocity.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <cstdlib>
 
 extern "C" void app_main() {

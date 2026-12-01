@@ -18,8 +18,9 @@ maintenance documented in the changelog.
 
 The current branch provides checked FC03, FC06 and FC10 codecs for
 Lichuan LC57BK-R / RC. The owner-backed `lc57` commands offer a responder
-probe, typed reads and explicit actions on a caller-declared 9600, 19200 or
-38400 baud 8N1 bus. LC identity, motion and physical qualification remain open.
+probe, typed reads, explicit actions and single-segment finite positioning on
+a caller-declared 9600, 19200 or 38400 baud 8N1 bus. Identity and physical
+qualification remain open.
 See the [LC57BK commands](docs/cli_contract.md#lc57bk-reads-and-fixture-facts).
 
 ## Supported scope
@@ -36,7 +37,8 @@ Typed native coverage is partial. The [API/CLI inventory](docs/ess_api_cli_cover
 lists four named gaps; no paired setter remains guarded, and stored PT targets
 accept non-negative values only (sign unmeasured). Current settings do not
 provide torque/current motion; stored segments require external triggers.
-Other manufacturers and CANopen are not implemented.
+The Lichuan candidate has its own coverage ledger. CANopen remains outside
+this package.
 
 The current branch adds native velocity/homing reads, start-speed and homing-auxiliary
 setters, stored-profile interruption and 28 switch homing methods. The console

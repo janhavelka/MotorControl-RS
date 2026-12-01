@@ -97,6 +97,22 @@ bool copyLc57ActionResult(uint32_t operationId, Probe::Lc57ActionResult& output)
 bool acknowledgeLc57ActionDelivery(uint32_t operationId);
 bool cancelLc57Action(uint32_t operationId);
 
+/** Reserve the LC axis for one finite move. The target binds the supplied fixture
+ * declarations to this endpoint and its current generations. Start with
+ * inspectLc57PositionPrerequisites, then supply the operation-specific facts.
+ * Status/stationary facts come from setLc57Qualification. Native and common
+ * requests use the same owner and existing explicit emergency stop.
+ */
+MotorControlRS::Status submitLc57Position(const Lc57ProbeTarget&, const Probe::Lc57PositionCommand&, uint32_t& operationId);
+/** Seed a fresh binding and the current host status/stationary declarations.
+ * No wire request is sent. The caller supplies the remaining fixture facts.
+ */
+MotorControlRS::Status inspectLc57PositionPrerequisites(const Lc57ProbeTarget&,
+    MotorControlRS::Lichuan_LC57BK_RS485::MovePrerequisites&);
+bool copyLc57PositionResult(uint32_t operationId, Probe::Lc57PositionResult& output);
+bool acknowledgeLc57PositionDelivery(uint32_t operationId);
+bool cancelLc57Position(uint32_t operationId);
+
 /** A host-only fixture declaration. Success returns the new facts with their binding.
  * Reinspect the target after a change. The caller must revoke stationary evidence
  * after external activity and redeclare facts after unobserved configuration changes.

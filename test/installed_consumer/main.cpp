@@ -33,6 +33,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
@@ -272,6 +273,20 @@ int main() {
         StopPolicy stop; stop.behavior = StopBehavior::PROFILE_EMERGENCY;
         if (!Lc::prepareStop(action, actionBinding, 3, stop, 100, 1000) || !Lc::nextAction(action, 100, step) ||
             step.reg != 0x2402 || step.value != 0x40 || !step.write || !step.urgent) return 114;
+        Lc::PositionCommand position;
+        position.segment.segment = 7; position.segment.mode = 0x80;
+        position.segment.targetBits = 0x00010002; position.segment.speedRpm = 60;
+        position.segment.accelerationMs = position.segment.decelerationMs = 100;
+        position.ramp = MoveRamp::VERIFIED_CONFIGURED;
+        Lc::MovePrerequisites facts; facts.binding = actionBinding; facts.qualification.binding = binding;
+        facts.qualification.stationaryQualified = true; facts.qualification.stationaryObservedUs = 100;
+        facts.inputTriggerInhibited = true;
+        facts.limits.maximumRpm = 60; facts.limits.minimumRampMs = 100;
+        Lc::MoveContext move;
+        Lc::PreparedMove first;
+        if (!Lc::prepareNativeMove(move, position, facts, 4, ActionOptions(), 100, 1000) ||
+            !Lc::nextMove(move, 100, first) || first.function != 3 || first.reg != 0x0010 ||
+            first.count != 1 || first.length != 8) return 115;
     }
     ReadContext operation;
     if (!prepareIdentity(operation, target, 3, 100, 1000)) return 1;

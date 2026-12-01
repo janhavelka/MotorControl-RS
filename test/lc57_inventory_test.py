@@ -154,13 +154,13 @@ class PublicCodecCoverage(unittest.TestCase):
         implemented = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "IMPLEMENTED"}
         self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe",
                                       "status", "command_position", "speed_feedback", "stationary",
-                                      "emergency_stop", "alarm_reset", "zero_position"})
+                                      "emergency_stop", "alarm_reset", "zero_position", "position_rearm"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
         self.assertEqual(partial, {"default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout",
                                   "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
                                   "fault_detection", "stop_times", "input_states", "output_states", "feedback_position",
                                   "segment_records", "segment_position_mode", "segment_successor", "jog_profile",
-                                  "home_parameters"})
+                                  "home_parameters", "segment_start", "position_target"})
         for name, updates in (("read_words", {"api": "position_words"}),
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
                               ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),

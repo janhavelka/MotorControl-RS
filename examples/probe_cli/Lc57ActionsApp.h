@@ -24,9 +24,7 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
         stop ? 2 * uint64_t(REQUEST_US) : REQUEST_US;
     const uint64_t now = uart.sample();
     if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
-    LC57::ActionBinding binding;
-    binding.read = lc57ReadBinding(target);
-    binding.coordinateGeneration = target.coordinateGeneration;
+    const auto binding = lc57ActionBinding(target);
     const auto* facts = lc57Facts(a, target.target.address);
     auto& action = record->action.action;
     const auto prepared = stop ?
@@ -50,7 +48,8 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
         auto& interrupted = a.lc57[i];
         if (!interrupted.axisReserved || interrupted.address != record->address) continue;
         record->action.interruptedOperationId = interrupted.operationId;
-        if (interrupted.actionOperation) interrupted.action.interruptingStopId = operation;
+        if (interrupted.position) interrupted.position->interruptingStopId = operation;
+        else if (interrupted.actionOperation) interrupted.action.interruptingStopId = operation;
         else if (interrupted.typed) interrupted.read.interruptingStopId = operation;
         else interrupted.result.interruptingStopId = operation;
         interrupted.cancelRequested = true;
@@ -85,7 +84,8 @@ void cancelInvalidLc57(App& a, uint64_t now) {
     for (auto& record : a.lc57) {
         if (!record.operationId || record.settled || !record.requestId.owner) continue;
         if (!currentLc57(a, record) || (record.actionOperation &&
-            (now >= record.action.action.dispatchDeadlineUs || a.owner.needsRecovery())))
+            (now >= record.action.action.dispatchDeadlineUs || a.owner.needsRecovery())) ||
+            (record.position && a.owner.needsRecovery()))
             a.owner.cancelUnsent(record.requestId, now);
     }
 }
@@ -148,14 +148,7 @@ void serviceLc57Action(App& a, App::Lc57Record& record, uint64_t now) {
         if (completion && completion->expected.function == 6 && (event.txAccepted || event.executionUnknown)) {
             action.execution = MotorControlRS::ActionExecution::UNKNOWN;
             action.coordinateMayHaveChanged = action.kind == MotorControlRS::ActionKind::CLEAR_POSITION;
-            auto& evidence = action.observations[action.step];
-            evidence.reg = completion->expected.first; evidence.value = completion->expected.value;
-            evidence.write = true; evidence.event = ReadEventKind::TRANSPORT_FAILURE;
-            evidence.txAccepted = event.txAccepted; evidence.executionUnknown = true;
-            evidence.receivedLength = event.length;
-            evidence.length = std::min(event.length, sizeof(evidence.raw));
-            if (evidence.length) std::memcpy(evidence.raw, event.frame, evidence.length);
-            evidence.execution = MotorControlRS::ActionExecution::UNKNOWN; evidence.status = consumed;
+            retainUncertainLc57Write(action.observations[action.step], *completion, event, consumed);
         }
         action.state = ActionState::FAILED; action.outcome = ActionOutcome::REPLY_ERROR; action.status = consumed;
     }

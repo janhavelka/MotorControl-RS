@@ -34,6 +34,13 @@ LC57::ReadBinding lc57ReadBinding(const Lc57ProbeTarget& target) {
     return binding;
 }
 
+LC57::ActionBinding lc57ActionBinding(const Lc57ProbeTarget& target) {
+    LC57::ActionBinding binding;
+    binding.read = lc57ReadBinding(target);
+    binding.coordinateGeneration = target.coordinateGeneration;
+    return binding;
+}
+
 bool matchesLc57Target(const App& a, const Lc57ProbeTarget& target) {
     const uint8_t address = target.target.address;
     return address && address < 248 && target.target.id == address &&
@@ -63,7 +70,9 @@ App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     }
     for (std::size_t i = 0; i < LC57_RECORDS; ++i) {
         const auto& r = a.lc57[i];
-        if (r.axisReserved && r.actionOperation && r.address != address && !r.action.interruptingStopId) ++reserved;
+        if (!r.axisReserved || r.address == address) continue;
+        if ((r.actionOperation && !r.action.interruptingStopId) ||
+            (r.position && !r.position->interruptingStopId)) ++reserved;
     }
     return free > reserved ? available : nullptr;
 }
@@ -86,29 +95,37 @@ Probe::Action lc57Admission(App& a, const Lc57ProbeTarget& target, HostTiming& t
     return record ? Probe::Action::OK : Probe::Action::RESULTS_FULL;
 }
 
-Rtu::BusAdmission admitLc57Step(App& a, const MotorControlRS::ReadTarget& target, uint16_t first,
-        uint16_t count, const uint8_t* bytes, std::size_t length, const HostTiming& timing,
-        uint64_t deadline, uint64_t now, Rtu::RequestId& id, const LC57::PreparedAction* action = nullptr) {
+Rtu::BusAdmission admitLc57WireStep(App& a, const MotorControlRS::ReadTarget& target, uint8_t function,
+        uint16_t first, uint16_t count, uint16_t value, const uint8_t* bytes, std::size_t length,
+        const HostTiming& timing, uint64_t deadline, uint64_t dispatchDeadline, uint64_t now,
+        Rtu::RequestId& id, bool urgent = false) {
     Rtu::BusRequest request;
     request.producer = 1;
     request.expected.profile = MotorControlRS::DriveProfile::LICHUAN_LC57BK;
     request.expected.target = target.id;
     request.expected.targetGeneration = target.generation;
     request.expected.address = target.address;
-    const bool write = action && action->write;
-    request.expected.function = write ? 6 : 3;
+    request.expected.function = function;
     request.expected.first = first;
     request.expected.count = count;
-    request.expected.value = write ? action->value : 0;
-    request.validator = Rtu::lc57Validator(write ? LC57::SingleWrite::ACTION : LC57::SingleWrite::SETTING);
+    request.expected.value = value;
+    request.validator = Rtu::lc57Validator(function == 6 ? LC57::SingleWrite::ACTION : LC57::SingleWrite::SETTING);
     request.wire.bytes = bytes;
     request.wire.length = length;
-    request.wire.replyLength = write ? 8u : 5u + 2u * count;
+    request.wire.replyLength = function == 3 ? 5u + 2u * count : 8u;
     request.wire.replyGapUs = timing.replyGapUs;
     request.wire.responseTimeoutUs = timing.responseTimeoutUs;
     request.wire.deadlineUs = deadline;
-    if (action) request.dispatchDeadlineUs = action->dispatchDeadlineUs;
-    return action && action->urgent ? a.owner.admitUrgent(request, now, id) : a.owner.admit(request, now, id);
+    request.dispatchDeadlineUs = dispatchDeadline;
+    return urgent ? a.owner.admitUrgent(request, now, id) : a.owner.admit(request, now, id);
+}
+
+Rtu::BusAdmission admitLc57Step(App& a, const MotorControlRS::ReadTarget& target, uint16_t first,
+        uint16_t count, const uint8_t* bytes, std::size_t length, const HostTiming& timing,
+        uint64_t deadline, uint64_t now, Rtu::RequestId& id, const LC57::PreparedAction* action = nullptr) {
+    const bool write = action && action->write;
+    return admitLc57WireStep(a, target, write ? 6 : 3, first, count, write ? action->value : 0,
+        bytes, length, timing, deadline, action ? action->dispatchDeadlineUs : 0, now, id, action && action->urgent);
 }
 
 void bindLc57Record(App& a, App::Lc57Record& record, const Lc57ProbeTarget& target,
@@ -124,6 +141,21 @@ void bindLc57Record(App& a, App::Lc57Record& record, const Lc57ProbeTarget& targ
     record.requestId = request;
     record.programmatic = programmatic;
     operation = a.latestOperationId = record.operationId;
+}
+
+void retainUncertainLc57Write(LC57::ActionStepObservation& evidence, const Rtu::Completion& completion,
+        const MotorControlRS::ReadEvent& event, const MotorControlRS::Status& status) {
+    evidence.reg = completion.expected.first;
+    evidence.value = completion.expected.value;
+    evidence.write = true;
+    evidence.event = ReadEventKind::TRANSPORT_FAILURE;
+    evidence.txAccepted = event.txAccepted;
+    evidence.executionUnknown = true;
+    evidence.receivedLength = event.length;
+    evidence.length = std::min(event.length, sizeof(evidence.raw));
+    if (evidence.length) std::memcpy(evidence.raw, event.frame, evidence.length);
+    evidence.execution = MotorControlRS::ActionExecution::UNKNOWN;
+    evidence.status = status;
 }
 
 Probe::Action admitLc57Probe(App& a, uint32_t command, const Lc57ProbeTarget& target,
@@ -180,14 +212,30 @@ void invalidateLc57Facts(App& a, App::Lc57Facts& facts) {
     facts = App::Lc57Facts();
 }
 
+void revokeLc57Stationary(App& a, uint8_t address) {
+    if (auto* facts = lc57Facts(a, address)) {
+        facts->qualification.stationaryQualified = false;
+        facts->qualification.stationaryObservedUs = 0;
+    }
+}
+
 // A selected write may reach the endpoint even if its eventual reply is lost.
 // Apply this at dispatch for every producer, including commissioning and groups.
 void invalidateLc57FactsForWrite(App& a) {
     const auto* expected = a.owner.activeExpectation();
     if (!expected || (expected->function != 6 && expected->function != 0x10)) return;
-    // The LC action holds its binding across the ordered reset. Its settlement
-    // invalidates facts if any write may have reached the drive.
-    if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) return;
+    // LC sequences hold their binding across writes. A possibly accepted
+    // position trigger consumes the old stationary fact immediately.
+    if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
+        if (expected->function == 6 && expected->first == 0x2402 &&
+            expected->value >= 0x10 && expected->value <= 0x17)
+            for (const auto& r : a.lc57) {
+                if (!r.position || r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
+                revokeLc57Stationary(a, r.address);
+                break;
+            }
+        return;
+    }
     for (auto& facts : a.lc57Facts) {
         if (!currentLc57Facts(a, facts)) continue;
         if (!expected->address || expected->address == facts.qualification.binding.target.address)
@@ -207,6 +255,8 @@ Probe::Action lc57Qualification(App& a, const Lc57ProbeTarget& target, const Pro
     next.binding = lc57ReadBinding(target);
     if (facts) next = facts->qualification;
     if (!command) { output = next; return Action::OK; }
+    for (const auto& record : a.lc57)
+        if (record.axisReserved && record.address == address && record.position) return Action::AXIS_CONFLICT;
     const bool setting = command->fact == Probe::Lc57Fact::VARIANT ?
         command->variant != LC57::Variant::UNDECLARED : command->enabled;
     if (setting) {
@@ -407,10 +457,15 @@ void serviceLc57Read(App& a, App::Lc57Record& r, uint64_t now) {
 }
 
 #include "Lc57ActionsApp.h"
+#include "Lc57PositionApp.h"
 
 void serviceLc57(App& a, uint64_t now) {
     for (auto& r : a.lc57) {
         if (!r.operationId) continue;
+        if (r.position) {
+            if (!r.settled) serviceLc57Position(a, r, now);
+            continue;
+        }
         if (r.actionOperation) {
             if (!r.settled) serviceLc57Action(a, r, now);
             continue;

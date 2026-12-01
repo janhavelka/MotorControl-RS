@@ -180,9 +180,11 @@ struct App {
         Probe::Lc57ProbeResult result;
         Probe::Lc57ReadResult read;
         Probe::Lc57ActionResult action;
+        Probe::Lc57PositionResult* position = nullptr; ///< Only ordinary slots can borrow a position context.
         bool typed = false, actionOperation = false;
         bool settled = false, programmatic = false, cancelRequested = false, interactive = false;
     } lc57[LC57_RECORDS + Probe::LC57_STOP_OPERATIONS];
+    Probe::Lc57PositionResult lc57Positions[LC57_RECORDS];
     struct Lc57Facts {
         LC57::ReadQualification qualification;
         uint32_t serialGeneration = 0;
@@ -3876,7 +3878,8 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         out.operationId = operationId; out.commandId = record->commandId; out.address = record->address;
         out.serialTuple = record->serialTuple; out.serialGeneration = record->serialGeneration;
         out.pending = !record->settled;
-        if (record->actionOperation) out.lc57Action = &record->action;
+        if (record->position) out.lc57Position = record->position;
+        else if (record->actionOperation) out.lc57Action = &record->action;
         else if (record->typed) out.lc57Read = &record->read;
         else out.lc57Probe = &record->result;
         return true;
@@ -3991,9 +3994,9 @@ Probe::Action cancel(void* context, uint32_t operationId) {
     }
     if (!operationId) operationId = a.latestOperationId;
     if (operationId) if (auto* record = lc57Record(a, operationId)) {
-        if (record->settled || (!record->typed && !record->actionOperation && a.owner.result(record->requestId)))
+        if (record->settled || (!record->typed && !record->actionOperation && !record->position && a.owner.result(record->requestId)))
             return Probe::Action::ALREADY_TERMINAL;
-        // An in-flight read settles normally; never discard its terminal evidence.
+        // An in-flight step settles before local continuation is cancelled.
         record->cancelRequested = true;
         a.owner.cancelUnsent(record->requestId, uart.sample());
         return Probe::Action::OK;
@@ -4366,6 +4369,7 @@ Probe::Host host(App* a) {
     h.startLc57Probe = startLc57Probe;
     h.startLc57Read = startLc57Read;
     h.startLc57Action = startLc57Action;
+    h.startLc57Position = startLc57Position;
     h.lc57Qualification = lc57QualificationCommand;
     h.startTypedRead = typedRead;
     h.beginInteractiveWork = recycleInteractiveResults;
@@ -4424,6 +4428,7 @@ void recycleInteractiveResults(void* context) {
     // JSON/API results and failures remain explicitly retained.
     if (a.outputCount || a.console.outputPending()) return;
     for (auto& r : a.lc57) {
+        if (r.position) continue; // Position results retain their independent write dispositions.
         const bool ok = r.actionOperation ? !r.action.stale && r.action.action.state == MotorControlRS::ActionState::SUCCEEDED :
             r.typed ? !r.read.stale && r.read.read.state == ReadState::SUCCEEDED :
             !r.result.stale && r.result.observation.outcome == MotorControlRS::ProbeOutcome::RESPONDER;
@@ -4463,7 +4468,9 @@ void deliver(App& a) {
     for (auto& r : a.lc57) {
         if (!r.settled || r.delivered || r.programmatic) continue;
         r.interactive = a.console.humanResult(r.operationId);
-        const bool delivered = r.actionOperation ?
+        const bool delivered = r.position ?
+            a.console.reportLc57Position(r.commandId, r.address, r.operationId, *r.position, &r.serialTuple, r.serialGeneration) :
+            r.actionOperation ?
             a.console.reportLc57Action(r.commandId, r.address, r.operationId, r.action, &r.serialTuple, r.serialGeneration) :
             r.typed ?
             a.console.reportLc57Read(r.commandId, r.address, r.operationId, r.read, &r.serialTuple, r.serialGeneration) :
@@ -4633,19 +4640,19 @@ MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget& target, uint32_t& 
 }
 bool copyLc57ProbeResult(uint32_t operationId, Probe::Lc57ProbeResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
-    if (!record || record->typed || record->actionOperation || !record->settled) return false;
+    if (!record || record->typed || record->actionOperation || record->position || !record->settled) return false;
     output = record->result;
     return true;
 }
 bool acknowledgeLc57ProbeDelivery(uint32_t operationId) {
     auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
-    if (!record || record->typed || record->actionOperation || !record->programmatic || !record->settled) return false;
+    if (!record || record->typed || record->actionOperation || record->position || !record->programmatic || !record->settled) return false;
     if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
     return true;
 }
 bool cancelLc57Probe(uint32_t operationId) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
-    return record && !record->typed && !record->actionOperation && cancel(app, operationId) == Probe::Action::OK;
+    return record && !record->typed && !record->actionOperation && !record->position && cancel(app, operationId) == Probe::Action::OK;
 }
 MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget& target, const LC57::ReadRequest& request,
                                      uint32_t& operationId) {
@@ -4694,10 +4701,43 @@ bool cancelLc57Action(uint32_t operationId) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
     return record && record->actionOperation && cancel(app, operationId) == Probe::Action::OK;
 }
+MotorControlRS::Status submitLc57Position(const Lc57ProbeTarget& target, const Probe::Lc57PositionCommand& request,
+                                         uint32_t& operationId) {
+    MotorControlRS::Status refusal;
+    const auto action = app ? admitLc57Position(*app, 0, target, request, true, operationId, refusal) : Probe::Action::UNAVAILABLE;
+    if (action == Probe::Action::OK || !refusal) return refusal;
+    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
+        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK position not admitted");
+}
+bool copyLc57PositionResult(uint32_t operationId, Probe::Lc57PositionResult& output) {
+    const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
+    if (!record || !record->position || !record->settled) return false;
+    output = *record->position;
+    return true;
+}
+bool acknowledgeLc57PositionDelivery(uint32_t operationId) {
+    auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
+    if (!record || !record->position || !record->programmatic || !record->settled) return false;
+    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
+    return true;
+}
+bool cancelLc57Position(uint32_t operationId) {
+    const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
+    return record && record->position && cancel(app, operationId) == Probe::Action::OK;
+}
 static MotorControlRS::Status lc57QualificationStatus(Probe::Action action) {
     if (action == Probe::Action::OK) return MotorControlRS::Ok();
     return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
         MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK qualification unavailable");
+}
+MotorControlRS::Status inspectLc57PositionPrerequisites(const Lc57ProbeTarget& target, LC57::MovePrerequisites& output) {
+    LC57::MovePrerequisites current;
+    const auto action = app ? lc57Qualification(*app, target, nullptr, current.qualification) : Probe::Action::UNAVAILABLE;
+    if (action == Probe::Action::OK) {
+        current.binding = lc57ActionBinding(target);
+        output = current;
+    }
+    return lc57QualificationStatus(action);
 }
 MotorControlRS::Status setLc57Qualification(const Lc57ProbeTarget& target, const Probe::Lc57QualificationCommand& command,
                                             LC57::ReadQualification& output) {

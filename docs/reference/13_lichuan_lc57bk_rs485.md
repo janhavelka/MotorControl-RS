@@ -247,6 +247,15 @@ Fresh reference, zero-displacement rejection, quiescence and input-trigger
 inhibition are host admission rules, not extra published steps. Neither manual
 permits a hidden conversion from requested relative motion to absolute motion.
 
+The eight finite staging windows use the record layout on LC-USER physical
+pages 9–12 and the FC10 format in section 6.3 on physical page 18.
+Segment speeds are documented in rpm, with a field limit of 3000.
+The acceleration and deceleration words are documented in milliseconds,
+each in the range 1–32767. The manuals give no reference speed for those
+times. A caller's operating envelope and fixture evidence govern actual use.
+Reading the command subdivision at `0x0010` checks the value used to bind a
+declared conversion. The manual leaves the relationship to position words open.
+
 Jog is `0x2409/3`, then `0x38` or `0x58`, then `0x00` (LC-USER p16,
 LC-OP p5). Home is `0x240C/7`, then `0x20` (LC-USER p16, LC-OP p6).
 Do not generalize position's clear step to either sequence. Repeated same-value

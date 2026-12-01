@@ -35,7 +35,7 @@ ledger](reference/lichuan_lc57bk_rs485_operations.json) records callable coverag
 | `lc57 read state [address]` | Read loop mode, DI/DO state, commanded and feedback pairs, speed words and both status candidates. |
 | `lc57 read segment INDEX [address]` | Read one seven-word stored position record at index 0–7. |
 | `lc57 read jog [address]` / `lc57 read home [address]` | Read the documented JOG or homing configuration block. |
-| `lc57 caps` / `lc57 alarm help` | Inspect callable reads or find the documented [alarm LED table](reference/13_lichuan_lc57bk_rs485.md#alarm-led-table). |
+| `lc57 caps` / `lc57 alarm help` | Inspect callable operations or find the documented [alarm LED table](reference/13_lichuan_lc57bk_rs485.md#alarm-led-table). |
 | `lc57 qualify ADDRESS` | Inspect caller declarations for this binding. |
 | `lc57 qualify ADDRESS variant r\|rc\|clear` | Declare the fixture variant or clear the declaration. |
 | `lc57 qualify ADDRESS status set\|clear` | Install or revoke fixture evidence for interpreting `0x2401`. |
@@ -101,6 +101,56 @@ until the owned JOG route. Separate enable/release, configured or direct stop
 policies, custom ramps, device-queue guarantees and pause/resume are unavailable.
 The config read retains both raw stop-time settings. Their ramp effect remains
 unqualified.
+
+## LC57BK finite positioning
+
+| Command | Effect |
+| --- | --- |
+| `lc57 position native SLOT abs\|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack\|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Replace one named segment's six command words and start it once. Native target words have unresolved physical units. |
+| `lc57 position common SLOT abs\|cmd\|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]` | Prepare a common target and require commanded-coordinate arrival. `cmd` selects displacement from the caller-qualified commanded-position basis. |
+
+Use the ordinary [application API](../examples/probe_cli/ProbeApp.h) for
+typed native or common requests. Start with `inspectLc57PositionPrerequisites`
+to bind the facts to the current endpoint. The caller must qualify the
+endpoint as stationary and inhibit physical starts for the setup sequence.
+With configured stop, pause, release or limit inputs, the caller provides
+the commissioned safe input levels. Qualification is tied to the endpoint,
+serial tuple and configuration generation.
+
+The sequence stages six words, checks the readback, clears control with
+`0x2402=0`, then starts once with `0x10+SLOT`. The slot stays overwritten,
+its delay word is retained and automatic jumps are disabled. Keep a separate
+copy if the record is needed later. The host checks a caller-set rpm cap
+and minimum ramp time, plus the documented field bounds. The time words
+have no established conversion to physical acceleration. Position N setup
+and starts remain guarded.
+The standalone route requires its transport topology to exclude local FC06
+echoes. This lets the owner attribute the clear and start replies.
+
+`ack` returns the attributed trigger acknowledgement and reports completion
+as unobserved. It can run with unqualified status, in which case the drive's
+ready, alarm and limit bits supply no admission evidence. `observe` requires
+qualified status and a new post-acknowledgement completion cycle. A common
+arrival claim additionally requires a qualified endpoint comparison. In an
+open-loop fixture that compares command coordinates. It does not measure
+shaft position.
+
+The common command requires an existing status declaration. `SUBDIV` is the
+expected raw value at `0x0010`. `SCALE` is the independently qualified
+native steps per motor turn, expressed as an exact number or fraction.
+`qualified` declares that scale and interpretation of the command pair
+for this endpoint. Optional values are `origin=NATIVE`, `gear=RATIO`,
+`fullsteps=RATIO`, `lead=RATIO`, `polarity=1|-1`, `inputs=MASK:VALUE`,
+`path=PATH:TIE`, `round=METHOD:MAX_ERROR` and `approx=MAX_ERROR`.
+Supply the scales and origin needed for the selected coordinate frame.
+The installed API also accepts a separately qualified encoder endpoint for
+an RC drive configured for closed loop.
+
+The retained `lc57_position` result distinguishes setup, clear and trigger
+execution. An uncertain stage or clear ends the sequence before start. A
+lost trigger acknowledgement leaves execution unknown. Use `result`,
+`cancel` and `release` with the operation ID. The explicit LC emergency stop
+interrupts continuation and retains a separately correlated stop result.
 
 ## API and application boundary
 

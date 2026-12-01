@@ -91,7 +91,10 @@ const Entry COMMANDS[] = {
     {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
-        "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help."},
+        "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help. "
+        "Finite moves overwrite the named segment and keep its delay. Establish stationary and input-trigger facts first. "
+        "lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
+        "lc57 position common SLOT abs|cmd|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]."},
     {"probe", Command::PROBE, "probe [address]", "read_model_word_only", true, "Read one model word to check communication."},
     {"capture-read", Command::CAPTURE_READ, "capture-read [address]", "read_0x0130_16_words_for_capture_qualification", true, "Read a fixed 16-word window for transport timing diagnostics."},
     {"read", Command::READ, "read identity|config|state [address]", "checked_nonchanging_read", true, "Refresh drive identity, configuration or state through checked reads."},
@@ -310,20 +313,15 @@ bool stateValue(char* output, std::size_t capacity, std::size_t& used, const Ess
 }
 
 namespace Core = MotorControlRS;
+using ConsoleNumbers::allowance;
+using ConsoleNumbers::anglePath;
+using ConsoleNumbers::coordinateFrame;
+using ConsoleNumbers::halfTurnTie;
+using ConsoleNumbers::positionUnit;
+using ConsoleNumbers::rounding;
+using ConsoleNumbers::unitName;
 Core::Status axisArgument() {
     return Core::Status(Core::Err::INVALID_CONFIG, static_cast<int32_t>(Core::AxisError::INVALID_ARGUMENT), "invalid axis arguments");
-}
-const char* unitName(Core::PositionUnit unit) {
-    const char* names[] = {"steps", "fullsteps", "counts", "turn", "deg", "rad", "mm"};
-    const auto index = static_cast<unsigned>(unit);
-    return index < 7 ? names[index] : "unknown";
-}
-bool positionUnit(const char* text, Core::PositionUnit& output) {
-    for (unsigned i = 0; i < 7; ++i) {
-        const auto value = static_cast<Core::PositionUnit>(i);
-        if (std::strcmp(text, unitName(value)) == 0) { output = value; return true; }
-    }
-    return false;
 }
 bool rateUnit(const char* text, Core::VelocityUnit& output) {
     if (std::strcmp(text, "rpm") == 0) { output = Core::VelocityUnit(Core::PositionUnit::TURNS, Core::TimeUnit::MINUTE); return true; }
@@ -342,40 +340,10 @@ bool accelerationUnit(const char* text, Core::AccelerationUnit& output) {
     }
     return false;
 }
-bool coordinateFrame(const char* text, Core::CoordinateFrame& output) {
-    if (std::strcmp(text, "native") == 0) output = Core::CoordinateFrame::NATIVE;
-    else if (std::strcmp(text, "motor") == 0) output = Core::CoordinateFrame::MOTOR;
-    else if (std::strcmp(text, "load") == 0) output = Core::CoordinateFrame::LOAD;
-    else return false;
-    return true;
-}
 bool relativeBasis(const char* text, Core::RelativeBasis& output) {
     if (std::strcmp(text, "actual") == 0) output = Core::RelativeBasis::ACTUAL;
     else if (std::strcmp(text, "commanded") == 0) output = Core::RelativeBasis::COMMANDED;
     else if (std::strcmp(text, "queued") == 0) output = Core::RelativeBasis::QUEUED;
-    else return false;
-    return true;
-}
-bool rounding(const char* text, Core::Rounding& output) {
-    if (std::strcmp(text, "exact") == 0) output = Core::Rounding::EXACT;
-    else if (std::strcmp(text, "nearest") == 0) output = Core::Rounding::NEAREST;
-    else if (std::strcmp(text, "zero") == 0) output = Core::Rounding::TOWARD_ZERO;
-    else if (std::strcmp(text, "floor") == 0) output = Core::Rounding::FLOOR;
-    else if (std::strcmp(text, "ceil") == 0) output = Core::Rounding::CEIL;
-    else return false;
-    return true;
-}
-bool anglePath(const char* text, Core::AnglePath& output) {
-    if (std::strcmp(text, "positive") == 0) output = Core::AnglePath::POSITIVE;
-    else if (std::strcmp(text, "negative") == 0) output = Core::AnglePath::NEGATIVE;
-    else if (std::strcmp(text, "shortest") == 0) output = Core::AnglePath::SHORTEST;
-    else return false;
-    return true;
-}
-bool halfTurnTie(const char* text, Core::HalfTurnTie& output) {
-    if (std::strcmp(text, "reject") == 0) output = Core::HalfTurnTie::REJECT;
-    else if (std::strcmp(text, "positive") == 0) output = Core::HalfTurnTie::POSITIVE;
-    else if (std::strcmp(text, "negative") == 0) output = Core::HalfTurnTie::NEGATIVE;
     else return false;
     return true;
 }
@@ -384,13 +352,6 @@ const char* moveKind(const Core::PositionRequest& request) {
 }
 const char* moveCommand(const Core::PositionRequest& request) {
     return request.wrapped ? "move-angle" : request.relative ? "move-relative" : "move-absolute";
-}
-Core::Status allowance(const char* text, double& output) {
-    Core::Rational value;
-    auto status = Core::parseExactNumber(text, value);
-    if (!status) return status;
-    if (value.numerator < 0) return axisArgument();
-    return Core::rationalToDouble(value, output);
 }
 Core::Status axisRequest(const char* const* tokens, std::size_t count, bool prepare, AxisCommand& output) {
     if (prepare) {
@@ -1026,7 +987,7 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     const bool motor = std::strcmp(command, "position-interrupt") == 0 || std::strcmp(command, "home-auxiliary") == 0 || std::strcmp(command, "motion-profile-start-speed") == 0 || std::strcmp(command, "enable") == 0 || std::strcmp(command, "motor-release") == 0 || std::strcmp(command, "alarm-clear") == 0 || std::strcmp(command, "position-clear") == 0 || std::strcmp(command, "stop") == 0 || std::strncmp(command, "move-", 5) == 0 || std::strcmp(command, "velocity") == 0 || std::strcmp(command, "home") == 0 || std::strcmp(command, "driver") == 0 || (std::strcmp(command, "io") == 0 || std::strcmp(command, "segment") == 0 || std::strcmp(command, "control") == 0 || std::strcmp(command, "tuning") == 0) ||
         std::strcmp(command, "motion-profile-stage") == 0 || std::strcmp(command, "group-set") == 0 || std::strcmp(command, "group-move") == 0 ||
         std::strcmp(command, "group-stop") == 0 || std::strcmp(command, "group-read-state") == 0 ||
-        std::strcmp(command, "lc57-action") == 0;
+        std::strcmp(command, "lc57-action") == 0 || std::strcmp(command, "lc57-position") == 0;
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
@@ -3329,7 +3290,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     if (entry->command == Command::CANCEL || entry->command == Command::RELEASE) {
         ResultView target;
         const bool lc = host_.result && host_.result(host_.context, operationId, target) &&
-            (target.lc57Probe || target.lc57Read || target.lc57Action);
+            (target.lc57Probe || target.lc57Read || target.lc57Action || target.lc57Position);
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false, lc ? LC57_PROFILE_ID : "ess_rs"); return;
@@ -3351,6 +3312,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         }
         if (view.lc57Action) {
             if (!formatLc57Action(id, view.commandId, view.address, view.operationId, *view.lc57Action, true, view.pending))
+                error(id, "result", "output_full", LC57_PROFILE_ID);
+            return;
+        }
+        if (view.lc57Position) {
+            if (!formatLc57Position(id, view.commandId, view.address, view.operationId, *view.lc57Position, true, view.pending))
                 error(id, "result", "output_full", LC57_PROFILE_ID);
             return;
         }

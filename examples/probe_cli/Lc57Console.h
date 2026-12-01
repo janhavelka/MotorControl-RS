@@ -5,6 +5,7 @@
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 
 namespace MotorControlRSExample { namespace Probe {
 
@@ -41,6 +42,24 @@ struct Lc57ActionResult {
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     bool stale = false;
     uint32_t interruptedOperationId = 0, interruptingStopId = 0, coordinateGenerationAfter = 0;
+};
+
+struct Lc57PositionCommand {
+    MotorControlRS::Lichuan_LC57BK_RS485::PositionCommand position;
+    MotorControlRS::Lichuan_LC57BK_RS485::MovePrerequisites facts; ///< Caller supplies the binding; owner refreshes read qualification.
+    MotorControlRS::ActionOptions options;
+    bool common = false, referenceKnown = false;
+    MotorControlRS::MoveRequest move;
+    MotorControlRS::AxisConfig axis;
+    MotorControlRS::AxisReference reference;
+};
+struct Lc57PositionResult {
+    MotorControlRS::Lichuan_LC57BK_RS485::MoveContext move;
+    Rtu::Outcome ownerOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    bool stale = false;
+    uint32_t interruptingStopId = 0;
 };
 
 enum class Lc57Fact : uint8_t { VARIANT, STATUS_WORD, STATIONARY };

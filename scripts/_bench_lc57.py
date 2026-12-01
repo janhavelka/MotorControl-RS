@@ -1,4 +1,4 @@
-"""Check evidence from the non-changing LC57BK probe."""
+"""Validate LC57BK console evidence."""
 import re
 
 from _bench_evidence import BenchError, wire_crc
@@ -216,3 +216,99 @@ def check_action(item, pending):
         changed = item.get("coordinate_may_have_changed")
         require(type(changed) is bool and bounded(before, 0xFFFFFFFF) and bounded(after, 0xFFFFFFFF)
                 and before and after == before + int(changed), "wrong coordinate invalidation")
+
+
+def check_position(item, pending):
+    """Keep retained segment writes, trigger execution and completion distinct."""
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 position: " + message)
+
+    def bounded(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    kind, policy, address, slot = (item.get(field) for field in
+                                   ("position_kind", "completion_policy", "address", "segment"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending
+            and bounded(address, 1, 247) and bounded(slot, 0, 7), "wrong family, address, slot or lifecycle")
+    require((kind == "native" and policy in ("acknowledged", "native_complete")) or
+            (kind == "common" and policy in ("native_complete", "target_arrival")), "invalid completion contract")
+    require(all(bounded(item.get(key), 1, 0xFFFFFFFF)
+                for key in ("binding_generation", "configuration_generation", "coordinate_generation"))
+            and bounded(item.get("deadline_us"), 1, 0xFFFFFFFFFFFFFFFF), "invalid binding or deadline")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending"
+                and "execution" not in item and "completion" not in item,
+                "pending operation publishes terminal evidence")
+        return
+
+    require(bounded(item.get("mode"), 0, 0x0780)
+            and (item["mode"] & ~0x0780) == 0 and bounded(item.get("native_target"), 0, 0x7FFFFFFF)
+            and bounded(item.get("speed_rpm"), 1, 3000)
+            and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms")),
+            "invalid finite segment")
+    execution_names = ("not_transmitted", "acknowledged", "rejected", "unknown")
+    setup, clear, start = (item.get(field) for field in ("setup_execution", "clear_execution", "execution"))
+    require(all(value in execution_names for value in (setup, clear, start))
+            and (clear == "not_transmitted" or setup == "acknowledged")
+            and (start == "not_transmitted" or clear == "acknowledged"), "invalid write order or disposition")
+    verified, delay = (item.get(field) for field in ("stage_verified", "raw_delay"))
+    require(type(verified) is bool and (delay is None or bounded(delay, 0, 65535))
+            and (not verified or (setup == "acknowledged" and delay is not None))
+            and (clear == "not_transmitted" or verified), "clear lacks verified staging")
+    admission_status, admission_word = (item.get(field) for field in ("admission_status_known", "raw_admission_status"))
+    require(type(admission_status) is bool and
+            (bounded(admission_word, 0, 65535) if admission_status else admission_word is None),
+            "invalid admission status")
+    post_word, post_low = (item.get(field) for field in ("raw_completion_status", "post_start_complete_low_observed"))
+    require((post_word is None or bounded(post_word, 0, 65535)) and type(post_low) is bool
+            and (not post_low or post_word is not None), "invalid post-start status evidence")
+    outcome, completion, stale = (item.get(field) for field in ("outcome", "completion", "stale"))
+    require(type(stale) is bool and outcome in ("acknowledged", "observed", "reply_error", "transport_error",
+                                                 "cancelled", "deadline", "timing_unqualified",
+                                                 "unconfirmed_response", "observation_limit")
+            and item.get("ok") is (outcome in ("acknowledged", "observed") and not stale),
+            "invalid sequence disposition")
+    writes = item.get("writes")
+    require(isinstance(writes, list) and len(writes) == 3, "missing write evidence")
+    plan = ((16, 0x2600 + 8 * slot, 6, 0, 21), (6, 0x2402, 1, 0, 8), (6, 0x2402, 1, 0x10 + slot, 8))
+    for step, execution, (function, first, count, value, tx_length) in zip(writes, (setup, clear, start), plan):
+        if step is None:
+            require(execution == "not_transmitted" or (execution == "unknown" and outcome == "reply_error"),
+                    "write disposition lacks evidence")
+            continue
+        require(isinstance(step, dict) and (step.get("function"), step.get("first"), step.get("count"), step.get("value"))
+                == (function, first, count, value) and step.get("execution") == execution,
+                "write evidence mismatches the planned request")
+        raw_hex, received = step.get("rx_hex"), step.get("received_length")
+        require(isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,8}", raw_hex)
+                and bounded(received, 0, 65535) and len(raw_hex) == 2 * min(received, 8)
+                and bounded(step.get("tx_accepted"), 0, tx_length), "invalid write frame or transfer length")
+        if execution == "acknowledged":
+            raw = bytes.fromhex(raw_hex)
+            reply_word = count if function == 16 else value
+            require(step.get("status") == "OK" and step["tx_accepted"] == tx_length
+                    and all(step.get(key) is True for key in ("tx_complete", "qualified", "response_confirmed"))
+                    and bounded(step.get("earliest_us"), 0, item["deadline_us"])
+                    and bounded(step.get("latest_us"), step["earliest_us"], item["deadline_us"])
+                    and raw[:6] == bytes((address, function, first >> 8, first & 255, reply_word >> 8, reply_word & 255))
+                    and len(raw) == 8 and wire_crc(raw) == 0, "missing checked write acknowledgement")
+    if outcome == "observed":
+        require(start == "acknowledged" and admission_status and (admission_word & 0x23) == 1
+                and post_word is not None and (post_word & 0x26) == 4
+                and (post_low or completion == "qualified_endpoint")
+                and bounded(item.get("polls"), 1, 64) and
+                ((policy == "target_arrival" and completion == "qualified_endpoint") or
+                 (policy == "native_complete" and completion in ("native_complete", "qualified_endpoint"))),
+                "completion is incompatible with trigger or requested evidence")
+        if completion == "qualified_endpoint":
+            require(item.get("endpoint_matched") is True and bounded(item.get("endpoint_native"), 0, 0x7FFFFFFF)
+                    and item.get("endpoint_source") in ("commanded", "encoder"), "arrival lacks a qualified match")
+    elif outcome == "acknowledged":
+        require(policy == "acknowledged" and start == "acknowledged" and completion == "unobserved",
+                "acknowledgement publishes unsupported completion")
+    else:
+        require(completion == "unobserved" or
+                (completion == "native_complete" and policy == "target_arrival"
+                 and start == "acknowledged" and post_low),
+                "failed move publishes excessive completion")

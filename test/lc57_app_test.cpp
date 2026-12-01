@@ -728,6 +728,284 @@ void priorityActions() {
     command("@211 release " + std::to_string(blockedStop)); contains("done");
 }
 
+Probe::Lc57PositionCommand positionCommand() {
+    Probe::Lc57PositionCommand request;
+    request.position.segment.segment = 7;
+    request.position.segment.mode = 0x80;
+    request.position.segment.targetBits = 0x00012345;
+    request.position.segment.speedRpm = 60;
+    request.position.segment.accelerationMs = 100;
+    request.position.segment.decelerationMs = 200;
+    request.position.ramp = MoveRamp::VERIFIED_CONFIGURED;
+    request.facts.inputTriggerInhibited = true;
+    request.facts.limits.maximumRpm = 120;
+    request.facts.limits.minimumRampMs = 50;
+    return request;
+}
+
+uint32_t doPosition(Probe::Lc57PositionCommand request, uint8_t address = 2) {
+    const auto selected = target(address);
+    LC57::MovePrerequisites current;
+    assert(inspectLc57PositionPrerequisites(selected, current));
+    request.facts.binding = current.binding;
+    uint32_t id = 0;
+    assert(submitLc57Position(selected, request, id) && id);
+    return id;
+}
+
+Probe::Lc57PositionResult finishPosition(uint32_t id) {
+    Probe::Lc57PositionResult result;
+    for (unsigned i = 0; i < 60000; ++i) {
+        if (copyLc57PositionResult(id, result)) return result;
+        step();
+    }
+    assert(false && "LC57BK position did not terminate");
+    return result;
+}
+
+void retirePosition(uint32_t id) {
+    assert(!releaseOperation(id) && acknowledgeLc57PositionDelivery(id) && releaseOperation(id));
+    Probe::Lc57PositionResult unchanged;
+    unchanged.move.operationId = 987;
+    assert(!copyLc57PositionResult(id, unchanged) && unchanged.move.operationId == 987);
+}
+
+void positionPreflight(unsigned previous, bool qualified = false) {
+    readReply(previous++, 0x0010, 1, {1000});
+    readReply(previous++, 0x001F, 10, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    readReply(previous++, 0x030B, 1, {0});
+    if (qualified) readReply(previous, 0x2401, 1, {5});
+}
+
+void positionStage(unsigned previous, uint16_t mode = 0x80, uint16_t low = 0x2345, uint16_t high = 1) {
+    waitReadTx(previous);
+    assert(hardware.tx == frame({2, 16, 0x26, 0x38, 0, 6, 12,
+        static_cast<uint8_t>(mode >> 8), static_cast<uint8_t>(mode),
+        static_cast<uint8_t>(low >> 8), static_cast<uint8_t>(low), static_cast<uint8_t>(high >> 8),
+        static_cast<uint8_t>(high), 0, 60, 0, 100, 0, 200}));
+    scheduleReply(std::max(hardware.time, hardware.writeStarted + hardware.tx.size() * uint64_t(hardware.txCharacterUs)) + 4000,
+                  frame({2, 16, 0x26, 0x38, 0, 6}), hardware.txCharacterUs);
+    readReply(previous + 1, 0x2638, 7, {mode, low, high, 60, 100, 200, 54321});
+    writeFrame(previous + 2, 2, 0x2402, 0);
+    actionReply(hardware.tx);
+}
+
+void nativePositionParity() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    auto request = positionCommand();
+    auto selected = target(2);
+    LC57::MovePrerequisites current;
+    assert(inspectLc57PositionPrerequisites(selected, current));
+    assert(!current.qualification.stationaryQualified);
+    request.facts.binding = current.binding;
+    uint32_t untouched = 777;
+    assert(!submitLc57Position(selected, request, untouched) && untouched == 777 && !hardware.writes);
+    command("@301 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    selected = target(2);
+    assert(inspectLc57PositionPrerequisites(selected, current));
+    request.facts.binding = current.binding;
+    auto stale = request;
+    ++stale.facts.binding.coordinateGeneration;
+    assert(!submitLc57Position(selected, stale, untouched) && untouched == 777 && !hardware.writes);
+    writeResponseConfirmed = false;
+    const auto ambiguous = submitLc57Position(selected, request, untouched);
+    assert(!ambiguous && ambiguous.detail == static_cast<int32_t>(MoveError::UNCONFIRMED_RESPONSE) &&
+           untouched == 777 && !hardware.writes);
+    command("@323 lc57 position native 7 rel 74565 60 100 200 120 50 ack triggers-inhibited 2");
+    contains("timing_unqualified"); assert(!hardware.writes);
+    writeResponseConfirmed = true;
+    command("@302 lc57 position native 7 rel 74565 60 100 200 120 50 observe triggers-inhibited 2");
+    contains("\"ok\":false");
+    command("@303 lc57 position native 8 rel 74565 60 100 200 120 50 ack triggers-inhibited 2");
+    contains("\"ok\":false");
+    command("@304 lc57 position native 7 rel -1 60 100 200 120 50 ack triggers-inhibited 2");
+    contains("\"ok\":false"); assert(!hardware.writes);
+    command("@322 lc57 position n 2"); contains("unsupported"); assert(!hardware.writes);
+
+    const auto direct = doPosition(request);
+    assert(!submitLc57Probe(target(2), untouched) && untouched == 777);
+    assert(probe(app, 1, 2, untouched) == Probe::Action::AXIS_CONFLICT);
+    Probe::Lc57PositionResult pending;
+    assert(!copyLc57PositionResult(direct, pending) && !acknowledgeLc57PositionDelivery(direct));
+    positionPreflight(0);
+    positionStage(3);
+    writeFrame(6, 2, 0x2402, 0x17); actionReply(hardware.tx);
+    const auto expected = finishPosition(direct);
+    assert(expected.move.outcome == ActionOutcome::ACKNOWLEDGED);
+    assert(expected.move.execution == ActionExecution::ACKNOWLEDGED &&
+           expected.move.completion == LC57::PositionCompletion::UNOBSERVED);
+    assert(expected.move.stageVerified && expected.move.delayKnown && expected.move.rawDelay == 54321);
+    retirePosition(direct);
+
+    command("@305 lc57 position native 7 rel 74565 60 100 200 120 50 ack triggers-inhibited 2");
+    contains("\"ok\":false"); // Possible motion revoked the stationary declaration.
+    command("@306 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    command("@307 lc57 position native 7 rel 74565 60 100 200 120 50 ack triggers-inhibited 2");
+    contains("accepted");
+    const auto cli = app->latestOperationId;
+    command("@308 result " + std::to_string(cli)); contains("\"pending\":true");
+    positionPreflight(7);
+    positionStage(10);
+    writeFrame(13, 2, 0x2402, 0x17); actionReply(hardware.tx);
+    const auto actual = finishPosition(cli);
+    assert(actual.move.outcome == expected.move.outcome && actual.move.completion == expected.move.completion);
+    assert(!std::memcmp(actual.move.words, expected.move.words, sizeof(actual.move.words)));
+    for (unsigned i = 0; i < 1200; ++i) step();
+    contains("\"type\":\"lc57_position\""); contains("\"completion\":\"unobserved\"");
+    command("@309 result " + std::to_string(cli)); contains("\"execution\":\"acknowledged\"");
+    command("@310 release " + std::to_string(cli)); contains("done");
+    assert(hardware.writes == 14);
+}
+
+void positionPriorityStop() {
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        fresh(); changeBaud(38400); writeResponseConfirmed = true;
+        command("@311 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+        auto request = positionCommand();
+        if (scenario == 2) {
+            command("@312 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+            request.position.completion = LC57::MoveCompletion::NATIVE_COMPLETE;
+            request.options.pollIntervalUs = 50000;
+        }
+        const auto moveId = doPosition(request);
+        unsigned writes = 0;
+        if (scenario) {
+            const bool observing = scenario == 2;
+            positionPreflight(0, observing);
+            const unsigned stage = observing ? 4 : 3;
+            positionStage(stage);
+            writeFrame(stage + 3, 2, 0x2402, 0x17);
+            writes = stage + 4;
+            if (observing) {
+                actionReply(hardware.tx);
+                const auto* record = lc57Record(*app, moveId);
+                for (unsigned i = 0; i < 4000 && record->requestId.owner; ++i) step();
+                assert(!record->requestId.owner && record->position->move.phase == LC57::MovePhase::POLL_STATUS);
+                assert(hardware.writes == writes && record->position->move.eligibleUs > hardware.time);
+            }
+        }
+        const auto stop = doAction(2, emergency());
+        if (scenario == 1) actionReply(hardware.tx);
+        writeFrame(writes, 2, 0x2402, 0x40); actionReply(hardware.tx);
+        const auto interrupted = finishPosition(moveId);
+        assert(interrupted.move.outcome == ActionOutcome::CANCELLED);
+        assert(interrupted.move.execution == (scenario ? ActionExecution::ACKNOWLEDGED : ActionExecution::NOT_TRANSMITTED));
+        assert(interrupted.move.completion == LC57::PositionCompletion::UNOBSERVED);
+        const auto stopping = finishAction(stop);
+        assert(interrupted.interruptingStopId == stop && stopping.interruptedOperationId == moveId);
+        assert(stopping.action.execution == ActionExecution::ACKNOWLEDGED &&
+               stopping.action.completion == ActionCompletion::NOT_OBSERVED);
+        assert(hardware.writes == writes + 1);
+        retirePosition(moveId);
+        retireAction(stop);
+    }
+
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    command("@323 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    command("@324 lc57 qualify 3 stationary set"); contains("\"stationary_qualified\":true");
+    const auto first = doPosition(positionCommand(), 2);
+    const auto second = doPosition(positionCommand(), 3);
+    uint32_t untouched = 777;
+    assert(!submitLc57Action(target(4), emergency(), untouched) && untouched == 777 && !hardware.writes);
+    const auto stopFirst = doAction(2, emergency());
+    const auto stopSecond = doAction(3, emergency());
+    writeFrame(0, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    writeFrame(1, 3, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishPosition(first).interruptingStopId == stopFirst &&
+           finishPosition(second).interruptingStopId == stopSecond);
+    assert(finishAction(stopFirst).interruptedOperationId == first &&
+           finishAction(stopSecond).interruptedOperationId == second);
+    assert(hardware.writes == 2);
+    retirePosition(first); retirePosition(second);
+    retireAction(stopFirst); retireAction(stopSecond);
+}
+
+void positionFailureRetention() {
+    for (bool cancel : {false, true}) {
+        fresh(); changeBaud(38400); writeResponseConfirmed = true;
+        command("@320 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+        const auto moveId = doPosition(positionCommand());
+        positionPreflight(0);
+        positionStage(3);
+        writeFrame(6, 2, 0x2402, 0x17);
+        if (cancel) {
+            command("@321 cancel " + std::to_string(moveId)); contains("done");
+            actionReply(hardware.tx);
+        }
+        const auto result = finishPosition(moveId);
+        assert(result.move.state == ActionState::FAILED);
+        assert(result.move.setupExecution == ActionExecution::ACKNOWLEDGED &&
+               result.move.clearExecution == ActionExecution::ACKNOWLEDGED);
+        assert(result.move.execution == (cancel ? ActionExecution::ACKNOWLEDGED : ActionExecution::UNKNOWN));
+        assert(result.move.outcome == (cancel ? ActionOutcome::CANCELLED : ActionOutcome::TRANSPORT_ERROR));
+        assert(result.move.completion == LC57::PositionCompletion::UNOBSERVED && !result.interruptingStopId);
+        assert(result.reason == (cancel ? Rtu::Reason::FRAME : Rtu::Reason::NO_RESPONSE));
+        for (unsigned i = 0; i < 1200; ++i) step();
+        assert(hardware.writes == 7); // No stop, restorative write or trigger replay.
+        retirePosition(moveId);
+    }
+}
+
+void commonPositionRoute() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    command("@315 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    command("@316 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+    auto request = positionCommand();
+    const auto binding = target(2);
+    request.common = true;
+    request.position.completion = LC57::MoveCompletion::TARGET_ARRIVAL;
+    request.facts.nativeScaleQualified = request.facts.commandedPositionQualified = true;
+    request.facts.expectedSubdivision = 1000;
+    request.axis.target = binding.target;
+    request.axis.generation = binding.coordinateGeneration;
+    request.axis.units.commandStepsPerMotorTurn = UnitScale(1000, 1, ScaleSource::QUALIFIED);
+    request.move.ramp = MoveRamp::VERIFIED_CONFIGURED;
+    request.move.speedRpm = 60;
+    request.move.position.frame = CoordinateFrame::MOTOR;
+    request.move.position.unit = PositionUnit::TURNS;
+    request.move.position.value = Rational(-1, 2);
+    request.move.position.relative = false;
+    request.move.position.configurationGeneration = request.axis.generation;
+    request.axis.originKnown = true;
+    request.axis.originNative = 1000;
+    request.axis.originSource = ScaleSource::QUALIFIED;
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        const bool console = scenario != 0;
+        const bool relative = scenario == 2;
+        const unsigned before = hardware.writes;
+        uint32_t id;
+        if (console) {
+            command("@317 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+            command(relative ?
+                "@318 lc57 position common 7 cmd 100 steps native 60 100 200 120 50 1000 1000 qualified triggers-inhibited 2" :
+                "@318 lc57 position common 7 abs -1/2 turn motor 60 100 200 120 50 1000 1000 qualified triggers-inhibited origin=1000 2");
+            contains("accepted");
+            id = app->latestOperationId;
+        } else {
+            id = doPosition(request);
+        }
+        positionPreflight(before, true);
+        readReply(before + 4, 0x0312, 2, {400, 0});
+        positionStage(before + 5, relative ? 0x80 : 0, relative ? 100 : 500, 0);
+        writeFrame(before + 8, 2, 0x2402, 0x17); actionReply(hardware.tx);
+        readReply(before + 9, 0x0312, 2, {500, 0});
+        readReply(before + 10, 0x2401, 1, {5});
+        const auto result = finishPosition(id);
+        assert(result.move.prepared.effectiveNative == (relative ? 100 : 500) && result.move.prepared.exactArithmetic);
+        assert(result.move.prepared.endpointNative == 500);
+        assert(result.move.completion == LC57::PositionCompletion::QUALIFIED_ENDPOINT);
+        assert(!result.move.positionLowObserved && result.move.endpointMatched);
+        if (console) {
+            for (unsigned i = 0; i < 1200; ++i) step();
+            contains(relative ? "\"native_target\":100" : "\"native_target\":500");
+            contains("\"completion\":\"qualified_endpoint\"");
+            command("@319 release " + std::to_string(id)); contains("done");
+        } else {
+            retirePosition(id);
+        }
+    }
+}
+
 void fixtures() {
     fresh(); changeBaud(38400);
     for (unsigned i = 0; i < 120; ++i) step(); // Drain the interactive startup banner.
@@ -776,6 +1054,18 @@ void fixtures() {
     command("@124 result " + std::to_string(stop)); contains("\"completion\":\"not_observed\"");
     std::fputs(Serial.output.c_str(), stdout);
     retireAction(stop);
+
+    command("@125 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    const auto move = doPosition(positionCommand());
+    command("@126 result " + std::to_string(move)); contains("\"pending\":true");
+    std::fputs(Serial.output.c_str(), stdout);
+    positionPreflight(9);
+    positionStage(12);
+    writeFrame(15, 2, 0x2402, 0x17); actionReply(hardware.tx);
+    assert(finishPosition(move).move.outcome == ActionOutcome::ACKNOWLEDGED);
+    command("@127 result " + std::to_string(move)); contains("\"completion\":\"unobserved\"");
+    std::fputs(Serial.output.c_str(), stdout);
+    retirePosition(move);
 }
 }
 
@@ -794,4 +1084,8 @@ int main(int argc, char** argv) {
     actionParity();
     resetAndZeroRoutes();
     priorityActions();
+    nativePositionParity();
+    positionPriorityStop();
+    positionFailureRetention();
+    commonPositionRoute();
 }

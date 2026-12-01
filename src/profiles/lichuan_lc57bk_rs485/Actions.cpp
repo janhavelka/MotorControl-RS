@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h"
+#include "ActionEvidence.h"
 #include "../../ProbeEvidence.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
@@ -49,14 +50,6 @@ Status finish(ActionContext& context, ActionOutcome outcome, Status status) {
     context.status = status; context.outcome = outcome;
     context.state = outcome == ActionOutcome::ACKNOWLEDGED ? ActionState::SUCCEEDED : ActionState::FAILED;
     return Ok();
-}
-ActionExecution writeExecution(const ActionStepObservation& evidence, bool confirmed) {
-    if (!evidence.txAccepted && !evidence.executionUnknown) return ActionExecution::NOT_TRANSMITTED;
-    if (!confirmed) return ActionExecution::UNKNOWN;
-    if (evidence.status) return ActionExecution::ACKNOWLEDGED;
-    if (evidence.status.code == Err::EXCEPTION && isDocumentedRejection(static_cast<uint8_t>(evidence.status.detail)))
-        return ActionExecution::REJECTED;
-    return ActionExecution::UNKNOWN;
 }
 } // namespace
 
@@ -134,15 +127,7 @@ Status advanceAction(ActionContext& context, const ActionResponse& response, uin
         (supplied.responseConfirmed && (!frame || !event.qualified || !supplied.txComplete)))
         return invalid(ActionError::INVALID_EVENT, "invalid action transport evidence");
     const auto step = stepFor(context);
-    ActionStepObservation evidence;
-    evidence.reg = step.reg; evidence.value = step.value; evidence.write = step.write;
-    evidence.event = event.kind; evidence.txAccepted = event.txAccepted; evidence.txComplete = supplied.txComplete;
-    evidence.responseConfirmed = supplied.responseConfirmed; evidence.executionUnknown = event.executionUnknown;
-    evidence.qualified = event.qualified; evidence.earliestUs = event.earliestUs; evidence.latestUs = event.latestUs;
-    evidence.deliveredUs = nowUs; evidence.transportDetail = event.transportDetail;
-    evidence.receivedLength = event.length;
-    evidence.length = event.length < sizeof(evidence.raw) ? event.length : sizeof(evidence.raw);
-    if (evidence.length) std::memcpy(evidence.raw, event.frame, evidence.length);
+    auto evidence = Detail::actionEvidence(step.reg, step.value, step.write, supplied, nowUs);
     uint16_t word = 0;
     if (frame) {
         std::size_t count = 0;
@@ -158,7 +143,7 @@ Status advanceAction(ActionContext& context, const ActionResponse& response, uin
     const bool onTime = event.qualified && event.latestUs <= context.deadlineUs;
     const bool confirmed = frame && onTime && supplied.responseConfirmed && !event.executionUnknown;
     if (step.write) {
-        evidence.execution = writeExecution(evidence, confirmed);
+        evidence.execution = Detail::writeExecution(evidence, confirmed);
         if (evidence.execution != ActionExecution::NOT_TRANSMITTED) context.execution = evidence.execution;
         if (evidence.execution == ActionExecution::ACKNOWLEDGED) {
             ++context.acknowledgedWrites;

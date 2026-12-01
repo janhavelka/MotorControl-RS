@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h"
 #include "ReadTuple.h"
+#include "ReadStatus.h"
 #include "../../ProbeEvidence.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
@@ -76,7 +77,7 @@ bool postAck(const StateObservation& sample, uint64_t ackUs) {
         sample.statusLatestUs >= sample.statusEarliestUs;
 }
 bool before(const StateObservation& low, const StateObservation& high, uint64_t ackUs) {
-    return postAck(low, ackUs) && low.operationId != high.operationId &&
+    return postAck(low, ackUs) &&
         low.statusLatestUs < high.statusEarliestUs && sameReadBinding(low.binding, high.binding);
 }
 } // namespace
@@ -263,16 +264,8 @@ Status getState(const ReadContext& context, StateObservation& output) noexcept {
     observed.statusLatestUs = context.observations[6].latestUs;
     observed.positionsEligibleUs = context.observations[3].eligibleUs;
     observed.positionsEarliestUs = context.observations[3].earliestUs;
-    if (context.qualification.statusWordQualified && sameReadBinding(context.binding, context.qualification.binding)) {
-        const uint16_t raw = observed.rawStatusWord;
-        observed.flags.decoded = true;
-        observed.flags.ready = (raw & 1u) != 0;
-        observed.flags.alarm = (raw & STATUS_ALARM_MASK) != 0;
-        observed.flags.positionCompleteBit = (raw & 4u) != 0;
-        observed.flags.homeCompleteBit = (raw & 8u) != 0;
-        observed.flags.speedReached = (raw & 16u) != 0;
-        observed.flags.limit = (raw & 32u) != 0;
-    }
+    if (context.qualification.statusWordQualified && sameReadBinding(context.binding, context.qualification.binding))
+        observed.flags = Detail::decodeStatusWord(observed.rawStatusWord);
     output = observed;
     return Ok();
 }
@@ -329,7 +322,8 @@ PositionCompletion positionCompletion(const StateObservation& current, const Sta
 }
 bool homeComplete(const StateObservation& current, const StateObservation& earlierLow, uint64_t acknowledgedUs) noexcept {
     return postAck(current, acknowledgedUs) && !current.flags.alarm && current.flags.homeCompleteBit &&
-        before(earlierLow, current, acknowledgedUs) && !earlierLow.flags.alarm && !earlierLow.flags.homeCompleteBit;
+        earlierLow.operationId != current.operationId && before(earlierLow, current, acknowledgedUs) &&
+        !earlierLow.flags.alarm && !earlierLow.flags.homeCompleteBit;
 }
 
 }} // namespace MotorControlRS::Lichuan_LC57BK_RS485

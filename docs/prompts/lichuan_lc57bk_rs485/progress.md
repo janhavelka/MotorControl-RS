@@ -7,7 +7,7 @@
 | 02b | SOFTWARE COMPLETE | LC hardware NOT RUN | [Owner-backed probe and both firmware frontends](#stage-02b-handoff) |
 | 03 | SOFTWARE COMPLETE | NOT RUN | [Typed reads, variant and fixture declarations](#stage-03-handoff) |
 | 04 | SOFTWARE COMPLETE | NOT RUN | [Explicit actions, reset and stop outcomes](#stage-04-handoff) |
-| 05 | NOT STARTED | NOT RUN | Finite segment staging and qualified common targets |
+| 05 | SOFTWARE COMPLETE | NOT RUN | [Finite segment staging and qualified common targets](#stage-05-handoff) |
 | 06 | NOT STARTED | NOT RUN | JOG, velocity, stop and pause |
 | 07 | NOT STARTED | NOT RUN | Stored segments, chain controls and settings context |
 | 08 | NOT STARTED | NOT RUN | Method-specific homing and explicit coordinate changes |
@@ -404,3 +404,54 @@ ESP-IDF 5.5.5 S3/S2 firmware builds completed successfully.
 Hardware **NOT RUN**. Stage 05 can use the explicit LC priority stop and
 coordinate invalidation. It still needs its segment, scale, stationary and
 completion prerequisites.
+
+## Stage 05 handoff
+
+The [position API](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h)
+and [standalone routes](../../cli_contract.md#lc57bk-finite-positioning) stage and
+start one named segment. The path uses the six-word FC10 record, the existing
+seven-word FC03 window for readback, and explicit clear and start writes at
+`0x2402`. LC-USER physical pages 9–12 and 16–18 and LC-OP pages 5–6 establish
+the wire layout and sequence. The chosen slot stays overwritten in the
+live parameter set. The delay is retained and automatic jumps are disabled.
+There is no save or restoration step.
+
+The native route uses unsigned target words and can return a checked
+acknowledgement with completion unobserved, even when status is unqualified.
+The common route uses the shared exact position arithmetic with explicit
+units, limits and origins where applicable. It matches caller-qualified
+scale and basis facts to the current binding and checks the raw command
+subdivision separately. Native drive completion uses new post-ACK status.
+Common arrival requires the applicable endpoint comparison. LC-D01, LC-D02,
+LC-D04, LC-D09 and LC-D16 remain open for other fixtures or interpretations.
+LC-D03 remains a source-label discrepancy. LC-D07 leaves busy starts,
+pause/resume and the physical ramp response open. LC-D17 still requires
+caller evidence for the actual input installation and inhibition.
+
+The shared owner preserves separate setup, clear and start dispositions.
+Priority stop settles an in-flight exchange, suppresses continuation and
+retains a separately correlated stop result. A lost trigger reply leaves its
+execution unknown. Cancellation discards local continuation and sends no
+stop. Position N, automatic cycling, negative wire encodings and alternate
+setup policies fail before writes.
+
+On the Xtensa target ABI the standalone app adds two 1296-byte retained
+position slots and a pointer plus alignment in each of four LC records,
+for 2624 bytes of application PSRAM storage. ESS records and urgent LC stop
+records carry no position context. Runtime heap and stack watermarks remain
+unmeasured.
+
+Seventeen focused host suites passed. They cover exact conversion and range
+checks, all eight segment write plans, immutable evidence, stale completion,
+partial writes, lost trigger replies, local cancel and two-axis priority stop.
+Both fake-port frontends exercise the native and common CLI paths. The
+installed consumers compile the public position API.
+
+FieldCore `b5ab02a9` currently admits only the ESS finite-motion sequence
+through its device module and its own owner. It shares the coordinate vocabulary
+and arithmetic with LC57BK. Using LC57BK there would require its separate segment
+sequence, fixture declarations and status/endpoint observation policy.
+
+Hardware **NOT RUN**. No applicable 12A result is available. Stage 06 can
+reuse the LC owner and guarded, correlated explicit stop path. JOG stop,
+pause and position/velocity unit relationships still need their own evidence.
