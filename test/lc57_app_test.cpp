@@ -185,6 +185,13 @@ void pressureAndRecovery() {
     assert(!submitStop(3, policy, refused) && refused == 777);
     assert(submitStop(1, policy, id) && id);
     assert(app->owner.pending() == ORDINARY_PENDING + 1);
+    // Complete the active ESS read while both producer queues have work.
+    // The reserved ESS stop must be the very next frame.
+    assert(hardware.tx == frame({2, 3, 0, 0, 0, 1}));
+    scheduleReply(hardware.writeStarted + 8 * uint64_t(hardware.txCharacterUs) + 3500,
+                  frame({2, 3, 2, 0x4E, 0xEA}), hardware.txCharacterUs);
+    waitTx(1);
+    assert(hardware.tx == frame({1, 6, 0, 0x27, 2, 0}));
     assert(cancelLc57Probe(lc));
     assert(finish(lc).observation.execution == ActionExecution::NOT_TRANSMITTED);
     ackRelease(lc);

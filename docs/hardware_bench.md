@@ -104,10 +104,18 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+On 1 December 2026 the LC57BK integration [memory comparison and ESS
+regression](prompts/lichuan_lc57bk_rs485/progress.md#controller-memory-and-ess-regression)
+installed the Arduino `bench_s3_load_timer` image from `d604d1c` on COM13.
+Drive 1 returned the checked ESS model word 0x4EEA. Fresh reads on drives 1,
+2 and 4 confirmed zero speed, stopped state and no alarm. All four fixture
+outputs were off. No motor writes or relay operations occurred. COM13 was
+closed. The following records describe earlier images.
+
 Queue prompt 6, standalone 05 homing (1 December 2026,
 [report](reports/2026-12-01_standalone_05_homing.md)): Arduino image P
 (`F41D5A33BAA307BECEB4E4C1861563303CDEACEF27BE09BBACF3A610C8D196B2`, built from
-`cc767f6`: method 18 implemented on the positive limit) is on the board. Before it,
+`cc767f6`: method 18 implemented on the positive limit) preceded the memory comparison. Before it,
 the method 18 experiment image X (`949a829`, experiment flag, not a production
 image) replaced image L (`f0dab08`). Each flash had baseline-compare 573/573 and
 `before_flash_check` before it, and the post-flash check and 573/573 after it.

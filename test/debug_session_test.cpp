@@ -108,6 +108,58 @@ void profileAssociation() {
     debug.service(console, false);
     assert(sink.lines.back().find("DRIVER_MODEL") != std::string::npos);
 }
+void copiedLcWindows() {
+    namespace LC = MotorControlRS::Lichuan_LC57BK_RS485;
+    using MotorControlRS::DriveProfile;
+    Sink sink;
+    Probe::Console console(sink.host(), Probe::Format::JSON);
+    TrafficRecord tx;
+    tx.profile = DriveProfile::LICHUAN_LC57BK; tx.kind = TrafficKind::TX;
+    tx.sequence = tx.transaction = 1; tx.complete = true;
+    const uint16_t homing[] = {4, 0xF123, 0x1234, 1, 2, 3, 4};
+    tx.length = LC::buildWriteMultipleRegisters(1, 0x240C, homing, 7, tx.bytes, sizeof(tx.bytes));
+    assert(tx.length == 23 && console.reportTraffic(tx, Probe::DebugMode::DECODED));
+    assert(sink.lines.back().find("\"words\":[4,61731,4660,1,2,3,4]") != std::string::npos);
+
+    auto rx = tx; rx.kind = TrafficKind::RX; ++rx.sequence;
+    const auto finish = [](TrafficRecord& frame, uint16_t payload) {
+        const auto crc = LC::calcCrc16(frame.bytes, payload);
+        frame.bytes[payload] = static_cast<uint8_t>(crc);
+        frame.bytes[payload + 1] = static_cast<uint8_t>(crc >> 8);
+        frame.length = payload + 2;
+    };
+    finish(rx, 6);
+    assert(console.reportTraffic(rx, Probe::DebugMode::DECODED, &tx));
+    assert(sink.lines.back().find("\"words\":[]") != std::string::npos);
+    tx.bytes[7] ^= 1; // The reply cannot authenticate a damaged copied request.
+    assert(console.reportTraffic(rx, Probe::DebugMode::DECODED, &tx));
+    assert(sink.lines.back().find("\"decoded\":null") != std::string::npos);
+
+    for (auto kind : {LC::SingleWrite::SETTING, LC::SingleWrite::ACTION, LC::SingleWrite::COMMISSIONING}) {
+        const uint16_t reg = kind == LC::SingleWrite::SETTING ? 0x0010 : kind == LC::SingleWrite::ACTION ? 0x2402 : 0x0036;
+        tx.length = LC::buildWriteSingleRegister(1, reg, kind == LC::SingleWrite::ACTION ? 0x40 : 2,
+                                                kind, tx.bytes, sizeof(tx.bytes));
+        assert(tx.length == 8);
+        rx = tx; rx.kind = TrafficKind::RX; ++rx.sequence;
+        assert(console.reportTraffic(rx, Probe::DebugMode::DECODED, &tx));
+        assert(sink.lines.back().find("\"decode_status\":\"OK\"") != std::string::npos);
+    }
+
+    tx.length = LC::buildReadRegisters(1, 6, 18, tx.bytes, sizeof(tx.bytes));
+    assert(tx.length == 8);
+    rx.bytes[0] = 1; rx.bytes[1] = 3; rx.bytes[2] = 36;
+    for (unsigned i = 0; i < 18; ++i) {
+        rx.bytes[3 + 2*i] = 0;
+        rx.bytes[4 + 2*i] = static_cast<uint8_t>(i);
+    }
+    finish(rx, 39);
+    assert(rx.length == 41 && console.reportTraffic(rx, Probe::DebugMode::DECODED, &tx));
+    assert(sink.lines.back().find(",14,15,16,17]") != std::string::npos);
+    tx.profile = DriveProfile::ESS_RS;
+    assert(console.reportTraffic(rx, Probe::DebugMode::DECODED, &tx));
+    assert(sink.lines.back().find("\"profile\":\"unknown\"") != std::string::npos);
+    assert(sink.lines.back().find("\"decoded\":null") != std::string::npos);
+}
 void pressureAndPendingOutput() {
     Probe::DebugSession debug; Sink sink; Probe::Console console(sink.host(), Probe::Format::JSON);
     mode(debug, Probe::DebugMode::RAW);
@@ -177,7 +229,7 @@ void saturatingCounters() {
 } // namespace
 int main() {
     boundedService(Probe::DebugMode::RAW); boundedService(Probe::DebugMode::DECODED);
-    profileAssociation(); pressureAndPendingOutput(); lossSkipAndDisable(); saturatingCounters();
+    profileAssociation(); copiedLcWindows(); pressureAndPendingOutput(); lossSkipAndDisable(); saturatingCounters();
     std::printf("Storage bytes: DebugSession=%zu TrafficRecord=%zu TrafficCapture=%zu\n",
         sizeof(Probe::DebugSession), sizeof(TrafficRecord), sizeof(MotorControlRS::TrafficCapture));
 }

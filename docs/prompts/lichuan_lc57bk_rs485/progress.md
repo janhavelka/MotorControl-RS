@@ -229,3 +229,62 @@ LC-D01..LC-D19 retain their stage 01 dispositions. Stage 03 owns typed reads
 and variant/status declarations. Stage 04 owns named stop policies. Stage 11
 owns LC scan scheduling. A compiled candidate and a checked reply supply no
 model, firmware, readiness, scale or release qualification. LC hardware NOT RUN.
+
+### Controller memory and ESS regression
+
+Compared Arduino `bench_s3_load_timer` at stage 02 (`9f9b8d3`) and the
+[application integration](https://github.com/janhavelka/MotorControl-RS/commit/d604d1c8925f7c4322d90bd698c6f78aae62000b).
+The target compiler measured object sizes using each image's compilation
+flags. COM13, ESP32-S3 USB serial `3C:0F:02:CD:6B:98`, reported runtime
+watermarks through the ordinary `memory` command following the same
+version, status and ESS address-1 probe sequence.
+
+| Bytes | Stage 02 | Stage 02b |
+| --- | ---: | ---: |
+| Target application object in PSRAM | 1,329,584 | 1,331,504 |
+| Target ESS operation record | 10,480 | 10,480 |
+| Target owner object | 160 | 168 |
+| Target LC record (two slots) | 0 slots | 296 per slot |
+| Linked static RAM | 29,676 | 29,676 |
+| Linked flash | 822,246 | 842,218 |
+| Minimum free internal heap | 331,872 | 331,872 |
+| Minimum free PSRAM | 7,042,604 | 7,042,604 |
+| Owner task stack watermark before / after the probe | 11,908 / 11,892 | 11,828 / 11,828 |
+
+The 72-byte target operation header fits inside each listed record. The
+64-bit Windows fake-host application changed from 1,450,200 to 1,453,528
+bytes and its ESS record from 12,120 to 12,128. The four ordinary pending
+slots and reserved urgent capacity remain available to the shared scheduler.
+The owner has two producer slots and two additional ordinary result slots.
+
+Baseline and candidate firmware SHA-256 values were respectively
+`6F7B7A8D094602186949285E9C57D73DAA3501C8DA7DE3C7046541F1C4380D3F`
+and `9161938C3E5CAFA91C70B98E5249A9064307B5C422F73A5C373DD35358E89772`.
+Both images sent ESS `01 03 00 00 00 01 84 0A` at 115200 8N1 and received
+`01 03 02 4E EA 0C 6B`. The candidate reported 5,951 us transaction duration,
+36 us between its closure bounds and 46 us maximum RX uncertainty. The local
+candidate inventory reported no bus traffic. Fresh checks before each flash
+and after the final run found all three ESS drives stopped, alarm-free and at
+zero speed. Fixture outputs were off and both relay ON deltas were zero.
+No motor setting changed. The candidate image remains on the controller.
+These watermarks cover boot and the checked ESS query. Successful LC wire
+exchanges were exercised on the fake port only.
+
+### Integration verification
+
+The Windows quick verifier passed all 135 CTest suites, both source and
+installed consumer suites, and both codec-only symbol checks. Arduino and
+ESP-IDF application fixtures fed 40 records apiece to the production bench
+client. Checked 04 retained rejection and 05/FF retained unknown execution.
+Tests also covered a silent wire deadline, stale completion after rebind,
+cross-profile group reservations, urgent stop under queue pressure, passive
+result copies and record reuse under blocked console output. Passive debug
+fixtures cover the 23-byte FC10 request and the 41-byte FC03 reply.
+
+The [inventory/validator run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46719195959)
+passed native GCC, Clang and Arduino. IDF rejected the missing switch case
+for the new checked-exception outcome. The application formatter now handles
+that case. The [integration run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46721951633)
+passed native GCC, Clang, all four Arduino environments and ESP-IDF 5.5.5
+S3/S2 builds. Source, installed and firmware verification used the stage
+sources independently of concurrent work on later LC operations.
