@@ -11,7 +11,7 @@
 | 06 | SOFTWARE COMPLETE | NOT RUN | [Bounded JOG, velocity, stop and pause](#stage-06-handoff) |
 | 07 | SOFTWARE COMPLETE | NOT RUN | [Stored segments, bounded speed and settings context](#stage-07-handoff) |
 | 08 | SOFTWARE COMPLETE | NOT RUN | [Native homing and coordinate invalidation](#stage-08-handoff) |
-| 09a | NOT STARTED | NOT RUN | Motor/current settings and encoder calibration |
+| 09a | SOFTWARE COMPLETE | NOT RUN | [Motor/current settings and encoder calibration](#stage-09a-handoff) |
 | 09b | NOT STARTED | NOT RUN | Gains, filters and arrival settings |
 | 09c | NOT STARTED | NOT RUN | Terminal assignments, polarity and I/O |
 | 09d | NOT STARTED | NOT RUN | Protection, braking and timing |
@@ -628,3 +628,27 @@ installed consumers, and the codec-only symbol checks.
 passed native GCC and Clang, all four Arduino environments, and the pinned
 ESP-IDF 5.5.5 S3/S2 targets. The duplicate local Arduino sweep was stopped
 after its remote check passed. A local ESP-IDF firmware build was not run.
+
+
+## Stage 09a handoff
+
+The [LC57BK native setting descriptors](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/NativeSettings.h)
+cover nine LC-USER p6 words. The [owner-backed route](../../cli_contract.md#lc57bk-native-settings)
+preserves unknown raw values and applies one named scalar update per
+transaction. The common stage 07 context checks prior
+values, write attribution and separate readback. There is no implicit
+save, torque mode, or automatic motor identification for fault recovery.
+
+LC-OP p4 identifies both current words as factory set. Updates require
+explicit commissioning intent, the declared variant and the matching
+current loop mode read from `0x0015`. The unit remains native.
+Encoder-line changes and selection of closed loop require RC hardware and
+encoder calibration. Direction level has no 0/1 shaft map. A possibly
+applied change to subdivision, direction, encoder lines or loop mode
+invalidates both configuration and coordinate generations. Raw unknown
+levels remain readable.
+
+FieldCore `b5ab02a9` retains its independent ESS settings and owner.
+No LC configuration or scale facts are imported into that consumer.
+LC-D04, LC-D05, LC-D10, LC-D11, LC-D16 and LC-D17 remain open.
+Hardware **NOT RUN**.

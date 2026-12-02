@@ -424,8 +424,69 @@ def check_velocity(item, pending):
             require(item["writes"][2]["earliest_us"] >= recovery["finished_us"], "stop reply predates recovery")
 
 
+MOTOR_SETTING_FIELDS = {
+    "half-current-time": (0x0002, 0, 15000), "half-current-ratio": (0x0003, 0, 100),
+    "motor-identification": (0x0006, 0, 1), "direction-level": (0x0007, 0, 1),
+    "subdivision": (0x0010, 200, 60000), "open-current": (0x0011, 1000, 6000),
+    "closed-current": (0x0012, 1000, 6000), "encoder-lines": (0x0013, 1000, 30000),
+    "loop-mode": (0x0015, 0, 1),
+}
+
+
+def check_native_setting(item, pending):
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 native setting: " + message)
+
+    def word(value):
+        return type(value) is int and 0 <= value <= 65535
+
+    field = item.get("field")
+    spec = MOTOR_SETTING_FIELDS.get(field) if isinstance(field, str) else None
+    address = item.get("address")
+    require(spec and item.get("register") == spec[0] and item.get("count") == 1 and
+            item.get("profile") == PROFILE and item.get("pending") is pending and word(address) and 1 <= address <= 247
+            and type(item.get("deadline_us")) is int and 0 < item["deadline_us"] <= 0xFFFFFFFFFFFFFFFF,
+            "invalid field, binding or lifecycle")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and
+                not any(key in item for key in ("write", "previous", "readback", "verified")),
+                "pending result has terminal evidence")
+        return
+
+    read = item["settings_kind"] == "native_read"
+    candidate, previous, readback = (item.get(key) for key in ("candidate", "previous", "readback"))
+    for values in (candidate, previous, readback):
+        require(values is None or (isinstance(values, list) and len(values) == 1 and word(values[0])),
+                "invalid scalar evidence")
+    require((candidate is None if read else candidate is not None and spec[1] <= candidate[0] <= spec[2]),
+            "invalid native candidate")
+    write = item.get("write")
+    require(write is None or (not read and isinstance(write, dict) and previous is not None),
+            "invalid write evidence")
+    if not read:
+        execution = write.get("execution") if write is not None else "not_transmitted"
+        require(execution in ("not_transmitted", "acknowledged", "rejected", "unknown"), "invalid write disposition")
+        check_motion_writes(dict(item, writes=[write]), (execution,), ((6, spec[0], 1, candidate[0], 8),), require)
+    verified, stale = item.get("verified"), item.get("stale")
+    require(type(verified) is bool and type(stale) is bool and item.get("ok") is (verified and not stale)
+            and verified == (item.get("outcome") == "observed"), "unsupported settings result")
+    require(not verified or (readback is not None and (readback == previous if read else readback == candidate)),
+            "missing matching readback")
+    if readback is not None:
+        raw = readback[0]
+        require(item.get("raw") == raw and item.get("value") == raw and
+                item.get("value_known") is (spec[1] <= raw <= spec[2]), "incorrect native interpretation")
+    else:
+        require(item.get("value_known") is False and "raw" not in item and "value" not in item, "missing raw provenance")
+
+
 def check_settings(item, pending):
     """Check stored settings results without promoting an echo to a verified write."""
+    if item.get("settings_kind") in ("native_read", "native_set"):
+        check_native_setting(item, pending)
+        return
+
     def require(condition, message):
         if not condition:
             raise BenchError("lc57 settings: " + message)

@@ -155,9 +155,10 @@ class PublicCodecCoverage(unittest.TestCase):
         self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe",
                                       "status", "command_position", "speed_feedback", "stationary",
                                       "emergency_stop", "alarm_reset", "zero_position", "position_rearm",
-                                      "jog_start", "jog_stop", "segment_successor"})
+                                      "jog_start", "jog_stop", "segment_successor", "half_current", "motor_identification",
+                                      "direction_level", "subdivision", "motor_currents", "encoder_lines", "loop_mode"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
-        self.assertEqual(partial, {"default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout",
+        self.assertEqual(partial, {"default_enable", "home_timeout",
                                   "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
                                   "fault_detection", "stop_times", "input_states", "output_states", "feedback_position",
                                   "segment_records", "segment_position_mode", "jog_profile",
@@ -167,7 +168,7 @@ class PublicCodecCoverage(unittest.TestCase):
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
                               ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),
                               ("write_words", {"hardware": "PASS"}), ("write_word", {"cli": "lc57 write"}),
-                              ("status", {"api": "read_config"}), ("subdivision", {"implementation": "IMPLEMENTED"}),
+                              ("status", {"api": "read_config"}), ("subdivision", {"implementation": "PARTIAL"}),
                               ("stationary", {"hardware": "PASS"}), ("identity", {"api": "read_state"}),
                               ("jog_stop", {"api": "position_native"}), ("resume", {"api": "jog_native"}),
                               ("emergency_stop", {"api": "alarm_reset"}), ("zero_position", {"hardware": "PASS"}),

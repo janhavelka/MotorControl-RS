@@ -134,7 +134,8 @@ an explicit stop command.
 Physical I/O, automatic paths and segment-speed stop effects remain unqualified.
 [Stage 08](prompts/lichuan_lc57bk_rs485/progress.md#stage-08-handoff) adds
 method-specific homing setup, start and qualified zero detection. Final-position
-and post-home travel qualification remain open. General native settings are next.
+and post-home travel qualification remain open. [Stage 09a](prompts/lichuan_lc57bk_rs485/progress.md#stage-09a-handoff)
+adds motor/current reads and commissioning updates.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

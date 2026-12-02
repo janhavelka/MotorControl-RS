@@ -16,6 +16,7 @@ Step stepFor(const SettingsContext& settings) {
     switch (settings.phase) {
     case SettingsPhase::INPUT_CONFIGURATION: return {3, Detail::INPUT_CONFIGURATION, Detail::INPUT_CONFIGURATION_WORDS, 0};
     case SettingsPhase::INPUT_STATE: return {3, Detail::INPUT_STATE, 1, 0};
+    case SettingsPhase::REQUIREMENT: return {3, settings.requiredRegister, 1, 0};
     case SettingsPhase::WRITE:
         if (settings.count == 1) return {6, settings.reg, 1, settings.candidate[0]};
         return {0x10, settings.reg, settings.count, 0};
@@ -67,15 +68,26 @@ void consume(SettingsContext& settings, const uint16_t* words) {
                  static_cast<int32_t>(MoveError::READINESS), "LC57BK settings raw input policy mismatch"));
             break;
         }
-        settings.phase = SettingsPhase::PRIOR;
+        settings.phase = settings.requiredRegister ? SettingsPhase::REQUIREMENT : SettingsPhase::PRIOR;
+        break;
+    case SettingsPhase::REQUIREMENT:
+        if (words[0] != settings.requiredValue)
+            fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
+                 static_cast<int32_t>(MoveError::READINESS), "LC57BK setting prerequisite readback differs"));
+        else settings.phase = SettingsPhase::PRIOR;
         break;
     case SettingsPhase::PRIOR: {
         const std::size_t size = settings.count * sizeof(uint16_t);
         std::memcpy(settings.previous, words, size);
         settings.previousKnown = true;
-        if (settings.expectPrevious && words[0] != settings.expectedPrevious)
+        if (settings.readOnly) {
+            settings.readback[0] = words[0];
+            settings.readbackKnown = settings.verified = true;
+            settings.state = ActionState::SUCCEEDED;
+            settings.outcome = ActionOutcome::OBSERVED;
+        } else if (settings.expectPrevious && words[0] != settings.expectedPrevious)
             fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
-                 static_cast<int32_t>(MoveError::STALE_CONFIGURATION), "LC57BK input assignment differs from the declared prior value"));
+                 static_cast<int32_t>(MoveError::STALE_CONFIGURATION), "LC57BK setting differs from the declared prior value"));
         else if (std::memcmp(settings.candidate, words, size) == 0) finishReadback(settings, words);
         else settings.phase = SettingsPhase::WRITE;
         break;
@@ -90,6 +102,26 @@ void consume(SettingsContext& settings, const uint16_t* words) {
 }
 
 } // namespace
+
+Status Detail::prepareSettingsRead(SettingsContext& output, uint16_t reg, const ActionBinding& binding,
+        uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {
+    const auto valid = validateReadBinding(binding.read);
+    if (!valid) return valid;
+    if (!operationId || !binding.coordinateGeneration || deadline <= now || !canRead(reg, 1))
+        return Status(Err::INVALID_CONFIG, 0, "invalid LC57BK setting read plan");
+    SettingsContext next;
+    next.prerequisites.binding = binding;
+    next.operationId = operationId;
+    next.servicedUs = now;
+    next.deadlineUs = next.writeDeadlineUs = deadline;
+    next.reg = reg;
+    next.count = 1;
+    next.readOnly = true;
+    next.phase = SettingsPhase::PRIOR;
+    next.state = ActionState::ACTIVE;
+    output = next;
+    return Ok();
+}
 
 Status Detail::prepareSettings(SettingsContext& output, uint16_t reg, const uint16_t* words, uint8_t count,
         const SettingsPrerequisites& facts, uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {

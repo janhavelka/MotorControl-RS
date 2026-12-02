@@ -42,7 +42,7 @@ READ_SURFACE = {
     "stationary": ("stationaryEvidence", ["statusAndVariant"]),
 }
 READ_OPERATIONS = {
-    **dict.fromkeys(("default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout", "power_on_home",
+    **dict.fromkeys(("default_enable", "home_timeout", "power_on_home",
                      "clear_alarm_on_enable", "input_polarity", "fault_detection", "stop_times"),
                     ("PARTIAL", "read_config", "lc57 read config [address]", "typedReadConsoleParity")),
     **dict.fromkeys(("input_states", "output_states", "feedback_position"),
@@ -138,9 +138,21 @@ HOME_OPERATIONS = {
     "home_parameters": ("PARTIAL", "home_setup", HOME_STAGE_SYNTAX, "homeParity", HOME_TEST),
     "home_start": ("PARTIAL", "home_sequence", HOME_START_SYNTAX, "homeParity", HOME_TEST),
 }
+MOTOR_SETTING_TEST = "test/lc57_motor_settings_test.cpp"
+MOTOR_SETTING_SURFACE = {
+    "native_setting_sequence": ("nativeSettingInfo prepareNativeSetting getNativeSetting",
+                                ["motorDescriptors", "motorSettingParity", "commissioningGuards", "coordinateUncertainty"]),
+}
+NATIVE_SET = ("lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS "
+              "[commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]")
+MOTOR_SETTING_OPERATIONS = {
+    name: ("IMPLEMENTED", "native_setting_sequence", NATIVE_SET, "motorSettingParity", MOTOR_SETTING_TEST)
+    for name in ("half_current", "motor_identification", "direction_level", "subdivision",
+                 "motor_currents", "encoder_lines", "loop_mode")
+}
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
 TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
-                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE)
+                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE | MOTOR_SETTING_SURFACE)
 
 
 def check_public_surface(surface):
@@ -175,6 +187,8 @@ def check_public_surface(surface):
             header, test = "Settings.h", SETTINGS_TEST
         if name in HOME_SURFACE:
             header, test = "Homing.h", HOME_TEST
+        if name in MOTOR_SETTING_SURFACE:
+            header, test = "NativeSettings.h", MOTOR_SETTING_TEST
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -433,7 +447,7 @@ def check(ledger):
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS
+        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS
         if name in typed_owner_routes:
             implementation, api, syntax, case, app_test = typed_owner_routes[name]
             expected.update(implementation=implementation, native="PASS", api=api,

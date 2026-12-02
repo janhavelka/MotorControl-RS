@@ -152,6 +152,27 @@ lost trigger acknowledgement leaves execution unknown. Use `result`,
 `cancel` and `release` with the operation ID. The explicit LC emergency stop
 interrupts continuation and retains a separately correlated stop result.
 
+## LC57BK native settings
+
+Use `lc57 settings read FIELD [ADDRESS]` for checked raw reads. Use
+`lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning]
+[encoder-calibrated] [prior RAW] [ADDRESS]` for checked updates.
+The stationary declaration and raw input policy must match the selected
+address and generation. Independently inhibit external triggers throughout
+the update. `prior RAW` compares the complete previously observed word.
+The result retains prior, candidate, write disposition and separate readback.
+A matching echo supplies acknowledgement. Settings changes never request a save.
+
+The motor fields are `half-current-time`, `half-current-ratio`,
+`motor-identification`, `direction-level`, `subdivision`, `open-current`,
+`closed-current`, `encoder-lines`, and `loop-mode`. The current fields take
+raw values in the documented range and require commissioning intent and
+matching live loop mode. Encoder lines and selecting closed loop require
+RC hardware and the actual encoder calibration. Direction level 0/1 has
+no documented shaft direction mapping. A possible write to direction,
+subdivision, encoder lines or loop mode advances the coordinate generation.
+A possible settings write invalidates prior configuration declarations.
+
 ## LC57BK native homing
 
 | Command | Operation |

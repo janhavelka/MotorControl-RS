@@ -88,7 +88,7 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|home|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
+    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|home|settings|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
         "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help. "
@@ -99,6 +99,8 @@ const Entry COMMANDS[] = {
         "lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 segment speed SLOT pos|neg DURATION_MS MAX_RPM ack triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 segment input DI1|DI2|DI3|DI4 trigger|cmd0|cmd1|cmd2 PRIOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
+        "lc57 settings read FIELD [ADDRESS] or lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS "
+        "[commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]. "
         "lc57 home stage|ack|detect METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS [DETECT_MS] "
         "fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]. "
         "lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "

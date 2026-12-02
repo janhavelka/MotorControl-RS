@@ -14,8 +14,9 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
     App::Lc57Record* record = nullptr;
     const auto admitted = lc57Admission(a, target, timing, record);
     if (admitted != Probe::Action::OK) return admitted;
-    if (!lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
-    if (!writeResponseConfirmed) return Probe::Action::TIMING_UNQUALIFIED;
+    const bool readOnly = requested.kind == Probe::Lc57SettingsKind::NATIVE && requested.native.readOnly;
+    if (!readOnly && !lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
+    if (!readOnly && !writeResponseConfirmed) return Probe::Action::TIMING_UNQUALIFIED;
     const auto binding = lc57ActionBinding(target);
     auto prerequisites = requested.facts;
     if (!LC57::sameReadBinding(prerequisites.binding.read, binding.read) ||
@@ -27,7 +28,7 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
     if (!prerequisites.maximumAgeUs || (a.observationAgeUs() && a.observationAgeUs() < prerequisites.maximumAgeUs))
         prerequisites.maximumAgeUs = a.observationAgeUs();
     const uint64_t now = uart.sample();
-    constexpr uint64_t budget = LC57::SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
+    const uint64_t budget = readOnly ? REQUEST_US : LC57::NATIVE_SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
     if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
     auto& result = a.lc57Settings[record - a.lc57];
     result = Probe::Lc57SettingsResult();
@@ -40,6 +41,11 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
         refusal = LC57::prepareSegmentInputSettings(result.settings, requested.terminal,
             requested.function, requested.expectedPrevious, prerequisites, a.nextOperationId, now, now + budget);
         break;
+    case Probe::Lc57SettingsKind::NATIVE:
+        refusal = LC57::prepareNativeSetting(result.settings, requested.native, prerequisites,
+                                             a.nextOperationId, now, now + budget);
+        result.field = requested.native.field;
+        break;
     default: return Probe::Action::INVALID;
     }
     if (!refusal) return lc57PositionRefusal(refusal);
@@ -51,6 +57,8 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
     if (sent != Probe::Action::OK) return sent;
     bindLc57Record(a, *record, target, command, programmatic, result.settings.deadlineUs, id, operation);
     record->settings = &result;
+    result.coordinateGenerationAfter = target.coordinateGeneration;
+    result.configurationGenerationAfter = target.configurationGeneration;
     return Probe::Action::OK;
 }
 
@@ -152,7 +160,10 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
     }
     if (settings.state == ActionState::ACTIVE) return;
     invalidateLc57AfterSettings(a, record.address, settings);
-    result.configurationGenerationAfter = lc57Generation(a, record.address);
+    if (settings.coordinateAffecting && lc57MayHaveWritten(settings.writeEvidence.execution))
+        a.lc57Coordinates[record.address] = lc57Coordinate(a, record.address) + 1;
+    record.configurationGeneration = result.configurationGenerationAfter = lc57Generation(a, record.address);
+    record.coordinateGeneration = result.coordinateGenerationAfter = lc57Coordinate(a, record.address);
     record.settled = true;
     record.axisReserved = false;
 }

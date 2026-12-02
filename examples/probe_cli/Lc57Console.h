@@ -8,6 +8,7 @@
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Settings.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/NativeSettings.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Homing.h>
 
 namespace MotorControlRSExample { namespace Probe {
@@ -94,11 +95,12 @@ struct Lc57VelocityResult {
     Rtu::Reason stopBeforeRecoveryReason = Rtu::Reason::NONE;
 };
 
-enum class Lc57SettingsKind : uint8_t { SEGMENT, SEGMENT_INPUT };
+enum class Lc57SettingsKind : uint8_t { SEGMENT, SEGMENT_INPUT, NATIVE };
 struct Lc57SettingsCommand {
     Lc57SettingsKind kind = Lc57SettingsKind::SEGMENT;
     MotorControlRS::Lichuan_LC57BK_RS485::SettingsPrerequisites facts;
     MotorControlRS::Lichuan_LC57BK_RS485::SegmentCandidate segment;
+    MotorControlRS::Lichuan_LC57BK_RS485::NativeSettingRequest native;
     MotorControlRS::Lichuan_LC57BK_RS485::InputTerminal terminal =
         MotorControlRS::Lichuan_LC57BK_RS485::InputTerminal::DI1;
     MotorControlRS::Lichuan_LC57BK_RS485::InputFunction function =
@@ -107,10 +109,12 @@ struct Lc57SettingsCommand {
 };
 struct Lc57SettingsResult {
     MotorControlRS::Lichuan_LC57BK_RS485::SettingsContext settings;
+    MotorControlRS::Lichuan_LC57BK_RS485::NativeSetting field =
+        MotorControlRS::Lichuan_LC57BK_RS485::NativeSetting::COUNT;
     Rtu::Outcome ownerOutcome = Rtu::Outcome::TRANSPORT;
     Rtu::Reason reason = Rtu::Reason::NONE;
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
-    uint32_t interruptingStopId = 0, configurationGenerationAfter = 0;
+    uint32_t interruptingStopId = 0, configurationGenerationAfter = 0, coordinateGenerationAfter = 0;
     bool stale = false;
 };
 

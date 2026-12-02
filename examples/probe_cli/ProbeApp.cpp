@@ -4804,6 +4804,7 @@ bool copyLc57SettingsResult(uint32_t operationId, Probe::Lc57SettingsResult& out
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
     if (!record || !record->settings || !record->settled) return false;
     output = *record->settings;
+    output.stale = output.stale || !currentLc57(*app, *record);
     return true;
 }
 bool acknowledgeLc57SettingsDelivery(uint32_t operationId) {

@@ -620,7 +620,7 @@ private:
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57PositionRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57HomeRoute(uint32_t id, char** args, std::size_t count) noexcept;
-    void lc57SettingsRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void lc57SettingsRoute(uint32_t id, char** args, std::size_t count, bool native = false) noexcept;
     void lc57VelocityRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57QualificationRoute(uint32_t id, char** args, std::size_t count) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,

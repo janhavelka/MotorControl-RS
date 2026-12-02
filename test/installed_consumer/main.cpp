@@ -36,6 +36,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Settings.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/NativeSettings.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Homing.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
@@ -178,6 +179,8 @@ int main() {
     if (!Lc::homeMethodInfo(nativeHome.method)->postHomeTravel ||
         Lc::buildHomingParameters(1, nativeHome, homeFrame, sizeof(homeFrame)) != 23 ||
         homeFrame[8] != 19 || homeFrame[11] != 127) return 130;
+    const auto* encoderSetting = Lc::nativeSettingInfo(Lc::NativeSetting::ENCODER_LINES);
+    if (!encoderSetting || encoderSetting->reg != 0x0013 || !encoderSetting->coordinateAffecting) return 131;
     const auto* disputed = Lc::findRegister(0x2403);
     if (!disputed || std::strcmp(disputed->parameter, "PA_060") || Lc::findRegister(0x2607)) return 120;
     if (!Lc::validateReadRegistersRequest(1, 0x0312, 2) ||

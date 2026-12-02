@@ -10,6 +10,7 @@ namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
 
 constexpr uint8_t SETTINGS_MAX_STEPS = 5;
 constexpr uint8_t SETTINGS_REQUEST_BYTES = 23;
+constexpr uint8_t NATIVE_SETTINGS_MAX_STEPS = SETTINGS_MAX_STEPS + 1;
 constexpr uint8_t SETTINGS_MAX_WORDS = 7;
 
 enum class InputTerminal : uint8_t { DI1, DI2, DI3, DI4 };
@@ -24,7 +25,7 @@ struct SettingsPrerequisites {
     uint8_t inputMask = 0, inputValue = 0;
     uint64_t maximumAgeUs = 0;
 };
-enum class SettingsPhase : uint8_t { INPUT_CONFIGURATION, INPUT_STATE, PRIOR, WRITE, READBACK };
+enum class SettingsPhase : uint8_t { INPUT_CONFIGURATION, INPUT_STATE, PRIOR, WRITE, READBACK, REQUIREMENT };
 struct PreparedSettings {
     ActionBinding binding;
     uint32_t operationId = 0;
@@ -50,6 +51,8 @@ struct SettingsContext {
     uint16_t previous[SETTINGS_MAX_WORDS] = {};
     uint16_t readback[SETTINGS_MAX_WORDS] = {};
     uint16_t rawAssignments[INPUT_COUNT] = {}, rawInputPolarity = 0, rawInputs = 0;
+    bool readOnly = false, coordinateAffecting = false;
+    uint16_t requiredRegister = 0, requiredValue = 0;
     bool expectPrevious = false;
     uint16_t expectedPrevious = 0;
     bool previousKnown = false, readbackKnown = false, verified = false;

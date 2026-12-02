@@ -170,6 +170,39 @@ bool parseHome(char** args, std::size_t count, Lc57HomeCommand& request, std::si
         facts.indexQualified == (info->search == LC::HomeSearch::INDEX);
 }
 
+bool parseNativeSettings(char** args, std::size_t count, Lc57SettingsCommand& request, std::size_t& next) {
+    if (count < 2) return false;
+    request.kind = Lc57SettingsKind::NATIVE;
+    auto& native = request.native;
+    for (unsigned index = 0; index < static_cast<unsigned>(LC::NativeSetting::COUNT); ++index) {
+        const auto field = static_cast<LC::NativeSetting>(index);
+        if (!std::strcmp(args[1], LC::nativeSettingInfo(field)->name)) { native.field = field; break; }
+    }
+    if (native.field == LC::NativeSetting::COUNT) return false;
+    if (!std::strcmp(args[0], "read")) { next = 2; return true; }
+    if (count < 6 || std::strcmp(args[0], "set") || !wordNumber(args[2], native.value) ||
+        std::strcmp(args[3], "triggers-inhibited") ||
+        !fixtureInputs(args[4], args[5], request.facts.inputMask, request.facts.inputValue)) return false;
+    native.readOnly = false;
+    request.facts.inputTriggerInhibited = true;
+    next = 6;
+    while (next < count) {
+        const char* token = args[next];
+        if (!std::strcmp(token, "commissioning")) {
+            if (native.commissioning) return false;
+            native.commissioning = true;
+        } else if (!std::strcmp(token, "encoder-calibrated")) {
+            if (native.encoderCalibrated) return false;
+            native.encoderCalibrated = true;
+        } else if (!std::strcmp(token, "prior")) {
+            if (native.expectPrevious || next + 1 >= count || !wordNumber(args[++next], native.expectedPrevious)) return false;
+            native.expectPrevious = true;
+        } else break;
+        ++next;
+    }
+    return true;
+}
+
 bool parseSegmentSettings(char** args, std::size_t count, Lc57SettingsCommand& request, std::size_t& next) {
     if (!std::strcmp(args[0], "set")) {
         auto& segment = request.segment;
@@ -484,6 +517,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
         lc57ActionRoute(id, args, count); return;
     }
     if (count && !std::strcmp(args[0], "read")) { lc57ReadRoute(id, args + 1, count - 1); return; }
+    if (count && !std::strcmp(args[0], "settings")) { lc57SettingsRoute(id, args + 1, count - 1, true); return; }
     if (count && !std::strcmp(args[0], "home")) { lc57HomeRoute(id, args + 1, count - 1); return; }
     if (count && !std::strcmp(args[0], "position")) { lc57PositionRoute(id, args + 1, count - 1); return; }
     if (count >= 2 && !std::strcmp(args[0], "segment")) {
@@ -767,11 +801,12 @@ bool Console::formatLc57Home(uint32_t id, uint32_t commandId, uint8_t address, u
     return true;
 }
 
-void Console::lc57SettingsRoute(uint32_t id, char** args, std::size_t count) noexcept {
+void Console::lc57SettingsRoute(uint32_t id, char** args, std::size_t count, bool native) noexcept {
     const char* command = "lc57-settings";
     Lc57SettingsCommand request;
     std::size_t next = 0;
-    if (!count || !parseSegmentSettings(args, count, request, next)) {
+    if (!count || !(native ? parseNativeSettings(args, count, request, next) :
+                               parseSegmentSettings(args, count, request, next))) {
         error(id, command, "invalid_arguments", LC57_PROFILE_ID); return;
     }
     uint32_t address = count == next ? selectedAddress() : 0;
@@ -807,6 +842,9 @@ bool Console::reportLc57Settings(uint32_t id, uint8_t address, uint32_t operatio
 bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
         const Lc57SettingsResult& result, bool inspection, bool pending) noexcept {
     const auto& settings = result.settings;
+    const auto* field = LC::nativeSettingInfo(result.field);
+    const char* kind = field ? (settings.readOnly ? "native_read" : "native_set") :
+        settings.count == 1 ? "segment_input" : "segment";
     std::size_t used = 0;
     if (!append(output_, sizeof(output_), used,
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
@@ -815,8 +853,8 @@ bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t addres
         inspection ? "reply" : "lc57_settings", LC57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "lc57-settings", static_cast<unsigned long>(commandId),
         static_cast<unsigned long>(operationId), address, boolean(pending),
-        boolean(pending || (settings.verified && !result.stale)), settings.count == 1 ? "segment_input" : "segment",
-        settings.reg, settings.count, static_cast<unsigned long long>(settings.writeDeadlineUs))) return false;
+        boolean(pending || (settings.verified && !result.stale)), kind, settings.reg, settings.count, static_cast<unsigned long long>(settings.writeDeadlineUs))) return false;
+    if (field && !append(output_, sizeof(output_), used, ",\"field\":\"%s\"", field->name)) return false;
     if (pending) {
         if (!append(output_, sizeof(output_), used, ",\"result\":\"pending\"}")) return false;
     } else {
@@ -830,8 +868,16 @@ bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t addres
             static_cast<unsigned long>(result.configurationGenerationAfter), static_cast<unsigned long>(result.interruptingStopId)) ||
             !lc57WriteEvidence(output_, sizeof(output_), used, settings.count == 1 ? 6 : 0x10,
                                settings.count, settings.writeEvidence)) return false;
+        if (field) {
+            LC::NativeSettingObservation observation;
+            const bool known = LC::getNativeSetting(settings, result.field, observation).isOk();
+            if (!append(output_, sizeof(output_), used, ",\"coordinate_generation_after\":%lu,\"value_known\":%s",
+                static_cast<unsigned long>(result.coordinateGenerationAfter), boolean(known && observation.valueKnown))) return false;
+            if (known && !append(output_, sizeof(output_), used, ",\"raw\":%u,\"value\":%u", observation.raw, observation.value))
+                return false;
+        }
         const char* names[] = {"candidate", "previous", "readback"};
-        const uint16_t* values[] = {settings.candidate, settings.previousKnown ? settings.previous : nullptr,
+        const uint16_t* values[] = {settings.readOnly ? nullptr : settings.candidate, settings.previousKnown ? settings.previous : nullptr,
                                     settings.readbackKnown ? settings.readback : nullptr};
         for (std::size_t i = 0; i < 3; ++i) {
             if (!append(output_, sizeof(output_), used, ",\"%s\":%s", names[i], values[i] ? "[" : "null")) return false;

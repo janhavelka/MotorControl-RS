@@ -501,7 +501,8 @@ void serviceLc57(App& a, uint64_t now) {
             continue;
         }
         if (r.settings) {
-            if (!r.settled) serviceLc57Settings(a, r, now);
+            if (r.settled) r.settings->stale = r.settings->stale || !currentLc57(a, r);
+            else serviceLc57Settings(a, r, now);
             continue;
         }
         if (r.actionOperation) {

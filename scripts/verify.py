@@ -49,7 +49,7 @@ def check_inventory(root, listing, build):
     suffix = ".exe" if os.name == "nt" else ""
     native = {p.stem[:-5]: p.stem for p in (root / "test").glob("*_test.cpp")}
     native.update({name: name+"_test" for name in
-                   ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_move_app",
+                   ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_move_app",
                     "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app",
                     "idf_position_start_speed_app", "idf_motion_profile_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_stop_path_app",
                     "idf_io_qualification_app", "idf_input_start_app")})
@@ -94,7 +94,8 @@ def check_inventory(root, listing, build):
             python_command(registered, path)
             fixtures = [(build / (name + suffix)).resolve() for name in
                         ("lc57_app_test", "idf_lc57_app_test", "lc57_segments_test", "idf_lc57_segments_test",
-                         "lc57_settings_test", "idf_lc57_settings_test", "lc57_homing_test", "idf_lc57_homing_test")]
+                         "lc57_settings_test", "idf_lc57_settings_test", "lc57_homing_test", "idf_lc57_homing_test",
+                         "lc57_motor_settings_test", "idf_lc57_motor_settings_test")]
             if [Path(arg).resolve() for arg in registered["command"][2:]] != fixtures:
                 raise RuntimeError("wrong LC57 application fixtures")
         elif path.name == "stop_input_parity_test.py":

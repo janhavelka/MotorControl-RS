@@ -101,7 +101,8 @@ def check(executable):
 
 
 def check_typed_results(executable, expected):
-    env = dict(os.environ, MOTORCONTROLRS_LC57_STAGE07_OUTPUT="1", MOTORCONTROLRS_LC57_STAGE08_OUTPUT="1")
+    env = dict(os.environ, MOTORCONTROLRS_LC57_STAGE07_OUTPUT="1", MOTORCONTROLRS_LC57_STAGE08_OUTPUT="1",
+               MOTORCONTROLRS_LC57_STAGE09_OUTPUT="1")
     output = subprocess.check_output([executable], text=True, timeout=30, env=env)
     console = bench.Console(None, clock=lambda: 0)
     seen = set()
@@ -127,15 +128,16 @@ def check_typed_results(executable, expected):
                 rejects_forgery(bench.lc57.check_home, dict(item, **{field: value}))
         else:
             tampered = deepcopy(item)
-            tampered["readback"][6] = 0
+            slot = 0 if item["settings_kind"] == "native_set" else 6
+            tampered["readback"][slot] ^= 1
             rejects_forgery(bench.lc57.check_settings, tampered)
         seen.add(key)
     assert seen == set(expected)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 9:
-        raise SystemExit("expected the Arduino and IDF application, segment, settings and homing test executables")
+    if len(sys.argv) != 11:
+        raise SystemExit("expected the Arduino and IDF application, segment, settings, homing and motor setting test executables")
     for binary in sys.argv[1:3]:
         check(binary)
     for binary in sys.argv[3:5]:
@@ -144,4 +146,6 @@ if __name__ == "__main__":
         check_typed_results(binary, ("settings_kind",))
     for binary in sys.argv[7:9]:
         check_typed_results(binary, ("home_kind",))
+    for binary in sys.argv[9:11]:
+        check_typed_results(binary, ("settings_kind",))
     print("Both LC57BK application transcripts passed client validation.")

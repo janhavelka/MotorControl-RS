@@ -413,6 +413,12 @@
       "symbols": ["prepareHome", "nextHome", "advanceHome"],
       "test": "test/lc57_homing_test.cpp",
       "cases": ["methodAdmission", "homeParity", "observationBudget", "partialAndTimeout", "fixtureAndStop"]
+    },
+    "native_setting_sequence": {
+      "header": "NativeSettings.h",
+      "symbols": ["nativeSettingInfo", "prepareNativeSetting", "getNativeSetting"],
+      "test": "test/lc57_motor_settings_test.cpp",
+      "cases": ["motorDescriptors", "motorSettingParity", "commissioningGuards", "coordinateUncertainty"]
     }
   },
   "operations": [
@@ -571,7 +577,15 @@
       "stage": "09a",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": []
+      "issue_ids": [],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
+      }
     },
     {
       "id": "motor_identification",
@@ -592,6 +606,14 @@
       "choices": {
         "0": "Do not identify automatically; use default current gains",
         "1": "Automatic identification and current gain configuration"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
       }
     },
     {
@@ -612,6 +634,14 @@
       "choices": {
         "0": "level zero, shaft direction unresolved",
         "1": "level one, shaft direction unresolved"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
       }
     },
     {
@@ -696,13 +726,13 @@
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D01", "LC-D16"],
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
       }
     },
     {
@@ -720,7 +750,15 @@
       "stage": "09a",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D10"]
+      "issue_ids": ["LC-D10"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
+      }
     },
     {
       "id": "encoder_lines",
@@ -738,13 +776,13 @@
       "documentation": "CONFLICTING",
       "availability": "CONDITIONAL",
       "issue_ids": ["LC-D01", "LC-D13", "LC-D16"],
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
       }
     },
     {
@@ -782,13 +820,13 @@
         "0": "open loop",
         "1": "closed loop"
       },
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_motor_settings_test.cpp",
+        "case": "motorSettingParity"
       }
     },
     {
