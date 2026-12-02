@@ -805,6 +805,14 @@ reports were 256 → 352 bytes for scan admission and 1,040 → 1,024 bytes for
 scan service. The standalone service entry stayed at 672 bytes. These are
 host compiler frames and do not measure the ESP32 call chain or watermarks.
 
+Using Arduino `bench_s3_probe` compile flags with Xtensa GCC 14.2.0,
+`-fstack-usage` and LTO disabled for the per-function report, target `App`
+increased from 1,349,640 to 1,351,384 bytes (+1,744 in PSRAM). Target scan
+storage increased from 4,608 to 6,272 bytes (+1,664). Owner pending and result
+slots stayed at 376 and 488 bytes. Scan admission stayed at 256 stack bytes,
+scan service increased from 832 to 928, and the standalone service entry
+stayed at 416. These static frames exclude nested calls and interrupts.
+
 FieldCore `b5ab02a9` was inspected read-only. `Rs485MotorModule` builds ESS
 contexts against 21-byte TX and 192-byte RX transactions. Its compiled RTU
 validator admits 8N1 at 9600, 19200, 38400, 57600 and 115200 baud. LC57BK's
@@ -815,3 +823,33 @@ The ledger records 39 implemented, 20 partial and 17 unimplemented operations.
 LC-D01, LC-D06, LC-D12 and LC-D15 remain open. No fixture or physical
 timing was established. HIL, runtime heap and target stack watermarks are
 **NOT RUN**. Stage 12A still needs an identified fixture and its actual tuple.
+
+### Stage 11 verification, 2026-12-02
+
+The [implementation](https://github.com/janhavelka/MotorControl-RS/commit/89c14085d9d6ef970a5749bd6700f12d221da42e)
+passed 10 focused checks for scan admission, ESS discovery, mixed-owner
+scheduling, and console and client parity. [Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46858166808)
+passed GCC, Clang, all four Arduino environments and the pinned ESP-IDF
+5.5.5 application and consumers.
+
+Windows quick verification passed all 159 suites, both source and installed
+package-consumer tests, and both codec-only symbol checks. Full linked
+firmware builds ran in CI. The local Xtensa measurements above came from
+compiling the application translation unit. No firmware was flashed.
+
+The image sizes below use the same CI build commands as the
+[Stage 10 baseline](https://github.com/janhavelka/MotorControl-RS/actions/runs/46852771838).
+Arduino reports flash use and linked static RAM. ESP-IDF reports binary file
+size, which uses a different metric. The static RAM figures exclude `App`'s
+dynamic PSRAM allocation measured above.
+
+| Target | Stage 10 image bytes | Stage 11 image bytes | Delta | Arduino static RAM bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Arduino `bench_s3_units` | 335,016 | 335,016 | 0 | 22,800 both |
+| Arduino `bench_s3_probe` | 933,298 | 935,434 | +2,136 | 24,844 both |
+| Arduino `bench_s3_load_poll` | 941,262 | 943,806 | +2,544 | 29,676 both |
+| Arduino `bench_s3_load_timer` | 941,374 | 943,850 | +2,476 | 29,676 both |
+| ESP-IDF probe S3 | 957,728 | 960,416 | +2,688 | — |
+| ESP-IDF core S3 | 181,760 | 181,760 | 0 | — |
+| ESP-IDF core S2 | 152,208 | 152,208 | 0 | — |
+| ESP-IDF portable S2 | 490,688 | 491,984 | +1,296 | — |
