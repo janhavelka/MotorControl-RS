@@ -164,8 +164,10 @@ and independent November audits. The 15 November application records for
 [TL57](prompts/lichuan_tl57_rs485/audit_application.md) check every finding against
 current evidence. Quick and full verification check both research bundles.
 The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
-records the ESS sequence and owner contracts available to each family. TL57
-still needs its named operation ledger, codec and package checks. LC57BK stage
+records the ESS sequence and owner contracts available to each family.
+[TL57 Stage 01](prompts/lichuan_tl57_rs485/progress.md#stage-01-handoff) freezes
+its named operation ledger and host access policy. Its next step is the
+checked codec and package checks. LC57BK stage
 02b supplies the first owner-backed probe and application/console route.
 Advertised hardware support requires a qualified fixture.
 

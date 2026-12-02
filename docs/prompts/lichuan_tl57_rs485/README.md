@@ -1,8 +1,8 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-Prepared 23 October 2026. **Source collection, extraction and prompt preparation
-are complete. All numbered implementation stages are NOT STARTED. Hardware is
-NOT TESTED and no TL57 fixture has been identified.**
+Prepared 23 October 2026. **Stage 01 evidence and host policy are complete.
+Code stages 02–12 are NOT STARTED. Hardware is NOT TESTED and no TL57 fixture
+has been identified.** See the [stage handoff](progress.md).
 
 Add a distinct TL57-R profile to the existing **MotorControl-RS** package.
 The scope is TLO57R-36V-1/-2/-3 and TLC57R-36V-1/-2/-3 from the requested
@@ -13,8 +13,8 @@ Pulse, CANopen, EtherCAT and other frame sizes/families are excluded.
 This needs its own promptset: TL57-R has different control/status registers,
 signed high-word-first targets, auxiliary actions and externally triggered paths.
 It must not be added as an LC57BK alias. The
-[LC57BK set](../lichuan_lc57bk_rs485/README.md) remains independent. Neither set
-has been executed. Share proven common mechanics without merging device policy.
+[LC57BK set](../lichuan_lc57bk_rs485/README.md) remains independent. Its landed
+probe and owner are available for the TL57 integration stage.
 
 For each stage, provide the [execution contract](execution_contract.md),
 [engineering review](../../reference/14_lichuan_tl57_rs485.md), selected numbered

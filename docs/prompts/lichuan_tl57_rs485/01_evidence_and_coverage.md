@@ -1,5 +1,7 @@
 # 01 — Freeze TL57 evidence and implementation policy
 
+Status: SOFTWARE COMPLETE. See the [handoff](progress.md#stage-01-handoff).
+
 Follow the [execution contract](execution_contract.md). Inspect the actual source,
 tests and FieldCore boundary; do not implement motor behavior in this stage.
 

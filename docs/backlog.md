@@ -1013,6 +1013,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Prepare the separate [Lichuan TLO57R / TLC57R source bundle and promptset](prompts/lichuan_tl57_rs485/README.md):
   three manuals (56 pages), 203 register words, 53 audited published frames and
   six RS485 model candidates. This completes research preparation only.
+- [x] Freeze [TL57 Stage 01 evidence and host policy](prompts/lichuan_tl57_rs485/progress.md#stage-01-handoff).
+  Cover every source word and record the restricted codec classes and unresolved operations.
 - [ ] Implement the TL57-R profile with independent device policy and the shared
   application seam, following its revised stages and
   [TL-D01..TL-D15 evidence issues](reference/14_lichuan_tl57_rs485.md).
@@ -1033,7 +1035,7 @@ more drives (now addresses 1, 2 and 4, star wiring).
   The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
   records the checked metadata, the independent audit of both standalone
   checkers and the ESS stop, homing and input regressions.
-- [ ] Extend the operation and codec-only package checks to TL57 when its codec lands.
+- [ ] Extend the TL57 ledger checker to callable coverage and add its codec-only package checks when the codec lands.
   The LC checker covers the LC public surface. The ESS checker owns common and ESS headers.
   The [02b integration contract](prompts/lichuan_shared/02_profile_integration_contract.md)
   owns the first ordinary owner-backed probe and subsequent family dispatch.

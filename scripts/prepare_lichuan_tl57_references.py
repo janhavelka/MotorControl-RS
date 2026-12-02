@@ -12,6 +12,7 @@ from _lichuan_reference_tools import (
     check_sources, check_vectors, has_text, read_ledger, review_issue_ids,
 )
 from _lichuan_sources import ORIGINALS
+from check_tl57_operations import check_operations
 
 
 PREFIX = "lichuan_tl57_rs485"
@@ -211,18 +212,22 @@ def main():
     records = read_ledger(PREFIX, "sources")["references"]
     by_id = check_sources(records, ORIGINALS[PREFIX], args.download_missing, args.extract)
     issues = review_issue_ids("14_lichuan_tl57_rs485.md", "TL")
-    check_registers(read_ledger(PREFIX, "registers"), by_id, issues)
+    registers = read_ledger(PREFIX, "registers")
+    check_registers(registers, by_id, issues)
     vectors = read_ledger(PREFIX, "vectors")["vectors"]
     check_published_vectors(vectors, by_id, issues)
     models = read_ledger(PREFIX, "models")["models"]
-    if len(models) != 6 or len({m["model"] for m in models}) != 6:
+    expected_models = {f"TL{loop}57R-36V-{suffix}" for loop in ("O", "C") for suffix in (1, 2, 3)}
+    if len(models) != 6 or {m["model"] for m in models} != expected_models:
         raise ValueError("expected six RS485 model candidates")
     for model in models:
         check_issue_ids(model["issue_ids"], issues)
         check_research_status(model)
         if model["source_id"] != "TL-WEB":
             raise ValueError("TL model must cite the TL product snapshot")
-    print(f"PASS: 4 preserved sources/extracts, 203 register words, {len(vectors)} frame checks, 6 model candidates; no hardware I/O")
+    operations = check_operations(read_ledger(PREFIX, "operations"), registers, vectors, by_id, issues)
+    print(f"PASS: 4 preserved sources/extracts, 203 register words, {len(vectors)} frame checks, "
+          f"6 model candidates, {sum(operations.values())} named operations; no hardware I/O")
 
 
 if __name__ == "__main__":

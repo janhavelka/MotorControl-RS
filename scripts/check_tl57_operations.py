@@ -1,0 +1,169 @@
+"""Validate the frozen Stage 01 TL57 operation ledger and host access policy."""
+
+from collections import Counter
+import json
+import re
+
+from _lichuan_reference_tools import check_citations, check_fields, check_issue_ids, check_research_status, has_text
+
+
+OP_FIELDS = {
+    "id", "stage", "fields", "access", "sources", "read_effect", "behavior", "activation",
+    "failure_evidence", "api_plan", "availability", "implementation", "hardware", "issues",
+}
+FIELD_COLUMNS = [
+    "parameter", "name_en", "source_id", "pdf_pages", "word_width_bits", "semantic_type", "units", "value_range",
+    "definition", "pair_start", "pair_order", "access_evidence", "default", "semantic_sources", "default_sources",
+    "allowed_values", "documented_values",
+]
+STATES = {"NOT_STARTED", "UNSUPPORTED", "UNRESOLVED"}
+ACCESSES = {"READ", "CONFIG", "RAW_ONLY", "COMMISSIONING", "OUTPUT", "ACTION", "EXTERNAL", "GUARDED", "HOST"}
+ACTIONS = {
+    "position_start": (78, [1, 3, 5, 7]), "jog_start": (78, [8]), "home_start": (78, [16]),
+    "normal_stop": (78, [32]), "emergency_stop": (78, [64]),
+    "factory_restore": (79, [256]), "save": (79, [512]), "clear_alarm": (79, [768]),
+    "clear_position": (79, [1024]), "enable": (79, [1280]), "release": (79, [1536]),
+}
+NON_REGISTER_OPERATIONS = {
+    "wire_codec", "responder_probe", "physical_dip", "alarm_led", "position_di_start", "speed_di_start",
+    "polarity_trigger", "direct_serial_path", "pause_resume_queue", "torque_control", "identity_mapping", "bounded_scan",
+}
+
+
+def contiguous_runs(addresses):
+    runs = []
+    for address in sorted(addresses):
+        if runs and address == sum(runs[-1]):
+            runs[-1][1] += 1
+        else:
+            runs.append([address, 1])
+    return runs
+
+
+def check_operations(ledger, registers, vectors, by_id, issues):
+    check_fields(ledger, {"schema_version", "profile", "field_source", "evidence_status", "wire_policy",
+                          "fixture_policy", "operations", "issue_dispositions"}, set(), "TL57 operation ledger")
+    prefix = "lichuan_tl57_rs485"
+    if ledger["profile"] != dict(id=prefix, namespace="MotorControlRS::Lichuan_TL57_RS485",
+                                 headers=f"include/MotorControlRS/profiles/{prefix}/", registration_stage="02b",
+                                 models_ledger=f"{prefix}_models.json"):
+        raise ValueError("invalid independent TL57 profile plan")
+    if ledger["field_source"] != dict(ledger=f"{prefix}_registers.json", join="address", columns=FIELD_COLUMNS,
+                                      definitions_key="definitions", gap_key="missing_addresses_through_0x0119"):
+        raise ValueError("invalid TL57 field source join")
+    check_fields(ledger["evidence_status"], {"implementation", "hardware"}, set(), "TL57 evidence status")
+    check_research_status(ledger["evidence_status"])
+    dispositions = ledger["issue_dispositions"]
+    if not isinstance(dispositions, dict) or set(dispositions) != issues:
+        raise ValueError("missing TL57 issue disposition")
+    for issue, disposition in dispositions.items():
+        check_fields(disposition, {"sources", "reviewed", "qualification"}, set(), issue)
+        check_citations(disposition["sources"], by_id)
+        if not has_text(disposition["reviewed"]) or disposition["qualification"] != "OPEN":
+            raise ValueError(f"invalid Stage 01 issue disposition: {issue}")
+
+    rows = {r["address"]: r for r in registers["registers"]}
+    coverage, operations, observed_actions = {}, {}, {}
+    if not isinstance(ledger["operations"], list):
+        raise ValueError("invalid TL57 operations list")
+    for operation in ledger["operations"]:
+        check_fields(operation, OP_FIELDS, {"command"}, "operation")
+        check_research_status(operation)
+        id_ = operation["id"]
+        if not isinstance(id_, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", id_) or id_ in operations:
+            raise ValueError("invalid or duplicate TL57 operation ID")
+        operations[id_] = operation
+        if (operation["availability"] not in STATES or operation["access"] not in ACCESSES or
+                operation["stage"] not in {"02", "02b", "03", "04", "05", "06", "07", "08", "09", "10", "11"}):
+            raise ValueError(f"invalid operation disposition: {id_}")
+        if not all(has_text(operation[key]) for key in ("api_plan", "read_effect", "behavior", "activation", "failure_evidence")):
+            raise ValueError(f"missing operation semantics: {id_}")
+        check_citations(operation["sources"], by_id)
+        check_issue_ids(operation["issues"], issues)
+        citations = {(c["source_id"], c["pdf_page"]) for c in operation["sources"]}
+        fields = operation["fields"]
+        if not isinstance(fields, list) or not all(type(a) is int and a in rows for a in fields):
+            raise ValueError(f"invalid field or gap in {id_}")
+        for address in fields:
+            row = rows[address]
+            if address in coverage or any((row["source_id"], page) not in citations for page in row["pdf_pages"]):
+                raise ValueError(f"duplicate field or missing table citation at {address:#06x}")
+            if not set(row["issue_ids"]).issubset(operation["issues"]):
+                raise ValueError(f"missing dependent issue at {address:#06x}")
+            coverage[address] = operation["access"]
+        if "command" in operation:
+            command = operation["command"]
+            check_fields(command, {"address", "values"}, set(), "command")
+            if (operation["access"] != "ACTION" or fields or type(command["address"]) is not int or
+                    not isinstance(command["values"], list) or not all(type(v) is int for v in command["values"])):
+                raise ValueError(f"invalid isolated command: {id_}")
+            observed_actions[id_] = (command["address"], command["values"])
+    if set(coverage) != set(rows):
+        raise ValueError("missing TL57 register coverage")
+    if observed_actions != ACTIONS or not NON_REGISTER_OPERATIONS <= operations.keys():
+        raise ValueError("missing or changed named TL57 operation or isolated command")
+    if (operations.get("position_slots", {}).get("fields") != [80 + 6 * slot + offset for slot in range(16) for offset in range(5)] or
+            operations.get("speed_slots", {}).get("fields") != list(range(176, 224))):
+        raise ValueError("incorrect 16-slot position or speed layout")
+    for access, required in (("RAW_ONLY", set(range(256, 282)) - {264}), ("ACTION", {78, 79}),
+                             ("READ", {a for a, row in rows.items() if row["access_evidence"] == "RO"}),
+                             ("COMMISSIONING", {32, 33, 40}), ("OUTPUT", {31})):
+        if {a for a, actual in coverage.items() if actual == access} != required:
+            raise ValueError(f"incorrect wire access class: {access}")
+    if any(access not in {"RAW_ONLY", "ACTION", "READ", "COMMISSIONING", "OUTPUT", "CONFIG"} for access in coverage.values()):
+        raise ValueError("non-register operation owns a register word")
+
+    policy = ledger["wire_policy"]
+    isolated = {str(a): sorted(v for command_address, words in ACTIONS.values() if command_address == a for v in words)
+                for a in (78, 79)}
+    expected = dict(
+        unicast=[1, 247], fc03_max_words=48, fc03_max_reply_bytes=101,
+        fc03_runs=contiguous_runs(set(rows) - {78, 79}), fc10_max_request_bytes=13,
+        typed_pairs=[[a, 2] for a in sorted(rows) if rows[a].get("pair_start") == a],
+        fc10_pairs=[[a, 2] for a in sorted(rows) if rows[a].get("pair_start") == a and coverage[a] == "CONFIG"],
+        fc06_settings=[a for a in sorted(rows) if coverage[a] == "CONFIG" and "pair_start" not in rows[a]],
+        fc06_commissioning={"32": {"range": [1, 247]}, "33": {"values": [0, 1, 2, 3]}, "40": {"values": [0, 1, 2, 3]}},
+        fc06_outputs={"31": {"range": [0, 3]}}, fc06_actions=isolated, unread_action_words=[78, 79],
+        exceptions={"TL-EX": [1, 2, 3], "TL-USER": [2, 3, 4], "TL-OP": [2, 3, 4]}, factory_setters="GUARDED",
+    )
+    check_fields(policy, expected.keys() | {"typed_pair_rule"}, set(), "wire policy")
+    if not has_text(policy["typed_pair_rule"]) or any(json.dumps(policy[k], sort_keys=True) != json.dumps(v, sort_keys=True)
+                                                       for k, v in expected.items()):
+        raise ValueError("wire policy differs from reviewed runs, pairs or single-write classes")
+    if len(policy["fc10_pairs"]) != 20 or max(n for _, n in policy["fc03_runs"]) != 48:
+        raise ValueError("wire policy bounds differ from source review")
+    check_fixture_policy(ledger["fixture_policy"], policy, vectors)
+    return Counter(op["availability"] for op in operations.values())
+
+
+def check_fixture_policy(fixtures, policy, vectors):
+    expected = dict(malformed=["TL-V02", "TL-V44", "TL-V52"],
+                    policy_rejected_requests=["TL-V14", "TL-V15", "TL-V42", "TL-V50"],
+                    excluded_echoes=["TL-V51"], config_only=["TL-V24", "TL-V25", "TL-V26", "TL-V27", "TL-V31"])
+    if fixtures != expected:
+        raise ValueError("invalid TL57 fixture dispositions")
+    bad_frames, excluded_requests, excluded_echoes, polarity = [], [], [], []
+    writes = set(policy["fc06_settings"]) | {int(a) for key in ("fc06_commissioning", "fc06_outputs", "fc06_actions")
+                                           for a in policy[key]}
+    for vector in vectors:
+        id_, shape = vector["id"], vector["shape"]
+        if not vector["crc_matches"] or not vector["shape_valid"]:
+            bad_frames.append(id_)
+            continue
+        raw = bytes.fromhex(vector["published_hex"])
+        address = int.from_bytes(raw[2:4], "big")
+        count = int.from_bytes(raw[4:6], "big")
+        if shape == "fc03_request" and not any(first <= address and address + count <= first + size
+                                              for first, size in policy["fc03_runs"]):
+            excluded_requests.append(id_)
+        if shape == "fc06_request_or_echo":
+            if address not in writes:
+                excluded_requests.append(id_)
+            elif address == 16:
+                polarity.append(id_)
+            elif str(address) in policy["fc06_actions"] and count not in policy["fc06_actions"][str(address)]:
+                raise ValueError("published action conflicts with the isolated FC06 policy")
+        if shape in ("fc10_request", "fc10_reply") and [address, count] not in policy["fc10_pairs"]:
+            (excluded_requests if shape == "fc10_request" else excluded_echoes).append(id_)
+    if (bad_frames, excluded_requests, excluded_echoes, polarity) != tuple(expected.values()):
+        raise ValueError("published fixtures differ from checked wire policy")

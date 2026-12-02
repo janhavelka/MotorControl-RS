@@ -1,0 +1,1247 @@
+{
+  "schema_version": 1,
+  "profile": {
+    "id": "lichuan_tl57_rs485",
+    "namespace": "MotorControlRS::Lichuan_TL57_RS485",
+    "headers": "include/MotorControlRS/profiles/lichuan_tl57_rs485/",
+    "registration_stage": "02b",
+    "models_ledger": "lichuan_tl57_rs485_models.json"
+  },
+  "field_source": {
+    "ledger": "lichuan_tl57_rs485_registers.json",
+    "join": "address",
+    "columns": ["parameter", "name_en", "source_id", "pdf_pages", "word_width_bits", "semantic_type", "units", "value_range", "definition", "pair_start", "pair_order", "access_evidence", "default", "semantic_sources", "default_sources", "allowed_values", "documented_values"],
+    "definitions_key": "definitions",
+    "gap_key": "missing_addresses_through_0x0119"
+  },
+  "evidence_status": {
+    "implementation": "NOT_IMPLEMENTED",
+    "hardware": "NOT_TESTED"
+  },
+  "wire_policy": {
+    "unicast": [1, 247],
+    "fc03_max_words": 48,
+    "fc03_max_reply_bytes": 101,
+    "fc03_runs": [
+      [1, 2],
+      [4, 7],
+      [16, 6],
+      [26, 4],
+      [31, 8],
+      [40, 1],
+      [48, 9],
+      [64, 11],
+      [80, 5],
+      [86, 5],
+      [92, 5],
+      [98, 5],
+      [104, 5],
+      [110, 5],
+      [116, 5],
+      [122, 5],
+      [128, 5],
+      [134, 5],
+      [140, 5],
+      [146, 5],
+      [152, 5],
+      [158, 5],
+      [164, 5],
+      [170, 5],
+      [176, 48],
+      [256, 8],
+      [265, 17]
+    ],
+    "typed_pairs": [[8, 2], [55, 2], [68, 2], [70, 2], [72, 2], [80, 2], [86, 2], [92, 2], [98, 2], [104, 2], [110, 2], [116, 2], [122, 2], [128, 2], [134, 2], [140, 2], [146, 2], [152, 2], [158, 2], [164, 2], [170, 2]],
+    "typed_pair_rule": "Read raw halves by FC03. Typed pairs require both words from the same checked reply, with no atomic sampling claim.",
+    "fc10_max_request_bytes": 13,
+    "fc10_pairs": [
+      [55, 2],
+      [68, 2],
+      [70, 2],
+      [72, 2],
+      [80, 2],
+      [86, 2],
+      [92, 2],
+      [98, 2],
+      [104, 2],
+      [110, 2],
+      [116, 2],
+      [122, 2],
+      [128, 2],
+      [134, 2],
+      [140, 2],
+      [146, 2],
+      [152, 2],
+      [158, 2],
+      [164, 2],
+      [170, 2]
+    ],
+    "fc06_settings": [16, 17, 18, 19, 20, 21, 26, 27, 28, 29, 34, 35, 36, 37, 38, 48, 49, 50, 51, 52, 53, 54, 64, 65, 66, 67, 74, 82, 83, 84, 88, 89, 90, 94, 95, 96, 100, 101, 102, 106, 107, 108, 112, 113, 114, 118, 119, 120, 124, 125, 126, 130, 131, 132, 136, 137, 138, 142, 143, 144, 148, 149, 150, 154, 155, 156, 160, 161, 162, 166, 167, 168, 172, 173, 174, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223],
+    "fc06_commissioning": {
+      "32": {
+        "range": [1, 247]
+      },
+      "33": {
+        "values": [0, 1, 2, 3]
+      },
+      "40": {
+        "values": [0, 1, 2, 3]
+      }
+    },
+    "fc06_outputs": {
+      "31": {
+        "range": [0, 3]
+      }
+    },
+    "fc06_actions": {
+      "78": [1, 3, 5, 7, 8, 16, 32, 64],
+      "79": [256, 512, 768, 1024, 1280, 1536]
+    },
+    "exceptions": {
+      "TL-EX": [1, 2, 3],
+      "TL-USER": [2, 3, 4],
+      "TL-OP": [2, 3, 4]
+    },
+    "unread_action_words": [78, 79],
+    "factory_setters": "GUARDED"
+  },
+  "fixture_policy": {
+    "malformed": ["TL-V02", "TL-V44", "TL-V52"],
+    "policy_rejected_requests": ["TL-V14", "TL-V15", "TL-V42", "TL-V50"],
+    "excluded_echoes": ["TL-V51"],
+    "config_only": ["TL-V24", "TL-V25", "TL-V26", "TL-V27", "TL-V31"]
+  },
+  "operations": [
+    {
+      "id": "wire_codec",
+      "stage": "02",
+      "fields": [],
+      "access": "HOST",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 24},
+        {"source_id": "TL-USER", "pdf_page": 25},
+        {"source_id": "TL-USER", "pdf_page": 26},
+        {"source_id": "TL-EX", "pdf_page": 5}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "FC03, FC06 and FC10. Preserve raw checked exceptions.",
+      "activation": "A bounded host operation that claims only its checked wire evidence.",
+      "failure_evidence": "Retain admitted tuple, exact frame expectations, exceptions and transport disposition.",
+      "api_plan": "Capacity-checked builders, validators and expectation-bound parsers",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D03", "TL-D14", "TL-D15"]
+    },
+    {
+      "id": "responder_probe",
+      "stage": "02b",
+      "fields": [],
+      "access": "HOST",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 15},
+        {"source_id": "TL-USER", "pdf_page": 24}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "0x0001/1 at declared tuple. A checked reply establishes responsiveness only.",
+      "activation": "A bounded host operation that claims only its checked wire evidence.",
+      "failure_evidence": "Retain admitted tuple, exact frame expectations, exceptions and transport disposition.",
+      "api_plan": "Read-only owner-backed tl57 probe",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D01", "TL-D02"]
+    },
+    {
+      "id": "versions",
+      "stage": "03",
+      "fields": [1, 2],
+      "access": "READ",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 15}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Both version labels reversed between columns. Keep words raw.",
+      "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
+      "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
+      "api_plan": "Raw versions",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D01"]
+    },
+    {
+      "id": "working_status",
+      "stage": "03",
+      "fields": [4],
+      "access": "READ",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 15},
+        {"source_id": "TL-USER", "pdf_page": 11}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Bits 0?6 describe in-position, homed, running, fault, enabled and two limits. Other bits stay raw.",
+      "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
+      "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
+      "api_plan": "Typed state",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D06"]
+    },
+    {
+      "id": "alarm_code",
+      "stage": "03",
+      "fields": [5],
+      "access": "READ",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 15}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Codes 1?3 are overcurrent, overvoltage and undervoltage. Other codes stay raw. LED blink counts are separate.",
+      "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
+      "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
+      "api_plan": "Typed alarm observation",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D10"]
+    },
+    {
+      "id": "terminal_states",
+      "stage": "03",
+      "fields": [6, 7],
+      "access": "READ",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 16}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "DI0?4 and DO0?1 only. Preserve reported DO bit2 raw.",
+      "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
+      "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
+      "api_plan": "Typed terminals",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04"]
+    },
+    {
+      "id": "position_feedback",
+      "stage": "03",
+      "fields": [8, 9],
+      "access": "READ",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 16},
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 14}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Open-loop command or closed-loop feedback. Signed high-first pair; no implied physical scale.",
+      "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
+      "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
+      "api_plan": "Raw signed state pair with separately qualified feedback",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D09", "TL-D14"]
+    },
+    {
+      "id": "speed_feedback",
+      "stage": "03",
+      "fields": [10],
+      "access": "READ",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 16}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "One signed RPM word; 0x000B is a gap. Zero speed alone does not establish a stop.",
+      "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
+      "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
+      "api_plan": "Typed speed observation",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D03", "TL-D06"]
+    },
+    {
+      "id": "input_polarity",
+      "stage": "09",
+      "fields": [16],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 16},
+        {"source_id": "TL-USER", "pdf_page": 8},
+        {"source_id": "TL-EX", "pdf_page": 9}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "0 NO / 1 NC. Printed 0?127, only bits 0?4 mapped. A change can affect physical input behavior.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Scoped polarity setting",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04", "TL-D07"]
+    },
+    {
+      "id": "input_functions",
+      "stage": "09",
+      "fields": [17, 18, 19, 20, 21],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 16},
+        {"source_id": "TL-USER", "pdf_page": 8},
+        {"source_id": "TL-EX", "pdf_page": 8}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Use the sparse documented map including 0. No DI5/6. Do not silently disable limits.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Per-input setting",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04", "TL-D07", "TL-D08"]
+    },
+    {
+      "id": "input_filter",
+      "stage": "09",
+      "fields": [26],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Native coefficient 0?1024. Timing units and debounce behavior unresolved.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Native input filter",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04"]
+    },
+    {
+      "id": "output_polarity",
+      "stage": "09",
+      "fields": [27],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "0 NO / 1 NC. Printed 0?7, only bits 0/1 mapped.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Scoped DO polarity",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04"]
+    },
+    {
+      "id": "output_function",
+      "stage": "09",
+      "fields": [28, 29],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-USER", "pdf_page": 8}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Host functions 0?5, 9, 10. Printed range 0?3 and documented function 11 stay separate.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Scoped per-output setting",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04"]
+    },
+    {
+      "id": "forced_output",
+      "stage": "09",
+      "fields": [31],
+      "access": "OUTPUT",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-USER", "pdf_page": 8}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Bits 0/1 apply to functions 9/10 after assignment. Page 8 says 0 open / 1 closed; p17 says NO/NC. Guard unmapped bit2.",
+      "activation": "Require current assignment and external load scope. Preserve unmapped bits and require effect evidence.",
+      "failure_evidence": "A checked write does not qualify terminal state or loads.",
+      "api_plan": "Named forced output",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04"]
+    },
+    {
+      "id": "software_serial",
+      "stage": "10",
+      "fields": [32, 33, 40],
+      "access": "COMMISSIONING",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-USER", "pdf_page": 9}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Address, format and baud. Stored software words do not prove the active route.",
+      "activation": "Require declared old/new tuple, reservation and bounded explicit reconciliation. No implicit save or restart.",
+      "failure_evidence": "A lost reply leaves activation unknown. Preserve routes, deadlines and raw evidence without replay.",
+      "api_plan": "Scoped serial commissioning",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D02", "TL-D11"]
+    },
+    {
+      "id": "direction_scale",
+      "stage": "09",
+      "fields": [34, 35],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-OP", "pdf_page": 8},
+        {"source_id": "TL-EX", "pdf_page": 4}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Direction inversion and pulses/revolution are distinct from physical direction and encoder scale. Changes invalidate dependent generations.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Typed native settings",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D09"]
+    },
+    {
+      "id": "limit_settings",
+      "stage": "08",
+      "fields": [36, 37, 70, 71, 72, 73],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-USER", "pdf_page": 18}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Normal/forced-limit stop, enable and signed bounds. Limits effective after homing.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Soft-limit coordination and pair writes",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D06", "TL-D14"]
+    },
+    {
+      "id": "path_policy",
+      "stage": "07",
+      "fields": [38, 74],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-USER", "pdf_page": 18},
+        {"source_id": "TL-USER", "pdf_page": 12}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Stored-path mode and busy handling. PA_026 numeric sense is distinct from control bit 2.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Typed path policies",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D08"]
+    },
+    {
+      "id": "jog_setup",
+      "stage": "06",
+      "fields": [48, 49, 50],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-USER", "pdf_page": 18}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Signed native RPM and millisecond ramps with unqualified ramp basis.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Bounded JOG setup",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D06"]
+    },
+    {
+      "id": "position_setup",
+      "stage": "05",
+      "fields": [51, 52, 53, 54, 55, 56],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 18},
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-OP", "pdf_page": 8}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Start speed, two ramps, run speed and signed target. Ramp spans start to target speed.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Finite position setup and common unit adapter",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D09", "TL-D14"]
+    },
+    {
+      "id": "homing_setup",
+      "stage": "08",
+      "fields": [64, 65, 66, 67, 68, 69],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 18},
+        {"source_id": "TL-USER", "pdf_page": 13},
+        {"source_id": "TL-USER", "pdf_page": 14},
+        {"source_id": "TL-USER", "pdf_page": 15}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Methods 17/18/24/29/35 only. Offset is signed and its effect on final reference is unresolved.",
+      "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Method-specific homing setup",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D09"]
+    },
+    {
+      "id": "control_word",
+      "stage": "04",
+      "fields": [78],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 11}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Reviewed isolated whole words. Bits 1/2 accompany position start. Reserved bits and mixed action priorities excluded.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "Explicit native actions",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D06"]
+    },
+    {
+      "id": "auxiliary_word",
+      "stage": "04",
+      "fields": [79],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Named whole-word opcodes 0x0100?0x0600. 0x0000 documented ineffective and excluded.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "Explicit native auxiliary operations",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D10", "TL-D11"]
+    },
+    {
+      "id": "position_slots",
+      "stage": "07",
+      "fields": [80, 81, 82, 83, 84, 86, 87, 88, 89, 90, 92, 93, 94, 95, 96, 98, 99, 100, 101, 102, 104, 105, 106, 107, 108, 110, 111, 112, 113, 114, 116, 117, 118, 119, 120, 122, 123, 124, 125, 126, 128, 129, 130, 131, 132, 134, 135, 136, 137, 138, 140, 141, 142, 143, 144, 146, 147, 148, 149, 150, 152, 153, 154, 155, 156, 158, 159, 160, 161, 162, 164, 165, 166, 167, 168, 170, 171, 172, 173, 174],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-USER", "pdf_page": 20},
+        {"source_id": "TL-USER", "pdf_page": 21},
+        {"source_id": "TL-USER", "pdf_page": 11},
+        {"source_id": "TL-USER", "pdf_page": 12}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Slots 0?15. Each has a target pair and three scalars. Sixth stride word is a gap.",
+      "activation": "Require stationary and independently inhibited external triggers throughout update. No implicit save or start.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Indexed position record",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D07", "TL-D08", "TL-D14"]
+    },
+    {
+      "id": "speed_slots",
+      "stage": "07",
+      "fields": [176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223],
+      "access": "CONFIG",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 21},
+        {"source_id": "TL-USER", "pdf_page": 22},
+        {"source_id": "TL-USER", "pdf_page": 12},
+        {"source_id": "TL-USER", "pdf_page": 13}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Slots 0?15, each with signed RPM and two time words. Raw FC03 may span slots.",
+      "activation": "Require stationary and independently inhibited external triggers throughout update. Active input can sustain motion.",
+      "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
+      "api_plan": "Indexed speed record",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D07", "TL-D08", "TL-D14"]
+    },
+    {
+      "id": "factory_loop_mode",
+      "stage": "09",
+      "fields": [256],
+      "access": "RAW_ONLY",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 22}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "1 open / 2 closed, restart required. Exact write admission and fitted encoder support unresolved.",
+      "activation": "Read as raw native words. Initial write access, interpretation and activation are guarded.",
+      "failure_evidence": "Preserve exact raw words. Unknown domains do not become setters.",
+      "api_plan": "Raw loop mode",
+      "availability": "UNRESOLVED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D09", "TL-D12"]
+    },
+    {
+      "id": "factory_encoder_current_hold",
+      "stage": "09",
+      "fields": [257, 258, 259, 260, 261, 262, 263],
+      "access": "RAW_ONLY",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 22}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "Encoder resolution, maximum effective current, current ratios and holding time.",
+      "activation": "Read as raw native words. Initial write access, interpretation and activation are guarded.",
+      "failure_evidence": "Preserve exact raw words. Unknown domains do not become setters.",
+      "api_plan": "Raw factory observations",
+      "availability": "UNRESOLVED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D09", "TL-D12"]
+    },
+    {
+      "id": "factory_filters_gains",
+      "stage": "09",
+      "fields": [265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281],
+      "access": "RAW_ONLY",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 22},
+        {"source_id": "TL-USER", "pdf_page": 23}
+      ],
+      "read_effect": "No consuming effect documented in the admitted read windows.",
+      "behavior": "All filter, arrival, error, current-loop, speed-node, feedforward and integral fields. Node 2 description repeats node 1.",
+      "activation": "Read as raw native words. Initial write access, interpretation and activation are guarded.",
+      "failure_evidence": "Preserve exact raw words. Unknown domains do not become setters.",
+      "api_plan": "Raw factory tuning",
+      "availability": "UNRESOLVED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D12"]
+    },
+    {
+      "id": "position_start",
+      "stage": "05",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-OP", "pdf_page": 8}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Relative/absolute and ignore/interrupt modifiers. No prior clear. Completion requires fresh qualified endpoint evidence.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "position start",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D09"],
+      "command": {
+        "address": 78,
+        "values": [1, 3, 5, 7]
+      }
+    },
+    {
+      "id": "jog_start",
+      "stage": "06",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Isolated JOG command. Bounded host run and named stop only; no proven JOG-clear stop.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "jog start",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D06"],
+      "command": {
+        "address": 78,
+        "values": [8]
+      }
+    },
+    {
+      "id": "home_start",
+      "stage": "08",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 15},
+        {"source_id": "TL-OP", "pdf_page": 10}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Isolated home start, no pre-clear. Internal rearm and final reference need evidence.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "home start",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D09"],
+      "command": {
+        "address": 78,
+        "values": [16]
+      }
+    },
+    {
+      "id": "normal_stop",
+      "stage": "04",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 11},
+        {"source_id": "TL-EX", "pdf_page": 10}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Isolated normal stop. Fresh stopped evidence required; ramp, torque and ordering unspecified.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "normal stop",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D06"],
+      "command": {
+        "address": 78,
+        "values": [32]
+      }
+    },
+    {
+      "id": "emergency_stop",
+      "stage": "04",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 11}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Isolated emergency stop. Fresh stopped evidence required; queue and arbitrary ramps excluded.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "emergency stop",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D06"],
+      "command": {
+        "address": 78,
+        "values": [64]
+      }
+    },
+    {
+      "id": "factory_restore",
+      "stage": "10",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Explicit destructive restore with independent backup, route back, safeguards and restart control.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "factory restore",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D02", "TL-D11"],
+      "command": {
+        "address": 79,
+        "values": [256]
+      }
+    },
+    {
+      "id": "save",
+      "stage": "10",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Explicit save excludes auto-zero words. Scope, time, endurance and restart survival unresolved.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "save",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D11"],
+      "command": {
+        "address": 79,
+        "values": [512]
+      }
+    },
+    {
+      "id": "clear_alarm",
+      "stage": "04",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-USER", "pdf_page": 23}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Explicit alarm clear. Check fresh raw alarm and status. LED counts 1?3 require restart according to source.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "clear alarm",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D10"],
+      "command": {
+        "address": 79,
+        "values": [768]
+      }
+    },
+    {
+      "id": "clear_position",
+      "stage": "04",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Stationary coordinate change invalidates reference. No mechanical-datum claim.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "clear position",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D09", "TL-D11"],
+      "command": {
+        "address": 79,
+        "values": [1024]
+      }
+    },
+    {
+      "id": "enable",
+      "stage": "04",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Explicit enable or shaft lock. Bit4 and power-up lock correspondence unqualified.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "enable",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D06", "TL-D11"],
+      "command": {
+        "address": 79,
+        "values": [1280]
+      }
+    },
+    {
+      "id": "release",
+      "stage": "04",
+      "fields": [],
+      "access": "ACTION",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Explicit release. Does not substitute for controlled stop.",
+      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "api_plan": "release",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D06", "TL-D11"],
+      "command": {
+        "address": 79,
+        "values": [1536]
+      }
+    },
+    {
+      "id": "physical_dip",
+      "stage": "10",
+      "fields": [],
+      "access": "EXTERNAL",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 9}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "SW1?4 station, SW5 baud, SW6 120 ohm termination.",
+      "activation": "Requires applicable physical fixture and independently observed wiring or state.",
+      "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
+      "api_plan": "physical dip",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D02"]
+    },
+    {
+      "id": "alarm_led",
+      "stage": "04",
+      "fields": [],
+      "access": "EXTERNAL",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 23}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Blink counts 1?5 in five-second groups. Codes 4?5 are resettable per LED table.",
+      "activation": "Requires applicable physical fixture and independently observed wiring or state.",
+      "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
+      "api_plan": "alarm led",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D10"]
+    },
+    {
+      "id": "position_di_start",
+      "stage": "07",
+      "fields": [],
+      "access": "EXTERNAL",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 11},
+        {"source_id": "TL-USER", "pdf_page": 12}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "DI0 function 12, DI1?4 selectors 14?17, rising edge.",
+      "activation": "Requires applicable physical fixture and independently observed wiring or state.",
+      "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
+      "api_plan": "position di start",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04", "TL-D07", "TL-D08"]
+    },
+    {
+      "id": "speed_di_start",
+      "stage": "07",
+      "fields": [],
+      "access": "EXTERNAL",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 13}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "DI0 function 13 with four selectors. Hold active to run.",
+      "activation": "Requires applicable physical fixture and independently observed wiring or state.",
+      "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
+      "api_plan": "speed di start",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D04", "TL-D07", "TL-D08"]
+    },
+    {
+      "id": "polarity_trigger",
+      "stage": "07",
+      "fields": [],
+      "access": "GUARDED",
+      "sources": [
+        {"source_id": "TL-OP", "pdf_page": 9},
+        {"source_id": "TL-EX", "pdf_page": 9},
+        {"source_id": "TL-EX", "pdf_page": 10}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Vendor examples change input polarity. A virtual input or ordinary motion command is not established.",
+      "activation": "Refuse dependent requests before TX while this behavior is unavailable.",
+      "failure_evidence": "No execution or completion claim.",
+      "api_plan": "polarity trigger",
+      "availability": "UNRESOLVED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D03", "TL-D04", "TL-D07"]
+    },
+    {
+      "id": "direct_serial_path",
+      "stage": "07",
+      "fields": [],
+      "access": "GUARDED",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 12},
+        {"source_id": "TL-USER", "pdf_page": 13}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "No independent serial slot-start opcode established.",
+      "activation": "Refuse dependent requests before TX while this behavior is unavailable.",
+      "failure_evidence": "No execution or completion claim.",
+      "api_plan": "direct serial path",
+      "availability": "UNSUPPORTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D07", "TL-D08"]
+    },
+    {
+      "id": "pause_resume_queue",
+      "stage": "06",
+      "fields": [],
+      "access": "GUARDED",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 19}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "No documented pause, resume, device queue or refresh/deadman contract.",
+      "activation": "Refuse dependent requests before TX while this behavior is unavailable.",
+      "failure_evidence": "No execution or completion claim.",
+      "api_plan": "pause resume queue",
+      "availability": "UNSUPPORTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D05", "TL-D06"]
+    },
+    {
+      "id": "torque_control",
+      "stage": "09",
+      "fields": [],
+      "access": "GUARDED",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 22}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Factory current fields do not document torque motion.",
+      "activation": "Refuse dependent requests before TX while this behavior is unavailable.",
+      "failure_evidence": "No execution or completion claim.",
+      "api_plan": "torque control",
+      "availability": "UNSUPPORTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D12"]
+    },
+    {
+      "id": "identity_mapping",
+      "stage": "03",
+      "fields": [],
+      "access": "GUARDED",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 5},
+        {"source_id": "TL-USER", "pdf_page": 15}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Raw version labels and model uncertainty preclude automatic identity mapping.",
+      "activation": "Refuse dependent requests before TX while this behavior is unavailable.",
+      "failure_evidence": "No execution or completion claim.",
+      "api_plan": "identity mapping",
+      "availability": "UNRESOLVED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D01", "TL-D13"]
+    },
+    {
+      "id": "bounded_scan",
+      "stage": "11",
+      "fields": [],
+      "access": "HOST",
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 15},
+        {"source_id": "TL-USER", "pdf_page": 24}
+      ],
+      "read_effect": "No operation readback or scan of action words.",
+      "behavior": "Use read-only probe, declared tuples and bounded scan. Return original family and responder evidence.",
+      "activation": "A bounded host operation that claims only its checked wire evidence.",
+      "failure_evidence": "Retain admitted tuple, exact frame expectations, exceptions and transport disposition.",
+      "api_plan": "bounded scan",
+      "availability": "NOT_STARTED",
+      "implementation": "NOT_IMPLEMENTED",
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D01", "TL-D02"]
+    }
+  ],
+  "issue_dispositions": {
+    "TL-D01": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 15}
+      ],
+      "reviewed": "Raw versions only. Hardware/software labels reverse across columns.",
+      "qualification": "OPEN"
+    },
+    "TL-D02": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 9},
+        {"source_id": "TL-USER", "pdf_page": 17}
+      ],
+      "reviewed": "DIP 1?15 or software mode. Stored range 0?254. Host unicast is 1?247. Activation, ACK route and restart unqualified.",
+      "qualification": "OPEN"
+    },
+    "TL-D03": {
+      "sources": [
+        {"source_id": "TL-EX", "pdf_page": 4},
+        {"source_id": "TL-EX", "pdf_page": 8},
+        {"source_id": "TL-EX", "pdf_page": 10},
+        {"source_id": "TL-EX", "pdf_page": 12},
+        {"source_id": "TL-USER", "pdf_page": 25},
+        {"source_id": "TL-USER", "pdf_page": 26}
+      ],
+      "reviewed": "Three bad CRCs; two malformed. Reject extra speed word and DI5/6. V27 bytes encode bits 0/4 while prose says 2/4.",
+      "qualification": "OPEN"
+    },
+    "TL-D04": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 8},
+        {"source_id": "TL-USER", "pdf_page": 16},
+        {"source_id": "TL-USER", "pdf_page": 17},
+        {"source_id": "TL-EX", "pdf_page": 8}
+      ],
+      "reviewed": "Five DI and two DO. Preserve surplus mask bits. Functions 0?5, 9, 10 by host policy. Printed 0?3 and listed function 11 remain a conflict.",
+      "qualification": "OPEN"
+    },
+    "TL-D05": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 15},
+        {"source_id": "TL-USER", "pdf_page": 19}
+      ],
+      "reviewed": "Position and home start without prior clear. Internal rearm, repeated busy start and combined control priority unqualified.",
+      "qualification": "OPEN"
+    },
+    "TL-D06": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 11},
+        {"source_id": "TL-USER", "pdf_page": 19}
+      ],
+      "reviewed": "Separate normal and emergency stop bits. Ramp, torque retention, JOG-clear effect and action latching need applicable evidence.",
+      "qualification": "OPEN"
+    },
+    "TL-D07": {
+      "sources": [
+        {"source_id": "TL-OP", "pdf_page": 9},
+        {"source_id": "TL-EX", "pdf_page": 9},
+        {"source_id": "TL-EX", "pdf_page": 10}
+      ],
+      "reviewed": "Input-polarity examples have physical input dependencies. No implicit trigger or limit reassignment.",
+      "qualification": "OPEN"
+    },
+    "TL-D08": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 11},
+        {"source_id": "TL-USER", "pdf_page": 12},
+        {"source_id": "TL-USER", "pdf_page": 13},
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-USER", "pdf_page": 20},
+        {"source_id": "TL-USER", "pdf_page": 21},
+        {"source_id": "TL-USER", "pdf_page": 22}
+      ],
+      "reviewed": "Tables establish 16 positions and speeds. Sixth position stride word is a gap. Position DI edge and held speed DI distinct.",
+      "qualification": "OPEN"
+    },
+    "TL-D09": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 4},
+        {"source_id": "TL-USER", "pdf_page": 10},
+        {"source_id": "TL-USER", "pdf_page": 11},
+        {"source_id": "TL-USER", "pdf_page": 14},
+        {"source_id": "TL-USER", "pdf_page": 16},
+        {"source_id": "TL-USER", "pdf_page": 17}
+      ],
+      "reviewed": "Encoder resolution, command subdivision and physical scale remain separate. Feedback interpretation depends on actual loop mode.",
+      "qualification": "OPEN"
+    },
+    "TL-D10": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 15},
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-USER", "pdf_page": 23}
+      ],
+      "reviewed": "Alarm codes 1?3 differ from LED counts. Clear acknowledgement does not independently prove a fault removed.",
+      "qualification": "OPEN"
+    },
+    "TL-D11": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 19},
+        {"source_id": "TL-OP", "pdf_page": 8},
+        {"source_id": "TL-OP", "pdf_page": 9},
+        {"source_id": "TL-OP", "pdf_page": 10},
+        {"source_id": "TL-EX", "pdf_page": 12}
+      ],
+      "reviewed": "Explicit save and restore. Auto-zero words excluded. Durability, timing, saved scope and restart effects unqualified.",
+      "qualification": "OPEN"
+    },
+    "TL-D12": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 22},
+        {"source_id": "TL-USER", "pdf_page": 23},
+        {"source_id": "TL-OP", "pdf_page": 13},
+        {"source_id": "TL-OP", "pdf_page": 14}
+      ],
+      "reviewed": "Loop mode restart rule established. Factory setter access and domains incomplete. Speed-node 2 description repeats node 1.",
+      "qualification": "OPEN"
+    },
+    "TL-D13": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 4},
+        {"source_id": "TL-USER", "pdf_page": 5},
+        {"source_id": "TL-USER", "pdf_page": 7},
+        {"source_id": "TL-OP", "pdf_page": 3},
+        {"source_id": "TL-OP", "pdf_page": 5}
+      ],
+      "reviewed": "Six candidates. Supply, shaft and current conflicts and actual model/revision need independent evidence.",
+      "qualification": "OPEN"
+    },
+    "TL-D14": {
+      "sources": [
+        {"source_id": "TL-USER", "pdf_page": 18},
+        {"source_id": "TL-USER", "pdf_page": 25},
+        {"source_id": "TL-EX", "pdf_page": 5}
+      ],
+      "reviewed": "Complete-pair admission derived from documented access, types and FC10. No global maximum, atomicity or measured timing inferred.",
+      "qualification": "OPEN"
+    },
+    "TL-D15": {
+      "sources": [
+        {"source_id": "TL-EX", "pdf_page": 5},
+        {"source_id": "TL-USER", "pdf_page": 25},
+        {"source_id": "TL-USER", "pdf_page": 26},
+        {"source_id": "TL-OP", "pdf_page": 18}
+      ],
+      "reviewed": "EX codes 01/02/03 and USER/OP codes 02/03/04. Retain raw exceptions; unknown ones cannot imply rejected execution.",
+      "qualification": "OPEN"
+    }
+  }
+}

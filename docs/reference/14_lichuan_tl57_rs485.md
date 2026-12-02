@@ -2,8 +2,8 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Research and prompt preparation only. No TL57-R profile implementation or
-hardware test is claimed.** Physical PDF page numbers below start at 1, not at
+**Stage 01 evidence and host policy reviewed. TL57-R implementation and hardware
+testing remain open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The
@@ -50,6 +50,11 @@ distinct 16-bit address rows** from TL-USER pp. 15-23, with source cells, Englis
 names, reviewed pair/range fields and a gap ledger through `0x0119`.
 It is not a C++ access allowlist: missing types, access semantics, default values,
 activation, tuning ranges and persistence remain unresolved, not zero.
+The [Stage 01 operation ledger](lichuan_tl57_rs485_operations.json) joins each
+operation's addresses to this transcription. It retains the individual field
+types, ranges, pair order, definition and source citations through that join.
+The operation rows record independent API plans, activation and persistence
+limits, failure evidence, implementation and physical status.
 Supplementary `semantic_sources` retain the explicit types/access in pp. 10-14;
 `default_sources` retain the eleven I/O defaults on p. 8 and two internal multi-position
 defaults on p. 12, plus the subdivision default 1000 on TL-EX pp. 7, 9 and
@@ -286,29 +291,35 @@ for every field and operation, not treating this transcription as implemented.
 
 ## Current source and integration boundary
 
-Rechecked on 15 November 2026 at MotorControl-RS `13cf955`, `src/Discovery.cpp` enumerates only ESS;
-`include/MotorControlRS/profiles/ess_rs/Codec.h` deliberately restricts ESS
-register windows and paired writes. `src/rtu/Frame.h` owns private bounded byte/CRC
-helpers. `examples/common/RtuBusOwner.h` supplies copied profile validators and
-retained outcomes; extend profile selection while retaining the same bus owner.
-An owner sequence identifier does not reserve an axis: the application must
-prevent conflicting operations/configuration changes across a multi-frame
-sequence. The same responsibility applies to external-trigger inhibition.
-The codec, reads, action, position, segments, runner and console tests under
-`test/` are the concrete integration/verification locations to inspect per stage.
+Stage 01 reviewed MotorControl-RS `7976d86`. The installed discovery inventory
+and concrete probe overloads cover ESS and LC57BK. TL57 will use
+`include/MotorControlRS/profiles/lichuan_tl57_rs485/` and namespace
+`MotorControlRS::Lichuan_TL57_RS485`. Profile inventory registration belongs to
+02b with a real probe. No TL57 enum or header was added in this stage.
 
-FieldCore-node was inspected read-only at `c40ea834`: `Rs485MotorModule.cpp`
-uses ESS-specific contexts and preparation, with an application requirement for
-finite freshness. `Rs485OwnerTransaction.h` has 21-byte TX and 192-byte RX capacity. TL57's
-published 13-byte pair writes fit that capacity; hypothetical larger windows must
-not be admitted merely because the standalone runner has 256-byte frame storage.
-The maximum reviewed contiguous FC03 reply is 101 bytes and fits that RX buffer.
-The 100-word device rejection threshold does not enlarge reviewed access. Current
-FieldCore tuples admit only 8N1, not TL57's 8N2/8E1/8O1 options. Consumer bounds
-must reject unsupported frames/tuples before submission. RX/result capacities
-and snapshot semantics need their own check. FieldCore's
-finite-freshness requirement can remain stricter than core policy. Do not edit
-FieldCore here or claim current integration is already manufacturer-generic.
+`src/rtu/Frame.h` supplies private byte order, CRC, checked envelope and echo
+validation. `src/ProbeEvidence.h` supplies correlation, time and retained probe
+evidence. ESS and LC57BK implement concrete codec access checks and owner
+validators. Their discovery and settings/motion contexts are examples with
+independent device semantics. `Units.h` supplies shared checked axis vocabulary.
+`DiscoveryApp.h` and `RtuBusOwner.h` route admitted profiles through one owner.
+`SequenceId` correlates work. The app owns axis conflicts and admission, and
+the caller establishes external-trigger inhibition. The existing codec,
+discovery and LC57BK mixed-owner tests exercise these boundaries.
+
+The standalone owner currently lends the runner 32-byte TX and 64-byte RX
+scratch. The 13-byte pair write and the seven-byte 02b probe reply fit. Longer
+application reads must fit the actual scratch capacity or wait for a separate
+capacity change. The runner's 256-byte storage bound alone does not supply
+the 101 bytes needed for the largest reviewed reply. Host timing is profile-scoped, including
+the ESS-only first-reply exception.
+
+FieldCore-node `b5ab02a9` was inspected read-only. `Rs485MotorModule.cpp` uses
+ESS contexts and finite freshness. `Rs485OwnerTransaction.h` provides 21-byte
+TX, 192-byte RX and admits 8N1 at 9600, 19200, 38400, 57600 and 115200 baud.
+The TL57 13-byte write and 101-byte reply fit those raw capacities. Software
+formats 8N2, 8E1 and 8O1 need separate consumer work. Frame fit establishes
+neither integration nor device support.
 
 The [promptset, including stage 02b](../prompts/lichuan_tl57_rs485/README.md) is independently
 executable after evidence review; it need not wait for LC57BK implementation.
@@ -353,6 +364,18 @@ pairs; soft-limit writability comes from the setting-range table on p. 18.
 No worked frame is required for every repeated slot. This policy permits neither
 gaps nor a claim of atomic application. FC06 admits reviewed writable single
 words, never pair halves; unresolved factory setters remain guarded.
+
+The [operation ledger](lichuan_tl57_rs485_operations.json) enumerates 123 ordinary
+FC06 setting addresses. The codec stage checks those raw address classes. Typed
+updates still enforce per-field ranges, sparse choices, activation and fixture
+admission. Commissioning words `0x0020/21/28` have a separate class with address
+values 1–247 and format/baud codes 0–3. Forced-output `0x001F` is explicit and
+uses only mapped bits 0–1. Control `0x004E` admits `0x0001/0003/0005/0007` for
+position and `0x0008/0010/0020/0040` for isolated JOG, home and stops.
+Auxiliary `0x004F` admits only `0x0100/0200/0300/0400/0500/0600`. The initial
+policy excludes zero action words, combined unrelated bits and factory setters,
+including `0x0100`. Read-only position `0x0008/09` is the 21st typed pair and
+stays outside the 20 writable pairs.
 
 V50/V51 at `0x00B0/2` are published FC10 speed-plus-ramp examples, not a pair.
 They remain wire-shape/CRC fixtures but are excluded by the initial pair-only

@@ -1,6 +1,7 @@
 # 02 — Implement checked TL57 RS485 codecs
 
-Follow the [execution contract](execution_contract.md) and stage 01 policy.
+Follow the [execution contract](execution_contract.md) and the frozen
+[Stage 01 policy and handoff](progress.md#stage-01-handoff).
 Read the existing ESS codec, private RTU helpers and actual codec tests first.
 
 1. Add bounded FC03/06/10 builders, request validators and expectation-bound reply

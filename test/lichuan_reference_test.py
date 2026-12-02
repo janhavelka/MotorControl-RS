@@ -457,6 +457,54 @@ class ResearchSchemaChecks(unittest.TestCase):
                 family.check_published_vectors(vectors, *args)
 
 
+class Tl57OperationPolicyChecks(unittest.TestCase):
+    def setUp(self):
+        self.ledger = checker.read_ledger(tl57.PREFIX, "operations")
+        self.registers = checker.read_ledger(tl57.PREFIX, "registers")
+        self.vectors = checker.read_ledger(tl57.PREFIX, "vectors")["vectors"]
+        self.sources = FamilyLedgerChecks.sources(tl57.PREFIX)
+        self.issues = checker.review_issue_ids("14_lichuan_tl57_rs485.md", "TL")
+
+    def check(self, ledger):
+        return tl57.check_operations(ledger, self.registers, self.vectors, self.sources, self.issues)
+
+    def test_complete_source_join_and_typed_pair_policy(self):
+        self.assertEqual(self.check(self.ledger), {"NOT_STARTED": 41, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+        policy = self.ledger["wire_policy"]
+        self.assertIn([176, 48], policy["fc03_runs"])
+        self.assertIn([8, 2], policy["typed_pairs"])
+        self.assertTrue(any(first <= 9 < first + count for first, count in policy["fc03_runs"]))
+        self.assertNotIn([9, 1], policy["typed_pairs"])
+        self.assertNotIn([8, 2], policy["fc10_pairs"])
+        self.assertEqual(policy["fc10_pairs"][-1], [170, 2])
+        self.assertEqual(len(policy["fc06_settings"]), 123)
+
+    def test_access_policy_rejects_gaps_pairs_and_side_effect_promotion(self):
+        for field, update in (
+                ("unicast", [0, 254]), ("fc03_max_words", 100), ("fc03_runs", [[176, 49]]),
+                ("typed_pairs", [[8, 1]]), ("fc10_pairs", [[55, 1], [176, 2]]),
+                ("fc06_settings", self.ledger["wire_policy"]["fc06_settings"] + [56, 256]),
+                ("fc06_outputs", {"31": {"range": [0, 7]}}), ("fc06_actions", {"78": [0, 9], "79": [256]})):
+            with self.subTest(field=field), patch.dict(self.ledger["wire_policy"], {field: update}):
+                with self.assertRaisesRegex(ValueError, "wire policy"):
+                    self.check(self.ledger)
+
+    def test_missing_fields_slots_provenance_and_unproven_status_are_rejected(self):
+        for operation, field, update in (
+                ("factory_filters_gains", "fields", [265]), ("position_slots", "fields", [85]),
+                ("speed_slots", "sources", [{"source_id": "TL-USER", "pdf_page": 13}]),
+                ("versions", "sources", [{"source_id": "TL-USER", "pdf_page": 27}]),
+                ("versions", "issues", []), ("save", "hardware", "PASS"),
+                ("wire_codec", "implementation", "IMPLEMENTED")):
+            item = next(o for o in self.ledger["operations"] if o["id"] == operation)
+            with self.subTest(operation=operation, field=field), patch.dict(item, {field: update}):
+                with self.assertRaises(ValueError):
+                    self.check(self.ledger)
+        with patch.dict(self.ledger["fixture_policy"], {"excluded_echoes": []}):
+            with self.assertRaisesRegex(ValueError, "fixture"):
+                self.check(self.ledger)
+
+
 class CommandLineChecks(unittest.TestCase):
     def test_candidate_metadata_cites_the_family_product_snapshot(self):
         for family, group, field, wrong_source in (
