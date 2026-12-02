@@ -174,7 +174,10 @@ LC57BK. [Stage 03](prompts/lichuan_tl57_rs485/progress.md#stage-03-handoff)
 adds typed state and configuration observations. [Stage 04](prompts/lichuan_tl57_rs485/progress.md#stage-04-handoff)
 adds six explicit actions with checked state evidence and urgent stop.
 [Stage 05](prompts/lichuan_tl57_rs485/progress.md#stage-05-handoff) delivers signed finite
-positioning through both ordinary firmware images. Stage 06 adds finite JOG. Stage 11 adds bounded TL57 scans.
+positioning through both ordinary firmware images.
+[Stage 06](prompts/lichuan_tl57_rs485/progress.md#stage-06-handoff) adds signed finite JOG with
+a host-dispatched normal stop and separate running and stopped observations.
+Stage 11 adds bounded TL57 scans.
 Advertised hardware support requires a qualified fixture.
 
 Other RS485 profiles require a concrete target and reviewed sources. CANopen

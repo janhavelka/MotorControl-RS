@@ -102,6 +102,10 @@ bool copyTl57ActionResult(uint32_t operationId, Probe::Tl57ActionResult& output)
 bool acknowledgeTl57ActionDelivery(uint32_t operationId);
 bool cancelTl57Action(uint32_t operationId);
 /** Submit a finite TL57 move with this endpoint's checked state and coordinate facts. */
+MotorControlRS::Status submitTl57Jog(const Tl57ProbeTarget&, const Probe::Tl57JogCommand&, uint32_t& operationId);
+bool copyTl57JogResult(uint32_t operationId, Probe::Tl57JogResult& output);
+bool acknowledgeTl57JogDelivery(uint32_t operationId);
+bool cancelTl57Jog(uint32_t operationId);
 MotorControlRS::Status submitTl57Move(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::PositionCommand&,
     const MotorControlRS::AxisConfig&, const MotorControlRS::AxisReference&,
     const MotorControlRS::Lichuan_TL57_RS485::PositionPrerequisites&, uint32_t& operationId);

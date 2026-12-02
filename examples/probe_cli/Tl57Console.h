@@ -3,6 +3,7 @@
 #include "../common/RtuBusOwner.h"
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Position.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h>
 
 namespace MotorControlRSExample { namespace Probe {
 constexpr const char* TL57_PROFILE_ID = "lichuan_tl57_rs485";
@@ -22,6 +23,25 @@ struct Tl57ReadResult {
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     uint32_t interruptingStopId = 0;
     bool stale = false;
+};
+struct Tl57JogCommand {
+    MotorControlRS::Lichuan_TL57_RS485::JogCommand native;
+    MotorControlRS::Lichuan_TL57_RS485::JogTiming timing;
+    MotorControlRS::VelocityRequest velocity;
+    MotorControlRS::AxisConfig axis;
+    uint16_t maximumRpm = 0, minimumRampMs = 0;
+    bool common = false, externalTriggersInhibited = false;
+};
+struct Tl57JogResult {
+    MotorControlRS::Lichuan_TL57_RS485::JogContext jog;
+    Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT, beforeRecoveryOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE, beforeRecoveryReason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    Rtu::RecoveryResult recovery;
+    uint64_t recoveryId = 0;
+    uint32_t recoveryOperationId = 0, recoveryGeneration = 0;
+    uint32_t interruptingStopId = 0, settledStopId = 0;
+    bool stale = false, stopHeld = false, attemptedRecovery = false;
 };
 struct Tl57MoveResult {
     MotorControlRS::Lichuan_TL57_RS485::MoveContext move;

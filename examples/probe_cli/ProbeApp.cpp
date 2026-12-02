@@ -195,10 +195,12 @@ struct App {
         Probe::Tl57ProbeResult result;
         Probe::Tl57ReadResult read;
         Probe::Tl57ActionResult action;
+        Probe::Tl57JogResult* jog = nullptr;
         Probe::Tl57MoveResult* move = nullptr;
         TL57::PreparedMove wire;
         bool settled = false, programmatic = false, cancelRequested = false, interactive = false;
     } tl57[TL57_RECORDS + Probe::TL57_STOP_OPERATIONS];
+    Probe::Tl57JogResult tl57Jogs[TL57_RECORDS];
     Probe::Tl57MoveResult tl57Moves[TL57_RECORDS];
     TL57::StateObservation tl57LastState;
     uint32_t tl57Generations[248] = {};
@@ -3442,6 +3444,10 @@ bool invalidatesMotion(const App::Record& record) {
     return false;
 }
 Probe::Action startRecovery(App&, uint32_t, bool, uint32_t&, uint32_t reservedId = 0);
+void tl57BeforeRecovery(App&, uint64_t);
+void tl57RecoveryStarted(App&, uint64_t, uint32_t);
+void tl57RememberRecovery(App&, const Rtu::RecoveryResult&);
+bool tl57OwesStop(const App&);
 void lc57BeforeRecovery(App&, uint64_t now);
 void lc57RecoveryStarted(App&, uint64_t id, uint32_t operation);
 void lc57RememberRecovery(App&, const Rtu::RecoveryResult&);
@@ -3828,6 +3834,7 @@ Probe::Action startRecovery(App& a, uint32_t commandId, bool automatic, uint32_t
         for (auto& record : a.records)
             if (record.stopRecoveryId == a.recovery.id) record.stopRecoveryResult = *finished;
         lc57RememberRecovery(a, *finished);
+        tl57RememberRecovery(a, *finished);
         if (!a.recovery.delivered) {
             a.recovery.retained = *finished;
             a.recoveryDisplaced = a.recovery;
@@ -3839,6 +3846,7 @@ Probe::Action startRecovery(App& a, uint32_t commandId, bool automatic, uint32_t
     for (auto& record : a.records)
         if (!terminal(a, record)) holdStop(a, record, now);
     lc57BeforeRecovery(a, now);
+    tl57BeforeRecovery(a, now);
     if (a.owner.recover(now, now + RECOVERY_BUDGET_US, id) != Rtu::RecoveryAdmission::ACCEPTED) return Probe::Action::FAILED;
     // Recovery invalidates the scan's saved generation, including work that
     // has not reached the owner yet. Settle any admitted query and restore the
@@ -3875,6 +3883,7 @@ Probe::Action startRecovery(App& a, uint32_t commandId, bool automatic, uint32_t
     a.recovery.id = id; a.recovery.commandId = commandId;
     a.recovery.operationId = reservedId ? reservedId : a.nextOperationId++;
     lc57RecoveryStarted(a, id, a.recovery.operationId);
+    tl57RecoveryStarted(a, id, a.recovery.operationId);
     a.recovery.deadlineUs = now + RECOVERY_BUDGET_US;
     a.recovery.automatic = a.recovery.delivered = automatic;
     a.recoveryGuardUntilUs = std::max(a.recoveryGuardUntilUs, now + RECOVER_US);
@@ -3901,7 +3910,7 @@ Probe::Action startRecovery(App& a, uint32_t commandId, bool automatic, uint32_t
 // recovery is admitted again. A run still staging (no start sent) is cancelled
 // as before.
 bool velocityOwesStop(const App& a) {
-    if (lc57VelocityOwesStop(a)) return true;
+    if (lc57VelocityOwesStop(a) || tl57OwesStop(a)) return true;
     for (const auto& record : a.records) {
         if (!record.operationId || record.kind != App::OperationKind::VELOCITY || terminal(a, record)) continue;
         const auto phase = record.velocity.phase;
@@ -3954,7 +3963,10 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         out.operationId = operationId; out.commandId = record->commandId; out.address = record->address;
         out.serialTuple = record->serialTuple; out.serialGeneration = record->serialGeneration;
         out.pending = !record->settled;
-        if (record->move) {
+        if (record->jog) {
+            record->jog->stale = !currentTl57(a, *record);
+            out.tl57Jog = record->jog;
+        } else if (record->move) {
             record->move->stale = !currentTl57(a, *record);
             out.tl57Move = record->move;
         } else if (record->action.action.operationId) {
@@ -4094,6 +4106,7 @@ Probe::Action cancel(void* context, uint32_t operationId) {
     if (!operationId) operationId = a.latestOperationId;
     if (operationId) if (auto* record = tl57Record(a, operationId)) {
         if (record->settled) return Probe::Action::ALREADY_TERMINAL;
+        if (record->jog && tl57MayBeJogging(a,*record)) return Probe::Action::UNSUPPORTED;
         record->cancelRequested = true;
         a.owner.cancelUnsent(record->requestId, uart.sample());
         return Probe::Action::OK;
@@ -4198,6 +4211,7 @@ Probe::Action release(void* context, uint32_t operationId) {
         const auto* evidence = a.owner.recoveryResult(a.recovery.id);
         if (!a.recovery.delivered || !evidence) return Probe::Action::BUSY;
         lc57RememberRecovery(a, *evidence);
+        tl57RememberRecovery(a, *evidence);
         if (!a.owner.releaseRecovery(a.recovery.id)) return Probe::Action::BUSY;
         a.recovery = App::Recovery(); return Probe::Action::OK;
     }
@@ -4490,6 +4504,7 @@ Probe::Host host(App* a) {
     h.startTl57Probe = startTl57Probe;
     h.startTl57Read = startTl57Read;
     h.startTl57Action = startTl57Action;
+    h.startTl57Jog = startTl57Jog;
     h.startTl57Move = startTl57Move;
     h.startLc57Probe = startLc57Probe;
     h.startLc57Read = startLc57Read;
@@ -4602,7 +4617,8 @@ void deliver(App& a) {
     for (auto& r : a.tl57) {
         if (!r.settled || r.delivered || r.programmatic) continue;
         r.interactive = a.console.humanResult(r.operationId);
-        const bool delivered = r.move ?
+        const bool delivered = r.jog ?
+            a.console.reportTl57Jog(r.commandId,r.address,r.operationId,*r.jog,&r.serialTuple,r.serialGeneration) : r.move ?
             a.console.reportTl57Move(r.commandId, r.address, r.operationId, *r.move, &r.serialTuple, r.serialGeneration) :
             r.action.action.operationId ?
             a.console.reportTl57Action(r.commandId, r.address, r.operationId, r.action, &r.serialTuple, r.serialGeneration) :
@@ -4890,6 +4906,27 @@ bool acknowledgeTl57ActionDelivery(uint32_t operationId) {
 bool cancelTl57Action(uint32_t operationId) {
     const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
     return record && record->action.action.operationId && cancel(app, operationId) == Probe::Action::OK;
+}
+MotorControlRS::Status submitTl57Jog(const Tl57ProbeTarget& target, const Probe::Tl57JogCommand& cmd, uint32_t& operation) {
+    const auto admission = app ? admitTl57Jog(*app,0,target,cmd,true,operation) : Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission,"TL57 JOG not admitted");
+}
+bool copyTl57JogResult(uint32_t operationId, Probe::Tl57JogResult& output) {
+    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    if (!record || !record->jog || !record->settled) return false;
+    output = *record->jog;
+    output.stale = !currentTl57(*app, *record);
+    return true;
+}
+bool acknowledgeTl57JogDelivery(uint32_t operationId) {
+    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    if (!record || !record->jog || !record->programmatic || !record->settled) return false;
+    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
+    return true;
+}
+bool cancelTl57Jog(uint32_t operationId) {
+    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    return record && record->jog && cancel(app, operationId) == Probe::Action::OK;
 }
 MotorControlRS::Status submitTl57Move(const Tl57ProbeTarget& target, const TL57::PositionCommand& request,
         const MotorControlRS::AxisConfig& axis, const MotorControlRS::AxisReference& reference,
@@ -5807,10 +5844,12 @@ void serviceApplication() {
         cancelInvalidInputStart(a, sampled);
         cancelInvalidLc57(a, sampled);
         for (auto& r : a.tl57) {
-            const bool expired = r.move && sampled >= dispatchDeadline(r.move->move);
+            const bool expired = (r.move && sampled >= dispatchDeadline(r.move->move)) ||
+                (r.jog && sampled >= dispatchDeadline(r.jog->jog));
             if (r.axisReserved && (expired || !currentTl57(a, r))) a.owner.cancelUnsent(r.requestId, sampled);
         }
         serviceLc57DueStops(a, sampled);
+        serviceTl57DueStops(a, sampled);
         const auto* previous = a.owner.activeExpectation();
         a.owner.service(sampled, recoveryReady);
         invalidateFactsForWrite(a, previous, sampled);

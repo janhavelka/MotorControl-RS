@@ -446,6 +446,199 @@ void closedMoveRoutes(bool cli, bool print) {
         }
     }
 }
+struct JogInput {
+    Tl57ProbeTarget target;
+    Probe::Tl57JogCommand cmd;
+};
+JogInput jogInput(bool common=false, uint32_t duration=140000) {
+    auto m=moveInput();
+    JogInput v; v.target=m.target;
+    v.cmd.native.rpm=-100; v.cmd.native.accelerationMs=20; v.cmd.native.decelerationMs=30;
+    v.cmd.native.durationUs=duration; v.cmd.maximumRpm=200; v.cmd.minimumRampMs=10;
+    v.cmd.externalTriggersInhibited=true; v.cmd.common=common; v.cmd.axis=m.axis;
+    v.cmd.velocity.value=Rational(-100); v.cmd.velocity.durationUs=duration;
+    v.cmd.velocity.configurationGeneration=m.axis.generation;
+    v.cmd.velocity.ramp=VelocityRamp::VERIFIED_CONFIGURED; v.cmd.velocity.stop.behavior=StopBehavior::PROFILE_NORMAL;
+    return v;
+}
+uint32_t startJog(const JogInput& v, bool cli) {
+    uint32_t id=0;
+    if (!cli) { assert(submitTl57Jog(v.target,v.cmd,id)); return id; }
+    command(std::string("@220 tl57 ")+(v.cmd.common ? "velocity" : "jog")+" -100 20 30 "+
+        std::to_string(v.cmd.native.durationUs/1000)+" 200 10 triggers-inhibited 2");
+    contains("accepted"); return app->latestOperationId;
+}
+void waitJogTx(unsigned before) {
+    for (unsigned i=0;i<350000 && hardware.writes==before;++i) step();
+    waitReadTx(before);
+}
+Probe::Tl57JogResult finishJog(uint32_t id) {
+    Probe::Tl57JogResult result;
+    for (unsigned i=0;i<350000;++i) {
+        if (copyTl57JogResult(id,result)) return result;
+        step();
+    }
+    assert(false && "JOG did not settle"); return result;
+}
+void jogReply(unsigned phase,unsigned before) {
+    waitJogTx(before);
+    switch (phase) {
+    case 0: writeFrame(before,2,48,uint16_t(-100)); break;
+    case 1: writeFrame(before,2,49,20); break;
+    case 2: writeFrame(before,2,50,30); break;
+    case 3: readReply(before,48,3,{uint16_t(-100),20,30}); return;
+    case 4: readReply(before,4,7,{0,0,0,0,0,0,0}); return;
+    case 5: writeFrame(before,2,78,8); break;
+    case 6: readReply(before,4,7,{4,0,0,0,0,0,uint16_t(-98)}); return;
+    case 7: writeFrame(before,2,78,32); break;
+    case 8: readReply(before,4,7,{0,0,0,0,0,0,0}); return;
+    default: assert(false);
+    }
+    actionReply(hardware.tx);
+}
+void jogRoutes(bool cli, bool print, uint32_t duration=140000) {
+    for (const bool common : {false,true}) {
+        auto v=jogInput(common,duration); const auto id=startJog(v,cli);
+        if (cli) { command("@221 result "+std::to_string(id)); contains("pending"); printOutput(print); }
+        for (unsigned i=0;i<6;++i) jogReply(i,i+1);
+        unsigned sent=7;
+        for (;;) {
+            waitJogTx(sent);
+            if (hardware.tx==frame({2,6,0,78,0,32})) break;
+            jogReply(6,sent++);
+        }
+        jogReply(7,sent++); jogReply(8,sent++);
+        const auto result=finishJog(id);
+        assert(result.jog.state==ActionState::SUCCEEDED && result.jog.runningObserved && !result.jog.needsStop &&
+            result.jog.stop.completion==ActionCompletion::OBSERVED && hardware.writes==sent);
+        if (cli) {
+            for (unsigned i=0;i<1000;++i) step();
+            contains("stopped_observed"); printOutput(print);
+            command("@222 result "+std::to_string(id)); contains("stopped_observed"); printOutput(print);
+            command("@223 release "+std::to_string(id));
+        } else {
+            assert(!releaseOperation(id) && acknowledgeTl57JogDelivery(id) && releaseOperation(id));
+        }
+    }
+}
+void interruptJog(bool cli) {
+    for (int phase=-1;phase<=6;++phase) {
+        auto v=jogInput(); const auto id=startJog(v,cli);
+        unsigned sent=1;
+        for (int i=0;i<phase;++i) jogReply(unsigned(i),sent++);
+        if (phase>=0) waitJogTx(sent);
+        uint32_t stop;
+        if (cli) { command("@224 tl57 stop emergency 2"); contains("accepted"); stop=app->latestOperationId; }
+        else stop=submitAction(actionRequest(ActionKind::STOP,true));
+        // A console command can arrive after the first setup byte has left.
+        if (phase>=0 || hardware.tx==frame({2,6,0,48,255,156})) jogReply(phase<0 ? 0u : unsigned(phase),sent++);
+        waitJogTx(sent); writeFrame(sent++,2,78,64); actionReply(hardware.tx);
+        readReply(sent++,4,7,{0,0,0,0,0,0,0});
+        const auto stopped=finishAction(stop);
+        const auto run=finishJog(id);
+        assert(run.interruptingStopId==stop && run.settledStopId==stop &&
+            stopped.interruptedOperationId==id && stopped.action.completion==ActionCompletion::OBSERVED &&
+            run.jog.outcome==ActionOutcome::CANCELLED && hardware.writes==sent);
+    }
+}
+void refusedJog() {
+    auto v=jogInput();
+    uint32_t refused=0;
+    writeResponseConfirmed=false;
+    assert(!submitTl57Jog(v.target,v.cmd,refused) && !refused && hardware.writes==1);
+    writeResponseConfirmed=true;
+    // Fill the independent urgent records with genuine retained stop results.
+    for (unsigned i=0;i<Probe::TL57_STOP_OPERATIONS;++i) {
+        Tl57ProbeTarget other;
+        assert(inspectTl57ProbeTarget(3,other));
+        uint32_t stop=0; const unsigned before=hardware.writes;
+        assert(submitTl57Action(other,actionRequest(ActionKind::STOP,false),stop));
+        writeFrame(before,3,78,32); actionReply(hardware.tx);
+        waitReadTx(before+1); actionReply(frame({3,3,14,0,0,0,0,0,0,0,0,0,0,0,0,0,0}));
+        assert(finishAction(stop).action.completion==ActionCompletion::OBSERVED);
+    }
+    const auto writes=hardware.writes;
+    assert(!submitTl57Jog(v.target,v.cmd,refused) && hardware.writes==writes);
+    command("@231 tl57 jog -100 20 30 140 200 10 triggers-inhibited 2");
+    contains("results_full"); assert(hardware.writes==writes);
+}
+void jogStopWindow() {
+    // Character noise delays the first stop write before any byte is accepted.
+    for (bool loseStop : {false,true}) {
+        auto v=jogInput(); const auto id=startJog(v,false);
+        for (unsigned i=0;i<7;++i) jogReply(i,i+1);
+        auto* record=tl57Record(*app,id);
+        while (!record->jog->jog.runningObserved) step();
+        const auto due=record->jog->jog.stopDueUs, deadline=record->jog->jog.deadlineUs;
+        advanceHardware(due); serviceApplication();
+        scheduleReply(hardware.time+1000,std::vector<uint8_t>(180,0x55),261,900);
+        waitJogTx(8);
+        assert(hardware.tx==frame({2,6,0,78,0,32}));
+        if (!loseStop) { actionReply(hardware.tx); jogReply(8,9); }
+        const auto result=finishJog(id);
+        assert(result.stopHeld && result.recovery.id && result.recovery.outcome==Rtu::RecoveryOutcome::RECOVERED &&
+            result.beforeRecoveryReason==Rtu::Reason::BUS_TIMEOUT && result.jog.stopDueUs==due && result.jog.deadlineUs==deadline &&
+            result.jog.stop.execution==(loseStop ? ActionExecution::UNKNOWN : ActionExecution::ACKNOWLEDGED) &&
+            hardware.writes==(loseStop ? 9u : 10u));
+    }
+    auto v=jogInput(); const auto id=startJog(v,false);
+    for (unsigned i=0;i<7;++i) jogReply(i,i+1);
+    auto* r=tl57Record(*app,id);
+    while (!r->jog->jog.runningObserved) step();
+    advanceHardware(r->jog->jog.stopDispatchDeadlineUs+1); serviceApplication();
+    auto result=finishJog(id);
+    assert(result.jog.serviceMissed && result.jog.needsStop && result.jog.stop.execution==ActionExecution::NOT_TRANSMITTED &&
+        !result.jog.status && hardware.writes==8);
+}
+void lostJog() {
+    for (int loss : {5,6,7}) {
+        auto v=jogInput(); const auto id=startJog(v,false);
+        for (int i=0;i<loss;++i) jogReply(unsigned(i),unsigned(i+1));
+        unsigned sent=unsigned(loss+1);
+        waitJogTx(sent++);
+        if (loss==7) {
+            // The final poll count depends on duration; let any pending read complete.
+            while (hardware.tx[1]==3) { jogReply(6,sent-1); waitJogTx(sent++); }
+            assert(hardware.tx==frame({2,6,0,78,0,32}));
+        }
+        assert(!cancelTl57Jog(id));
+        if (loss!=7) {
+            jogReply(7,sent++); jogReply(8,sent++);
+        }
+        const auto result=finishJog(id);
+        assert(!result.jog.status && hardware.writes==sent);
+        if (loss==7) {
+            assert(!result.recoveryId && result.jog.stop.execution==ActionExecution::UNKNOWN && result.jog.needsStop);
+            assert(acknowledgeTl57JogDelivery(id) && !releaseOperation(id));
+            uint32_t recovery=0;
+            assert(recover(app,0,recovery)==Probe::Action::OK);
+            for (unsigned i=0;i<350000 && app->owner.recovering();++i) step();
+            const auto stop=submitAction(actionRequest(ActionKind::STOP,true));
+            writeFrame(sent++,2,78,64); actionReply(hardware.tx);
+            readReply(sent++,4,7,{0,0,0,0,0,0,0});
+            assert(finishAction(stop).interruptedOperationId==id);
+            assert(finishJog(id).settledStopId==stop && releaseOperation(id) && hardware.writes==sent);
+        } else {
+            assert(result.recoveryId && result.recovery.outcome==Rtu::RecoveryOutcome::RECOVERED &&
+                result.jog.stop.completion==ActionCompletion::OBSERVED && !result.jog.needsStop);
+            assert(result.jog.setup[5].execution==(loss==5 ? ActionExecution::UNKNOWN : ActionExecution::ACKNOWLEDGED));
+        }
+    }
+    // A transmitted trigger whose TX cannot settle cannot earn another stop budget.
+    auto hung=jogInput(); auto hungId=startJog(hung,false);
+    for (unsigned i=0;i<5;++i) jogReply(i,i+1);
+    hardware.txCharacterUs=0;
+    waitJogTx(6);
+    auto stalled=finishJog(hungId);
+    assert(stalled.jog.needsStop && stalled.jog.setup[5].execution==ActionExecution::UNKNOWN &&
+        stalled.attemptedRecovery && stalled.jog.stop.execution==ActionExecution::NOT_TRANSMITTED && hardware.writes==7);
+    auto v=jogInput(); auto id=startJog(v,false); auto other=v.cmd;
+    other.native.rpm=100;
+    uint32_t refused=0; assert(!submitTl57Jog(v.target,other,refused));
+    assert(cancelTl57Jog(id) && finishJog(id).jog.outcome==ActionOutcome::CANCELLED && hardware.writes==1);
+    v=jogInput(); changeBaud(19200); changeBaud(38400);
+    assert(inspectTl57ProbeTarget(2,v.target) && !submitTl57Jog(v.target,v.cmd,refused) && hardware.writes==1);
+}
 void interruptMove() {
     for (int phase=-2;phase<=8;++phase) {
         auto v=moveInput(); uint32_t id=0;
@@ -503,6 +696,10 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--read-transcript") { consoleReads(true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--action-transcript") { actionRoutes(true, true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--move-transcript") { moveRoute(true,true); closedMoveRoutes(true,true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--jog-transcript") { jogRoutes(true,true); return 0; }
+    for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
+    jogRoutes(true,false);
+    interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
     moveRoute(false,false); moveRoute(true,false);
     closedMoveRoutes(false,false); closedMoveRoutes(true,false);
     interruptMove();

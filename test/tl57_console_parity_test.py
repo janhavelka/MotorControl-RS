@@ -137,8 +137,34 @@ def move_transcript(executable):
     return results
 
 
+def jog_transcript(executable):
+    lines = subprocess.check_output([executable, "--jog-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    terminal = []
+    for item in events:
+        if "jog_rpm" not in item:
+            continue
+        bench.tl57.check_jog(item, item["pending"])
+        if item["type"] == "tl57_jog":
+            terminal.append(item)
+        elif not item["pending"]:
+            assert item["stop_steps"] == terminal[-1]["stop_steps"]
+    assert len(terminal) == 2 and terminal[0] == terminal[1]
+    result = terminal[0]
+    for forged in (dict(result, stop_steps=result["stop_steps"][:1]), dict(result, jog_rpm=100),
+                   dict(result, activity_hex=""), dict(result, stop_execution="unknown")):
+        try:
+            bench.tl57.check_jog(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("invalid TL57 JOG witness accepted")
+    return terminal
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
     assert action_transcript(sys.argv[1]) == action_transcript(sys.argv[2])
+    assert jog_transcript(sys.argv[1]) == jog_transcript(sys.argv[2])
     assert move_transcript(sys.argv[1]) == move_transcript(sys.argv[2])

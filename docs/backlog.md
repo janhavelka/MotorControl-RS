@@ -1045,6 +1045,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
   through the ordinary owner. Physical stop, latch, shaft lock and restart behavior remain untested.
 - [x] Deliver [TL57 finite signed position moves](prompts/lichuan_tl57_rs485/progress.md#stage-05-handoff)
   with checked setup, bounded completion observations and urgent stop. Fixture calibration and physical motion remain open.
+- [x] Deliver [finite TL57 JOG and velocity](prompts/lichuan_tl57_rs485/progress.md#stage-06-handoff)
+  with staged signed RPM, native ramps, bounded stop recovery and checked post-stop state.
+- [ ] Qualify finite JOG separately on an identified TL57 fixture. Measure direction, speed, ramp and stop response,
+  control-word latching and subsequent starts. DI-triggered speed/path behavior remains in stages 07/09.
 - [ ] Add bounded TL57 scanning in stage 11.
 - [ ] Develop CANopen in a separate future library, initially the verified
   CL86-C subset, after obtaining firmware-matched manual/EDS and transport

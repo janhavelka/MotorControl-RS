@@ -68,7 +68,42 @@ stale result retains its wire evidence. A successful configuration result
 covers several transactions with an enclosing acquisition span.
 [Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#stage-03-handoff).
 
-### Finite TL57 positioning
+### Finite TL57 JOG and velocity
+
+Read `tl57 read state [ADDRESS]` first. The ordinary owner requires a fresh
+stationary sample from the same endpoint, serial tuple and configuration.
+The external-trigger declaration applies through setup and start. Both commands
+stage signed motor RPM and positive native ramp times, verify the readback
+and check stationary state again before starting.
+
+```text
+tl57 jog SIGNED_RPM ACCEL_MS DECEL_MS DURATION_MS MAX_RPM MIN_RAMP_MS triggers-inhibited [ADDRESS]
+tl57 velocity SIGNED_RPM ACCEL_MS DECEL_MS DURATION_MS MAX_RPM MIN_RAMP_MS triggers-inhibited [ADDRESS]
+```
+
+`jog` uses the native command. `velocity` uses the common finite request with
+verified native ramps and a profile-normal stop. The application API also accepts
+checked common velocity units. Neither route supports continuous operation, live
+speed changes, reversal while moving, blending, pause/resume, a device queue,
+a drive watchdog or generic acceleration mapping. Run a separate finite command
+after a new stationary read to change direction. `tl57 release` is a distinct action.
+
+Duration starts at admission and includes setup. Console limits are 1–6400 ms,
+with up to 64 polls at 100 ms intervals. CLI freshness is five seconds. The
+prepared stop has a 1500 ms dispatch window after expiry. The owner must keep
+servicing the sequence, including settling an already-transmitted frame. A lost
+start or poll can bring the stop forward. The stop may take one bounded bus
+recovery if it has sent zero bytes. A partially transmitted stop keeps an unknown
+outcome. An outstanding stop obligation keeps the axis reserved. An explicit
+`tl57 stop normal|emergency` can interrupt the run or settle that obligation.
+
+`result ID` reports setup evidence, signed running feedback, stop
+acknowledgement and the fresh post-stop state separately. The actual run speed
+may differ from requested RPM. Success requires observed running in the requested
+direction and a checked post-stop sample with running clear and speed zero.
+Expiry alone establishes neither. `health` remains the host's cached report.
+
+## Finite TL57 positioning
 
 Use `tl57 read state ADDRESS` before `tl57 move`. The console uses its latest
 checked TL57 state sample. The address, tuple and generations must match.

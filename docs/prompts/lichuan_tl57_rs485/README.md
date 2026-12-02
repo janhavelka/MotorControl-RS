@@ -1,7 +1,7 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-Prepared 23 October 2026. **Stages 01, 02, 02b, 03, 04 and 05 are software complete. The checked codec,
-ordinary responder probe, typed observations, explicit actions and finite signed moves are available. Stages 06–12 are NOT STARTED.
+Prepared 23 October 2026. **Stages 01, 02, 02b, 03, 04, 05 and 06 are software complete. The checked codec,
+ordinary responder probe, typed observations, explicit actions, finite signed moves and finite JOG are available. Stages 07–12 are NOT STARTED.
 Hardware is NOT TESTED and no TL57 fixture has been identified.**
 See the [stage handoff](progress.md).
 

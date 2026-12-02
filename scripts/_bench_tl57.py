@@ -23,6 +23,75 @@ def check_probe(item, address, pending):
                        ("8N1", "8N2", "8E1", "8O1"), (1, 2, 3, 4), 0)
 
 
+def check_jog(item, pending):
+    """Match finite JOG execution and stopped-state claims to the retained RTU replies."""
+    def require(ok, why):
+        if not ok:
+            raise BenchError("tl57 jog: " + why)
+
+    def wire(value):
+        require(isinstance(value, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,23}", value), "invalid wire hex")
+        return bytes.fromhex(value)
+
+    address, rpm = item.get("address"), item.get("jog_rpm")
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and type(address) is int and
+            0 < address <= 247 and type(rpm) is int and 0 < abs(rpm) <= 3000, "invalid target or speed")
+    duration, due, dispatch, deadline = (item.get(k) for k in
+                                         ("duration_us", "stop_due_us", "stop_dispatch_deadline_us", "deadline_us"))
+    require(all(type(x) is int for x in (duration, due, dispatch, deadline)) and
+            0 < duration <= due < dispatch < deadline, "invalid finite deadlines")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and "stop_steps" not in item, "invalid pending JOG")
+        return
+    setup, stops = item.get("setup"), item.get("stop_steps")
+    require(isinstance(setup, list) and len(setup) <= 6 and isinstance(stops, list) and len(stops) <= 2,
+            "invalid sequence length")
+    require(all(isinstance(s, dict) for s in setup + stops), "invalid wire evidence")
+    execution = setup[5].get("execution") if len(setup) == 6 else "not_transmitted"
+    require(item.get("execution") == execution and type(item.get("stale")) is bool and
+            item.get("ok") is (item.get("outcome") == "observed" and not item["stale"]), "invalid run disposition")
+    last_time = 0
+    values = []
+    for i, step in enumerate(setup):
+        require(isinstance(step, dict) and step.get("reg") == (48, 49, 50, 48, 4, 78)[i], "wrong JOG step")
+        rx = wire(step.get("rx_hex"))
+        reg, val = step["reg"], step.get("value")
+        if i < 3 or i == 5:
+            require(type(val) is int and (val == (rpm & 65535) if i == 0 else
+                    val == 8 if i == 5 else 0 < val <= 2000), "invalid JOG word")
+            values.append(val)
+        if i + 1 < len(setup) or step.get("execution") == "acknowledged" or item["outcome"] == "observed":
+            require(step.get("confirmed") is True and step.get("hi", 0) > last_time and wire_crc(rx) == 0, "unchecked setup")
+            last_time = step["hi"]
+            if i < 3 or i == 5:
+                require(step["execution"] == "acknowledged" and len(rx) == 8 and
+                        rx[:6] == bytes((address, 6, 0, reg)) + val.to_bytes(2, "big"), "wrong write echo")
+            elif i == 3:
+                require(len(rx) == 11 and rx[:-2] == bytes((address, 3, 6)) +
+                        b"".join(v.to_bytes(2, "big") for v in values), "JOG readback differs")
+            else:
+                require(len(rx) == 19 and rx[:3] == bytes((address, 3, 14)) and
+                        not rx[4] & 108 and rx[5:7] == rx[15:17] == bytes(2), "invalid pre-start state")
+    if item.get("running_observed"):
+        raw = wire(item.get("activity_hex"))
+        require(len(setup) == 6 and execution == "acknowledged" and len(raw) == 19 and wire_crc(raw) == 0 and
+                raw[:3] == bytes((address, 3, 14)) and raw[4] & 4 and
+                rpm * int.from_bytes(raw[15:17], "big", signed=True) > 0 and
+                setup[5]["hi"] < item["activity_lo"] <= item["activity_hi"], "missing signed running evidence")
+    if item.get("stopped_observed"):
+        require(len(stops) == 2 and item.get("stop_execution") == "acknowledged" and item["stop_outcome"] == "observed",
+                "stop outcome differs")
+        ack, state = (wire(s.get("rx_hex")) for s in stops)
+        require(all(s.get("confirmed") is True and s.get("tx_accepted") == 8 for s in stops) and
+                len(ack) == 8 and ack[:6] == bytes((address, 6, 0, 78, 0, 32)) and wire_crc(ack) == 0 and
+                len(state) == 19 and state[:3] == bytes((address, 3, 14)) and wire_crc(state) == 0 and
+                not state[4] & 4 and state[15:17] == bytes(2) and stops[0]["hi"] < stops[1]["lo"] <= stops[1]["hi"] <= deadline,
+                "invalid stopped-state evidence")
+    if item["outcome"] == "observed":
+        require(item.get("running_observed") is True and item.get("stopped_observed") is True and
+                item.get("stop_required") is False and item.get("service_missed") is False, "unobserved finite completion")
+
+
 def check_move(item, pending):
     """Check finite-position disposition against the retained wire transactions."""
     def require(ok, message):

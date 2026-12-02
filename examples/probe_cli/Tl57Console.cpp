@@ -111,6 +111,9 @@ void Console::familyProbeRoute(uint32_t id, char** args, std::size_t count, cons
 void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     const bool stop = count && !std::strcmp(args[0], "stop");
     if (outputPending() && !stop) { ++inputDropped_; return; }
+    if (count && (!std::strcmp(args[0],"jog") || !std::strcmp(args[0],"velocity"))) {
+        tl57JogRoute(id,args,count); return;
+    }
     if (count && !std::strcmp(args[0], "move")) { tl57MoveRoute(id, args, count); return; }
     if (count && (stop || !std::strcmp(args[0], "enable") || !std::strcmp(args[0], "release") ||
         !std::strcmp(args[0], "clear-alarm") || !std::strcmp(args[0], "clear-position"))) {
@@ -148,6 +151,109 @@ void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     const Action result = available ? host_.startTl57Read(host_.context, id, target, kind, operation) : Action::BUSY;
     if (result == Action::OK) track(id, operation);
     action(id, "tl57-read", result, target, operation, false, 0, false, TL57_PROFILE_ID);
+}
+
+void Console::tl57JogRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-jog";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-jog\",\"ok\":true,"
+            "\"usage\":\"tl57 jog|velocity SIGNED_RPM ACCEL_MS DECEL_MS DURATION_MS MAX_RPM MIN_RAMP_MS triggers-inhibited [ADDRESS]\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    MotorControlRS::Rational rpm;
+    uint32_t accel, decel, duration, maxRpm, minRamp, address = selectedAddress();
+    if ((count != 8 && count != 9) || !parseExactNumber(args[1],rpm) ||
+        rpm.denominator != 1 || rpm.numerator < -3000 || rpm.numerator > 3000 ||
+        !ConsoleNumbers::number(args[2],accel) || accel > 2000 ||
+        !ConsoleNumbers::number(args[3],decel) || decel > 2000 ||
+        !ConsoleNumbers::number(args[4],duration) || !duration || duration > UINT32_MAX/1000 ||
+        !ConsoleNumbers::number(args[5],maxRpm) || maxRpm > 3000 ||
+        !ConsoleNumbers::number(args[6],minRamp) || minRamp > 2000 ||
+        std::strcmp(args[7],"triggers-inhibited") || (count == 9 && !ConsoleNumbers::number(args[8],address)) ||
+        !address || address > 247) { error(id,name,"invalid_jog_parameters",TL57_PROFILE_ID); return; }
+    Tl57JogCommand cmd;
+    cmd.native.rpm = static_cast<int16_t>(rpm.numerator);
+    cmd.native.accelerationMs = accel; cmd.native.decelerationMs = decel; cmd.native.durationUs = duration*1000;
+    cmd.maximumRpm = maxRpm; cmd.minimumRampMs = minRamp; cmd.externalTriggersInhibited = true;
+    cmd.common = !std::strcmp(args[0],"velocity");
+    if (cmd.common) {
+        cmd.velocity.value = rpm; cmd.velocity.durationUs = cmd.native.durationUs;
+        cmd.velocity.stop.behavior = MotorControlRS::StopBehavior::PROFILE_NORMAL;
+        cmd.velocity.ramp = MotorControlRS::VelocityRamp::VERIFIED_CONFIGURED;
+    }
+    if (!host_.startTl57Jog) { error(id,name,"unavailable",TL57_PROFILE_ID); return; }
+    beginWork();
+    uint32_t operation = 0;
+    const auto target = static_cast<uint8_t>(address);
+    const auto result = availableSlot() == OUTSTANDING_SLOTS ? Action::BUSY :
+        host_.startTl57Jog(host_.context,id,target,cmd,operation);
+    if (result == Action::OK) track(id,operation);
+    action(id,name,result,target,operation,false,0,false,TL57_PROFILE_ID);
+}
+bool Console::reportTl57Jog(uint32_t id, uint8_t address, uint32_t operationId, const Tl57JogResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    return reportFamilyResult(id,address,operationId,result,serial,generation,&Console::formatTl57Jog);
+}
+bool Console::formatTl57Jog(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Tl57JogResult& result, bool inspection, bool pending) noexcept {
+    const auto& j = result.jog;
+    std::size_t used = 0;
+    if (!append(output_,sizeof(output_),used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,"
+        "\"address\":%u,\"pending\":%s,\"jog_rpm\":%d,\"duration_us\":%lu,\"stop_due_us\":%llu,"
+        "\"stop_dispatch_deadline_us\":%llu,\"deadline_us\":%llu",
+        inspection ? "reply" : "tl57_jog",TL57_PROFILE_ID,static_cast<unsigned long>(id),inspection ? "result" : "tl57-jog",
+        static_cast<unsigned long>(commandId),static_cast<unsigned long>(operationId),address,boolean(pending),
+        int(j.command.rpm),static_cast<unsigned long>(j.command.durationUs),static_cast<unsigned long long>(j.stopDueUs),
+        static_cast<unsigned long long>(j.stopDispatchDeadlineUs),static_cast<unsigned long long>(j.deadlineUs))) return false;
+    if (pending) {
+        if (!append(output_,sizeof(output_),used,",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        const auto appendWire = [&](const Tl::ActionStepObservation& s) {
+            char raw[2*sizeof(s.raw)+1]; hex(s.raw,s.length,raw,sizeof(raw));
+            return append(output_,sizeof(output_),used,
+                "{\"reg\":%u,\"value\":%u,\"rx_hex\":\"%s\",\"tx_accepted\":%u,\"confirmed\":%s,\"lo\":%llu,\"hi\":%llu}",
+                s.reg,s.value,raw,static_cast<unsigned>(s.txAccepted),boolean(s.responseConfirmed && s.qualified),
+                static_cast<unsigned long long>(s.earliestUs),static_cast<unsigned long long>(s.latestUs));
+        };
+        if (!append(output_,sizeof(output_),used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"detail\":%ld,\"execution\":\"%s\",\"running_observed\":%s,"
+            "\"stop_outcome\":\"%s\",\"stop_execution\":\"%s\",\"stopped_observed\":%s,\"stop_required\":%s,"
+            "\"service_missed\":%s,\"recovery_operation_id\":%lu,\"recovered\":%s,\"stop_held\":%s,\"recovery_attempted\":%s,"
+            "\"recovery_id\":%llu,\"before_recovery_outcome\":\"%s\",\"before_recovery_reason\":\"%s\","
+            "\"interrupting_stop_id\":%lu,\"settled_stop_id\":%lu,\"owner_outcome\":\"%s\",\"reason\":\"%s\",\"setup\":[",
+            boolean(!result.stale && j.state == MotorControlRS::ActionState::SUCCEEDED),boolean(result.stale),
+            motorOutcome(j.outcome),static_cast<long>(j.status.detail),executionName(j.setup[5].execution),boolean(j.runningObserved),
+            motorOutcome(j.stop.outcome),executionName(j.stop.execution),boolean(j.stop.completion == MotorControlRS::ActionCompletion::OBSERVED),
+            boolean(j.needsStop && !result.settledStopId),boolean(j.serviceMissed),static_cast<unsigned long>(result.recoveryOperationId),
+            boolean(result.recovery.id && result.recovery.outcome == Rtu::RecoveryOutcome::RECOVERED),boolean(result.stopHeld),
+            boolean(result.attemptedRecovery),static_cast<unsigned long long>(result.recoveryId),
+            result.stopHeld ? outcomeName(result.beforeRecoveryOutcome) : "none",Rtu::reasonName(result.beforeRecoveryReason),
+            static_cast<unsigned long>(result.interruptingStopId),static_cast<unsigned long>(result.settledStopId),
+            outcomeName(result.outcome),Rtu::reasonName(result.reason))) return false;
+        for (const auto& s : j.setup) {
+            if (!s.reg) break;
+            char raw[2*sizeof(s.raw)+1]; hex(s.raw,s.length,raw,sizeof(raw));
+            if (!append(output_,sizeof(output_),used,
+                "%s{\"reg\":%u,\"value\":%u,\"rx_hex\":\"%s\",\"execution\":\"%s\",\"confirmed\":%s,\"tx_accepted\":%u,\"transport_detail\":%ld,\"hi\":%llu}",
+                &s==j.setup ? "" : ",",s.reg,s.value,raw,executionName(s.execution),boolean(s.responseConfirmed && s.qualified),
+                static_cast<unsigned>(s.txAccepted),static_cast<long>(s.transportDetail),
+                static_cast<unsigned long long>(s.latestUs))) return false;
+        }
+        char activity[2*sizeof(j.activity.raw)+1], poll[2*sizeof(j.lastPoll.raw)+1];
+        hex(j.activity.raw,j.activity.length,activity,sizeof(activity)); hex(j.lastPoll.raw,j.lastPoll.length,poll,sizeof(poll));
+        if (!append(output_,sizeof(output_),used,"],\"activity_hex\":\"%s\",\"activity_lo\":%llu,\"activity_hi\":%llu,"
+            "\"last_poll_hex\":\"%s\",\"last_poll_transport_detail\":%ld,\"polls\":%u,\"stop_steps\":[",activity,
+            static_cast<unsigned long long>(j.activity.earliestUs),static_cast<unsigned long long>(j.activity.latestUs),poll,static_cast<long>(j.lastPoll.transportDetail),j.polls)) return false;
+        for (uint8_t i=0;i<j.stop.attempts;++i)
+            if ((i && !append(output_,sizeof(output_),used,",")) || !appendWire(j.stop.steps[i])) return false;
+        if (!append(output_,sizeof(output_),used,"]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
 }
 
 void Console::tl57MoveRoute(uint32_t id, char** args, std::size_t count) noexcept {

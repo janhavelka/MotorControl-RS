@@ -8,7 +8,8 @@
 | 03 | SOFTWARE COMPLETE | NOT RUN |
 | 04 | SOFTWARE COMPLETE | NOT RUN |
 | 05 | SOFTWARE COMPLETE | NOT RUN |
-| 06–12 | NOT STARTED | NOT RUN |
+| 06 | SOFTWARE COMPLETE | NOT RUN |
+| 07–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -349,3 +350,50 @@ Live memory watermarks and physical motion were **NOT RUN**. An identified TL57
 fixture, established scale/limits, small travel and prepared stop/restoration
 remain prerequisites for first motion checks. Stage 06 adds its finite JOG
 duration, stop-dispatch and observation rules.
+
+## Stage 06 handoff
+
+The core at `a6959cd` adds `prepareJog` and the common `prepareVelocity`
+adapter. The ordinary application calls both through `submitTl57Jog`.
+[CLI syntax and service limits](../../cli_contract.md#finite-tl57-jog-and-velocity).
+The owner uses one previously checked stationary observation, three FC06
+setting writes, a checked FC03 readback, a fresh stationary check and the
+isolated FC06 start. Running feedback must show the requested sign. The
+prepared stage 04 normal stop retains its ACK and a later checked
+not-running/zero-speed sample separately from the original run result.
+
+Reviewed the original TL-USER physical pp. 10, 17–19 and TL-OP p. 9.
+[Exact PDF hashes](../../reference/lichuan_tl57_rs485_sources.json).
+TL-USER documents signed RPM, millisecond ramps and the control bits. The
+whole-word JOG/stop sequence is a software construction. TL-D06 still needs
+fixture evidence for latch, ramp and torque behavior. TL-D07 keeps the
+worked DI0 polarity trigger under the external path in stages 07/09. TL-D14
+keeps feedback sampling and physical timing open. The operation ledger now
+tracks 19 implemented, 23 unstarted, five unresolved and three unsupported
+operations. The application rejects live updates and requires a newly
+observed stationary axis before a new command.
+
+Reviewed ESS stop recovery, LC57BK finite velocity and TL57 action, position,
+owner, validator and console sources. FieldCore `b5ab02a9` was read-only.
+Its RodTester `Rs485MotorModule.cpp` uses ESS motion and normal/direct urgent
+stops. Its 21-byte TX and 192-byte RX storage fit these 8-byte requests and
+19-byte state replies. Its ESS stopped predicate and serial-format support
+remain consumer-specific. Implementing a FieldCore JOG backend is separate work.
+
+Nine focused tests passed for the core, axis, Arduino and IDF owners, console
+parity and operation inventory. The mock owner exercises native and common
+routes, refused admission, linked
+priority stops during every setup/trigger phase, an in-flight poll at expiry,
+lost start/poll/stop replies, bus noise before the first stop byte, a stuck
+transmitter and a missed dispatch window. A run can fail while its stop
+succeeds. The request keeps its original deadlines across the one permitted
+recovery. Releasing a result with an outstanding stop obligation is refused.
+
+The pinned ESP32-S3 IDF compiler measured the standalone App at 1,368,032
+bytes before this stage and 1,371,168 bytes after. Each of the two ordinary
+JOG results occupies 1,568 bytes. The per-profile record remains 1,744 bytes.
+Hardware and live memory watermarks were **NOT RUN**. Future physical velocity
+work needs an identified, authorized TL57 fixture, a finite speed/duration
+envelope, retained stop and restoration evidence, and separate direction and
+stopping observations. Stage 07 covers stored position/speed slots and their
+external trigger boundaries.

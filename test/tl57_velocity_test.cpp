@@ -67,8 +67,10 @@ struct Run {
 void admission() {
     Run a;
     assert(a.prepare());
+    a.cmd.rpm=100;
+    assert(!a.prepare() && a.j.command.rpm==-100 && a.j.state==ActionState::ACTIVE);
     for (int rpm : {3000,-3000,3001,-3001,0}) {
-        a.cmd.rpm=static_cast<int16_t>(rpm);
+        a=Run(); a.cmd.rpm=static_cast<int16_t>(rpm);
         assert(bool(a.prepare())==(rpm==3000 || rpm==-3000));
     }
     a.cmd.rpm=-100; a.cmd.durationUs=0; assert(!a.prepare());
@@ -82,6 +84,13 @@ void admission() {
     request.ramp=VelocityRamp::VERIFIED_CONFIGURED; request.stop.behavior=StopBehavior::PROFILE_NORMAL;
     auto common=[&] { return Tl::prepareVelocity(a.j,request,axis,20,30,a.facts,a.timing,77,20,10000); };
     assert(common() && a.j.command.rpm==-100);
+    a.j=Tl::JogContext();
+    request.frame=CoordinateFrame::MOTOR; request.unit=VelocityUnit(PositionUnit::DEGREES,TimeUnit::SECOND);
+    request.value=Rational(-600);
+    assert(common() && a.j.command.rpm==-100);
+    a.j=Tl::JogContext(); request.frame=CoordinateFrame::NATIVE;
+    assert(!common());
+    request.unit=VelocityUnit(PositionUnit::TURNS,TimeUnit::MINUTE); request.value=Rational(-100);
     request.liveUpdate=true; assert(!common()); request.liveUpdate=false;
     request.stop.deviceQueue=DeviceQueue::PRESERVE; assert(!common()); request.stop.deviceQueue=DeviceQueue::UNSPECIFIED;
     request.ramp=VelocityRamp::ACCELERATION; assert(!common()); request.ramp=VelocityRamp::VERIFIED_CONFIGURED;
@@ -121,8 +130,22 @@ void uncertainty() {
     assert(r.next(51).value==32);
     r.consume(52,{},ReadEventKind::TRANSPORT_FAILURE);
     assert(r.j.needsStop && r.j.stop.execution==ActionExecution::UNKNOWN && !Tl::rebindJogStop(r.j,target,54));
+    r=Run(); assert(r.prepare()); r.start(); Tl::serviceJog(r.j,r.j.stopDueUs);
+    Tl::ActionResponse partial; partial.binding=r.j.binding;
+    auto& e=partial.wire.transport; e.target=r.j.binding.target; e.operationId=r.j.operationId; e.step=r.j.attempts;
+    e.kind=ReadEventKind::TRANSPORT_FAILURE; e.txAccepted=1;
+    assert(Tl::advanceJog(r.j,partial,r.j.stopDueUs+1));
+    assert(r.j.needsStop && r.j.stop.execution==ActionExecution::UNKNOWN && r.j.stop.steps[0].txAccepted==1 &&
+        !Tl::rebindJogStop(r.j,target,r.j.stopDueUs+2));
     r=Run(); assert(r.prepare()); r.start();
     r.consume(50,reply({4,0,0,0,0,0,50})); assert(!r.j.status && r.next(51).value==32);
+    r=Run(); assert(r.prepare()); r.start(); Tl::serviceJog(r.j,r.j.stopDueUs);
+    const auto stop=r.next(r.j.stopDueUs);
+    Tl::ActionResponse stale; stale.binding=r.j.binding; stale.wire.txComplete=stale.wire.responseConfirmed=true;
+    auto& old=stale.wire.transport; old.target=r.j.binding.target; old.operationId=r.j.operationId; old.step=r.j.attempts;
+    old.txAccepted=8; old.frame=stop.bytes; old.length=8; old.qualified=true;
+    old.earliestUs=old.latestUs=r.j.stopDueUs-1;
+    assert(Tl::advanceJog(r.j,stale,r.j.stopDueUs+1) && r.j.needsStop && r.j.stop.execution==ActionExecution::UNKNOWN);
     r=Run(); assert(r.prepare()); r.start(); Tl::serviceJog(r.j,r.j.stopDueUs); r.stopped(r.j.stopDueUs);
     assert(!r.j.needsStop && r.j.outcome==ActionOutcome::OBSERVATION_LIMIT);
 }

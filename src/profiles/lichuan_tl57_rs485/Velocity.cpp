@@ -59,6 +59,8 @@ bool limits(const StateObservation& s) { return s.flags.negativeSoftLimit || s.f
 }
 Status prepareJog(JogContext& out, const JogCommand& cmd, const JogPrerequisites& facts, const JogTiming& timing,
                   uint32_t id, uint64_t now, uint64_t deadline) noexcept {
+    if (out.state == ActionState::ACTIVE || out.needsStop)
+        return error(VelocityError::INVALID_STATE,"previous JOG still owns this context");
     if (!facts.externalTriggersInhibited || limits(facts.stationary) ||
         !stationaryEvidence(facts.stationary,facts.binding,now,facts.maximumAgeUs))
         return error(VelocityError::READINESS,"fresh stationary state and inhibited triggers required");
@@ -131,6 +133,7 @@ Status rebindJogStop(JogContext& j, const ReadTarget& target, uint64_t now) noex
         now < j.servicedUs || now >= j.stopDispatchDeadlineUs)
         return error(VelocityError::STALE_CONFIGURATION,"JOG stop cannot rebind");
     j.stop.binding.target = target;
+    j.eligibleUs = std::max(j.eligibleUs,now);
     return Ok();
 }
 Status nextJog(const JogContext& j, uint64_t now, PreparedAction& output) noexcept {
@@ -161,7 +164,7 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
         // An unsent stop can expire before its independent wire budget.
         if (e.kind == ReadEventKind::DEADLINE && now < j.deadlineUs)
             delegated.wire.transport.kind = ReadEventKind::TRANSPORT_FAILURE;
-        if (e.kind == ReadEventKind::FRAME && e.earliestUs <= j.setup[5].latestUs)
+        if (e.kind == ReadEventKind::FRAME && (e.earliestUs < j.eligibleUs || e.earliestUs <= j.setup[5].latestUs))
             delegated.wire.responseConfirmed = false;
         const auto settled = advanceAction(j.stop,delegated,now);
         if (!settled) return settled;
@@ -175,6 +178,7 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
     }
     const auto phase = j.phase;
     const auto w = workFor(j);
+    if (!w.length) return error(VelocityError::INVALID_STATE,"invalid JOG phase");
     const bool poll = phase == JogPhase::POLL;
     auto& seen = poll ? j.lastPoll : j.setup[static_cast<unsigned>(phase)];
     const uint64_t prior = poll ? (j.polls ? seen.latestUs : j.setup[5].latestUs) :
