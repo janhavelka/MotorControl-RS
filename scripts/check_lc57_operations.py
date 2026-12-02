@@ -49,7 +49,6 @@ READ_OPERATIONS = {
                     ("PARTIAL", "read_state", "lc57 read state [address]", "typedReadQualifications")),
     **dict.fromkeys(("status", "command_position", "speed_feedback"),
                     ("IMPLEMENTED", "read_state", "lc57 read state [address]", "typedReadQualifications")),
-    "home_parameters": ("PARTIAL", "read_home", "lc57 read home [address]", "typedProfileReadRoutes"),
     "stationary": ("IMPLEMENTED", "stationary", "lc57 qualify ADDRESS stationary set|clear", "typedReadQualifications"),
 }
 ACTION_SURFACE = {
@@ -123,9 +122,25 @@ SEGMENT_OPERATIONS = {
                     ("PARTIAL", "segment_speed", SEGMENT_SPEED_SYNTAX, "segmentSpeedParity", SEGMENT_TEST)),
     "input_functions": ("PARTIAL", "segment_input_settings", SEGMENT_INPUT_SYNTAX, "inputSettingsParity", SETTINGS_TEST),
 }
+HOME_TEST = "test/lc57_homing_test.cpp"
+HOME_SURFACE = {
+    "home_method": ("homeMethodInfo", ["methodAdmission"]),
+    "home_setup": ("decodeHomingParameters buildHomingParameters", ["homingFrame", "typedHomeRead"]),
+    "home_sequence": ("prepareHome nextHome advanceHome", ["methodAdmission", "homeParity", "observationBudget",
+                                                           "partialAndTimeout", "fixtureAndStop"]),
+}
+HOME_SCOPE = "fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]"
+HOME_PARAMETERS = "METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS"
+HOME_STAGE_SYNTAX = f"lc57 home stage {HOME_PARAMETERS} {HOME_SCOPE}"
+HOME_START_SYNTAX = f"lc57 home ack|detect {HOME_PARAMETERS} [DETECT_MS] {HOME_SCOPE}"
+HOME_OPERATIONS = {
+    "home_method": ("PARTIAL", "home_method", HOME_STAGE_SYNTAX, "homeParity", HOME_TEST),
+    "home_parameters": ("PARTIAL", "home_setup", HOME_STAGE_SYNTAX, "homeParity", HOME_TEST),
+    "home_start": ("PARTIAL", "home_sequence", HOME_START_SYNTAX, "homeParity", HOME_TEST),
+}
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
 TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
-                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE)
+                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE)
 
 
 def check_public_surface(surface):
@@ -158,6 +173,8 @@ def check_public_surface(surface):
             test = SEGMENT_TEST
         if name in SETTINGS_SURFACE:
             header, test = "Settings.h", SETTINGS_TEST
+        if name in HOME_SURFACE:
+            header, test = "Homing.h", HOME_TEST
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -416,11 +433,12 @@ def check(ledger):
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        if name in SEGMENT_OPERATIONS:
-            implementation, api, syntax, case, app_test = SEGMENT_OPERATIONS[name]
+        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS
+        if name in typed_owner_routes:
+            implementation, api, syntax, case, app_test = typed_owner_routes[name]
             expected.update(implementation=implementation, native="PASS", api=api,
                             cli={"syntax": syntax, "app_test": app_test, "case": case})
-        if name in OPERATION_ROUTES or name in ACTION_OPERATIONS or name in SEGMENT_OPERATIONS:
+        if name in OPERATION_ROUTES or name in ACTION_OPERATIONS or name in typed_owner_routes:
             case = expected["cli"]["case"]
             app = source_text(ROOT / expected["cli"]["app_test"])
             if not re.search(rf"^void {case}\(\)", app, re.MULTILINE) or f"{case}();" not in app.partition("int main(")[2]:

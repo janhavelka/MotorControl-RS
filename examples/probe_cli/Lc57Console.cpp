@@ -113,6 +113,63 @@ bool parseStoredPosition(char** args, std::size_t count, Lc57PositionCommand& re
     return optionalInputs(args, count, next, request.facts.inputMask, request.facts.inputValue);
 }
 
+bool inputTerminal(const char* word, LC::InputTerminal& terminal) {
+    if (std::strlen(word) != 3 || std::strncmp(word, "DI", 2) || word[2] < '1' || word[2] > '4')
+        return false;
+    terminal = static_cast<LC::InputTerminal>(word[2] - '1');
+    return true;
+}
+
+bool parseHome(char** args, std::size_t count, Lc57HomeCommand& request, std::size_t& next) {
+    if (count < 12) return false;
+    auto& home = request.home;
+    auto& p = home.parameters;
+    if (!std::strcmp(args[0], "stage")) home.completion = LC::HomeCompletion::STAGE_ONLY;
+    else if (!std::strcmp(args[0], "detect")) home.completion = LC::HomeCompletion::DETECTION;
+    else if (std::strcmp(args[0], "ack")) return false;
+    uint32_t method = 0;
+    if (!ConsoleNumbers::number(args[1], method) || method < 4 || method > 19 ||
+        !ConsoleNumbers::number(args[2], p.positionBits) || !wordNumber(args[3], p.searchSpeedRpm) ||
+        !wordNumber(args[4], p.returnSpeedRpm) || !wordNumber(args[5], p.accelerationMs) ||
+        !wordNumber(args[6], p.decelerationMs)) return false;
+    p.method = static_cast<LC::HomeMethod>(method);
+    next = 7;
+    if (home.completion == LC::HomeCompletion::DETECTION) {
+        uint32_t ms = 0;
+        if (!ConsoleNumbers::number(args[next++], ms) || !ms || ms > UINT32_MAX / 1000) return false;
+        home.observationLimitUs = ms * 1000;
+    }
+    auto& facts = request.facts;
+    auto& controls = facts.settings;
+    uint32_t polarity = 0;
+    if (count - next < 5 || std::strcmp(args[next], "fixture-qualified") ||
+        std::strcmp(args[next + 1], "triggers-inhibited") ||
+        !fixtureInputs(args[next + 2], args[next + 3], controls.inputMask, controls.inputValue) ||
+        !ConsoleNumbers::number(args[next + 4], polarity) || (polarity & ~controls.inputMask)) return false;
+    facts.fixtureQualified = controls.inputTriggerInhibited = true;
+    facts.normallyOpenMask = static_cast<uint8_t>(polarity);
+    next += 5;
+    bool origin = false, limit = false;
+    while (next < count) {
+        if (!std::strcmp(args[next], "origin")) {
+            if (origin || count - next < 2 || !inputTerminal(args[next + 1], facts.originTerminal)) return false;
+            origin = true;
+        } else if (!std::strcmp(args[next], "limit")) {
+            if (limit || count - next < 2 || !inputTerminal(args[next + 1], facts.limitTerminal)) return false;
+            limit = true;
+        } else if (!std::strcmp(args[next], "index")) {
+            if (facts.indexQualified) return false;
+            facts.indexQualified = true;
+            ++next;
+            continue;
+        } else break;
+        next += 2;
+    }
+    const auto* info = LC::homeMethodInfo(p.method);
+    return info && origin == info->originInput && limit == (info->limit != LC::InputFunction::UNKNOWN) &&
+        facts.indexQualified == (info->search == LC::HomeSearch::INDEX);
+}
+
 bool parseSegmentSettings(char** args, std::size_t count, Lc57SettingsCommand& request, std::size_t& next) {
     if (!std::strcmp(args[0], "set")) {
         auto& segment = request.segment;
@@ -129,11 +186,9 @@ bool parseSegmentSettings(char** args, std::size_t count, Lc57SettingsCommand& r
         if (!segment.relative && std::strcmp(args[2], "abs")) return false;
         next = 10;
     } else if (!std::strcmp(args[0], "input")) {
-        if (count < 5 || std::strlen(args[1]) != 3 || std::strncmp(args[1], "DI", 2) ||
-            args[1][2] < '1' || args[1][2] > '4' ||
+        if (count < 5 || !inputTerminal(args[1], request.terminal) ||
             !wordNumber(args[3], request.expectedPrevious) || std::strcmp(args[4], "triggers-inhibited")) return false;
         request.kind = Lc57SettingsKind::SEGMENT_INPUT;
-        request.terminal = static_cast<LC::InputTerminal>(args[1][2] - '1');
         if (!std::strcmp(args[2], "trigger")) request.function = LC::InputFunction::SEGMENT_TRIGGER;
         else if (std::strlen(args[2]) == 4 && !std::strncmp(args[2], "cmd", 3) && args[2][3] >= '0' && args[2][3] <= '2')
             request.function = static_cast<LC::InputFunction>(40 + args[2][3] - '0');
@@ -429,6 +484,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
         lc57ActionRoute(id, args, count); return;
     }
     if (count && !std::strcmp(args[0], "read")) { lc57ReadRoute(id, args + 1, count - 1); return; }
+    if (count && !std::strcmp(args[0], "home")) { lc57HomeRoute(id, args + 1, count - 1); return; }
     if (count && !std::strcmp(args[0], "position")) { lc57PositionRoute(id, args + 1, count - 1); return; }
     if (count >= 2 && !std::strcmp(args[0], "segment")) {
         if (!std::strcmp(args[1], "speed")) lc57VelocityRoute(id, args + 1, count - 1);
@@ -455,6 +511,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
             "\"position_n\":false,\"position_setup\":\"write_all\",\"position_ramp_unit\":\"ms\","
             "\"stored_segment_start\":%s,\"segment_staging\":%s,\"segment_input_assignment\":%s,"
             "\"automatic_segments\":false,\"bounded_segment_speed\":%s,\"segment_speed_observed_stop\":false,"
+            "\"native_home\":%s,\"home_detection\":%s,\"home_reference\":false,\"home_travel_completion\":false,"
             "\"native_jog_bounded\":%s,\"common_jog_rpm\":%s,\"native_jog_indefinite\":false,"
             "\"pause_owned_finite_position\":%s,\"pause_active_jog\":false,\"resume\":false,\"jog_live_update\":false}",
             LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(read.probe), boolean(read.identity),
@@ -465,8 +522,8 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
             boolean(actions.observedStop), boolean(actions.deviceQueueGuarantee),
             boolean(host_.startLc57Position), boolean(host_.startLc57Position), boolean(host_.startLc57Position),
             boolean(host_.startLc57Position), boolean(host_.startLc57Settings), boolean(host_.startLc57Settings),
-            boolean(host_.startLc57Velocity), boolean(host_.startLc57Velocity), boolean(host_.startLc57Velocity),
-            boolean(host_.startLc57Action));
+            boolean(host_.startLc57Velocity), boolean(host_.startLc57Home), boolean(host_.startLc57Home),
+            boolean(host_.startLc57Velocity), boolean(host_.startLc57Velocity), boolean(host_.startLc57Action));
         emit();
         return;
     }
@@ -604,6 +661,105 @@ bool Console::formatLc57Position(uint32_t id, uint32_t commandId, uint8_t addres
             !positionWriteEvidence(output_, sizeof(output_), used, move.clearEvidence) ||
             !append(output_, sizeof(output_), used, ",") ||
             !positionWriteEvidence(output_, sizeof(output_), used, move.triggerEvidence) ||
+            !append(output_, sizeof(output_), used, "]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
+}
+
+void Console::lc57HomeRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* command = "lc57-home";
+    Lc57HomeCommand request;
+    std::size_t next = 0;
+    if (!parseHome(args, count, request, next)) {
+        error(id, command, "invalid_arguments", LC57_PROFILE_ID); return;
+    }
+    uint32_t address = count == next ? selectedAddress() : 0;
+    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
+        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
+    }
+    if (!host_.startLc57Home) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
+    const auto target = static_cast<uint8_t>(address);
+    const bool available = availableSlot() != OUTSTANDING_SLOTS;
+    uint32_t operation = 0;
+    Core::Status refusal;
+    if (available) beginWork();
+    const auto admitted = available ? host_.startLc57Home(host_.context, id, target, request, operation, refusal) : Action::BUSY;
+    if (!refusal) {
+        if (const char* reason = positionRefusal(refusal)) { error(id, command, reason, LC57_PROFILE_ID); return; }
+    }
+    if (admitted == Action::OK) track(id, operation);
+    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+}
+
+bool Console::reportLc57Home(uint32_t id, uint8_t address, uint32_t operationId, const Lc57HomeResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    if (outputPending()) return false;
+    setReportSerial(serial, generation);
+    for (auto& item : outstanding_) {
+        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
+        outputFormat_ = item.format;
+        syntax_ = helpCommand_ = nullptr;
+        if (!formatLc57Home(id, id, address, operationId, result, false, false)) return false;
+        if (item.operationId == operationId) item.transferred = true;
+        return true;
+    }
+    return false;
+}
+
+bool Console::formatLc57Home(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Lc57HomeResult& result, bool inspection, bool pending) noexcept {
+    const auto& home = result.home;
+    const auto& params = home.command.parameters;
+    const auto& binding = home.prerequisites.settings.binding;
+    const auto policy = home.command.completion;
+    const char* kind = policy == LC::HomeCompletion::STAGE_ONLY ? "stage" :
+        policy == LC::HomeCompletion::DETECTION ? "detect" : "ack";
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"home_kind\":\"%s\",\"method\":%u,"
+        "\"position_bits\":%lu,\"search_rpm\":%u,\"low_rpm\":%u,\"acceleration_ms\":%u,\"deceleration_ms\":%u,"
+        "\"post_home_travel\":%s,\"deadline_us\":%llu,\"coordinate_generation\":%lu,\"configuration_generation\":%lu",
+        inspection ? "reply" : "lc57_home", LC57_PROFILE_ID, static_cast<unsigned long>(id),
+        inspection ? "result" : "lc57-home", static_cast<unsigned long>(commandId),
+        static_cast<unsigned long>(operationId), address, boolean(pending), kind, static_cast<unsigned>(params.method),
+        static_cast<unsigned long>(params.positionBits), params.searchSpeedRpm, params.returnSpeedRpm,
+        params.accelerationMs, params.decelerationMs, boolean(home.postHomeTravel),
+        static_cast<unsigned long long>(home.deadlineUs), static_cast<unsigned long>(binding.coordinateGeneration),
+        static_cast<unsigned long>(binding.read.configurationGeneration))) return false;
+    if (pending) {
+        if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        char loop[8] = "null", timeout[8] = "null", power[8] = "null", faultMask[8] = "null", status[8] = "null";
+        if (home.policyKnown) {
+            std::snprintf(loop, sizeof(loop), "%u", home.rawLoopMode);
+            std::snprintf(timeout, sizeof(timeout), "%u", home.rawTimeoutMs);
+            std::snprintf(power, sizeof(power), "%u", home.rawPowerOnHome);
+        }
+        if (home.faultMaskKnown) std::snprintf(faultMask, sizeof(faultMask), "%u", home.rawFaultMask);
+        if (home.statusKnown) std::snprintf(status, sizeof(status), "%u", home.rawStatus);
+        if (!append(output_, sizeof(output_), used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"owner_outcome\":\"%s\",\"reason\":\"%s\",\"cancellation\":\"%s\","
+            "\"status\":\"%s\",\"detail\":%ld,\"setup_execution\":\"%s\",\"stage_verified\":%s,\"execution\":\"%s\","
+            "\"raw_loop_mode\":%s,\"raw_timeout_ms\":%s,\"raw_power_on_home\":%s,\"raw_fault_mask\":%s,"
+            "\"raw_status\":%s,\"polls\":%u,\"observation_deadline_us\":%llu,\"home_complete_low_observed\":%s,"
+            "\"detected\":%s,\"reference_established\":false,\"travel_completion_observed\":false,"
+            "\"coordinate_invalidated\":%s,\"coordinate_generation_after\":%lu,\"configuration_generation_after\":%lu,"
+            "\"stop_required\":%s,\"interrupting_stop_id\":%lu,\"settled_stop_id\":%lu,\"writes\":[",
+            boolean(home.state == Core::ActionState::SUCCEEDED && !result.stale), boolean(result.stale), motorOutcome(home.outcome),
+            outcomeName(result.ownerOutcome), Rtu::reasonName(result.reason), cancellationName(result.cancellation),
+            Core::errToString(home.status.code), static_cast<long>(home.status.detail),
+            executionName(home.settings.writeEvidence.execution), boolean(home.settings.verified), executionName(home.execution),
+            loop, timeout, power, faultMask, status, home.polls, static_cast<unsigned long long>(home.observationDeadlineUs),
+            boolean(home.lowObserved), boolean(home.detected), boolean(result.coordinateInvalidated),
+            static_cast<unsigned long>(result.coordinateGenerationAfter), static_cast<unsigned long>(result.configurationGenerationAfter),
+            boolean(result.stopRequired), static_cast<unsigned long>(result.interruptingStopId),
+            static_cast<unsigned long>(result.settledStopId)) ||
+            !lc57WriteEvidence(output_, sizeof(output_), used, 0x10, LC::HOME_WORDS, home.settings.writeEvidence) ||
+            !append(output_, sizeof(output_), used, ",") ||
+            !lc57WriteEvidence(output_, sizeof(output_), used, 6, 1, home.triggerEvidence) ||
             !append(output_, sizeof(output_), used, "]}")) return false;
     }
     if (!appendReportSerial(used)) return false;

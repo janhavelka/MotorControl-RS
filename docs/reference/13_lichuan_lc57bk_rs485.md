@@ -332,6 +332,53 @@ Methods with post-home travel have no separate diagram and Bit3's coverage of
 that travel is unknown. No home coordinate or rest offset is specified; do not
 establish a host origin or whole-operation completion from Bit3 alone.
 
+### LC57BK homing methods
+
+LC-USER physical pp8?9 give the wire addresses. The parameter table calls
+`0x240C` PA_069 and the two position words at `0x240D/0x240E` PA_070/071.
+Section 5.4 and the examples call the method PA_068 and refer to the home
+position as PA_069. LC-OP p6 also labels the example PA_068?PA_074.
+The frame in both examples uses `0x240C/7`. The table and the positive path in
+the method 5 diagram establish the positive approach despite the p13 label.
+
+| Method | Initial direction and required fixture | Search, departure and documented stop or travel | LC-USER physical page |
+| --- | --- | --- | --- |
+| 4 | Negative, origin input 39 | Decelerate at origin switch, reverse out, record its falling edge and stop | 13 |
+| 5 | Positive, origin input 39 | Decelerate at origin switch, reverse out, record its falling edge and stop | 13 |
+| 6 | Negative, origin input 39 | Method 4 search followed by travel to the configured native position | 13, table only |
+| 7 | Positive, origin input 39 | Method 5 search followed by travel to the configured native position | 13, table only |
+| 8 | Negative, negative limit input 38 | Decelerate at the limit, reverse out, record its falling edge and stop | 14 |
+| 9 | Positive, positive limit input 37 | Decelerate at the limit, reverse out, record its falling edge and stop | 14 |
+| 10 | Negative, negative limit input 38 | Method 8 search followed by travel to the configured native position | 13, table only |
+| 11 | Positive, positive limit input 37 | Method 9 search followed by travel to the configured native position | 13, table only |
+| 12 | Negative, origin 39 and negative limit 38 | If origin is reached first, decelerate and reverse out. Otherwise decelerate at the limit and reverse through origin. Record the origin falling edge and stop | 14 |
+| 13 | Positive, origin 39 and positive limit 37 | If origin is reached first, decelerate and reverse out. Otherwise decelerate at the limit and reverse through origin. Record the origin falling edge and stop | 15 |
+| 14 | Negative, origin 39 and negative limit 38 | Method 12 search followed by travel to the configured native position | 13, table only |
+| 15 | Positive, origin 39 and positive limit 37 | Method 13 search followed by travel to the configured native position | 13, table only |
+| 16 | Negative, accessible qualified Z index on a declared RC in closed loop | Search at low speed, record the Z signal and stop. No departure described | 15 |
+| 17 | Positive, accessible qualified Z index on a declared RC in closed loop | Search at low speed, record the Z signal and stop. No departure described | 15 |
+| 18 | Negative, accessible qualified Z index on a declared RC in closed loop | Method 16 search followed by travel to the configured native position | 13, table only |
+| 19 | Positive, accessible qualified Z index on a declared RC in closed loop | Method 17 search followed by travel to the configured native position | 13, table only |
+
+The diagrams describe stop at the detection point for the eight illustrated
+methods. The eight travel variants give no separate departure diagram, travel
+speed, final coordinate, rest offset or completion witness. The general
+`0x40` stop abandons the current command. Its acknowledgement supplies no
+homing-specific rest evidence. A caller supplies the actual start zone, travel
+bounds, direction and fixtures. An aggregate Bit5 limit flag cannot identify
+the reached terminal. Detection requires the flag clear at the qualifying high
+sample. A limit flag during search is tolerated only for a limit-using method.
+
+The home owner reads loop mode, timeout, power-on home, fault mask and the
+applicable DI assignments, raw polarity and levels before staging. It
+preserves the power-on and protection settings. When status is qualified,
+readiness, alarm and active limit are checked before staging. The caller must
+account for `0x0017=1` and independently guard the fixture against unintended
+triggers. The host detection window is capped by the observed nonzero
+configured timeout, the caller's travel/time bound and the overall deadline.
+Raw position units preclude calculating physical travel from the target pair.
+A zero configured timeout has unresolved observation semantics.
+
 There is no RUNNING bit. Stop acknowledgement alone does not establish stopped.
 The audit's proposed two unchanged `0x0312/4` reads and count-rate-based sample
 spacing are only candidate fixture criteria: they cannot exclude slow motion,

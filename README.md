@@ -19,7 +19,7 @@ maintenance documented in the changelog.
 The current branch provides checked FC03, FC06 and FC10 codecs for
 Lichuan LC57BK-R / RC. The owner-backed `lc57` commands offer a responder
 probe, typed reads, explicit actions, single-segment positioning and staging, and host-bounded
-JOG and stored speed on a caller-declared 9600, 19200 or 38400 baud 8N1 bus.
+JOG, stored speed and native homing on a caller-declared 9600, 19200 or 38400 baud 8N1 bus.
 Identity and physical qualification remain open.
 See the [LC57BK commands](docs/cli_contract.md#lc57bk-reads-and-fixture-facts).
 

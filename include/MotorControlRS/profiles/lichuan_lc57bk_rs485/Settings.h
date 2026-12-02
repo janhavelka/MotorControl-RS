@@ -30,6 +30,7 @@ struct PreparedSettings {
     uint32_t operationId = 0;
     uint8_t step = 0, function = 0;
     uint16_t reg = 0, count = 0, value = 0;
+    SingleWrite singleWrite = SingleWrite::SETTING;
     uint8_t bytes[SETTINGS_REQUEST_BYTES] = {};
     std::size_t length = 0;
     uint64_t deadlineUs = 0;

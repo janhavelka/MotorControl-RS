@@ -4004,13 +4004,15 @@ class Console:
         payload, but must satisfy the same kind and original-command correlation.
         """
         if item.get("profile") == lc57.PROFILE:
-            kinds = [key for key in ("velocity_kind", "position_kind", "settings_kind", "action_kind", "read_kind") if key in item]
+            kinds = [key for key in ("velocity_kind", "position_kind", "settings_kind", "home_kind", "action_kind", "read_kind") if key in item]
             if len(kinds) > 1 or (kinds and original is not None):
                 raise BenchError("LC57BK result does not match the retained operation kind")
             if kinds == ["velocity_kind"]:
                 lc57.check_velocity(item, pending)
             elif kinds == ["position_kind"]:
                 lc57.check_position(item, pending)
+            elif kinds == ["home_kind"]:
+                lc57.check_home(item, pending)
             elif kinds == ["settings_kind"]:
                 lc57.check_settings(item, pending)
             elif kinds == ["action_kind"]:

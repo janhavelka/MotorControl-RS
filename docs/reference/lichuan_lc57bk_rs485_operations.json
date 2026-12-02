@@ -395,6 +395,24 @@
       "symbols": ["prepareSegmentInputSettings"],
       "test": "test/lc57_settings_test.cpp",
       "cases": ["inputSettingsParity"]
+    },
+    "home_method": {
+      "header": "Homing.h",
+      "symbols": ["homeMethodInfo"],
+      "test": "test/lc57_homing_test.cpp",
+      "cases": ["methodAdmission"]
+    },
+    "home_setup": {
+      "header": "Homing.h",
+      "symbols": ["decodeHomingParameters", "buildHomingParameters"],
+      "test": "test/lc57_homing_test.cpp",
+      "cases": ["homingFrame", "typedHomeRead"]
+    },
+    "home_sequence": {
+      "header": "Homing.h",
+      "symbols": ["prepareHome", "nextHome", "advanceHome"],
+      "test": "test/lc57_homing_test.cpp",
+      "cases": ["methodAdmission", "homeParity", "observationBudget", "partialAndTimeout", "fixtureAndStop"]
     }
   },
   "operations": [
@@ -2035,6 +2053,14 @@
         "17": "positive low-speed Z-index search; stop on detected Z",
         "18": "method 16 then travel to configured home position",
         "19": "method 17 then travel to configured home position"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "home_method",
+      "cli": {
+        "syntax": "lc57 home stage METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]",
+        "app_test": "test/lc57_homing_test.cpp",
+        "case": "homeParity"
       }
     },
     {
@@ -2060,11 +2086,11 @@
       "issue_ids": ["LC-D03", "LC-D04", "LC-D16", "LC-D17", "LC-D19"],
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_home",
+      "api": "home_setup",
       "cli": {
-        "syntax": "lc57 read home [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedProfileReadRoutes"
+        "syntax": "lc57 home stage METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]",
+        "app_test": "test/lc57_homing_test.cpp",
+        "case": "homeParity"
       }
     },
     {
@@ -2082,14 +2108,22 @@
       ],
       "access": "ACTION",
       "effects": "Starts homing using the staged parameters. Invalidate previous reference/observed home with a possible start.",
-      "prerequisites": "Explicit native ACK-only path requires correct method/input prerequisites. Qualify status address before promising observed detection. Use a configured time/travel budget.",
-      "completion": "Require a new post-trigger Bit3 low then high and checked no alarm for observed home. Unknown trigger stays unknown; never replay, grant a reference or assert final travel from Bit3.",
+      "prerequisites": "Use the exact method fixture, observed switch assignments and scoped trigger inhibition. Qualified status is required for detection, bounded by the observed timeout and caller travel budget.",
+      "completion": "A controlled start may acknowledge or observe newly detected zero through a post-ACK Bit3 low-to-high transition. Keep stop ownership after unknown execution, incomplete detection, or any unverified post-detection travel. There is no host origin claim.",
       "stage": "08",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D07", "LC-D17", "LC-D18", "LC-D19"],
       "choices": {
         "32": "start selected home method"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "home_sequence",
+      "cli": {
+        "syntax": "lc57 home ack|detect METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS [DETECT_MS] fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]",
+        "app_test": "test/lc57_homing_test.cpp",
+        "case": "homeParity"
       }
     },
     {

@@ -1,7 +1,8 @@
 # 08 — Homing and explicit coordinate changes
 
 Execute this stage under [the execution contract](execution_contract.md), after
-03-05 and 07. Status: NOT STARTED. Review original homing diagrams, not just extracted prose.
+03-05 and 07. Status: SOFTWARE COMPLETE. Hardware NOT RUN.
+See the [stage 08 handoff](progress.md#stage-08-handoff).
 
 ## Work
 

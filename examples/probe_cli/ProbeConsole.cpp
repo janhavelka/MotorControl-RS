@@ -88,7 +88,7 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
+    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|home|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
         "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help. "
@@ -99,6 +99,8 @@ const Entry COMMANDS[] = {
         "lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 segment speed SLOT pos|neg DURATION_MS MAX_RPM ack triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 segment input DI1|DI2|DI3|DI4 trigger|cmd0|cmd1|cmd2 PRIOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
+        "lc57 home stage|ack|detect METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS [DETECT_MS] "
+        "fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]. "
         "lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 jog rpm pos|neg RPM ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS WORDS_PER_RPM qualified triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 stop normal applies to an owned jog before its stop was sent. lc57 pause applies to an owned active finite position; use emergency stop to settle it."},
@@ -995,7 +997,7 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
         std::strcmp(command, "motion-profile-stage") == 0 || std::strcmp(command, "group-set") == 0 || std::strcmp(command, "group-move") == 0 ||
         std::strcmp(command, "group-stop") == 0 || std::strcmp(command, "group-read-state") == 0 ||
         std::strcmp(command, "lc57-action") == 0 || std::strcmp(command, "lc57-position") == 0 ||
-        std::strcmp(command, "lc57-velocity") == 0 || std::strcmp(command, "lc57-settings") == 0;
+        std::strcmp(command, "lc57-velocity") == 0 || std::strcmp(command, "lc57-settings") == 0 || std::strcmp(command, "lc57-home") == 0;
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
@@ -3298,7 +3300,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     if (entry->command == Command::CANCEL || entry->command == Command::RELEASE) {
         ResultView target;
         const bool lc = host_.result && host_.result(host_.context, operationId, target) &&
-            (target.lc57Probe || target.lc57Read || target.lc57Action || target.lc57Position || target.lc57Velocity || target.lc57Settings);
+            (target.lc57Probe || target.lc57Read || target.lc57Action || target.lc57Position || target.lc57Velocity || target.lc57Settings || target.lc57Home);
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false, lc ? LC57_PROFILE_ID : "ess_rs"); return;
@@ -3326,6 +3328,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         if (view.lc57Position) {
             if (!formatLc57Position(id, view.commandId, view.address, view.operationId, *view.lc57Position, true, view.pending))
                 error(id, "result", "output_full", LC57_PROFILE_ID);
+            return;
+        }
+        if (view.lc57Home) {
+            if (!formatLc57Home(id, view.commandId, view.address, view.operationId, *view.lc57Home, true, view.pending))
+                error(id, "result", "format_overflow", LC57_PROFILE_ID);
             return;
         }
         if (view.lc57Settings) {

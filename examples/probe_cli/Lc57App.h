@@ -71,12 +71,12 @@ App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     for (std::size_t i = 0; i < LC57_RECORDS; ++i) {
         const auto& r = a.lc57[i];
         if (!r.axisReserved || r.address == address) continue;
-        if (!r.actionOperation && !r.position && !r.velocity && !r.settings) continue;
+        if (!r.actionOperation && !r.position && !r.velocity && !r.settings && !r.home) continue;
         bool counted = false;
         for (std::size_t j = 0; j < i; ++j) {
             const auto& other = a.lc57[j];
             if (other.address == r.address && other.axisReserved &&
-                (other.actionOperation || other.position || other.velocity || other.settings)) counted = true;
+                (other.actionOperation || other.position || other.velocity || other.settings || other.home)) counted = true;
         }
         if (counted) continue;
         bool hasStop = false;
@@ -231,6 +231,8 @@ void revokeLc57Stationary(App& a, uint8_t address) {
     }
 }
 
+void invalidateLc57HomeCoordinate(App&, App::Lc57Record&);
+
 // A selected write may reach the endpoint even if its eventual reply is lost.
 // Apply this at dispatch for every producer, including commissioning and groups.
 void invalidateLc57FactsForWrite(App& a) {
@@ -239,6 +241,12 @@ void invalidateLc57FactsForWrite(App& a) {
     // LC sequences hold their binding across writes. A possibly accepted
     // position trigger consumes the old stationary fact immediately.
     if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
+        if (expected->function == 6 && expected->first == 0x2402 && expected->value == 0x20)
+            for (auto& r : a.lc57) {
+                if (!r.home || r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
+                invalidateLc57HomeCoordinate(a, r);
+                break;
+            }
         const bool position = expected->value >= 0x10 && expected->value <= 0x17;
         const bool velocity = (expected->value >= 0x30 && expected->value <= 0x38) ||
                               (expected->value >= 0x50 && expected->value <= 0x58);
@@ -474,6 +482,7 @@ void serviceLc57Read(App& a, App::Lc57Record& r, uint64_t now) {
 #include "Lc57PositionApp.h"
 #include "Lc57VelocityApp.h"
 #include "Lc57SettingsApp.h"
+#include "Lc57HomeApp.h"
 #include "Lc57ActionsApp.h"
 
 void serviceLc57(App& a, uint64_t now) {
@@ -485,6 +494,10 @@ void serviceLc57(App& a, uint64_t now) {
         }
         if (r.position) {
             if (!r.settled) serviceLc57Position(a, r, now);
+            continue;
+        }
+        if (r.home) {
+            if (!r.settled) serviceLc57Home(a, r, now);
             continue;
         }
         if (r.settings) {

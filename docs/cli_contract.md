@@ -152,6 +152,40 @@ lost trigger acknowledgement leaves execution unknown. Use `result`,
 `cancel` and `release` with the operation ID. The explicit LC emergency stop
 interrupts continuation and retains a separately correlated stop result.
 
+## LC57BK native homing
+
+| Command | Operation |
+| --- | --- |
+| `lc57 read home [ADDRESS]` | Read the seven native parameters, including the raw method and low/high position pair. |
+| `lc57 home stage METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS FACTS [ADDRESS]` | Read policy and prior settings, stage and check readback. |
+| `lc57 home ack METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS FACTS [ADDRESS]` | Check staging and send `0x20`. Report command acknowledgement. |
+| `lc57 home detect METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS DETECT_MS FACTS [ADDRESS]` | Require qualified status and observe a fresh Bit3 low-to-high transition after the start acknowledgement. |
+| `lc57 position zero [ADDRESS]` | Set the present drive coordinate to zero with fresh stationary evidence. Advance the host coordinate generation. |
+
+`FACTS` is `fixture-qualified triggers-inhibited MASK LEVELS NO_MASK
+[origin DIx] [limit DIx] [index]`. Name each method's required terminal.
+Use `index` only with a declared RC, closed-loop readback and a qualified
+accessible Z signal. The readback must match the declared assignment and
+polarity. `MASK` and `LEVELS` describe expected raw input bits. `NO_MASK`
+selects the masked terminals expected to be normally open. Fixture
+qualification includes the initial zone and motion bounds. See the
+[LC57BK method table](reference/13_lichuan_lc57bk_rs485.md#lc57bk-homing-methods).
+
+`POSITION` is a nonnegative native value through `0x7FFFFFFF`. Calibrated
+units and negative encodings remain unresolved. The host detection window
+uses the smaller of `DETECT_MS`, the read drive timeout and the remaining
+operation budget. A first poll uses the requested interval, then the
+sequencer spaces subsequent polls across that window. Unqualified status
+admits only staging and command acknowledgement.
+
+A possibly executed start revokes the old coordinate generation. A fresh
+Bit3 cycle reports zero detection. Methods 6/7/10/11/14/15/18/19 can continue
+travelling after detection. Those methods, acknowledged-only starts and
+uncertain or incomplete runs retain stop ownership. Use `lc57 stop emergency`
+to settle the command obligation. Physical rest and reference establishment
+remain separate. `position zero` is a stationary coordinate action and
+requires fresh facts before the new generation can be used as a host reference.
+
 ## LC57BK stored segments
 
 | Command | Operation |

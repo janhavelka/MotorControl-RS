@@ -985,6 +985,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   Software covers checked staging/readback, native trigger and selector assignments,
   single stored starts and timed speed commands with a stop acknowledgement.
   Automatic paths, physical inputs and mode-specific stop effects remain open.
+- [x] Deliver [LC57BK native homing](prompts/lichuan_lc57bk_rs485/progress.md#stage-08-handoff).
+  Software covers checked setup, exact method admission, native start and qualified
+  zero detection. Final travel, mechanical origin and physical tests remain open.
 - [ ] Deliver LC57BK settings and motion in the existing package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.

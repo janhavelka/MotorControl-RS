@@ -100,8 +100,8 @@ def check(executable):
     assert all(handle.terminal is not None for handle in handles.values()) and not console.operations
 
 
-def check_segments_and_settings(executable, expected):
-    env = dict(os.environ, MOTORCONTROLRS_LC57_STAGE07_OUTPUT="1")
+def check_typed_results(executable, expected):
+    env = dict(os.environ, MOTORCONTROLRS_LC57_STAGE07_OUTPUT="1", MOTORCONTROLRS_LC57_STAGE08_OUTPUT="1")
     output = subprocess.check_output([executable], text=True, timeout=30, env=env)
     console = bench.Console(None, clock=lambda: 0)
     seen = set()
@@ -121,6 +121,10 @@ def check_segments_and_settings(executable, expected):
             tampered = deepcopy(item)
             tampered["writes"][2]["value"] = 0
             rejects_forgery(bench.lc57.check_velocity, tampered)
+        elif key == "home_kind":
+            for field, value in (("reference_established", True), ("travel_completion_observed", True),
+                                 ("home_complete_low_observed", False), ("stop_required", False)):
+                rejects_forgery(bench.lc57.check_home, dict(item, **{field: value}))
         else:
             tampered = deepcopy(item)
             tampered["readback"][6] = 0
@@ -130,12 +134,14 @@ def check_segments_and_settings(executable, expected):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 7:
-        raise SystemExit("expected the Arduino and IDF application, segment and settings test executables")
+    if len(sys.argv) != 9:
+        raise SystemExit("expected the Arduino and IDF application, segment, settings and homing test executables")
     for binary in sys.argv[1:3]:
         check(binary)
     for binary in sys.argv[3:5]:
-        check_segments_and_settings(binary, ("position_kind", "velocity_kind"))
+        check_typed_results(binary, ("position_kind", "velocity_kind"))
     for binary in sys.argv[5:7]:
-        check_segments_and_settings(binary, ("settings_kind",))
+        check_typed_results(binary, ("settings_kind",))
+    for binary in sys.argv[7:9]:
+        check_typed_results(binary, ("home_kind",))
     print("Both LC57BK application transcripts passed client validation.")

@@ -10,7 +10,7 @@
 | 05 | SOFTWARE COMPLETE | NOT RUN | [Finite segment staging and qualified common targets](#stage-05-handoff) |
 | 06 | SOFTWARE COMPLETE | NOT RUN | [Bounded JOG, velocity, stop and pause](#stage-06-handoff) |
 | 07 | SOFTWARE COMPLETE | NOT RUN | [Stored segments, bounded speed and settings context](#stage-07-handoff) |
-| 08 | NOT STARTED | NOT RUN | Method-specific homing and explicit coordinate changes |
+| 08 | SOFTWARE COMPLETE | NOT RUN | [Native homing and coordinate invalidation](#stage-08-handoff) |
 | 09a | NOT STARTED | NOT RUN | Motor/current settings and encoder calibration |
 | 09b | NOT STARTED | NOT RUN | Gains, filters and arrival settings |
 | 09c | NOT STARTED | NOT RUN | Terminal assignments, polarity and I/O |
@@ -581,3 +581,38 @@ environments built. A local ESP-IDF firmware build was not run.
 [Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46837694614)
 on the fixture correction passed native GCC, native Clang, all four Arduino
 environments, and pinned ESP-IDF 5.5.5 S3/S2 targets.
+
+
+## Stage 08 handoff
+
+The [native home API](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Homing.h)
+and [owner-backed console](../../cli_contract.md#lc57bk-native-homing) read
+and stage all seven words through the stage 07 settings context. The
+23-byte FC10 fixture matches both manuals. The [method table](../../reference/13_lichuan_lc57bk_rs485.md#lc57bk-homing-methods)
+preserves the PA_068/PA_069 drift and separates switch, combined and low-speed
+index searches. Applicable DI assignments, polarity and raw levels are
+checked alongside timeout, power-on home and protection. The owner leaves
+protection and limits configured as read.
+
+An explicit start uses `0x20`. The acknowledged route holds the stop
+obligation. A qualified fresh Bit3 low-to-high cycle reports detection only.
+The eight travel variants retain stop ownership after detection.
+A lost trigger reply preserves unknown execution and the same stop obligation
+without replay. Home start or failure revokes position confidence. The
+stationary `0x21` operation remains independent and changes the coordinate
+generation without establishing a mechanical datum.
+
+LC-D01, LC-D02, LC-D03, LC-D04, LC-D07 and LC-D16?LC-D19 remain open where
+they govern identity, status, labels, sign, rearm, units, inputs, fault policy
+and final travel. Negative position encoding, calibrated home targets,
+post-home travel completion and physical origin establishment remain guarded.
+The owner executes no restart, automatic power-on home policy change or
+settings save.
+
+FieldCore `b5ab02a9` remains read-only. Its ESS RodTester owner has a 21-byte
+TX limit. This profile requires all 23 bytes for homing setup.
+Both fake firmware frontends exercise the production owner, including method
+admission, fresh detection after more than 64 polls, partial staging, stop
+interruption and invalidated coordinates. Hardware **NOT RUN** because the
+actual Lichuan drive, encoder and switch fixture have yet to be established.
+Stage 09 can reuse the settings context for its separate field groups.

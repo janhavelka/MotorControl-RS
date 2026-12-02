@@ -3,7 +3,7 @@
 
 App::Lc57Record* lc57MotionRecord(App& a, uint8_t address) {
     for (auto& record : a.lc57)
-        if (record.axisReserved && record.address == address && (record.velocity || record.position)) return &record;
+        if (record.axisReserved && record.address == address && (record.velocity || record.position || record.home)) return &record;
     return nullptr;
 }
 
@@ -94,6 +94,7 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
             record->action.interruptedOperationId = interrupted.operationId;
         if (interrupted.velocity) interrupted.velocity->interruptingStopId = operation;
         else if (interrupted.position) interrupted.position->interruptingStopId = operation;
+        else if (interrupted.home) interrupted.home->interruptingStopId = operation;
         else if (interrupted.settings) interrupted.settings->interruptingStopId = operation;
         else if (interrupted.actionOperation) interrupted.action.interruptingStopId = operation;
         else if (interrupted.typed) interrupted.read.interruptingStopId = operation;
@@ -138,6 +139,10 @@ void settleLc57Action(App& a, App::Lc57Record& record) {
             motion->position->settledStopId = record.operationId;
             motion->position->stopRequired = false;
             if (motion->settled) motion->axisReserved = false;
+        } else if (acknowledged && motion && motion->home) {
+            motion->home->settledStopId = record.operationId;
+            motion->home->stopRequired = false;
+            if (motion->settled) motion->axisReserved = false;
         }
     }
     record.settled = true; record.axisReserved = false;
@@ -149,7 +154,7 @@ void cancelInvalidLc57(App& a, uint64_t now) {
         const bool current = currentLc57(a, record) || (record.velocity && lc57VelocityContinuesAfterRecovery(a, record));
         if (!current || (record.actionOperation &&
             (now >= record.action.action.dispatchDeadlineUs || a.owner.needsRecovery())) ||
-            ((record.position || record.settings) && a.owner.needsRecovery()))
+            ((record.position || record.settings || record.home) && a.owner.needsRecovery()))
             a.owner.cancelUnsent(record.requestId, now);
     }
 }

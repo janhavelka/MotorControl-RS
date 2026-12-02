@@ -4,7 +4,7 @@
 Rtu::BusAdmission admitLc57SettingsStep(App& a, const LC57::PreparedSettings& work, const HostTiming& timing,
                                        uint64_t now, Rtu::RequestId& id) {
     return admitLc57WireStep(a, work.binding.read.target, work.function, work.reg, work.count, work.value,
-        work.bytes, work.length, timing, work.deadlineUs, work.deadlineUs, now, id, false, LC57::SingleWrite::SETTING);
+        work.bytes, work.length, timing, work.deadlineUs, work.deadlineUs, now, id, false, work.singleWrite);
 }
 
 Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget& target,
@@ -64,45 +64,46 @@ Probe::Action startLc57Settings(void* context, uint32_t command, uint8_t address
     return admitLc57Settings(a, command, target, bound, false, operation, refusal);
 }
 
-void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
-    using MotorControlRS::ActionState;
-    auto& result = *record.settings;
-    auto& settings = result.settings;
+// A settings or home phase yields one owner request and consumes one event.
+template<class Result, class Next>
+bool lc57SettingsEvent(App& a, App::Lc57Record& record, Result& result, const LC57::ActionBinding& binding,
+        uint8_t step, uint64_t now, uint64_t eligibleUs, const Next& next,
+        LC57::ActionResponse& response, const Rtu::Completion*& completion) {
     result.stale = !currentLc57(a, record);
-    LC57::ActionResponse response;
-    response.configurationGeneration = settings.prerequisites.binding.read.configurationGeneration;
-    response.coordinateGeneration = settings.prerequisites.binding.coordinateGeneration;
+    response.configurationGeneration = binding.read.configurationGeneration;
+    response.coordinateGeneration = binding.coordinateGeneration;
     response.cancelContinuation = result.stale || record.cancelRequested;
     auto& event = response.wire.transport;
-    event.target = settings.prerequisites.binding.read.target;
+    event.target = binding.read.target;
     event.operationId = record.operationId;
-    event.step = settings.step;
-    const auto* completion = record.requestId.owner ? a.owner.result(record.requestId) : nullptr;
-    if (record.requestId.owner && !completion) return;
+    event.step = step;
+    completion = record.requestId.owner ? a.owner.result(record.requestId) : nullptr;
+    if (record.requestId.owner && !completion) return false;
     if (completion) {
         event = discoveryEvent(*completion, record.operationId);
-        event.step = settings.step;
+        event.step = step;
         result.ownerOutcome = completion->outcome;
         result.reason = completion->transport.reason;
         result.cancellation = completion->cancellation;
         response.wire.txComplete = completion->transport.txComplete;
         response.wire.responseConfirmed = event.qualified && response.wire.txComplete &&
             (completion->expected.function != 6 || writeResponseConfirmed);
-        if (!response.cancelContinuation && (completion->outcome == Rtu::Outcome::QUEUE_EXPIRED ||
-            completion->outcome == Rtu::Outcome::DISPATCH_EXPIRED ||
-            completion->transport.reason == Rtu::Reason::REQUEST_DEADLINE)) event.kind = ReadEventKind::DEADLINE;
+        if (!response.cancelContinuation && event.kind != ReadEventKind::FRAME &&
+            (completion->outcome == Rtu::Outcome::QUEUE_EXPIRED || completion->outcome == Rtu::Outcome::DISPATCH_EXPIRED ||
+             completion->transport.reason == Rtu::Reason::REQUEST_DEADLINE)) event.kind = ReadEventKind::DEADLINE;
     } else if (response.cancelContinuation) {
         event.kind = ReadEventKind::CANCEL;
         result.ownerOutcome = Rtu::Outcome::CANCELLED;
     } else {
+        if (now < eligibleUs && !a.owner.needsRecovery()) return false;
         HostTiming timing;
         LC57::PreparedSettings work;
-        const auto prepared = LC57::nextSettings(settings, now, work);
+        const auto prepared = next(work);
         event.kind = ReadEventKind::TRANSPORT_FAILURE;
         if (prepared && !a.owner.needsRecovery() && hostTiming(record.serialTuple, timing, record.profile)) {
             const auto admitted = admitLc57SettingsStep(a, work, timing, now, record.requestId);
             if (admitted == Rtu::BusAdmission::ACCEPTED || admitted == Rtu::BusAdmission::QUEUE_FULL ||
-                admitted == Rtu::BusAdmission::RESULTS_FULL) return;
+                admitted == Rtu::BusAdmission::RESULTS_FULL) return false;
             if (admitted == Rtu::BusAdmission::EXPIRED) event.kind = ReadEventKind::DEADLINE;
         } else if (!prepared && prepared.detail == static_cast<int32_t>(MotorControlRS::MoveError::DEADLINE_EXPIRED)) {
             event.kind = ReadEventKind::DEADLINE;
@@ -112,6 +113,31 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
     }
     if (response.cancelContinuation && result.cancellation == Rtu::Cancellation::NONE)
         result.cancellation = result.stale ? Rtu::Cancellation::GENERATION : Rtu::Cancellation::REQUEST;
+    return true;
+}
+
+bool lc57MayHaveWritten(MotorControlRS::ActionExecution execution) {
+    return execution == MotorControlRS::ActionExecution::ACKNOWLEDGED ||
+        execution == MotorControlRS::ActionExecution::UNKNOWN;
+}
+
+void invalidateLc57AfterSettings(App& a, uint8_t address, const LC57::SettingsContext& settings) {
+    if (!lc57MayHaveWritten(settings.writeEvidence.execution)) return;
+    if (auto* facts = lc57Facts(a, address)) invalidateLc57Facts(a, *facts);
+    else if (lc57Generation(a, address) != UINT32_MAX)
+        a.lc57Generations[address] = lc57Generation(a, address) + 1;
+}
+
+void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
+    using MotorControlRS::ActionState;
+    auto& result = *record.settings;
+    auto& settings = result.settings;
+    LC57::ActionResponse response;
+    const Rtu::Completion* completion = nullptr;
+    const auto next = [&](LC57::PreparedSettings& work) { return LC57::nextSettings(settings, now, work); };
+    if (!lc57SettingsEvent(a, record, result, settings.prerequisites.binding, settings.step, now, now,
+            next, response, completion)) return;
+    const auto& event = response.wire.transport;
     const auto consumed = LC57::advanceSettings(settings, response, now);
     if (!consumed) {
         if (completion && completion->expected.function != 3 && (event.txAccepted || event.executionUnknown))
@@ -125,13 +151,7 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
         record.requestId = Rtu::RequestId();
     }
     if (settings.state == ActionState::ACTIVE) return;
-    const auto execution = settings.writeEvidence.execution;
-    if (execution == MotorControlRS::ActionExecution::ACKNOWLEDGED ||
-        execution == MotorControlRS::ActionExecution::UNKNOWN) {
-        if (auto* facts = lc57Facts(a, record.address)) invalidateLc57Facts(a, *facts);
-        else if (lc57Generation(a, record.address) != UINT32_MAX)
-            a.lc57Generations[record.address] = lc57Generation(a, record.address) + 1;
-    }
+    invalidateLc57AfterSettings(a, record.address, settings);
     result.configurationGenerationAfter = lc57Generation(a, record.address);
     record.settled = true;
     record.axisReserved = false;

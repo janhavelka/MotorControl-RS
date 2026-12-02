@@ -133,6 +133,15 @@ bool copyLc57SettingsResult(uint32_t operationId, Probe::Lc57SettingsResult& out
 bool acknowledgeLc57SettingsDelivery(uint32_t operationId);
 bool cancelLc57Settings(uint32_t operationId);
 
+/** Snapshot the current home binding, then supply method-specific fixture
+ * facts. A possible start invalidates the previous coordinate generation. */
+MotorControlRS::Status inspectLc57HomePrerequisites(const Lc57ProbeTarget&,
+    MotorControlRS::Lichuan_LC57BK_RS485::HomePrerequisites&);
+MotorControlRS::Status submitLc57Home(const Lc57ProbeTarget&, const Probe::Lc57HomeCommand&, uint32_t& operationId);
+bool copyLc57HomeResult(uint32_t operationId, Probe::Lc57HomeResult& output);
+bool acknowledgeLc57HomeDelivery(uint32_t operationId);
+bool cancelLc57Home(uint32_t operationId);
+
 /** A host-only fixture declaration. Success returns the new facts with their binding.
  * Reinspect the target after a change. The caller must revoke stationary evidence
  * after external activity and redeclare facts after unobserved configuration changes.

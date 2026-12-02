@@ -8,6 +8,7 @@
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Settings.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Homing.h>
 
 namespace MotorControlRSExample { namespace Probe {
 
@@ -111,6 +112,19 @@ struct Lc57SettingsResult {
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     uint32_t interruptingStopId = 0, configurationGenerationAfter = 0;
     bool stale = false;
+};
+
+struct Lc57HomeCommand {
+    MotorControlRS::Lichuan_LC57BK_RS485::HomeCommand home;
+    MotorControlRS::Lichuan_LC57BK_RS485::HomePrerequisites facts;
+};
+struct Lc57HomeResult {
+    MotorControlRS::Lichuan_LC57BK_RS485::HomeContext home;
+    Rtu::Outcome ownerOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0, settledStopId = 0, coordinateGenerationAfter = 0, configurationGenerationAfter = 0;
+    bool stale = false, coordinateInvalidated = false, stopRequired = false;
 };
 
 enum class Lc57Fact : uint8_t { VARIANT, STATUS_WORD, STATIONARY };

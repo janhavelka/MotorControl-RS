@@ -469,3 +469,63 @@ def check_settings(item, pending):
             (readback is None or (previous is not None and
                                  (execution == "acknowledged" or previous == readback == candidate))) and
             (not verified or readback == candidate), "readback or prior evidence does not support the result")
+
+
+def check_home(item, pending):
+    """Check native homing results, including the limited meaning of Bit3."""
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 home: " + message)
+
+    def bounded(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    address, method, policy, travel = (item.get(key) for key in ("address", "method", "home_kind", "post_home_travel"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and bounded(address, 1, 247)
+            and bounded(method, 4, 19) and policy in ("stage", "ack", "detect")
+            and travel is bool(method & 2), "invalid method or lifecycle")
+    require(bounded(item.get("position_bits"), 0, 0x7FFFFFFF)
+            and all(bounded(item.get(key), 0, 3000) for key in ("search_rpm", "low_rpm"))
+            and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms")),
+            "invalid native parameter candidate")
+    before = item.get("coordinate_generation")
+    require(bounded(before, 1, 0xFFFFFFFF - 1) and bounded(item.get("configuration_generation"), 1, 0xFFFFFFFF - 1)
+            and bounded(item.get("deadline_us"), 1, 0xFFFFFFFFFFFFFFFF), "invalid binding or deadline")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and
+                not any(key in item for key in ("execution", "detected", "writes")), "pending record has terminal evidence")
+        return
+
+    setup, execution = (item.get(key) for key in ("setup_execution", "execution"))
+    dispositions = ("not_transmitted", "acknowledged", "unknown", "rejected")
+    verified = item.get("stage_verified")
+    require(setup in dispositions and execution in dispositions and type(verified) is bool
+            and (not verified or setup in ("not_transmitted", "acknowledged"))
+            and (execution == "not_transmitted" or (verified and policy != "stage")), "invalid write sequence")
+    check_motion_writes(item, (setup, execution), ((16, 0x240C, 7, 0, 23), (6, 0x2402, 1, 0x20, 8)), require)
+    loop, timeout, power, mask, raw = (item.get(key) for key in
+                                        ("raw_loop_mode", "raw_timeout_ms", "raw_power_on_home", "raw_fault_mask", "raw_status"))
+    require(all(word is None or bounded(word, 0, 65535) for word in (loop, timeout, power, mask, raw))
+            and (setup == "not_transmitted" or all(word is not None for word in (loop, timeout, power, mask))),
+            "invalid or absent preflight evidence")
+    outcome, detected, low, stale = (item.get(key) for key in ("outcome", "detected", "home_complete_low_observed", "stale"))
+    require(type(detected) is bool and type(low) is bool and type(stale) is bool
+            and outcome in ("observed", "acknowledged", "reply_error", "transport_error", "cancelled", "deadline",
+                            "timing_unqualified", "unconfirmed_response")
+            and item.get("ok") is (outcome in ("observed", "acknowledged") and not stale)
+            and item.get("reference_established") is False and item.get("travel_completion_observed") is False,
+            "unsupported terminal claim")
+    require(bounded(item.get("polls"), 0, 255)
+            and (not detected or (policy == "detect" and execution == "acknowledged" and low and item["polls"] >= 2
+                                  and raw is not None and (raw & 0x2A) == 8))
+            and (outcome != "observed" or (verified and (detected or policy == "stage")))
+            and (outcome != "acknowledged" or (policy == "ack" and execution == "acknowledged" and not detected)),
+            "detection or acknowledgement lacks evidence")
+    after = item.get("coordinate_generation_after")
+    invalidated = item.get("coordinate_invalidated")
+    settled, required = (item.get(key) for key in ("settled_stop_id", "stop_required"))
+    require(type(invalidated) is bool and after == before + int(invalidated) and
+            (execution not in ("acknowledged", "unknown") or invalidated) and
+            bounded(settled, 0, 0xFFFFFFFF) and
+            required is (execution in ("acknowledged", "unknown") and (travel or not detected) and not settled),
+            "invalid coordinate or stop disposition")
