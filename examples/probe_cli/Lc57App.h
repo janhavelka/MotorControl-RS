@@ -239,11 +239,10 @@ App::Lc57Facts* lc57Facts(App& a, uint8_t address) {
     return nullptr;
 }
 
-void invalidateLc57Facts(App& a, App::Lc57Facts& facts) {
-    const uint8_t address = facts.qualification.binding.target.address;
+void invalidateLc57Configuration(App& a, uint8_t address) {
+    if (auto* facts = lc57Facts(a, address)) *facts = App::Lc57Facts();
     const auto generation = lc57Generation(a, address);
     if (generation != UINT32_MAX) a.lc57Generations[address] = generation + 1;
-    facts = App::Lc57Facts();
 }
 
 void revokeLc57Stationary(App& a, uint8_t address) {
@@ -257,34 +256,29 @@ void invalidateLc57HomeCoordinate(App&, App::Lc57Record&);
 
 // A selected write may reach the endpoint even if its eventual reply is lost.
 // Apply this at dispatch for every producer, including commissioning and groups.
-void invalidateLc57FactsForWrite(App& a) {
+void invalidateFactsForWrite(App& a, const Rtu::Expectation* previous, uint64_t now) {
     const auto* expected = a.owner.activeExpectation();
     if (!expected || (expected->function != 6 && expected->function != 0x10)) return;
-    // LC sequences hold their binding across writes. A possibly accepted
-    // position trigger consumes the old stationary fact immediately.
-    if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
-        if (expected->function == 6 && expected->first == 0x2402 && expected->value == 0x20)
-            for (auto& r : a.lc57) {
-                if (!r.home || r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
-                invalidateLc57HomeCoordinate(a, r);
-                break;
-            }
-        const bool position = expected->value >= 0x10 && expected->value <= 0x17;
-        const bool velocity = (expected->value >= 0x30 && expected->value <= 0x38) ||
-                              (expected->value >= 0x50 && expected->value <= 0x58);
-        if (expected->function == 6 && expected->first == 0x2402 && (position || velocity))
-            for (const auto& r : a.lc57) {
-                if ((!r.position || !position) && (!r.velocity || !velocity)) continue;
-                if (r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
-                revokeLc57Stationary(a, r.address);
-                break;
-            }
+    // A selected request keeps its result slot through collection. Expire the
+    // other profile's evidence once, even when it has no fixture declarations.
+    if (expected->profile != MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
+        if (expected == previous) return;
+        if (expected->address) invalidateLc57Configuration(a, expected->address);
+        else for (uint8_t address = 1; address <= 247; ++address)
+            invalidateLc57Configuration(a, address);
         return;
     }
-    for (auto& facts : a.lc57Facts) {
-        if (!currentLc57Facts(a, facts)) continue;
-        if (!expected->address || expected->address == facts.qualification.binding.target.address)
-            invalidateLc57Facts(a, facts);
+    if (expected != previous) invalidateDriverAssumptions(a, expected->address, UINT32_MAX, now);
+    // LC sequences hold their binding across writes. A possibly accepted
+    // position trigger consumes the old stationary fact immediately.
+    if (expected->function != 6 || expected->first != 0x2402) return;
+    for (auto& r : a.lc57) {
+        if (r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
+        if (r.home && expected->value == 0x20) invalidateLc57HomeCoordinate(a, r);
+        if ((r.position && expected->value >= 0x10 && expected->value <= 0x17) ||
+            (r.velocity && ((expected->value >= 0x30 && expected->value <= 0x38) ||
+                            (expected->value >= 0x50 && expected->value <= 0x58))))
+            revokeLc57Stationary(a, r.address);
     }
 }
 
@@ -421,7 +415,7 @@ void noteLc57Configuration(App& a, App::Lc57Record& r) {
         facts->rawLoopMode = state.rawLoopMode;
     }
     if (changed) {
-        invalidateLc57Facts(a, *facts);
+        invalidateLc57Configuration(a, r.address);
         r.read.stale = true;
         r.read.read.qualification = LC57::ReadQualification();
     }

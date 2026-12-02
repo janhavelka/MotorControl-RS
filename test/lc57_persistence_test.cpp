@@ -10,7 +10,7 @@ Probe::Lc57SettingsCommand persistenceRequest(bool restore = false) {
     if (restore) {
         request.persistence.kind = LC57::PersistenceKind::FACTORY_RESTORE;
         request.persistence.isolated = request.persistence.restartControlled = request.persistence.routeBackQualified = true;
-        request.persistence.backupSource = 57;
+        request.persistence.backupSource = UINT32_MAX;
     }
     return request;
 }
@@ -23,7 +23,7 @@ void persistenceParity() {
         const uint16_t reg = restore ? 0x03F1 : 0x03F0;
         uint32_t id = 0;
         if (cli) {
-            command(restore ? "@4 lc57 settings factory-restore effects-qualified isolated restart-controlled route-back backup 57 triggers-inhibited 0 0 2" :
+            command(restore ? "@4294967295 lc57 settings factory-restore effects-qualified isolated restart-controlled route-back backup 4294967295 triggers-inhibited 0 0 2" :
                               "@4 lc57 settings save effects-qualified triggers-inhibited 0 0 2");
             contains("accepted");
             id = app->latestOperationId;
@@ -37,7 +37,7 @@ void persistenceParity() {
         assert(result.settings.outcome == ActionOutcome::ACKNOWLEDGED && !result.settings.readbackKnown && !result.settings.verified);
         assert(result.settings.writeEvidence.execution == ActionExecution::ACKNOWLEDGED);
         assert(result.settings.priorRegister == 0x0036 && result.settings.previousKnown && result.settings.previous[0] == 55);
-        assert(result.backupSource == (restore ? 57u : 0u));
+        assert(result.backupSource == (restore ? UINT32_MAX : 0u));
         assert(target(2).configurationGeneration == before.configurationGeneration + 1);
         assert(target(2).coordinateGeneration == before.coordinateGeneration + (restore ? 1u : 0u));
         assert(target(5).configurationGeneration == other.configurationGeneration + (restore ? 1u : 0u));

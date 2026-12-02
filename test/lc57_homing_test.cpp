@@ -186,6 +186,7 @@ void homeParity() {
             contains("accepted");
             id = app->latestOperationId;
         } else id = submit(request(method, Completion::DETECTION));
+        assert(!cancelLc57Probe(id));
         auto before = preflight(method, true, 80);
         before = staging(before, method);
         writeFrame(before++, 2, 0x2402, 0x20);
@@ -198,6 +199,10 @@ void homeParity() {
         assert(!copyLc57HomeResult(id, pending));
         readReply(before++, 0x2401, 1, {9});
         const auto result = finish(id);
+        Probe::Lc57ProbeResult probe;
+        probe.observation.operationId = 777;
+        assert(!copyLc57ProbeResult(id, probe) && probe.observation.operationId == 777);
+        assert(!acknowledgeLc57ProbeDelivery(id));
         const auto& home = result.home;
         assert(home.outcome == ActionOutcome::OBSERVED && home.detected && home.lowObserved && home.polls == 3);
         assert(home.observationDeadlineUs - home.triggerEvidence.latestUs == 80000);

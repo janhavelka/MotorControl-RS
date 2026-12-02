@@ -4031,12 +4031,11 @@ Probe::Action cancel(void* context, uint32_t operationId) {
     }
     if (!operationId) operationId = a.latestOperationId;
     if (operationId) if (auto* record = lc57Record(a, operationId)) {
-        const bool probe = !record->typed && !record->actionOperation && !record->position && !record->velocity && !record->settings && !record->home;
         if (record->velocity && record->velocity->velocity.storedSegmentSpeed &&
             (lc57JogMayHaveStarted(a, *record) ||
              (record->velocity->velocity.phase == LC57::VelocityPhase::TRIGGER && record->requestId.owner)))
             return Probe::Action::UNSUPPORTED;
-        if (record->settled || (probe && a.owner.result(record->requestId)))
+        if (record->settled || (record->prepared.operationId && a.owner.result(record->requestId)))
             return Probe::Action::ALREADY_TERMINAL;
         // An in-flight step settles before local continuation is cancelled.
         record->cancelRequested = true;
@@ -4262,7 +4261,7 @@ Probe::Action selectTarget(void* context, uint8_t address) {
     if (a.axis.target.address == address) return Probe::Action::OK;
     if (a.serial.configuring || a.owner.configurationOwned() || a.owner.commissioningOwned() ||
         a.discovery.owned || a.owner.active() || a.owner.pending() || a.owner.recovering() ||
-        a.runner.busy() || a.runner.transmitEnabled() || reading(a) || acting(a) ||
+        a.runner.busy() || a.runner.transmitEnabled() || lc57Reserved(a, 0) || reading(a) || acting(a) ||
         a.monitorState.settings.enabled || a.persistenceCapture || a.persistenceRequest.owner ||
         a.persistenceReadRequest.owner || a.commissioningRequest.owner || a.motionProfile.view.pending ||
         a.motionProfile.view.restoreUnsettled || groupSequencing(a))
@@ -4692,36 +4691,35 @@ MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& 
     output = lc57Target(*app, address);
     return MotorControlRS::Ok();
 }
+static MotorControlRS::Status lc57AdmissionStatus(Probe::Action action, const char* message) {
+    if (action == Probe::Action::OK) return MotorControlRS::Ok();
+    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
+        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), message);
+}
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget& target, uint32_t& operationId) {
     const auto admission = app ? admitLc57Probe(*app, 0, target, true, operationId) : Probe::Action::UNAVAILABLE;
-    if (admission == Probe::Action::OK) return MotorControlRS::Ok();
-    return MotorControlRS::Status(admission == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(admission), "LC57BK probe not admitted");
+    return lc57AdmissionStatus(admission, "LC57BK probe not admitted");
 }
 bool copyLc57ProbeResult(uint32_t operationId, Probe::Lc57ProbeResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
-    if (!record || record->typed || record->actionOperation || record->position || record->velocity || !record->settled) return false;
+    if (!record || !record->prepared.operationId || !record->settled) return false;
     output = record->result;
     return true;
 }
 bool acknowledgeLc57ProbeDelivery(uint32_t operationId) {
     auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
-    if (!record || record->typed || record->actionOperation || record->position || record->velocity ||
-        !record->programmatic || !record->settled) return false;
+    if (!record || !record->prepared.operationId || !record->programmatic || !record->settled) return false;
     if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
     return true;
 }
 bool cancelLc57Probe(uint32_t operationId) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
-    return record && !record->typed && !record->actionOperation && !record->position && !record->velocity &&
-        cancel(app, operationId) == Probe::Action::OK;
+    return record && record->prepared.operationId && cancel(app, operationId) == Probe::Action::OK;
 }
 MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget& target, const LC57::ReadRequest& request,
                                      uint32_t& operationId) {
     const auto action = app ? admitLc57Read(*app, 0, target, request, true, operationId) : Probe::Action::UNAVAILABLE;
-    if (action == Probe::Action::OK) return MotorControlRS::Ok();
-    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK read not admitted");
+    return lc57AdmissionStatus(action, "LC57BK read not admitted");
 }
 bool copyLc57ReadResult(uint32_t operationId, Probe::Lc57ReadResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
@@ -4743,9 +4741,7 @@ bool cancelLc57Read(uint32_t operationId) {
 MotorControlRS::Status submitLc57Action(const Lc57ProbeTarget& target, const Probe::Lc57ActionCommand& request,
                                        uint32_t& operationId) {
     const auto action = app ? admitLc57Action(*app, 0, target, request, true, operationId) : Probe::Action::UNAVAILABLE;
-    if (action == Probe::Action::OK) return MotorControlRS::Ok();
-    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK action not admitted");
+    return lc57AdmissionStatus(action, "LC57BK action not admitted");
 }
 bool copyLc57ActionResult(uint32_t operationId, Probe::Lc57ActionResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
@@ -4767,9 +4763,7 @@ MotorControlRS::Status submitLc57Position(const Lc57ProbeTarget& target, const P
                                          uint32_t& operationId) {
     MotorControlRS::Status refusal;
     const auto action = app ? admitLc57Position(*app, 0, target, request, true, operationId, refusal) : Probe::Action::UNAVAILABLE;
-    if (action == Probe::Action::OK || !refusal) return refusal;
-    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK position not admitted");
+    return refusal ? lc57AdmissionStatus(action, "LC57BK position not admitted") : refusal;
 }
 bool copyLc57PositionResult(uint32_t operationId, Probe::Lc57PositionResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
@@ -4791,9 +4785,7 @@ MotorControlRS::Status submitLc57Velocity(const Lc57ProbeTarget& target, const P
                                          uint32_t& operationId) {
     MotorControlRS::Status refusal;
     const auto action = app ? admitLc57Velocity(*app, 0, target, request, true, operationId, refusal) : Probe::Action::UNAVAILABLE;
-    if (action == Probe::Action::OK || !refusal) return refusal;
-    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK velocity not admitted");
+    return refusal ? lc57AdmissionStatus(action, "LC57BK velocity not admitted") : refusal;
 }
 bool copyLc57VelocityResult(uint32_t operationId, Probe::Lc57VelocityResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
@@ -4815,9 +4807,7 @@ MotorControlRS::Status submitLc57Settings(const Lc57ProbeTarget& target, const P
                                            uint32_t& operationId) {
     MotorControlRS::Status refusal;
     const auto action = app ? admitLc57Settings(*app, 0, target, request, true, operationId, refusal) : Probe::Action::UNAVAILABLE;
-    if (!refusal) return refusal;
-    return action == Probe::Action::OK ? MotorControlRS::Ok() :
-        MotorControlRS::Status(MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK settings not admitted");
+    return refusal ? lc57AdmissionStatus(action, "LC57BK settings not admitted") : refusal;
 }
 bool copyLc57SettingsResult(uint32_t operationId, Probe::Lc57SettingsResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
@@ -4841,9 +4831,7 @@ MotorControlRS::Status submitLc57Home(const Lc57ProbeTarget& target, const Probe
                                        uint32_t& operationId) {
     MotorControlRS::Status refusal;
     const auto result = app ? admitLc57Home(*app, 0, target, request, true, operationId, refusal) : Probe::Action::UNAVAILABLE;
-    if (result == Probe::Action::OK || !refusal) return refusal;
-    return MotorControlRS::Status(result == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(result), "LC57BK home not admitted");
+    return refusal ? lc57AdmissionStatus(result, "LC57BK home not admitted") : refusal;
 }
 bool copyLc57HomeResult(uint32_t operationId, Probe::Lc57HomeResult& output) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
@@ -4863,9 +4851,7 @@ bool cancelLc57Home(uint32_t operationId) {
 }
 
 static MotorControlRS::Status lc57QualificationStatus(Probe::Action action) {
-    if (action == Probe::Action::OK) return MotorControlRS::Ok();
-    return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
-        MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK qualification unavailable");
+    return lc57AdmissionStatus(action, "LC57BK qualification unavailable");
 }
 MotorControlRS::Status inspectLc57PositionPrerequisites(const Lc57ProbeTarget& target, LC57::MovePrerequisites& output) {
     LC57::MovePrerequisites current;
@@ -5623,8 +5609,9 @@ void serviceApplication() {
         cancelInvalidInputStart(a, sampled);
         cancelInvalidLc57(a, sampled);
         serviceLc57DueStops(a, sampled);
+        const auto* previous = a.owner.activeExpectation();
         a.owner.service(sampled, recoveryReady);
-        invalidateLc57FactsForWrite(a);
+        invalidateFactsForWrite(a, previous, sampled);
         serviceLc57(a, sampled);
         if (hadDE && !a.runner.transmitEnabled()) a.recoveryGuardUntilUs = nowUs() + RECOVER_US;
 #if MOTORCONTROLRS_LOAD_FIXTURE

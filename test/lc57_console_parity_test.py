@@ -72,10 +72,23 @@ def check(executable):
             assert item["pending"] is True and item["read_kind"] == "state", item
         if request == 122:
             assert item["ok"] and item["completed_steps"] == 8 and item["raw_status_2401"] == 0x803F, item
+            rejects_forgery(bench.lc57.check_read, dict(item, raw_status_2401=0))
+            tampered = deepcopy(item)
+            tampered["feedback_position_raw"]["bits"] ^= 1
+            rejects_forgery(bench.lc57.check_read, tampered)
+            names = ("ready", "alarm", "position_complete_bit", "home_complete_bit", "speed_reached", "limit")
+            qualified = dict(item, status_word_qualified=True, status_flags=dict.fromkeys(names, True))
+            bench.lc57.check_read(qualified, False)
+            qualified["status_flags"]["alarm"] = False
+            rejects_forgery(bench.lc57.check_read, qualified)
         if request == 123:
             assert item["pending"] and item["action_kind"] == "emergency_stop", item
         if request == 124:
             assert item["ok"] and item["execution"] == "acknowledged" and item["completion"] == "not_observed", item
+            tampered = deepcopy(item)
+            tampered["steps"][0]["received_length"] += 1
+            rejects_forgery(bench.lc57.check_action, tampered)
+            rejects_forgery(bench.lc57.check_action, dict(item, execution="unknown"))
         if request == 126:
             assert item["pending"] and item["position_kind"] == "native", item
         if request == 127:
@@ -137,8 +150,30 @@ def check_typed_results(executable, expected):
             slot = 0 if item["settings_kind"] == "native_set" else 6
             tampered["readback"][slot] ^= 1
             rejects_forgery(bench.lc57.check_settings, tampered)
+            if item["settings_kind"] == "native_set":
+                assert item["previous"] != item["candidate"]
+                rejects_forgery(bench.lc57.check_settings, dict(item, write=None))
+                write = dict(item["write"], received_length=9)
+                rejects_forgery(bench.lc57.check_settings, dict(item, write=write))
+                write = dict(item["write"], execution="rejected")
+                rejected = dict(item, write=write, outcome="reply_error", ok=False, verified=False,
+                                readback=None, value_known=False)
+                del rejected["raw"], rejected["value"]
+                rejects_forgery(bench.lc57.check_settings, rejected)
         seen.add(key)
     assert seen == set(expected)
+
+
+def check_read_values(executable):
+    output = subprocess.check_output([executable], text=True, timeout=30,
+                                     env=dict(os.environ, MOTORCONTROLRS_LC57_READ_OUTPUT="1"))
+    fields = {"config": "raw_stop_time", "segment": "speed_rpm", "jog": "raw_speed", "home": "raw_method"}
+    for line in output.splitlines():
+        item = json.loads(line, object_pairs_hook=bench.unique_object)
+        field = fields.pop(item["read_kind"])
+        bench.lc57.check_read(item, False)
+        rejects_forgery(bench.lc57.check_read, dict(item, **{field: item[field] ^ 1}))
+    assert not fields
 
 
 def check_scan(executable):
@@ -146,8 +181,8 @@ def check_scan(executable):
                                      env=dict(os.environ, MOTORCONTROLRS_LC57_SCAN_OUTPUT="1"))
     records = [json.loads(line, object_pairs_hook=bench.unique_object) for line in output.splitlines()]
     replies = [item for item in records if item["type"] == "reply" and item["command"] == "discover"]
-    assert len(replies) == 1, records
-    item = replies[0]
+    assert [r["id"] for r in replies] == [3, 13, 14, 5], records
+    item, busy, unsupported, unknown = replies
     assert bench.discovery_arguments(("manufacturer", "lichuan"))["profile"] == bench.lc57.PROFILE
     for args in (("profile", "lichuan_tl57_rs485"), ("manufacturer", "lichuan", "identity"),
                  ("manufacturer", "lichuan", "tuple", "115200", "8N1"),
@@ -159,15 +194,28 @@ def check_scan(executable):
         else:
             raise AssertionError(args)
 
-    def dispatch(report):
+    def dispatch(report, args=("inspect",)):
         console = bench.Console(None, clock=lambda: 0)
         command = bench.Command(console, report["id"], "discover", 0, 1, None, None, None)
-        command.host_args = ("inspect",)
+        command.host_args = args
         console.pending[command.id] = command
         console._dispatch(report)
         assert command.terminal == report
 
     dispatch(item)
+    dispatch(busy, ("profile", "ess_rs", "addresses", "2", "3"))
+    lc_args = ("manufacturer", "lichuan")
+    dispatch(unsupported, lc_args)
+    dispatch(unknown, lc_args)  # Firmware with no route for a selector can return this grammar refusal.
+    assert not busy["ok"] and busy["scan"] == item["scan"] and busy["profile"] == bench.lc57.PROFILE
+    assert not unsupported["ok"] and unsupported["scan"]["phase"] == 0
+    for bad_reply in (dict(unsupported, profile="ess_rs"), dict(unknown, ok=True), dict(unknown, scan=item["scan"])):
+        try:
+            dispatch(bad_reply, lc_args)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError(bad_reply)
     assert item["profile"] == bench.lc57.PROFILE
     assert [f["raw_subdivision"] for f in item["scan"]["findings"]] == [None, 4660]
     for key, value in (("profile", "ess_rs"), ("raw_subdivision", 0), ("manufacturer_confirmed", True),
@@ -187,6 +235,7 @@ if __name__ == "__main__":
         raise SystemExit("expected the Arduino and IDF application and LC57BK operation test executables")
     for binary in sys.argv[1:3]:
         check(binary)
+        check_read_values(binary)
     for binary in sys.argv[3:5]:
         check_typed_results(binary, ("position_kind", "velocity_kind"))
     for binary in sys.argv[5:7]:

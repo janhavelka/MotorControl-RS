@@ -173,9 +173,7 @@ bool lc57MayHaveWritten(MotorControlRS::ActionExecution execution) {
 
 void invalidateLc57AfterSettings(App& a, uint8_t address, const LC57::SettingsContext& settings) {
     if (!lc57MayHaveWritten(settings.writeEvidence.execution)) return;
-    if (auto* facts = lc57Facts(a, address)) invalidateLc57Facts(a, *facts);
-    else if (lc57Generation(a, address) != UINT32_MAX)
-        a.lc57Generations[address] = lc57Generation(a, address) + 1;
+    invalidateLc57Configuration(a, address);
 }
 
 bool currentLc57Settings(const App& a, const App::Lc57Record& record) {

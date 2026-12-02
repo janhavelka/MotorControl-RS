@@ -26,7 +26,9 @@ import sys
 import time
 
 import _bench_evidence as _evidence
+import _bench_ess_access as ess_access
 import _bench_lc57 as lc57
+import _bench_lc57_access as lc57_access
 from _bench_evidence import (
     BenchError, HOST_BAUDS, TYPED_WINDOWS, check_counts, unique_object,
     invalid_constant, evidence_age_valid, evidence_age_deadline, wire_crc,
@@ -249,6 +251,30 @@ def install_input_facts(console, address: int, purpose: str, mapping: str = "unk
     console.emit("input_facts", address=address, purpose=purpose, mapping=mapping,
                  facts={k: list(v) for k, v in facts.items()}, records=records)
     return dict(config=config, state=state, records=records)
+
+
+def traffic_window_allowed(profile, function, first, count, request):
+    """Check a complete copied request against the decoder's register policy."""
+    end = first + count
+    if profile == "ess_rs":
+        if function == 16:
+            return (first, count) in ess_access.FC10
+        flag = 1 if function == 3 else 2
+        return end <= len(ess_access.ACCESS) and all(ess_access.ACCESS[reg] & flag for reg in range(first, end))
+    if profile != lc57.PROFILE:
+        return False
+    if function == 3:
+        return (any(start <= first and end <= start + size for start, size in lc57_access.FC03)
+                and all(first != low + 1 and end != low + 1 for low in lc57_access.PAIRS))
+    if function == 6:
+        value = int.from_bytes(request[4:6], "big")
+        return (first in lc57_access.FC06_SETTINGS or value in lc57_access.FC06_ACTIONS.get(first, ())
+                or (first in lc57_access.FC06_COMMISSIONING and 1 <= value <= 247))
+    if (first, count) not in lc57_access.FC10:
+        return False
+    # LC position pairs keep the high word below 0x8000, including in longer records.
+    return all(request[7 + 2 * (high - first)] < 0x80 for high in (low + 1 for low in lc57_access.PAIRS)
+               if first <= high < end)
 
 
 def discovery_arguments(tokens: tuple[str, ...]) -> dict:
@@ -2530,9 +2556,9 @@ class Console:
                 if function in (3, 6):
                     require(len(request) == 8, "invalid request length")
                 else:
-                    require(len(request) == 9 + 2 * count and request[6] == 2 * count and
-                            (profile == lc57.PROFILE or (first, count) in ((0x24, 2), (0x21, 5), (0x1D, 3), (0x31, 6))),
-                            "invalid FC10 window")
+                    require(len(request) == 9 + 2 * count and request[6] == 2 * count, "invalid FC10 shape")
+                require(traffic_window_allowed(profile, function, first, count, request),
+                        "copied request outside the profile's wire policy")
                 exception = kind == "RX" and raw[1] == (function | 128)
                 require(all(integer(decoded.get(k), 65535) for k in ("address", "function", "register_start", "register_count", "exception_code")) and
                         decoded.get("address") == address and decoded.get("function") == function and
@@ -3684,7 +3710,16 @@ class Console:
         def number(value, low=0, high=0xFFFFFFFFFFFFFFFF):
             return type(value) is int and low <= value <= high
         action = {"begin": 0, "cancel": 1, "restore": 2, "finish": 3, "inspect": -1}[expected["action"]]
+        if item.get("profile") == "unknown":
+            require(item["ok"] is False and item.get("result") in ("unsupported_profile", "ambiguous_profile") and
+                    "action" not in item and "scan" not in item and
+                    any(token in ("manufacturer", "profile") for token in handle.host_args or ()),
+                    "unknown profile lacks a selector refusal")
+            return
         if "action" not in item and not item["ok"]:
+            require("scan" not in item, "grammar refusal publishes unattributed scan state")
+            if action == 0 and item.get("result") != "output_capacity":
+                require(item.get("profile") == expected["profile"], "refusal names a different profile")
             return  # Explicit unavailable/grammar refusal has no invented scan state.
         require(type(item.get("action")) is int and item["action"] == action, "action correlation differs")
         scan = item.get("scan")
@@ -3699,6 +3734,9 @@ class Console:
         require(all(type(scan.get(k)) is bool for k in ("owned", "restored", "released", "cancel_requested")), "state flags invalid")
         if scan["phase"] == 0:
             require(scan["operation_id"] == scan["requests"] == scan["count"] == 0 and not scan["owned"], "empty state carries operations")
+            require(action == -1 or not item["ok"], "successful scan command lacks an admitted operation")
+            if action == 0:
+                require(item.get("profile") == expected["profile"], "empty scan refusal names a different profile")
             return
         profile = item.get("profile")
         require(profile in ("ess_rs", lc57.PROFILE), "unknown admitted scan profile")
@@ -4189,7 +4227,7 @@ class Console:
         if handle and handle.command == lc57.COMMAND:
             allowed = {lc57.PROFILE}
         elif handle and handle.command == "discover":
-            allowed.add(lc57.PROFILE)  # The retained scan determines inspect/control reply profile.
+            allowed.update((lc57.PROFILE, "unknown"))  # The scan validator also checks selector refusals.
         elif handle and handle.command in ("result", "cancel", "release"):
             original = self.operations.get(handle.operation_id)
             if original is None:

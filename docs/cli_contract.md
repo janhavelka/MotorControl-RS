@@ -100,7 +100,9 @@ discovery.
 
 Use the ordinary [application API](../examples/probe_cli/ProbeApp.h) for the
 same admission and retained result lifecycle. Reset retains each write and
-stops on an uncertain or rejected step. With a matching status declaration,
+stops on an uncertain or rejected step. If only the first write was
+acknowledged, the overall execution stays unknown and the result identifies
+the acknowledged enable-setting write. With a matching status declaration,
 it also reads the current alarm bit at `0x2401` after both acknowledgements.
 That sample reports the current alarm level. The behavior of clear-on-enable,
 input precedence, and loss of torque still need fixture evidence.
@@ -127,7 +129,7 @@ unqualified.
 | Command | Effect |
 | --- | --- |
 | `lc57 position native SLOT abs\|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack\|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Replace one named segment's six command words and start it once. Native target words have unresolved physical units. |
-| `lc57 position common SLOT abs\|cmd\|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]` | Prepare a common target and require commanded-coordinate arrival. `cmd` selects displacement from the caller-qualified commanded-position basis. |
+| `lc57 position common SLOT abs\|cmd\|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]` | Prepare a common target and check the selected endpoint. `cmd` selects displacement from the caller-qualified commanded-position basis. |
 
 Use the ordinary [application API](../examples/probe_cli/ProbeApp.h) for
 typed native or common requests. Start with `inspectLc57PositionPrerequisites`
@@ -163,8 +165,14 @@ for this endpoint. Optional values are `origin=NATIVE`, `gear=RATIO`,
 `fullsteps=RATIO`, `lead=RATIO`, `polarity=1|-1`, `inputs=MASK:VALUE`,
 `path=PATH:TIE`, `round=METHOD:MAX_ERROR` and `approx=MAX_ERROR`.
 Supply the scales and origin needed for the selected coordinate frame.
-The installed API also accepts a separately qualified encoder endpoint for
-an RC drive configured for closed loop.
+The default endpoint is the command coordinate. For RC encoder feedback,
+declare `encoder=COUNTS_PER_UNIT` and `encoder-source=ID`. The defaults are
+`encoder-basis=motor` and `encoder-polarity=1`. A `load` basis needs qualified
+gearing, and a `linear` basis needs qualified gearing and travel per load turn.
+Use `encoder-origin=NATIVE` for the command coordinate at encoder zero.
+`endpoint=encoder:TOLERANCE` checks the measured encoder coordinate against the
+target with an inclusive tolerance in native command increments. It requires a
+qualified encoder origin, an RC variant declaration and confirmed closed-loop mode.
 
 The retained `lc57_position` result distinguishes setup, clear and trigger
 execution. An uncertain stage or clear ends the sequence before start. A
@@ -325,8 +333,9 @@ the start. An acknowledged-only or uncertain stored start reserves the axis
 until an attributed emergency stop if completion was unobserved. The stop
 acknowledgement leaves physical rest unobserved.
 
-Segment speed duration includes admission. Pre-stop exchanges close by the
-original run expiry. Its ramp source and physical
+Segment speed duration includes admission. Its setup and trigger exchanges
+close by the original run expiry. A status read dispatched before expiry may
+settle across it before the owner sends the stop. Its ramp source and physical
 response to `0x40` remain unqualified. Requests for observed rest are refused
 before transmission. After start dispatch use `lc57 stop emergency` to
 interrupt a timed run. Local cancellation is refused while the run holds its
@@ -352,7 +361,9 @@ exact wire-word target before it can stage the profile. It uses the two
 explicit millisecond ramp words. The ramp reference speed remains unknown.
 Acceleration-unit policies and zero-speed runs are rejected.
 
-Duration includes setup. The owner reserves stop capacity in advance. It yields
+Duration includes setup. The start transaction settles by expiry so a missing
+reply leaves the stop window available. The owner reserves stop capacity in
+advance. It yields
 `0x2402=0` at expiry and retains separate dispatch and wire deadlines.
 The CLI allows 2.5 seconds after expiry for dispatch, including bus settlement
 and bounded recovery, then budgets a separate 0.5 seconds for wire settlement.
@@ -367,8 +378,9 @@ clears the owner's `stop_required` interlock and retains its own operation ID.
 Paused position commands retain their prior evidence. The explicit LC
 emergency stop remains available. The interaction between pause and the
 timed JOG's `0x00` stop is unresolved, so the owner refuses that combination.
-Resume, indefinite JOG, live speed updates and segment-speed triggers are
-unavailable. The qualified speed-reached bit reports a drive status level.
+Resume, indefinite JOG and live speed updates remain unavailable. For bounded
+segment-speed triggers, use `lc57 segment speed`. The qualified speed-reached
+bit reports a drive status level.
 
 ## API and application boundary
 
@@ -393,9 +405,9 @@ the unimplemented list.
 Input/output use fixed capacities and bounded service work. Reject truncated
 input, excess tokens, trailing junk, numeric overflow, unsupported units and
 unresolved conversions before writes. Exact numbers retain rational or integer
-precision. The input capacity is 128 bytes including NUL, with at most 22
-parsed tokens and route-specific argument limits. A settings candidate must
-fit and validate in full before admission.
+precision. An `lc57` line accepts 640 bytes including NUL and up to 34 tokens
+including `@ID`. Other commands accept 128 bytes and up to 22 tokens.
+Each route validates the complete candidate before admission.
 
 ## Commands and effects
 

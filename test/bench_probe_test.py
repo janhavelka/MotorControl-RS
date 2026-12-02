@@ -4484,6 +4484,44 @@ class Framing(unittest.TestCase):
         with self.assertRaisesRegex(bench.BenchError, "translation"):
             console._check_traffic(dict(item, sequence=3, decoded={"words": [4]}))
 
+    def test_decoded_traffic_uses_each_profiles_wire_windows(self):
+        console = self.session()
+
+        def traffic(profile, function, first, count, value=0):
+            control = value if function == 6 else count
+            prefix = bytes((1, function)) + first.to_bytes(2, "big") + control.to_bytes(2, "big")
+            words = [value] * count if function != 3 else []
+            if function == 16:
+                prefix += bytes((2 * count,)) + value.to_bytes(2, "big") * count
+            raw = prefix + bench.wire_crc(prefix).to_bytes(2, "little")
+            item = traffic_record(console.traffic_sequence + 1)
+            item.update(profile=profile, raw_hex=raw.hex(), length=len(raw))
+            item["decoded"].update(function=function, register_start=first, register_count=count,
+                                   function_name={3: "read_registers", 6: "write_register", 16: "write_registers"}[function],
+                                   words=words, register_names=[None] * count)
+            console._check_traffic(item)
+
+        lc = bench.lc57.PROFILE
+        ess = "ess_rs"
+        for reg in (0x37, 0x39, *range(0x60, 0xBB, 6)):
+            traffic(ess, 16, reg, 2)
+        for base in range(0x2600, 0x2640, 8):
+            traffic(lc, 16, base, 6)
+            traffic(lc, 16, base, 7)
+            traffic(lc, 16, base + 1, 2)
+        traffic(lc, 16, 0x240C, 7, 0x7FFF)
+        traffic(lc, 3, 0x0312, 4)
+        traffic(lc, 6, 0x2402, 1, 0x40)
+        traffic(lc, 6, 0x0036, 1, 247)
+        unsupported = ((lc, 16, 0x0037, 2, 0), (ess, 16, 0x2600, 6, 0),
+                       (lc, 16, 0x2600, 5, 0), (lc, 16, 0x2601, 2, 0x8000),
+                       (lc, 3, 0x0313, 1, 0), (lc, 3, 0x2607, 2, 0),
+                       (lc, 6, 0x2402, 1, 0xFF), (lc, 6, 0x0036, 1, 248),
+                       (ess, 6, 0x0060, 1, 0), (ess, 3, 0x0004, 1, 0))
+        for case in unsupported:
+            with self.subTest(case=case), self.assertRaisesRegex(bench.BenchError, "wire policy"):
+                traffic(*case)
+
     def test_lc57_cache_keeps_its_own_address_and_generation(self):
         unknown = dict(known=False, responsive=False, address=0, generation=0, operation_id=0)
         bench.lc57.check_cached_probe(unknown)

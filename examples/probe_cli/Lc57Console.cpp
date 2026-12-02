@@ -51,17 +51,33 @@ bool commonPositionOption(char* token, Lc57PositionCommand& request) {
     if (!std::strcmp(token, "gear")) return qualifiedScale(value, units.motorTurnsPerLoadTurn);
     if (!std::strcmp(token, "fullsteps")) return qualifiedScale(value, units.fullStepsPerMotorTurn);
     if (!std::strcmp(token, "lead")) return qualifiedScale(value, units.millimetresPerLoadTurn);
-    if (!std::strcmp(token, "origin")) {
+    if (!std::strcmp(token, "encoder")) {
+        request.facts.encoderPositionQualified = qualifiedScale(value, units.encoder.countsPerUnit);
+        return request.facts.encoderPositionQualified;
+    }
+    if (!std::strcmp(token, "encoder-source"))
+        return ConsoleNumbers::number(value, units.encoder.sourceId) && units.encoder.sourceId != 0;
+    if (!std::strcmp(token, "encoder-basis")) return ConsoleNumbers::encoderBasis(value, units.encoder.basis);
+    const bool encoderOrigin = !std::strcmp(token, "encoder-origin");
+    if (encoderOrigin || !std::strcmp(token, "origin")) {
         Core::Rational origin;
         if (!Core::parseExactNumber(value, origin) || origin.denominator != 1) return false;
-        request.axis.originKnown = true;
-        request.axis.originNative = origin.numerator;
-        request.axis.originSource = Core::ScaleSource::QUALIFIED;
+        if (encoderOrigin) {
+            request.axis.encoderOriginKnown = true;
+            request.axis.encoderOriginNative = origin.numerator;
+            request.axis.encoderOriginSource = Core::ScaleSource::QUALIFIED;
+        } else {
+            request.axis.originKnown = true;
+            request.axis.originNative = origin.numerator;
+            request.axis.originSource = Core::ScaleSource::QUALIFIED;
+        }
         return true;
     }
-    if (!std::strcmp(token, "polarity")) {
-        if (!std::strcmp(value, "1")) units.commandPolarity = 1;
-        else if (!std::strcmp(value, "-1")) units.commandPolarity = -1;
+    const bool encoderPolarity = !std::strcmp(token, "encoder-polarity");
+    if (encoderPolarity || !std::strcmp(token, "polarity")) {
+        auto& polarity = encoderPolarity ? units.encoder.polarity : units.commandPolarity;
+        if (!std::strcmp(value, "1")) polarity = 1;
+        else if (!std::strcmp(value, "-1")) polarity = -1;
         else return false;
         return true;
     }
@@ -75,6 +91,10 @@ bool commonPositionOption(char* token, Lc57PositionCommand& request) {
     *second++ = '\0';
     if (!std::strcmp(token, "inputs"))
         return fixtureInputs(value, second, request.facts.inputMask, request.facts.inputValue);
+    if (!std::strcmp(token, "endpoint") && !std::strcmp(value, "encoder")) {
+        request.facts.endpointSource = LC::EndpointSource::ENCODER;
+        return ConsoleNumbers::number(second, request.facts.encoderToleranceNative);
+    }
     if (!std::strcmp(token, "path")) return target.wrapped &&
         ConsoleNumbers::anglePath(value, target.path) && ConsoleNumbers::halfTurnTie(second, target.tie);
     if (!std::strcmp(token, "round")) return ConsoleNumbers::rounding(value, target.rounding) &&
@@ -617,7 +637,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
         const auto actions = LC::actionCapabilities();
         std::snprintf(output_, sizeof(output_),
             "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"lc57-caps\",\"ok\":true,"
-            "\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"segment\":true,\"jog_parameters\":%s,"
+            "\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"segment\":%s,\"jog_parameters\":%s,"
             "\"homing_parameters\":%s,\"scan\":%s,\"probe_first\":%u,\"probe_count\":%u,"
             "\"max_read_steps\":%u,\"max_read_reply_bytes\":%u,\"alarm_cause_read\":false,"
             "\"emergency_stop\":%s,\"alarm_reset\":%s,\"position_zero\":%s,"
@@ -626,18 +646,23 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
             "\"position_n\":false,\"position_setup\":\"write_all\",\"position_ramp_unit\":\"ms\","
             "\"stored_segment_start\":%s,\"segment_staging\":%s,\"segment_input_assignment\":%s,"
             "\"automatic_segments\":false,\"bounded_segment_speed\":%s,\"segment_speed_observed_stop\":false,"
+            "\"native_settings\":%s,\"software_address_change\":%s,\"save\":%s,\"factory_restore\":%s,"
+            "\"software_baud_change\":false,\"durability_verified\":false,"
             "\"native_home\":%s,\"home_detection\":%s,\"home_reference\":false,\"home_travel_completion\":false,"
             "\"native_jog_bounded\":%s,\"common_jog_rpm\":%s,\"native_jog_indefinite\":false,"
             "\"pause_owned_finite_position\":%s,\"pause_active_jog\":false,\"resume\":false,\"jog_live_update\":false}",
-            LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(read.probe), boolean(read.identity),
-            boolean(read.config), boolean(read.state), boolean(read.velocityParameters), boolean(read.homingParameters), boolean(host_.discovery),
+            LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(host_.startLc57Probe && read.probe), boolean(read.identity),
+            boolean(host_.startLc57Read && read.config), boolean(host_.startLc57Read && read.state), boolean(host_.startLc57Read),
+            boolean(host_.startLc57Read && read.velocityParameters), boolean(host_.startLc57Read && read.homingParameters), boolean(host_.discovery),
             probe.probeFirst, probe.probeCount, read.maxSteps, read.maxReplyBytes,
-            boolean(actions.emergencyStop), boolean(actions.alarmReset), boolean(actions.clearPosition),
-            boolean(actions.normalStop), boolean(actions.enable), boolean(actions.release),
+            boolean(host_.startLc57Action && actions.emergencyStop), boolean(host_.startLc57Action && actions.alarmReset),
+            boolean(host_.startLc57Action && actions.clearPosition), boolean(host_.startLc57Action && actions.normalStop),
+            boolean(actions.enable), boolean(actions.release),
             boolean(actions.observedStop), boolean(actions.deviceQueueGuarantee),
             boolean(host_.startLc57Position), boolean(host_.startLc57Position), boolean(host_.startLc57Position),
             boolean(host_.startLc57Position), boolean(host_.startLc57Settings), boolean(host_.startLc57Settings),
-            boolean(host_.startLc57Velocity), boolean(host_.startLc57Home), boolean(host_.startLc57Home),
+            boolean(host_.startLc57Velocity), boolean(host_.startLc57Settings), boolean(host_.startLc57Settings),
+            boolean(host_.startLc57Settings), boolean(host_.startLc57Settings), boolean(host_.startLc57Home), boolean(host_.startLc57Home),
             boolean(host_.startLc57Velocity), boolean(host_.startLc57Velocity), boolean(host_.startLc57Action));
         emit();
         return;

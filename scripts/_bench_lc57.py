@@ -12,6 +12,19 @@ READ_PLANS = {
     "jog": ((0x2409, 3),),
     "home": ((0x240C, 7),),
 }
+READ_FIELDS = {
+    "config": {"raw_subdivision": 0x0010, "raw_encoder_lines": 0x0013, "raw_loop_mode": 0x0015,
+               "raw_default_enable": 0x0008, "home_timeout_ms": 0x0016, "raw_power_on_home": 0x0017,
+               "raw_clear_on_enable": 0x001E, "raw_fault_detection_mask": 0x0300, "raw_input_polarity": 0x001F,
+               "raw_stop_time": 0x2413, "raw_emergency_stop_time": 0x2414},
+    "state": {"raw_loop_mode": 0x0015, "raw_inputs": 0x030B, "raw_outputs": 0x030D, "raw_speed": 0x0317,
+              "raw_absolute_speed": 0x0319, "raw_status_2401": 0x2401, "raw_status_2403": 0x2403},
+    "jog": {"raw_speed": 0x2409, "acceleration_ms": 0x240A, "deceleration_ms": 0x240B},
+    "home": {"raw_method": 0x240C, "search_speed_rpm": 0x240F, "return_speed_rpm": 0x2410,
+             "acceleration_ms": 0x2411, "deceleration_ms": 0x2412},
+    # Relative to the selected record's seven-word window.
+    "segment": {"raw_mode": 0, "speed_rpm": 3, "raw_acceleration_time": 4, "raw_deceleration_time": 5, "raw_delay": 6},
+}
 
 
 def check_cached_probe(value):
@@ -148,7 +161,11 @@ def check_read(item, pending):
             and serial.get("baud") in (9600, 19200, 38400) and serial.get("format") == "8N1",
             "tuple outside the admitted read policy")
     require(isinstance(kind, str) and (kind in READ_PLANS or kind == "segment"), "unknown read kind")
-    typed = ("raw_subdivision", "raw_status_2401", "status_flags", "target_raw", "raw_speed", "home_position_raw")
+    typed = set().union(*READ_FIELDS.values(), ("segment", "status_flags", "target_raw", "home_position_raw",
+                        "commanded_position_raw", "feedback_position_raw", "status_word_qualified", "encoder_feedback_selected",
+                        "measured_position_known", "variant", "loop_mode", "subdivision_in_documented_range",
+                        "encoder_lines_in_documented_range", "default_enable", "power_on_home", "clear_on_enable", "inputs",
+                        "relative", "successor", "automatic_successor"))
     if pending:
         require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item
                 and not any(name in item for name in typed), "pending result has terminal evidence")
@@ -176,6 +193,7 @@ def check_read(item, pending):
     else:
         plan = READ_PLANS[kind]
     require(len(steps) <= len(plan) and (outcome != "success" or done == len(plan)), "wrong plan length")
+    words = {}
     for index, (step, (first, count)) in enumerate(zip(steps, plan)):
         require(isinstance(step, dict) and step.get("first") == first and step.get("count") == count,
                 "wrong register window")
@@ -189,15 +207,84 @@ def check_read(item, pending):
             require(step.get("status") == "OK" and step.get("qualified") is True
                     and step.get("response_confirmed") is True and step["tx_accepted"] == 8
                     and all(bounded(value, 0xFFFFFFFFFFFFFFFF) for value in clocks)
-                    and clocks == sorted(clocks) and len(raw) == 5 + 2 * count
+                    and clocks == sorted(clocks) and received == 5 + 2 * count
                     and raw[:3] == bytes((target, 3, 2 * count)) and wire_crc(raw) == 0,
                     "completed step lacks checked reply evidence")
-    if ok and kind == "state":
+            for offset in range(count):
+                start = 3 + 2 * offset
+                words[first + offset] = int.from_bytes(raw[start:start + 2], "big")
+    if not ok:
+        return
+    base = plan[0][0] if kind == "segment" else 0
+    for field, reg in READ_FIELDS[kind].items():
+        require(type(item.get(field)) is int and item[field] == words[base + reg], f"{field} differs from checked reply")
+
+    def check_pair(field, reg):
+        low, high = words[reg], words[reg + 1]
+        pair = item.get(field)
+        require(isinstance(pair, dict) and all(type(value) is int for value in pair.values()) and
+                pair == {"low": low, "high": high, "bits": (high << 16) | low},
+                f"{field} differs from its checked word pair")
+
+    if kind in ("config", "state"):
+        require(item.get("loop_mode") == {0: "open", 1: "closed"}.get(words[0x0015], "unknown"),
+                "loop mode differs from the checked word")
+    if kind == "config":
+        require(item.get("subdivision_in_documented_range") is (200 <= words[0x0010] <= 60000) and
+                item.get("encoder_lines_in_documented_range") is (1000 <= words[0x0013] <= 30000),
+                "scale range differs from checked words")
+        for field, reg in (("default_enable", 8), ("power_on_home", 0x17), ("clear_on_enable", 0x1E)):
+            require(field in item and item[field] is {0: False, 1: True}.get(words[reg]), "invalid binary setting")
+        inputs = item.get("inputs")
+        require(isinstance(inputs, list) and len(inputs) == 4, "four input assignments required")
+        for i, entry in enumerate(inputs):
+            fn = words[0x22 + 2 * i]
+            require(isinstance(entry, dict) and type(entry.get("raw_function")) is int and entry["raw_function"] == fn and
+                    entry.get("function_documented") is (32 <= fn <= 42 or fn in (44, 45)) and
+                    entry.get("polarity") == ("normally_open" if words[0x1F] & (1 << i) else "normally_closed"),
+                    "input assignment differs from checked configuration")
+    elif kind == "state":
         qualified = item.get("status_word_qualified")
+        status = words[0x2401]
+        check_pair("commanded_position_raw", 0x0312)
+        check_pair("feedback_position_raw", 0x0314)
         require(type(qualified) is bool and qualified == ("status_flags" in item)
+                and item.get("variant") in ("r", "rc", "undeclared")
                 and item.get("measured_position_known") is False
                 and item.get("encoder_feedback_selected") is (item.get("variant") == "rc" and item.get("loop_mode") == "closed"),
                 "unsupported status or encoder claim")
+        if qualified:
+            flags = item["status_flags"]
+            names = ("ready", "alarm", "position_complete_bit", "home_complete_bit", "speed_reached", "limit")
+            require(isinstance(flags, dict) and set(flags) == set(names) and
+                    all(flags[name] is bool(status & (1 << bit)) for bit, name in enumerate(names)),
+                    "status flags differ from the qualified word")
+    elif kind == "segment":
+        check_pair("target_raw", base + 1)
+        mode = words[base]
+        require(item.get("relative") is bool(mode & 0x80) and item.get("automatic_successor") is bool(mode & 0x8000)
+                and type(item.get("successor")) is int and item["successor"] == (mode >> 8) & 7,
+                "segment flags differ from the checked mode")
+    elif kind == "home":
+        check_pair("home_position_raw", 0x240D)
+
+
+def check_write_disposition(step, address, function, reg, reply_word, tx_length, deadline, require):
+    execution = step["execution"]
+    if execution == "not_transmitted":
+        require(step["tx_accepted"] == 0, "accepted bytes contradict an unsent write")
+    if execution not in ("acknowledged", "rejected"):
+        return
+    earliest, latest = step.get("earliest_us"), step.get("latest_us")
+    require(step["tx_accepted"] == tx_length and
+            all(step.get(key) is True for key in ("tx_complete", "qualified", "response_confirmed")) and
+            type(earliest) is int and type(latest) is int and 0 <= earliest <= latest <= deadline,
+            "write lacks an attributed response within its deadline")
+    raw = bytes.fromhex(step["rx_hex"])
+    status, detail, _ = _reply_status(raw, step["received_length"], address, function, 8, (reg, reply_word))
+    require((step.get("status"), step.get("detail")) == (status, detail) and
+            (status == "OK" if execution == "acknowledged" else status == "EXCEPTION" and detail in (2, 3, 4)),
+            "write disposition does not match the retained reply")
 
 
 def check_action(item, pending):
@@ -251,18 +338,14 @@ def check_action(item, pending):
                 and bounded(received, 65535) and len(raw_hex) == 2 * min(received, 8)
                 and bounded(step.get("tx_accepted"), 8) and step.get("execution") in execution_names,
                 "invalid frame or execution evidence")
-        if step["execution"] == "acknowledged":
-            raw = bytes.fromhex(raw_hex)
-            require(write and step.get("status") == "OK" and step["tx_accepted"] == 8
-                    and step.get("tx_complete") is True and step.get("qualified") is True
-                    and step.get("response_confirmed") is True
-                    and bounded(step.get("earliest_us"), deadline) and bounded(step.get("latest_us"), deadline)
-                    and step["earliest_us"] <= step["latest_us"]
-                    and raw[:6] == bytes((address, 6, reg >> 8, reg & 255, value >> 8, value & 255))
-                    and len(raw) == 8 and wire_crc(raw) == 0, "missing attributed write echo")
-            acked += 1
+        if write:
+            check_write_disposition(step, address, 6, reg, value, 8, deadline, require)
+            acked += step["execution"] == "acknowledged"
+        else:
+            require(step["execution"] == "not_transmitted", "read step claims a write disposition")
     require(item.get("acknowledged_writes") == acked and
-            (outcome != "acknowledged" or acked == (2 if kind == "alarm_reset" else 1)), "wrong write count")
+            (outcome != "acknowledged" or (item["execution"] == "acknowledged" and
+                                           acked == (2 if kind == "alarm_reset" else 1))), "wrong write disposition")
     if kind == "position_zero":
         before, after = (item.get(f"coordinate_generation_{suffix}") for suffix in ("before", "after"))
         changed = item.get("coordinate_may_have_changed")
@@ -289,16 +372,8 @@ def check_motion_writes(item, execution_states, plan, require):
         require(isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,8}", raw_hex)
                 and bounded(received, 0, 65535) and len(raw_hex) == 2 * min(received, 8)
                 and bounded(step.get("tx_accepted"), 0, tx_length), "invalid write frame or transfer length")
-        if execution == "acknowledged":
-            raw = bytes.fromhex(raw_hex)
-            reply_word = count if function == 16 else value
-            require(step.get("status") == "OK" and step["tx_accepted"] == tx_length
-                    and all(step.get(key) is True for key in ("tx_complete", "qualified", "response_confirmed"))
-                    and bounded(step.get("earliest_us"), 0, item["deadline_us"])
-                    and bounded(step.get("latest_us"), step["earliest_us"], item["deadline_us"])
-                    and raw[:6] == bytes((item["address"], function, first >> 8, first & 255,
-                                         reply_word >> 8, reply_word & 255))
-                    and len(raw) == 8 and wire_crc(raw) == 0, "missing checked write acknowledgement")
+        check_write_disposition(step, item["address"], function, first, count if function == 16 else value,
+                                tx_length, item["deadline_us"], require)
 
 
 def check_position(item, pending):
@@ -549,14 +624,19 @@ def check_native_setting(item, pending):
         execution = write.get("execution") if write is not None else "not_transmitted"
         require(execution in ("not_transmitted", "acknowledged", "rejected", "unknown"), "invalid write disposition")
         check_motion_writes(dict(item, writes=[write]), (execution,), ((6, spec[0], 1, candidate[0], 8),), require)
-    verified, stale = item.get("verified"), item.get("stale")
+    verified, stale, outcome = (item.get(key) for key in ("verified", "stale", "outcome"))
     require(type(verified) is bool and type(stale) is bool and item.get("ok") is (verified and not stale)
-            and verified == (item.get("outcome") == "observed"), "unsupported settings result")
+            and outcome in ("observed", "reply_error", "transport_error", "cancelled", "deadline",
+                            "timing_unqualified", "unconfirmed_response")
+            and verified == (outcome == "observed"), "unsupported settings result")
     require(not verified or (readback is not None and (readback == previous if read else readback == candidate)),
             "missing matching readback")
     if not read and (verified or write is not None):
         require(previous is not None and (candidate[0] & ~mask) == (previous[0] & ~mask),
                 "candidate changes bits outside the selected field")
+    if not read and readback is not None:
+        require(previous is not None and (execution == "acknowledged" or
+                (write is None and previous == readback == candidate)), "readback lacks an update or matching prior")
     if readback is not None:
         raw = readback[0]
         value = interpreted(raw)

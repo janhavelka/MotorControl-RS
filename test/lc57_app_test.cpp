@@ -350,10 +350,13 @@ void typedReadConsoleParity() {
     for (unsigned i = 0; i < 1200; ++i) step();
     contains("\"type\":\"lc57_read\""); contains("\"raw_subdivision\":1000"); contains("\"raw_fault_detection_mask\":16515");
     command("@83 result " + std::to_string(cli)); contains("\"raw_stop_time\":123"); contains("\"command\":\"result\"");
+    if (std::getenv("MOTORCONTROLRS_LC57_READ_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
     command("@84 release " + std::to_string(cli)); contains("done"); contains("lichuan_lc57bk_rs485");
     assert(!copyLc57ReadResult(cli, untouched));
 
     command("@85 lc57 caps"); contains("\"identity\":false"); contains("\"scan\":true");
+    contains("\"native_settings\":true"); contains("\"software_address_change\":true");
+    contains("\"save\":true"); contains("\"factory_restore\":true"); contains("\"durability_verified\":false");
     command("@86 lc57 alarm help"); contains("led_table"); contains("0x0300");
     command("@87 lc57 scan 2"); contains("unsupported");
     command("@88 lc57 read identity 2"); contains("unsupported");
@@ -396,6 +399,10 @@ void typedProfileReadRoutes() {
             !std::memcmp(a.raw, e.raw, a.length));
         for (unsigned i = 0; i < 1200; ++i) step();
         contains(route.decoded);
+        if (std::getenv("MOTORCONTROLRS_LC57_READ_OUTPUT")) {
+            command("@113 result " + std::to_string(cli));
+            std::fputs(Serial.output.c_str(), stdout);
+        }
         command("@112 release " + std::to_string(cli)); contains("done");
     }
     assert(hardware.writes == 6);
@@ -527,6 +534,40 @@ void retireAction(uint32_t id) {
     Probe::Lc57ActionResult unchanged;
     unchanged.action.operationId = 987;
     assert(!copyLc57ActionResult(id, unchanged) && unchanged.action.operationId == 987);
+}
+void mixedWriteExpiresEndpointFacts() {
+    fresh(); changeBaud(38400);
+    const auto original = target(1);
+    const auto probe = submit(1);
+    waitTx(0);
+    reply(1, frame({1, 3, 2, 0, 100}));
+    assert(finish(probe).observation.rawSubdivisionKnown);
+    ackRelease(probe);
+    Probe::Snapshot status;
+    snapshot(app, status);
+    assert(status.lc57SubdivisionKnown);
+    StopPolicy policy;
+    policy.behavior = StopBehavior::DIRECT;
+    uint32_t stop = 0;
+    assert(submitStop(1, policy, stop));
+    waitReadTx(1);
+    snapshot(app, status);
+    assert(!status.lc57SubdivisionKnown);
+    assert(target(1).configurationGeneration == original.configurationGeneration + 1);
+    assert(target(2).configurationGeneration == 1);
+
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    const auto selected = app->axis.target.address;
+    const auto generation = app->axis.generation;
+    app->configuration.operationId = 23;
+    const auto other = doAction(2, emergency());
+    writeFrame(0, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(other).action.execution == ActionExecution::ACKNOWLEDGED);
+    assert(app->axis.generation == generation && app->configuration.operationId == 23);
+    const auto same = doAction(selected, emergency());
+    writeFrame(1, selected, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(same).action.execution == ActionExecution::ACKNOWLEDGED);
+    assert(app->axis.generation == generation + 1 && !app->configuration.operationId);
 }
 void actionParity() {
     fresh(); changeBaud(38400); writeResponseConfirmed = true;
@@ -897,6 +938,7 @@ void positionFailureRetention() {
 
 void commonPositionRoute() {
     fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    command("@314 lc57 qualify 2 variant rc"); contains("\"variant\":\"rc\"");
     command("@315 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
     command("@316 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
     auto request = positionCommand();
@@ -918,14 +960,18 @@ void commonPositionRoute() {
     request.axis.originKnown = true;
     request.axis.originNative = 1000;
     request.axis.originSource = ScaleSource::QUALIFIED;
-    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
         const bool console = scenario != 0;
         const bool relative = scenario == 2;
+        const bool encoder = scenario == 3;
         const unsigned before = hardware.writes;
         uint32_t id;
         if (console) {
             command("@317 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
-            command(relative ?
+            if (encoder) command("@4294967295 lc57 position common 7 abs 1000 counts motor 60 100 200 120 50 1000 1000 "
+                "qualified triggers-inhibited encoder=2000 encoder-basis=motor encoder-source=4294967295 "
+                "encoder-origin=0 encoder-polarity=1 endpoint=encoder:1 gear=1 inputs=15:0 2");
+            else command(relative ?
                 "@318 lc57 position common 7 cmd 100 steps native 60 100 200 120 50 1000 1000 qualified triggers-inhibited 2" :
                 "@318 lc57 position common 7 abs -1/2 turn motor 60 100 200 120 50 1000 1000 qualified triggers-inhibited origin=1000 2");
             contains("accepted");
@@ -934,15 +980,20 @@ void commonPositionRoute() {
             id = doPosition(request);
         }
         positionPreflight(before, true);
-        readReply(before + 4, 0x0312, 2, {400, 0});
-        positionStage(before + 5, relative ? 0x80 : 0, relative ? 100 : 500, 0);
-        writeFrame(before + 8, 2, 0x2402, 0x17); actionReply(hardware.tx);
-        readReply(before + 9, 0x0312, 2, {500, 0});
-        readReply(before + 10, 0x2401, 1, {5});
+        unsigned next = before + 4;
+        if (encoder) readReply(next++, 0x0015, 1, {1});
+        readReply(next++, 0x0312, 2, {400, 0});
+        if (encoder) readReply(next++, 0x0314, 2, {800, 0});
+        positionStage(next, relative ? 0x80 : 0, relative ? 100 : 500, 0);
+        writeFrame(next + 3, 2, 0x2402, 0x17); actionReply(hardware.tx);
+        if (encoder) readReply(next + 4, 0x0314, 2, {1001, 0}); // Within one native step of 500.
+        else readReply(next + 4, 0x0312, 2, {500, 0});
+        readReply(next + 5, 0x2401, 1, {5});
         const auto result = finishPosition(id);
         assert(result.move.prepared.effectiveNative == (relative ? 100 : 500) && result.move.prepared.exactArithmetic);
         assert(result.move.prepared.endpointNative == 500);
         assert(result.move.completion == LC57::PositionCompletion::QUALIFIED_ENDPOINT);
+        assert(result.move.useEncoder == encoder);
         assert(!result.move.positionLowObserved && result.move.endpointMatched);
         if (console) {
             for (unsigned i = 0; i < 1200; ++i) step();
@@ -1081,6 +1132,8 @@ void jogConsoleParity() {
         settleJogRequest(id);
         const auto due = jogContext(id).stopDueUs;
         assert(jogContext(id).state == ActionState::ACTIVE && jogContext(id).needsStop);
+        assert(!app->owner.active() && !app->owner.pending());
+        assert(selectTarget(app, 3) == Probe::Action::BUSY);
         assert(hardware.time < due);
         advanceHardware(due); serviceApplication();
         writeFrame(writes++, 2, 0x2402, 0);
@@ -1106,7 +1159,9 @@ void jogConsoleParity() {
 void jogLossRetention() {
     for (unsigned loss = 0; loss < 3; ++loss) {
         fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
-        const auto id = doJog();
+        auto request = jogCommand();
+        if (loss == 0) request.options.stopDispatchWindowUs = 510000;
+        const auto id = doJog(request);
         unsigned writes = jogStart();
         if (loss) actionReply(hardware.tx);
         if (loss == 1) {
@@ -1124,6 +1179,7 @@ void jogLossRetention() {
         if (loss < 2) actionReply(hardware.tx);
         const auto result = finishJog(id);
         assert(result.velocity.state == ActionState::FAILED);
+        if (loss == 0) assert(result.velocity.triggerEvidence.deliveredUs <= due + 10);
         assert(result.velocity.execution == (loss ? ActionExecution::ACKNOWLEDGED : ActionExecution::UNKNOWN));
         assert(result.velocity.stopExecution == (loss < 2 ? ActionExecution::ACKNOWLEDGED : ActionExecution::UNKNOWN));
         assert(result.velocity.completion == ActionCompletion::NOT_OBSERVED && result.velocity.needsStop == (loss == 2));
@@ -1425,6 +1481,7 @@ int main(int argc, char** argv) {
     typedProfileReadRoutes();
     typedReadQualifications();
     typedReadFailures();
+    mixedWriteExpiresEndpointFacts();
     actionParity();
     resetAndZeroRoutes();
     priorityActions();

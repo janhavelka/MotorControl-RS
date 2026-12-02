@@ -124,9 +124,7 @@ void settleLc57Action(App& a, App::Lc57Record& record) {
     result.coordinateGenerationAfter = lc57Coordinate(a, record.address);
     for (const auto& step : result.action.observations) {
         if (!step.write || (!step.txAccepted && !step.executionUnknown)) continue;
-        if (auto* facts = lc57Facts(a, record.address)) invalidateLc57Facts(a, *facts);
-        else if (lc57Generation(a, record.address) != UINT32_MAX)
-            a.lc57Generations[record.address] = lc57Generation(a, record.address) + 1;
+        invalidateLc57Configuration(a, record.address);
         break;
     }
     if (lc57Stop(record)) {

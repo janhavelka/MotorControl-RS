@@ -63,6 +63,9 @@ void lcScanParity() {
         contains("\"raw_subdivision\":4660");
         contains("\"execution\":\"unknown\"");
         if (cli && std::getenv("MOTORCONTROLRS_LC57_SCAN_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
+        command("@13 discover profile ess_rs addresses 2 3");
+        contains("\"result\":\"busy\""); contains("\"profile\":\"lichuan_lc57bk_rs485\"");
+        if (cli && std::getenv("MOTORCONTROLRS_LC57_SCAN_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
         command("@4 status"); contains("\"raw_subdivision\":4660");
         assert(scanCommand(ScanCommand::FINISH) == Probe::Action::OK && hardware.writes == 2);
     }
@@ -70,9 +73,13 @@ void lcScanParity() {
 
 void lcScanAdmissionAndRestore() {
     fresh();
+    for (unsigned i = 0; i < 120; ++i) step(); // Drain the interactive startup banner before the JSON refusal.
     const auto before = app->serial.active;
     auto settings = scanSettings();
     assert(scanCommand(ScanCommand::BEGIN, settings) == Probe::Action::UNSUPPORTED); // Current ESS 115200 tuple.
+    command("@14 discover manufacturer lichuan");
+    contains("\"result\":\"unsupported\""); contains("\"profile\":\"lichuan_lc57bk_rs485\"");
+    if (std::getenv("MOTORCONTROLRS_LC57_SCAN_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
     settings.tupleCount = 1;
     settings.tuples[0].baud = 4800;
     assert(scanCommand(ScanCommand::BEGIN, settings) == Probe::Action::UNSUPPORTED);
@@ -83,6 +90,7 @@ void lcScanAdmissionAndRestore() {
     settings.identity = true;
     assert(scanCommand(ScanCommand::BEGIN, settings) == Probe::Action::UNSUPPORTED);
     command("@5 discover profile lichuan_tl57_rs485 addresses 2 3"); contains("unsupported_profile");
+    if (std::getenv("MOTORCONTROLRS_LC57_SCAN_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
     assert(!app->discovery.owned && !hardware.writes && sameTuple(before, app->serial.active));
 
     settings.identity = false;

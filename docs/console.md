@@ -433,7 +433,7 @@ position clear, homing, recovery, rebinding and contradictory external motion
 invalidate dependent coordinates. `group reference ADDRESS revoke` explicitly
 forgets the member's reference, origin and derived limits while idle.
 
-Every encoded command must still fit 128 bytes including its newline and 22
+Every encoded group command must fit 128 bytes including its newline and 22
 tokens including `@ID`. Long exact numbers or IDs can exceed that limit and are
 rejected. No partial plan can execute merely because the host disconnects.
 

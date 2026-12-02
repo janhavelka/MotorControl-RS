@@ -95,6 +95,7 @@ const Entry COMMANDS[] = {
         "Finite moves overwrite the named segment and keep its delay. Establish stationary and input-trigger facts first. "
         "lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 position common SLOT abs|cmd|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]. "
+        "Encoder options: encoder=SCALE encoder-basis=motor|load|linear encoder-source=ID encoder-polarity=1|-1 encoder-origin=NATIVE endpoint=encoder:TOLERANCE. "
         "lc57 segment start SLOT MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 segment speed SLOT pos|neg DURATION_MS MAX_RPM ack triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
@@ -421,11 +422,7 @@ Core::Status axisRequest(const char* const* tokens, std::size_t count, bool prep
     case AxisField::VELOCITY_UNIT: return rateUnit(tokens[3], output.velocityUnit) ? Core::Ok() : axisArgument();
     case AxisField::ACCELERATION_UNIT: return accelerationUnit(tokens[3], output.accelerationUnit) ? Core::Ok() : axisArgument();
     case AxisField::ENCODER_BASIS:
-        if (std::strcmp(tokens[3], "motor") == 0) output.encoderBasis = Core::EncoderBasis::MOTOR_TURN;
-        else if (std::strcmp(tokens[3], "load") == 0) output.encoderBasis = Core::EncoderBasis::LOAD_TURN;
-        else if (std::strcmp(tokens[3], "linear") == 0) output.encoderBasis = Core::EncoderBasis::MILLIMETRE;
-        else return axisArgument();
-        return Core::Ok();
+        return ConsoleNumbers::encoderBasis(tokens[3], output.encoderBasis) ? Core::Ok() : axisArgument();
     default: break;
     }
     auto status = Core::parseExactNumber(tokens[3], output.value);
@@ -1041,10 +1038,18 @@ void Console::feed(char value) noexcept {
         std::size_t first=0;
         while(first<length_ && (line_[first]==' ' || line_[first]=='\t')) ++first;
         outputFormat_=first<length_ && line_[first]=='@'?Format::JSON:defaultFormat_;
+        line_[length_] = '\0';
+        const char* command = line_ + first;
+        if (*command == '@') {
+            command += std::strcspn(command, " \t");
+            command += std::strspn(command, " \t");
+        }
+        const bool lc57 = !std::strncmp(command, "lc57", 4) &&
+            (command[4] == '\0' || command[4] == ' ' || command[4] == '\t');
         syntax_=helpCommand_=nullptr;
-        if (overflow_) error(0, "input", "line_too_long");
+        if (overflow_ || (!lc57 && length_ >= LINE_CAPACITY)) error(0, "input", "line_too_long");
         else if (invalid_) error(0, "input", "invalid_input");
-        else if (length_) { line_[length_] = '\0'; dispatch(); }
+        else if (length_) dispatch(lc57 ? LC57_TOKEN_CAPACITY : 22);
         length_ = 0;
         overflow_ = invalid_ = false;
         return;
@@ -1177,13 +1182,16 @@ bool discoveryFinding(char* out, std::size_t capacity, std::size_t& used, const 
         static_cast<unsigned>(p.outcome), static_cast<unsigned>(p.confidence));
 }
 const char* scanProfileName(MotorControlRS::DriveProfile profile) {
-    return profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK ? LC57_PROFILE_ID : "ess_rs";
+    if (profile == MotorControlRS::DriveProfile::ESS_RS) return "ess_rs";
+    if (profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) return LC57_PROFILE_ID;
+    return "unknown";
 }
 
 bool discoveryScan(char* out, std::size_t capacity, std::size_t& used, const DiscoveryScan* scan) {
     if (!scan) return append(out,capacity,used,"null");
     const auto& s=*scan;
-    if (s.count>DISCOVERY_MAX_RESULTS || s.settings.tupleCount>DISCOVERY_MAX_TUPLES) return false;
+    if (!scanProfile(s.settings.profile) || s.count>DISCOVERY_MAX_RESULTS ||
+        s.settings.tupleCount>DISCOVERY_MAX_TUPLES) return false;
     if (!append(out,capacity,used,"{\"operation_id\":%lu,\"phase\":%u,\"outcome\":%u,\"owned\":%s,\"restored\":%s,\"released\":%s,\"cancel_requested\":%s,\"requests\":%u,\"count\":%u,\"tuple_index\":%u,\"address\":%u,\"started_us\":%llu,\"deadline_us\":%llu,\"finished_us\":%llu,\"original_target\":[%lu,%u,%lu],\"original_tuple\":",
         static_cast<unsigned long>(s.operationId),static_cast<unsigned>(s.phase),static_cast<unsigned>(s.outcome),boolean(s.owned),boolean(s.restored),boolean(s.released),boolean(s.cancelRequested),
         s.requests,s.count,s.tupleIndex,s.address,static_cast<unsigned long long>(s.startedUs),static_cast<unsigned long long>(s.deadlineUs),static_cast<unsigned long long>(s.finishedUs),
@@ -1777,14 +1785,14 @@ uint8_t Console::selectedAddress() const noexcept {
     if (host_.snapshot) host_.snapshot(host_.context, snapshot);
     return snapshot.address;
 }
-void Console::dispatch() noexcept {
-    char* tokens[22] = {}; // Full-width rationals, path policies and bounded preview options.
+void Console::dispatch(std::size_t tokenLimit) noexcept {
+    char* tokens[LC57_TOKEN_CAPACITY] = {};
     std::size_t count = 0;
     char* next = line_;
     while (*next) {
         while (*next == ' ' || *next == '\t') ++next;
         if (!*next) break;
-        if (count == sizeof(tokens) / sizeof(tokens[0])) { error(0, "input", "too_many_arguments"); return; }
+        if (count == tokenLimit) { error(0, "input", "too_many_arguments"); return; }
         tokens[count++] = next;
         while (*next && *next != ' ' && *next != '\t') ++next;
         if (*next) *next++ = '\0';
@@ -2704,9 +2712,9 @@ void Console::actionRoute(uint32_t id, char** tokens, std::size_t first, std::si
     }
 }
 void Console::discoverRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
-    if (!host_.discovery) { error(id,"discover","unavailable"); return; }
     DiscoveryCommand request; bool inspect=false;
     auto& settings=request.settings;
+    const auto reject = [&](const char* reason) { error(id, "discover", reason, scanProfileName(settings.profile)); };
     std::size_t at=first+1; uint16_t seen=0;
     if (count==at+1 && !std::strcmp(tokens[at],"inspect")) inspect=true;
     else if (count==at+1 && !std::strcmp(tokens[at],"cancel")) request.kind=DiscoveryCommandKind::CANCEL;
@@ -2716,7 +2724,7 @@ void Console::discoverRoute(uint32_t id, char** tokens, std::size_t first, std::
         const char* key=tokens[at++];uint16_t flag=0;uint32_t value=0;
         if (!std::strcmp(key,"profile") || !std::strcmp(key,"manufacturer")) {
             flag=1;
-            if (at >= count) { error(id,"discover","unsupported_profile"); return; }
+            if (at >= count) { error(id,"discover","unsupported_profile","unknown"); return; }
             const char* value = tokens[at++];
             MotorControlRS::DriveProfile selected = MotorControlRS::DriveProfile::UNKNOWN;
             for (std::size_t i = 0; i < MotorControlRS::discoveryProfileCount(); ++i) {
@@ -2724,19 +2732,19 @@ void Console::discoverRoute(uint32_t id, char** tokens, std::size_t first, std::
                 if (!MotorControlRS::getDiscoveryProfile(i,candidate) || !scanProfile(candidate.profile)) continue;
                 const char* label = !std::strcmp(key,"profile") ? candidate.profileId : candidate.manufacturerId;
                 if (std::strcmp(value,label)) continue;
-                if (selected != MotorControlRS::DriveProfile::UNKNOWN) { error(id,"discover","ambiguous_profile"); return; }
+                if (selected != MotorControlRS::DriveProfile::UNKNOWN) { error(id,"discover","ambiguous_profile","unknown"); return; }
                 selected = candidate.profile;
             }
-            if (!scanProfile(selected)) { error(id,"discover","unsupported_profile"); return; }
+            if (!scanProfile(selected)) { error(id,"discover","unsupported_profile","unknown"); return; }
             settings.profile = selected;
         } else if (!std::strcmp(key,"addresses")) {
             flag=2;uint32_t last=0;
-            if(at+2>count || !number(tokens[at++],value) || !number(tokens[at++],last) || value<1 || last<value || last>247) {error(id,"discover","invalid_addresses");return;}
+            if(at+2>count || !number(tokens[at++],value) || !number(tokens[at++],last) || value<1 || last<value || last>247) {reject("invalid_addresses");return;}
             settings.first=static_cast<uint8_t>(value);settings.last=static_cast<uint8_t>(last);
         } else if (!std::strcmp(key,"tuple")) {
             HostTuple tuple;
-            if(at+2>count || settings.tupleCount==DISCOVERY_MAX_TUPLES || !number(tokens[at++],tuple.baud) || !parseFormat(tokens[at++],tuple.format) || !reviewedHostTuple(tuple)) {error(id,"discover","invalid_tuple");return;}
-            for(uint8_t i=0;i<settings.tupleCount;++i) if(sameTuple(tuple,settings.tuples[i])) {error(id,"discover","duplicate_tuple");return;}
+            if(at+2>count || settings.tupleCount==DISCOVERY_MAX_TUPLES || !number(tokens[at++],tuple.baud) || !parseFormat(tokens[at++],tuple.format) || !reviewedHostTuple(tuple)) {reject("invalid_tuple");return;}
+            for(uint8_t i=0;i<settings.tupleCount;++i) if(sameTuple(tuple,settings.tuples[i])) {reject("duplicate_tuple");return;}
             settings.tuples[settings.tupleCount++]=tuple;
         } else if (!std::strcmp(key,"identity")) {flag=4;settings.identity=true;}
         else if (!std::strcmp(key,"past-silent")) {flag=128;settings.pastSilent=true;}
@@ -2745,24 +2753,26 @@ void Console::discoverRoute(uint32_t id, char** tokens, std::size_t first, std::
             else if (!std::strcmp(key,"overall-ms")) flag=16;
             else if (!std::strcmp(key,"requests")) flag=32;
             else if (!std::strcmp(key,"results")) flag=64;
-            else {error(id,"discover","invalid_arguments");return;}
+            else {reject("invalid_arguments");return;}
             const uint32_t maximum=flag==8?5000:flag==16?60000:flag==32?256:8;
-            if(at>=count || !number(tokens[at++],value) || !value || value>maximum) {error(id,"discover","invalid_budget");return;}
+            if(at>=count || !number(tokens[at++],value) || !value || value>maximum) {reject("invalid_budget");return;}
             if(flag==8) settings.queryMs=value; else if(flag==16)settings.overallMs=value;
             else if(flag==32)settings.requestLimit=static_cast<uint16_t>(value);else settings.resultLimit=static_cast<uint8_t>(value);
         }
-        if(flag && (seen&flag)) {error(id,"discover","duplicate_option");return;}
+        if(flag && (seen&flag)) {reject("duplicate_option");return;}
         seen|=flag;
     }
-    if(settings.pastSilent && settings.tupleCount>1) {error(id,"discover","past_silent_one_tuple");return;}
+    if(settings.pastSilent && settings.tupleCount>1) {reject("past_silent_one_tuple");return;}
+    if (!host_.discovery) { reject("unavailable"); return; }
     if(outputPending() && request.kind!=DiscoveryCommandKind::CANCEL) {++inputDropped_;return;}
     DiscoveryView view;const auto result=host_.discovery(host_.context,inspect?nullptr:&request,view);
     if(outputPending()) {++inputDropped_;return;}
     std::size_t used=0;
     const auto profile = view.scan && view.scan->operationId ? view.scan->settings.profile : settings.profile;
+    if (!scanProfile(profile)) { error(id,"discover","unsupported_profile","unknown"); return; }
     if(append(output_,sizeof(output_),used,"{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"discover\",\"ok\":%s,\"result\":\"%s\",\"action\":%d,\"scan\":",scanProfileName(profile),static_cast<unsigned long>(id),boolean(result==Action::OK),actionName(result),inspect?-1:static_cast<int>(request.kind)) &&
         discoveryScan(output_,sizeof(output_),used,view.scan) && append(output_,sizeof(output_),used,"}")) emit();
-    else error(id,"discover","output_capacity");
+    else error(id,"discover","output_capacity",scanProfileName(profile));
     return;
 }
 void Console::profileListRoute(uint32_t id, char**, std::size_t first, std::size_t count) noexcept {

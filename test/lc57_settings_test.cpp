@@ -53,6 +53,10 @@ void stagedRecord(bool empty = false) {
 }
 
 void segmentSettingsParity() {
+    fresh();
+    uint32_t rejected = 0;
+    const auto unsupported = submitLc57Settings(lc57Target(*app, 2), Probe::Lc57SettingsCommand(), rejected);
+    assert(unsupported.code == Err::UNSUPPORTED && !rejected && !hardware.writes);
     for (bool cli : {false, true}) {
         ready();
         const auto selected = target(2);
@@ -78,10 +82,15 @@ void segmentSettingsParity() {
             request.segment.decelerationMs = 200;
             assert(submitLc57Settings(selected, request, id) && id);
         }
+        assert(!cancelLc57Probe(id));
         stagedRecord();
         actionReply(frame({2, 16, 0x26, 0x38, 0, 7}));
         readReply(4, 0x2638, 7, {0x580, 0x2345, 1, 60, 100, 200, 54321});
         const auto result = finishSettings(id);
+        Probe::Lc57ProbeResult probe;
+        probe.observation.operationId = 777;
+        assert(!copyLc57ProbeResult(id, probe) && probe.observation.operationId == 777);
+        assert(!acknowledgeLc57ProbeDelivery(id));
         assert(result.settings.verified && result.settings.previousKnown && result.settings.readbackKnown);
         assert(result.settings.previous[0] == 0x8000 && result.settings.previous[6] == 0);
         assert(result.settings.writeEvidence.execution == ActionExecution::ACKNOWLEDGED);

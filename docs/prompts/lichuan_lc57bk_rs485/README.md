@@ -1,8 +1,8 @@
 # Lichuan LC57BK-R / RC RS485 profile promptset
 
-**Stages 01, 02, 02b, 03 and 04 SOFTWARE COMPLETE.** The [handoff](progress.md#stage-04-handoff)
-records the explicit actions, priority stop and verification evidence.
-Physical qualification is NOT RUN.
+**Stages 01–11, including 02b and 09a–09d, are SOFTWARE COMPLETE.**
+The [handoffs](progress.md) record the delivered subsets and their verification.
+Stages 12A and 12B remain open. Physical qualification is NOT RUN.
 
 The [2 November audit](audit.md) was checked against current source and original
 pages on 15 November. [Finding dispositions](audit_application.md) record corrections,

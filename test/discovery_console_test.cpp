@@ -76,6 +76,9 @@ int main(int argc, char** argv) {
     const char* invalid[]={"addresses 0 1","addresses 2 1","addresses 1 248","tuple 57600 8N1","tuple 9600 8E2","tuple 9600 8N1 tuple 9600 8N1","manufacturer leadshine","profile iem_rs","profile ess_rs manufacturer stepperonline","identity identity","query-ms 0","query-ms 5001","overall-ms 60001","requests 257","results 9","cancel extra","restore extra","finish extra","addresses 1","query-ms 2 query-ms 3","broadcast","save","address 1","past-silent past-silent","past-silent tuple 9600 8N1 tuple 19200 8N1","tuple 9600 8N1 tuple 19200 8N1 past-silent"};
     const auto before=f.calls;
     for(const char* text:invalid){send(c,std::string("discover ")+text);assert(f.has("\"ok\":false"));}
+    send(c,"discover profile unrouted"); assert(f.has("\"profile\":\"unknown\"") && f.has("unsupported_profile"));
+    send(c,"discover manufacturer lichuan addresses 1 248");
+    assert(f.has("\"profile\":\"lichuan_lc57bk_rs485\"") && f.has("invalid_addresses"));
     assert(f.calls==before);
     send(c,"discover inspect");assert(f.has("\"action\":-1"));assert(f.begins==5);
     assert(f.has("\"past_silent\":false") && f.has("\"silent\":[],\"silent_count\":0,\"settles\":0,\"settle\":\"none\""));

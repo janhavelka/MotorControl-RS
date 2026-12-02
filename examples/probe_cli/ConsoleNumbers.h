@@ -39,6 +39,13 @@ inline bool coordinateFrame(const char* text, Core::CoordinateFrame& output) noe
     else return false;
     return true;
 }
+inline bool encoderBasis(const char* text, Core::EncoderBasis& output) noexcept {
+    if (!std::strcmp(text, "motor")) output = Core::EncoderBasis::MOTOR_TURN;
+    else if (!std::strcmp(text, "load")) output = Core::EncoderBasis::LOAD_TURN;
+    else if (!std::strcmp(text, "linear")) output = Core::EncoderBasis::MILLIMETRE;
+    else return false;
+    return true;
+}
 inline bool rounding(const char* text, Core::Rounding& output) noexcept {
     if (std::strcmp(text, "exact") == 0) output = Core::Rounding::EXACT;
     else if (std::strcmp(text, "nearest") == 0) output = Core::Rounding::NEAREST;

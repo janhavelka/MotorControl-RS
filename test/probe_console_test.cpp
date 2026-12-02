@@ -325,6 +325,13 @@ void testOverflowAndControlDiscardWholeLine() {
     Fake fake; Probe::Console console(fake.host(), Probe::Format::JSON);
     send(console, "probe" + std::string(200, ' ') + "1\n");
     fake.contains("line_too_long"); assert(fake.snapshots == 0); fake.untouched();
+    send(console, "@1 lc57 caps" + std::string(Probe::LC57_LINE_CAPACITY, ' ') + "\n");
+    fake.contains("line_too_long");
+    std::string many = "@1 lc57 caps";
+    for (std::size_t n = 3; n <= Probe::LC57_TOKEN_CAPACITY; ++n) many += " x";
+    send(console, many + "\n"); fake.contains("too_many_arguments");
+    send(console, "@1 lc57 caps\n"); fake.contains("\"probe\":false"); fake.contains("\"native_settings\":false");
+    fake.contains("\"emergency_stop\":false"); fake.untouched();
     send(console, std::string("probe\0 1\n", 9));
     fake.contains("invalid_input"); fake.untouched();
     send(console, "pro\bbe\n"); fake.contains("invalid_input"); fake.untouched();

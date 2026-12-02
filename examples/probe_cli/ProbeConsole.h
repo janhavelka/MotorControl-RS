@@ -39,6 +39,8 @@ const char* outcomeName(Rtu::Outcome value);
 const char* cancellationName(Rtu::Cancellation value);
 
 constexpr std::size_t LINE_CAPACITY = 128;
+// Full-width common position, fixture options, explicit address and correlation.
+constexpr std::size_t LC57_LINE_CAPACITY = 640, LC57_TOKEN_CAPACITY = 34;
 /** Bound of one group member in a terminal group line, and of its common fields.
  * The worst case is measured by group_app_test; one complete line always fits. */
 constexpr std::size_t GROUP_MEMBER_LINE_BYTES = 3072;
@@ -594,7 +596,7 @@ private:
     bool formatSimpleMotion(uint32_t id, const SimpleMotionView&, bool inspection) noexcept;
     void setReportSerial(const HostTuple*, uint32_t generation) noexcept;
     bool appendReportSerial(std::size_t& used) noexcept;
-    void dispatch() noexcept;
+    void dispatch(std::size_t tokenLimit) noexcept;
     void beginWork() noexcept;
     void error(uint32_t id, const char* command, const char* reason, const char* profile = "ess_rs") noexcept;
     void action(uint32_t id, const char* command, Action result, uint8_t address = 0, uint32_t operationId = 0,
@@ -712,7 +714,7 @@ private:
     const char* helpCommand_ = nullptr;
     HostTuple reportingTuple_;
     uint32_t reportingGeneration_ = 0;
-    char line_[LINE_CAPACITY] = {};
+    char line_[LC57_LINE_CAPACITY] = {};
     char output_[OUTPUT_CAPACITY] = {};
     char pendingOutput_[OUTPUT_CAPACITY] = {};
     // Checked decoder outputs stay in caller-owned task storage, never on a

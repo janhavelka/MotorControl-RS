@@ -131,11 +131,13 @@ class OperationInventory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Access.h"
             catalogue = path.with_name("RegisterTable.inc")
+            bench = path.with_name("_bench_lc57_access.py")
             with mock.patch.object(generator, "OUTPUT", path), mock.patch.object(generator, "CATALOGUE", catalogue), \
+                    mock.patch.object(generator, "BENCH_ACCESS", bench), \
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(generator.main([]), 0)
                 self.assertEqual(generator.main(["--check"]), 0)
-                for artifact in (path, catalogue):
+                for artifact in (path, catalogue, bench):
                     with self.subTest(artifact=artifact.name):
                         original = artifact.read_bytes()
                         stale = original + b"// stale\n"
