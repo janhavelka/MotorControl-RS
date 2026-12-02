@@ -38,7 +38,7 @@ class VerificationFailures(unittest.TestCase):
         suffix = ".exe" if verify.os.name == "nt" else ""
         tests = [{"name": name, "command": [str(build / (binary + suffix))]} for name, binary in
                  [("foo", "foo_test"), ("units_preview", "units_preview"),
-                  *[(n, n + "_test") for n in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_scan", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_lc57_persistence", "idf_lc57_communication", "idf_move_app",
+                  *[(n, n + "_test") for n in ("codec_independent", "probe_app_load", "idf_tl57_app", "idf_lc57_app", "idf_lc57_scan", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_lc57_persistence", "idf_lc57_communication", "idf_move_app",
                                               "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app", "idf_position_start_speed_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_stop_path_app", "idf_motion_profile_app", "idf_io_qualification_app", "idf_input_start_app")]]]
         tests.append({"name": "foo_python", "command": [sys.executable, str(root / "test/foo_test.py")]})
         for name, script, args in (("version_generated", "generate_version.py", ["check"]),
@@ -117,7 +117,7 @@ class VerificationFailures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             listing, build = self.inventory(root)
-            for name in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_scan", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_lc57_persistence", "idf_lc57_communication", "idf_move_app",
+            for name in ("codec_independent", "probe_app_load", "idf_tl57_app", "idf_lc57_app", "idf_lc57_scan", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_lc57_persistence", "idf_lc57_communication", "idf_move_app",
                          "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app", "idf_position_start_speed_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_motion_profile_app"):
                 with self.subTest(name=name):
                     missing = copy.deepcopy(listing)

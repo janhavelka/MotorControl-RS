@@ -49,7 +49,7 @@ inline bool hostTiming(const HostTuple& tuple, HostTiming& output,
     if (profile == DriveProfile::LICHUAN_LC57BK) {
         if (tuple.format != HostFormat::N8_1 ||
             (tuple.baud != 9600 && tuple.baud != 19200 && tuple.baud != 38400)) return false;
-    } else if (profile != DriveProfile::ESS_RS) return false;
+    } else if (profile != DriveProfile::ESS_RS && profile != DriveProfile::LICHUAN_TL57) return false;
     HostTiming value;
     const uint32_t bits = bitsPerCharacter(tuple.format), baud = tuple.baud;
     if (!Rtu::setRtuTiming(baud, static_cast<uint8_t>(bits), value.runner)) return false;

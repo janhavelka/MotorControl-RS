@@ -70,13 +70,21 @@ void serviceApplication();
  * The view borrows application storage for synchronous use on the owner task. */
 Probe::Action requestDiscovery(const Probe::DiscoveryCommand*, Probe::DiscoveryView&);
 
-/** Snapshot the active bus binding for one non-changing LC57BK probe. The host
+/** Snapshot the active bus binding for a non-changing Lichuan probe. The host
  * tuple is caller-declared. Rebinding, recovery and serial changes expire it. */
-struct Lc57ProbeTarget {
+struct ProfileProbeTarget {
     MotorControlRS::ReadTarget target;
     HostTuple tuple;
     uint32_t serialGeneration = 0, configurationGeneration = 0, coordinateGeneration = 0;
 };
+struct Lc57ProbeTarget : ProfileProbeTarget {};
+struct Tl57ProbeTarget : ProfileProbeTarget {};
+/** Snapshot, submit and retain a TL57 responder probe through the shared owner. */
+MotorControlRS::Status inspectTl57ProbeTarget(uint8_t address, Tl57ProbeTarget& output);
+MotorControlRS::Status submitTl57Probe(const Tl57ProbeTarget&, uint32_t& operationId);
+bool copyTl57ProbeResult(uint32_t operationId, Probe::Tl57ProbeResult& output);
+bool acknowledgeTl57ProbeDelivery(uint32_t operationId);
+bool cancelTl57Probe(uint32_t operationId);
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
 /** Copy historical terminal evidence without consuming it. Acknowledge delivery

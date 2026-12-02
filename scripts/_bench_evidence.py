@@ -2050,3 +2050,78 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
                         (item["detail"] == 31 and item["method"] == 35 and not first and not second & 0xFFF8 and
                             second & 4 and inputs_permit(raw)),
                         "decoded failure reason differs from frame")
+
+
+def check_family_probe(item, address, pending, profile, first, word, bauds, formats, rejections, exception_error):
+    def require(condition, message):
+        if not condition:
+            raise BenchError(profile + " probe: " + message)
+
+    def bounded(value, high):
+        return type(value) is int and 0 <= value <= high
+
+    require(item.get("profile") == profile and item.get("pending") is pending, "wrong family or lifecycle")
+    target = item.get("address")
+    require(bounded(target, 247) and target and address in (None, target), "wrong address")
+    serial = item.get("host_serial")
+    require(isinstance(serial, dict) and serial.get("known") is True
+            and serial.get("baud") in bauds and serial.get("format") in formats,
+            "tuple outside the admitted probe policy")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and word not in item,
+                "pending operation publishes a terminal result")
+        return
+    require(item.get("first") == first and item.get("count") == 1 and
+            item.get("exact_model_confirmed") is False and item.get("manufacturer_confirmed") is False,
+            "incorrect query or identity claim")
+    outcome, execution, status = (item.get(key) for key in ("outcome", "execution", "status"))
+    require(outcome in ("responder", "exception", "malformed", "mismatch", "no_response", "cancelled",
+                        "deadline", "transport_error", "timing_unqualified") and
+            execution in ("not_transmitted", "acknowledged", "rejected", "unknown"), "invalid disposition")
+    require(type(item.get("stale")) is bool and item.get("ok") is (outcome == "responder" and not item["stale"]),
+            "success inconsistent with observation")
+    require(item.get("owner_outcome") in ("success", "device_rejected", "checked_exception", "invalid_reply",
+                                         "queue_expired", "dispatch_expired", "transport", "cancelled")
+            and item.get("cancellation") in ("none", "request", "generation", "recovery"),
+            "unknown owner disposition")
+    raw_hex = item.get("rx_hex")
+    require(isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,7}", raw_hex), "invalid retained bytes")
+    raw = bytes.fromhex(raw_hex)
+    received = item.get("received_length")
+    require(bounded(received, 65535) and len(raw) == min(received, 7) and bounded(item.get("tx_accepted"), 8),
+            "bad frame lengths")
+    checked = outcome in ("responder", "exception")
+    require(item.get("confidence") == ("responder_only" if checked else "none"), "excess confidence")
+    require(word in item and (outcome == "responder" or item[word] is None),
+            "unexpected probe word")
+    if checked:
+        require(raw and raw[0] == target and wire_crc(raw) == 0 and item["tx_accepted"] == 8
+                and item.get("reason") == "FRAME" and item.get("timing_qualified") is True,
+                "missing checked reply to this request")
+    if outcome == "responder":
+        require(received == 7 and raw[1:3] == b"\x03\x02" and status == "OK" and item.get("frame_error") == 0
+                and item["owner_outcome"] == "success"
+                and execution in ("acknowledged", "unknown") and bounded(item[word], 65535)
+                and item[word] == int.from_bytes(raw[3:5], "big"), "wrong checked word")
+    elif outcome == "exception":
+        require(received == 5 and raw[1] == 0x83 and raw[2] == item.get("detail") and status == "EXCEPTION"
+                and item["owner_outcome"] == ("device_rejected" if raw[2] in rejections else "checked_exception")
+                and item.get("frame_error") == exception_error and (execution == "unknown" or
+                execution == "rejected" and raw[2] in rejections), "exception is uncorrelated or overclaims rejection")
+    else:
+        require(execution in ("not_transmitted", "unknown"), "failed exchange asserts execution")
+
+
+def check_cached_word(value, field):
+    if not isinstance(value, dict) or type(value.get("known")) is not bool or type(value.get("responsive")) is not bool:
+        raise BenchError("probe: invalid cached status")
+    for key, maximum in (("address", 247), ("generation", 0xFFFFFFFF), ("operation_id", 0xFFFFFFFF)):
+        if type(value.get(key)) is not int or not 0 <= value[key] <= maximum or bool(value[key]) != value["known"]:
+            raise BenchError("probe: invalid cached " + key)
+    if value["responsive"] and not value["known"]:
+        raise BenchError("probe: unknown cache claims a responder")
+    if field not in value:
+        raise BenchError("missing cached probe word")
+    raw = value[field]
+    if raw is not None and (type(raw) is not int or not 0 <= raw <= 65535 or not value["responsive"]):
+        raise BenchError("probe: invalid cached word evidence")

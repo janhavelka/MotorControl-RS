@@ -19,6 +19,7 @@ IMPLEMENTED = {"wire_codec": ("02", CODEC_HEADER, CODEC_TEST),
                "responder_probe": ("02b", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h",
                                    "test/tl57_discovery_test.cpp")}
 ACCESS = f"src/profiles/{PROFILE}/Access.inc"
+BENCH_ACCESS = "scripts/_bench_tl57_access.py"
 FIXTURES = "test/tl57_published_vectors.inc"
 OP_FIELDS = {
     "id", "stage", "fields", "access", "sources", "read_effect", "behavior", "activation",
@@ -230,8 +231,28 @@ def render_fixtures(policy, vectors):
     return "\n".join(lines) + "\n"
 
 
+def render_bench_access(policy):
+    special = {}
+    for key in ("fc06_actions", "fc06_outputs", "fc06_commissioning"):
+        for reg, domain in policy[key].items():
+            if isinstance(domain, list):
+                values = repr(tuple(domain))
+            elif "range" in domain:
+                low, high = domain["range"]
+                values = f"range({low}, {high + 1})"
+            else:
+                values = repr(tuple(domain["values"]))
+            special[int(reg)] = values
+    return ("# Generated from the TL57 wire policy by check_tl57_operations.py.\n"
+            f"FC03 = {tuple(map(tuple, policy['fc03_runs']))!r}\n"
+            f"FC10 = {tuple(map(tuple, policy['fc10_pairs']))!r}\n"
+            f"SETTINGS = {tuple(policy['fc06_settings'])!r}\n"
+            "SPECIAL = {\n" + "".join(f"    {reg}: {special[reg]},\n" for reg in sorted(special)) + "}\n")
+
+
 def check_codec_tables(ledger, vectors, *, generate=False, root=ROOT):
-    for relative, expected in ((ACCESS, render_access(ledger["wire_policy"])),
+    for relative, expected in ((BENCH_ACCESS, render_bench_access(ledger["wire_policy"])),
+                               (ACCESS, render_access(ledger["wire_policy"])),
                                (FIXTURES, render_fixtures(ledger["fixture_policy"], vectors))):
         path = root / relative
         if generate:

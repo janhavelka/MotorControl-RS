@@ -74,7 +74,7 @@ Probe::Action startMemberRead(App& a, App::GroupMember& m, ESS::ReadKind kind, u
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned() ||
         a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
-    if (lc57Reserved(a, m.address)) return Probe::Action::AXIS_CONFLICT;
+    if (lichuanReserved(a, m.address)) return Probe::Action::AXIS_CONFLICT;
     if (m.axis.target.generation != a.bindingGeneration) return Probe::Action::UNAVAILABLE;
     App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
@@ -569,7 +569,7 @@ Probe::Action startGroupSet(App& a, uint32_t commandId, const Probe::GroupComman
     const auto ready = groupAdmissionReady(a);
     if (ready != Probe::Action::OK) return ready;
     for (std::size_t i = 0; i < command.count; ++i)
-        if (lc57Reserved(a, command.addresses[i])) { reply.address = command.addresses[i]; return Probe::Action::AXIS_CONFLICT; }
+        if (lichuanReserved(a, command.addresses[i])) { reply.address = command.addresses[i]; return Probe::Action::AXIS_CONFLICT; }
     if (groupBusy(a)) return Probe::Action::BUSY;
     auto& op = a.group.set;
     if (op.result.operationId && !op.delivered) return Probe::Action::RESULTS_FULL;
@@ -619,7 +619,7 @@ Probe::Action startGroupRead(App& a, uint32_t commandId, Probe::GroupReply& repl
     if (op.result.operationId && !op.delivered) return Probe::Action::RESULTS_FULL;
     for (uint8_t i = 0; i < a.group.count; ++i) {
         const auto& member = a.group.members[i];
-        if (lc57Reserved(a, member.address)) { reply.address = member.address; return Probe::Action::AXIS_CONFLICT; }
+        if (lichuanReserved(a, member.address)) { reply.address = member.address; return Probe::Action::AXIS_CONFLICT; }
         if (!memberCurrent(a, member)) { reply.address = member.address; return Probe::Action::UNAVAILABLE; }
     }
     if (!freeRecord(a)) return Probe::Action::RESULTS_FULL;

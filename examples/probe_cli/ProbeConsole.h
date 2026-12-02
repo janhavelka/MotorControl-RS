@@ -13,6 +13,7 @@
 #include "MoveRelation.h"
 #include "DiscoveryScan.h"
 #include "Lc57Console.h"
+#include "Tl57Console.h"
 #include "QualificationConsole.h"
 #include "IoQualification.h"
 #include "DriveGroup.h"
@@ -254,6 +255,11 @@ struct Snapshot {
     uint16_t lc57Subdivision = 0;
     uint8_t lc57ProbeAddress = 0;
     uint32_t lc57ProbeGeneration = 0, lc57ProbeOperationId = 0;
+    bool tl57ProbeKnown = false, tl57ProbeResponsive = false;
+    bool tl57VersionKnown = false;
+    uint16_t tl57Version = 0;
+    uint8_t tl57ProbeAddress = 0;
+    uint32_t tl57ProbeGeneration = 0, tl57ProbeOperationId = 0;
     bool modelKnown = false; ///< Last checked successful model is retained across failed reads.
     uint8_t modelAddress = 0; ///< Target of rawModel and its observation/delivery timestamps.
     uint32_t modelOperationId = 0; ///< Successful observation's operation ID; zero while unknown.
@@ -332,6 +338,7 @@ struct ProbeResult {
  * Raw frame pointers are borrowed only
  * until the result callback's caller finishes formatting this view. */
 struct ResultView {
+    const Tl57ProbeResult* tl57Probe = nullptr; ///< Borrowed during inspection, including pending records.
     const Lc57ProbeResult* lc57Probe = nullptr; ///< Borrowed during inspection, including pending records.
     const Lc57ReadResult* lc57Read = nullptr;
     const Lc57ActionResult* lc57Action = nullptr;
@@ -392,6 +399,7 @@ struct Host {
     bool (*emitLine)(void*, const char*, std::size_t) = nullptr;
     void (*snapshot)(void*, Snapshot&) = nullptr;
     Action (*startProbe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    Action (*startTl57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startLc57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startLc57Read)(void*, uint32_t commandId, uint8_t address,
         const MotorControlRS::Lichuan_LC57BK_RS485::ReadRequest&, uint32_t& operationId) = nullptr;
@@ -551,6 +559,8 @@ public:
     uint64_t inputDropped() const noexcept { return inputDropped_; }
     /** True transfers the terminal line to the console/sink; false changes nothing.
      * A blocked sink retains exactly one line. Never retry a transferred result. */
+    bool reportTl57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ProbeResult& result,
+                         const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
                          const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Read(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ReadResult& result,
@@ -619,6 +629,17 @@ private:
     uint8_t selectedAddress() const noexcept;
     // Console::dispatch command routes: the line's tokens and the index of its command token.
     void discoverRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
+    using StartProbe = Action (*)(void*, uint32_t, uint8_t, uint32_t&);
+    void familyProbeRoute(uint32_t id, char** args, std::size_t count, const char* command,
+                          const char* profile, StartProbe start) noexcept;
+    template<class Result, class Format>
+    bool reportFamilyProbe(uint32_t id, uint8_t address, uint32_t operationId, const Result& result,
+                           const HostTuple* serial, uint32_t generation, Format format) noexcept;
+    template<class Result>
+    bool formatFamilyProbe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId, const Result& result,
+                         bool inspection, bool pending, const char* profile, const char* command, const char* type,
+                         const char* field, bool known, uint16_t value, unsigned frameError, uint32_t stopId) noexcept;
+    void tl57Route(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;
@@ -627,6 +648,8 @@ private:
     void lc57SettingsRoute(uint32_t id, char** args, std::size_t count, bool native = false) noexcept;
     void lc57VelocityRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57QualificationRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    bool formatTl57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                         const Tl57ProbeResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,

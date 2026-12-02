@@ -471,7 +471,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 1, "NOT_STARTED": 40, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 2, "NOT_STARTED": 39, "UNRESOLVED": 5, "UNSUPPORTED": 3})
         policy = self.ledger["wire_policy"]
         self.assertIn([176, 48], policy["fc03_runs"])
         self.assertIn([8, 2], policy["typed_pairs"])
@@ -526,10 +526,10 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
     def test_tl57_codec_tables_detect_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in (tl57_operations.ACCESS, tl57_operations.FIXTURES):
+            for name in (tl57_operations.ACCESS, tl57_operations.FIXTURES, tl57_operations.BENCH_ACCESS):
                 (root / name).parent.mkdir(parents=True)
             tl57_operations.check_codec_tables(self.ledger, self.vectors, root=root, generate=True)
-            for name in (tl57_operations.ACCESS, tl57_operations.FIXTURES):
+            for name in (tl57_operations.ACCESS, tl57_operations.FIXTURES, tl57_operations.BENCH_ACCESS):
                 tl57_operations.check_codec_tables(self.ledger, self.vectors, root=root)
                 path = root / name
                 original = path.read_text(encoding="utf-8")

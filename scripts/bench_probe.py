@@ -27,6 +27,7 @@ import time
 
 import _bench_evidence as _evidence
 import _bench_ess_access as ess_access
+import _bench_tl57 as tl57
 import _bench_lc57 as lc57
 import _bench_lc57_access as lc57_access
 from _bench_evidence import (
@@ -81,7 +82,7 @@ HOME_TERMINAL_S = 32.0  # Firmware's largest home deadline (moveTimeoutMs) plus 
 MAX_PROBES = 8
 TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state": "state",
                "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
-READ_COMMANDS = ("probe", lc57.COMMAND, "capture-read", *TYPED_READS)
+READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", *TYPED_READS)
 HOST_FORMATS = ("8N1", "8N2", "8E1", "8O1")
 ADMISSION_FAILURES = frozenset({"busy", "recovery_required", "unavailable", "failed", "queue_full", "results_full",
     "ids_exhausted", "invalid", "already_terminal", "timing_unqualified", "unsupported", "axis_conflict",
@@ -261,6 +262,8 @@ def traffic_window_allowed(profile, function, first, count, request):
             return (first, count) in ess_access.FC10
         flag = 1 if function == 3 else 2
         return end <= len(ess_access.ACCESS) and all(ess_access.ACCESS[reg] & flag for reg in range(first, end))
+    if profile == tl57.PROFILE:
+        return tl57.traffic_window(function, first, count, request)
     if profile != lc57.PROFILE:
         return False
     if function == 3:
@@ -2509,7 +2512,7 @@ class Console:
         def integer(value, high=0xFFFFFFFFFFFFFFFF):
             return type(value) is int and 0 <= value <= high
         profile = item.get("profile")
-        require(item.get("type") == "traffic" and profile in ("ess_rs", lc57.PROFILE, "unknown") and
+        require(item.get("type") == "traffic" and profile in ("ess_rs", lc57.PROFILE, tl57.PROFILE, "unknown") and
                 item.get("mode") in ("raw", "decoded") and "id" not in item and "operation_id" not in item,
                 "invalid diagnostic envelope")
         require(all(integer(item.get(k)) for k in ("sequence", "transaction", "at_us", "start_us", "end_us", "expected_request_sequence")) and
@@ -2552,6 +2555,8 @@ class Console:
                 first = int.from_bytes(request[2:4], "big")
                 count = 1 if function == 6 else int.from_bytes(request[4:6], "big")
                 maximum = (18 if function == 3 else 7) if profile == lc57.PROFILE else 16
+                if profile == tl57.PROFILE:
+                    maximum = 48 if function == 3 else 2
                 require(1 <= count <= maximum and first + count <= 65536, "invalid request window")
                 if function in (3, 6):
                     require(len(request) == 8, "invalid request length")
@@ -2566,7 +2571,7 @@ class Console:
                         decoded.get("exception") is exception and decoded.get("exception_code") == (raw[2] if exception else 0),
                         "translated request fields differ")
                 require(status == ("EXCEPTION" if exception else "OK") and item["decode_detail"] == (raw[2] if exception else 0) and
-                        item["frame_error"] == (10 if exception else 0),
+                        item["frame_error"] == (10 if exception and profile != tl57.PROFILE else 0),
                         "exception evidence differs")
                 if kind == "RX":
                     require(item["transaction"] > 0 and 0 < item["expected_request_sequence"] < item["sequence"] and raw[0] == address, "unbound response")
@@ -4018,7 +4023,7 @@ class Console:
             candidate = dict(expected, manufacturer="lichuan", manufacturer_name="Lichuan", profile=lc57.PROFILE,
                              name="LC57BK-R/RC RS485", identity=False, probe_first=16, identity_count=0,
                              qualified_release_subset=False, probe_hardware_tested=False)
-            tl = dict(candidate, profile="lichuan_tl57_rs485", name="TL57-R RS485", probe_first=1)
+            tl = dict(candidate, profile=tl57.PROFILE, name="TL57-R RS485", probe_first=1)
             if item.get("bus_traffic") is not False or item.get("profiles") not in (legacy, [expected, candidate], [expected, candidate, tl]):
                 raise BenchError("local discovery inventory differs from implemented profile capabilities")
         if handle.command == "discover":
@@ -4041,6 +4046,8 @@ class Console:
             if item["remaining"] > item["count"] or item["count"] > 1000 or (item["enabled"] and not 100 <= item["interval_ms"] <= 60000):
                 raise BenchError("monitor finite budget is inconsistent")
         if handle.command == "status" and item["ok"]:
+            if "tl57_probe" in item:
+                tl57.check_cached_probe(item["tl57_probe"])
             if "lc57_probe" in item:
                 lc57.check_cached_probe(item["lc57_probe"])
             uptime = item.get("uptime_ms")
@@ -4069,6 +4076,11 @@ class Console:
         may derive them from the checked kind. Pending inspections have no terminal
         payload, but must satisfy the same kind and original-command correlation.
         """
+        if item.get("profile") == tl57.PROFILE:
+            if original is not None and original.command != tl57.COMMAND:
+                raise BenchError("TL57 result belongs to another operation")
+            tl57.check_probe(item, original.address if original else None, pending)
+            return
         if item.get("profile") == lc57.PROFILE:
             kinds = [key for key in ("velocity_kind", "position_kind", "settings_kind", "home_kind", "action_kind", "read_kind") if key in item]
             if len(kinds) > 1 or (kinds and original is not None):
@@ -4225,14 +4237,18 @@ class Console:
         request_id = item.get("id")
         handle = self.pending.get(request_id) if type(request_id) is int else None
         allowed = {"ess_rs"}
-        if handle and handle.command == lc57.COMMAND:
+        if handle and handle.command == tl57.COMMAND:
+            allowed = {tl57.PROFILE}
+        elif handle and handle.command == lc57.COMMAND:
             allowed = {lc57.PROFILE}
         elif handle and handle.command == "discover":
             allowed.update((lc57.PROFILE, "unknown"))  # The scan validator also checks selector refusals.
         elif handle and handle.command in ("result", "cancel", "release"):
             original = self.operations.get(handle.operation_id)
             if original is None:
-                allowed.add(lc57.PROFILE)  # A previous session or ordinary application may own this record.
+                allowed.update((lc57.PROFILE, tl57.PROFILE))  # A previous session or ordinary application may own this record.
+            elif original.command == tl57.COMMAND:
+                allowed = {tl57.PROFILE}
             elif original.command == lc57.COMMAND:
                 allowed = {lc57.PROFILE}
         if (handle is None or item.get("command") != handle.command
@@ -4331,7 +4347,7 @@ class Console:
                 self.operations[operation_id] = handle
                 self.last_operation_id = operation_id
                 return
-            expected_type = {"probe": "probe", lc57.COMMAND: "lc57_probe", "capture-read": "capture_read", "recover": "recovery",
+            expected_type = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read", "recover": "recovery",
                              **dict.fromkeys(TYPED_READS, "read"),
                              **dict.fromkeys(ACTION_COMMANDS, "action"), **dict.fromkeys(MOVE_COMMANDS, "move"), "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment", "control": "control", "tuning": "tuning", "home": "home", "motion-profile-start-speed": "motion-profile-start-speed", "home-auxiliary": "home-auxiliary",
                              "motion-profile-stage": "profile_stage", **dict.fromkeys(GROUP_OPERATIONS, "group")}[handle.command]
@@ -4644,6 +4660,7 @@ class Console:
             if command in INPUT_START_COMMANDS: wire_command = INPUT_START_COMMANDS[command]
             if command == "position-interrupt": wire_command = "position interrupt"
             if command == "profile-list": wire_command = "profile list"
+            if command == tl57.COMMAND: wire_command = "tl57 probe"
             if command == lc57.COMMAND: wire_command = "lc57 probe"
             if command in MOVE_COMMANDS: wire_command = "move " + command[5:]
             if command.startswith("group-"): wire_command = "group " + ("read state" if command == "group-read-state" else command[6:].replace("-", " "))
@@ -5578,6 +5595,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
                         help="observe the ordinary campaign on this connection, then restore the previous display mode")
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("profile-list", help="compiled manufacturer/profile inventory; no motor traffic")
+    sub.add_parser(tl57.COMMAND, help="one TL57 responder probe on the active serial tuple")
     sub.add_parser(lc57.COMMAND, help="one LC57BK responsiveness probe on the active serial tuple")
     discovery_help = ("[profile ess_rs|lichuan_lc57bk_rs485 | manufacturer stepperonline|lichuan] [addresses FIRST LAST] "
                       "[tuple BAUD FORMAT] (up to four distinct reviewed tuples) [query-ms 1..5000] "
@@ -5885,10 +5903,10 @@ def main(argv: list[str] | None = None) -> int:
                             result = console.command("motion-profile", host_args=args.host_args, timeout_s=args.timeout)
                             if not result["ok"]:
                                 raise BenchError("motion-profile command failed: " + str(result.get("result")))
-                    elif args.mode == lc57.COMMAND:
-                        result = console.command(lc57.COMMAND, address=args.address, timeout_s=args.timeout)
+                    elif args.mode in (lc57.COMMAND, tl57.COMMAND):
+                        result = console.command(args.mode, address=args.address, timeout_s=args.timeout)
                         if not result["ok"]:
-                            raise BenchError("LC57BK probe failed: " + str(result.get("outcome", result.get("result"))))
+                            raise BenchError(args.mode + " failed: " + str(result.get("outcome", result.get("result"))))
                     elif args.mode in ("discover", "profile-list"):
                         result = console.command(args.mode, host_args=args.host_args if args.mode=="discover" else None, timeout_s=args.timeout)
                         if not result["ok"]:

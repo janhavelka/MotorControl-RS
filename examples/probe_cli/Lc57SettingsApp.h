@@ -234,7 +234,7 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
         }
     }
     if (mayHaveWritten && (requested || (result.kind == Probe::Lc57SettingsKind::PERSISTENCE && settings.coordinateAffecting)))
-        a.lc57Cache = App::Lc57Cache();
+        a.lc57Cache = App::ProbeCache();
     record.configurationGeneration = result.configurationGenerationAfter = lc57Generation(a, record.address);
     record.coordinateGeneration = result.coordinateGenerationAfter = lc57Coordinate(a, record.address);
     record.settled = true;
