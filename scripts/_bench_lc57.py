@@ -435,6 +435,14 @@ NATIVE_SETTING_FIELDS = {
     "velocity-kp": (0x000D, 10, 5000), "velocity-ki": (0x000E, 10, 5000),
     "acceleration-feedforward": (0x000F, 10, 5000), "fir-filter": (0x0014, 1, 512),
     "vibration": (0x001A, 0, 1000), "arrival-threshold": (0x001B, 0, 1000),
+    **{f"di{i + 1}-polarity": (0x001F, 0, 1, 1 << i) for i in range(4)},
+    **{f"di{i + 1}-filter": (0x0021 + 2 * i, 0, 65535) for i in range(4)},
+    **{f"di{i + 1}-function": (0x0022 + 2 * i, 32, 45) for i in range(4)},
+    **{f"do{i + 1}-polarity": (0x0020, 0, 1, 1 << i) for i in range(2)},
+    **{f"do{i + 1}-function": (0x002F + i, 1, 19) for i in range(2)},
+    **{f"do{i + 1}-level": (0x2400, 0, 1, 1 << i) for i in range(2)},
+    **{f"di{i + 1}-state": (0x030B, 0, 1, 1 << i) for i in range(4)},
+    **{f"do{i + 1}-state": (0x030D, 0, 1, 1 << i) for i in range(2)},
 }
 
 
@@ -464,8 +472,21 @@ def check_native_setting(item, pending):
     for values in (candidate, previous, readback):
         require(values is None or (isinstance(values, list) and len(values) == 1 and word(values[0])),
                 "invalid scalar evidence")
-    require((candidate is None if read else candidate is not None and spec[1] <= candidate[0] <= spec[2]),
+    mask = spec[3] if len(spec) == 4 else 65535
+
+    def interpreted(raw):
+        return int(bool(raw & mask)) if mask != 65535 else raw
+
+    def reviewed(value):
+        if field.startswith("di") and field.endswith("-function"):
+            return value in (*range(32, 43), 44, 45)
+        if field.startswith("do") and field.endswith("-function"):
+            return value in (1, 2, 4, 8, 16, 17, 18, 19)
+        return spec[1] <= value <= spec[2]
+
+    require((candidate is None if read else candidate is not None and reviewed(interpreted(candidate[0]))),
             "invalid native candidate")
+    require(read or not field.endswith("-state"), "read-only state has a write candidate")
     write = item.get("write")
     require(write is None or (not read and isinstance(write, dict) and previous is not None),
             "invalid write evidence")
@@ -478,10 +499,14 @@ def check_native_setting(item, pending):
             and verified == (item.get("outcome") == "observed"), "unsupported settings result")
     require(not verified or (readback is not None and (readback == previous if read else readback == candidate)),
             "missing matching readback")
+    if not read and (verified or write is not None):
+        require(previous is not None and (candidate[0] & ~mask) == (previous[0] & ~mask),
+                "candidate changes bits outside the selected field")
     if readback is not None:
         raw = readback[0]
-        require(item.get("raw") == raw and item.get("value") == raw and
-                item.get("value_known") is (spec[1] <= raw <= spec[2]), "incorrect native interpretation")
+        value = interpreted(raw)
+        require(item.get("raw") == raw and item.get("value") == value and
+                item.get("value_known") is reviewed(value), "incorrect native interpretation")
     else:
         require(item.get("value_known") is False and "raw" not in item and "value" not in item, "missing raw provenance")
 

@@ -1060,13 +1060,13 @@
         "2": "DI3",
         "3": "DI4"
       },
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "ioParity"
       }
     },
     {
@@ -1087,6 +1087,14 @@
       "choices": {
         "0": "DO1",
         "1": "DO2"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "ioParity"
       }
     },
     {
@@ -1103,7 +1111,15 @@
       "stage": "09c",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D17"]
+      "issue_ids": ["LC-D17"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "ioParity"
+      }
     },
     {
       "id": "input_functions",
@@ -1138,13 +1154,13 @@
         "44": "pause",
         "45": "motor release"
       },
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "segment_input_settings",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 segment input DI1|DI2|DI3|DI4 trigger|cmd0|cmd1|cmd2 PRIOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
-        "app_test": "test/lc57_settings_test.cpp",
-        "case": "inputSettingsParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "ioParity"
       }
     },
     {
@@ -1173,6 +1189,14 @@
         "17": "mirror DI2",
         "18": "mirror DI3",
         "19": "mirror DI4"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "ioParity"
       }
     },
     {
@@ -1199,11 +1223,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_state",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read state [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadQualifications"
+        "syntax": "lc57 settings read FIELD [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "terminalStates"
       }
     },
     {
@@ -1228,11 +1252,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_state",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read state [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadQualifications"
+        "syntax": "lc57 settings read FIELD [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "terminalStates"
       }
     },
     {
@@ -1254,6 +1278,14 @@
       "choices": {
         "0": "DO1",
         "1": "DO2"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_io_test.cpp",
+        "case": "ioParity"
       }
     },
     {

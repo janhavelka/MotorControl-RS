@@ -157,10 +157,11 @@ class PublicCodecCoverage(unittest.TestCase):
                                       "emergency_stop", "alarm_reset", "zero_position", "position_rearm",
                                       "jog_start", "jog_stop", "segment_successor", "half_current", "motor_identification",
                                       "direction_level", "subdivision", "motor_currents", "encoder_lines", "loop_mode",
-                                      "loop_gains", "fir_filter", "vibration", "arrival_threshold"})
+                                      "loop_gains", "fir_filter", "vibration", "arrival_threshold", "input_polarity",
+                                      "output_polarity", "input_filters", "input_functions", "output_functions", "output_extension"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
         self.assertEqual(partial, {"default_enable", "home_timeout",
-                                  "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
+                                  "power_on_home", "clear_alarm_on_enable",
                                   "fault_detection", "stop_times", "input_states", "output_states", "feedback_position",
                                   "segment_records", "segment_position_mode", "jog_profile",
                                   "home_parameters", "home_method", "home_start", "segment_start", "position_target", "pause",
@@ -173,7 +174,7 @@ class PublicCodecCoverage(unittest.TestCase):
                               ("stationary", {"hardware": "PASS"}), ("identity", {"api": "read_state"}),
                               ("jog_stop", {"api": "position_native"}), ("resume", {"api": "jog_native"}),
                               ("emergency_stop", {"api": "alarm_reset"}), ("zero_position", {"hardware": "PASS"}),
-                              ("segment_start", {"api": "position_native"}), ("input_functions", {"implementation": "IMPLEMENTED"}),
+                              ("segment_start", {"api": "position_native"}), ("input_functions", {"implementation": "PARTIAL"}),
                               ("automatic_path", {"api": "segment_start"}), ("speed_segment_positive", {"hardware": "PASS"}),
                               ("home_parameters", {"api": "read_home"}), ("home_start", {"hardware": "PASS"}),
                               ("home_method", {"implementation": "IMPLEMENTED"})):

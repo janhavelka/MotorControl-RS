@@ -13,7 +13,7 @@
 | 08 | SOFTWARE COMPLETE | NOT RUN | [Native homing and coordinate invalidation](#stage-08-handoff) |
 | 09a | SOFTWARE COMPLETE | NOT RUN | [Motor/current settings and encoder calibration](#stage-09a-handoff) |
 | 09b | SOFTWARE COMPLETE | NOT RUN | [Gains, filters and arrival settings](#stage-09b-handoff) |
-| 09c | NOT STARTED | NOT RUN | Terminal assignments, polarity and I/O |
+| 09c | SOFTWARE COMPLETE | NOT RUN | [Terminal assignments, polarity and I/O](#stage-09c-handoff) |
 | 09d | NOT STARTED | NOT RUN | Protection, braking and timing |
 | 10 | NOT STARTED | NOT RUN | Commissioning, save and factory restore |
 | 11 | NOT STARTED | NOT RUN | Mixed-profile ownership, scanning and console integration |
@@ -668,3 +668,20 @@ does not automatically toggle identification, restart the drive or write
 another gain. Native arrival settings do not supply a physical tolerance.
 LC-D10, LC-D11, LC-D16 and LC-D17 remain open. FieldCore stays read-only
 with its ESS adapter. Hardware **NOT RUN**.
+
+
+## Stage 09c handoff
+
+The [native settings route](../../cli_contract.md#lc57bk-native-settings)
+covers four inputs and two outputs. The [source review](../../reference/13_lichuan_lc57bk_rs485.md#lc57bk-terminal-settings)
+records distinct DI/DO polarity, address and state-word discrepancies.
+A polarity or digital-output update writes the merged full word and
+preserves the unselected bits. Input assignments 32?42, 44 and 45 and output
+assignments 1, 2, 4, 8 and 16?19 are reviewed. Unassigned zero has no proven
+meaning. Physical terminal events remain external.
+
+Terminal updates require the named wiring/level or load/polarity scope.
+Digital extension reads the selected DO's live assignment and requires
+function 1. Guarded or uncertain writes retain separate disposition and
+readback. LC-D08, LC-D11 and LC-D17 stay open. FieldCore's ESS I/O vocabulary
+and consumer ownership remain independent. Hardware **NOT RUN**.

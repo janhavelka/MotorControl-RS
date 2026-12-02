@@ -414,6 +414,24 @@ command/stop prerequisites for physical testing.
   vibration, brake delays and DI filters lack printed units. Brake relevance
   to a brake-equipped model is a use inference, not a documented model filter.
 
+### LC57BK terminal settings
+
+LC-USER pp6?8 give DI polarity at `0x001F` and DO polarity at `0x0020`.
+DI bits 0?3 use 0=NC and 1=NO. DO bits 0?1 use 0=NO and 1=NC.
+Four DI filter and function pairs occupy `0x0021..0x0028`. The two DO
+function words are `0x002F/0x0030` from the parameter table. The p5 PA-label
+range is insufficient for assigning outputs. Digital extension `0x2400`
+changes only the selected low bit after checking the matching function 1
+and the declared load and polarity.
+
+The state-word rows (physical p10) print bit0?bit4 for DI1?DI4 and
+bit0?bit2 for DO1?DO2. Typed observations decode only four/two terminals,
+retain surplus bits raw, and leave the electrical meaning to the actual fixture.
+Masked writes retain all unselected bits, including the unknown high bits.
+DI function 43, unlisted DO choices and zero for either assignment are
+guarded. An observed unknown raw assignment remains eligible as an explicit
+prior value. The serial route does not synthesize physical edges.
+
 ### Alarm LED table
 
 The only detailed fault-cause display is the LED table (LC-USER p19; LC-OP p7

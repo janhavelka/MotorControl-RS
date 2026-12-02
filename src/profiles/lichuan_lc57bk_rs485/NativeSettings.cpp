@@ -30,15 +30,94 @@ constexpr NativeSettingInfo FIELDS[] = {
     {Field::FIR_FILTER, "fir-filter", 0x0014, 1, 512, Unit::NATIVE, Kind::NUMBER, false},
     {Field::VIBRATION, "vibration", 0x001A, 0, 1000, Unit::NATIVE, Kind::NUMBER, false},
     {Field::ARRIVAL_THRESHOLD, "arrival-threshold", 0x001B, 0, 1000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::DI1_POLARITY, "di1-polarity", 0x001F, 0, 1, Unit::NATIVE, Kind::INPUT_POLARITY, false, 0x0001},
+    {Field::DI2_POLARITY, "di2-polarity", 0x001F, 0, 1, Unit::NATIVE, Kind::INPUT_POLARITY, false, 0x0002},
+    {Field::DI3_POLARITY, "di3-polarity", 0x001F, 0, 1, Unit::NATIVE, Kind::INPUT_POLARITY, false, 0x0004},
+    {Field::DI4_POLARITY, "di4-polarity", 0x001F, 0, 1, Unit::NATIVE, Kind::INPUT_POLARITY, false, 0x0008},
+    {Field::DI1_FILTER, "di1-filter", 0x0021, 0, 65535, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::DI2_FILTER, "di2-filter", 0x0023, 0, 65535, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::DI3_FILTER, "di3-filter", 0x0025, 0, 65535, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::DI4_FILTER, "di4-filter", 0x0027, 0, 65535, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::DI1_FUNCTION, "di1-function", 0x0022, 32, 45, Unit::NATIVE, Kind::INPUT_FUNCTION, false},
+    {Field::DI2_FUNCTION, "di2-function", 0x0024, 32, 45, Unit::NATIVE, Kind::INPUT_FUNCTION, false},
+    {Field::DI3_FUNCTION, "di3-function", 0x0026, 32, 45, Unit::NATIVE, Kind::INPUT_FUNCTION, false},
+    {Field::DI4_FUNCTION, "di4-function", 0x0028, 32, 45, Unit::NATIVE, Kind::INPUT_FUNCTION, false},
+    {Field::DO1_POLARITY, "do1-polarity", 0x0020, 0, 1, Unit::NATIVE, Kind::OUTPUT_POLARITY, false, 0x0001},
+    {Field::DO2_POLARITY, "do2-polarity", 0x0020, 0, 1, Unit::NATIVE, Kind::OUTPUT_POLARITY, false, 0x0002},
+    {Field::DO1_FUNCTION, "do1-function", 0x002F, 1, 19, Unit::NATIVE, Kind::OUTPUT_FUNCTION, false},
+    {Field::DO2_FUNCTION, "do2-function", 0x0030, 1, 19, Unit::NATIVE, Kind::OUTPUT_FUNCTION, false},
+    {Field::DO1_LEVEL, "do1-level", 0x2400, 0, 1, Unit::NATIVE, Kind::DIGITAL_OUTPUT, false, 0x0001},
+    {Field::DO2_LEVEL, "do2-level", 0x2400, 0, 1, Unit::NATIVE, Kind::DIGITAL_OUTPUT, false, 0x0002},
+    {Field::DI1_STATE, "di1-state", 0x030B, 0, 1, Unit::NATIVE, Kind::INPUT_STATE, false, 0x0001},
+    {Field::DI2_STATE, "di2-state", 0x030B, 0, 1, Unit::NATIVE, Kind::INPUT_STATE, false, 0x0002},
+    {Field::DI3_STATE, "di3-state", 0x030B, 0, 1, Unit::NATIVE, Kind::INPUT_STATE, false, 0x0004},
+    {Field::DI4_STATE, "di4-state", 0x030B, 0, 1, Unit::NATIVE, Kind::INPUT_STATE, false, 0x0008},
+    {Field::DO1_STATE, "do1-state", 0x030D, 0, 1, Unit::NATIVE, Kind::OUTPUT_STATE, false, 0x0001},
+    {Field::DO2_STATE, "do2-state", 0x030D, 0, 1, Unit::NATIVE, Kind::OUTPUT_STATE, false, 0x0002},
 };
 static_assert(sizeof(FIELDS) / sizeof(*FIELDS) == static_cast<unsigned>(Field::COUNT), "native setting inventory");
 
-bool inRange(const NativeSettingInfo& field, uint16_t value) {
-    return value >= field.minimum && value <= field.maximum;
+bool bitField(Kind kind) {
+    return kind == Kind::INPUT_POLARITY || kind == Kind::OUTPUT_POLARITY || kind == Kind::DIGITAL_OUTPUT ||
+        kind == Kind::INPUT_STATE || kind == Kind::OUTPUT_STATE;
 }
 
-Status admission(const NativeSettingRequest& request, Variant variant) {
+bool inRange(const NativeSettingInfo& field, uint16_t value) {
+    if (value < field.minimum || value > field.maximum) return false;
+    if (field.kind == Kind::INPUT_FUNCTION) return value <= 42 || value == 44 || value == 45;
+    if (field.kind == Kind::OUTPUT_FUNCTION)
+        return value == 1 || value == 2 || value == 4 || value == 8 || value >= 16;
+    return true;
+}
+
+bool isInputSetting(Field field) { return field >= Field::DI1_POLARITY && field <= Field::DI4_FUNCTION; }
+bool isOutputSetting(Field field) { return field >= Field::DO1_POLARITY && field <= Field::DO2_LEVEL; }
+
+uint8_t inputIndex(Field field) {
+    if (field >= Field::DI1_FUNCTION) return static_cast<uint8_t>(field) - static_cast<uint8_t>(Field::DI1_FUNCTION);
+    if (field >= Field::DI1_FILTER) return static_cast<uint8_t>(field) - static_cast<uint8_t>(Field::DI1_FILTER);
+    return static_cast<uint8_t>(field) - static_cast<uint8_t>(Field::DI1_POLARITY);
+}
+bool validOutputScope(const OutputScope& output) {
+    return output.terminal <= OutputTerminal::DO2 && output.load > OutputLoad::UNDECLARED &&
+        output.load <= OutputLoad::BRAKE && output.polarity <= OutputPolarity::NORMALLY_CLOSED;
+}
+
+Status requireIo(const NativeSettingRequest& request, const SettingsPrerequisites& facts, Kind kind) {
+    bool qualified = false;
+    if (isInputSetting(request.field)) {
+        const auto mask = 1u << inputIndex(request.field);
+        qualified = request.inputWiringQualified && (facts.inputMask & mask) &&
+            (kind == Kind::NUMBER || request.expectPrevious);
+    } else {
+        const auto offset = static_cast<uint8_t>(request.field) - static_cast<uint8_t>(Field::DO1_POLARITY);
+        const auto terminal = static_cast<OutputTerminal>(offset % 2);
+        qualified = validOutputScope(request.output) && request.output.terminal == terminal;
+        if (kind == Kind::OUTPUT_FUNCTION) {
+            const bool wantsBrake = request.value == static_cast<uint16_t>(OutputFunction::BRAKE);
+            qualified = qualified && request.expectPrevious && wantsBrake == (request.output.load == OutputLoad::BRAKE);
+        } else if (kind == Kind::OUTPUT_POLARITY) qualified = qualified && request.expectPrevious;
+        else qualified = qualified && request.output.load != OutputLoad::BRAKE;
+    }
+    return qualified ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),
+        "LC57BK terminal update requires the selected fixture, raw input policy or expected prior word");
+}
+
+void requireOutput(SettingsContext& settings, const OutputScope& output, OutputFunction function) {
+    const auto index = static_cast<uint8_t>(output.terminal);
+    settings.outputPolarityMask = static_cast<uint16_t>(1u << index);
+    settings.expectedOutputPolarity =
+        output.polarity == OutputPolarity::NORMALLY_CLOSED ? settings.outputPolarityMask : 0;
+    if (function != OutputFunction::UNKNOWN) {
+        settings.requiredRegister = static_cast<uint16_t>(0x002F + index);
+        settings.requiredValue = static_cast<uint16_t>(function);
+    }
+}
+
+Status admission(const NativeSettingRequest& request, const SettingsPrerequisites& facts, Kind kind) {
     const auto field = request.field;
+    const auto variant = facts.qualification.variant;
+    if (isInputSetting(field) || isOutputSetting(field)) return requireIo(request, facts, kind);
     if (field == Field::HALF_CURRENT_TIME || field == Field::HALF_CURRENT_RATIO ||
         field == Field::FIR_FILTER || field == Field::VIBRATION || field == Field::ARRIVAL_THRESHOLD) return Ok();
     if (!request.commissioning || (variant != Variant::OPEN_LOOP_R && variant != Variant::CLOSED_LOOP_RC))
@@ -70,15 +149,25 @@ Status prepareNativeSetting(SettingsContext& output, const NativeSettingRequest&
     if (!inRange(*field, request.value))
         return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(MoveError::OPERATING_LIMIT),
                       "LC57BK setting is outside the documented range");
-    const auto admitted = admission(request, facts.qualification.variant);
+    if (field->kind == Kind::INPUT_STATE || field->kind == Kind::OUTPUT_STATE)
+        return Status(Err::UNSUPPORTED, 0, "LC57BK terminal state is read-only");
+    const auto admitted = admission(request, facts, field->kind);
     if (!admitted) return admitted;
     if (field->coordinateAffecting && facts.binding.coordinateGeneration == UINT32_MAX)
         return Status(Err::INVALID_CONFIG, 0, "LC57BK coordinate generation exhausted");
-    const auto planned = Detail::prepareSettings(output, field->reg, &request.value, 1, facts, operation, now, deadline);
+    const uint16_t word = bitField(field->kind) ? (request.value ? field->mask : 0) : request.value;
+    const auto planned = Detail::prepareSettings(output, field->reg, &word, 1, facts, operation, now, deadline);
     if (!planned) return planned;
     output.expectPrevious = request.expectPrevious;
     output.expectedPrevious = request.expectedPrevious;
     output.coordinateAffecting = field->coordinateAffecting;
+    output.candidateMask = field->mask;
+    if (isOutputSetting(request.field)) {
+        const auto function = field->kind == Kind::DIGITAL_OUTPUT ? OutputFunction::DIGITAL_EXTENSION :
+            field->kind == Kind::OUTPUT_POLARITY && request.output.load == OutputLoad::BRAKE ?
+            OutputFunction::BRAKE : OutputFunction::UNKNOWN;
+        requireOutput(output, request.output, function);
+    }
     if (request.field == Field::OPEN_CURRENT || request.field == Field::CLOSED_CURRENT) {
         output.requiredRegister = 0x0015;
         output.requiredValue = request.field == Field::CLOSED_CURRENT ? 1 : 0;
@@ -94,7 +183,8 @@ Status getNativeSetting(const SettingsContext& context, NativeSetting field, Nat
     next.binding = context.prerequisites.binding;
     next.operationId = context.operationId;
     next.field = field;
-    next.raw = next.value = context.readback[0];
+    next.raw = context.readback[0];
+    next.value = bitField(info->kind) ? static_cast<uint16_t>((next.raw & info->mask) != 0) : next.raw;
     next.valueKnown = inRange(*info, next.value);
     output = next;
     return Ok();

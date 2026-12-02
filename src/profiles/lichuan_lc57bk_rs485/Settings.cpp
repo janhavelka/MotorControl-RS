@@ -58,6 +58,12 @@ void consume(SettingsContext& settings, const uint16_t* words) {
     switch (settings.phase) {
     case SettingsPhase::INPUT_CONFIGURATION:
         Detail::decodeInputConfiguration(words, settings.rawInputPolarity, settings.rawAssignments);
+        settings.rawOutputPolarity = words[1];
+        if ((settings.rawOutputPolarity & settings.outputPolarityMask) != settings.expectedOutputPolarity) {
+            fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
+                 static_cast<int32_t>(MoveError::READINESS), "LC57BK output polarity differs from the declared fixture"));
+            break;
+        }
         settings.phase = SettingsPhase::INPUT_STATE;
         break;
     case SettingsPhase::INPUT_STATE:
@@ -88,8 +94,12 @@ void consume(SettingsContext& settings, const uint16_t* words) {
         } else if (settings.expectPrevious && words[0] != settings.expectedPrevious)
             fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
                  static_cast<int32_t>(MoveError::STALE_CONFIGURATION), "LC57BK setting differs from the declared prior value"));
-        else if (std::memcmp(settings.candidate, words, size) == 0) finishReadback(settings, words);
-        else settings.phase = SettingsPhase::WRITE;
+        else {
+            if (settings.candidateMask != UINT16_MAX)
+                settings.candidate[0] = (words[0] & ~settings.candidateMask) | settings.candidate[0];
+            if (std::memcmp(settings.candidate, words, size) == 0) finishReadback(settings, words);
+            else settings.phase = SettingsPhase::WRITE;
+        }
         break;
     }
     case SettingsPhase::WRITE:

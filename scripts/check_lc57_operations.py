@@ -43,9 +43,9 @@ READ_SURFACE = {
 }
 READ_OPERATIONS = {
     **dict.fromkeys(("default_enable", "home_timeout", "power_on_home",
-                     "clear_alarm_on_enable", "input_polarity", "fault_detection", "stop_times"),
+                     "clear_alarm_on_enable", "fault_detection", "stop_times"),
                     ("PARTIAL", "read_config", "lc57 read config [address]", "typedReadConsoleParity")),
-    **dict.fromkeys(("input_states", "output_states", "feedback_position"),
+    **dict.fromkeys(("feedback_position",),
                     ("PARTIAL", "read_state", "lc57 read state [address]", "typedReadQualifications")),
     **dict.fromkeys(("status", "command_position", "speed_feedback"),
                     ("IMPLEMENTED", "read_state", "lc57 read state [address]", "typedReadQualifications")),
@@ -154,6 +154,16 @@ TUNING_TEST = "test/lc57_tuning_test.cpp"
 TUNING_OPERATIONS = {
     name: ("IMPLEMENTED", "native_setting_sequence", NATIVE_SET, "tuningParity", TUNING_TEST)
     for name in ("loop_gains", "fir_filter", "vibration", "arrival_threshold")
+}
+IO_TEST = "test/lc57_io_test.cpp"
+IO_SET = ("lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS "
+          "[input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]")
+IO_OPERATIONS = {
+    **{name: ("IMPLEMENTED", "native_setting_sequence", IO_SET, "ioParity", IO_TEST)
+       for name in ("input_polarity", "output_polarity", "input_filters", "output_functions", "output_extension")},
+    "input_functions": ("IMPLEMENTED", "native_setting_sequence", IO_SET, "ioParity", IO_TEST),
+    **{name: ("PARTIAL", "native_setting_sequence", "lc57 settings read FIELD [ADDRESS]", "terminalStates", IO_TEST)
+       for name in ("input_states", "output_states")},
 }
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
 TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
@@ -452,7 +462,7 @@ def check(ledger):
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS | TUNING_OPERATIONS
+        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS | TUNING_OPERATIONS | IO_OPERATIONS
         if name in typed_owner_routes:
             implementation, api, syntax, case, app_test = typed_owner_routes[name]
             expected.update(implementation=implementation, native="PASS", api=api,

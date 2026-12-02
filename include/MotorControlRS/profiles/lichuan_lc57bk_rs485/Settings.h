@@ -50,9 +50,10 @@ struct SettingsContext {
     uint16_t candidate[SETTINGS_MAX_WORDS] = {};
     uint16_t previous[SETTINGS_MAX_WORDS] = {};
     uint16_t readback[SETTINGS_MAX_WORDS] = {};
-    uint16_t rawAssignments[INPUT_COUNT] = {}, rawInputPolarity = 0, rawInputs = 0;
+    uint16_t rawAssignments[INPUT_COUNT] = {}, rawInputPolarity = 0, rawOutputPolarity = 0, rawInputs = 0;
     bool readOnly = false, coordinateAffecting = false;
     uint16_t requiredRegister = 0, requiredValue = 0;
+    uint16_t candidateMask = UINT16_MAX, outputPolarityMask = 0, expectedOutputPolarity = 0;
     bool expectPrevious = false;
     uint16_t expectedPrevious = 0;
     bool previousKnown = false, readbackKnown = false, verified = false;

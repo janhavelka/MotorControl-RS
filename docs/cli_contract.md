@@ -156,7 +156,8 @@ interrupts continuation and retains a separately correlated stop result.
 
 Use `lc57 settings read FIELD [ADDRESS]` for checked raw reads. Use
 `lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning]
-[encoder-calibrated] [prior RAW] [ADDRESS]` for checked updates.
+[encoder-calibrated] [input-wiring] [output DOx no|nc LOAD] [prior RAW]
+[ADDRESS]` for checked updates.
 The stationary declaration and raw input policy must match the selected
 address and generation. Independently inhibit external triggers throughout
 the update. `prior RAW` compares the complete previously observed word.
@@ -179,6 +180,18 @@ Tuning fields are `current-kp`, `current-ki`, `position-kp`,
 `arrival-threshold`. Each uses its native numeric range. Gains and
 feedforward require explicit commissioning on a declared variant. The
 arrival threshold supplies no physical target or homing tolerance.
+
+I/O fields are `di1`?`di4` with suffixes `-polarity`, `-filter`,
+`-function` and `-state`, and `do1`?`do2` with `-polarity`,
+`-function`, `-level` and `-state`. Input polarity 0 is normally
+closed and 1 is normally open. Output polarity uses the reverse meanings.
+Polarity and function changes require the expected full prior word. Input
+writes require `input-wiring` and a raw input mask that covers the terminal.
+Output writes name the selected DO, current polarity and actual load
+(`disconnected`, `indicator`, `control` or `brake`). Digital level writes require
+function 1 and change only the requested bit. `-state` reads are read-only
+and retain the complete raw word. Extra bits and unrecognized function
+codes stay visible without defining another terminal or a disable code.
 
 ## LC57BK native homing
 

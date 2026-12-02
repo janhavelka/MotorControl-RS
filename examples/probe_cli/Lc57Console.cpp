@@ -170,6 +170,21 @@ bool parseHome(char** args, std::size_t count, Lc57HomeCommand& request, std::si
         facts.indexQualified == (info->search == LC::HomeSearch::INDEX);
 }
 
+bool outputScope(char** args, LC::OutputScope& scope) {
+    if (!std::strcmp(args[0], "DO1")) scope.terminal = LC::OutputTerminal::DO1;
+    else if (!std::strcmp(args[0], "DO2")) scope.terminal = LC::OutputTerminal::DO2;
+    else return false;
+    if (!std::strcmp(args[1], "no")) scope.polarity = LC::OutputPolarity::NORMALLY_OPEN;
+    else if (!std::strcmp(args[1], "nc")) scope.polarity = LC::OutputPolarity::NORMALLY_CLOSED;
+    else return false;
+    if (!std::strcmp(args[2], "disconnected")) scope.load = LC::OutputLoad::DISCONNECTED;
+    else if (!std::strcmp(args[2], "indicator")) scope.load = LC::OutputLoad::INDICATOR;
+    else if (!std::strcmp(args[2], "control")) scope.load = LC::OutputLoad::CONTROL_INPUT;
+    else if (!std::strcmp(args[2], "brake")) scope.load = LC::OutputLoad::BRAKE;
+    else return false;
+    return true;
+}
+
 bool parseNativeSettings(char** args, std::size_t count, Lc57SettingsCommand& request, std::size_t& next) {
     if (count < 2) return false;
     request.kind = Lc57SettingsKind::NATIVE;
@@ -194,6 +209,13 @@ bool parseNativeSettings(char** args, std::size_t count, Lc57SettingsCommand& re
         } else if (!std::strcmp(token, "encoder-calibrated")) {
             if (native.encoderCalibrated) return false;
             native.encoderCalibrated = true;
+        } else if (!std::strcmp(token, "input-wiring")) {
+            if (native.inputWiringQualified) return false;
+            native.inputWiringQualified = true;
+        } else if (!std::strcmp(token, "output")) {
+            if (native.output.load != LC::OutputLoad::UNDECLARED || count - next < 4 ||
+                !outputScope(args + next + 1, native.output)) return false;
+            next += 3;
         } else if (!std::strcmp(token, "prior")) {
             if (native.expectPrevious || next + 1 >= count || !wordNumber(args[++next], native.expectedPrevious)) return false;
             native.expectPrevious = true;

@@ -138,6 +138,8 @@ and post-home travel qualification remain open. [Stage 09a](prompts/lichuan_lc57
 adds motor/current reads and commissioning updates.
 [Stage 09b](prompts/lichuan_lc57bk_rs485/progress.md#stage-09b-handoff)
 adds checked gain, feedforward, FIR, vibration and arrival settings.
+[Stage 09c](prompts/lichuan_lc57bk_rs485/progress.md#stage-09c-handoff)
+adds reviewed terminal assignments, polarity, input filters and scoped outputs.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,
