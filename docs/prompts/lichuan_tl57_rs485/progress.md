@@ -116,3 +116,14 @@ routes retained results by the admitted profile. Initial inventory still
 covers ESS and LC57BK. TL57 motion, settings, discovery and CLI remain
 unstarted. The backlog and roadmap track those separately. Physical
 qualification was **NOT RUN**.
+
+### Stage 02 verification
+
+Codec commit `4843fb1d67bc64d055a22e06a4cfcef665c31cdd` passed the focused
+TL57, LC57BK, ESS and standalone ESS codec tests, both offline Lichuan checks
+and the repository check. Local quick verification passed all 160 native tests
+and the source and installed package consumers, including the codec symbol
+checks.
+
+[Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46894103374)
+passed native GCC, native Clang, Arduino and ESP-IDF.
