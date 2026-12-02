@@ -168,11 +168,10 @@ Status advanceAction(ActionContext& context, const ActionResponse& response, uin
     if (step.write) {
         evidence.execution = Detail::writeExecution(evidence, confirmed);
         if (evidence.execution != ActionExecution::NOT_TRANSMITTED) context.execution = evidence.execution;
-        if (evidence.execution == ActionExecution::ACKNOWLEDGED) {
-            ++context.acknowledgedWrites;
-            if (context.kind == ActionKind::CLEAR_ALARM && context.acknowledgedWrites == 1)
-                context.execution = ActionExecution::UNKNOWN;
-        }
+        if (evidence.execution == ActionExecution::ACKNOWLEDGED) ++context.acknowledgedWrites;
+        // A rejected second write cannot undo the acknowledged enable-setting change.
+        if (context.kind == ActionKind::CLEAR_ALARM && context.acknowledgedWrites == 1)
+            context.execution = ActionExecution::UNKNOWN;
         if (context.kind == ActionKind::CLEAR_POSITION)
             context.coordinateMayHaveChanged = evidence.execution == ActionExecution::ACKNOWLEDGED ||
                 evidence.execution == ActionExecution::UNKNOWN;

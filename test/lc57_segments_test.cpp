@@ -216,7 +216,8 @@ void segmentSpeedParity() {
         request.segmentSpeed.direction = direction;
         request.segmentSpeed.durationUs = 130000;
         request.segmentSpeed.maximumRpm = 120;
-        request.options.stopDispatchWindowUs = Probe::LC57_JOG_STOP_DISPATCH_US;
+        const bool pollAcrossExpiry = index == 4;
+        request.options.stopDispatchWindowUs = pollAcrossExpiry ? 50000 : Probe::LC57_JOG_STOP_DISPATCH_US;
         request.segmentSpeed.requireObservedStop = true;
         LC57::VelocityContext sentinel;
         sentinel.operationId = 99;
@@ -244,9 +245,11 @@ void segmentSpeedParity() {
             actionReply(hardware.tx);
             for (unsigned i = 0; i < 3000 && run.phase != LC57::VelocityPhase::OBSERVING; ++i) step();
             assert(run.phase == LC57::VelocityPhase::OBSERVING && run.needsStop);
-            if (losePoll) {
+            if (losePoll || pollAcrossExpiry) {
                 waitReadTx(4);
                 ++stopBefore;
+                if (pollAcrossExpiry)
+                    scheduleReply(run.stopDueUs + 1000, frame({2, 3, 2, 0x80, 0x11}), hardware.txCharacterUs);
             } else {
                 advanceHardware(run.stopDueUs);
                 serviceApplication();
@@ -264,6 +267,10 @@ void segmentSpeedParity() {
         assert(result.velocity.execution == (loseStart ? ActionExecution::UNKNOWN : ActionExecution::ACKNOWLEDGED));
         assert(result.stopRequired == loseStop && result.velocity.stopDueUs == due);
         if (loseStart) assert(result.velocity.triggerEvidence.deliveredUs <= due + 10);
+        if (pollAcrossExpiry) {
+            assert(result.velocity.outcome == ActionOutcome::ACKNOWLEDGED && !result.recoveryId);
+            assert(result.velocity.lastObservation.latestUs > due);
+        }
         assert(result.velocity.storedSpeedRpm == 60 && result.velocity.completion == ActionCompletion::NOT_OBSERVED);
         assert(result.velocity.setupExecution == ActionExecution::NOT_TRANSMITTED);
         for (unsigned i = 0; i < 1000; ++i) step();

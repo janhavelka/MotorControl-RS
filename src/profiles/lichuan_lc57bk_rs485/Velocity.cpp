@@ -61,7 +61,10 @@ uint64_t dispatchDeadline(const VelocityContext& context) {
 }
 
 uint64_t wireDeadline(const VelocityContext& context) {
-    return context.storedSegmentSpeed && context.phase != VelocityPhase::STOPPING ? context.stopDueUs : context.deadlineUs;
+    // Settle a possibly transmitted start by expiry so recovery and stop have their own budget.
+    // Let an admitted status read settle across expiry before dispatching the stop.
+    return context.phase == VelocityPhase::STOPPING || context.phase == VelocityPhase::OBSERVING
+        ? context.deadlineUs : context.stopDueUs;
 }
 
 void retainFailure(VelocityContext& context, ActionOutcome outcome, const Status& status) {

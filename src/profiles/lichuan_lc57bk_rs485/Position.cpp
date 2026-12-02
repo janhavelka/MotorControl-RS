@@ -36,6 +36,12 @@ uint64_t after(uint64_t now, uint64_t interval) {
 bool qualifiedScale(const UnitScale& scale) {
     return scale.numerator && scale.denominator && scale.source == ScaleSource::QUALIFIED;
 }
+bool qualifiedEncoderScale(const UnitConfig& units) {
+    const auto basis = units.encoder.basis;
+    return qualifiedScale(units.encoder.countsPerUnit) &&
+        (basis == EncoderBasis::MOTOR_TURN || qualifiedScale(units.motorTurnsPerLoadTurn)) &&
+        (basis != EncoderBasis::MILLIMETRE || qualifiedScale(units.millimetresPerLoadTurn));
+}
 bool nativeWord(int64_t value) { return value >= 0 && value <= POSITION_MAX_WORD; }
 bool relative(const SegmentPosition& segment) { return (segment.mode & POSITION_RELATIVE_MODE) != 0; }
 bool observingPosition(const MoveContext& move) {
@@ -460,9 +466,10 @@ Status prepareMove(MoveContext& output, const PositionCommand& command, const Mo
         return unsupported(MoveError::UNRESOLVED_UNITS, "LC57BK command-coordinate endpoint source is unqualified");
     const bool encoderEndpoint = targetArrival && facts.endpointSource == EndpointSource::ENCODER;
     const bool encoderUnits = position.unit == PositionUnit::ENCODER_COUNTS;
+    const bool needsEncoderOrigin = encoderEndpoint || (encoderUnits && !position.relative);
     if ((encoderEndpoint || encoderUnits) && (facts.qualification.variant != Variant::CLOSED_LOOP_RC ||
-        !facts.encoderPositionQualified || !qualifiedScale(axis.units.encoder.countsPerUnit) || !axis.units.encoder.sourceId ||
-        (encoderEndpoint && !axis.encoderOriginKnown)))
+        !facts.encoderPositionQualified || !qualifiedEncoderScale(axis.units) ||
+        (needsEncoderOrigin && (!axis.encoderOriginKnown || axis.encoderOriginSource != ScaleSource::QUALIFIED))))
         return unsupported(MoveError::UNRESOLVED_UNITS, "LC57BK encoder position requires RC hardware and independent scale and origin evidence");
 
     PositionCommand candidate = command;

@@ -449,7 +449,7 @@ void jogDeadlinesAndRebind() {
     preflight(context, now);
     stage(context, now);
     const auto trigger = next(context, {6, 0x2402, 0x38}, now);
-    assert(trigger.dispatchDeadlineUs == context.stopDueUs);
+    assert(trigger.dispatchDeadlineUs == context.stopDueUs && trigger.deadlineUs == context.stopDueUs);
     auto missing = event(trigger, ReadEventKind::TRANSPORT_FAILURE);
     missing.wire.transport.txAccepted = trigger.length;
     missing.wire.txComplete = true;

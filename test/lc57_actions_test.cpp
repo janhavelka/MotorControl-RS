@@ -176,6 +176,12 @@ void resetSequence() {
     word(context, 0x0008, 1);
     word(context, 0x001E, 0);
     echo(context, 0x0008, 0);
+    auto partial = context;
+    const auto rejected = seal({1, 0x86, 3});
+    accept(partial, reply(partial, rejected.data(), rejected.size()));
+    assert(partial.outcome == ActionOutcome::REPLY_ERROR && partial.acknowledgedWrites == 1);
+    assert(partial.observations[3].execution == ActionExecution::REJECTED);
+    assert(partial.execution == ActionExecution::UNKNOWN);
     auto lost = event(context, ReadEventKind::TRANSPORT_FAILURE);
     lost.wire.transport.txAccepted = 8; lost.wire.txComplete = true;
     accept(context, lost);

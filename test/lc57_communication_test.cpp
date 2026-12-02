@@ -35,6 +35,10 @@ void addressParity() {
         actionReply(frame({7, 3, 2, 0, 7}));
         auto result = finishSetting(id);
         assert(result.settings.verified && result.settings.readbackEvidence.raw[0] == 7);
+        LC57::NativeSettingObservation observation;
+        assert(LC57::getNativeSetting(result.settings, Field::STORED_ADDRESS, observation));
+        assert(observation.raw == 7 && LC57::sameReadBinding(observation.binding.read, lc57ReadBinding(requested)));
+        assert(observation.binding.coordinateGeneration == requested.coordinateGeneration);
         assert(result.settings.writeEvidence.execution == ActionExecution::ACKNOWLEDGED);
         assert(result.settings.readbackEvidence.earliestUs >= result.settings.readbackEligibleUs);
         assert(result.settings.readbackEvidence.latestUs <= result.settings.deadlineUs);

@@ -245,7 +245,7 @@ Status getNativeSetting(const SettingsContext& context, NativeSetting field, Nat
     if (!info || context.count != 1 || context.reg != info->reg || !context.readbackKnown)
         return Status(Err::INVALID_CONFIG, 0, "LC57BK setting readback is unavailable");
     NativeSettingObservation next;
-    next.binding = context.prerequisites.binding;
+    next.binding = context.readbackBinding.read.target.address ? context.readbackBinding : context.prerequisites.binding;
     next.operationId = context.operationId;
     next.field = field;
     next.raw = context.readback[0];
