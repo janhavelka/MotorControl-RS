@@ -12,7 +12,7 @@
 | 07 | SOFTWARE COMPLETE | NOT RUN | [Stored segments, bounded speed and settings context](#stage-07-handoff) |
 | 08 | SOFTWARE COMPLETE | NOT RUN | [Native homing and coordinate invalidation](#stage-08-handoff) |
 | 09a | SOFTWARE COMPLETE | NOT RUN | [Motor/current settings and encoder calibration](#stage-09a-handoff) |
-| 09b | NOT STARTED | NOT RUN | Gains, filters and arrival settings |
+| 09b | SOFTWARE COMPLETE | NOT RUN | [Gains, filters and arrival settings](#stage-09b-handoff) |
 | 09c | NOT STARTED | NOT RUN | Terminal assignments, polarity and I/O |
 | 09d | NOT STARTED | NOT RUN | Protection, braking and timing |
 | 10 | NOT STARTED | NOT RUN | Commissioning, save and factory restore |
@@ -652,3 +652,19 @@ FieldCore `b5ab02a9` retains its independent ESS settings and owner.
 No LC configuration or scale facts are imported into that consumer.
 LC-D04, LC-D05, LC-D10, LC-D11, LC-D16 and LC-D17 remain open.
 Hardware **NOT RUN**.
+
+
+## Stage 09b handoff
+
+LC-USER p6 defines seven distinct gain/feedforward words plus FIR, vibration
+and arrival. The [descriptors](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/NativeSettings.h)
+retain the printed numeric ranges and native units. Both firmware frontends
+read and update these fields through stage 07's shared context. A possibly
+applied tuning change revokes configuration evidence. A mismatched readback
+retains the actual word and the separate write acknowledgement.
+
+The p19 whine remedy remains an explicit operator procedure. Firmware
+does not automatically toggle identification, restart the drive or write
+another gain. Native arrival settings do not supply a physical tolerance.
+LC-D10, LC-D11, LC-D16 and LC-D17 remain open. FieldCore stays read-only
+with its ESS adapter. Hardware **NOT RUN**.

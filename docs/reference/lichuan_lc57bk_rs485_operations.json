@@ -708,7 +708,15 @@
       "stage": "09b",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": []
+      "issue_ids": [],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_tuning_test.cpp",
+        "case": "tuningParity"
+      }
     },
     {
       "id": "subdivision",
@@ -799,7 +807,15 @@
       "stage": "09b",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": []
+      "issue_ids": [],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_tuning_test.cpp",
+        "case": "tuningParity"
+      }
     },
     {
       "id": "loop_mode",
@@ -915,7 +931,15 @@
       "stage": "09b",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": []
+      "issue_ids": [],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_tuning_test.cpp",
+        "case": "tuningParity"
+      }
     },
     {
       "id": "arrival_threshold",
@@ -931,7 +955,15 @@
       "stage": "09b",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
-      "issue_ids": ["LC-D16", "LC-D19"]
+      "issue_ids": ["LC-D16", "LC-D19"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [encoder-calibrated] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_tuning_test.cpp",
+        "case": "tuningParity"
+      }
     },
     {
       "id": "brake_delays",

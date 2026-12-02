@@ -173,6 +173,13 @@ no documented shaft direction mapping. A possible write to direction,
 subdivision, encoder lines or loop mode advances the coordinate generation.
 A possible settings write invalidates prior configuration declarations.
 
+Tuning fields are `current-kp`, `current-ki`, `position-kp`,
+`velocity-feedforward`, `velocity-kp`, `velocity-ki`,
+`acceleration-feedforward`, `fir-filter`, `vibration` and
+`arrival-threshold`. Each uses its native numeric range. Gains and
+feedforward require explicit commissioning on a declared variant. The
+arrival threshold supplies no physical target or homing tolerance.
+
 ## LC57BK native homing
 
 | Command | Operation |

@@ -991,6 +991,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Deliver [LC57BK motor and current settings](prompts/lichuan_lc57bk_rs485/progress.md#stage-09a-handoff).
   Native reads and commissioning updates retain mode and generation evidence.
   Physical currents, encoder calibration and direction remain fixture-dependent.
+- [x] Deliver [LC57BK native tuning](prompts/lichuan_lc57bk_rs485/progress.md#stage-09b-handoff).
+  Store reviewed gain, feedforward, FIR, vibration and arrival words with checked readback.
 - [ ] Deliver LC57BK settings and motion in the existing package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.

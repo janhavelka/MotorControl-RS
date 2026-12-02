@@ -424,12 +424,17 @@ def check_velocity(item, pending):
             require(item["writes"][2]["earliest_us"] >= recovery["finished_us"], "stop reply predates recovery")
 
 
-MOTOR_SETTING_FIELDS = {
+NATIVE_SETTING_FIELDS = {
     "half-current-time": (0x0002, 0, 15000), "half-current-ratio": (0x0003, 0, 100),
     "motor-identification": (0x0006, 0, 1), "direction-level": (0x0007, 0, 1),
     "subdivision": (0x0010, 200, 60000), "open-current": (0x0011, 1000, 6000),
     "closed-current": (0x0012, 1000, 6000), "encoder-lines": (0x0013, 1000, 30000),
     "loop-mode": (0x0015, 0, 1),
+    "current-kp": (0x0009, 50, 5000), "current-ki": (0x000A, 1, 500),
+    "position-kp": (0x000B, 10, 5000), "velocity-feedforward": (0x000C, 10, 5000),
+    "velocity-kp": (0x000D, 10, 5000), "velocity-ki": (0x000E, 10, 5000),
+    "acceleration-feedforward": (0x000F, 10, 5000), "fir-filter": (0x0014, 1, 512),
+    "vibration": (0x001A, 0, 1000), "arrival-threshold": (0x001B, 0, 1000),
 }
 
 
@@ -442,7 +447,7 @@ def check_native_setting(item, pending):
         return type(value) is int and 0 <= value <= 65535
 
     field = item.get("field")
-    spec = MOTOR_SETTING_FIELDS.get(field) if isinstance(field, str) else None
+    spec = NATIVE_SETTING_FIELDS.get(field) if isinstance(field, str) else None
     address = item.get("address")
     require(spec and item.get("register") == spec[0] and item.get("count") == 1 and
             item.get("profile") == PROFILE and item.get("pending") is pending and word(address) and 1 <= address <= 247

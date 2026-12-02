@@ -150,6 +150,11 @@ MOTOR_SETTING_OPERATIONS = {
     for name in ("half_current", "motor_identification", "direction_level", "subdivision",
                  "motor_currents", "encoder_lines", "loop_mode")
 }
+TUNING_TEST = "test/lc57_tuning_test.cpp"
+TUNING_OPERATIONS = {
+    name: ("IMPLEMENTED", "native_setting_sequence", NATIVE_SET, "tuningParity", TUNING_TEST)
+    for name in ("loop_gains", "fir_filter", "vibration", "arrival_threshold")
+}
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
 TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
                   VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE | MOTOR_SETTING_SURFACE)
@@ -447,7 +452,7 @@ def check(ledger):
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS
+        typed_owner_routes = SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS | TUNING_OPERATIONS
         if name in typed_owner_routes:
             implementation, api, syntax, case, app_test = typed_owner_routes[name]
             expected.update(implementation=implementation, native="PASS", api=api,

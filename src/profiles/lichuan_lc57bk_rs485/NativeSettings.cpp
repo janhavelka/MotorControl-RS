@@ -20,6 +20,16 @@ constexpr NativeSettingInfo FIELDS[] = {
     {Field::CLOSED_CURRENT, "closed-current", 0x0012, 1000, 6000, Unit::NATIVE, Kind::NUMBER, false},
     {Field::ENCODER_LINES, "encoder-lines", 0x0013, 1000, 30000, Unit::LINES, Kind::NUMBER, true},
     {Field::LOOP_MODE, "loop-mode", 0x0015, 0, 1, Unit::NATIVE, Kind::LOOP_MODE, true},
+    {Field::CURRENT_KP, "current-kp", 0x0009, 50, 5000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::CURRENT_KI, "current-ki", 0x000A, 1, 500, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::POSITION_KP, "position-kp", 0x000B, 10, 5000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::VELOCITY_FEEDFORWARD, "velocity-feedforward", 0x000C, 10, 5000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::VELOCITY_KP, "velocity-kp", 0x000D, 10, 5000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::VELOCITY_KI, "velocity-ki", 0x000E, 10, 5000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::ACCELERATION_FEEDFORWARD, "acceleration-feedforward", 0x000F, 10, 5000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::FIR_FILTER, "fir-filter", 0x0014, 1, 512, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::VIBRATION, "vibration", 0x001A, 0, 1000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::ARRIVAL_THRESHOLD, "arrival-threshold", 0x001B, 0, 1000, Unit::NATIVE, Kind::NUMBER, false},
 };
 static_assert(sizeof(FIELDS) / sizeof(*FIELDS) == static_cast<unsigned>(Field::COUNT), "native setting inventory");
 
@@ -29,7 +39,8 @@ bool inRange(const NativeSettingInfo& field, uint16_t value) {
 
 Status admission(const NativeSettingRequest& request, Variant variant) {
     const auto field = request.field;
-    if (field == Field::HALF_CURRENT_TIME || field == Field::HALF_CURRENT_RATIO) return Ok();
+    if (field == Field::HALF_CURRENT_TIME || field == Field::HALF_CURRENT_RATIO ||
+        field == Field::FIR_FILTER || field == Field::VIBRATION || field == Field::ARRIVAL_THRESHOLD) return Ok();
     if (!request.commissioning || (variant != Variant::OPEN_LOOP_R && variant != Variant::CLOSED_LOOP_RC))
         return Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),
                       "LC57BK setting needs explicit commissioning on a declared motor variant");

@@ -156,7 +156,8 @@ class PublicCodecCoverage(unittest.TestCase):
                                       "status", "command_position", "speed_feedback", "stationary",
                                       "emergency_stop", "alarm_reset", "zero_position", "position_rearm",
                                       "jog_start", "jog_stop", "segment_successor", "half_current", "motor_identification",
-                                      "direction_level", "subdivision", "motor_currents", "encoder_lines", "loop_mode"})
+                                      "direction_level", "subdivision", "motor_currents", "encoder_lines", "loop_mode",
+                                      "loop_gains", "fir_filter", "vibration", "arrival_threshold"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
         self.assertEqual(partial, {"default_enable", "home_timeout",
                                   "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
