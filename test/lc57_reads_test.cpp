@@ -156,6 +156,10 @@ void statusAndVariant() {
     assert(LC::positionCompletion(high, nullptr, 90, true) == LC::PositionCompletion::QUALIFIED_ENDPOINT);
     assert(LC::positionCompletion(high, nullptr, high.positionsEarliestUs, true) == LC::PositionCompletion::UNOBSERVED);
     assert(LC::homeComplete(high, low, 90));
+    auto sameOperation = high; sameOperation.operationId = low.operationId;
+    assert(LC::homeComplete(sameOperation, low, 90));
+    auto overlapping = sameOperation; overlapping.statusEarliestUs = low.statusLatestUs;
+    assert(!LC::homeComplete(overlapping, low, 90));
     assert(!LC::homeComplete(high, low, low.statusEarliestUs));
     assert(LC::positionCompletion(high, &high, 90, false) == LC::PositionCompletion::UNOBSERVED);
     assert(LC::positionCompletion(high, &low, high.statusEarliestUs, true) == LC::PositionCompletion::UNOBSERVED);
@@ -166,6 +170,7 @@ void statusAndVariant() {
     assert(!LC::homeComplete(alarm, low, 90));
     assert(LC::positionCompletion(alarm, &low, 90, true) == LC::PositionCompletion::UNOBSERVED);
     auto limit = high; limit.flags.limit = true;
+    assert(!LC::homeComplete(limit, low, 90));
     assert(LC::positionCompletion(limit, &low, 90, true) == LC::PositionCompletion::UNOBSERVED);
 
     assert(!LC::stationaryEvidence(facts, binding(), 100));

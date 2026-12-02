@@ -278,8 +278,9 @@ Status getSegment(const ReadContext& context, SegmentObservation& output) noexce
     SegmentObservation observed;
     bind(observed, context);
     observed.segment = context.request.segment; observed.rawMode = raw[0];
-    observed.relative = (raw[0] & 0x80) != 0; observed.automaticSuccessor = (raw[0] & 0x8000) != 0;
-    observed.successor = static_cast<uint8_t>((raw[0] >> 8) & 7u);
+    observed.relative = (raw[0] & POSITION_RELATIVE_MODE) != 0;
+    observed.automaticSuccessor = (raw[0] & SEGMENT_AUTOMATIC) != 0;
+    observed.successor = static_cast<uint8_t>((raw[0] & POSITION_SUCCESSOR_MASK) >> 8);
     observed.target = pair(raw + 1);
     observed.speedRpm = raw[3]; observed.rawAccelerationTime = raw[4];
     observed.rawDecelerationTime = raw[5]; observed.rawDelay = raw[6];
@@ -322,8 +323,8 @@ PositionCompletion positionCompletion(const StateObservation& current, const Sta
     return PositionCompletion::UNOBSERVED;
 }
 bool homeComplete(const StateObservation& current, const StateObservation& earlierLow, uint64_t acknowledgedUs) noexcept {
-    return postAck(current, acknowledgedUs) && !current.flags.alarm && current.flags.homeCompleteBit &&
-        earlierLow.operationId != current.operationId && before(earlierLow, current, acknowledgedUs) &&
+    return postAck(current, acknowledgedUs) && !current.flags.alarm && !current.flags.limit && current.flags.homeCompleteBit &&
+        before(earlierLow, current, acknowledgedUs) &&
         !earlierLow.flags.alarm && !earlierLow.flags.homeCompleteBit;
 }
 

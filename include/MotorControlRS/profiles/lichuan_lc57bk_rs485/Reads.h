@@ -180,7 +180,10 @@ enum class PositionCompletion : uint8_t { UNOBSERVED, NATIVE_COMPLETE, QUALIFIED
  */
 PositionCompletion positionCompletion(const StateObservation& current, const StateObservation* earlierLow,
                                       uint64_t acknowledgedUs, bool qualifiedEndpointMatch) noexcept;
-/** Newly observed drive home-complete only. The caller owns reference and final-travel checks. */
+/** A post-ACK low-to-high transition in disjoint observations, with the final limit clear.
+ * The samples may belong to one operation. The caller owns method-specific limit,
+ * reference and final-travel checks.
+ */
 bool homeComplete(const StateObservation& current, const StateObservation& earlierLow,
                   uint64_t acknowledgedUs) noexcept;
 
