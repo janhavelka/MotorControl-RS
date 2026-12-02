@@ -252,7 +252,7 @@ def install_input_facts(console, address: int, purpose: str, mapping: str = "unk
 
 
 def discovery_arguments(tokens: tuple[str, ...]) -> dict:
-    """Explicit ESS candidates and finite scan budgets; never guessed protocols."""
+    """Explicit compiled candidates and finite scan budgets."""
     if not isinstance(tokens, tuple) or len(tokens)>18 or any(type(v) is not str for v in tokens):
         raise ValueError("discovery arguments require a tuple of strings")
     if tokens in (("inspect",), ("cancel",), ("restore",), ("finish",)):
@@ -279,8 +279,11 @@ def discovery_arguments(tokens: tuple[str, ...]) -> dict:
             return int(raw)
         if key in ("profile", "manufacturer"):
             value, = take(1)
-            if (key == "profile" and value != "ess_rs") or (key == "manufacturer" and value != "stepperonline"):
-                raise ValueError("discovery selects only the implemented ESS profile")
+            profiles = {"ess_rs": "ess_rs", lc57.PROFILE: lc57.PROFILE} if key == "profile" else {
+                "stepperonline": "ess_rs", "lichuan": lc57.PROFILE}
+            if value not in profiles:
+                raise ValueError("discovery profile has no installed scan route")
+            result["profile"] = profiles[value]
             if {"profile", "manufacturer"} <= seen:
                 raise ValueError("select profile or manufacturer, not both")
         elif key == "addresses":
@@ -305,6 +308,9 @@ def discovery_arguments(tokens: tuple[str, ...]) -> dict:
             raise ValueError("unknown discovery option")
     if result["past_silent"] and len(result["tuples"]) > 1:
         raise ValueError("past-silent scans one tuple: a late reply must never match a reused request context")
+    if result["profile"] == lc57.PROFILE and (result["identity"] or any(
+            t["baud"] not in lc57.SCAN_BAUDS or t["format"] != "8N1" for t in result["tuples"])):
+        raise ValueError("LC57BK scans support probe-only queries at 9600/19200/38400 8N1")
     return result
 
 
@@ -1313,6 +1319,7 @@ class Console:
         self.debug_mode = None
         self.debug_snapshot = None
         self.discovery = None
+        self.discovery_profile = None
         self.traffic_sequence = 0
 
     def _lines(self, data: bytes) -> list[bytes]:
@@ -3693,6 +3700,11 @@ class Console:
         if scan["phase"] == 0:
             require(scan["operation_id"] == scan["requests"] == scan["count"] == 0 and not scan["owned"], "empty state carries operations")
             return
+        profile = item.get("profile")
+        require(profile in ("ess_rs", lc57.PROFILE), "unknown admitted scan profile")
+        lc_scan = profile == lc57.PROFILE
+        if action == 0 and item["ok"]:
+            require(profile == expected["profile"], "accepted profile differs from requested candidate")
         require(scan["operation_id"] > 0 and scan["deadline_us"] > scan["started_us"], "missing immutable deadline/correlation")
         target = scan.get("original_target")
         require(isinstance(target, list) and len(target) == 3 and number(target[0], 1, 0xFFFFFFFF) and
@@ -3710,6 +3722,9 @@ class Console:
         tuples = settings.get("tuples")
         require(isinstance(tuples, list) and 1 <= len(tuples) <= 4 and all(tuple_valid(t) for t in tuples) and
                 len({(t["baud"], t["format"]) for t in tuples}) == len(tuples), "tuple candidates invalid")
+        if lc_scan:
+            require(not settings["identity"] and scan["phase"] != 2 and
+                    all(t["baud"] in lc57.SCAN_BAUDS and t["format"] == "8N1" for t in tuples), "unreviewed LC57BK query plan")
         require(scan["deadline_us"] - scan["started_us"] == settings["overall_ms"] * 1000, "overall deadline differs from budget")
         if action == 0 and item["ok"]:
             for key, field in (("first", "first"), ("last", "last"), ("query-ms", "query_ms"), ("overall-ms", "overall_ms"), ("requests", "request_limit"), ("results", "result_limit")):
@@ -3739,7 +3754,7 @@ class Console:
         findings = scan.get("findings")
         require(isinstance(findings, list) and len(findings) == scan["count"], "retained findings count differs")
         ids = set()
-        def evidence(row, count, *, unused=False):
+        def evidence(row, count, *, unused=False, first=0, maximum=37):
             require(isinstance(row, list) and len(row) == len(DISCOVERY_EVIDENCE_COLUMNS), "wire evidence shape invalid")
             e = dict(zip(DISCOVERY_EVIDENCE_COLUMNS, row))
             require(all(number(e[k]) for k in ("first", "count", "event", "received_length", "attempted_us", "earliest_us", "latest_us", "delivered_us", "tx_accepted", "frame_error")) and
@@ -3748,12 +3763,12 @@ class Console:
             require(e["event"] <= 3 and e["tx_accepted"] <= 8 and isinstance(e["raw_hex"], str) and
                     re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,37}", e["raw_hex"]) is not None, "wire bounds invalid")
             raw = bytes.fromhex(e["raw_hex"])
-            require(len(raw) == min(e["received_length"], 37), "copied prefix length differs")
+            require(len(raw) == min(e["received_length"], maximum), "copied prefix length differs")
             if unused:
                 require(row == [0,0,0,"",0,False,0,0,0,0,0,0,False,"OK",0,0],
                         "pending/unattempted identity carries settled evidence")
             else:
-                require(e["first"] == 0 and e["count"] == count, "query uses unreviewed register window")
+                require(e["first"] == first and e["count"] == count, "query uses unreviewed register window")
                 require(e["attempted_us"] <= e["delivered_us"], "service precedes attempt")
                 if e["qualified"]:
                     require(e["event"] == 0 and e["attempted_us"] <= e["earliest_us"] <= e["latest_us"] <= e["delivered_us"], "closure bounds invalid")
@@ -3764,7 +3779,7 @@ class Console:
                             "local event status differs from public read failure")
             return e, raw
         for f in findings:
-            require(isinstance(f, dict) and f.get("profile") == "ess_rs" and f.get("collision_excluded") is False, "unreviewed profile or uniqueness claim")
+            require(isinstance(f, dict) and f.get("profile") == profile and f.get("collision_excluded") is False, "unreviewed profile or uniqueness claim")
             endpoint = f.get("target")
             require(isinstance(endpoint, list) and len(endpoint) == 3 and number(endpoint[0], 1, 0xFFFFFFFF) and endpoint[0] == endpoint[1] and endpoint[2] == target[2] and
                     number(endpoint[1], settings["first"], settings["last"]), "finding binding outside candidate set")
@@ -3776,10 +3791,17 @@ class Console:
                     number(serial[3], 1, 3) and number(serial[4], 1, 2), "actual host tuple invalid")
             fmt = "8N2" if serial[3:] == [1, 2] else {1: "8N1", 2: "8E1", 3: "8O1"}.get(serial[3]) if serial[4] == 1 else None
             require(dict(baud=serial[1], format=fmt) in tuples, "finding tuple outside candidate set")
-            prefix = bytes((endpoint[1], 3, 0, 0, 0, 1))
+            first = 0x10 if lc_scan else 0
+            prefix = bytes((endpoint[1], 3, 0, first, 0, 1))
             require(isinstance(f.get("tx_hex"), str) and f["tx_hex"].lower() == (prefix + wire_crc(prefix).to_bytes(2, "little")).hex(), "emitted query differs from public minimal probe")
             require(number(f.get("started_us"), scan["started_us"], scan["deadline_us"]) and
                     number(f.get("deadline_us"), f["started_us"] + 1, scan["deadline_us"]), "attempt deadline outside scan")
+            if lc_scan:
+                require(f["deadline_us"] == min(scan["deadline_us"], f["started_us"] + 1000 * settings["query_ms"]),
+                        "LC57BK attempt deadline differs from admission budget")
+                e, raw = evidence(f.get("probe"), 1, first=first, maximum=7)
+                lc57.check_scan_finding(f, e, raw)
+                continue
             require(number(f.get("outcome"), 1, 9) and number(f.get("confidence"), 0, 2) and type(f.get("raw_model_known")) is bool and number(f.get("raw_model"), 0, 65535), "probe outcome invalid")
             e, raw = evidence(f.get("probe"), 1)
             require(e["attempted_us"] == f["started_us"], "probe request/evidence correlation differs")
@@ -3844,7 +3866,7 @@ class Console:
                         "identity closure exceeds its immutable query/scan deadline")
             else:
                 require(values == [0, 0, 0, 0] and not f["identity_ambiguous"], "failed/unattempted refinement publishes identity")
-        require(scan["requests"] >= len(findings) + sum(f["identity_attempted"] for f in findings) + len(silent) + scan["settles"],
+        require(scan["requests"] >= len(findings) + sum(f.get("identity_attempted", False) for f in findings) + len(silent) + scan["settles"],
                 "identity attempts, silent probes and settles exceed admitted request budget")
         require(not {f["target"][1] for f in findings} & set(silent), "an address is both silent and a finding")
         if scan["phase"] == 5:
@@ -3855,11 +3877,15 @@ class Console:
             require(scan["phase"] == 5, "released unfinished scan")
         old = self.discovery
         if old and old["operation_id"] == scan["operation_id"]:
+            require(self.discovery_profile == profile, "admitted scan profile changed")
             for key in ("started_us", "deadline_us", "settings", "original_target", "original_tuple", "original_serial_generation"):
                 require(scan[key] == old[key], "retained immutable scan context changed")
             require(scan["requests"] >= old["requests"] and scan["count"] >= old["count"] and
                     set(old["silent"]) <= set(scan["silent"]) and scan["settles"] >= old["settles"], "partial progress disappeared")
             for before, after in zip(old["findings"], findings):
+                if lc_scan:
+                    require(before == after, "retained LC57BK attempt evidence changed")
+                    continue
                 for key in ("profile", "target", "operation_id", "serial", "tx_hex", "started_us", "deadline_us", "outcome", "confidence", "raw_model_known", "raw_model", "probe"):
                     require(before[key] == after[key], "retained attempt evidence changed")
                 if before["identity_attempted"]:
@@ -3871,6 +3897,7 @@ class Console:
         elif old and item["ok"]:
             require(action == 0 and old["released"] and scan["operation_id"] > old["operation_id"], "new scan replaced retained findings")
         self.discovery = json.loads(json.dumps(scan))
+        self.discovery_profile = profile
         # The scan owns host reconfiguration and restoration; its historical
         # original generation is not the restored adapter's current generation.
         # Until an explicit host query refreshes that evidence, do not carry a
@@ -4161,6 +4188,8 @@ class Console:
         allowed = {"ess_rs"}
         if handle and handle.command == lc57.COMMAND:
             allowed = {lc57.PROFILE}
+        elif handle and handle.command == "discover":
+            allowed.add(lc57.PROFILE)  # The retained scan determines inspect/control reply profile.
         elif handle and handle.command in ("result", "cancel", "release"):
             original = self.operations.get(handle.operation_id)
             if original is None:
@@ -5511,7 +5540,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     sub = parser.add_subparsers(dest="mode", required=True)
     sub.add_parser("profile-list", help="compiled manufacturer/profile inventory; no motor traffic")
     sub.add_parser(lc57.COMMAND, help="one LC57BK responsiveness probe on the active serial tuple")
-    discovery_help = ("[profile ess_rs | manufacturer stepperonline] [addresses FIRST LAST] "
+    discovery_help = ("[profile ess_rs|lichuan_lc57bk_rs485 | manufacturer stepperonline|lichuan] [addresses FIRST LAST] "
                       "[tuple BAUD FORMAT] (up to four distinct reviewed tuples) [query-ms 1..5000] "
                       "[overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent]. "
                       "Defaults: selected endpoint/current tuple, 500 ms/query, 5000 ms overall, "

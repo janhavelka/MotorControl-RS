@@ -54,7 +54,7 @@ void bindingAndRetention() {
     ++invalid.serialGeneration;
     assert(!submitLc57Probe(invalid, unchanged) && unchanged == 99);
     Probe::DiscoveryCommand scan; scan.kind = Probe::DiscoveryCommandKind::BEGIN;
-    scan.settings.profile = DriveProfile::LICHUAN_LC57BK;
+    scan.settings.profile = DriveProfile::UNKNOWN;
     Probe::DiscoveryView scanView;
     assert(discoveryCommand(app, &scan, scanView) == Probe::Action::UNSUPPORTED);
     assert(!app->discovery.owned && !hardware.writes);
@@ -194,6 +194,37 @@ void mixedOutputAndReuse() {
     }
     assert(hardware.writes == 3);
 }
+
+void mixedProducerScheduling() {
+    fresh(); changeBaud(38400);
+    uint32_t first = 0, ess4 = 0, ess5 = 0;
+    assert(probe(app, 1, 1, first) == Probe::Action::OK);
+    waitTx(0);
+    assert(probe(app, 4, 4, ess4) == Probe::Action::OK);
+    assert(probe(app, 5, 5, ess5) == Probe::Action::OK);
+    const auto lc2 = submit(2), lc3 = submit(3);
+    command("@67 profile list"); contains("\"bus_traffic\":false");
+    assert(hardware.writes == 1 && app->owner.pending() == 4);
+    Probe::HostSnapshot state;
+    Probe::HostRequest changed; changed.tuple.baud = 19200;
+    assert(host(app).hostSerial(app, &changed, state) == Probe::Action::BUSY);
+    const uint8_t addresses[] = {1, 2, 4, 3, 5};
+    for (unsigned i = 0; i < sizeof(addresses); ++i) {
+        waitTx(i);
+        const auto address = addresses[i];
+        const bool lc = address == 2 || address == 3;
+        assert(hardware.tx == frame({address, 3, 0, static_cast<uint8_t>(lc ? 0x10 : 0), 0, 1}));
+        const auto* expected = app->owner.activeExpectation();
+        assert(expected && expected->address == address && expected->profile == (lc ? DriveProfile::LICHUAN_LC57BK : DriveProfile::ESS_RS));
+        actionReply(frame({address, 3, 2, 0, address}));
+    }
+    assert(finish(lc2).observation.rawSubdivision == 2 && finish(lc3).observation.rawSubdivision == 3);
+    for (unsigned i = 0; i < 1000 && app->owner.active(); ++i) step();
+    command("@68 profile list"); contains("\"bus_traffic\":false");
+    command("@69 result " + std::to_string(ess5)); contains("\"profile\":\"ess_rs\"");
+    command("@70 result " + std::to_string(lc3)); contains("\"raw_subdivision\":3");
+    assert(hardware.writes == 5);
+}
 void staleDuringAdmissionAndFlight() {
     fresh(); changeBaud(19200);
     uint32_t queued = submit(2), recoveryId = 0;
@@ -322,7 +353,7 @@ void typedReadConsoleParity() {
     command("@84 release " + std::to_string(cli)); contains("done"); contains("lichuan_lc57bk_rs485");
     assert(!copyLc57ReadResult(cli, untouched));
 
-    command("@85 lc57 caps"); contains("\"identity\":false"); contains("\"scan\":false");
+    command("@85 lc57 caps"); contains("\"identity\":false"); contains("\"scan\":true");
     command("@86 lc57 alarm help"); contains("led_table"); contains("0x0300");
     command("@87 lc57 scan 2"); contains("unsupported");
     command("@88 lc57 read identity 2"); contains("unsupported");
@@ -1387,6 +1418,7 @@ int main(int argc, char** argv) {
     consoleParity();
     pressureAndRecovery();
     mixedOutputAndReuse();
+    mixedProducerScheduling();
     staleDuringAdmissionAndFlight();
     groupReservation();
     typedReadConsoleParity();

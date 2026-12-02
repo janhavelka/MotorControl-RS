@@ -1,8 +1,8 @@
 # 11 — Shared console and mixed-profile ownership
 
 Execute this stage under [the execution contract](execution_contract.md), after
-the independently implemented subsets of 02-10. Status: NOT STARTED. Reinspect
-landed standalone ESS and current TL57 changes before extending the 02b dispatch seam.
+the independently implemented subsets of 02-10. Status: SOFTWARE COMPLETE.
+See the [handoff](progress.md#stage-11-handoff).
 
 ## Work
 

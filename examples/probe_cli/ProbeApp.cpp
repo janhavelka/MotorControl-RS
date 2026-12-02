@@ -62,6 +62,12 @@ static_assert(Probe::VELOCITY_STOP_RECOVERY_MS * 1000ULL == STOP_RECOVERY_US &&
 constexpr uint32_t ENABLE_SETTLE_US = 1000000;
 constexpr std::size_t ENABLE_WAIT_SLOTS = 248; // Unicast 1..247; slot 0 is unused.
 constexpr std::size_t REQUEST_CAPACITY = 8, ORDINARY_PENDING = 4, STOP_RECORDS = 2, OUTPUT_LINES = 8;
+constexpr std::size_t LC57_PRODUCER = 1;
+constexpr std::size_t BUS_TX_BYTES = 32, BUS_RX_BYTES = 64;
+static_assert(BUS_TX_BYTES >= LC57::MAX_REQUEST_LEN && BUS_TX_BYTES >= LC57::SETTINGS_REQUEST_BYTES,
+              "LC57BK seven-word requests must fit the shared owner");
+static_assert(BUS_RX_BYTES >= LC57::MAX_RESPONSE_LEN && MotorControlRS::TRAFFIC_MAX_BYTES >= LC57::MAX_RESPONSE_LEN,
+              "LC57BK checked read windows must fit the runner and copied observation");
 constexpr std::size_t STOP_ESCALATIONS = 2;
 constexpr uint8_t PARAMETER_SNAPSHOTS = 8; // Per kind: the first read of the binding, then seven recent reads.
 // Drive-group pools, sized from Probe::GROUP_CAPACITY. One move record per
@@ -95,7 +101,7 @@ bool platformReady = false;
 bool writeResponseConfirmed = false;
 uint64_t nowUs() { return static_cast<uint64_t>(esp_timer_get_time()); }
 Rtu::Storage storage(uint8_t* tx, uint8_t* rx, Rtu::Trace* trace) {
-    Rtu::Storage s; s.tx = tx; s.txCapacity = 32; s.rx = rx; s.rxCapacity = 64;
+    Rtu::Storage s; s.tx = tx; s.txCapacity = BUS_TX_BYTES; s.rx = rx; s.rxCapacity = BUS_RX_BYTES;
     s.trace = trace; s.traceCapacity = 128; return s;
 }
 Rtu::Timing timing() {
@@ -111,10 +117,11 @@ struct App;
 Probe::Host host(App*);
 void recycleInteractiveResults(void* context);
 MotorControlRS::ActiveSerialTuple communicationTuple(const HostTuple&);
+uint32_t lc57Generation(const App&, uint8_t address);
 struct App {
     ApplicationOptions options;
     uint64_t observationAgeUs() const { return static_cast<uint64_t>(options.observationMaxAgeMs) * 1000; }
-    uint8_t tx[32] = {}, rx[64] = {}, viewTx[8] = {};
+    uint8_t tx[BUS_TX_BYTES] = {}, rx[BUS_RX_BYTES] = {}, viewTx[8] = {};
     Rtu::Trace trace[128];
     Rtu::PendingSlot pending[ORDINARY_PENDING + OWNER_URGENT_RECORDS];
     Rtu::ResultSlot results[RESULT_SLOTS];
@@ -129,6 +136,8 @@ struct App {
     ESS::PersistenceContext persistence, persistencePrepared;
     Probe::DiscoveryScan discovery;
     MotorControlRS::ESS_RS::PreparedProbe discoveryPrepared;
+    LC57::PreparedProbe discoveryLc57Prepared;
+    uint32_t discoveryProbeSerialGeneration = 0;
     ESS::ReadContext discoveryIdentity;
     Rtu::RequestId discoveryRequest;
     bool discoveryIdentityPending = false, discoveryOriginalKnown = false;
@@ -202,9 +211,10 @@ struct App {
     uint32_t lc57Generations[248] = {}; ///< Zero denotes initial generation 1.
     uint32_t lc57Coordinates[248] = {}; ///< Zero denotes initial generation 1.
     struct Lc57Cache {
-        uint32_t operationId = 0, bindingGeneration = 0, serialGeneration = 0;
+        uint32_t operationId = 0, bindingGeneration = 0, serialGeneration = 0, configurationGeneration = 0;
         uint8_t address = 0;
-        bool responsive = false;
+        bool responsive = false, subdivisionKnown = false;
+        uint16_t subdivision = 0;
     } lc57Cache;
     struct Record : OperationHeader {
         OperationKind kind = OperationKind::EMPTY;
@@ -1047,12 +1057,15 @@ void snapshot(void* context, Probe::Snapshot& s) {
     s.deliveredUs = a.deliveredUs; s.recoveryGuardUntilUs = a.recoveryGuardUntilUs;
     s.operationId = a.latestOperationId; s.pending = a.owner.pending(); s.pendingCapacity = ORDINARY_PENDING; s.resultCapacity = REQUEST_CAPACITY + LC57_RECORDS;
     if (a.lc57Cache.operationId && a.lc57Cache.bindingGeneration == a.bindingGeneration &&
-        a.lc57Cache.serialGeneration == a.serial.generation) {
+        a.lc57Cache.serialGeneration == a.serial.generation &&
+        a.lc57Cache.configurationGeneration == lc57Generation(a, a.lc57Cache.address)) {
         s.lc57ProbeKnown = true;
         s.lc57ProbeResponsive = a.lc57Cache.responsive;
         s.lc57ProbeAddress = a.lc57Cache.address;
         s.lc57ProbeGeneration = a.lc57Cache.serialGeneration;
         s.lc57ProbeOperationId = a.lc57Cache.operationId;
+        s.lc57SubdivisionKnown = a.lc57Cache.subdivisionKnown;
+        s.lc57Subdivision = a.lc57Cache.subdivision;
     }
     for (const auto& record : a.lc57) if (record.operationId) {
         if (record.settled) ++s.retained;
@@ -4348,7 +4361,8 @@ Probe::Action hostSerialImpl(void* context, const Probe::HostRequest* requested,
     if (!Esp32S3Uart::supports(tuple) || !hostTiming(tuple, policy)) return Probe::Action::UNSUPPORTED;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (a.serial.configuring || a.owner.active() || a.owner.pending() || a.owner.recovering() ||
-        a.runner.busy() || a.runner.transmitEnabled() || reading(a) || (acting(a) && !(ownedSession && discoveryStopPending(a))) ||
+        a.runner.busy() || a.runner.transmitEnabled() || lc57Reserved(a, 0) || reading(a) ||
+        (acting(a) && !(ownedSession && discoveryStopPending(a))) ||
         a.monitorState.settings.enabled || a.motionProfile.view.pending || a.motionProfile.request.owner || groupSequencing(a))
         return Probe::Action::BUSY;
     if (!a.serial.blocked && (a.owner.needsRecovery() || uart.needsRecovery())) return Probe::Action::RECOVERY_REQUIRED;
@@ -4665,6 +4679,10 @@ void deliver(App& a) {
 }
 }
 namespace MotorControlRSExample {
+Probe::Action requestDiscovery(const Probe::DiscoveryCommand* command, Probe::DiscoveryView& view) {
+    return app ? discoveryCommand(app, command, view) : Probe::Action::UNAVAILABLE;
+}
+
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output) {
     if (!app || !platformReady || !app->serial.activeKnown || app->serial.blocked || !address || address > 247)
         return MotorControlRS::Status(MotorControlRS::Err::INVALID_CONFIG, address, "unavailable probe target");

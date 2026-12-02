@@ -1003,9 +1003,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   The software-address route checks the declared old and new endpoints. Save
   and restore retain acknowledgement, prior route and write uncertainty.
 - [ ] Resolve PA_049 and qualify address activation, persisted fields and restore/restart effects.
-- [ ] Deliver remaining LC57BK integration work,
-  following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
-  Keep status-address, encoder, sign, I/O and communication ambiguities explicit.
+- [x] Deliver [LC57BK mixed-profile console integration](prompts/lichuan_lc57bk_rs485/progress.md#stage-11-handoff).
+  Both firmware frontends share the typed scan, retained results and priority owner.
+  The discovery record carries raw responsiveness evidence for the declared profile.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately
   from ESS; no Lichuan hardware test or availability is claimed by the listing.
 - [x] Prepare the separate [Lichuan TLO57R / TLC57R source bundle and promptset](prompts/lichuan_tl57_rs485/README.md):

@@ -72,7 +72,7 @@ const Entry COMMANDS[] = {
     {"motion", Command::MOTION, "motion [write|stored]", "inspect_or_select_simple_motion_setup", false, "Choose setup policy: write parameters before start, or explicitly reuse stored parameters."},
     {"subdivision", Command::SUBDIVISION, "subdivision [INTEGER|options]", "typed_drive_subdivision_read_write_with_checked_readback", true, "Read or set motor subdivision (400..51200); options shows useful examples. Automatically checks stopped state and reads back the setting."},
     {"stepsperturn", Command::STEPS_PER_TURN, "stepsperturn POSITIVE_NUMBER", "host_command_scale_only_no_motor_settings", false, "Declare command steps per motor turn for angle conversion."},
-    {"discover", Command::DISCOVER, "discover [profile ess_rs|manufacturer stepperonline] [addresses FIRST LAST] [tuple BAUD FORMAT] [query-ms 1..5000] [overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent] | discover inspect|cancel|restore|finish; max4 distinct tuples (past-silent: one),128bytes,22tokens with @ID; defaults selected endpoint/current tuple,query500ms,overall5000ms,requests16,results8,no identity,no retries; past-silent records zero-RX addresses, settles once per silence (one request) and ends needing recover, restore, finish", "bounded_nonchanging_queries_retained_findings_host_restoration", true, "Find responding drives within explicit address, serial and time limits."},
+    {"discover", Command::DISCOVER, "discover [profile ess_rs|lichuan_lc57bk_rs485 | manufacturer stepperonline|lichuan] [addresses FIRST LAST] [tuple BAUD FORMAT] [query-ms 1..5000] [overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent] | discover inspect|cancel|restore|finish; max4 distinct tuples (past-silent: one),128bytes,22tokens with @ID; defaults selected endpoint/current tuple,query500ms,overall5000ms,requests16,results8,no identity,no retries; past-silent records zero-RX addresses, settles once per silence (one request) and ends needing recover, restore, finish", "bounded_nonchanging_queries_retained_findings_host_restoration", true, "Find responding drives within explicit address, serial and time limits. LC57BK scans read subdivision only and use 9600/19200/38400 8N1."},
     {"debug", Command::DEBUG, "debug [off|raw|decoded]", "observe_regular_operations_and_cached_diagnostics", false, "Show diagnostics; select raw or decoded traffic while ordinary commands run."},
     {"position", Command::POSITION, "position interrupt <original-id> | position limits | position limits set RPM RATE RAMP case NAME | position limits default", "qualified_stored_position_start_or_interrupt_ack_only", true, "Retrigger the exact stored native move (acknowledgement does not prove interruption or arrival; use a checked stop to settle motion), or show, install or revoke the named position limits of the selected axis (local, no traffic)."},
     {"motion-profile", Command::MOTION_PROFILE, "motion-profile read|inspect|restore|forget | motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware] | motion-profile start-speed <native>", "snapshot_restore_or_explicit_native_start_speed_setting", true, "Read, inspect, stage or restore position parameters without starting; set native start speed separately."},
@@ -1151,7 +1151,8 @@ bool Console::appendReportSerial(std::size_t& used) noexcept {
         reportingGeneration_ ? formatName(reportingTuple_.format) : "unknown", static_cast<unsigned long>(reportingGeneration_));
 }
 
-bool discoveryEvidence(char* out, std::size_t capacity, std::size_t& used, const Ess::ReadStepObservation& e) {
+template<class Evidence>
+bool discoveryEvidence(char* out, std::size_t capacity, std::size_t& used, const Evidence& e) {
     if (e.length > sizeof(e.raw)) return false;
     char raw[sizeof(e.raw)*2+1]; hex(e.raw,e.length,raw,sizeof(raw));
     return append(out,capacity,used,"[%u,%u,%u,\"%s\",%u,%s,%llu,%llu,%llu,%llu,%ld,%u,%s,\"%s\",%ld,%u]",
@@ -1161,6 +1162,24 @@ bool discoveryEvidence(char* out, std::size_t capacity, std::size_t& used, const
         static_cast<long>(e.transportDetail),static_cast<unsigned>(e.txAccepted),boolean(e.executionUnknown),
         MotorControlRS::errToString(e.status.code),static_cast<long>(e.status.detail),static_cast<unsigned>(e.frameError));
 }
+template<class Request, class Observation>
+bool discoveryFinding(char* out, std::size_t capacity, std::size_t& used, const char* profile,
+                      const Request& r, const Observation& p) {
+    if (r.length > sizeof(r.bytes)) return false;
+    char tx[sizeof(r.bytes)*2+1]; hex(r.bytes,r.length,tx,sizeof(tx));
+    return append(out,capacity,used,
+        "{\"profile\":\"%s\",\"target\":[%lu,%u,%lu],\"operation_id\":%lu,\"serial\":[%s,%lu,%u,%u,%u],\"tx_hex\":\"%s\","
+        "\"started_us\":%llu,\"deadline_us\":%llu,\"outcome\":%u,\"confidence\":%u",
+        profile, static_cast<unsigned long>(r.target.id), r.target.address, static_cast<unsigned long>(r.target.generation),
+        static_cast<unsigned long>(r.operationId), boolean(r.activeSerial.known), static_cast<unsigned long>(r.activeSerial.baud),
+        r.activeSerial.dataBits, static_cast<unsigned>(r.activeSerial.parity), r.activeSerial.stopBits, tx,
+        static_cast<unsigned long long>(r.startedUs), static_cast<unsigned long long>(r.deadlineUs),
+        static_cast<unsigned>(p.outcome), static_cast<unsigned>(p.confidence));
+}
+const char* scanProfileName(MotorControlRS::DriveProfile profile) {
+    return profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK ? LC57_PROFILE_ID : "ess_rs";
+}
+
 bool discoveryScan(char* out, std::size_t capacity, std::size_t& used, const DiscoveryScan* scan) {
     if (!scan) return append(out,capacity,used,"null");
     const auto& s=*scan;
@@ -1181,14 +1200,21 @@ bool discoveryScan(char* out, std::size_t capacity, std::size_t& used, const Dis
         s.silentCount,s.settles,settles[static_cast<unsigned>(s.settle)],s.lateBytes,boolean(s.boundaryRequired),boolean(s.boundaryCrossed))) return false;
     if (!append(out,capacity,used,",\"evidence_columns\":[\"first\",\"count\",\"event\",\"raw_hex\",\"received_length\",\"qualified\",\"attempted_us\",\"earliest_us\",\"latest_us\",\"delivered_us\",\"transport_detail\",\"tx_accepted\",\"execution_unknown\",\"status\",\"detail\",\"frame_error\"],\"findings\":[")) return false;
     for(uint8_t i=0;i<s.count;++i) {
+        if (i && !append(out,capacity,used,",")) return false;
+        if (s.settings.profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
+            const auto& f = s.lc57Findings[i];
+            const auto& p = f.probe;
+            char subdivision[8] = "null";
+            if (p.rawSubdivisionKnown) std::snprintf(subdivision, sizeof(subdivision), "%u", p.rawSubdivision);
+            if (!discoveryFinding(out,capacity,used,LC57_PROFILE_ID,f.request,p) ||
+                !append(out,capacity,used,",\"raw_subdivision\":%s,\"execution\":\"%s\",\"manufacturer_confirmed\":false,"
+                    "\"exact_model_confirmed\":false,\"collision_excluded\":false,\"probe\":",subdivision,executionName(p.execution)) ||
+                !discoveryEvidence(out,capacity,used,p.provenance) || !append(out,capacity,used,"}")) return false;
+            continue;
+        }
         const auto& f=s.findings[i];const auto& p=f.probe;const auto& r=f.request;
-        if (r.length>sizeof(r.bytes)) return false;
-        char tx[sizeof(r.bytes)*2+1];hex(r.bytes,r.length,tx,sizeof(tx));
-        if ((i && !append(out,capacity,used,",")) || !append(out,capacity,used,
-            "{\"profile\":\"ess_rs\",\"target\":[%lu,%u,%lu],\"operation_id\":%lu,\"serial\":[%s,%lu,%u,%u,%u],\"tx_hex\":\"%s\",\"started_us\":%llu,\"deadline_us\":%llu,\"outcome\":%u,\"confidence\":%u,\"raw_model_known\":%s,\"raw_model\":%u,\"probe\":",
-            static_cast<unsigned long>(r.target.id),r.target.address,static_cast<unsigned long>(r.target.generation),static_cast<unsigned long>(r.operationId),
-            boolean(r.activeSerial.known),static_cast<unsigned long>(r.activeSerial.baud),r.activeSerial.dataBits,static_cast<unsigned>(r.activeSerial.parity),r.activeSerial.stopBits,tx,
-            static_cast<unsigned long long>(r.startedUs),static_cast<unsigned long long>(r.deadlineUs),static_cast<unsigned>(p.outcome),static_cast<unsigned>(p.confidence),boolean(p.rawModelKnown),p.rawModel) ||
+        if (!discoveryFinding(out,capacity,used,"ess_rs",r,p) ||
+            !append(out,capacity,used,",\"raw_model_known\":%s,\"raw_model\":%u,\"probe\":",boolean(p.rawModelKnown),p.rawModel) ||
             !discoveryEvidence(out,capacity,used,p.provenance) || !append(out,capacity,used,",\"identity_attempted\":%s,\"identity_admission\":[%lu,%llu],\"identity_known\":%s,\"identity_ambiguous\":%s,\"collision_excluded\":%s,\"identity\":[%u,%u,%u,%u],\"identity_evidence\":",
             boolean(f.identityAttempted),static_cast<unsigned long>(f.identityOperationId),static_cast<unsigned long long>(f.identityDeadlineUs),boolean(f.identityKnown),boolean(f.identityAmbiguous),boolean(f.collisionExcluded),f.identity.rawModel,f.identity.rawVersion,f.identity.rawActiveNode,f.identity.rawDip) ||
             !discoveryEvidence(out,capacity,used,f.identityEvidence) || !append(out,capacity,used,"}")) return false;
@@ -2690,7 +2716,19 @@ void Console::discoverRoute(uint32_t id, char** tokens, std::size_t first, std::
         const char* key=tokens[at++];uint16_t flag=0;uint32_t value=0;
         if (!std::strcmp(key,"profile") || !std::strcmp(key,"manufacturer")) {
             flag=1;
-            if(at>=count || std::strcmp(tokens[at++],!std::strcmp(key,"profile")?"ess_rs":"stepperonline")) {error(id,"discover","unsupported_profile");return;}
+            if (at >= count) { error(id,"discover","unsupported_profile"); return; }
+            const char* value = tokens[at++];
+            MotorControlRS::DriveProfile selected = MotorControlRS::DriveProfile::UNKNOWN;
+            for (std::size_t i = 0; i < MotorControlRS::discoveryProfileCount(); ++i) {
+                MotorControlRS::DiscoveryProfile candidate;
+                if (!MotorControlRS::getDiscoveryProfile(i,candidate) || !scanProfile(candidate.profile)) continue;
+                const char* label = !std::strcmp(key,"profile") ? candidate.profileId : candidate.manufacturerId;
+                if (std::strcmp(value,label)) continue;
+                if (selected != MotorControlRS::DriveProfile::UNKNOWN) { error(id,"discover","ambiguous_profile"); return; }
+                selected = candidate.profile;
+            }
+            if (!scanProfile(selected)) { error(id,"discover","unsupported_profile"); return; }
+            settings.profile = selected;
         } else if (!std::strcmp(key,"addresses")) {
             flag=2;uint32_t last=0;
             if(at+2>count || !number(tokens[at++],value) || !number(tokens[at++],last) || value<1 || last<value || last>247) {error(id,"discover","invalid_addresses");return;}
@@ -2721,7 +2759,8 @@ void Console::discoverRoute(uint32_t id, char** tokens, std::size_t first, std::
     DiscoveryView view;const auto result=host_.discovery(host_.context,inspect?nullptr:&request,view);
     if(outputPending()) {++inputDropped_;return;}
     std::size_t used=0;
-    if(append(output_,sizeof(output_),used,"{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"discover\",\"ok\":%s,\"result\":\"%s\",\"action\":%d,\"scan\":",static_cast<unsigned long>(id),boolean(result==Action::OK),actionName(result),inspect?-1:static_cast<int>(request.kind)) &&
+    const auto profile = view.scan && view.scan->operationId ? view.scan->settings.profile : settings.profile;
+    if(append(output_,sizeof(output_),used,"{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"discover\",\"ok\":%s,\"result\":\"%s\",\"action\":%d,\"scan\":",scanProfileName(profile),static_cast<unsigned long>(id),boolean(result==Action::OK),actionName(result),inspect?-1:static_cast<int>(request.kind)) &&
         discoveryScan(output_,sizeof(output_),used,view.scan) && append(output_,sizeof(output_),used,"}")) emit();
     else error(id,"discover","output_capacity");
     return;
@@ -3267,7 +3306,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
             boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
         std::size_t used=std::strlen(output_);if(used) --used;
         if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),host_.discovery ? "[\"ess_rs\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
             boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
             error(id,"caps","output_capacity");return;
         }
@@ -3513,9 +3552,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
             static_cast<unsigned long>(data.cachedConfigId), data.cachedConfigAddress, static_cast<unsigned long>(data.cachedConfigGeneration),
             static_cast<unsigned long>(data.bindingGeneration));
         break;
-    case Command::STATUS:
+    case Command::STATUS: {
+        char subdivision[8] = "null";
+        if (data.lc57SubdivisionKnown) std::snprintf(subdivision, sizeof(subdivision), "%u", data.lc57Subdivision);
         std::snprintf(output_, sizeof(output_),
-            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"status\",\"ok\":true,\"uptime_ms\":%llu,\"ready\":%s,\"timing_qualified\":%s,\"busy\":%s,\"transmit_enabled\":%s,\"recovery_required\":%s,\"phase\":\"%s\",\"transport\":\"%s\",\"codec\":\"%s\",\"detail\":%ld,\"frame_error\":%u,\"last_probe_known\":%s,\"last_probe_ok\":%s,\"probe_address\":%s,\"model_address\":%s,\"raw_model\":%s,\"age_ms\":%s,\"stale_after_ms\":%lu,\"lc57_probe\":{\"known\":%s,\"responsive\":%s,\"address\":%u,\"generation\":%lu,\"operation_id\":%lu}}",
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"status\",\"ok\":true,\"uptime_ms\":%llu,\"ready\":%s,\"timing_qualified\":%s,\"busy\":%s,\"transmit_enabled\":%s,\"recovery_required\":%s,\"phase\":\"%s\",\"transport\":\"%s\",\"codec\":\"%s\",\"detail\":%ld,\"frame_error\":%u,\"last_probe_known\":%s,\"last_probe_ok\":%s,\"probe_address\":%s,\"model_address\":%s,\"raw_model\":%s,\"age_ms\":%s,\"stale_after_ms\":%lu,\"lc57_probe\":{\"known\":%s,\"responsive\":%s,\"address\":%u,\"generation\":%lu,\"operation_id\":%lu,\"raw_subdivision\":%s}}",
             static_cast<unsigned long>(id), static_cast<unsigned long long>(data.uptimeMs), boolean(data.ready), boolean(data.timingQualified),
             boolean(data.busy), boolean(data.transmitEnabled), boolean(data.recoveryRequired), Rtu::phaseName(data.phase), Rtu::reasonName(data.transport),
             data.codecChecked ? MotorControlRS::errToString(data.codec.code) : "NOT_CHECKED",
@@ -3523,8 +3564,9 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
             data.codecChecked ? static_cast<unsigned>(data.frameError) : 0U,
             boolean(data.probeKnown), boolean(data.probeKnown && data.probeOk), probeAddress, modelAddress, rawModel, age, static_cast<unsigned long>(data.staleAfterMs),
             boolean(data.lc57ProbeKnown), boolean(data.lc57ProbeResponsive), data.lc57ProbeAddress,
-            static_cast<unsigned long>(data.lc57ProbeGeneration), static_cast<unsigned long>(data.lc57ProbeOperationId));
+            static_cast<unsigned long>(data.lc57ProbeGeneration), static_cast<unsigned long>(data.lc57ProbeOperationId), subdivision);
         break;
+    }
     case Command::HEALTH: {
         const char* communication = !data.ready ? "unavailable" : data.recoveryRequired ? "failed" :
             !data.probeKnown ? "unknown" : !data.probeOk ? "failed" : !data.observedEarliestUs ? "unknown" :

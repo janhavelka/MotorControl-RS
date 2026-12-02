@@ -461,6 +461,32 @@
       "issue_ids": ["LC-D01", "LC-D06", "LC-D12", "LC-D15"]
     },
     {
+      "id": "scan",
+      "label": "Bounded application scan for the LC57BK candidate",
+      "addresses": [16],
+      "sources": [
+        {"source_id": "LC-USER", "pdf_page": 5},
+        {"source_id": "LC-USER", "pdf_page": 6},
+        {"source_id": "LC-USER", "pdf_page": 17}
+      ],
+      "access": "READ",
+      "effects": "Reuse the reviewed one-word subdivision probe. Only explicit candidate host tuples can be selected temporarily. The scan does not write drive settings or controls.",
+      "prerequisites": "One routable profile per scan, explicit or current supported 9600/19200/38400 8N1 tuple, bounded address range and exclusive application scan admission. Past-silent uses one tuple and an explicit recovery boundary.",
+      "completion": "Retain per-attempt tuple, address, disposition and raw reply. A valid reply reports responsiveness only. No identity refinement, manufacturer, uniqueness or readiness inference. Restore the original host tuple after clean completion.",
+      "stage": "11",
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "probe",
+      "cli": {
+        "syntax": "discover profile lichuan_lc57bk_rs485 [bounds...]",
+        "app_test": "test/lc57_scan_test.cpp",
+        "case": "lcScanParity"
+      },
+      "documentation": "DOCUMENTED",
+      "availability": "CONDITIONAL",
+      "issue_ids": ["LC-D01", "LC-D06", "LC-D12", "LC-D15"]
+    },
+    {
       "id": "identity",
       "label": "Automatic manufacturer, model, revision and encoder identity",
       "addresses": [],

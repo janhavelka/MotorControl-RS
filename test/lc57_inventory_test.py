@@ -152,7 +152,7 @@ class PublicCodecCoverage(unittest.TestCase):
 
     def test_only_callable_subsets_have_api_and_native_evidence(self):
         implemented = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "IMPLEMENTED"}
-        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe",
+        self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe", "scan",
                                       "status", "command_position", "speed_feedback", "stationary",
                                       "emergency_stop", "alarm_reset", "zero_position", "position_rearm",
                                       "jog_start", "jog_stop", "segment_successor", "half_current", "motor_identification",

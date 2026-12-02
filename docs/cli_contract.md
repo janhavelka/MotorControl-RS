@@ -19,7 +19,9 @@ are unavailable. Automation must use the matching protocol-3 client.
 
 The LC57BK family uses the same `@ID`, `result`, `cancel`, `release`, `status`
 and `recover` services. Its JSON profile is `lichuan_lc57bk_rs485`. The top-level
-`probe`, motion verbs and `discover` continue to select ESS. Use `profile list`
+`probe` and motion verbs still address ESS. Plain `discover` also defaults to
+ESS. `discover profile lichuan_lc57bk_rs485` selects the LC57BK candidate for
+one scan. Use `profile list`
 to inspect compiled candidates, their qualified release subsets and their
 fixture-specific probe evidence.
 Decoded debug output uses the admitted transaction profile. Unassociated
@@ -67,8 +69,26 @@ Read admission yields an operation ID and a fixed deadline. The terminal
 appear only after all steps succeed and the binding remains current.
 `result`, `cancel` and `release` use the same operation ID. The
 [application API](../examples/probe_cli/ProbeApp.h) exposes submission,
-passive copies and explicit delivery acknowledgement and release. Identity,
-serial fault causes and LC scans are unavailable.
+passive copies and explicit delivery acknowledgement and release. Serial fault
+causes and identity refinement are unavailable.
+
+## LC57BK discovery
+
+`discover profile lichuan_lc57bk_rs485 addresses FIRST LAST [tuple BAUD 8N1]`
+uses the bounded scan engine. `manufacturer lichuan` selects the sole installed
+Lichuan candidate. It carries no identification claim. The active or explicitly
+listed scan tuples must use 9600, 19200 or 38400 baud. `identity` is refused
+before TX. `discover inspect`, `cancel`, `restore` and `finish` use the admitted
+scan profile. LC findings report the checked subdivision word or a checked
+exception, with the original target, tuple and deadline. `status` reports the
+last LC probe's raw subdivision only while its binding remains current.
+
+The original host UART tuple is restored at a clean boundary. The optional
+single-tuple `past-silent` policy uses the same bounded settle and explicit
+recovery boundary as ESS. Without it, silence interlocks the scan. The shared
+owner retains replies and observations under console pressure. No serial
+settings write, drive action, automatic family selection or retry is part of
+discovery.
 
 ## LC57BK actions
 

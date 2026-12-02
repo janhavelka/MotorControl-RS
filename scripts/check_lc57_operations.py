@@ -191,6 +191,9 @@ COMMISSIONING_OPERATIONS = {
     "save": ("PARTIAL", "persistence_sequence", SAVE_SYNTAX, "persistenceParity", PERSISTENCE_TEST),
     "factory_restore": ("PARTIAL", "persistence_sequence", RESTORE_SYNTAX, "persistenceParity", PERSISTENCE_TEST),
 }
+SCAN_OPERATIONS = {
+    "scan": ("IMPLEMENTED", "probe", "discover profile lichuan_lc57bk_rs485 [bounds...]", "lcScanParity", "test/lc57_scan_test.cpp"),
+}
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
 TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
                   VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE | MOTOR_SETTING_SURFACE |
@@ -286,7 +289,7 @@ NATIVE_CHOICES = {
     "dip_baud": {"/".join(states) for states in product(("ON", "OFF"), repeat=2)},
 }
 ADDITIONAL_OPERATIONS = {
-    "probe", "identity", "read_words", "write_word", "write_words", "half_current",
+    "probe", "scan", "identity", "read_words", "write_word", "write_words", "half_current",
     "enable_release", "loop_gains", "subdivision", "motor_currents", "encoder_lines", "fir_filter",
     "home_timeout", "following_error", "vibration", "arrival_threshold", "brake_delays",
     "alarm_reset", "input_filters", "external_input_events", "command_position", "feedback_position",
@@ -494,7 +497,8 @@ def check(ledger):
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
         typed_owner_routes = (SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS |
-                              TUNING_OPERATIONS | IO_OPERATIONS | PROTECTION_OPERATIONS | COMMISSIONING_OPERATIONS)
+                              TUNING_OPERATIONS | IO_OPERATIONS | PROTECTION_OPERATIONS | COMMISSIONING_OPERATIONS |
+                              SCAN_OPERATIONS)
         if name in typed_owner_routes:
             implementation, api, syntax, case, app_test = typed_owner_routes[name]
             expected.update(implementation=implementation, native="PASS", api=api,

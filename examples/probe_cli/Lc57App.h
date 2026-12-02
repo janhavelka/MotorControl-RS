@@ -60,6 +60,11 @@ bool lc57Conflict(const App& a, uint8_t address, bool interruptLc = false) {
     return false;
 }
 
+bool lc57ScanStop(const App& a) {
+    return a.discovery.owned && a.discovery.phase != Probe::DiscoveryPhase::INTERLOCK &&
+        sameTuple(a.serial.active, a.discovery.originalTuple);
+}
+
 App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     App::Lc57Record* available = nullptr;
     std::size_t free = 0, reserved = 0;
@@ -97,7 +102,8 @@ Probe::Action lc57Admission(App& a, const Lc57ProbeTarget& target, HostTiming& t
     if (!matchesLc57Target(a, target)) return Probe::Action::INVALID;
     if (!urgent && target.configurationGeneration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
     if (!hostTiming(target.tuple, timing, DriveProfile::LICHUAN_LC57BK)) return Probe::Action::UNSUPPORTED;
-    if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
+    if (a.owner.commissioningOwned() || (a.discovery.owned && !(urgent && lc57ScanStop(a))) || groupSequencing(a))
+        return Probe::Action::BUSY;
     if (lc57Conflict(a, target.target.address, urgent || interruptLc)) return Probe::Action::AXIS_CONFLICT;
     if (urgent) record = lc57StopSlot(a, target.target.address);
     else for (std::size_t i = 0; i < LC57_RECORDS; ++i)
@@ -111,7 +117,7 @@ Rtu::BusAdmission admitLc57WireStep(App& a, const MotorControlRS::ReadTarget& ta
         Rtu::RequestId& id, bool urgent = false,
         LC57::SingleWrite single = LC57::SingleWrite::ACTION, uint64_t lease = 0) {
     Rtu::BusRequest request;
-    request.producer = 1;
+    request.producer = LC57_PRODUCER;
     request.expected.profile = MotorControlRS::DriveProfile::LICHUAN_LC57BK;
     request.expected.target = target.id;
     request.expected.targetGeneration = target.generation;
@@ -205,6 +211,20 @@ bool currentLc57(const App& a, const App::Lc57Record& r) {
         r.bindingGeneration == a.bindingGeneration && sameTuple(a.serial.active, r.serialTuple) &&
         (lc57Stop(r) || (r.configurationGeneration == lc57Generation(a, r.address) &&
                         r.coordinateGeneration == lc57Coordinate(a, r.address)));
+}
+
+void noteLc57Probe(App& a, const LC57::ProbeObservation& observation, uint32_t serialGeneration) {
+    if (!observation.provenance.txAccepted || observation.target.generation != a.bindingGeneration ||
+        serialGeneration != a.serial.generation || observation.operationId <= a.lc57Cache.operationId) return;
+    auto& cache = a.lc57Cache;
+    cache.operationId = observation.operationId;
+    cache.address = observation.target.address;
+    cache.serialGeneration = serialGeneration;
+    cache.bindingGeneration = observation.target.generation;
+    cache.configurationGeneration = lc57Generation(a, cache.address);
+    cache.responsive = observation.confidence == MotorControlRS::ProbeConfidence::RESPONDER_ONLY;
+    cache.subdivisionKnown = observation.rawSubdivisionKnown;
+    cache.subdivision = observation.rawSubdivision;
 }
 
 bool currentLc57Facts(const App& a, const App::Lc57Facts& facts) {
@@ -544,13 +564,7 @@ void serviceLc57(App& a, uint64_t now) {
             result.observation.outcome = probeTransportOutcome(*completion);
         r.settled = true;
         r.axisReserved = false;
-        if (checked && !result.stale && event.txAccepted && r.operationId > a.lc57Cache.operationId) {
-            a.lc57Cache.operationId = r.operationId;
-            a.lc57Cache.address = r.address;
-            a.lc57Cache.serialGeneration = r.serialGeneration;
-            a.lc57Cache.bindingGeneration = r.prepared.target.generation;
-            a.lc57Cache.responsive = result.observation.confidence == MotorControlRS::ProbeConfidence::RESPONDER_ONLY;
-        }
+        if (checked && !result.stale) noteLc57Probe(a, result.observation, r.serialGeneration);
     }
     if (a.lc57SettingsLease && !commissioningPending && a.owner.endCommissioning(a.lc57SettingsLease, now))
         a.lc57SettingsLease = 0;

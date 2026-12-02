@@ -618,7 +618,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
         std::snprintf(output_, sizeof(output_),
             "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"lc57-caps\",\"ok\":true,"
             "\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"segment\":true,\"jog_parameters\":%s,"
-            "\"homing_parameters\":%s,\"scan\":false,\"probe_first\":%u,\"probe_count\":%u,"
+            "\"homing_parameters\":%s,\"scan\":%s,\"probe_first\":%u,\"probe_count\":%u,"
             "\"max_read_steps\":%u,\"max_read_reply_bytes\":%u,\"alarm_cause_read\":false,"
             "\"emergency_stop\":%s,\"alarm_reset\":%s,\"position_zero\":%s,"
             "\"normal_stop\":%s,\"enable\":%s,\"release\":%s,\"observed_stop\":%s,\"device_queue_guarantee\":%s,"
@@ -630,7 +630,7 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
             "\"native_jog_bounded\":%s,\"common_jog_rpm\":%s,\"native_jog_indefinite\":false,"
             "\"pause_owned_finite_position\":%s,\"pause_active_jog\":false,\"resume\":false,\"jog_live_update\":false}",
             LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(read.probe), boolean(read.identity),
-            boolean(read.config), boolean(read.state), boolean(read.velocityParameters), boolean(read.homingParameters),
+            boolean(read.config), boolean(read.state), boolean(read.velocityParameters), boolean(read.homingParameters), boolean(host_.discovery),
             probe.probeFirst, probe.probeCount, read.maxSteps, read.maxReplyBytes,
             boolean(actions.emergencyStop), boolean(actions.alarmReset), boolean(actions.clearPosition),
             boolean(actions.normalStop), boolean(actions.enable), boolean(actions.release),

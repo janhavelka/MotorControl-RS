@@ -16,7 +16,7 @@
 | 09c | SOFTWARE COMPLETE | NOT RUN | [Terminal assignments, polarity and I/O](#stage-09c-handoff) |
 | 09d | SOFTWARE COMPLETE | NOT RUN | [Protection, braking and timing](#stage-09d-handoff) |
 | 10 | SOFTWARE COMPLETE | NOT RUN | [Qualified address change and acknowledged save and restore](#stage-10-handoff) |
-| 11 | NOT STARTED | NOT RUN | Mixed-profile ownership, scanning and console integration |
+| 11 | SOFTWARE COMPLETE | NOT RUN | [Mixed-profile ownership, scanning and console integration](#stage-11-handoff) |
 | 12A | NOT STARTED | NOT RUN | Fixture-specific first contact, Q1–Q12 |
 | 12B | NOT STARTED | NOT RUN | Reconcile callable software against the ledger and qualify named operations |
 
@@ -773,3 +773,45 @@ passed GCC, Clang, all four Arduino environments and the pinned ESP-IDF
 5.5.5 S3/S2 targets. Local firmware builds were not run. Physical address
 activation, restore and save survival across a controlled restart remain
 **NOT RUN** because the LC57BK fixture and restart control are unconfirmed.
+
+## Stage 11 handoff
+
+Both standalone frontends use the same installed family probes and one
+application-owned scan. `discover profile lichuan_lc57bk_rs485` and
+`manufacturer lichuan` retain an LC57BK scan with typed responder evidence.
+ESS keeps its default commands, identity refinement and reply schema.
+`profile list` is local. Family-prefixed operations retain the admitted
+profile, binding and serial tuple across service turns and result delivery.
+There is no modal family selection. TL57 remains an independent research
+candidate with no callable profile in this checkout.
+
+The owner schedules separate ESS and LC57BK producer queues, with reserved
+urgent stop capacity. The app owns physical endpoint conflicts. Fake-port
+tests exercise alternating producer heads, simultaneous retained results, wrong
+targets, late replies, stop preemption and blocked console output. An admitted
+LC operation that still owns its axis also prevents host UART changes between
+requests. LC scans use reviewed tuples, no identity refinement, and the same
+budget, silence and restoration boundaries as ESS. Borrowed scan inspection
+and both consoles call the same application admission path. The Python client
+checks each family's retained wire evidence and preserves old ESS validation.
+
+The standalone runner uses 32-byte TX and 64-byte RX storage. The LC codec's
+largest admitted request is 23 bytes and its largest accepted reply is 41
+bytes. The scan has eight typed LC finding slots and up to four configured
+host candidates. Descriptive registers remain separate from codec-only consumers.
+Native GCC x64 reported `App` 1,473,576 → 1,475,648 bytes (+2,072) and
+`DiscoveryScan` 5,440 → 7,424 bytes (+1,984). The per-function static stack
+reports were 256 → 352 bytes for scan admission and 1,040 → 1,024 bytes for
+scan service. The standalone service entry stayed at 672 bytes. These are
+host compiler frames and do not measure the ESP32 call chain or watermarks.
+
+FieldCore `b5ab02a9` was inspected read-only. `Rs485MotorModule` builds ESS
+contexts against 21-byte TX and 192-byte RX transactions. Its compiled RTU
+validator admits 8N1 at 9600, 19200, 38400, 57600 and 115200 baud. LC57BK's
+documented 4800 choice and 23-byte homing request need separate consumer
+integration. FieldCore code and sensor paths were left alone.
+
+The ledger records 39 implemented, 20 partial and 17 unimplemented operations.
+LC-D01, LC-D06, LC-D12 and LC-D15 remain open. No fixture or physical
+timing was established. HIL, runtime heap and target stack watermarks are
+**NOT RUN**. Stage 12A still needs an identified fixture and its actual tuple.

@@ -35,9 +35,9 @@ void discoveryRestore(App& a) {
 }
 // Past-silent: a probe that sent every byte and heard nothing, with no other
 // fault, is silence. Anything else keeps today's terminal interlock.
-bool discoverySilent(const Rtu::Completion& result, const MotorControlRS::ESS_RS::ProbeObservation& probe) {
+bool discoverySilent(const Rtu::Completion& result, MotorControlRS::ProbeOutcome outcome) {
     const auto& t = result.transport;
-    return probe.outcome == MotorControlRS::ProbeOutcome::NO_RESPONSE && t.reason == Rtu::Reason::NO_RESPONSE &&
+    return outcome == MotorControlRS::ProbeOutcome::NO_RESPONSE && t.reason == Rtu::Reason::NO_RESPONSE &&
         result.outcome == Rtu::Outcome::TRANSPORT && t.txComplete && t.txAccepted == result.txLength &&
         !t.rxLength && !t.rxTruncated && !t.echoBytes && !t.waitDiscarded && !uart.needsRecovery();
 }
@@ -89,6 +89,7 @@ void serviceDiscovery(App& a, uint64_t now) {
     using namespace MotorControlRS;
     using Probe::DiscoveryPhase; using Probe::DiscoveryOutcome;
     auto& scan = a.discovery;
+    const bool lc = scan.settings.profile == DriveProfile::LICHUAN_LC57BK;
     if (scan.owned && scan.phase == DiscoveryPhase::INTERLOCK) discoveryBoundary(a);
     if (!scan.owned || scan.phase == DiscoveryPhase::INTERLOCK) return;
     if (a.discoveryRequest.owner) {
@@ -110,6 +111,20 @@ void serviceDiscovery(App& a, uint64_t now) {
                 (finding.identity.rawModel != finding.probe.rawModel || finding.identity.rawActiveNode != finding.request.target.address);
             a.discoveryIdentityPending = false;
             scan.phase = DiscoveryPhase::PROBE;
+        } else if (lc) {
+            auto& finding = scan.lc57Findings[scan.count++];
+            finding.request = a.discoveryLc57Prepared;
+            const auto event = discoveryEvent(*result, finding.request.operationId);
+            const auto checked = MotorControlRS::checkProbe(finding.request, event, now, finding.probe);
+            if (!checked) {
+                finding.probe.status = checked;
+                finding.probe.outcome = ProbeOutcome::TRANSPORT_ERROR;
+                fault = true;
+            } else if (event.kind == ReadEventKind::TRANSPORT_FAILURE)
+                finding.probe.outcome = probeTransportOutcome(*result);
+            silent = checked && scan.settings.pastSilent && discoverySilent(*result, finding.probe.outcome);
+            if (silent) { finding = Probe::Lc57DiscoveryFinding(); --scan.count; }
+            else if (checked) noteLc57Probe(a, finding.probe, a.discoveryProbeSerialGeneration);
         } else {
             auto& finding = scan.findings[scan.count++];
             finding.request = a.discoveryPrepared;
@@ -123,12 +138,13 @@ void serviceDiscovery(App& a, uint64_t now) {
                 finding.probe.outcome = probeTransportOutcome(*result);
             if (scan.settings.identity && finding.probe.outcome == ProbeOutcome::RESPONDER && !fault && !scan.cancelRequested)
                 scan.phase = DiscoveryPhase::IDENTITY;
-            if (checked && scan.settings.pastSilent && discoverySilent(*result, finding.probe)) {
-                // Silence is an observation beside the findings; it consumes no responder slot.
-                silent = true; scan.boundaryRequired = true;
-                scan.silent[scan.address / 8] |= static_cast<uint8_t>(1U << (scan.address % 8));
-                ++scan.silentCount; finding = Probe::DiscoveryFinding(); --scan.count;
-            }
+            silent = checked && scan.settings.pastSilent && discoverySilent(*result, finding.probe.outcome);
+            if (silent) { finding = Probe::DiscoveryFinding(); --scan.count; }
+        }
+        if (silent) {
+            scan.boundaryRequired = true;
+            scan.silent[scan.address / 8] |= static_cast<uint8_t>(1U << (scan.address % 8));
+            ++scan.silentCount;
         }
         a.owner.release(a.discoveryRequest); a.discoveryRequest = Rtu::RequestId();
         if (fault && !silent) discoveryEnd(a, DiscoveryOutcome::TRANSPORT_FAULT);
@@ -161,29 +177,40 @@ void serviceDiscovery(App& a, uint64_t now) {
     const uint64_t deadline = std::min(scan.deadlineUs, now + uint64_t(scan.settings.queryMs) * 1000);
     ReadTarget target; target.id = target.address = scan.address; target.generation = scan.originalTarget.generation;
     Rtu::BusRequest request;
+    HostTiming timing;
+    if (!hostTiming(a.serial.active, timing, scan.settings.profile)) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
     ESS::PreparedRead identity;
     if (scan.phase == DiscoveryPhase::IDENTITY) {
         if (!ESS::prepareIdentity(a.discoveryIdentity, target, a.nextOperationId, now, deadline, communicationTuple(a.serial.active)) ||
             !ESS::nextRead(a.discoveryIdentity, now, identity)) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
         request.wire.bytes = identity.bytes; request.wire.length = identity.length;
         request.expected.count = 4;
+    } else if (lc) {
+        if (!MotorControlRS::prepareProbe(a.discoveryLc57Prepared, scan.settings.profile, target, a.nextOperationId,
+                now, deadline, communicationTuple(a.serial.active))) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
+        request.wire.bytes = a.discoveryLc57Prepared.bytes; request.wire.length = a.discoveryLc57Prepared.length;
+        request.expected.count = 1;
     } else {
         if (!MotorControlRS::prepareProbe(a.discoveryPrepared, scan.settings.profile, target, a.nextOperationId,
                 now, deadline, communicationTuple(a.serial.active))) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
         request.wire.bytes = a.discoveryPrepared.bytes; request.wire.length = a.discoveryPrepared.length;
         request.expected.count = 1;
     }
-    request.wire.replyLength = ESS::expectedReadRegistersLen(request.expected.count);
-    request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs; request.wire.replyGapUs = a.serial.timing.replyGapUs;
+    request.wire.replyLength = 5u + 2u * request.expected.count;
+    request.wire.responseTimeoutUs = timing.responseTimeoutUs; request.wire.replyGapUs = timing.replyGapUs;
     request.wire.deadlineUs = deadline;
     request.wire.quietBeforeTx = scan.settings.pastSilent; // A pre-TX byte may be a late reply: no TX, fault.
     request.expected.address = target.address; request.expected.target = target.id;
-    request.expected.targetGeneration = target.generation; request.expected.function = 3; request.expected.first = 0;
-    request.validator = Rtu::essValidator();
+    request.expected.targetGeneration = target.generation; request.expected.function = 3;
+    request.expected.profile = scan.settings.profile;
+    request.expected.first = lc ? LC57::probeCapabilities().probeFirst : 0;
+    request.producer = lc ? LC57_PRODUCER : 0;
+    request.validator = lc ? Rtu::lc57Validator(LC57::SingleWrite::SETTING) : Rtu::essValidator();
     const auto admitted = a.owner.admit(request, now, a.discoveryRequest);
     if (admitted == Rtu::BusAdmission::QUEUE_FULL || admitted == Rtu::BusAdmission::RESULTS_FULL) return;
     if (admitted != Rtu::BusAdmission::ACCEPTED) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
     ++a.nextOperationId; ++scan.requests;
+    a.discoveryProbeSerialGeneration = a.serial.generation;
     a.discoveryIdentityPending = scan.phase == DiscoveryPhase::IDENTITY;
     if (a.discoveryIdentityPending) {
         auto& finding = scan.findings[scan.count - 1];
@@ -217,7 +244,7 @@ Probe::Action discoveryCommand(void* context, const Probe::DiscoveryCommand* com
         scan.released = true; return Probe::Action::OK;
     }
     if (command->kind != DiscoveryCommandKind::BEGIN) return Probe::Action::INVALID;
-    if (command->settings.profile != MotorControlRS::DriveProfile::ESS_RS) return Probe::Action::UNSUPPORTED;
+    if (!Probe::scanProfile(command->settings.profile)) return Probe::Action::UNSUPPORTED;
     if (scan.owned || (scan.operationId && !scan.released)) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || !a.serial.activeKnown || a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
@@ -230,6 +257,7 @@ Probe::Action discoveryCommand(void* context, const Probe::DiscoveryCommand* com
     auto settings = command->settings;
     MotorControlRS::DiscoveryCapabilities caps;
     if (!MotorControlRS::getDiscoveryCapabilities(settings.profile, caps)) return Probe::Action::UNSUPPORTED;
+    if (settings.identity && !caps.identity) return Probe::Action::UNSUPPORTED;
     if (!settings.first && !settings.last) settings.first = settings.last = a.axis.target.address;
     if (settings.first < caps.minimumAddress || settings.last > caps.maximumAddress || settings.first > settings.last ||
         !settings.queryMs || settings.queryMs > 5000 || !settings.overallMs || settings.overallMs > 60000 ||
@@ -239,7 +267,9 @@ Probe::Action discoveryCommand(void* context, const Probe::DiscoveryCommand* com
     if (settings.pastSilent && settings.tupleCount > 1) return Probe::Action::INVALID;
     if (!settings.tupleCount) { settings.tupleCount = 1; settings.tuples[0] = a.serial.active; }
     for (uint8_t i = 0; i < settings.tupleCount; ++i) {
-        if (!Esp32S3Uart::supports(settings.tuples[i])) return Probe::Action::UNSUPPORTED;
+        HostTiming timing;
+        if (!Esp32S3Uart::supports(settings.tuples[i]) || !hostTiming(settings.tuples[i], timing, settings.profile))
+            return Probe::Action::UNSUPPORTED;
         for (uint8_t j = 0; j < i; ++j) if (sameTuple(settings.tuples[i], settings.tuples[j])) return Probe::Action::INVALID;
     }
     if (settings.pastSilent && a.recovery.operationId) {

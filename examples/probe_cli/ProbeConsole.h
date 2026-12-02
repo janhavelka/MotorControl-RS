@@ -248,6 +248,8 @@ struct Snapshot {
     bool probeOk = false;
     uint8_t probeAddress = 0; ///< Address of latest transmitted attempt, not the default target.
     bool lc57ProbeKnown = false, lc57ProbeResponsive = false;
+    bool lc57SubdivisionKnown = false;
+    uint16_t lc57Subdivision = 0;
     uint8_t lc57ProbeAddress = 0;
     uint32_t lc57ProbeGeneration = 0, lc57ProbeOperationId = 0;
     bool modelKnown = false; ///< Last checked successful model is retained across failed reads.

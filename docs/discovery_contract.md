@@ -6,8 +6,9 @@ implemented through the shared application owner. See the
 commands and limits. The second compiled candidate, `lichuan_lc57bk_rs485`,
 offers one non-changing probe. LC-USER p6 documents 0x0010 as the subdivision
 setting. `lc57 probe [address]` reads one word and reports the raw value.
-A valid normal or exception reply identifies a responder only. LC scanning,
-identity and firmware resolution remain unavailable. Local inventory exposes
+A valid normal or exception reply identifies a responder only. A bounded LC
+scan uses the same query. Identity and firmware resolution remain unavailable.
+Local inventory exposes
 physical probe evidence per candidate. [LC source policy](reference/13_lichuan_lc57bk_rs485.md).
 
 This contract defines query evidence, side effects and application ownership.
@@ -158,7 +159,7 @@ Without such a context, a fault ends the scan.
 - `probe` prepares the ESS query and `lc57 probe` prepares the LC57BK query. Protocol 3 has no
   `ping` alias.
 - `read identity` explicitly requests supported identity fields.
-- `discover [manufacturer stepperonline | profile ess_rs] [bounds...]` performs the
+- `discover [manufacturer stepperonline|lichuan | profile ess_rs|lichuan_lc57bk_rs485] [bounds...]` performs the
   explicit bounded scan. Help specifies address/tuple, time/request and
   result limits. `cancel` stops further scan work without erasing results.
 

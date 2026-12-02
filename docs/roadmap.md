@@ -145,7 +145,9 @@ adds scoped protection, brake and timing updates.
 [Stage 10](prompts/lichuan_lc57bk_rs485/progress.md#stage-10-handoff) adds
 qualified software-address changes and explicit save and factory-restore
 acknowledgements. PA_049, durability and restart evidence remain open.
-Mixed-profile integration is the next implementation milestone.
+[Stage 11](prompts/lichuan_lc57bk_rs485/progress.md#stage-11-handoff) adds
+bounded LC57BK discovery and verifies mixed-family scheduling, priority stop
+and retained results. Fixture-specific first contact is the next milestone.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

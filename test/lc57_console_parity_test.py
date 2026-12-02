@@ -141,8 +141,49 @@ def check_typed_results(executable, expected):
     assert seen == set(expected)
 
 
+def check_scan(executable):
+    output = subprocess.check_output([executable], text=True, timeout=30,
+                                     env=dict(os.environ, MOTORCONTROLRS_LC57_SCAN_OUTPUT="1"))
+    records = [json.loads(line, object_pairs_hook=bench.unique_object) for line in output.splitlines()]
+    replies = [item for item in records if item["type"] == "reply" and item["command"] == "discover"]
+    assert len(replies) == 1, records
+    item = replies[0]
+    assert bench.discovery_arguments(("manufacturer", "lichuan"))["profile"] == bench.lc57.PROFILE
+    for args in (("profile", "lichuan_tl57_rs485"), ("manufacturer", "lichuan", "identity"),
+                 ("manufacturer", "lichuan", "tuple", "115200", "8N1"),
+                 ("manufacturer", "lichuan", "tuple", "38400", "8E1")):
+        try:
+            bench.discovery_arguments(args)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(args)
+
+    def dispatch(report):
+        console = bench.Console(None, clock=lambda: 0)
+        command = bench.Command(console, report["id"], "discover", 0, 1, None, None, None)
+        command.host_args = ("inspect",)
+        console.pending[command.id] = command
+        console._dispatch(report)
+        assert command.terminal == report
+
+    dispatch(item)
+    assert item["profile"] == bench.lc57.PROFILE
+    assert [f["raw_subdivision"] for f in item["scan"]["findings"]] == [None, 4660]
+    for key, value in (("profile", "ess_rs"), ("raw_subdivision", 0), ("manufacturer_confirmed", True),
+                       ("identity_known", False)):
+        tampered = deepcopy(item)
+        tampered["scan"]["findings"][1][key] = value
+        try:
+            dispatch(tampered)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError(tampered)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 21:
+    if len(sys.argv) != 23:
         raise SystemExit("expected the Arduino and IDF application and LC57BK operation test executables")
     for binary in sys.argv[1:3]:
         check(binary)
@@ -154,4 +195,6 @@ if __name__ == "__main__":
         check_typed_results(binary, ("home_kind",))
     for binary in sys.argv[9:21]:
         check_typed_results(binary, ("settings_kind",))
+    for binary in sys.argv[21:23]:
+        check_scan(binary)
     print("Both LC57BK application transcripts passed client validation.")

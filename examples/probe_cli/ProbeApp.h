@@ -66,6 +66,10 @@ bool beginApplication(const Esp32S3Uart::Pins&, bool receiverDisabledDuringTrans
 /// One bounded cooperative console/owner service turn, including an idle yield.
 void serviceApplication();
 
+/** Use the shared bounded scan. Null inspects retained evidence without I/O.
+ * The view borrows application storage for synchronous use on the owner task. */
+Probe::Action requestDiscovery(const Probe::DiscoveryCommand*, Probe::DiscoveryView&);
+
 /** Snapshot the active bus binding for one non-changing LC57BK probe. The host
  * tuple is caller-declared. Rebinding, recovery and serial changes expire it. */
 struct Lc57ProbeTarget {

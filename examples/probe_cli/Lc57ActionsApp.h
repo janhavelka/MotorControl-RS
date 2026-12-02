@@ -80,6 +80,11 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
     bindLc57Record(a, *record, target, command, programmatic, work.deadlineUs, id, operation);
     record->actionOperation = true;
     record->action.coordinateGenerationAfter = target.coordinateGeneration;
+    if (stop && a.discovery.owned) {
+        a.discovery.outcome = Probe::DiscoveryOutcome::PREEMPTED;
+        a.discovery.cancelRequested = true;
+        if (a.discoveryRequest.owner) a.owner.cancelUnsent(a.discoveryRequest, now);
+    }
     if (pause) {
         record->action.interruptedOperationId = motion->operationId;
         motion->position->pauseActionId = operation;
