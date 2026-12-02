@@ -147,7 +147,8 @@ qualified software-address changes and explicit save and factory-restore
 acknowledgements. PA_049, durability and restart evidence remain open.
 [Stage 11](prompts/lichuan_lc57bk_rs485/progress.md#stage-11-handoff) adds
 bounded LC57BK discovery and verifies mixed-family scheduling, priority stop
-and retained results. Fixture-specific first contact is the next milestone.
+and retained results. The [stages 01–11 audit](prompts/lichuan_lc57bk_rs485/progress.md#independent-audit-of-stages-01-through-11)
+records the software corrections. Fixture-specific first contact is the next milestone.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

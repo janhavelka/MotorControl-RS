@@ -1006,6 +1006,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Deliver [LC57BK mixed-profile console integration](prompts/lichuan_lc57bk_rs485/progress.md#stage-11-handoff).
   Both firmware frontends share the typed scan, retained results and priority owner.
   The discovery record carries raw responsiveness evidence for the declared profile.
+  The [stages 01–11 audit](prompts/lichuan_lc57bk_rs485/progress.md#independent-audit-of-stages-01-through-11)
+  records stop timing, endpoint ownership and console evidence regressions.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately
   from ESS; no Lichuan hardware test or availability is claimed by the listing.
 - [x] Prepare the separate [Lichuan TLO57R / TLC57R source bundle and promptset](prompts/lichuan_tl57_rs485/README.md):

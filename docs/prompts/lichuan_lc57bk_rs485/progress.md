@@ -853,3 +853,43 @@ dynamic PSRAM allocation measured above.
 | ESP-IDF core S3 | 181,760 | 181,760 | 0 | — |
 | ESP-IDF core S2 | 152,208 | 152,208 | 0 | — |
 | ESP-IDF portable S2 | 490,688 | 491,984 | +1,296 | — |
+
+## Independent audit of stages 01 through 11
+
+The 2026-12-02 audit started from the stage 11 handoff at `81a8ef1`. The two manuals
+and preserved listing account for 127 parameter rows, 21 example frames and
+eight listing variants. The operation ledger still has 39 implemented, 20
+partial and 17 unimplemented entries. No hardware disposition changed.
+
+| Area | Finding and correction |
+| --- | --- |
+| Stop timing | A lost JOG start acknowledgement could consume the stop budget. A stored-speed status reply just after expiry could force recovery and prevent the scheduled stop. Setup and start now settle by run expiry. A poll admitted before expiry may settle before the urgent stop. Both original failure cases now send one stop on the fake port. |
+| Completion and coordinates | A rejected second alarm-reset write now preserves the acknowledged first write and the sequence's uncertain outcome. Ordered home-status polls can share one operation ID. A final active limit prevents detection. Encoder arrival requires a qualified origin and each applicable scale. |
+| Ownership | The probe API rejects settings and homing IDs for cancellation, result copying and delivery. A target change waits for a reserved LC operation, including the idle bus interval before a JOG stop. A write expires the other profile's cached configuration at that endpoint. |
+| Console and commissioning | A full-width restore and a common position using a qualified RC encoder endpoint both fit the LC command grammar. Capabilities reflect installed callbacks. Discovery preserves the selected or retained family on refusals. An address-change readback carries the new endpoint's binding. |
+| Python evidence | Typed observations must match retained words. A changed setting needs matching write evidence. Passive FC03, FC06 and FC10 checks now use access tables generated from the same ledgers as the firmware. Tests cover promoted ESS pairs, LC holes, malformed echoes and mixed-profile scan refusals. |
+
+On the pinned Arduino S3 load-timer compiler, `Console` grew from 103,144
+to 103,656 bytes. The enclosing `App` grew by the same 512 bytes, from
+1,351,384 to 1,351,896. The static dispatch frame grew from 160 to 208 bytes.
+The input handler stayed at 32 bytes. Runtime stack and heap watermarks
+remain unmeasured.
+
+FieldCore `b5ab02a9` still uses ESS contexts and 21-byte TX / 192-byte RX
+transactions. Its host accepts 8N1 at 9600, 19200, 38400, 57600 and 115200.
+Its TX buffer cannot hold the 23-byte LC homing request. Its host excludes
+the documented 4800 rate. Integration remains separate. No image was
+flashed and no hardware traffic was sent. First contact and restart-dependent
+qualification remain open in 12A and 12B.
+
+The corrections landed in `81f7b0f`, `87a3ce6` and `42730d5`. On the
+last implementation commit, GCC and Clang each passed 159 suites, three
+source-consumer tests, three installed-consumer tests and both codec-only
+symbol checks. The four Arduino environments and all four pinned ESP-IDF
+5.5.5 builds passed. [CI run 46865593606](https://github.com/janhavelka/MotorControl-RS/actions/runs/46865593606).
+
+Against the stage 11 CI baseline above, Arduino linked flash grew by 748
+bytes for the probe, 736 for load-poll and 804 for load-timer. The units
+image and linked static RAM figures stayed the same. The ESP-IDF probe
+binary grew by 928 bytes and the portable S2 binary by 896. Both IDF core
+consumer binaries retained their previous sizes.
