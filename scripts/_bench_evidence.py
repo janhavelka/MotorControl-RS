@@ -2120,8 +2120,6 @@ def check_cached_word(value, field):
             raise BenchError("probe: invalid cached " + key)
     if value["responsive"] and not value["known"]:
         raise BenchError("probe: unknown cache claims a responder")
-    if field not in value:
-        raise BenchError("missing cached probe word")
-    raw = value[field]
+    raw = value.get(field)
     if raw is not None and (type(raw) is not int or not 0 <= raw <= 65535 or not value["responsive"]):
         raise BenchError("probe: invalid cached word evidence")
