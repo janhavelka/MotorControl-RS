@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <MotorControlRS/ActionOperation.h>
+#include <MotorControlRS/ReadOperation.h>
 #include <cstddef>
 #include <cstdarg>
 #include <cstdio>
@@ -18,6 +19,19 @@ inline bool append(char* output, std::size_t capacity, std::size_t& used, const 
 }
 
 inline const char* boolean(bool value) { return value ? "true" : "false"; }
+inline const char* readOutcome(Core::ReadOutcome outcome) {
+    using Core::ReadOutcome;
+    switch (outcome) {
+    case ReadOutcome::NONE: return "none";
+    case ReadOutcome::SUCCESS: return "success";
+    case ReadOutcome::REPLY_ERROR: return "reply_error";
+    case ReadOutcome::TRANSPORT_ERROR: return "transport_error";
+    case ReadOutcome::CANCELLED: return "cancelled";
+    case ReadOutcome::DEADLINE: return "deadline";
+    case ReadOutcome::TIMING_UNQUALIFIED: return "timing_unqualified";
+    }
+    return "unknown";
+}
 inline const char* executionName(Core::ActionExecution execution) {
     switch (execution) { case Core::ActionExecution::NOT_TRANSMITTED: return "not_transmitted";
     case Core::ActionExecution::ACKNOWLEDGED: return "acknowledged";

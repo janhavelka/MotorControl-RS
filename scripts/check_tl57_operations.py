@@ -15,9 +15,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "lichuan_tl57_rs485"
 CODEC_HEADER = f"include/MotorControlRS/profiles/{PROFILE}/Codec.h"
 CODEC_TEST = "test/tl57_codec_test.cpp"
-IMPLEMENTED = {"wire_codec": ("02", CODEC_HEADER, CODEC_TEST),
-               "responder_probe": ("02b", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h",
-                                   "test/tl57_discovery_test.cpp")}
+READ_HEADER = f"include/MotorControlRS/profiles/{PROFILE}/Reads.h"
+READ_TEST = "test/tl57_reads_test.cpp"
+READS = {"versions", "working_status", "alarm_code", "terminal_states", "position_feedback", "speed_feedback"}
+CONFIG_WINDOWS = [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]]
+IMPLEMENTED = {
+    "wire_codec": ("02", "HOST", CODEC_HEADER, CODEC_TEST),
+    "responder_probe": ("02b", "HOST", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h",
+                        "test/tl57_discovery_test.cpp"),
+    "configuration_snapshot": ("03", "HOST", READ_HEADER, READ_TEST),
+    **{name: ("03", "READ", READ_HEADER, READ_TEST) for name in READS},
+}
 ACCESS = f"src/profiles/{PROFILE}/Access.inc"
 BENCH_ACCESS = "scripts/_bench_tl57_access.py"
 FIXTURES = "test/tl57_published_vectors.inc"
@@ -39,7 +47,7 @@ ACTIONS = {
     "clear_position": (79, [1024]), "enable": (79, [1280]), "release": (79, [1536]),
 }
 NON_REGISTER_OPERATIONS = {
-    "wire_codec", "responder_probe", "physical_dip", "alarm_led", "position_di_start", "speed_di_start",
+    "wire_codec", "responder_probe", "configuration_snapshot", "physical_dip", "alarm_led", "position_di_start", "speed_di_start",
     "polarity_trigger", "direct_serial_path", "pause_resume_queue", "torque_control", "identity_mapping", "bounded_scan",
 }
 
@@ -94,7 +102,7 @@ def check_operations(ledger, registers, vectors, by_id, issues):
         raise ValueError("invalid TL57 operations list")
     expected_api = set()
     for operation in ledger["operations"]:
-        check_fields(operation, OP_FIELDS, {"command", "api"}, "operation")
+        check_fields(operation, OP_FIELDS, {"command", "api", "observation", "windows"}, "operation")
         id_ = operation["id"]
         if not isinstance(id_, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", id_) or id_ in operations:
             raise ValueError("invalid or duplicate TL57 operation ID")
@@ -104,10 +112,11 @@ def check_operations(ledger, registers, vectors, by_id, issues):
                 operation["stage"] not in {"02", "02b", "03", "04", "05", "06", "07", "08", "09", "10", "11"}):
             raise ValueError(f"invalid operation disposition: {id_}")
         if id_ in IMPLEMENTED:
+            stage, access, header, test = IMPLEMENTED[id_]
             if (operation["implementation"], operation["hardware"], operation["stage"], operation["access"]) != (
-                    "IMPLEMENTED", "NOT_TESTED", IMPLEMENTED[id_][0], "HOST"):
-                raise ValueError("invalid TL57 codec evidence")
-            expected_api.update(check_api(operation.get("api"), *IMPLEMENTED[id_][1:]))
+                    "IMPLEMENTED", "NOT_TESTED", stage, access):
+                raise ValueError("invalid TL57 implementation evidence")
+            expected_api.update(check_api(operation.get("api"), header, test))
         else:
             check_research_status(operation)
             if "api" in operation:
@@ -141,6 +150,15 @@ def check_operations(ledger, registers, vectors, by_id, issues):
         raise ValueError(f"TL57 installed API differs from ledger: {mismatch}")
     if set(coverage) != set(rows):
         raise ValueError("missing TL57 register coverage")
+    if not IMPLEMENTED.keys() <= operations.keys():
+        raise ValueError("missing implemented TL57 operation")
+    observed_config = {a for start, count in CONFIG_WINDOWS for a in range(start, start + count)}
+    for id_, operation in operations.items():
+        fields = set(operation["fields"])
+        observed = "configuration_snapshot" if fields and fields <= observed_config else None
+        if (operation.get("observation") != observed or
+                operation.get("windows") != (CONFIG_WINDOWS if id_ == "configuration_snapshot" else None)):
+            raise ValueError(f"incorrect configuration observation coverage: {id_}")
     if observed_actions != ACTIONS or not NON_REGISTER_OPERATIONS <= operations.keys():
         raise ValueError("missing or changed named TL57 operation or isolated command")
     if (operations.get("position_slots", {}).get("fields") != [80 + 6 * slot + offset for slot in range(16) for offset in range(5)] or
@@ -178,14 +196,14 @@ def check_operations(ledger, registers, vectors, by_id, issues):
 
 
 def check_api(api, header, test):
-    check_fields(api, {"header", "symbols", "test"}, set(), "wire codec API")
+    check_fields(api, {"header", "symbols", "test"}, set(), "installed TL57 API")
     if api["header"] != header or api["test"] != test or not (ROOT / test).is_file():
-        raise ValueError("invalid TL57 codec API or missing native test source")
+        raise ValueError("invalid TL57 API or missing native test source")
     symbols = api["symbols"]
     if (not isinstance(symbols, list) or not symbols or
             any(not isinstance(s, str) or not re.fullmatch(r"[a-zA-Z_]\w*", s) for s in symbols)
             or len(symbols) != len(set(symbols))):
-        raise ValueError("invalid TL57 codec symbols")
+        raise ValueError("invalid TL57 API symbols")
     return {(ROOT / header, symbol) for symbol in symbols}
 
 

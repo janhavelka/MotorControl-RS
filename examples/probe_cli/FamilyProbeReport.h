@@ -22,7 +22,7 @@ inline const char* probeOutcome(MotorControlRS::ProbeOutcome value) {
 }
 
 template<class Result, class Format>
-bool Console::reportFamilyProbe(uint32_t id, uint8_t address, uint32_t operationId, const Result& result,
+bool Console::reportFamilyResult(uint32_t id, uint8_t address, uint32_t operationId, const Result& result,
         const HostTuple* serial, uint32_t generation, Format format) noexcept {
     if (outputPending()) return false;
     setReportSerial(serial, generation);

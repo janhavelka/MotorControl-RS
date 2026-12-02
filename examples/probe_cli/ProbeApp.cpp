@@ -67,6 +67,8 @@ constexpr std::size_t REQUEST_CAPACITY = 8, ORDINARY_PENDING = 4, STOP_RECORDS =
 constexpr std::size_t LC57_PRODUCER = 1, TL57_PRODUCER = 2;
 constexpr std::size_t PROFILE_PRODUCERS = 3, TL57_RECORDS = 2;
 constexpr std::size_t BUS_TX_BYTES = 32, BUS_RX_BYTES = 64;
+static_assert(BUS_RX_BYTES >= TL57::READ_MAX_REPLY_BYTES &&
+              MotorControlRS::TRAFFIC_MAX_BYTES >= TL57::READ_MAX_REPLY_BYTES, "TL57 Stage 03 reply storage");
 static_assert(BUS_TX_BYTES >= LC57::MAX_REQUEST_LEN && BUS_TX_BYTES >= LC57::SETTINGS_REQUEST_BYTES,
               "LC57BK seven-word requests must fit the shared owner");
 static_assert(BUS_RX_BYTES >= LC57::MAX_RESPONSE_LEN && MotorControlRS::TRAFFIC_MAX_BYTES >= LC57::MAX_RESPONSE_LEN,
@@ -191,6 +193,7 @@ struct App {
     struct Tl57Record : OperationHeader {
         TL57::PreparedProbe prepared;
         Probe::Tl57ProbeResult result;
+        Probe::Tl57ReadResult read;
         bool settled = false, programmatic = false, cancelRequested = false, interactive = false;
     } tl57[TL57_RECORDS];
     uint32_t tl57Generations[248] = {};
@@ -3946,8 +3949,13 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         out.operationId = operationId; out.commandId = record->commandId; out.address = record->address;
         out.serialTuple = record->serialTuple; out.serialGeneration = record->serialGeneration;
         out.pending = !record->settled;
-        record->result.stale = !currentTl57(a, *record);
-        out.tl57Probe = &record->result;
+        if (record->read.read.operationId) {
+            record->read.stale = !currentTl57(a, *record);
+            out.tl57Read = &record->read;
+        } else {
+            record->result.stale = !currentTl57(a, *record);
+            out.tl57Probe = &record->result;
+        }
         return true;
     }
     if (operationId) if (const auto* record = lc57Record(a, operationId)) {
@@ -4469,6 +4477,7 @@ Probe::Host host(App* a) {
     Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot;
     h.startProbe = probe; h.startCaptureRead = captureRead; h.recover = recover; h.resetStats = reset;
     h.startTl57Probe = startTl57Probe;
+    h.startTl57Read = startTl57Read;
     h.startLc57Probe = startLc57Probe;
     h.startLc57Read = startLc57Read;
     h.startLc57Action = startLc57Action;
@@ -4533,9 +4542,11 @@ void recycleInteractiveResults(void* context) {
     // The terminal text must have left both bounded output queues. Detailed
     // JSON/API results and failures remain explicitly retained.
     if (a.outputCount || a.console.outputPending()) return;
-    for (auto& r : a.tl57)
-        if (r.interactive && r.delivered && currentTl57(a, r) &&
-            r.result.observation.outcome == MotorControlRS::ProbeOutcome::RESPONDER) release(&a, r.operationId);
+    for (auto& r : a.tl57) {
+        const bool ok = r.read.read.operationId ? r.read.read.state == ReadState::SUCCEEDED :
+            r.result.observation.outcome == MotorControlRS::ProbeOutcome::RESPONDER;
+        if (r.interactive && r.delivered && currentTl57(a, r) && ok) release(&a, r.operationId);
+    }
     for (auto& r : a.lc57) {
         if (r.position || r.velocity || r.settings || r.home) continue; // Keep the independent write dispositions.
         const bool ok = r.actionOperation ? !r.action.stale && r.action.action.state == MotorControlRS::ActionState::SUCCEEDED :
@@ -4577,7 +4588,10 @@ void deliver(App& a) {
     for (auto& r : a.tl57) {
         if (!r.settled || r.delivered || r.programmatic) continue;
         r.interactive = a.console.humanResult(r.operationId);
-        if (a.console.reportTl57Probe(r.commandId, r.address, r.operationId, r.result, &r.serialTuple, r.serialGeneration)) {
+        const bool delivered = r.read.read.operationId ?
+            a.console.reportTl57Read(r.commandId, r.address, r.operationId, r.read, &r.serialTuple, r.serialGeneration) :
+            a.console.reportTl57Probe(r.commandId, r.address, r.operationId, r.result, &r.serialTuple, r.serialGeneration);
+        if (delivered) {
             r.delivered = true;
             r.deliveredUs = nowUs();
         }
@@ -4813,6 +4827,29 @@ bool acknowledgeTl57ProbeDelivery(uint32_t operationId) {
 bool cancelTl57Probe(uint32_t operationId) {
     const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
     return record && record->prepared.operationId && cancel(app, operationId) == Probe::Action::OK;
+}
+MotorControlRS::Status submitTl57Read(const Tl57ProbeTarget& target, TL57::ReadKind kind,
+        uint32_t& operationId, const TL57::ReadInterpretation& declaration) {
+    const auto admission = app ? admitTl57Read(*app, 0, target, kind, declaration, true, operationId) :
+        Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission, "TL57 read not admitted");
+}
+bool copyTl57ReadResult(uint32_t operationId, Probe::Tl57ReadResult& output) {
+    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    if (!record || !record->read.read.operationId || !record->settled) return false;
+    output = record->read;
+    output.stale = !currentTl57(*app, *record);
+    return true;
+}
+bool acknowledgeTl57ReadDelivery(uint32_t operationId) {
+    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    if (!record || !record->read.read.operationId || !record->programmatic || !record->settled) return false;
+    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
+    return true;
+}
+bool cancelTl57Read(uint32_t operationId) {
+    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    return record && record->read.read.operationId && cancel(app, operationId) == Probe::Action::OK;
 }
 MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget& target, const LC57::ReadRequest& request,
                                      uint32_t& operationId) {

@@ -32,6 +32,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
@@ -283,6 +284,25 @@ int main() {
         tlProbe.length != 8 || tlProbe.bytes[3] != 1 ||
         !MotorControlRS::checkProbe(tlProbe, probeEvent, 230, tlObservation) ||
         tlObservation.confidence != ProbeConfidence::RESPONDER_ONLY || tlObservation.rawVersion != 0x0305) return 126;
+    {
+        namespace Tl = MotorControlRS::Lichuan_TL57_RS485;
+        Tl::ReadBinding binding;
+        binding.target = target; binding.activeSerial = lcTuple;
+        binding.configurationGeneration = 2; binding.referenceGeneration = 3;
+        Tl::ReadContext read;
+        Tl::PreparedRead work;
+        if (!Tl::prepareRead(read, binding, Tl::ReadKind::STATE, 12, 100, 1000) ||
+            !Tl::nextRead(read, 100, work) || work.first != 4 || work.count != 7) return 127;
+        uint8_t bytes[] = {1, 3, 14, 0, 0x11, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFC, 0x18, 0, 0, 0, 0};
+        const uint16_t crc = Tl::calcCrc16(bytes, sizeof(bytes) - 2);
+        bytes[17] = static_cast<uint8_t>(crc); bytes[18] = static_cast<uint8_t>(crc >> 8);
+        Tl::ReadResponse response;
+        response.binding = binding; response.transport = probeEvent; response.responseConfirmed = true;
+        response.transport.operationId = 12; response.transport.frame = bytes; response.transport.length = sizeof(bytes);
+        Tl::StateObservation state;
+        if (!Tl::advanceRead(read, response, 230) || !Tl::getState(read, state) || state.rawPosition != -1000 ||
+            !Tl::stationaryEvidence(state, binding, 230, 100)) return 128;
+    }
     Lichuan_LC57BK_RS485::PreparedProbe lcProbe;
     Lichuan_LC57BK_RS485::ProbeObservation lcObservation;
     if (!MotorControlRS::prepareProbe(lcProbe, DriveProfile::LICHUAN_LC57BK, target, 1, 100, 1000, lcTuple) ||

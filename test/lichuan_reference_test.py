@@ -471,7 +471,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 2, "NOT_STARTED": 39, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 9, "NOT_STARTED": 33, "UNRESOLVED": 5, "UNSUPPORTED": 3})
         policy = self.ledger["wire_policy"]
         self.assertIn([176, 48], policy["fc03_runs"])
         self.assertIn([8, 2], policy["typed_pairs"])
@@ -522,6 +522,15 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
         with patch.dict(operation["api"], symbols=operation["api"]["symbols"] + ["absentTl57Symbol"]):
             with self.assertRaisesRegex(ValueError, "absentTl57Symbol"):
                 self.check(self.ledger)
+
+    def test_tl57_configuration_observations_do_not_claim_setters(self):
+        controls = next(o for o in self.ledger["operations"] if o["id"] == "direction_scale")
+        for update in ({"observation": None}, {"implementation": "IMPLEMENTED"}):
+            with patch.dict(controls, update), self.assertRaises(ValueError):
+                self.check(self.ledger)
+        snapshot = next(o for o in self.ledger["operations"] if o["id"] == "configuration_snapshot")
+        with patch.dict(snapshot, windows=[[0x0100, 26]]), self.assertRaisesRegex(ValueError, "observation coverage"):
+            self.check(self.ledger)
 
     def test_tl57_codec_tables_detect_drift(self):
         with tempfile.TemporaryDirectory() as directory:

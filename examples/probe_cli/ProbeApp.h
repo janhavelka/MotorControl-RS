@@ -85,6 +85,17 @@ MotorControlRS::Status submitTl57Probe(const Tl57ProbeTarget&, uint32_t& operati
 bool copyTl57ProbeResult(uint32_t operationId, Probe::Tl57ProbeResult& output);
 bool acknowledgeTl57ProbeDelivery(uint32_t operationId);
 bool cancelTl57Probe(uint32_t operationId);
+/** Submit one bounded non-changing read through the shared owner. Optional
+ * fixture facts apply only to this binding. No probe or factory word supplies them.
+ */
+MotorControlRS::Status submitTl57Read(const Tl57ProbeTarget&,
+    MotorControlRS::Lichuan_TL57_RS485::ReadKind, uint32_t& operationId,
+    const MotorControlRS::Lichuan_TL57_RS485::ReadInterpretation& =
+        MotorControlRS::Lichuan_TL57_RS485::ReadInterpretation());
+/** Copy historical evidence. A superseded binding is marked stale. */
+bool copyTl57ReadResult(uint32_t operationId, Probe::Tl57ReadResult& output);
+bool acknowledgeTl57ReadDelivery(uint32_t operationId);
+bool cancelTl57Read(uint32_t operationId);
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
 /** Copy historical terminal evidence without consuming it. Acknowledge delivery

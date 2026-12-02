@@ -339,6 +339,7 @@ struct ProbeResult {
  * until the result callback's caller finishes formatting this view. */
 struct ResultView {
     const Tl57ProbeResult* tl57Probe = nullptr; ///< Borrowed during inspection, including pending records.
+    const Tl57ReadResult* tl57Read = nullptr;
     const Lc57ProbeResult* lc57Probe = nullptr; ///< Borrowed during inspection, including pending records.
     const Lc57ReadResult* lc57Read = nullptr;
     const Lc57ActionResult* lc57Action = nullptr;
@@ -400,6 +401,8 @@ struct Host {
     void (*snapshot)(void*, Snapshot&) = nullptr;
     Action (*startProbe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startTl57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    Action (*startTl57Read)(void*, uint32_t commandId, uint8_t address,
+        MotorControlRS::Lichuan_TL57_RS485::ReadKind, uint32_t& operationId) = nullptr;
     Action (*startLc57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startLc57Read)(void*, uint32_t commandId, uint8_t address,
         const MotorControlRS::Lichuan_LC57BK_RS485::ReadRequest&, uint32_t& operationId) = nullptr;
@@ -561,6 +564,8 @@ public:
      * A blocked sink retains exactly one line. Never retry a transferred result. */
     bool reportTl57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ProbeResult& result,
                          const HostTuple* serial, uint32_t generation) noexcept;
+    bool reportTl57Read(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ReadResult& result,
+                        const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
                          const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Read(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ReadResult& result,
@@ -633,7 +638,7 @@ private:
     void familyProbeRoute(uint32_t id, char** args, std::size_t count, const char* command,
                           const char* profile, StartProbe start) noexcept;
     template<class Result, class Format>
-    bool reportFamilyProbe(uint32_t id, uint8_t address, uint32_t operationId, const Result& result,
+    bool reportFamilyResult(uint32_t id, uint8_t address, uint32_t operationId, const Result& result,
                            const HostTuple* serial, uint32_t generation, Format format) noexcept;
     template<class Result>
     bool formatFamilyProbe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId, const Result& result,
@@ -650,6 +655,8 @@ private:
     void lc57QualificationRoute(uint32_t id, char** args, std::size_t count) noexcept;
     bool formatTl57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Tl57ProbeResult&, bool inspection, bool pending) noexcept;
+    bool formatTl57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                        const Tl57ReadResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,

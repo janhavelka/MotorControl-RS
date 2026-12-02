@@ -505,19 +505,6 @@ const char* readKind(LC::ReadKind kind) {
     }
     return "unknown";
 }
-const char* lcReadOutcome(MotorControlRS::ReadOutcome outcome) {
-    using MotorControlRS::ReadOutcome;
-    switch (outcome) {
-    case ReadOutcome::NONE: return "none";
-    case ReadOutcome::SUCCESS: return "success";
-    case ReadOutcome::REPLY_ERROR: return "reply_error";
-    case ReadOutcome::TRANSPORT_ERROR: return "transport_error";
-    case ReadOutcome::CANCELLED: return "cancelled";
-    case ReadOutcome::DEADLINE: return "deadline";
-    case ReadOutcome::TIMING_UNQUALIFIED: return "timing_unqualified";
-    }
-    return "unknown";
-}
 
 bool formatPair(char* out, std::size_t size, std::size_t& used, const char* field, const LC::RawPair& pair) {
     return append(out, size, used, ",\"%s\":{\"low\":%u,\"high\":%u,\"bits\":%lu}", field,
@@ -1320,7 +1307,7 @@ bool Console::formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, u
         if (!append(output_, sizeof(output_), used,
             ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"owner_outcome\":\"%s\",\"reason\":\"%s\","
             "\"cancellation\":\"%s\",\"status\":\"%s\",\"detail\":%ld,\"completed_steps\":%u",
-            boolean(ok), boolean(result.stale), lcReadOutcome(read.outcome), outcomeName(result.outcome),
+            boolean(ok), boolean(result.stale), ConsoleReport::readOutcome(read.outcome), outcomeName(result.outcome),
             Rtu::reasonName(result.reason), cancellationName(result.cancellation), MotorControlRS::errToString(read.status.code),
             static_cast<long>(read.status.detail), read.step)) return false;
         if (ok && !formatObservation(output_, sizeof(output_), used, read)) return false;
@@ -1349,7 +1336,7 @@ bool Console::formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, u
 
 bool Console::reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
                               const HostTuple* serial, uint32_t generation) noexcept {
-    return reportFamilyProbe(id, address, operationId, result, serial, generation, &Console::formatLc57Probe);
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Probe);
 }
 
 bool Console::formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,

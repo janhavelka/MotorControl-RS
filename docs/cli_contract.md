@@ -28,7 +28,7 @@ Decoded debug output uses the admitted transaction profile. Unassociated
 receive bytes carry profile `unknown` and remain raw. The [LC operation
 ledger](reference/lichuan_lc57bk_rs485_operations.json) records callable coverage.
 
-## TL57 responder probe
+## TL57 responder probe and typed reads
 
 `tl57 probe [address]` submits one FC03 read at `0x0001/1` through the shared
 owner. Omitting the address uses the selected endpoint. The active tuple must
@@ -42,6 +42,18 @@ The admitted JSON profile is `lichuan_tl57_rs485`. Use the shared `result`,
 is cached. Copied debug traffic uses the admitted profile from the first TX.
 `profile list` includes this software candidate. The bounded TL57 scan belongs
 to stage 11. [Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff).
+
+| Command | Effect |
+| --- | --- |
+| `tl57 read versions [address]` | Read the raw pair at `0x0001/2` with unresolved version labels. |
+| `tl57 read state [address]` | Read status, alarm, DI/DO state, raw signed position and signed rpm at `0x0004/7`. |
+| `tl57 read config [address]` | Read eight bounded windows for I/O, stored serial settings, subdivision, motion and homing parameters, configured loop mode and raw factory values. |
+
+Omitted addresses use the selected endpoint. The JSON terminal is
+`tl57_read` and includes step evidence and binding generations. A failed or
+stale result retains its wire evidence. A successful configuration result
+covers several transactions with an enclosing acquisition span.
+[Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#stage-03-handoff).
 
 ## LC57BK reads and fixture facts
 

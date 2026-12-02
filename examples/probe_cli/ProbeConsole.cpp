@@ -88,8 +88,8 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"tl57", Command::TL57, "tl57 probe [ADDRESS]", "tl57_responder_probe", true,
-        "Read one raw version word on the active serial tuple. A checked reply establishes responsiveness."},
+    {"tl57", Command::TL57, "tl57 probe [ADDRESS] | tl57 read versions|state|config [ADDRESS]", "tl57_nonchanging_observations", true,
+        "Use probe for responsiveness or read for typed observations on the active tuple."},
     {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|home|settings|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
@@ -548,7 +548,7 @@ const char* helpExample(Command command, const Host& host) {
     case Command::MOTION: return "motion\n  motion write\n  motion stored";
     case Command::SUBDIVISION: return "subdivision\n  subdivision options\n  subdivision 1600";
     case Command::STEPS_PER_TURN: return "stepsperturn 1000  (only if this is your established scale)";
-    case Command::TL57: return "tl57 probe 1";
+    case Command::TL57: return "tl57 probe 1\n  tl57 read state 1\n  tl57 read config 1";
     case Command::LC57: return "lc57 probe 1";
     case Command::PROBE: return "probe 1";
     case Command::READ: return "read config 1\n  read state 1";
@@ -1007,7 +1007,7 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
-        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "tl57-probe") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
+        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "tl57-probe") != 0 && std::strcmp(command, "tl57-read") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
         static_cast<unsigned long>(operationId), typed ? (std::strcmp(command, "read-identity") == 0 ? ",\"read_kind\":\"identity\"" : std::strcmp(command, "read-config") == 0 ? ",\"read_kind\":\"config\"" : std::strcmp(command, "velocity-read") == 0 ? ",\"read_kind\":\"velocity_parameters\"" : std::strcmp(command, "home-read") == 0 ? ",\"read_kind\":\"homing_parameters\"" : ",\"read_kind\":\"state\"") : "");
     if (result == Action::OK && ordinaryStop) {
         std::size_t used = std::strlen(output_) - 1;
@@ -3233,7 +3233,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         case Command::RESULT: return host_.result != nullptr;
         case Command::CANCEL: return host_.cancel != nullptr;
         case Command::RELEASE: return host_.release != nullptr;
-        case Command::TL57: return host_.startTl57Probe != nullptr;
+        case Command::TL57: return host_.startTl57Probe || host_.startTl57Read;
         case Command::LC57: return host_.startLc57Probe != nullptr;
         case Command::PROBE: return host_.startProbe != nullptr;
         case Command::RECOVER: return host_.recover != nullptr;
@@ -3320,8 +3320,8 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
             boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
             boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
         std::size_t used=std::strlen(output_);if(used) --used;
-        if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+        if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
+            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
             boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
             error(id,"caps","output_capacity");return;
         }
@@ -3363,13 +3363,19 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
             (target.lc57Probe || target.lc57Read || target.lc57Action || target.lc57Position || target.lc57Velocity || target.lc57Settings || target.lc57Home);
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
-        action(id, entry->name, result, 0, operationId, false, 0, false, target.tl57Probe ? TL57_PROFILE_ID : lc ? LC57_PROFILE_ID : "ess_rs"); return;
+        action(id, entry->name, result, 0, operationId, false, 0, false,
+            (target.tl57Probe || target.tl57Read) ? TL57_PROFILE_ID : lc ? LC57_PROFILE_ID : "ess_rs"); return;
     }
     if (entry->command == Command::RESULT) {
         ResultView view;
         if (!host_.result(host_.context, operationId, view)) { error(id, entry->name, "unavailable"); return; }
         if (view.simpleMotion) { formatSimpleMotion(id, *view.simpleMotion, true); return; }
         setReportSerial(&view.serialTuple, view.serialGeneration);
+        if (view.tl57Read) {
+            if (!formatTl57Read(id, view.commandId, view.address, view.operationId, *view.tl57Read, true, view.pending))
+                error(id, "result", "output_full", TL57_PROFILE_ID);
+            return;
+        }
         if (view.tl57Probe) {
             if (!formatTl57Probe(id, view.commandId, view.address, view.operationId, *view.tl57Probe, true, view.pending))
                 error(id, "result", "output_full", TL57_PROFILE_ID);

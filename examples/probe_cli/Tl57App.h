@@ -35,42 +35,67 @@ void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
 
 Tl57ProbeTarget tl57Target(const App& a, uint8_t address) {
     Tl57ProbeTarget target;
-    bindProbeTarget(a, address, tl57Generation(a, address), 1, target);
+    // A write from another family at the same endpoint can change either.
+    const uint32_t generation = tl57Generation(a, address);
+    bindProbeTarget(a, address, generation, generation, target);
     return target;
+}
+
+TL57::ReadBinding tl57ReadBinding(const Tl57ProbeTarget& target) {
+    TL57::ReadBinding binding;
+    binding.target = target.target;
+    binding.activeSerial = communicationTuple(target.tuple);
+    binding.configurationGeneration = target.configurationGeneration;
+    binding.referenceGeneration = target.coordinateGeneration;
+    return binding;
 }
 
 bool currentTl57(const App& a, const App::Tl57Record& record) {
     const auto current = tl57Target(a, record.address);
     return a.serial.activeKnown && current.target.generation == record.bindingGeneration &&
         current.configurationGeneration == record.configurationGeneration &&
+        current.coordinateGeneration == record.coordinateGeneration &&
         current.serialGeneration == record.serialGeneration && sameTuple(current.tuple, record.serialTuple);
 }
 
-Probe::Action admitTl57Probe(App& a, uint32_t command, const Tl57ProbeTarget& target,
-                             bool programmatic, uint32_t& operation) {
+Probe::Action tl57Admission(App& a, const Tl57ProbeTarget& target, HostTiming& timing, App::Tl57Record*& slot) {
     const auto address = target.target.address;
     const auto binding = tl57Target(a, address);
     const bool current = address && address <= 247 && target.target.id == address &&
         target.target.generation == binding.target.generation && target.serialGeneration == binding.serialGeneration &&
-        target.configurationGeneration == binding.configurationGeneration && target.coordinateGeneration == 1 &&
+        target.configurationGeneration == binding.configurationGeneration &&
+        target.coordinateGeneration == binding.coordinateGeneration &&
         sameTuple(target.tuple, binding.tuple);
-    constexpr auto profile = MotorControlRS::DriveProfile::LICHUAN_TL57;
-    HostTiming timing;
-    const auto admission = profileAdmission(a, target, current, profile, timing);
+    const auto admission = profileAdmission(a, target, current, MotorControlRS::DriveProfile::LICHUAN_TL57, timing);
     if (admission != Probe::Action::OK) return admission;
-    auto* slot = tl57Record(a, 0);
-    if (!slot) return Probe::Action::RESULTS_FULL;
+    slot = tl57Record(a, 0);
+    return slot ? Probe::Action::OK : Probe::Action::RESULTS_FULL;
+}
+
+Rtu::BusAdmission admitTl57Step(App& a, const MotorControlRS::ReadTarget& target, uint16_t first, uint16_t count,
+        const uint8_t* bytes, std::size_t length, const HostTiming& timing, uint64_t deadline, uint64_t now,
+        Rtu::RequestId& id) {
+    return admitProfileWireStep(a, target, 3, first, count, 0, bytes, length, timing, deadline, 0, now, id,
+        false, 0, MotorControlRS::DriveProfile::LICHUAN_TL57, TL57_PRODUCER, Rtu::tl57Validator());
+}
+
+Probe::Action admitTl57Probe(App& a, uint32_t command, const Tl57ProbeTarget& target,
+                             bool programmatic, uint32_t& operation) {
+    HostTiming timing;
+    App::Tl57Record* slot = nullptr;
+    const auto admission = tl57Admission(a, target, timing, slot);
+    if (admission != Probe::Action::OK) return admission;
     const uint64_t now = uart.sample();
     TL57::PreparedProbe prepared;
     if (now > UINT64_MAX - REQUEST_US || !TL57::prepareProbe(prepared, target.target, a.nextOperationId,
         now, now + REQUEST_US, communicationTuple(target.tuple))) return Probe::Action::INVALID;
     Rtu::RequestId id;
     const auto caps = TL57::probeCapabilities();
-    const auto sent = admissionResult(admitProfileWireStep(a, target.target, 3, caps.probeFirst, caps.probeCount,
-        0, prepared.bytes, prepared.length, timing, prepared.deadlineUs, 0, now, id, false, 0, profile,
-        TL57_PRODUCER, Rtu::tl57Validator()));
+    const auto sent = admissionResult(admitTl57Step(a, target.target, caps.probeFirst, caps.probeCount,
+        prepared.bytes, prepared.length, timing, prepared.deadlineUs, now, id));
     if (sent != Probe::Action::OK) return sent;
-    bindProfileRecord(a, *slot, target, profile, command, programmatic, prepared.deadlineUs, id, operation);
+    bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
+        prepared.deadlineUs, id, operation);
     slot->prepared = prepared;
     return Probe::Action::OK;
 }
@@ -80,10 +105,117 @@ Probe::Action startTl57Probe(void* context, uint32_t command, uint8_t address, u
     return admitTl57Probe(a, command, tl57Target(a, address), false, operation);
 }
 
+Probe::Action admitTl57Read(App& a, uint32_t command, const Tl57ProbeTarget& target, TL57::ReadKind kind,
+        const TL57::ReadInterpretation& declaration, bool programmatic, uint32_t& operation) {
+    HostTiming timing;
+    App::Tl57Record* slot = nullptr;
+    const auto admission = tl57Admission(a, target, timing, slot);
+    if (admission != Probe::Action::OK) return admission;
+    const uint64_t now = uart.sample();
+    const uint64_t budget = kind == TL57::ReadKind::CONFIGURATION ? REQUEST_US * TL57::READ_MAX_STEPS : REQUEST_US;
+    auto& read = slot->read.read;
+    TL57::PreparedRead work;
+    if (now > UINT64_MAX - budget ||
+        !TL57::prepareRead(read, tl57ReadBinding(target), kind, a.nextOperationId, now, now + budget, declaration) ||
+        !TL57::nextRead(read, now, work)) {
+        read.operationId = 0;
+        return Probe::Action::INVALID;
+    }
+    Rtu::RequestId id;
+    const auto sent = admissionResult(admitTl57Step(a, target.target, work.first, work.count,
+        work.bytes, work.length, timing, work.deadlineUs, now, id));
+    if (sent != Probe::Action::OK) {
+        read.operationId = 0;
+        return sent;
+    }
+    bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
+        work.deadlineUs, id, operation);
+    return Probe::Action::OK;
+}
+
+Probe::Action startTl57Read(void* context, uint32_t command, uint8_t address, TL57::ReadKind kind, uint32_t& operation) {
+    App& a = *static_cast<App*>(context);
+    return admitTl57Read(a, command, tl57Target(a, address), kind, TL57::ReadInterpretation(), false, operation);
+}
+
+void serviceTl57Read(App& a, App::Tl57Record& r, uint64_t now) {
+    auto& result = r.read;
+    auto& read = result.read;
+    result.stale = !currentTl57(a, r);
+    const bool cancelled = r.cancelRequested || result.stale;
+    TL57::ReadResponse response;
+    response.binding = read.binding;
+    auto& event = response.transport;
+    event.target = read.binding.target;
+    event.operationId = r.operationId;
+    event.step = read.attempts;
+    if (r.requestId.owner) {
+        const auto* completion = a.owner.result(r.requestId);
+        if (!completion) return;
+        event = discoveryEvent(*completion, r.operationId);
+        event.step = read.attempts;
+        result.outcome = completion->outcome;
+        result.reason = completion->transport.reason;
+        result.cancellation = completion->cancellation;
+        // The owner binds the original checked TX. The library still checks the reply bytes.
+        TL57::PreparedRead work;
+        const auto& expected = completion->expected;
+        response.responseConfirmed = event.qualified && completion->transport.txComplete &&
+            expected.profile == r.profile && completion->producer == TL57_PRODUCER && expected.function == 3 &&
+            TL57::nextRead(read, read.servicedUs, work) && expected.first == work.first && expected.count == work.count;
+        if (cancelled) {
+            event.kind = ReadEventKind::CANCEL;
+            event.qualified = response.responseConfirmed = false;
+            event.earliestUs = event.latestUs = 0;
+            if (result.cancellation == Rtu::Cancellation::NONE)
+                result.cancellation = result.stale ? Rtu::Cancellation::GENERATION : Rtu::Cancellation::REQUEST;
+        } else if (now >= read.deadlineUs && (completion->outcome == Rtu::Outcome::QUEUE_EXPIRED ||
+            completion->transport.reason == Rtu::Reason::REQUEST_DEADLINE)) {
+            event.kind = ReadEventKind::DEADLINE;
+        }
+    } else if (cancelled) {
+        event.kind = ReadEventKind::CANCEL;
+        result.outcome = Rtu::Outcome::CANCELLED;
+        result.cancellation = result.stale ? Rtu::Cancellation::GENERATION : Rtu::Cancellation::REQUEST;
+    } else if (now >= read.deadlineUs) {
+        event.kind = ReadEventKind::DEADLINE;
+        result.outcome = Rtu::Outcome::QUEUE_EXPIRED;
+        result.reason = Rtu::Reason::REQUEST_DEADLINE;
+    } else {
+        TL57::PreparedRead work;
+        HostTiming timing;
+        if (TL57::nextRead(read, now, work) && hostTiming(r.serialTuple, timing, r.profile) &&
+            !a.owner.needsRecovery() && !a.owner.recovering()) {
+            const auto admitted = admitTl57Step(a, event.target, work.first, work.count, work.bytes,
+                work.length, timing, work.deadlineUs, now, r.requestId);
+            if (admitted == Rtu::BusAdmission::ACCEPTED || admitted == Rtu::BusAdmission::QUEUE_FULL ||
+                admitted == Rtu::BusAdmission::RESULTS_FULL) return;
+        }
+        event.kind = ReadEventKind::TRANSPORT_FAILURE;
+        result.outcome = Rtu::Outcome::TRANSPORT;
+        result.reason = Rtu::Reason::NONE;
+    }
+    const auto status = TL57::advanceRead(read, response, now);
+    if (r.requestId.owner) {
+        a.owner.release(r.requestId);
+        r.requestId = Rtu::RequestId();
+    }
+    if (!status) {
+        read.status = status; read.state = ReadState::FAILED;
+        read.outcome = MotorControlRS::ReadOutcome::REPLY_ERROR;
+    }
+    if (read.state != ReadState::ACTIVE) { r.axisReserved = false; r.settled = true; }
+}
+
 void serviceTl57(App& a, uint64_t now) {
     for (auto& r : a.tl57) {
         if (!r.operationId) continue;
         const bool current = currentTl57(a, r);
+        if (r.read.read.operationId) {
+            if (!r.settled) serviceTl57Read(a, r, now);
+            else r.read.stale = !current;
+            continue;
+        }
         if (r.settled) { r.result.stale = !current; continue; }
         const auto* completion = a.owner.result(r.requestId);
         if (completion && settleProfileProbe(r, *completion, now, current) && current) {

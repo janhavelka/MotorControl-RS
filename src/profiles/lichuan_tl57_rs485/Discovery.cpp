@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h"
+#include "Binding.h"
 #include "../../ProbeEvidence.h"
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
@@ -23,12 +24,7 @@ Status prepareProbe(PreparedProbe& output, const ReadTarget& target, uint32_t op
         return invalid(ReadError::INVALID_TARGET, "invalid probe target");
     if (!operationId) return invalid(ReadError::INVALID_OPERATION, "zero probe operation id");
     if (deadlineUs <= nowUs) return invalid(ReadError::INVALID_DEADLINE, "expired probe deadline");
-    const bool framing = activeSerial.parity == SerialParity::NONE ?
-        (activeSerial.stopBits == 1 || activeSerial.stopBits == 2) :
-        ((activeSerial.parity == SerialParity::EVEN || activeSerial.parity == SerialParity::ODD) && activeSerial.stopBits == 1);
-    if (!activeSerial.known || activeSerial.dataBits != 8 || !framing ||
-        (activeSerial.baud != 9600 && activeSerial.baud != 19200 &&
-         activeSerial.baud != 38400 && activeSerial.baud != 115200))
+    if (!Detail::validTuple(activeSerial))
         return invalid(ReadError::INVALID_TUPLE, "unsupported or unknown TL57 serial tuple");
     PreparedProbe prepared;
     prepared.target = target; prepared.operationId = operationId;

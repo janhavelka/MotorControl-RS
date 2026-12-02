@@ -181,8 +181,9 @@
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Raw versions",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["prepareRead", "nextRead", "advanceRead", "getVersions"], "test": "test/tl57_reads_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D01"]
     },
@@ -200,8 +201,9 @@
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed state",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["getState", "stationaryEvidence", "sameReadBinding"], "test": "test/tl57_reads_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D05", "TL-D06"]
     },
@@ -218,8 +220,9 @@
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed alarm observation",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["getState"], "test": "test/tl57_reads_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D10"]
     },
@@ -236,8 +239,9 @@
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed terminals",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["getState"], "test": "test/tl57_reads_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D04"]
     },
@@ -256,8 +260,9 @@
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Raw signed state pair with separately qualified feedback",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["getState"], "test": "test/tl57_reads_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D09", "TL-D14"]
     },
@@ -274,10 +279,29 @@
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed speed observation",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["getState"], "test": "test/tl57_reads_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D03", "TL-D06"]
+    },
+    {
+      "id": "configuration_snapshot",
+      "stage": "03",
+      "fields": [],
+      "access": "HOST",
+      "windows": [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]],
+      "sources": [{"source_id": "TL-USER", "pdf_page": 16}, {"source_id": "TL-USER", "pdf_page": 17}, {"source_id": "TL-USER", "pdf_page": 18}, {"source_id": "TL-USER", "pdf_page": 19}, {"source_id": "TL-USER", "pdf_page": 22}, {"source_id": "TL-USER", "pdf_page": 23}],
+      "read_effect": "Non-changing FC03. Each source window retains its own time and raw evidence.",
+      "behavior": "Read DI and DO settings, stored serial settings, subdivision, motion and homing parameters, configured loop mode, and raw factory words.",
+      "activation": "Observations describe the selected binding. The restart-dependent loop word and subdivision do not establish active physical scale.",
+      "failure_evidence": "A failed later window preserves earlier evidence and publishes no complete snapshot.",
+      "api_plan": "ConfigurationObservation and tl57 read config",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h", "symbols": ["getConfiguration"], "test": "test/tl57_reads_test.cpp"},
+      "hardware": "NOT_TESTED",
+      "issues": ["TL-D02", "TL-D04", "TL-D08", "TL-D09", "TL-D11", "TL-D12", "TL-D14"]
     },
     {
       "id": "input_polarity",
@@ -289,6 +313,7 @@
         {"source_id": "TL-USER", "pdf_page": 8},
         {"source_id": "TL-EX", "pdf_page": 9}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "0 NO / 1 NC. Printed 0?127, only bits 0?4 mapped. A change can affect physical input behavior.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -309,6 +334,7 @@
         {"source_id": "TL-USER", "pdf_page": 8},
         {"source_id": "TL-EX", "pdf_page": 8}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Use the sparse documented map including 0. No DI5/6. Do not silently disable limits.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -327,6 +353,7 @@
       "sources": [
         {"source_id": "TL-USER", "pdf_page": 17}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Native coefficient 0?1024. Timing units and debounce behavior unresolved.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -345,6 +372,7 @@
       "sources": [
         {"source_id": "TL-USER", "pdf_page": 17}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "0 NO / 1 NC. Printed 0?7, only bits 0/1 mapped.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -364,6 +392,7 @@
         {"source_id": "TL-USER", "pdf_page": 17},
         {"source_id": "TL-USER", "pdf_page": 8}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Host functions 0?5, 9, 10. Printed range 0?3 and documented function 11 stay separate.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -383,6 +412,7 @@
         {"source_id": "TL-USER", "pdf_page": 17},
         {"source_id": "TL-USER", "pdf_page": 8}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Bits 0/1 apply to functions 9/10 after assignment. Page 8 says 0 open / 1 closed; p17 says NO/NC. Guard unmapped bit2.",
       "activation": "Require current assignment and external load scope. Preserve unmapped bits and require effect evidence.",
@@ -402,6 +432,7 @@
         {"source_id": "TL-USER", "pdf_page": 17},
         {"source_id": "TL-USER", "pdf_page": 9}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Address, format and baud. Stored software words do not prove the active route.",
       "activation": "Require declared old/new tuple, reservation and bounded explicit reconciliation. No implicit save or restart.",
@@ -422,6 +453,7 @@
         {"source_id": "TL-OP", "pdf_page": 8},
         {"source_id": "TL-EX", "pdf_page": 4}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Direction inversion and pulses/revolution are distinct from physical direction and encoder scale. Changes invalidate dependent generations.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -441,6 +473,7 @@
         {"source_id": "TL-USER", "pdf_page": 17},
         {"source_id": "TL-USER", "pdf_page": 18}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Normal/forced-limit stop, enable and signed bounds. Limits effective after homing.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -461,6 +494,7 @@
         {"source_id": "TL-USER", "pdf_page": 18},
         {"source_id": "TL-USER", "pdf_page": 12}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Stored-path mode and busy handling. PA_026 numeric sense is distinct from control bit 2.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -480,6 +514,7 @@
         {"source_id": "TL-USER", "pdf_page": 17},
         {"source_id": "TL-USER", "pdf_page": 18}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Signed native RPM and millisecond ramps with unqualified ramp basis.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -500,6 +535,7 @@
         {"source_id": "TL-USER", "pdf_page": 10},
         {"source_id": "TL-OP", "pdf_page": 8}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Start speed, two ramps, run speed and signed target. Ramp spans start to target speed.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -521,6 +557,7 @@
         {"source_id": "TL-USER", "pdf_page": 14},
         {"source_id": "TL-USER", "pdf_page": 15}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Methods 17/18/24/29/35 only. Offset is signed and its effect on final reference is unresolved.",
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
@@ -621,6 +658,7 @@
       "sources": [
         {"source_id": "TL-USER", "pdf_page": 22}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "1 open / 2 closed, restart required. Exact write admission and fitted encoder support unresolved.",
       "activation": "Read as raw native words. Initial write access, interpretation and activation are guarded.",
@@ -639,6 +677,7 @@
       "sources": [
         {"source_id": "TL-USER", "pdf_page": 22}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "Encoder resolution, maximum effective current, current ratios and holding time.",
       "activation": "Read as raw native words. Initial write access, interpretation and activation are guarded.",
@@ -658,6 +697,7 @@
         {"source_id": "TL-USER", "pdf_page": 22},
         {"source_id": "TL-USER", "pdf_page": 23}
       ],
+      "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
       "behavior": "All filter, arrival, error, current-loop, speed-node, feedforward and integral fields. Node 2 description repeats node 1.",
       "activation": "Read as raw native words. Initial write access, interpretation and activation are guarded.",

@@ -50,5 +50,41 @@ def transcript(executable):
     return terminals
 
 
+def read_transcript(executable):
+    console = bench.Console(None, clock=lambda: 0)
+    lines = subprocess.check_output([executable, "--read-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    assert all(item["profile"] == bench.tl57.PROFILE for item in events)
+    accepted = {item["id"]: item["operation_id"] for item in events if item.get("result") == "accepted"}
+    assert set(accepted) == {100, 103, 105}
+    terminal = {}
+    for item in events:
+        if "read_kind" not in item:
+            continue
+        console._check_operation_payload(item, None, pending=item["pending"])
+        assert accepted[item["command_id"]] == item["operation_id"]
+        if item["type"] == "tl57_read":
+            terminal[item["read_kind"]] = item
+        elif not item["pending"]:
+            assert terminal[item["read_kind"]]["steps"] == item["steps"]
+    versions, state, config = (terminal[key] for key in ("versions", "state", "config"))
+    assert (versions["raw_version_1"], versions["raw_version_2"]) == (0x4EEA, 0xFFFF)
+    assert state["reserved_status"] == 0x8000 and state["raw_alarm"] == 5 and state["alarm_kind"] == 4
+    assert state["outputs"] == [False, True] and state["raw_outputs"] == 0x8006
+    assert state["raw_position"] == -1000 and state["speed_rpm"] == -32768 and state["position_meaning"] == "unresolved"
+    assert config["subdivision"] == 1600 and config["configured_loop"] == "closed" and config["negative_limit"] == -200
+    assert len(config["steps"]) == 8 and config["steps"][-1]["received_length"] == 39
+    assert config["input_assignments"][1] == {"raw_function": 7, "known": False, "normally_closed": False}
+    for forged in (dict(state, raw_position=1000), dict(config, latest_us=0), dict(versions, raw_version_1=1)):
+        try:
+            console._check_operation_payload(forged, None)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("forged typed TL57 observation accepted")
+    return terminal
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
+    assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])

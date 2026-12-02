@@ -5,7 +5,8 @@
 | 01 | SOFTWARE COMPLETE | NOT RUN |
 | 02 | SOFTWARE COMPLETE | NOT RUN |
 | 02b | SOFTWARE COMPLETE | NOT RUN |
-| 03–12 | NOT STARTED | NOT RUN |
+| 03 | SOFTWARE COMPLETE | NOT RUN |
+| 04–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -188,3 +189,59 @@ Arduino linked flash grew by 10,240 bytes for probe, 10,016 for load-poll
 and 10,008 for load-timer. The units image and Arduino linked static RAM
 figures stayed the same. The IDF probe image grew by 12,432 bytes and the
 portable S2 image by 6,272. Both IDF core consumer images kept their size.
+
+## Stage 03 handoff
+
+The [typed read API](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h)
+and ordinary firmware use one bounded FC03 plan per request. Use
+`tl57 read versions|state|config [address]` or `submitTl57Read` with the inspected
+TL57 target. The two existing TL57 records retain results and consumed step
+evidence. `result`, `cancel`, `release`, and the retained Python inspection
+route check the same operation. `status` and `health` remain passive.
+
+- Versions use `0x0001/2` and publish both raw words. The existing
+  `0x0001/1` probe still establishes responsiveness only. The inventory
+  still has three compiled candidates. Full TL57 scan routing is stage 11.
+- State uses `0x0004/7`. All seven status bits are decoded independently.
+  Five DI states and two DO states are exposed. Unmapped bits and alarm words
+  remain raw. Alarm codes 4 and 5 stay unknown on the wire. The 32-bit position
+  and 16-bit rpm are signed. The API can bind caller-declared open-loop
+  command position or unscaled closed-loop feedback to this observation.
+  The ordinary console supplies no fixture declaration.
+- Configuration uses `0x0010/6`, `0x001A/4`, `0x001F/8`, `0x0028/1`,
+  `0x0030/9`, `0x0040/11`, `0x0100/8` and `0x0109/17`. The output
+  includes documented DI assignments, the subdivision word with a range
+  check, and a decoded configured loop mode. DIP selection and active
+  subdivision still require evidence. The loop word is restart-dependent.
+  Neither the loop word nor the raw encoder setting identifies the drive.
+  Raw factory words and unknown I/O settings remain inspectable. The
+  `0x0108` gap stays out of the plan.
+
+Each observation retains the admitted target, active tuple,
+configuration and reference generations, and the closing-time bounds for
+each read. The enclosing span describes sequential acquisition. A failed
+later frame leaves the successful prefix inspectable, and availability of a
+typed snapshot requires every step. Writes picked up by the shared owner at
+the same endpoint conservatively advance both TL57 generations. A retained
+result with a superseded binding is marked stale.
+
+For readiness, `stationaryEvidence` requires a current binding, a positive
+caller age budget, no running/fault flags, raw alarm zero and speed zero.
+This is native evidence. It does not qualify external trigger inhibition
+or prove shaft rest. Later completion logic must correlate a fresh state
+after the admitted trigger. In-position and home bits are individual
+observations. Closed-loop endpoint or common-unit comparisons need
+established feedback scaling.
+
+Rechecked TL-USER physical pp. 14–17 and 22–23 against the source tables.
+TL-D01, TL-D04, TL-D06, TL-D09, TL-D10, TL-D11 and TL-D12 retain their
+identity, I/O, status, scale or activation limits. The ledger records nine
+implemented operations, 33 unstarted, five unresolved and three
+unsupported. Configuration read coverage is recorded separately from setters.
+
+Inspected the landed ESS and LC57BK reads, discovery and console owner
+routes at `8b06ae0`. FieldCore `b5ab02a9` remains an ESS consumer with
+21-byte TX, 192-byte RX and an 8N1-only motor route. The eight-byte request
+and largest Stage 03 reply of 39 bytes also fit the standalone 32/64-byte
+runner scratch and copied traffic. No image was flashed. Physical
+qualification was **NOT RUN**.

@@ -4,6 +4,87 @@
 #include <cstring>
 
 namespace MotorControlRSExample { namespace Probe {
+namespace {
+namespace Tl = MotorControlRS::Lichuan_TL57_RS485;
+using namespace ConsoleReport;
+
+const char* readKind(Tl::ReadKind kind) {
+    switch (kind) {
+    case Tl::ReadKind::VERSIONS: return "versions";
+    case Tl::ReadKind::STATE: return "state";
+    case Tl::ReadKind::CONFIGURATION: return "config";
+    }
+    return "unknown";
+}
+
+bool formatState(char* out, std::size_t capacity, std::size_t& used, const Tl::StateObservation& s) {
+    const auto& flags = s.flags;
+    const char* meaning = s.positionMeaning == Tl::PositionMeaning::COMMAND_PULSES ? "command_pulses" :
+        s.positionMeaning == Tl::PositionMeaning::UNSCALED_FEEDBACK ? "unscaled_feedback" : "unresolved";
+    return append(out, capacity, used,
+        ",\"raw_status\":%u,\"reserved_status\":%u,\"raw_alarm\":%u,\"alarm_kind\":%u,"
+        "\"in_position\":%s,\"homed\":%s,\"running\":%s,\"fault\":%s,\"enabled\":%s,"
+        "\"positive_soft_limit\":%s,\"negative_soft_limit\":%s,\"raw_inputs\":%u,\"raw_outputs\":%u,"
+        "\"inputs\":[%s,%s,%s,%s,%s],\"outputs\":[%s,%s],\"raw_position\":%ld,\"position_meaning\":\"%s\",\"speed_rpm\":%d",
+        s.rawStatus, s.reservedStatus, s.rawAlarm, static_cast<unsigned>(s.alarm), boolean(flags.inPosition),
+        boolean(flags.homed), boolean(flags.running), boolean(flags.fault), boolean(flags.enabled),
+        boolean(flags.positiveSoftLimit), boolean(flags.negativeSoftLimit), s.rawInputs, s.rawOutputs,
+        boolean(s.inputs[0]), boolean(s.inputs[1]), boolean(s.inputs[2]), boolean(s.inputs[3]), boolean(s.inputs[4]),
+        boolean(s.outputs[0]), boolean(s.outputs[1]), static_cast<long>(s.rawPosition), meaning, s.speedRpm);
+}
+
+template<std::size_t N>
+bool formatWords(char* out, std::size_t capacity, std::size_t& used, const uint16_t (&words)[N]) {
+    for (std::size_t i = 0; i < N; ++i)
+        if (!append(out, capacity, used, "%s%u", i ? "," : "", words[i])) return false;
+    return true;
+}
+
+bool formatConfiguration(char* out, std::size_t capacity, std::size_t& used, const Tl::ConfigurationObservation& c) {
+    const char* loop = c.configuredLoop == Tl::LoopMode::OPEN ? "open" :
+        c.configuredLoop == Tl::LoopMode::CLOSED ? "closed" : "unknown";
+    if (!append(out, capacity, used, ",\"raw_input_polarity\":%u,\"input_assignments\":[", c.rawInputPolarity)) return false;
+    for (std::size_t i = 0; i < Tl::INPUT_COUNT; ++i) {
+        const auto& di = c.inputs[i];
+        if (!append(out, capacity, used, "%s{\"raw_function\":%u,\"known\":%s,\"normally_closed\":%s}",
+                    i ? "," : "", di.rawFunction, boolean(di.function != Tl::InputFunction::UNKNOWN),
+                    boolean(di.normallyClosed))) return false;
+    }
+    return append(out, capacity, used,
+        "],\"input_filter\":%u,\"raw_output_polarity\":%u,\"output_functions\":[%u,%u],\"raw_forced_output\":%u,"
+        "\"stored_address\":%u,\"stored_format\":%u,\"stored_baud\":%u,\"raw_direction\":%u,\"subdivision\":%u,"
+        "\"subdivision_in_range\":%s,\"raw_limit_stop_mode\":%u,\"raw_soft_limit_enable\":%u,"
+        "\"raw_path_trigger_policy\":%u,\"raw_path_coordinate_mode\":%u,\"jog_speed_rpm\":%d,"
+        "\"jog_acceleration_ms\":%u,\"jog_deceleration_ms\":%u,\"position_start_rpm\":%u,\"position_acceleration_ms\":%u,"
+        "\"position_deceleration_ms\":%u,\"position_rpm\":%u,\"position_target\":%ld,\"home_method\":%u,"
+        "\"home_search_rpm\":%u,\"home_creep_rpm\":%u,\"home_ramp_ms\":%u,\"home_offset\":%ld,"
+        "\"positive_limit\":%ld,\"negative_limit\":%ld,\"configured_loop\":\"%s\",\"factory_0100\":[",
+        c.inputFilter, c.rawOutputPolarity, c.rawOutputFunction[0], c.rawOutputFunction[1], c.rawForcedOutput,
+        c.storedAddress, c.storedSerialFormat, c.storedBaud, c.rawDirection, c.subdivision, boolean(c.subdivisionInRange),
+        c.rawLimitStopMode, c.rawSoftLimitEnable, c.rawPathTriggerPolicy, c.rawPathCoordinateMode, c.jogSpeedRpm,
+        c.jogAccelerationMs, c.jogDecelerationMs, c.positionStartRpm, c.positionAccelerationMs, c.positionDecelerationMs,
+        c.positionRpm, static_cast<long>(c.positionTarget), c.homeMethod, c.homeSearchRpm, c.homeCreepRpm,
+        c.homeRampMs, static_cast<long>(c.homeOffset), static_cast<long>(c.positiveLimit), static_cast<long>(c.negativeLimit),
+        loop) && formatWords(out, capacity, used, c.factory0100) &&
+        append(out, capacity, used, "],\"factory_0109\":[") && formatWords(out, capacity, used, c.factory0109) &&
+        append(out, capacity, used, "]");
+}
+
+bool formatObservation(char* out, std::size_t capacity, std::size_t& used, const Tl::ReadContext& read) {
+    if (read.kind == Tl::ReadKind::VERSIONS) {
+        Tl::VersionObservation value;
+        return Tl::getVersions(read, value) &&
+            append(out, capacity, used, ",\"raw_version_1\":%u,\"raw_version_2\":%u", value.word1, value.word2);
+    }
+    if (read.kind == Tl::ReadKind::STATE) {
+        Tl::StateObservation value;
+        return Tl::getState(read, value) && formatState(out, capacity, used, value);
+    }
+    Tl::ConfigurationObservation value;
+    return Tl::getConfiguration(read, value) && formatConfiguration(out, capacity, used, value);
+}
+} // namespace
+
 void Console::familyProbeRoute(uint32_t id, char** args, std::size_t count, const char* command,
                               const char* profile, StartProbe start) noexcept {
     if (count > 2) { error(id, command, "invalid_arguments", profile); return; }
@@ -29,13 +110,42 @@ void Console::familyProbeRoute(uint32_t id, char** args, std::size_t count, cons
 
 void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     if (outputPending()) { ++inputDropped_; return; }
-    if (!count || std::strcmp(args[0], "probe")) { error(id, "tl57", "unsupported", TL57_PROFILE_ID); return; }
-    familyProbeRoute(id, args, count, "tl57-probe", TL57_PROFILE_ID, host_.startTl57Probe);
+    if (count && !std::strcmp(args[0], "probe")) {
+        familyProbeRoute(id, args, count, "tl57-probe", TL57_PROFILE_ID, host_.startTl57Probe);
+        return;
+    }
+    if (!count || std::strcmp(args[0], "read")) { error(id, "tl57", "unsupported", TL57_PROFILE_ID); return; }
+    if (count < 2 || count > 3) { error(id, "tl57-read", "invalid_arguments", TL57_PROFILE_ID); return; }
+    Tl::ReadKind kind;
+    if (!std::strcmp(args[1], "versions")) kind = Tl::ReadKind::VERSIONS;
+    else if (!std::strcmp(args[1], "state")) kind = Tl::ReadKind::STATE;
+    else if (!std::strcmp(args[1], "config")) kind = Tl::ReadKind::CONFIGURATION;
+    else { error(id, "tl57-read", "invalid_kind", TL57_PROFILE_ID); return; }
+    if (!host_.startTl57Read || (count == 2 && !host_.snapshot)) {
+        error(id, "tl57-read", "unavailable", TL57_PROFILE_ID);
+        return;
+    }
+    uint32_t address = 0;
+    if (count == 3) {
+        if (!ConsoleNumbers::number(args[2], address)) address = 0;
+    } else {
+        Snapshot data;
+        host_.snapshot(host_.context, data);
+        address = data.address;
+    }
+    if (!address || address > 247) { error(id, "tl57-read", "invalid_address", TL57_PROFILE_ID); return; }
+    const auto target = static_cast<uint8_t>(address);
+    uint32_t operation = 0;
+    const bool available = availableSlot() != OUTSTANDING_SLOTS;
+    if (available) beginWork();
+    const Action result = available ? host_.startTl57Read(host_.context, id, target, kind, operation) : Action::BUSY;
+    if (result == Action::OK) track(id, operation);
+    action(id, "tl57-read", result, target, operation, false, 0, false, TL57_PROFILE_ID);
 }
 
 bool Console::reportTl57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ProbeResult& result,
                               const HostTuple* serial, uint32_t generation) noexcept {
-    return reportFamilyProbe(id, address, operationId, result, serial, generation, &Console::formatTl57Probe);
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatTl57Probe);
 }
 
 bool Console::formatTl57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -46,5 +156,60 @@ bool Console::formatTl57Probe(uint32_t id, uint32_t commandId, uint8_t address, 
     return formatFamilyProbe(id, commandId, address, operationId, result, inspection, pending,
         TL57_PROFILE_ID, "tl57-probe", "tl57_probe", "raw_version", obs.rawVersionKnown,
         obs.rawVersion, frameError, 0);
+}
+
+bool Console::reportTl57Read(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ReadResult& result,
+                             const HostTuple* serial, uint32_t generation) noexcept {
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatTl57Read);
+}
+
+bool Console::formatTl57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                             const Tl57ReadResult& result, bool inspection, bool pending) noexcept {
+    const auto& read = result.read;
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"read_kind\":\"%s\",\"binding_generation\":%lu,"
+        "\"configuration_generation\":%lu,\"reference_generation\":%lu",
+        inspection ? "reply" : "tl57_read", TL57_PROFILE_ID, static_cast<unsigned long>(id),
+        inspection ? "result" : "tl57-read", static_cast<unsigned long>(commandId),
+        static_cast<unsigned long>(operationId), address, boolean(pending), readKind(read.kind),
+        static_cast<unsigned long>(read.binding.target.generation),
+        static_cast<unsigned long>(read.binding.configurationGeneration),
+        static_cast<unsigned long>(read.binding.referenceGeneration))) return false;
+    if (pending) {
+        if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        const bool ok = read.state == MotorControlRS::ReadState::SUCCEEDED && !result.stale;
+        if (!append(output_, sizeof(output_), used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"owner_outcome\":\"%s\",\"reason\":\"%s\","
+            "\"cancellation\":\"%s\",\"status\":\"%s\",\"detail\":%ld",
+            boolean(ok), boolean(result.stale), readOutcome(read.outcome), outcomeName(result.outcome),
+            Rtu::reasonName(result.reason), cancellationName(result.cancellation), MotorControlRS::errToString(read.status.code),
+            static_cast<long>(read.status.detail))) return false;
+        if (ok && (!append(output_, sizeof(output_), used, ",\"earliest_us\":%llu,\"latest_us\":%llu",
+            static_cast<unsigned long long>(read.steps[0].earliestUs),
+            static_cast<unsigned long long>(read.steps[read.attempts - 1].latestUs)) ||
+            !formatObservation(output_, sizeof(output_), used, read))) return false;
+        if (!append(output_, sizeof(output_), used, ",\"steps\":[")) return false;
+        for (uint8_t i = 0; i < read.attempts; ++i) {
+            const auto& step = read.steps[i];
+            char raw[2 * sizeof(step.raw) + 1];
+            hex(step.raw, step.length, raw, sizeof(raw));
+            if (!append(output_, sizeof(output_), used,
+                "%s{\"first\":%u,\"count\":%u,\"rx_hex\":\"%s\",\"received_length\":%u,\"tx_accepted\":%u,"
+                "\"qualified\":%s,\"response_confirmed\":%s,\"earliest_us\":%llu,\"latest_us\":%llu,"
+                "\"delivered_us\":%llu,\"status\":\"%s\",\"detail\":%ld}",
+                i ? "," : "", step.first, step.count, raw, static_cast<unsigned>(step.receivedLength),
+                static_cast<unsigned>(step.txAccepted), boolean(step.qualified), boolean(step.responseConfirmed),
+                static_cast<unsigned long long>(step.earliestUs), static_cast<unsigned long long>(step.latestUs),
+                static_cast<unsigned long long>(step.deliveredUs), MotorControlRS::errToString(step.status.code),
+                static_cast<long>(step.status.detail))) return false;
+        }
+        if (!append(output_, sizeof(output_), used, "]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
 }
 }}
