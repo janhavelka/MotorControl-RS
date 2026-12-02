@@ -155,13 +155,14 @@ class PublicCodecCoverage(unittest.TestCase):
         self.assertEqual(implemented, {"read_words", "write_word", "write_words", "exception_codes", "probe",
                                       "status", "command_position", "speed_feedback", "stationary",
                                       "emergency_stop", "alarm_reset", "zero_position", "position_rearm",
-                                      "jog_start", "jog_stop"})
+                                      "jog_start", "jog_stop", "segment_successor"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
         self.assertEqual(partial, {"default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout",
                                   "power_on_home", "clear_alarm_on_enable", "input_polarity", "input_functions",
                                   "fault_detection", "stop_times", "input_states", "output_states", "feedback_position",
-                                  "segment_records", "segment_position_mode", "segment_successor", "jog_profile",
-                                  "home_parameters", "segment_start", "position_target", "pause"})
+                                  "segment_records", "segment_position_mode", "jog_profile",
+                                  "home_parameters", "segment_start", "position_target", "pause",
+                                  "speed_segment_positive", "speed_segment_negative"})
         for name, updates in (("read_words", {"api": "position_words"}),
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
                               ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),
@@ -169,7 +170,9 @@ class PublicCodecCoverage(unittest.TestCase):
                               ("status", {"api": "read_config"}), ("subdivision", {"implementation": "IMPLEMENTED"}),
                               ("stationary", {"hardware": "PASS"}), ("identity", {"api": "read_state"}),
                               ("jog_stop", {"api": "position_native"}), ("resume", {"api": "jog_native"}),
-                              ("emergency_stop", {"api": "alarm_reset"}), ("zero_position", {"hardware": "PASS"})):
+                              ("emergency_stop", {"api": "alarm_reset"}), ("zero_position", {"hardware": "PASS"}),
+                              ("segment_start", {"api": "position_native"}), ("input_functions", {"implementation": "IMPLEMENTED"}),
+                              ("automatic_path", {"api": "segment_start"}), ("speed_segment_positive", {"hardware": "PASS"})):
             with self.subTest(operation=name, updates=updates):
                 changed = copy.deepcopy(self.ledger)
                 next(op for op in changed["operations"] if op["id"] == name).update(updates)
