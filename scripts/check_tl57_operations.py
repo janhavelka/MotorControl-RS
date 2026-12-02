@@ -19,7 +19,10 @@ READ_HEADER = f"include/MotorControlRS/profiles/{PROFILE}/Reads.h"
 READ_TEST = "test/tl57_reads_test.cpp"
 READS = {"versions", "working_status", "alarm_code", "terminal_states", "position_feedback", "speed_feedback"}
 CONFIG_WINDOWS = [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]]
+NATIVE_ACTIONS = {"normal_stop", "emergency_stop", "enable", "release", "clear_alarm", "clear_position"}
 IMPLEMENTED = {
+    **{name: ("04", "ACTION", f"include/MotorControlRS/profiles/{PROFILE}/Actions.h", "test/tl57_actions_test.cpp")
+       for name in NATIVE_ACTIONS},
     "wire_codec": ("02", "HOST", CODEC_HEADER, CODEC_TEST),
     "responder_probe": ("02b", "HOST", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h",
                         "test/tl57_discovery_test.cpp"),

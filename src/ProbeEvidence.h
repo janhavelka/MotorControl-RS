@@ -4,7 +4,8 @@
 #include <cstring>
 
 namespace MotorControlRS { namespace ProbeDetail {
-inline Status invalid(ReadError reason, const char* message) {
+template<class Error>
+inline Status invalid(Error reason, const char* message) {
     return Status(Err::INVALID_CONFIG, static_cast<int32_t>(reason), message);
 }
 inline Status failure(ReadError reason, const char* message) {
@@ -14,22 +15,23 @@ inline bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
 
+template<class Error = ReadError>
 inline Status checkReadEvent(const ReadTarget& target, uint32_t operation, uint8_t step,
         uint64_t startedUs, uint64_t deadlineUs, std::size_t txLength,
         const ReadEvent& event, uint64_t nowUs) noexcept {
     if (!sameTarget(target, event.target) || operation != event.operationId || step != event.step)
-        return invalid(ReadError::WRONG_CORRELATION, "read event correlation mismatch");
-    if (nowUs < startedUs) return invalid(ReadError::CLOCK_ERROR, "read clock moved backwards");
+        return invalid(Error::WRONG_CORRELATION, "read event correlation mismatch");
+    if (nowUs < startedUs) return invalid(Error::CLOCK_ERROR, "read clock moved backwards");
     if (event.kind > ReadEventKind::DEADLINE || event.txAccepted > txLength)
-        return invalid(ReadError::INVALID_EVENT, "invalid read event");
+        return invalid(Error::INVALID_EVENT, "invalid read event");
     if (event.kind == ReadEventKind::FRAME) {
         if (!event.frame || event.txAccepted != txLength || (event.qualified && (event.earliestUs < startedUs ||
             event.earliestUs > event.latestUs || event.latestUs > nowUs)) ||
             (!event.qualified && (event.earliestUs || event.latestUs)))
-            return invalid(ReadError::INVALID_EVENT, "invalid read frame envelope");
+            return invalid(Error::INVALID_EVENT, "invalid read frame envelope");
     } else if ((!event.frame && event.length) || event.qualified || event.earliestUs || event.latestUs ||
                (event.kind == ReadEventKind::DEADLINE && nowUs < deadlineUs)) {
-        return invalid(ReadError::INVALID_EVENT, "invalid local read envelope");
+        return invalid(Error::INVALID_EVENT, "invalid local read envelope");
     }
     return Ok();
 }

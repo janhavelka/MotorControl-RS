@@ -791,10 +791,11 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "normal stop",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D06"],
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h", "symbols": ["prepareAction", "nextAction", "advanceAction"], "test": "test/tl57_actions_test.cpp"},
       "command": {
         "address": 78,
         "values": [32]
@@ -813,10 +814,11 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "emergency stop",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D06"],
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h", "symbols": ["prepareAction", "nextAction", "advanceAction"], "test": "test/tl57_actions_test.cpp"},
       "command": {
         "address": 78,
         "values": [64]
@@ -882,10 +884,11 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "clear alarm",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D10"],
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h", "symbols": ["prepareAction", "nextAction", "advanceAction"], "test": "test/tl57_actions_test.cpp"},
       "command": {
         "address": 79,
         "values": [768]
@@ -905,10 +908,11 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "clear position",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D09", "TL-D11"],
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h", "symbols": ["prepareAction", "nextAction", "advanceAction"], "test": "test/tl57_actions_test.cpp"},
       "command": {
         "address": 79,
         "values": [1024]
@@ -928,10 +932,11 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "enable",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D06", "TL-D11"],
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h", "symbols": ["prepareAction", "nextAction", "advanceAction"], "test": "test/tl57_actions_test.cpp"},
       "command": {
         "address": 79,
         "values": [1280]
@@ -951,10 +956,11 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "release",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D06", "TL-D11"],
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h", "symbols": ["prepareAction", "nextAction", "advanceAction"], "test": "test/tl57_actions_test.cpp"},
       "command": {
         "address": 79,
         "values": [1536]

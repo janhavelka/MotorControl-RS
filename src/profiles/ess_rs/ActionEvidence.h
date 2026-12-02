@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "MotorControlRS/profiles/ess_rs/Actions.h"
-#include <cstring>
+#include "../../ActionEvidence.h"
 
 namespace MotorControlRS { namespace ESS_RS { namespace Detail {
 // The sequence has validated the envelope and default-initialized its local
@@ -10,21 +10,8 @@ namespace MotorControlRS { namespace ESS_RS { namespace Detail {
 // to the sequence; this helper owns no validation or outcome policy.
 inline void copyActionEvidence(ActionEvidence& evidence, const ActionEvent& supplied,
                                uint8_t step, uint64_t deliveredUs) noexcept {
-    const ReadEvent& event = supplied.transport;
     evidence.step = step;
-    evidence.event = event.kind;
-    evidence.txAccepted = event.txAccepted;
-    evidence.txComplete = supplied.txComplete;
-    evidence.responseConfirmed = supplied.responseConfirmed;
-    evidence.executionUnknown = event.executionUnknown;
-    evidence.qualified = event.qualified;
-    evidence.earliestUs = event.earliestUs;
-    evidence.latestUs = event.latestUs;
-    evidence.deliveredUs = deliveredUs;
-    evidence.transportDetail = event.transportDetail;
-    evidence.receivedLength = event.length;
-    evidence.length = event.length < ACTION_MAX_REPLY_BYTES ? event.length : ACTION_MAX_REPLY_BYTES;
-    if (evidence.length) std::memcpy(evidence.raw, event.frame, evidence.length);
+    ActionDetail::copy(evidence, supplied, deliveredUs);
 }
 /** Shared classification of one settled ESS write reply. Evidence needs only the
  * transport fields common to ActionEvidence and DriverEvidence. An echo proves
@@ -36,14 +23,8 @@ inline void copyActionEvidence(ActionEvidence& evidence, const ActionEvent& supp
  * that evidence; the caller separately checks the budget for continuation. */
 template <class Evidence>
 inline ActionExecution classifyWrite(const Evidence& evidence, bool onTime) noexcept {
-    if (!evidence.txAccepted && !evidence.executionUnknown) return ActionExecution::NOT_TRANSMITTED;
-    if (evidence.event == ReadEventKind::FRAME && evidence.qualified && evidence.responseConfirmed &&
-        !evidence.executionUnknown && onTime) {
-        if (evidence.status) return ActionExecution::ACKNOWLEDGED;
-        if (evidence.status.code == Err::EXCEPTION && evidence.status.detail >= 1 &&
-            evidence.status.detail <= 7 && evidence.status.detail != 5)
-            return ActionExecution::REJECTED;
-    }
-    return ActionExecution::UNKNOWN;
+    const bool confirmed = evidence.event == ReadEventKind::FRAME && evidence.qualified && evidence.responseConfirmed &&
+        !evidence.executionUnknown && onTime;
+    return ActionDetail::writeExecution(evidence, confirmed, [](int32_t code) { return code >= 1 && code <= 7 && code != 5; });
 }
 }}} // namespace MotorControlRS::ESS_RS::Detail

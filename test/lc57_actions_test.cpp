@@ -102,7 +102,8 @@ void policies() {
     ESS_RS::ActionContext ess;
     for (auto behavior : {StopBehavior::PROFILE_NORMAL, StopBehavior::PROFILE_EMERGENCY}) {
         policy = StopPolicy(); policy.behavior = behavior;
-        assert(ESS_RS::prepareStop(ess, binding().read.target, 11, policy, 100, 1000).code == Err::UNSUPPORTED);
+        const auto status = ESS_RS::prepareStop(ess, binding().read.target, 11, policy, 100, 1000);
+        assert(status.code == Err::UNSUPPORTED && status.detail == static_cast<int32_t>(ActionError::UNSUPPORTED_POLICY));
     }
 }
 

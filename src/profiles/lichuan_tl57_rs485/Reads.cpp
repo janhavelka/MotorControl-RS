@@ -29,12 +29,6 @@ Plan plan(ReadKind kind) noexcept {
     return {nullptr, 0};
 }
 
-bool validBinding(const ReadBinding& binding) noexcept {
-    const auto& t = binding.target;
-    return t.id && t.address >= 1 && t.address <= 247 && t.generation &&
-        binding.configurationGeneration && binding.referenceGeneration && Detail::validTuple(binding.activeSerial);
-}
-
 bool validInterpretation(const ReadInterpretation& declared) noexcept {
     return declared.variant <= Variant::ENCODER_TLC && declared.activeLoop <= LoopMode::CLOSED &&
         (declared.activeLoop != LoopMode::CLOSED || declared.variant == Variant::ENCODER_TLC);
@@ -112,6 +106,23 @@ Status interpretReply(const ReadContext& read, const ReadResponse& response, Win
 }
 } // namespace
 
+Status Detail::decodeState(const uint16_t (&raw)[7], StateObservation& state) noexcept {
+    state.rawStatus = raw[0]; state.reservedStatus = static_cast<uint16_t>(raw[0] & 0xFF80u);
+    state.flags.inPosition = (raw[0] & 1u) != 0; state.flags.homed = (raw[0] & 2u) != 0;
+    state.flags.running = (raw[0] & 4u) != 0; state.flags.fault = (raw[0] & 8u) != 0;
+    state.flags.enabled = (raw[0] & 16u) != 0; state.flags.positiveSoftLimit = (raw[0] & 32u) != 0;
+    state.flags.negativeSoftLimit = (raw[0] & 64u) != 0;
+    state.rawAlarm = raw[1];
+    state.alarm = raw[1] <= 3 ? static_cast<Alarm>(raw[1]) : Alarm::UNKNOWN;
+    state.rawInputs = raw[2]; state.rawOutputs = raw[3];
+    for (uint8_t i = 0; i < INPUT_COUNT; ++i) state.inputs[i] = (raw[2] & (1u << i)) != 0;
+    for (uint8_t i = 0; i < OUTPUT_COUNT; ++i) state.outputs[i] = (raw[3] & (1u << i)) != 0;
+    const Status pair = decodeInt32(raw + 4, 2, state.rawPosition);
+    if (!pair) return pair;
+    state.speedRpm = signedWord(raw[6]); state.positionMeaning = positionMeaning(state.interpretation);
+    return Ok();
+}
+
 bool sameReadBinding(const ReadBinding& a, const ReadBinding& b) noexcept {
     const auto& x = a.activeSerial;
     const auto& y = b.activeSerial;
@@ -122,7 +133,7 @@ bool sameReadBinding(const ReadBinding& a, const ReadBinding& b) noexcept {
 
 Status prepareRead(ReadContext& output, const ReadBinding& binding, ReadKind kind, uint32_t operationId,
                    uint64_t nowUs, uint64_t deadlineUs, const ReadInterpretation& declared) noexcept {
-    if (!validBinding(binding) || !validInterpretation(declared))
+    if (!Detail::validBinding(binding) || !validInterpretation(declared))
         return invalid(ReadError::INVALID_CONFIGURATION, "invalid TL57 read binding or fixture declaration");
     if (!operationId || !plan(kind).count)
         return invalid(ReadError::INVALID_OPERATION, "invalid TL57 read operation");
@@ -206,19 +217,8 @@ Status getState(const ReadContext& read, StateObservation& output) noexcept {
     StateObservation state;
     bind(state, read);
     state.interpretation = read.interpretation;
-    state.rawStatus = raw[0]; state.reservedStatus = static_cast<uint16_t>(raw[0] & 0xFF80u);
-    state.flags.inPosition = (raw[0] & 1u) != 0; state.flags.homed = (raw[0] & 2u) != 0;
-    state.flags.running = (raw[0] & 4u) != 0; state.flags.fault = (raw[0] & 8u) != 0;
-    state.flags.enabled = (raw[0] & 16u) != 0; state.flags.positiveSoftLimit = (raw[0] & 32u) != 0;
-    state.flags.negativeSoftLimit = (raw[0] & 64u) != 0;
-    state.rawAlarm = raw[1];
-    state.alarm = raw[1] <= 3 ? static_cast<Alarm>(raw[1]) : Alarm::UNKNOWN;
-    state.rawInputs = raw[2]; state.rawOutputs = raw[3];
-    for (uint8_t i = 0; i < INPUT_COUNT; ++i) state.inputs[i] = (raw[2] & (1u << i)) != 0;
-    for (uint8_t i = 0; i < OUTPUT_COUNT; ++i) state.outputs[i] = (raw[3] & (1u << i)) != 0;
-    const Status pair = decodeInt32(raw + 4, 2, state.rawPosition);
-    if (!pair) return pair;
-    state.speedRpm = signedWord(raw[6]); state.positionMeaning = positionMeaning(read.interpretation);
+    const Status decoded = Detail::decodeState(raw, state);
+    if (!decoded) return decoded;
     output = state;
     return Ok();
 }
@@ -266,7 +266,7 @@ Status getConfiguration(const ReadContext& read, ConfigurationObservation& outpu
 
 bool stationaryEvidence(const StateObservation& observed, const ReadBinding& binding,
                         uint64_t nowUs, uint64_t maximumAgeUs) noexcept {
-    return observed.operationId && maximumAgeUs && validBinding(binding) && sameReadBinding(observed.binding, binding) &&
+    return observed.operationId && maximumAgeUs && Detail::validBinding(binding) && sameReadBinding(observed.binding, binding) &&
         observed.earliestUs <= observed.latestUs && observed.latestUs <= nowUs &&
         evidenceAgeValid(observed.earliestUs, nowUs, maximumAgeUs) &&
         !observed.flags.running && !observed.flags.fault && observed.rawAlarm == 0 && observed.speedRpm == 0;

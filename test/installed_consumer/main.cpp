@@ -32,7 +32,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
-#include <MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
@@ -289,6 +289,11 @@ int main() {
         Tl::ReadBinding binding;
         binding.target = target; binding.activeSerial = lcTuple;
         binding.configurationGeneration = 2; binding.referenceGeneration = 3;
+        Tl::ActionContext action;
+        Tl::PreparedAction command;
+        ActionRequest stop; stop.kind = ActionKind::STOP; stop.stop.behavior = StopBehavior::PROFILE_NORMAL;
+        if (!Tl::prepareAction(action, binding, stop, 11, 100, 1000) || !Tl::nextAction(action, 100, command) ||
+            !command.write || command.reg != 78 || command.value != 32) return 129;
         Tl::ReadContext read;
         Tl::PreparedRead work;
         if (!Tl::prepareRead(read, binding, Tl::ReadKind::STATE, 12, 100, 1000) ||
