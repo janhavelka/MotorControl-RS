@@ -124,12 +124,23 @@
         {"source_id": "TL-EX", "pdf_page": 5}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "FC03, FC06 and FC10. Preserve raw checked exceptions.",
+      "behavior": "FC03, FC06 and FC10 builders and checked replies. Signed high-first pair packing. Raw checked exceptions.",
       "activation": "A bounded host operation that claims only its checked wire evidence.",
       "failure_evidence": "Retain admitted tuple, exact frame expectations, exceptions and transport disposition.",
       "api_plan": "Capacity-checked builders, validators and expectation-bound parsers",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {
+        "header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Codec.h",
+        "symbols": [
+          "validateReadRegistersRequest", "validateWriteSingleRegisterRequest", "validateWriteMultipleRegistersRequest",
+          "expectedReadRegistersLen", "expectedWriteMultipleRegistersLen", "calcCrc16",
+          "buildReadRegisters", "buildWriteSingleRegister", "buildWriteMultipleRegisters",
+          "validateReadResponseExpected", "parseRegisters", "parseWriteSingleRegister", "parseWriteMultipleRegisters",
+          "encodeInt32", "decodeInt32"
+        ],
+        "test": "test/tl57_codec_test.cpp"
+      },
       "hardware": "NOT_TESTED",
       "issues": ["TL-D03", "TL-D14", "TL-D15"]
     },

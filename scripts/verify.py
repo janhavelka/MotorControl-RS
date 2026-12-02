@@ -149,12 +149,13 @@ def check_test_log(path):
 
 
 def check_codec_link(contents, symbols):
-    """Both packaged codecs must be linked without either descriptive register catalogue."""
+    """Packaged codecs must be linked without descriptive register catalogues."""
     for label in (b"DRIVER_MODEL", b"A table default/model code is not proof",
-                  b"Half-current delay", b"Segment 7 delay (ms)"):
+                  b"Half-current delay", b"Segment 7 delay (ms)", b"position_slot_15_target_high"):
         if label in contents:
             raise RuntimeError("codec-only consumer pulled descriptive catalogue strings")
-    for profile, builder in (("ESS_RS", "buildProbe"), ("Lichuan_LC57BK_RS485", "buildWriteMultipleRegisters")):
+    for profile, builder in (("ESS_RS", "buildProbe"), ("Lichuan_LC57BK_RS485", "buildWriteMultipleRegisters"),
+                             ("Lichuan_TL57_RS485", "buildWriteMultipleRegisters")):
         if f"MotorControlRS::{profile}::{builder}(" not in symbols:
             raise RuntimeError(f"codec-only consumer did not link the {profile} codec")
         if re.search(profile + r"::(?:(?:registerCount|registerAt|findRegister)\(|.*CATALOGUE)", symbols):

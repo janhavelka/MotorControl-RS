@@ -3,7 +3,8 @@
 | Stage | Software | Physical evidence |
 | --- | --- | --- |
 | 01 | SOFTWARE COMPLETE | NOT RUN |
-| 02–12, including 02b | NOT STARTED | NOT RUN |
+| 02 | SOFTWARE COMPLETE | NOT RUN |
+| 02b, 03–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -72,3 +73,46 @@ codec symbol checks.
 [Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46886438810)
 passed native GCC, native Clang, Arduino and ESP-IDF. Physical qualification
 was **NOT RUN**.
+
+## Stage 02 handoff
+
+The [public codec](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Codec.h)
+implements FC03 contiguous reads through 48 words, 20 exact FC10 pairs and
+four explicit FC06 classes. The 123 ordinary FC06 words retain raw values.
+Commissioning, output and action classes enforce the reviewed wire domains.
+The installed APIs use distinct TL57 request types for each function.
+Checked replies use the original metadata and preserve raw exception codes.
+FC03 omits the register echo. The owner must bind the copied TX and reply
+to the admitted profile, serial tuple and request. Echoes and exceptions
+carry wire evidence. A failed or timed-out pair write may have applied words.
+
+High-first signed packing and decoding cover the full signed 32-bit domain.
+A raw half read publishes one word. Typed field observations need a complete
+pair and field identity from their own checked request. The 53 printed frames
+have source-tagged tests, including three malformed frames and five wire-valid
+frames excluded by access or echo policy. Derived boundary and malformed
+frames supplement the printed corpus.
+
+The [operation ledger](../../reference/lichuan_tl57_rs485_operations.json)
+tracks one installed host operation, 40 unstarted, five unresolved and
+three unsupported operations. Its checker compares installed declarations
+with their ledger entry and checks the generated compact access tables and
+fixture bytes. ESS retains its common and ESS header scope and passes its
+unclassified-function regression. The package codec consumer links ESS,
+LC57BK and TL57 and checks for catalogue strings and symbols.
+
+The codec reuses `src/rtu/Frame.h`. The current ESS and LC57BK codecs,
+owner validators, shared discovery and consumer builds were inspected at
+`78decda`. FieldCore `b5ab02a9` uses ESS and fixed 21-byte TX and 192-byte
+RX storage. TL57's 13-byte request and 101-byte reply fit those raw buffers.
+FieldCore's motor owner allows 8N1 at selected 9600–115200 baud rates. TL57
+other framing and owner integration need a separate consumer review.
+The standalone 64-byte RX scratch fits the seven-byte probe. It needs
+explicit admission for longer reads or a separate capacity change.
+
+Stage 02b starts with the `0x0001/1` read-only responder probe and the
+profile-checked owner validator. Then it adds the `tl57 probe` CLI and
+routes retained results by the admitted profile. Initial inventory still
+covers ESS and LC57BK. TL57 motion, settings, discovery and CLI remain
+unstarted. The backlog and roadmap track those separately. Physical
+qualification was **NOT RUN**.

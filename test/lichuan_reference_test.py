@@ -14,6 +14,7 @@ import fitz
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import _lichuan_reference_tools as checker
+import check_tl57_operations as tl57_operations
 import prepare_lichuan_references as lc57
 import prepare_lichuan_tl57_references as tl57
 
@@ -459,7 +460,7 @@ class ResearchSchemaChecks(unittest.TestCase):
 
 class Tl57OperationPolicyChecks(unittest.TestCase):
     def setUp(self):
-        self.ledger = checker.read_ledger(tl57.PREFIX, "operations")
+        self.ledger = tl57.read_operations()
         self.registers = checker.read_ledger(tl57.PREFIX, "registers")
         self.vectors = checker.read_ledger(tl57.PREFIX, "vectors")["vectors"]
         self.sources = FamilyLedgerChecks.sources(tl57.PREFIX)
@@ -469,7 +470,8 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
         return tl57.check_operations(ledger, self.registers, self.vectors, self.sources, self.issues)
 
     def test_complete_source_join_and_typed_pair_policy(self):
-        self.assertEqual(self.check(self.ledger), {"NOT_STARTED": 41, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+        self.assertEqual(self.check(self.ledger),
+                         {"IMPLEMENTED": 1, "NOT_STARTED": 40, "UNRESOLVED": 5, "UNSUPPORTED": 3})
         policy = self.ledger["wire_policy"]
         self.assertIn([176, 48], policy["fc03_runs"])
         self.assertIn([8, 2], policy["typed_pairs"])
@@ -495,7 +497,8 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
                 ("speed_slots", "sources", [{"source_id": "TL-USER", "pdf_page": 13}]),
                 ("versions", "sources", [{"source_id": "TL-USER", "pdf_page": 27}]),
                 ("versions", "issues", []), ("save", "hardware", "PASS"),
-                ("wire_codec", "implementation", "IMPLEMENTED")):
+                ("wire_codec", "implementation", "NOT_IMPLEMENTED"),
+                ("wire_codec", "hardware", "PASS")):
             item = next(o for o in self.ledger["operations"] if o["id"] == operation)
             with self.subTest(operation=operation, field=field), patch.dict(item, {field: update}):
                 with self.assertRaises(ValueError):
@@ -503,6 +506,37 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
         with patch.dict(self.ledger["fixture_policy"], {"excluded_echoes": []}):
             with self.assertRaisesRegex(ValueError, "fixture"):
                 self.check(self.ledger)
+
+    def test_tl57_installed_functions_require_matching_ledger(self):
+        header = tl57_operations.ROOT / tl57_operations.CODEC_HEADER
+        read_text = Path.read_text
+
+        def extra_function(path, *args, **kwargs):
+            source = read_text(path, *args, **kwargs)
+            return source + "\nbool unclassifiedTl57Function() noexcept;\n" if path == header else source
+
+        with patch.object(Path, "read_text", extra_function):
+            with self.assertRaisesRegex(ValueError, "unclassifiedTl57Function"):
+                self.check(self.ledger)
+        operation = next(o for o in self.ledger["operations"] if o["id"] == "wire_codec")
+        with patch.dict(operation["api"], symbols=operation["api"]["symbols"] + ["absentTl57Symbol"]):
+            with self.assertRaisesRegex(ValueError, "absentTl57Symbol"):
+                self.check(self.ledger)
+
+    def test_tl57_codec_tables_detect_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in (tl57_operations.ACCESS, tl57_operations.FIXTURES):
+                (root / name).parent.mkdir(parents=True)
+            tl57_operations.check_codec_tables(self.ledger, self.vectors, root=root, generate=True)
+            for name in (tl57_operations.ACCESS, tl57_operations.FIXTURES):
+                tl57_operations.check_codec_tables(self.ledger, self.vectors, root=root)
+                path = root / name
+                original = path.read_text(encoding="utf-8")
+                path.write_text(original + "// drift\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "stale TL57 codec table"):
+                    tl57_operations.check_codec_tables(self.ledger, self.vectors, root=root)
+                path.write_text(original, encoding="utf-8")
 
 
 class CommandLineChecks(unittest.TestCase):

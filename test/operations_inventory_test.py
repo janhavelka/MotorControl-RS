@@ -569,11 +569,12 @@ class Coverage(unittest.TestCase):
         self.rejected(lambda value: value["public_surface"][0].update(cli_topics=["invented-command"]))
         self.rejected(lambda value: value["public_surface"][0].update(cli_topics=["invented_no_handler"]))
 
-    def test_unclassified_common_and_ess_functions_fail_but_lc_is_independent(self):
+    def test_unclassified_common_and_ess_functions_fail_and_other_profiles_are_independent(self):
         public = ROOT / "include/MotorControlRS"
         read_text = Path.read_text
         for header, owned in (("Units.h", True), ("profiles/ess_rs/Codec.h", True),
-                              ("profiles/lichuan_lc57bk_rs485/Codec.h", False)):
+                              ("profiles/lichuan_lc57bk_rs485/Codec.h", False),
+                              ("profiles/lichuan_tl57_rs485/Codec.h", False)):
             with self.subTest(header=header):
                 def with_declaration(path, *args, **kwargs):
                     source = read_text(path, *args, **kwargs)

@@ -1,8 +1,9 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-Prepared 23 October 2026. **Stage 01 evidence and host policy are complete.
-Code stages 02–12 are NOT STARTED. Hardware is NOT TESTED and no TL57 fixture
-has been identified.** See the [stage handoff](progress.md).
+Prepared 23 October 2026. **Stage 01 evidence and host policy and Stage 02
+checked codecs are complete. Stage 02b and stages 03–12 are NOT STARTED.
+Hardware is NOT TESTED and no TL57 fixture has been identified.**
+See the [stage handoff](progress.md).
 
 Add a distinct TL57-R profile to the existing **MotorControl-RS** package.
 The scope is TLO57R-36V-1/-2/-3 and TLC57R-36V-1/-2/-3 from the requested
@@ -41,7 +42,7 @@ Independently implementable work may continue when an unrelated operation is
 evidence-gated. A guard is not implementation completion. The per-stage handoff
 must enumerate implemented, unsupported, unresolved and hardware-tested behavior.
 See the [23 October correctness audit](../../reports/2026-10-23_lichuan_promptset_audit.md)
-for source-checked corrections; the implementation stages remain unstarted.
+for source-checked corrections made before implementation.
 The [2 November audit](audit.md) is retained as reviewed input. The
 [15 November dispositions](audit_application.md) record corrections applied here,
 including narrowed completion/qualification claims. The

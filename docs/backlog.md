@@ -1035,8 +1035,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
   records the checked metadata, the independent audit of both standalone
   checkers and the ESS stop, homing and input regressions.
-- [ ] Extend the TL57 ledger checker to callable coverage and add its codec-only package checks when the codec lands.
-  The LC checker covers the LC public surface. The ESS checker owns common and ESS headers.
+- [x] Deliver [TL57 Stage 02 checked codecs](prompts/lichuan_tl57_rs485/progress.md#stage-02-handoff),
+  callable ledger coverage and codec-only package checks. The ESS checker owns common and ESS headers.
+- [ ] Implement the TL57 read-only probe and owner-backed `tl57 probe` command.
   The [02b integration contract](prompts/lichuan_shared/02_profile_integration_contract.md)
   owns the first ordinary owner-backed probe and subsequent family dispatch.
 - [ ] Develop CANopen in a separate future library, initially the verified

@@ -12,7 +12,7 @@ from _lichuan_reference_tools import (
     check_sources, check_vectors, has_text, read_ledger, review_issue_ids,
 )
 from _lichuan_sources import ORIGINALS
-from check_tl57_operations import check_operations
+from check_tl57_operations import check_codec_tables, check_operations, read_operations
 
 
 PREFIX = "lichuan_tl57_rs485"
@@ -206,9 +206,10 @@ def main():
     parser.add_argument("--check", action="store_true", help="Offline check (also the default)")
     parser.add_argument("--download-missing", action="store_true")
     parser.add_argument("--extract", action="store_true")
+    parser.add_argument("--generate-codec-tables", action="store_true", help="Refresh checked codec access and test vectors")
     args = parser.parse_args()
-    if args.check and (args.download_missing or args.extract):
-        parser.error("--check cannot be combined with --download-missing or --extract")
+    if args.check and (args.download_missing or args.extract or args.generate_codec_tables):
+        parser.error("--check cannot be combined with mutating options")
     records = read_ledger(PREFIX, "sources")["references"]
     by_id = check_sources(records, ORIGINALS[PREFIX], args.download_missing, args.extract)
     issues = review_issue_ids("14_lichuan_tl57_rs485.md", "TL")
@@ -225,7 +226,9 @@ def main():
         check_research_status(model)
         if model["source_id"] != "TL-WEB":
             raise ValueError("TL model must cite the TL product snapshot")
-    operations = check_operations(read_ledger(PREFIX, "operations"), registers, vectors, by_id, issues)
+    ledger = read_operations()
+    operations = check_operations(ledger, registers, vectors, by_id, issues)
+    check_codec_tables(ledger, vectors, generate=args.generate_codec_tables)
     print(f"PASS: 4 preserved sources/extracts, 203 register words, {len(vectors)} frame checks, "
           f"6 model candidates, {sum(operations.values())} named operations; no hardware I/O")
 

@@ -1,12 +1,22 @@
-"""Validate the frozen Stage 01 TL57 operation ledger and host access policy."""
+"""Validate TL57 source coverage, codec policy, fixtures and installed functions."""
 
 from collections import Counter
 import json
+from pathlib import Path
 import re
 
-from _lichuan_reference_tools import check_citations, check_fields, check_issue_ids, check_research_status, has_text
+from _lichuan_reference_tools import (
+    check_citations, check_fields, check_issue_ids, check_research_status, has_text, read_ledger, unique_object,
+)
+from _profile_surface import public_functions
 
 
+ROOT = Path(__file__).resolve().parents[1]
+PROFILE = "lichuan_tl57_rs485"
+CODEC_HEADER = f"include/MotorControlRS/profiles/{PROFILE}/Codec.h"
+CODEC_TEST = "test/tl57_codec_test.cpp"
+ACCESS = f"src/profiles/{PROFILE}/Access.inc"
+FIXTURES = "test/tl57_published_vectors.inc"
 OP_FIELDS = {
     "id", "stage", "fields", "access", "sources", "read_effect", "behavior", "activation",
     "failure_evidence", "api_plan", "availability", "implementation", "hardware", "issues",
@@ -30,6 +40,18 @@ NON_REGISTER_OPERATIONS = {
 }
 
 
+def operation_object(pairs):
+    record = unique_object(pairs)
+    # Keep the source bundles and every other record subject to the research gate.
+    if record.get("id") != "wire_codec" or record.get("stage") != "02":
+        check_research_status(record, required=())
+    return record
+
+
+def read_operations():
+    return read_ledger(PROFILE, "operations", object_pairs_hook=operation_object)
+
+
 def contiguous_runs(addresses):
     runs = []
     for address in sorted(addresses):
@@ -43,7 +65,7 @@ def contiguous_runs(addresses):
 def check_operations(ledger, registers, vectors, by_id, issues):
     check_fields(ledger, {"schema_version", "profile", "field_source", "evidence_status", "wire_policy",
                           "fixture_policy", "operations", "issue_dispositions"}, set(), "TL57 operation ledger")
-    prefix = "lichuan_tl57_rs485"
+    prefix = PROFILE
     if ledger["profile"] != dict(id=prefix, namespace="MotorControlRS::Lichuan_TL57_RS485",
                                  headers=f"include/MotorControlRS/profiles/{prefix}/", registration_stage="02b",
                                  models_ledger=f"{prefix}_models.json"):
@@ -67,15 +89,24 @@ def check_operations(ledger, registers, vectors, by_id, issues):
     if not isinstance(ledger["operations"], list):
         raise ValueError("invalid TL57 operations list")
     for operation in ledger["operations"]:
-        check_fields(operation, OP_FIELDS, {"command"}, "operation")
-        check_research_status(operation)
+        check_fields(operation, OP_FIELDS, {"command", "api"}, "operation")
         id_ = operation["id"]
         if not isinstance(id_, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", id_) or id_ in operations:
             raise ValueError("invalid or duplicate TL57 operation ID")
         operations[id_] = operation
-        if (operation["availability"] not in STATES or operation["access"] not in ACCESSES or
+        states = {"IMPLEMENTED"} if id_ == "wire_codec" else STATES
+        if (operation["availability"] not in states or operation["access"] not in ACCESSES or
                 operation["stage"] not in {"02", "02b", "03", "04", "05", "06", "07", "08", "09", "10", "11"}):
             raise ValueError(f"invalid operation disposition: {id_}")
+        if id_ == "wire_codec":
+            if (operation["implementation"], operation["hardware"], operation["stage"], operation["access"]) != (
+                    "IMPLEMENTED", "NOT_TESTED", "02", "HOST"):
+                raise ValueError("invalid TL57 codec evidence")
+            check_codec_surface(operation.get("api"))
+        else:
+            check_research_status(operation)
+            if "api" in operation:
+                raise ValueError(f"unstarted operation claims an installed API: {id_}")
         if not all(has_text(operation[key]) for key in ("api_plan", "read_effect", "behavior", "activation", "failure_evidence")):
             raise ValueError(f"missing operation semantics: {id_}")
         check_citations(operation["sources"], by_id)
@@ -134,6 +165,75 @@ def check_operations(ledger, registers, vectors, by_id, issues):
         raise ValueError("wire policy bounds differ from source review")
     check_fixture_policy(ledger["fixture_policy"], policy, vectors)
     return Counter(op["availability"] for op in operations.values())
+
+
+def check_codec_surface(api, root=ROOT):
+    check_fields(api, {"header", "symbols", "test"}, set(), "wire codec API")
+    if api["header"] != CODEC_HEADER or api["test"] != CODEC_TEST or not (root / CODEC_TEST).is_file():
+        raise ValueError("invalid TL57 codec API or missing native test source")
+    symbols = api["symbols"]
+    if (not isinstance(symbols, list) or not symbols or
+            any(not isinstance(s, str) or not re.fullmatch(r"[a-zA-Z_]\w*", s) for s in symbols)
+            or len(symbols) != len(set(symbols))):
+        raise ValueError("invalid TL57 codec symbols")
+    header = root / CODEC_HEADER
+    expected = {(header, symbol) for symbol in symbols}
+    actual = {(file, symbol) for file in header.parent.rglob("*.h") for symbol in public_functions(file)}
+    if actual != expected:
+        mismatch = ", ".join(sorted(f"{file.relative_to(root)}:{symbol}" for file, symbol in actual ^ expected))
+        raise ValueError(f"TL57 installed API differs from ledger: {mismatch}")
+
+
+def render_access(policy):
+    lines = ["// SPDX-License-Identifier: MIT",
+             "// Generated from the reviewed TL57 wire policy. See prepare_lichuan_tl57_references.py.", ""]
+    for name, runs in (("READ_RUNS", policy["fc03_runs"]),
+                       ("SETTING_RUNS", contiguous_runs(policy["fc06_settings"]))):
+        lines += [f"constexpr Window {name}[] = {{"]
+        lines += [f"    {{{start:#06x}, {count}}}," for start, count in runs]
+        lines += ["};", ""]
+    lines += ["constexpr uint16_t WRITE_PAIRS[] = {"]
+    lines += ["    " + ", ".join(f"{start:#06x}" for start, _ in policy["fc10_pairs"][i:i+8]) + ","
+              for i in range(0, len(policy["fc10_pairs"]), 8)]
+    lines += ["};", ""]
+    for name, key in (("COMMISSIONING", "fc06_commissioning"), ("OUTPUT", "fc06_outputs"),
+                      ("ACTION", "fc06_actions")):
+        lines += [f"constexpr WriteRule {name}_RULES[] = {{"]
+        for reg, rule in sorted(policy[key].items(), key=lambda pair: int(pair[0])):
+            if isinstance(rule, dict) and "range" in rule:
+                bounds = [rule["range"]]
+            else:
+                values = rule["values"] if isinstance(rule, dict) else rule
+                bounds = [(first, first + count - 1) for first, count in contiguous_runs(values)]
+            lines += [f"    {{{int(reg):#06x}, {low:#06x}, {high:#06x}}}," for low, high in bounds]
+        lines += ["};", ""]
+    return "\n".join(lines)
+
+
+def render_fixtures(policy, vectors):
+    invalid = set(policy["malformed"])
+    excluded = set(policy["policy_rejected_requests"]) | set(policy["excluded_echoes"])
+    lines = ["// SPDX-License-Identifier: MIT",
+             "// Generated from the original TL57 frame ledger. All bytes are as printed.", ""]
+    for vector in vectors:
+        id_ = vector["id"]
+        disposition = "MALFORMED" if id_ in invalid else "EXCLUDED" if id_ in excluded else "ADMITTED"
+        sources = ", ".join(f"{source['source_id']} p. {source['pdf_page']}" for source in vector["sources"])
+        frame = bytes.fromhex(vector["published_hex"])
+        data = ", ".join(f"{byte:#04x}" for byte in frame)
+        lines += [f"    // {sources}", f'    {{"{id_}", Shape::{vector["shape"].upper()}, Disposition::{disposition},',
+                  f"     {len(frame)}, {{{data}}}}},"]
+    return "\n".join(lines) + "\n"
+
+
+def check_codec_tables(ledger, vectors, *, generate=False, root=ROOT):
+    for relative, expected in ((ACCESS, render_access(ledger["wire_policy"])),
+                               (FIXTURES, render_fixtures(ledger["fixture_policy"], vectors))):
+        path = root / relative
+        if generate:
+            path.write_text(expected, encoding="utf-8", newline="\n")
+        elif not path.is_file() or path.read_text(encoding="utf-8") != expected:
+            raise ValueError(f"stale TL57 codec table: {relative}. Run prepare_lichuan_tl57_references.py --generate-codec-tables")
 
 
 def check_fixture_policy(fixtures, policy, vectors):

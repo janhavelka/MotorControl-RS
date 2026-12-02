@@ -17,18 +17,23 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 VECTOR_FIELDS = {"id", "published_hex", "shape", "calculated_crc_hex", "crc_matches", "disposition"}
 
 
-def research_object(pairs):
+def unique_object(pairs):
     record = dict(pairs)
     if len(record) != len(pairs):
         raise ValueError("duplicate JSON field in research ledger")
+    return record
+
+
+def research_object(pairs):
+    record = unique_object(pairs)
     # Check every explicit claim, including optional fields in supplementary data.
     check_research_status(record, required=())
     return record
 
 
-def read_ledger(prefix, suffix):
+def read_ledger(prefix, suffix, *, object_pairs_hook=research_object):
     path = DOCS / "reference" / f"{prefix}_{suffix}.json"
-    ledger = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=research_object)
+    ledger = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=object_pairs_hook)
     if not isinstance(ledger, dict) or type(ledger.get("schema_version")) is not int or ledger["schema_version"] != 1:
         raise ValueError(f"unsupported research schema: {path.name}")
     return ledger

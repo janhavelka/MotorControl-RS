@@ -295,7 +295,10 @@ Stage 01 reviewed MotorControl-RS `7976d86`. The installed discovery inventory
 and concrete probe overloads cover ESS and LC57BK. TL57 will use
 `include/MotorControlRS/profiles/lichuan_tl57_rs485/` and namespace
 `MotorControlRS::Lichuan_TL57_RS485`. Profile inventory registration belongs to
-02b with a real probe. No TL57 enum or header was added in this stage.
+02b with a real probe. Stage 02 delivers the [checked codec](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Codec.h)
+and applies this policy in the [codec tests](../../test/tl57_codec_test.cpp).
+The [handoff](../prompts/lichuan_tl57_rs485/progress.md#stage-02-handoff)
+records the installed API and app boundaries.
 
 `src/rtu/Frame.h` supplies private byte order, CRC, checked envelope and echo
 validation. `src/ProbeEvidence.h` supplies correlation, time and retained probe
