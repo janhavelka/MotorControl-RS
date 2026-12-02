@@ -565,3 +565,19 @@ a 21-byte TX limit. The seven-word FC10 request needs 23 bytes.
 Hardware **NOT RUN** because a Lichuan fixture has not been established.
 Later homing and settings stages can reuse the settings sequence and its
 23-byte request storage.
+
+### Stage 07 verification, 2026-12-02
+
+The [segment implementation](https://github.com/janhavelka/MotorControl-RS/commit/d1d0a82f62b9ad0dc2386ab5925f7a9f9e8283f1)
+passed focused sequence, codec, access, owner and console checks. The first
+CI run stopped at the coverage and verifier self-tests because their fixtures
+still listed the stage 06 coverage and frontend matrix. The
+[fixture correction](https://github.com/janhavelka/MotorControl-RS/commit/fd780035815193312b128ea01ae96600b4307141)
+keeps the existing checks and adds the stage 07 dispositions and fixtures.
+
+Windows quick verification passed all 143 suites, both source and installed
+consumer suites, and both codec-only symbol checks. All four local Arduino
+environments built. A local ESP-IDF firmware build was not run.
+[Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46837694614)
+on the fixture correction passed native GCC, native Clang, all four Arduino
+environments, and pinned ESP-IDF 5.5.5 S3/S2 targets.
