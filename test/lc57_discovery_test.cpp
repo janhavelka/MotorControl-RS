@@ -17,7 +17,7 @@ ActiveSerialTuple tuple(uint32_t baud = 19200) {
     return t;
 }
 void inventoryAndGuards() {
-    assert(discoveryProfileCount() == 2);
+    assert(discoveryProfileCount() == 3);
     bool essSeen = false, lcSeen = false;
     for (std::size_t i = 0; i < discoveryProfileCount(); ++i) {
         DiscoveryProfile profile;
@@ -33,7 +33,7 @@ void inventoryAndGuards() {
             assert(profile.qualifiedReleaseSubset && caps.identity && caps.probeHardwareTested);
             assert(caps.probeFirst == 0 && caps.identityFirst == 0 && caps.identityCount == 4);
             essSeen = true;
-        } else {
+        } else if (profile.profile == DriveProfile::LICHUAN_LC57BK) {
             assert(!lcSeen && profile.profile == DriveProfile::LICHUAN_LC57BK && profile.manufacturer == Manufacturer::LICHUAN);
             assert(!std::strcmp(profile.manufacturerId, "lichuan") && !std::strcmp(profile.manufacturerName, "Lichuan"));
             assert(!std::strcmp(profile.profileId, "lichuan_lc57bk_rs485") && !std::strcmp(profile.profileName, "LC57BK-R/RC RS485"));
@@ -46,11 +46,11 @@ void inventoryAndGuards() {
     Lc::PreparedProbe lc;
     ESS_RS::PreparedProbe ess;
     // Both concrete storage types reject foreign/unknown profiles without publishing bytes.
-    for (DriveProfile profile : {DriveProfile::ESS_RS, DriveProfile::UNKNOWN}) {
+    for (DriveProfile profile : {DriveProfile::ESS_RS, DriveProfile::LICHUAN_TL57, DriveProfile::UNKNOWN}) {
         assert(MotorControlRS::prepareProbe(lc, profile, target(), 1, 100, 1000, tuple()).code == Err::UNSUPPORTED);
         assert(lc.length == 0 && !lc.operationId);
     }
-    for (DriveProfile profile : {DriveProfile::LICHUAN_LC57BK, DriveProfile::UNKNOWN}) {
+    for (DriveProfile profile : {DriveProfile::LICHUAN_LC57BK, DriveProfile::LICHUAN_TL57, DriveProfile::UNKNOWN}) {
         assert(MotorControlRS::prepareProbe(ess, profile, target(), 1, 100, 1000, tuple()).code == Err::UNSUPPORTED);
         assert(ess.length == 0 && !ess.operationId);
     }

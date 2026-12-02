@@ -31,6 +31,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
@@ -263,7 +264,7 @@ int main() {
         replacement.completion != ActionCompletion::NOT_OBSERVED) return 111;
     DiscoveryCapabilities discovery;
     ESS_RS::PreparedProbe probe;
-    if (discoveryProfileCount() != 2 || !getDiscoveryCapabilities(DriveProfile::ESS_RS, discovery) ||
+    if (discoveryProfileCount() != 3 || !getDiscoveryCapabilities(DriveProfile::ESS_RS, discovery) ||
         !discovery.nonChanging || !MotorControlRS::prepareProbe(probe, DriveProfile::ESS_RS, target, 1, 100, 1000) ||
         probe.length != 8) return 100;
     const uint8_t probeReply[] = {1, 3, 2, 3, 5, 0x78, 0xB7};
@@ -276,6 +277,12 @@ int main() {
     ActiveSerialTuple lcTuple;
     lcTuple.known = true; lcTuple.baud = 19200; lcTuple.dataBits = 8;
     lcTuple.parity = SerialParity::NONE; lcTuple.stopBits = 1;
+    Lichuan_TL57_RS485::PreparedProbe tlProbe;
+    Lichuan_TL57_RS485::ProbeObservation tlObservation;
+    if (!MotorControlRS::prepareProbe(tlProbe, DriveProfile::LICHUAN_TL57, target, 1, 100, 1000, lcTuple) ||
+        tlProbe.length != 8 || tlProbe.bytes[3] != 1 ||
+        !MotorControlRS::checkProbe(tlProbe, probeEvent, 230, tlObservation) ||
+        tlObservation.confidence != ProbeConfidence::RESPONDER_ONLY || tlObservation.rawVersion != 0x0305) return 126;
     Lichuan_LC57BK_RS485::PreparedProbe lcProbe;
     Lichuan_LC57BK_RS485::ProbeObservation lcObservation;
     if (!MotorControlRS::prepareProbe(lcProbe, DriveProfile::LICHUAN_LC57BK, target, 1, 100, 1000, lcTuple) ||

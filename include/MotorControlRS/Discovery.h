@@ -9,7 +9,7 @@
 namespace MotorControlRS {
 
 enum class Manufacturer : uint8_t { STEPPERONLINE, LICHUAN };
-enum class DriveProfile : uint8_t { ESS_RS, LICHUAN_LC57BK, UNKNOWN = 0xFF };
+enum class DriveProfile : uint8_t { ESS_RS, LICHUAN_LC57BK, LICHUAN_TL57, UNKNOWN = 0xFF };
 /** Static local inventory only; names have static lifetime. A profile is a query
  * candidate, not a manufacturer/model identification established by a reply. */
 struct DiscoveryProfile {

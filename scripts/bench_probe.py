@@ -4018,7 +4018,8 @@ class Console:
             candidate = dict(expected, manufacturer="lichuan", manufacturer_name="Lichuan", profile=lc57.PROFILE,
                              name="LC57BK-R/RC RS485", identity=False, probe_first=16, identity_count=0,
                              qualified_release_subset=False, probe_hardware_tested=False)
-            if item.get("bus_traffic") is not False or item.get("profiles") not in (legacy, [expected, candidate]):
+            tl = dict(candidate, profile="lichuan_tl57_rs485", name="TL57-R RS485", probe_first=1)
+            if item.get("bus_traffic") is not False or item.get("profiles") not in (legacy, [expected, candidate], [expected, candidate, tl]):
                 raise BenchError("local discovery inventory differs from implemented profile capabilities")
         if handle.command == "discover":
             self._check_discovery(handle, item)

@@ -2,6 +2,7 @@
 #include "MotorControlRS/Discovery.h"
 #include "MotorControlRS/profiles/ess_rs/Discovery.h"
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h"
+#include "MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h"
 
 namespace MotorControlRS {
 namespace {
@@ -19,7 +20,9 @@ constexpr Entry entries[] = {
     {Manufacturer::STEPPERONLINE, DriveProfile::ESS_RS, "stepperonline", "STEPPERONLINE", "ess_rs", "ESS-RS",
      true, ESS_RS::probeCapabilities},
     {Manufacturer::LICHUAN, DriveProfile::LICHUAN_LC57BK, "lichuan", "Lichuan", "lichuan_lc57bk_rs485",
-     "LC57BK-R/RC RS485", false, Lichuan_LC57BK_RS485::probeCapabilities}
+     "LC57BK-R/RC RS485", false, Lichuan_LC57BK_RS485::probeCapabilities},
+    {Manufacturer::LICHUAN, DriveProfile::LICHUAN_TL57, "lichuan", "Lichuan", "lichuan_tl57_rs485",
+     "TL57-R RS485", false, Lichuan_TL57_RS485::probeCapabilities}
 };
 }
 std::size_t discoveryProfileCount() noexcept { return sizeof(entries) / sizeof(entries[0]); }

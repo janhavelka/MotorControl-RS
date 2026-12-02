@@ -158,8 +158,13 @@
       "activation": "A bounded host operation that claims only its checked wire evidence.",
       "failure_evidence": "Retain admitted tuple, exact frame expectations, exceptions and transport disposition.",
       "api_plan": "Read-only owner-backed tl57 probe",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "api": {
+        "header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h",
+        "symbols": ["probeCapabilities", "isDocumentedRejection", "prepareProbe", "checkProbe"],
+        "test": "test/tl57_discovery_test.cpp"
+      },
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D01", "TL-D02"]
     },

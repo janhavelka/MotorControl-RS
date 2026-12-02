@@ -39,7 +39,7 @@ void seal(uint8_t* bytes, std::size_t size) {
     bytes[size - 2] = static_cast<uint8_t>(crc); bytes[size - 1] = static_cast<uint8_t>(crc >> 8);
 }
 void inventoryAndPreparation() {
-    assert(discoveryProfileCount() == 2);
+    assert(discoveryProfileCount() == 3);
     DiscoveryProfile profile; assert(getDiscoveryProfile(0, profile));
     assert(profile.manufacturer == Manufacturer::STEPPERONLINE && profile.profile == DriveProfile::ESS_RS);
     assert(!std::strcmp(profile.manufacturerId, "stepperonline") && !std::strcmp(profile.profileId, "ess_rs"));

@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PROFILE = "lichuan_tl57_rs485"
 CODEC_HEADER = f"include/MotorControlRS/profiles/{PROFILE}/Codec.h"
 CODEC_TEST = "test/tl57_codec_test.cpp"
+IMPLEMENTED = {"wire_codec": ("02", CODEC_HEADER, CODEC_TEST),
+               "responder_probe": ("02b", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h",
+                                   "test/tl57_discovery_test.cpp")}
 ACCESS = f"src/profiles/{PROFILE}/Access.inc"
 FIXTURES = "test/tl57_published_vectors.inc"
 OP_FIELDS = {
@@ -43,7 +46,7 @@ NON_REGISTER_OPERATIONS = {
 def operation_object(pairs):
     record = unique_object(pairs)
     # Keep the source bundles and every other record subject to the research gate.
-    if record.get("id") != "wire_codec" or record.get("stage") != "02":
+    if record.get("id") not in IMPLEMENTED or record.get("stage") != IMPLEMENTED[record["id"]][0]:
         check_research_status(record, required=())
     return record
 
@@ -88,21 +91,22 @@ def check_operations(ledger, registers, vectors, by_id, issues):
     coverage, operations, observed_actions = {}, {}, {}
     if not isinstance(ledger["operations"], list):
         raise ValueError("invalid TL57 operations list")
+    expected_api = set()
     for operation in ledger["operations"]:
         check_fields(operation, OP_FIELDS, {"command", "api"}, "operation")
         id_ = operation["id"]
         if not isinstance(id_, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", id_) or id_ in operations:
             raise ValueError("invalid or duplicate TL57 operation ID")
         operations[id_] = operation
-        states = {"IMPLEMENTED"} if id_ == "wire_codec" else STATES
+        states = {"IMPLEMENTED"} if id_ in IMPLEMENTED else STATES
         if (operation["availability"] not in states or operation["access"] not in ACCESSES or
                 operation["stage"] not in {"02", "02b", "03", "04", "05", "06", "07", "08", "09", "10", "11"}):
             raise ValueError(f"invalid operation disposition: {id_}")
-        if id_ == "wire_codec":
+        if id_ in IMPLEMENTED:
             if (operation["implementation"], operation["hardware"], operation["stage"], operation["access"]) != (
-                    "IMPLEMENTED", "NOT_TESTED", "02", "HOST"):
+                    "IMPLEMENTED", "NOT_TESTED", IMPLEMENTED[id_][0], "HOST"):
                 raise ValueError("invalid TL57 codec evidence")
-            check_codec_surface(operation.get("api"))
+            expected_api.update(check_api(operation.get("api"), *IMPLEMENTED[id_][1:]))
         else:
             check_research_status(operation)
             if "api" in operation:
@@ -129,6 +133,11 @@ def check_operations(ledger, registers, vectors, by_id, issues):
                     not isinstance(command["values"], list) or not all(type(v) is int for v in command["values"])):
                 raise ValueError(f"invalid isolated command: {id_}")
             observed_actions[id_] = (command["address"], command["values"])
+    header_dir = (ROOT / CODEC_HEADER).parent
+    actual = {(file, symbol) for file in header_dir.rglob("*.h") for symbol in public_functions(file)}
+    if actual != expected_api:
+        mismatch = ", ".join(sorted(f"{file.relative_to(ROOT)}:{symbol}" for file, symbol in actual ^ expected_api))
+        raise ValueError(f"TL57 installed API differs from ledger: {mismatch}")
     if set(coverage) != set(rows):
         raise ValueError("missing TL57 register coverage")
     if observed_actions != ACTIONS or not NON_REGISTER_OPERATIONS <= operations.keys():
@@ -167,21 +176,16 @@ def check_operations(ledger, registers, vectors, by_id, issues):
     return Counter(op["availability"] for op in operations.values())
 
 
-def check_codec_surface(api, root=ROOT):
+def check_api(api, header, test):
     check_fields(api, {"header", "symbols", "test"}, set(), "wire codec API")
-    if api["header"] != CODEC_HEADER or api["test"] != CODEC_TEST or not (root / CODEC_TEST).is_file():
+    if api["header"] != header or api["test"] != test or not (ROOT / test).is_file():
         raise ValueError("invalid TL57 codec API or missing native test source")
     symbols = api["symbols"]
     if (not isinstance(symbols, list) or not symbols or
             any(not isinstance(s, str) or not re.fullmatch(r"[a-zA-Z_]\w*", s) for s in symbols)
             or len(symbols) != len(set(symbols))):
         raise ValueError("invalid TL57 codec symbols")
-    header = root / CODEC_HEADER
-    expected = {(header, symbol) for symbol in symbols}
-    actual = {(file, symbol) for file in header.parent.rglob("*.h") for symbol in public_functions(file)}
-    if actual != expected:
-        mismatch = ", ".join(sorted(f"{file.relative_to(root)}:{symbol}" for file, symbol in actual ^ expected))
-        raise ValueError(f"TL57 installed API differs from ledger: {mismatch}")
+    return {(ROOT / header, symbol) for symbol in symbols}
 
 
 def render_access(policy):
