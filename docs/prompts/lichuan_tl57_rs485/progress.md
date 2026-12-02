@@ -245,3 +245,12 @@ routes at `8b06ae0`. FieldCore `b5ab02a9` remains an ESS consumer with
 and largest Stage 03 reply of 39 bytes also fit the standalone 32/64-byte
 runner scratch and copied traffic. No image was flashed. Physical
 qualification was **NOT RUN**.
+
+### Stage 03 verification
+
+The implementation commit `03f9e72abde34f1f32510bfa9c1122284c0946ff`
+passed eight focused read, probe and console checks and the repository and
+offline reference checks. Local quick verification passed all 165 native
+tests, the source and installed package consumers, and the codec symbol checks.
+[Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46912646942)
+passed GCC, Clang, all four Arduino images and all four pinned ESP-IDF images.
