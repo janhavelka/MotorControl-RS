@@ -498,16 +498,24 @@ resume, device watchdog, live speed update, or queue-discard guarantee.
 LC-D07, LC-D16 and LC-D17 remain open. LC-D02 still gates the interpretation
 of Bit4 as a speed-reached level and gives no measured speed or rest claim.
 
-Xtensa target ABI storage adds 1,808 bytes to the standalone application.
-The two ordinary JOG results use 872 bytes each, with no JOG context in
-ESS or urgent LC records. The remaining bytes retain pause and stop
-correlation. Runtime heap and stack watermarks remain unmeasured.
+The S3 load-timer ELF puts the standalone application at 1,346,552 bytes,
+an increase of 1,816 bytes. The two ordinary JOG results use 872 bytes each.
+The ESS record stays at 10,480 bytes. Urgent LC records carry no JOG context.
+Runtime heap and stack watermarks remain unmeasured.
 
 Twenty-one focused suites passed. They cover exact conversion, wire plans,
 partial writes, lost start, poll and stop replies, expiry while a poll is
 queued or in flight, zero-byte recovery and retained pause/stop results.
 The Arduino and ESP-IDF fake ports exercise the ordinary routes. The
 installed consumers compile the public velocity API.
+
+Windows quick verification passed all 139 CTest suites, both source and
+installed consumers and both codec-only symbol checks. All four local Arduino
+builds passed.
+
+The [implementation commit](https://github.com/janhavelka/MotorControl-RS/commit/d45f434f9e6e999695e7bdb6826e62dd371d450e)
+passed native GCC and Clang, all four Arduino environments, and the ESP-IDF
+5.5.5 S3/S2 targets in [exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46827599786).
 
 FieldCore `b5ab02a9` retains its independent ESS module and bus owner.
 The LC sequence shares exact motor-unit arithmetic and owner concepts with
