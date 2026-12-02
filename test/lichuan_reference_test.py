@@ -471,7 +471,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 15, "NOT_STARTED": 27, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 17, "NOT_STARTED": 25, "UNRESOLVED": 5, "UNSUPPORTED": 3})
         policy = self.ledger["wire_policy"]
         self.assertIn([176, 48], policy["fc03_runs"])
         self.assertIn([8, 2], policy["typed_pairs"])

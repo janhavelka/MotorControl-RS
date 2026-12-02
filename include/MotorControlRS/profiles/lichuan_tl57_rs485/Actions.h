@@ -20,17 +20,19 @@ struct ActionResponse {
     ActionEvent wire;
     bool cancelContinuation = false; ///< Settle any transmitted frame before cancelling unsent work.
 };
-struct ActionStepObservation {
+template<std::size_t Capacity>
+struct WireObservation {
     uint16_t reg = 0, value = 0;
     bool write = false;
     ReadEventKind event = ReadEventKind::FRAME;
-    uint8_t raw[19] = {}; ///< Full FC03 state or FC06 reply.
+    uint8_t raw[Capacity] = {};
     std::size_t length = 0, receivedLength = 0, txAccepted = 0;
     uint64_t earliestUs = 0, latestUs = 0, deliveredUs = 0;
     int32_t transportDetail = 0;
     bool qualified = false, responseConfirmed = false, txComplete = false, executionUnknown = false;
     Status status;
 };
+using ActionStepObservation = WireObservation<19>;
 struct ActionContext {
     ReadBinding binding;
     ActionRequest request;

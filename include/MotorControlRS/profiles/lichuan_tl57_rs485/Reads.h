@@ -28,6 +28,7 @@ struct ReadBinding {
     ReadTarget target;
     ActiveSerialTuple activeSerial;
     uint32_t configurationGeneration = 0, referenceGeneration = 0;
+    uint32_t serialGeneration = 0; ///< Optional host tuple epoch; distinguishes a change away and back.
 };
 
 /** Fixture facts supplied by the caller. A configured mode sampled at PA_100

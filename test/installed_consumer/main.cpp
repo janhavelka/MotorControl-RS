@@ -32,7 +32,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Codec.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
-#include <MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
@@ -307,6 +307,18 @@ int main() {
         Tl::StateObservation state;
         if (!Tl::advanceRead(read, response, 230) || !Tl::getState(read, state) || state.rawPosition != -1000 ||
             !Tl::stationaryEvidence(state, binding, 230, 100)) return 128;
+        Tl::MoveContext m; Tl::PositionCommand move; Tl::PositionPrerequisites facts;
+        facts.state = state; facts.binding = binding; facts.loop = Tl::LoopMode::OPEN; facts.externalTriggersInhibited = true;
+        facts.maximumRpm = 100; facts.minimumRampMs = 1; facts.maximumTravelPulses = 1000;
+        AxisConfig axis; axis.target = target; axis.generation = binding.referenceGeneration; axis.supportedRelativeBases = 2;
+        AxisReference ref; ref.target = target; ref.configurationGeneration = axis.generation; ref.nativeKnown = true;
+        ref.basis = RelativeBasis::COMMANDED; ref.nativePosition = state.rawPosition; ref.source = ScaleSource::READBACK;
+        ref.observedUs = state.earliestUs; ref.maximumAgeUs = 1000;
+        move.move.position.basis = ref.basis; move.move.position.configurationGeneration = axis.generation;
+        move.move.position.value = Rational(1000); move.move.speedRpm = 100; move.accelerationMs = move.decelerationMs = 10;
+        Tl::PreparedMove wire;
+        if (!Tl::prepareMove(m,move,axis,ref,facts,13,230,2000) || !Tl::nextMove(m,230,wire) ||
+            wire.function != 16 || wire.count != 2 || wire.reg != 55 || m.target.endpointNative != 0) return 130;
     }
     Lichuan_LC57BK_RS485::PreparedProbe lcProbe;
     Lichuan_LC57BK_RS485::ProbeObservation lcObservation;

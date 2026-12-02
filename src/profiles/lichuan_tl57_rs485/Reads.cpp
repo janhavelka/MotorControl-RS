@@ -127,7 +127,7 @@ bool sameReadBinding(const ReadBinding& a, const ReadBinding& b) noexcept {
     const auto& x = a.activeSerial;
     const auto& y = b.activeSerial;
     return ProbeDetail::sameTarget(a.target, b.target) && a.configurationGeneration == b.configurationGeneration &&
-        a.referenceGeneration == b.referenceGeneration && x.known == y.known && x.baud == y.baud &&
+        a.referenceGeneration == b.referenceGeneration && a.serialGeneration == b.serialGeneration && x.known == y.known && x.baud == y.baud &&
         x.dataBits == y.dataBits && x.parity == y.parity && x.stopBits == y.stopBits;
 }
 
