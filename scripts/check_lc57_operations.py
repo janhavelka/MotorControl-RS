@@ -51,7 +51,6 @@ READ_OPERATIONS = {
                     ("IMPLEMENTED", "read_state", "lc57 read state [address]", "typedReadQualifications")),
     **dict.fromkeys(("segment_records", "segment_position_mode", "segment_successor"),
                     ("PARTIAL", "read_segment", "lc57 read segment INDEX [address]", "typedProfileReadRoutes")),
-    "jog_profile": ("PARTIAL", "read_jog", "lc57 read jog [address]", "typedProfileReadRoutes"),
     "home_parameters": ("PARTIAL", "read_home", "lc57 read home [address]", "typedProfileReadRoutes"),
     "stationary": ("IMPLEMENTED", "stationary", "lc57 qualify ADDRESS stationary set|clear", "typedReadQualifications"),
 }
@@ -80,11 +79,31 @@ POSITION_OPERATIONS = {
     "segment_start": ("PARTIAL", "position_native", POSITION_NATIVE_SYNTAX, "nativePositionParity"),
     "position_target": ("PARTIAL", "position_common", POSITION_COMMON_SYNTAX, "commonPositionRoute"),
 }
+VELOCITY_SURFACE = {
+    "velocity_sequence": ("nextVelocity advanceVelocity serviceVelocity rebindVelocityStop ownedJog",
+                          ["nativeJogFrames", "jogUncertainty", "jogDeadlinesAndRebind"]),
+    "velocity_native": ("prepareNativeVelocity", ["nativeJogFrames", "jogGuards"]),
+    "velocity_common": ("prepareVelocity", ["commonVelocityMapping"]),
+}
+VELOCITY_ACTION_SURFACE = {
+    "jog_stop": ("prepareJogStop", ["pausedJog"]),
+    "pause": ("preparePause", ["pausedJog"]),
+}
+JOG_NATIVE_SYNTAX = ("lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS "
+                     "triggers-inhibited [inputs MASK VALUE] [ADDRESS]")
+VELOCITY_OPERATIONS = {
+    "jog_profile": ("PARTIAL", "velocity_native", JOG_NATIVE_SYNTAX, "jogConsoleParity"),
+    "jog_start": ("IMPLEMENTED", "velocity_native", JOG_NATIVE_SYNTAX, "jogConsoleParity"),
+    "jog_stop": ("IMPLEMENTED", "jog_stop", "lc57 stop normal [address]", "jogPauseAndInterrupt"),
+    "pause": ("PARTIAL", "pause", "lc57 pause [address]", "jogPauseAndInterrupt"),
+}
+OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
+TYPED_SURFACES = READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE | VELOCITY_ACTION_SURFACE
 
 
 def check_public_surface(surface):
     groups = {**CODEC_OPERATIONS, **HOST_HELPERS, "probe": "probeCapabilities prepareProbe checkProbe",
-              **{name: fields[0] for name, fields in {**READ_SURFACE, **ACTION_SURFACE, **POSITION_SURFACE}.items()}}
+              **{name: fields[0] for name, fields in TYPED_SURFACES.items()}}
     check_fields(surface, groups.keys(), set(), "LC57BK public surface")
     declared = {(path.relative_to(PUBLIC).as_posix(), symbol)
                 for path in PUBLIC.rglob("*.h") for symbol in public_functions(path)}
@@ -103,6 +122,10 @@ def check_public_surface(surface):
             header, test = "Actions.h", "test/lc57_actions_test.cpp"
         if name in POSITION_SURFACE:
             header, test = "Position.h", "test/lc57_position_test.cpp"
+        if name in VELOCITY_SURFACE:
+            header, test = "Velocity.h", "test/lc57_velocity_test.cpp"
+        if name in VELOCITY_ACTION_SURFACE:
+            header, test = "Actions.h", "test/lc57_velocity_test.cpp"
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -113,7 +136,7 @@ def check_public_surface(surface):
                 or not all(isinstance(case, str) and re.fullmatch(r"[a-zA-Z_]\w*", case) for case in cases)
                 or len(cases) != len(set(cases))):
             raise ValueError(f"{name}: missing or invalid native test evidence")
-        required = READ_SURFACE.get(name) or ACTION_SURFACE.get(name) or POSITION_SURFACE.get(name)
+        required = TYPED_SURFACES.get(name)
         if required and cases != required[1]:
             raise ValueError(f"{name}: missing required operation evidence")
         if test not in tests:
@@ -353,15 +376,15 @@ def check(ledger):
             route = expected["cli"]
             if not (ROOT / route["bench_test"]).is_file() or f"void {route['case']}()" not in source_text(ROOT / route["app_test"]):
                 raise ValueError("LC57BK probe CLI is missing its application or bench parity test")
-        if name in READ_OPERATIONS or name in POSITION_OPERATIONS:
-            implementation, api, syntax, case = (READ_OPERATIONS | POSITION_OPERATIONS)[name]
+        if name in OPERATION_ROUTES:
+            implementation, api, syntax, case = OPERATION_ROUTES[name]
             expected.update(implementation=implementation, native="PASS", api=api,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
         if name in ACTION_OPERATIONS:
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        if name in READ_OPERATIONS or name in ACTION_OPERATIONS or name in POSITION_OPERATIONS:
+        if name in OPERATION_ROUTES or name in ACTION_OPERATIONS:
             case = expected["cli"]["case"]
             app = source_text(ROOT / expected["cli"]["app_test"])
             if not re.search(rf"^void {case}\(\)", app, re.MULTILINE) or f"{case}();" not in app.partition("int main(")[2]:

@@ -314,6 +314,9 @@ uint32_t read(uint8_t address, LC57::ReadKind kind) {
 }
 void waitReadTx(unsigned previous) {
     for (unsigned i = 0; i < 8000 && hardware.writes == previous; ++i) step();
+    if (hardware.writes != previous + 1)
+        std::fprintf(stderr, "Expected write %u, count %u at %llu us, output [%s]\n", previous + 1,
+                     hardware.writes, static_cast<unsigned long long>(hardware.time), Serial.output.c_str());
     assert(hardware.writes == previous + 1);
 }
 void readReply(unsigned previous, uint16_t start, uint8_t count, std::initializer_list<uint16_t> words) {
@@ -570,8 +573,8 @@ void retireAction(uint32_t id) {
     assert(!copyLc57ActionResult(id, unchanged) && unchanged.action.operationId == 987);
 }
 void actionReply(const std::vector<uint8_t>& bytes) {
-    scheduleReply(std::max(hardware.time, hardware.writeStarted + 8 * uint64_t(hardware.txCharacterUs)) + 4000,
-                  bytes, hardware.txCharacterUs);
+    scheduleReply(std::max(hardware.time, hardware.writeStarted + hardware.tx.size() * uint64_t(hardware.txCharacterUs)) +
+                  4000, bytes, hardware.txCharacterUs);
 }
 void writeFrame(unsigned previous, uint8_t address, uint16_t reg, uint16_t value) {
     waitReadTx(previous);
@@ -783,8 +786,7 @@ void positionStage(unsigned previous, uint16_t mode = 0x80, uint16_t low = 0x234
         static_cast<uint8_t>(mode >> 8), static_cast<uint8_t>(mode),
         static_cast<uint8_t>(low >> 8), static_cast<uint8_t>(low), static_cast<uint8_t>(high >> 8),
         static_cast<uint8_t>(high), 0, 60, 0, 100, 0, 200}));
-    scheduleReply(std::max(hardware.time, hardware.writeStarted + hardware.tx.size() * uint64_t(hardware.txCharacterUs)) + 4000,
-                  frame({2, 16, 0x26, 0x38, 0, 6}), hardware.txCharacterUs);
+    actionReply(frame({2, 16, 0x26, 0x38, 0, 6}));
     readReply(previous + 1, 0x2638, 7, {mode, low, high, 60, 100, 200, 54321});
     writeFrame(previous + 2, 2, 0x2402, 0);
     actionReply(hardware.tx);
@@ -1006,6 +1008,383 @@ void commonPositionRoute() {
     }
 }
 
+void jogStage(unsigned previous, uint16_t speed = 50) {
+    waitReadTx(previous);
+    assert(hardware.tx == frame({2, 16, 0x24, 9, 0, 3, 6,
+        static_cast<uint8_t>(speed >> 8), static_cast<uint8_t>(speed), 0, 100, 0, 100}));
+    actionReply(frame({2, 16, 0x24, 9, 0, 3}));
+}
+
+Probe::Lc57VelocityCommand jogCommand() {
+    Probe::Lc57VelocityCommand request;
+    request.native.direction = LC57::JogDirection::POSITIVE;
+    request.native.speedWord = 50;
+    request.native.accelerationMs = request.native.decelerationMs = 100;
+    request.native.durationUs = 200000;
+    request.native.ramp = VelocityRamp::VERIFIED_CONFIGURED;
+    request.native.stop.behavior = StopBehavior::PROFILE_NORMAL;
+    request.facts.inputTriggerInhibited = true;
+    request.facts.maximumSpeedWord = 500;
+    request.facts.minimumRampMs = 50;
+    request.options.stopDispatchWindowUs = 2500000;
+    return request;
+}
+
+uint32_t doJog(Probe::Lc57VelocityCommand request = jogCommand()) {
+    const auto selected = target(2);
+    LC57::VelocityPrerequisites current;
+    assert(inspectLc57VelocityPrerequisites(selected, current));
+    request.facts.binding = current.binding;
+    uint32_t id = 0;
+    assert(submitLc57Velocity(selected, request, id) && id);
+    return id;
+}
+
+const LC57::VelocityContext& jogContext(uint32_t id) {
+    const auto* record = lc57Record(*app, id);
+    assert(record && record->velocity);
+    return record->velocity->velocity;
+}
+
+Probe::Lc57VelocityResult finishJog(uint32_t id) {
+    Probe::Lc57VelocityResult result;
+    for (unsigned i = 0; i < 250000; ++i) {
+        if (copyLc57VelocityResult(id, result)) return result;
+        step();
+    }
+    assert(false && "LC57BK jog did not terminate");
+    return result;
+}
+
+void retireJog(uint32_t id) {
+    assert(!releaseOperation(id) && acknowledgeLc57VelocityDelivery(id) && releaseOperation(id));
+    Probe::Lc57VelocityResult untouched;
+    untouched.velocity.operationId = 987;
+    assert(!copyLc57VelocityResult(id, untouched) && untouched.velocity.operationId == 987);
+}
+
+void qualifyJog(bool status = false) {
+    command("@401 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    if (status) { command("@402 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true"); }
+}
+
+unsigned jogStart(unsigned previous = 0, bool qualified = false, uint16_t value = 0x38) {
+    readReply(previous++, 0x001F, 10, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    readReply(previous++, 0x030B, 1, {0});
+    if (qualified) readReply(previous++, 0x2401, 1, {0x8001});
+    jogStage(previous++);
+    readReply(previous++, 0x2409, 3, {50, 100, 100});
+    writeFrame(previous++, 2, 0x2402, value);
+    return previous;
+}
+
+void settleJogRequest(uint32_t id) {
+    const auto* record = lc57Record(*app, id);
+    assert(record);
+    for (unsigned i = 0; i < 8000 && record->requestId.owner; ++i) step();
+    assert(!record->requestId.owner);
+}
+
+void serviceUntil(uint64_t until) {
+    for (unsigned i = 0; i < 250000 && hardware.time < until; ++i) step();
+    assert(hardware.time >= until);
+    serviceApplication();
+}
+
+void jogConsoleParity() {
+    for (unsigned route = 0; route < 4; ++route) {
+        const bool common = route >= 2;
+        const bool console = route % 2 == 1;
+        fresh(); changeBaud(38400); writeResponseConfirmed = true;
+        qualifyJog(common);
+        command("@403 lc57 jog native pos 50 100 100 0 500 50 triggers-inhibited 2");
+        contains("\"ok\":false");
+        command("@404 lc57 jog segment 0 pos 2"); contains("\"ok\":false");
+        command("@405 lc57 resume 2"); contains("unsupported");
+        assert(!hardware.writes);
+        uint32_t id;
+        if (!console) {
+            auto requested = jogCommand();
+            if (common) {
+                const auto selected = target(2);
+                requested.common = true;
+                requested.axis.target = selected.target;
+                requested.axis.generation = selected.coordinateGeneration;
+                requested.velocity.configurationGeneration = selected.coordinateGeneration;
+                requested.velocity.value = Rational(-25);
+                requested.velocity.ramp = requested.native.ramp;
+                requested.velocity.durationUs = requested.native.durationUs;
+                requested.velocity.stop = requested.native.stop;
+                requested.facts.rawWordsPerRpm = UnitScale(2, 1, ScaleSource::QUALIFIED);
+            }
+            id = doJog(requested);
+        } else {
+            command(!common ?
+                "@406 lc57 jog native pos 50 100 100 200 500 50 triggers-inhibited 2" :
+                "@406 lc57 jog rpm neg 25 100 100 200 500 50 2 qualified triggers-inhibited 2");
+            contains("accepted");
+            id = app->latestOperationId;
+        }
+        Probe::Lc57VelocityResult pending;
+        assert(!copyLc57VelocityResult(id, pending) && !acknowledgeLc57VelocityDelivery(id));
+        command("@407 result " + std::to_string(id)); contains("\"pending\":true");
+        unsigned writes = jogStart(0, common, common ? 0x58 : 0x38);
+        actionReply(hardware.tx);
+        readReply(writes++, 0x2401, 1, {0x8011});
+        settleJogRequest(id);
+        const auto due = jogContext(id).stopDueUs;
+        assert(jogContext(id).state == ActionState::ACTIVE && jogContext(id).needsStop);
+        assert(hardware.time < due);
+        advanceHardware(due); serviceApplication();
+        writeFrame(writes++, 2, 0x2402, 0);
+        assert(hardware.writeStarted >= due);
+        actionReply(hardware.tx);
+        const auto result = finishJog(id);
+        assert(result.velocity.state == ActionState::SUCCEEDED && result.velocity.outcome == ActionOutcome::ACKNOWLEDGED);
+        assert(result.velocity.execution == ActionExecution::ACKNOWLEDGED &&
+               result.velocity.stopExecution == ActionExecution::ACKNOWLEDGED);
+        assert(!result.velocity.needsStop && result.velocity.completion == ActionCompletion::NOT_OBSERVED);
+        assert(result.velocity.observationKnown && result.velocity.rawStatus == 0x8011);
+        assert(result.velocity.flags.decoded == common && result.velocity.flags.speedReached == common);
+        assert(result.velocity.stopDueUs == due && hardware.writes == writes);
+        if (!console) retireJog(id);
+        else {
+            for (unsigned i = 0; i < 1200; ++i) step();
+            contains("\"type\":\"lc57_velocity\""); contains("\"completion\":\"not_observed\"");
+            command("@408 release " + std::to_string(id)); contains("done");
+        }
+    }
+}
+
+void jogLossRetention() {
+    for (unsigned loss = 0; loss < 3; ++loss) {
+        fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
+        const auto id = doJog();
+        unsigned writes = jogStart();
+        if (loss) actionReply(hardware.tx);
+        if (loss == 1) {
+            waitReadTx(writes++);
+            assert(hardware.tx == frame({2, 3, 0x24, 1, 0, 1}));
+        }
+        if (loss == 2) {
+            settleJogRequest(id);
+            advanceHardware(jogContext(id).stopDueUs); serviceApplication();
+        }
+        const uint64_t deadline = jogContext(id).deadlineUs;
+        const uint64_t due = jogContext(id).stopDueUs;
+        for (unsigned i = 0; i < 250000 && hardware.writes == writes && hardware.time < deadline; ++i) step();
+        writeFrame(writes++, 2, 0x2402, 0);
+        if (loss < 2) actionReply(hardware.tx);
+        const auto result = finishJog(id);
+        assert(result.velocity.state == ActionState::FAILED);
+        assert(result.velocity.execution == (loss ? ActionExecution::ACKNOWLEDGED : ActionExecution::UNKNOWN));
+        assert(result.velocity.stopExecution == (loss < 2 ? ActionExecution::ACKNOWLEDGED : ActionExecution::UNKNOWN));
+        assert(result.velocity.completion == ActionCompletion::NOT_OBSERVED && result.velocity.needsStop == (loss == 2));
+        assert(result.velocity.stopDueUs == due && result.velocity.deadlineUs == deadline);
+        for (unsigned i = 0; i < 12000; ++i) step();
+        assert(hardware.writes == writes);
+        if (loss < 2) {
+            retireJog(id);
+        } else {
+            assert(result.stopRequired && !result.recoveryOperationId && !releaseOperation(id));
+            command("@414 recover"); contains("accepted");
+            for (unsigned i = 0; i < 250000 && app->owner.recovering(); ++i) step();
+            assert(!app->owner.recovering() && !app->owner.needsRecovery() && hardware.writes == writes);
+            command("@415 lc57 stop normal 2"); contains("unsupported");
+            assert(hardware.writes == writes);
+            const auto emergencyId = doAction(2, emergency());
+            writeFrame(writes, 2, 0x2402, 0x40); actionReply(hardware.tx);
+            assert(finishAction(emergencyId).action.execution == ActionExecution::ACKNOWLEDGED);
+            const auto settled = finishJog(id);
+            assert(settled.velocity.stopExecution == ActionExecution::UNKNOWN && settled.velocity.needsStop);
+            assert(!settled.stopRequired && settled.settledStopId == emergencyId);
+            retireJog(id);
+            retireAction(emergencyId);
+        }
+    }
+}
+
+void jogStopRecovery(bool emit = false) {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
+    const auto id = doJog();
+    const unsigned before = jogStart();
+    actionReply(hardware.tx);
+    settleJogRequest(id);
+    const auto due = jogContext(id).stopDueUs;
+    const auto dispatch = jogContext(id).stopDispatchDeadlineUs;
+    const auto deadline = jogContext(id).deadlineUs;
+    advanceHardware(due); serviceApplication();
+    scheduleReply(hardware.time + 1000, std::vector<uint8_t>(120, 0x55), hardware.txCharacterUs, 1000);
+    for (unsigned i = 0; i < 250000 && hardware.time < deadline && hardware.writes == before; ++i) step();
+    writeFrame(before, 2, 0x2402, 0);
+    actionReply(hardware.tx);
+    const auto result = finishJog(id);
+    assert(result.velocity.stopDueUs == due && result.velocity.stopDispatchDeadlineUs == dispatch &&
+           result.velocity.deadlineUs == deadline);
+    assert(result.velocity.stopRebound && result.velocity.stopExecution == ActionExecution::ACKNOWLEDGED);
+    assert(!result.velocity.needsStop && result.velocity.completion == ActionCompletion::NOT_OBSERVED);
+    assert(result.recoveryOperationId && result.recovery.outcome == Rtu::RecoveryOutcome::RECOVERED);
+    assert(result.stopBeforeRecoveryKnown && result.stopBeforeRecoveryReason == Rtu::Reason::BUS_TIMEOUT);
+    for (unsigned i = 0; i < 12000; ++i) step();
+    assert(hardware.writes == before + 1);
+    if (emit) {
+        command("@130 result " + std::to_string(id)); contains("\"stop_rebound\":true");
+        std::fputs(Serial.output.c_str(), stdout);
+    }
+    retireJog(id);
+    if (emit) return;
+
+    fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
+    auto shortWindow = jogCommand();
+    shortWindow.options.stopDispatchWindowUs = 50000;
+    const auto missed = doJog(shortWindow);
+    const unsigned started = jogStart();
+    actionReply(hardware.tx);
+    settleJogRequest(missed);
+    const auto lastDispatch = jogContext(missed).stopDispatchDeadlineUs;
+    advanceHardware(lastDispatch + 1); serviceApplication();
+    const auto expired = finishJog(missed);
+    assert(expired.velocity.serviceMissed && expired.stopRequired && expired.velocity.needsStop);
+    assert(expired.velocity.state == ActionState::FAILED && expired.velocity.stopExecution == ActionExecution::NOT_TRANSMITTED);
+    assert(expired.velocity.completion == ActionCompletion::NOT_OBSERVED && hardware.writes == started);
+    assert(!releaseOperation(missed));
+    const auto emergencyId = doAction(2, emergency());
+    writeFrame(started, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(emergencyId).action.execution == ActionExecution::ACKNOWLEDGED);
+    const auto reconciled = finishJog(missed);
+    assert(!reconciled.stopRequired && reconciled.settledStopId == emergencyId && reconciled.velocity.needsStop);
+    retireJog(missed);
+    retireAction(emergencyId);
+}
+
+void jogPollDispatch() {
+    for (bool queuedPoll : {false, true}) {
+        fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
+        auto request = jogCommand();
+        request.options.pollIntervalUs = 100000;
+        const auto id = doJog(request);
+        unsigned writes = jogStart();
+        actionReply(hardware.tx);
+        settleJogRequest(id);
+        const auto stopDue = jogContext(id).stopDueUs;
+        if (queuedPoll) {
+            const auto pollDue = jogContext(id).eligibleUs;
+            serviceUntil(pollDue - 10000);
+            const auto other = submit(3);
+            waitReadTx(writes++);
+            assert(hardware.tx == frame({3, 3, 0, 0x10, 0, 1}));
+            assert(hardware.time < pollDue);
+            serviceUntil(pollDue + 1);
+            const auto pollRequest = lc57Record(*app, id)->requestId;
+            assert(pollRequest.owner && !app->owner.txAccepted(pollRequest));
+            serviceUntil(stopDue);
+            assert(hardware.writes == writes);
+            reply(3, frame({3, 3, 2, 0x03, 0xE8}));
+            assert(finish(other).observation.outcome == ProbeOutcome::RESPONDER);
+            ackRelease(other);
+        } else {
+            waitReadTx(writes++);
+            assert(hardware.tx == frame({2, 3, 0x24, 1, 0, 1}));
+            scheduleReply(stopDue + 1000, frame({2, 3, 2, 0x80, 0x11}), hardware.txCharacterUs);
+            // The poll was dispatched in time. Its late closure is settled before stop.
+            serviceUntil(stopDue);
+            assert(hardware.writes == writes);
+        }
+        writeFrame(writes++, 2, 0x2402, 0);
+        actionReply(hardware.tx);
+        const auto result = finishJog(id);
+        if (result.velocity.outcome != ActionOutcome::ACKNOWLEDGED || result.velocity.needsStop)
+            std::fprintf(stderr,
+                "Jog poll queued=%d outcome=%u stop=%u missed=%d status=%s stopStatus=%s due=%llu started=%llu closed=%llu now=%llu\n",
+                queuedPoll, static_cast<unsigned>(result.velocity.outcome), static_cast<unsigned>(result.velocity.stopOutcome),
+                result.velocity.serviceMissed, result.velocity.status.msg, result.velocity.stopStatus.msg,
+                static_cast<unsigned long long>(stopDue), static_cast<unsigned long long>(hardware.writeStarted),
+                static_cast<unsigned long long>(result.velocity.lastObservation.latestUs),
+                static_cast<unsigned long long>(hardware.time));
+        assert(result.velocity.outcome == ActionOutcome::ACKNOWLEDGED && !result.velocity.needsStop);
+        assert(result.velocity.polls == (queuedPoll ? 0 : 1));
+        if (!queuedPoll) assert(result.velocity.lastObservation.latestUs > stopDue);
+        assert(result.velocity.stopDueUs == stopDue && hardware.writeStarted >= stopDue);
+        assert(hardware.writes == writes);
+        retireJog(id);
+    }
+}
+
+void jogPauseAndInterrupt() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
+    const auto queued = doJog();
+    const auto priority = doAction(2, emergency());
+    writeFrame(0, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    const auto original = finishJog(queued);
+    assert(original.interruptingStopId == priority && !original.stopRequired);
+    assert(original.velocity.outcome == ActionOutcome::CANCELLED &&
+        original.velocity.execution == ActionExecution::NOT_TRANSMITTED && !original.velocity.needsStop);
+    assert(finishAction(priority).interruptedOperationId == queued && hardware.writes == 1);
+    retireJog(queued);
+    retireAction(priority);
+
+    for (bool localCancel : {false, true}) {
+        fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog();
+        auto request = jogCommand();
+        request.options.pollIntervalUs = 100000;
+        const auto id = doJog(request);
+        const auto before = jogStart();
+        actionReply(hardware.tx);
+        settleJogRequest(id);
+        command("@409 lc57 pause 2"); contains("unsupported");
+        if (localCancel) {
+            assert(cancelLc57Velocity(id));
+            const auto cancelled = finishJog(id);
+            assert(cancelled.velocity.outcome == ActionOutcome::CANCELLED && cancelled.velocity.needsStop);
+            assert(cancelled.velocity.stopExecution == ActionExecution::NOT_TRANSMITTED);
+            assert(cancelled.stopRequired && !releaseOperation(id));
+        }
+        assert(hardware.writes == before);
+        command("@410 lc57 stop normal 2"); contains("accepted");
+        const auto stop = app->latestOperationId;
+        writeFrame(before, 2, 0x2402, 0);
+        actionReply(hardware.tx);
+        const auto stopped = finishAction(stop);
+        assert(stopped.action.execution == ActionExecution::ACKNOWLEDGED && stopped.action.completion == ActionCompletion::NOT_OBSERVED);
+        assert(stopped.interruptedOperationId == id);
+        const auto interrupted = finishJog(id);
+        assert(interrupted.velocity.outcome == ActionOutcome::CANCELLED);
+        assert(interrupted.velocity.needsStop && interrupted.velocity.completion == ActionCompletion::NOT_OBSERVED);
+        assert(!interrupted.stopRequired && interrupted.interruptingStopId == stop && interrupted.settledStopId == stop);
+        assert(hardware.writes == before + 1);
+        retireJog(id);
+    }
+
+    fresh(); changeBaud(38400); writeResponseConfirmed = true; qualifyJog(true);
+    auto move = positionCommand();
+    move.position.completion = LC57::MoveCompletion::NATIVE_COMPLETE;
+    move.options.pollIntervalUs = 100000;
+    const auto id = doPosition(move);
+    positionPreflight(0, true);
+    positionStage(4);
+    writeFrame(7, 2, 0x2402, 0x17); actionReply(hardware.tx);
+    settleJogRequest(id);
+    command("@411 lc57 pause 2"); contains("accepted");
+    const auto pause = app->latestOperationId;
+    writeFrame(8, 2, 0x2402, 0x80);
+    actionReply(hardware.tx);
+    const auto paused = finishAction(pause);
+    assert(paused.action.execution == ActionExecution::ACKNOWLEDGED &&
+           paused.action.completion == ActionCompletion::NOT_OBSERVED);
+    assert(paused.interruptedOperationId == id);
+    assert(finishPosition(id).pauseActionId == pause && finishPosition(id).stopRequired);
+    command("@412 lc57 resume 2"); contains("unsupported");
+    command("@413 lc57 stop normal 2"); contains("unsupported");
+    assert(hardware.writes == 9);
+    const auto stop = doAction(2, emergency());
+    writeFrame(9, 2, 0x2402, 0x40); actionReply(hardware.tx);
+    assert(finishAction(stop).action.execution == ActionExecution::ACKNOWLEDGED);
+    const auto settled = finishPosition(id);
+    assert(settled.move.completion == LC57::PositionCompletion::UNOBSERVED);
+    assert(!settled.stopRequired && settled.pauseActionId == pause && settled.settledStopId == stop);
+    assert(hardware.writes == 10);
+}
+
 void fixtures() {
     fresh(); changeBaud(38400);
     for (unsigned i = 0; i < 120; ++i) step(); // Drain the interactive startup banner.
@@ -1066,6 +1445,23 @@ void fixtures() {
     command("@127 result " + std::to_string(move)); contains("\"completion\":\"unobserved\"");
     std::fputs(Serial.output.c_str(), stdout);
     retirePosition(move);
+
+    qualifyJog();
+    const unsigned start = hardware.writes;
+    const auto jog = doJog();
+    command("@128 result " + std::to_string(jog)); contains("\"pending\":true");
+    std::fputs(Serial.output.c_str(), stdout);
+    const unsigned before = jogStart(start);
+    actionReply(hardware.tx);
+    readReply(before, 0x2401, 1, {0x8011});
+    settleJogRequest(jog);
+    advanceHardware(jogContext(jog).stopDueUs); serviceApplication();
+    writeFrame(before + 1, 2, 0x2402, 0); actionReply(hardware.tx);
+    assert(finishJog(jog).velocity.outcome == ActionOutcome::ACKNOWLEDGED);
+    command("@129 result " + std::to_string(jog)); contains("\"completion\":\"not_observed\"");
+    std::fputs(Serial.output.c_str(), stdout);
+    retireJog(jog);
+    jogStopRecovery(true);
 }
 }
 
@@ -1088,4 +1484,9 @@ int main(int argc, char** argv) {
     positionPriorityStop();
     positionFailureRetention();
     commonPositionRoute();
+    jogConsoleParity();
+    jogLossRetention();
+    jogStopRecovery();
+    jogPollDispatch();
+    jogPauseAndInterrupt();
 }

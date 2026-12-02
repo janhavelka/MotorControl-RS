@@ -34,6 +34,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Types.h>
@@ -287,6 +288,16 @@ int main() {
         if (!Lc::prepareNativeMove(move, position, facts, 4, ActionOptions(), 100, 1000) ||
             !Lc::nextMove(move, 100, first) || first.function != 3 || first.reg != 0x0010 ||
             first.count != 1 || first.length != 8) return 115;
+        Lc::VelocityPrerequisites jogFacts; jogFacts.binding = actionBinding; jogFacts.qualification = facts.qualification;
+        jogFacts.inputTriggerInhibited = true; jogFacts.maximumSpeedWord = 100; jogFacts.minimumRampMs = 50;
+        Lc::JogCommand jog; jog.direction = Lc::JogDirection::POSITIVE; jog.speedWord = 50;
+        jog.accelerationMs = jog.decelerationMs = 100; jog.durationUs = 10000;
+        jog.ramp = VelocityRamp::VERIFIED_CONFIGURED; jog.stop.behavior = StopBehavior::PROFILE_NORMAL;
+        Lc::VelocityContext bounded;
+        Lc::PreparedVelocity audit;
+        if (!Lc::prepareNativeVelocity(bounded, jog, jogFacts, 5, Lc::VelocityOptions(), 100, 100000) ||
+            !Lc::nextVelocity(bounded, 100, audit) || audit.function != 3 || audit.reg != 0x001F ||
+            audit.count != 10 || audit.length != 8) return 116;
     }
     ReadContext operation;
     if (!prepareIdentity(operation, target, 3, 100, 1000)) return 1;

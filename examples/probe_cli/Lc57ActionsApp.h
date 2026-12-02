@@ -1,24 +1,55 @@
 // SPDX-License-Identifier: MIT
 // Included by Lc57App.h inside the owner task.
 
+App::Lc57Record* lc57MotionRecord(App& a, uint8_t address) {
+    for (auto& record : a.lc57)
+        if (record.axisReserved && record.address == address && (record.velocity || record.position)) return &record;
+    return nullptr;
+}
+
+bool lc57PauseAllowed(const App& a, const App::Lc57Record* motion) {
+    if (!motion || !motion->position || motion->settled || motion->position->stopRequired) return false;
+    const auto& move = motion->position->move;
+    return move.execution == MotorControlRS::ActionExecution::ACKNOWLEDGED ||
+        (move.phase == LC57::MovePhase::START && a.owner.txAccepted(motion->requestId));
+}
+
+LC57::JogOwnership lc57JogOwnership(const App::Lc57Record* motion) {
+    if (!motion || !motion->velocity) return LC57::JogOwnership();
+    const auto& velocity = motion->velocity->velocity;
+    auto witness = LC57::ownedJog(velocity);
+    if (motion->velocity->normalStopMayHaveTransmitted ||
+        (velocity.phase == LC57::VelocityPhase::STOPPING && motion->requestId.owner))
+        witness.stopMayHaveTransmitted = true;
+    return witness;
+}
+
 Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& target,
         const Probe::Lc57ActionCommand& requested, bool programmatic, uint32_t& operation) {
     using MotorControlRS::ActionKind;
     using MotorControlRS::Err;
     using MotorControlRS::StopBehavior;
     using MotorControlRS::DeviceQueue;
-    const bool stop = requested.kind == ActionKind::STOP;
-    const bool reset = requested.kind == ActionKind::CLEAR_ALARM;
-    if (!stop && !reset && requested.kind != ActionKind::CLEAR_POSITION) return Probe::Action::UNSUPPORTED;
+    const bool pause = requested.nativeAction == LC57::NativeActionKind::PAUSE;
+    if (!pause && requested.nativeAction != LC57::NativeActionKind::COMMON) return Probe::Action::UNSUPPORTED;
+    const bool stop = !pause && requested.kind == ActionKind::STOP;
+    const bool normal = stop && requested.stop.behavior == StopBehavior::PROFILE_NORMAL;
+    const bool reset = !pause && requested.kind == ActionKind::CLEAR_ALARM;
+    const bool clear = !pause && requested.kind == ActionKind::CLEAR_POSITION;
+    if (!pause && !stop && !reset && !clear) return Probe::Action::UNSUPPORTED;
     if ((!reset && requested.allowEnableChange) || (!stop && (requested.stop.behavior != StopBehavior::UNSPECIFIED ||
          requested.stop.deviceQueue != DeviceQueue::UNSPECIFIED || requested.stop.customDeceleration)))
         return Probe::Action::INVALID;
     HostTiming timing;
     App::Lc57Record* record = nullptr;
-    const auto admission = lc57Admission(a, target, timing, record, stop);
+    auto* motion = lc57MotionRecord(a, target.target.address);
+    if (pause && (!lc57PauseAllowed(a, motion) || !writeResponseConfirmed)) return Probe::Action::UNSUPPORTED;
+    const auto witness = normal ? lc57JogOwnership(motion) : LC57::JogOwnership();
+    if (normal && (!witness.mayBeActive || witness.stopMayHaveTransmitted)) return Probe::Action::UNSUPPORTED;
+    const auto admission = lc57Admission(a, target, timing, record, stop, pause);
     if (admission != Probe::Action::OK) return admission;
     if (!stop && !lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
-    if (requested.kind == ActionKind::CLEAR_POSITION && target.coordinateGeneration == UINT32_MAX)
+    if (clear && target.coordinateGeneration == UINT32_MAX)
         return Probe::Action::IDS_EXHAUSTED;
     const uint64_t budget = reset ? LC57::ACTION_MAX_STEPS * uint64_t(REQUEST_US) :
         stop ? 2 * uint64_t(REQUEST_US) : REQUEST_US;
@@ -27,7 +58,9 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
     const auto binding = lc57ActionBinding(target);
     const auto* facts = lc57Facts(a, target.target.address);
     auto& action = record->action.action;
-    const auto prepared = stop ?
+    const auto prepared = pause ? LC57::preparePause(action, binding, a.nextOperationId, now, now + budget) :
+        normal ? LC57::prepareJogStop(action, binding, a.nextOperationId, requested.stop, witness, now, now + budget) :
+        stop ?
         LC57::prepareStop(action, binding, a.nextOperationId, requested.stop, now, now + budget) :
         reset ? LC57::prepareAlarmReset(action, binding, a.nextOperationId, requested.allowEnableChange,
                 now, now + budget, facts ? &facts->qualification : nullptr) :
@@ -44,11 +77,20 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
     bindLc57Record(a, *record, target, command, programmatic, work.deadlineUs, id, operation);
     record->actionOperation = true;
     record->action.coordinateGenerationAfter = target.coordinateGeneration;
+    if (pause) {
+        record->action.interruptedOperationId = motion->operationId;
+        motion->position->pauseActionId = operation;
+        motion->position->stopRequired = true;
+        motion->cancelRequested = true;
+        a.owner.cancelUnsent(motion->requestId, now);
+    }
     if (stop) for (std::size_t i = 0; i < LC57_RECORDS; ++i) {
         auto& interrupted = a.lc57[i];
         if (!interrupted.axisReserved || interrupted.address != record->address) continue;
-        record->action.interruptedOperationId = interrupted.operationId;
-        if (interrupted.position) interrupted.position->interruptingStopId = operation;
+        if (!record->action.interruptedOperationId || &interrupted == motion)
+            record->action.interruptedOperationId = interrupted.operationId;
+        if (interrupted.velocity) interrupted.velocity->interruptingStopId = operation;
+        else if (interrupted.position) interrupted.position->interruptingStopId = operation;
         else if (interrupted.actionOperation) interrupted.action.interruptingStopId = operation;
         else if (interrupted.typed) interrupted.read.interruptingStopId = operation;
         else interrupted.result.interruptingStopId = operation;
@@ -77,13 +119,31 @@ void settleLc57Action(App& a, App::Lc57Record& record) {
             a.lc57Generations[record.address] = lc57Generation(a, record.address) + 1;
         break;
     }
+    if (lc57Stop(record)) {
+        auto* motion = lc57Record(a, result.interruptedOperationId);
+        const auto& stopEvidence = result.action.observations[0];
+        if (motion && motion->velocity && result.action.controlWord == 0 &&
+            (stopEvidence.txAccepted || stopEvidence.executionUnknown))
+            motion->velocity->normalStopMayHaveTransmitted = true;
+        const bool acknowledged = result.action.execution == MotorControlRS::ActionExecution::ACKNOWLEDGED;
+        if (acknowledged && motion && motion->velocity) {
+            motion->velocity->settledStopId = record.operationId;
+            motion->velocity->stopRequired = false;
+            if (motion->settled) motion->axisReserved = false;
+        } else if (acknowledged && motion && motion->position) {
+            motion->position->settledStopId = record.operationId;
+            motion->position->stopRequired = false;
+            if (motion->settled) motion->axisReserved = false;
+        }
+    }
     record.settled = true; record.axisReserved = false;
 }
 
 void cancelInvalidLc57(App& a, uint64_t now) {
     for (auto& record : a.lc57) {
         if (!record.operationId || record.settled || !record.requestId.owner) continue;
-        if (!currentLc57(a, record) || (record.actionOperation &&
+        const bool current = currentLc57(a, record) || (record.velocity && lc57VelocityContinuesAfterRecovery(a, record));
+        if (!current || (record.actionOperation &&
             (now >= record.action.action.dispatchDeadlineUs || a.owner.needsRecovery())) ||
             (record.position && a.owner.needsRecovery()))
             a.owner.cancelUnsent(record.requestId, now);

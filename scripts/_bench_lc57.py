@@ -165,6 +165,8 @@ def check_action(item, pending):
 
     plans = {
         "emergency_stop": ((0x2402, 0x40, True),),
+        "normal_stop": ((0x2402, 0, True),),
+        "pause": ((0x2402, 0x80, True),),
         "position_zero": ((0x2402, 0x21, True),),
         "alarm_reset": ((0x0008, 0, False), (0x001E, 0, False), (0x0008, 0, True), (0x0008, 1, True), (0x2401, 0, False)),
     }
@@ -172,6 +174,10 @@ def check_action(item, pending):
     require(item.get("profile") == PROFILE and item.get("pending") is pending
             and bounded(address, 247) and address and isinstance(kind, str) and kind in plans,
             "wrong family, address, kind or lifecycle")
+    if kind in ("pause", "normal_stop"):
+        interrupted = item.get("interrupted_operation_id")
+        require(bounded(interrupted, 0xFFFFFFFF) and interrupted
+                and interrupted != item.get("operation_id"), "missing owned-motion correlation")
     for key in ("binding_generation", "configuration_generation"):
         require(bounded(item.get(key), 0xFFFFFFFF) and item[key], "missing binding")
     dispatch, deadline = item.get("dispatch_deadline_us"), item.get("deadline_us")
@@ -216,6 +222,37 @@ def check_action(item, pending):
         changed = item.get("coordinate_may_have_changed")
         require(type(changed) is bool and bounded(before, 0xFFFFFFFF) and bounded(after, 0xFFFFFFFF)
                 and before and after == before + int(changed), "wrong coordinate invalidation")
+
+
+def check_motion_writes(item, execution_states, plan, require):
+    """Validate the retained FC10/FC06 replies in wire order."""
+    def bounded(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    writes = item.get("writes")
+    require(isinstance(writes, list) and len(writes) == len(plan), "missing write evidence")
+    for step, execution, (function, first, count, value, tx_length) in zip(writes, execution_states, plan):
+        if step is None:
+            require(execution == "not_transmitted" or (execution == "unknown" and item["outcome"] == "reply_error"),
+                    "write disposition lacks evidence")
+            continue
+        require(isinstance(step, dict) and (step.get("function"), step.get("first"), step.get("count"), step.get("value"))
+                == (function, first, count, value) and step.get("execution") == execution,
+                "write evidence mismatches the planned request")
+        raw_hex, received = step.get("rx_hex"), step.get("received_length")
+        require(isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,8}", raw_hex)
+                and bounded(received, 0, 65535) and len(raw_hex) == 2 * min(received, 8)
+                and bounded(step.get("tx_accepted"), 0, tx_length), "invalid write frame or transfer length")
+        if execution == "acknowledged":
+            raw = bytes.fromhex(raw_hex)
+            reply_word = count if function == 16 else value
+            require(step.get("status") == "OK" and step["tx_accepted"] == tx_length
+                    and all(step.get(key) is True for key in ("tx_complete", "qualified", "response_confirmed"))
+                    and bounded(step.get("earliest_us"), 0, item["deadline_us"])
+                    and bounded(step.get("latest_us"), step["earliest_us"], item["deadline_us"])
+                    and raw[:6] == bytes((item["address"], function, first >> 8, first & 255,
+                                         reply_word >> 8, reply_word & 255))
+                    and len(raw) == 8 and wire_crc(raw) == 0, "missing checked write acknowledgement")
 
 
 def check_position(item, pending):
@@ -269,30 +306,8 @@ def check_position(item, pending):
                                                  "unconfirmed_response", "observation_limit")
             and item.get("ok") is (outcome in ("acknowledged", "observed") and not stale),
             "invalid sequence disposition")
-    writes = item.get("writes")
-    require(isinstance(writes, list) and len(writes) == 3, "missing write evidence")
     plan = ((16, 0x2600 + 8 * slot, 6, 0, 21), (6, 0x2402, 1, 0, 8), (6, 0x2402, 1, 0x10 + slot, 8))
-    for step, execution, (function, first, count, value, tx_length) in zip(writes, (setup, clear, start), plan):
-        if step is None:
-            require(execution == "not_transmitted" or (execution == "unknown" and outcome == "reply_error"),
-                    "write disposition lacks evidence")
-            continue
-        require(isinstance(step, dict) and (step.get("function"), step.get("first"), step.get("count"), step.get("value"))
-                == (function, first, count, value) and step.get("execution") == execution,
-                "write evidence mismatches the planned request")
-        raw_hex, received = step.get("rx_hex"), step.get("received_length")
-        require(isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,8}", raw_hex)
-                and bounded(received, 0, 65535) and len(raw_hex) == 2 * min(received, 8)
-                and bounded(step.get("tx_accepted"), 0, tx_length), "invalid write frame or transfer length")
-        if execution == "acknowledged":
-            raw = bytes.fromhex(raw_hex)
-            reply_word = count if function == 16 else value
-            require(step.get("status") == "OK" and step["tx_accepted"] == tx_length
-                    and all(step.get(key) is True for key in ("tx_complete", "qualified", "response_confirmed"))
-                    and bounded(step.get("earliest_us"), 0, item["deadline_us"])
-                    and bounded(step.get("latest_us"), step["earliest_us"], item["deadline_us"])
-                    and raw[:6] == bytes((address, function, first >> 8, first & 255, reply_word >> 8, reply_word & 255))
-                    and len(raw) == 8 and wire_crc(raw) == 0, "missing checked write acknowledgement")
+    check_motion_writes(item, (setup, clear, start), plan, require)
     if outcome == "observed":
         require(start == "acknowledged" and admission_status and (admission_word & 0x23) == 1
                 and post_word is not None and (post_word & 0x26) == 4
@@ -312,3 +327,80 @@ def check_position(item, pending):
                 (completion == "native_complete" and policy == "target_arrival"
                  and start == "acknowledged" and post_low),
                 "failed move publishes excessive completion")
+
+
+def check_velocity(item, pending):
+    """Validate timed JOG records without converting an echo or status bit to rest."""
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 jog: " + message)
+
+    def bounded(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    address, kind, direction = (item.get(key) for key in ("address", "velocity_kind", "direction"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending
+            and bounded(address, 1, 247) and kind in ("native", "common")
+            and direction in ("positive", "negative"), "wrong family, address, direction or lifecycle")
+    duration, due, dispatch, deadline = (item.get(key) for key in
+                                          ("duration_us", "stop_due_us", "stop_dispatch_deadline_us", "deadline_us"))
+    require(bounded(duration, 1, 0xFFFFFFFF)
+            and all(bounded(value, duration, 0xFFFFFFFFFFFFFFFF) for value in (due, dispatch, deadline))
+            and due < dispatch < deadline, "invalid timed-stop window")
+    require(all(bounded(item.get(key), 1, 0xFFFFFFFF) for key in
+                ("binding_generation", "configuration_generation", "coordinate_generation", "poll_interval_us")),
+            "invalid binding or observation interval")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and
+                not any(key in item for key in ("outcome", "completion", "writes")), "pending record has terminal evidence")
+        return
+    require(bounded(item.get("speed_word"), 1, 3000) and bounded(item.get("polls"), 0, 64)
+            and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms")),
+            "invalid native jog profile")
+    outcomes = ("acknowledged", "reply_error", "transport_error", "cancelled", "deadline", "timing_unqualified",
+                "unconfirmed_response", "observation_limit")
+    outcome, stop_outcome, stale = (item.get(key) for key in ("outcome", "stop_outcome", "stale"))
+    require(outcome in outcomes and stop_outcome in ("none", *outcomes)
+            and type(stale) is bool and item.get("ok") is (outcome == "acknowledged" and not stale)
+            and item.get("completion") == "not_observed", "unsupported terminal claim")
+    setup, start, stop = (item.get(key) for key in ("setup_execution", "execution", "stop_execution"))
+    executions = ("not_transmitted", "acknowledged", "rejected", "unknown")
+    require(all(value in executions for value in (setup, start, stop))
+            and (start == "not_transmitted" or setup == "acknowledged")
+            and (stop == "not_transmitted" or start in ("acknowledged", "unknown")),
+            "invalid setup, start or stop order")
+    verified = item.get("stage_verified")
+    require(type(verified) is bool and (not verified or setup == "acknowledged")
+            and (start == "not_transmitted" or verified), "start lacks verified setup")
+    needs_stop, required, missed = (item.get(key) for key in ("needs_stop", "stop_required", "service_missed"))
+    settled = item.get("settled_stop_id")
+    require(type(needs_stop) is bool and type(required) is bool and type(missed) is bool
+            and bounded(settled, 0, 0xFFFFFFFF)
+            and needs_stop == (start in ("acknowledged", "unknown") and stop != "acknowledged")
+            and required == (needs_stop and not settled), "invalid stop obligation")
+    require((stop_outcome != "acknowledged" or stop == "acknowledged")
+            and (stop != "acknowledged" or stop_outcome in ("acknowledged", "cancelled"))
+            and (outcome != "acknowledged" or (start == stop == "acknowledged" and not missed)),
+            "success lacks attributed start and stop replies")
+    admission_status, raw_status, reached = (item.get(key) for key in
+                                              ("raw_admission_status", "raw_status", "speed_reached"))
+    require(all(value is None or bounded(value, 0, 65535) for value in (admission_status, raw_status))
+            and (reached is None or (type(reached) is bool and admission_status is not None
+                 and raw_status is not None and reached == bool(raw_status & 0x10))),
+            "invalid qualified speed-reached claim")
+    start_word = 0x38 if direction == "positive" else 0x58
+    plan = ((16, 0x2409, 3, 0, 15), (6, 0x2402, 1, start_word, 8), (6, 0x2402, 1, 0, 8))
+    check_motion_writes(item, (setup, start, stop), plan, require)
+    before, recovery, rebound = (item.get(key) for key in ("stop_before_recovery", "recovery", "stop_rebound"))
+    require(before is None or (isinstance(before, dict) and bounded(before.get("tx_accepted"), 0, 0)
+            and before.get("tx_complete") is False and before.get("execution_unknown") is False),
+            "recovered stop already had a possible transmission")
+    initial_generation, stop_generation = item["binding_generation"], item.get("stop_binding_generation")
+    require(type(rebound) is bool and bounded(stop_generation, initial_generation, 0xFFFFFFFF)
+            and rebound == (stop_generation != initial_generation), "invalid stop binding")
+    if rebound:
+        require(isinstance(recovery, dict) and recovery.get("ok") is True
+                and bounded(item.get("recovery_operation_id"), 1, 0xFFFFFFFF)
+                and bounded(recovery.get("finished_us"), 0, dispatch - 1), "stop rebound lacks bounded recovery")
+        if stop == "acknowledged":
+            require(item["writes"][2]["earliest_us"] >= recovery["finished_us"], "stop reply predates recovery")

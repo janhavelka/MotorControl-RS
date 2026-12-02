@@ -37,7 +37,7 @@
     "transaction": "Correlate exact unicast address, function, length, byte count, CRC and echo. FC03 returns words, FC06 echoes the request, FC10 echoes start/count. Local echo has no independent origin. Partial/lost writes retain unknown execution, including a prefix of a staged operation. No automatic replay. An acknowledgement never proves movement or completion.",
     "units": "Native words use the source range without rounding. Unknown scales, signed representations, coordinate origins or path policy prevent dependent common conversions before TX. Wire words are 16 bits, big endian. Native position pairs have the low word at the lower address. Command pulses and encoder counts require separate scales.",
     "timing": "There is no established device-wide response bound, inter-command interval, atomic grouped snapshot, completion time or keepalive. The application supplies immutable deadlines, arbitration, RX framing and stop service.",
-    "verification": "Native cases in public_surface exercise checked wire APIs, host helpers, probe, reads, actions and finite positioning. An operation's api names its public_surface entry. The cli field links the available route and owner-backed tests. Other typed drive operations and hardware evidence remain independently tracked."
+    "verification": "Native cases in public_surface exercise checked wire APIs, host helpers, probe, reads, actions, finite positioning and bounded JOG. An operation's api names its public_surface entry. The cli field links the available route and owner-backed tests. Other typed drive operations and hardware evidence remain independently tracked."
   },
   "issue_ids": ["LC-D01", "LC-D02", "LC-D03", "LC-D04", "LC-D05", "LC-D06", "LC-D07", "LC-D08", "LC-D09", "LC-D10", "LC-D11", "LC-D12", "LC-D13", "LC-D14", "LC-D15", "LC-D16", "LC-D17", "LC-D18", "LC-D19"],
   "wire_policy": {
@@ -329,6 +329,36 @@
       "symbols": ["prepareMove"],
       "test": "test/lc57_position_test.cpp",
       "cases": ["exactTargets", "endpointEvidence"]
+    },
+    "velocity_sequence": {
+      "header": "Velocity.h",
+      "symbols": ["nextVelocity", "advanceVelocity", "serviceVelocity", "rebindVelocityStop", "ownedJog"],
+      "test": "test/lc57_velocity_test.cpp",
+      "cases": ["nativeJogFrames", "jogUncertainty", "jogDeadlinesAndRebind"]
+    },
+    "velocity_native": {
+      "header": "Velocity.h",
+      "symbols": ["prepareNativeVelocity"],
+      "test": "test/lc57_velocity_test.cpp",
+      "cases": ["nativeJogFrames", "jogGuards"]
+    },
+    "velocity_common": {
+      "header": "Velocity.h",
+      "symbols": ["prepareVelocity"],
+      "test": "test/lc57_velocity_test.cpp",
+      "cases": ["commonVelocityMapping"]
+    },
+    "jog_stop": {
+      "header": "Actions.h",
+      "symbols": ["prepareJogStop"],
+      "test": "test/lc57_velocity_test.cpp",
+      "cases": ["pausedJog"]
+    },
+    "pause": {
+      "header": "Actions.h",
+      "symbols": ["preparePause"],
+      "test": "test/lc57_velocity_test.cpp",
+      "cases": ["pausedJog"]
     }
   },
   "operations": [
@@ -1637,7 +1667,7 @@
       ],
       "access": "READ_WRITE",
       "effects": "FC10 0x2409/3 stages speed and ramps. The example uses 50 and 100 ms. Native speed unit and ramp reference speed are unresolved.",
-      "prerequisites": "Keep common rpm conversions conditional. No synthetic acceleration units. Inhibit existing JOG and external triggers while staging.",
+      "prerequisites": "The finite JOG route stages the profile with its own reservation. Common rpm requires a qualified words-per-rpm ratio. Inhibit existing JOG and external triggers while staging. Physical acceleration conversion and a standalone setting write remain unavailable.",
       "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
       "stage": "06",
       "documentation": "AMBIGUOUS",
@@ -1645,11 +1675,11 @@
       "issue_ids": ["LC-D03", "LC-D07", "LC-D16"],
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_jog",
+      "api": "velocity_native",
       "cli": {
-        "syntax": "lc57 read jog [address]",
+        "syntax": "lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
         "app_test": "test/lc57_app_test.cpp",
-        "case": "typedProfileReadRoutes"
+        "case": "jogConsoleParity"
       }
     },
     {
@@ -1673,6 +1703,14 @@
       "choices": {
         "56": "forward JOG",
         "88": "reverse JOG"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "velocity_native",
+      "cli": {
+        "syntax": "lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "jogConsoleParity"
       }
     },
     {
@@ -1714,6 +1752,14 @@
       "issue_ids": ["LC-D02", "LC-D07"],
       "choices": {
         "0": "stop an owned JOG"
+      },
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "jog_stop",
+      "cli": {
+        "syntax": "lc57 stop normal [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "jogPauseAndInterrupt"
       }
     },
     {
@@ -1837,7 +1883,7 @@
       ],
       "access": "ACTION",
       "effects": "Pause can permit continuation. DI 44 is a separate physical event.",
-      "prerequisites": "Reserve active operation, record its state and separate any stop obligation. Do not infer queue/rearm behavior.",
+      "prerequisites": "The standalone owner requires an active owned position with a possible transmitted trigger and retains its separate emergency-stop obligation. Timed JOG pause stays guarded pending post-pause stop evidence.",
       "completion": "ACK does not prove rest or guarantee retained progress.",
       "stage": "06",
       "documentation": "AMBIGUOUS",
@@ -1845,6 +1891,14 @@
       "issue_ids": ["LC-D02", "LC-D07", "LC-D17"],
       "choices": {
         "128": "pause"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "pause",
+      "cli": {
+        "syntax": "lc57 pause [address]",
+        "app_test": "test/lc57_app_test.cpp",
+        "case": "jogPauseAndInterrupt"
       }
     },
     {
@@ -2178,7 +2232,7 @@
     "LC-D04": "Accept only nonnegative native position encodings up to 0x7FFFFFFF for planned writes. Check the prepared native result after conversion; do not infer feedback sign, coherence or scale.",
     "LC-D05": "Use low CRC byte first from the verified vectors. Reject the malformed published exception. No permissive parser exception for caption/byte numbering defects.",
     "LC-D06": "Neither PA_049 nor SW6 has a reviewed serial setter. Declare active tuple and switches; the operation-guide screenshot concerns different tooling. Stage 03 uses the active 9600/19200/38400 8N1 host binding.",
-    "LC-D07": "Clear before position start as shown. Zero also stops JOG. Busy start, rearm, pause resume, physical ramp and successor cancellation remain unresolved. Stage 04 implements the acknowledged 0x40 command and leaves normal JOG stop gated.",
+    "LC-D07": "Clear before position start as shown. Stage 06 uses zero for owned JOG and exposes 0x80 on an owned finite position. Stop replies acknowledge commands while rest remains unobserved. Busy start, pause resume, physical ramp and successor cancellation remain unresolved.",
     "LC-D08": "Validate particular DI/DO codes, polarity and masks. Zero has no documented no-function meaning. Keep bits beyond real terminals raw. Stage 03 retains raw function and state words and reports documented DI polarity. Unlisted assignments remain unknown.",
     "LC-D09": "Separate FC03 0x0312 command-coordinate words from 0x0314 feedback. P17 calls the former current position. Stage 03 reports two independent raw pairs and leaves pair coherence unqualified.",
     "LC-D10": "Supply, current, wattage and brake options must match the actual hardware; do not derive electrical defaults from conflicting listing values.",

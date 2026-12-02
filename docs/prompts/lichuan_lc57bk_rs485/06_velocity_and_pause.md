@@ -1,7 +1,8 @@
 # 06 — Jog, velocity and pause semantics
 
 Execute this stage under [the execution contract](execution_contract.md), after
-04-05. Status: NOT STARTED. This stage must not broaden physical authorization.
+04-05. Status: SOFTWARE COMPLETE. Hardware NOT RUN. See the [handoff](progress.md#stage-06-handoff).
+This stage must not broaden physical authorization.
 
 ## Work
 

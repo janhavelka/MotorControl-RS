@@ -200,6 +200,6 @@ void serviceLc57Position(App& a, App::Lc57Record& record, uint64_t now) {
     }
     if (move.state != ActionState::ACTIVE) {
         record.settled = true;
-        record.axisReserved = false;
+        record.axisReserved = result.stopRequired;
     }
 }

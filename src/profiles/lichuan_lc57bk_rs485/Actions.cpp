@@ -10,6 +10,7 @@ constexpr uint16_t ENABLE_SETTING = 0x0008;
 constexpr uint16_t CLEAR_ON_ENABLE = 0x001E;
 constexpr uint16_t EMERGENCY_STOP = 0x0040;
 constexpr uint16_t ZERO_POSITION = 0x0021;
+constexpr uint16_t PAUSE = 0x0080;
 constexpr uint8_t REQUEST_BYTES = 8;
 
 struct Step { uint16_t reg, value; bool write; };
@@ -27,12 +28,13 @@ Status failure(ActionError error, const char* message) {
     return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(error), message);
 }
 uint8_t stepCount(const ActionContext& context) {
+    if (context.nativeAction == NativeActionKind::PAUSE) return 1;
     if (context.kind == ActionKind::CLEAR_ALARM) return context.observeAlarm ? ACTION_MAX_STEPS : ACTION_MAX_STEPS - 1;
     return context.kind == ActionKind::STOP || context.kind == ActionKind::CLEAR_POSITION ? 1 : 0;
 }
 Step stepFor(const ActionContext& context) {
-    if (context.kind == ActionKind::CLEAR_ALARM) return RESET[context.step];
-    return {CONTROL_WORD, context.kind == ActionKind::STOP ? EMERGENCY_STOP : ZERO_POSITION, true};
+    if (context.nativeAction == NativeActionKind::COMMON && context.kind == ActionKind::CLEAR_ALARM) return RESET[context.step];
+    return {CONTROL_WORD, context.controlWord, true};
 }
 Status prepare(ActionContext& context, const ActionBinding& binding, uint32_t operation,
                ActionKind kind, uint64_t nowUs, uint64_t deadlineUs) {
@@ -62,7 +64,27 @@ Status prepareStop(ActionContext& output, const ActionBinding& binding, uint32_t
         return unsupported("LC57BK stage supports the profile emergency command with unspecified device queue");
     ActionContext next;
     const auto result = prepare(next, binding, operation, ActionKind::STOP, nowUs, deadlineUs);
-    if (result) output = next;
+    if (result) { next.controlWord = EMERGENCY_STOP; output = next; }
+    return result;
+}
+Status prepareJogStop(ActionContext& output, const ActionBinding& binding, uint32_t operation, const StopPolicy& policy,
+                      const JogOwnership& jog, uint64_t nowUs, uint64_t deadlineUs) noexcept {
+    if (policy.behavior != StopBehavior::PROFILE_NORMAL || policy.deviceQueue != DeviceQueue::UNSPECIFIED || policy.customDeceleration)
+        return unsupported("LC57BK normal jog stop requires unspecified device queue");
+    if (!jog.operationId || jog.operationId == operation || !jog.mayBeActive || jog.stopMayHaveTransmitted ||
+        (jog.startWord != 0x38 && jog.startWord != 0x58) || !sameReadBinding(binding.read, jog.binding.read) ||
+        binding.coordinateGeneration != jog.binding.coordinateGeneration)
+        return unsupported("LC57BK normal stop requires a matching owned jog without a transmitted stop");
+    ActionContext next;
+    const auto result = prepare(next, binding, operation, ActionKind::STOP, nowUs, deadlineUs);
+    if (result) { next.ownedJogOperationId = jog.operationId; output = next; }
+    return result;
+}
+Status preparePause(ActionContext& output, const ActionBinding& binding, uint32_t operation,
+                    uint64_t nowUs, uint64_t deadlineUs) noexcept {
+    ActionContext next;
+    const auto result = prepare(next, binding, operation, ActionKind::ENABLE, nowUs, deadlineUs);
+    if (result) { next.nativeAction = NativeActionKind::PAUSE; next.controlWord = PAUSE; output = next; }
     return result;
 }
 Status prepareAlarmReset(ActionContext& output, const ActionBinding& binding, uint32_t operation,
@@ -90,6 +112,7 @@ Status prepareClearPosition(ActionContext& output, const ActionBinding& binding,
         return invalid(ActionError::INVALID_POLICY, "position zero requires current stationary evidence");
     const uint64_t expiry = evidenceAgeDeadline(facts.stationaryObservedUs, maximumAgeUs);
     if (expiry < next.dispatchDeadlineUs) next.dispatchDeadlineUs = expiry;
+    next.controlWord = ZERO_POSITION;
     output = next;
     return Ok();
 }

@@ -978,6 +978,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   Software covers one explicitly overwritten segment, native command
   acknowledgement and fixture-qualified status and endpoint evidence.
   Position N, negative native encodings and hardware qualification remain open.
+- [x] Deliver [LC57BK bounded JOG and explicit pause](prompts/lichuan_lc57bk_rs485/progress.md#stage-06-handoff).
+  Software retains timed stop and pause evidence. Resume, indefinite JOG,
+  segment-speed operation and physical stop evidence remain open.
 - [ ] Deliver LC57BK settings and motion in the existing package,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.

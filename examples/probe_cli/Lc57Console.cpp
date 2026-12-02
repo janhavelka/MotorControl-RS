@@ -17,7 +17,7 @@ bool wordNumber(const char* text, uint16_t& output) {
     return true;
 }
 
-bool positionScale(const char* text, Core::UnitScale& output) {
+bool qualifiedScale(const char* text, Core::UnitScale& output) {
     Core::Rational value;
     if (!Core::parseExactNumber(text, value) || value.numerator <= 0 ||
         value.numerator > UINT32_MAX || value.denominator > UINT32_MAX) return false;
@@ -26,12 +26,19 @@ bool positionScale(const char* text, Core::UnitScale& output) {
     return true;
 }
 
-bool fixtureInputs(const char* mask, const char* value, LC::MovePrerequisites& facts) {
+bool fixtureInputs(const char* mask, const char* value, uint8_t& expectedMask, uint8_t& expectedValue) {
     uint32_t rawMask = 0, rawValue = 0;
     if (!ConsoleNumbers::number(mask, rawMask) || !ConsoleNumbers::number(value, rawValue) ||
         rawMask > 15 || (rawValue & ~rawMask)) return false;
-    facts.inputMask = static_cast<uint8_t>(rawMask);
-    facts.inputValue = static_cast<uint8_t>(rawValue);
+    expectedMask = static_cast<uint8_t>(rawMask);
+    expectedValue = static_cast<uint8_t>(rawValue);
+    return true;
+}
+
+bool optionalInputs(char** args, std::size_t count, std::size_t& next, uint8_t& mask, uint8_t& value) {
+    if (next >= count || std::strcmp(args[next], "inputs")) return true;
+    if (count - next < 3 || !fixtureInputs(args[next + 1], args[next + 2], mask, value)) return false;
+    next += 3;
     return true;
 }
 
@@ -41,9 +48,9 @@ bool commonPositionOption(char* token, Lc57PositionCommand& request) {
     *value++ = '\0';
     auto& units = request.axis.units;
     auto& target = request.move.position;
-    if (!std::strcmp(token, "gear")) return positionScale(value, units.motorTurnsPerLoadTurn);
-    if (!std::strcmp(token, "fullsteps")) return positionScale(value, units.fullStepsPerMotorTurn);
-    if (!std::strcmp(token, "lead")) return positionScale(value, units.millimetresPerLoadTurn);
+    if (!std::strcmp(token, "gear")) return qualifiedScale(value, units.motorTurnsPerLoadTurn);
+    if (!std::strcmp(token, "fullsteps")) return qualifiedScale(value, units.fullStepsPerMotorTurn);
+    if (!std::strcmp(token, "lead")) return qualifiedScale(value, units.millimetresPerLoadTurn);
     if (!std::strcmp(token, "origin")) {
         Core::Rational origin;
         if (!Core::parseExactNumber(value, origin) || origin.denominator != 1) return false;
@@ -66,7 +73,8 @@ bool commonPositionOption(char* token, Lc57PositionCommand& request) {
     char* second = std::strchr(value, ':');
     if (!second) return false;
     *second++ = '\0';
-    if (!std::strcmp(token, "inputs")) return fixtureInputs(value, second, request.facts);
+    if (!std::strcmp(token, "inputs"))
+        return fixtureInputs(value, second, request.facts.inputMask, request.facts.inputValue);
     if (!std::strcmp(token, "path")) return target.wrapped &&
         ConsoleNumbers::anglePath(value, target.path) && ConsoleNumbers::halfTurnTie(second, target.tie);
     if (!std::strcmp(token, "round")) return ConsoleNumbers::rounding(value, target.rounding) &&
@@ -91,17 +99,13 @@ bool parseNativePosition(char** args, std::size_t count, Lc57PositionCommand& re
     if (!std::strcmp(args[9], "observe")) request.position.completion = LC::MoveCompletion::NATIVE_COMPLETE;
     else if (std::strcmp(args[9], "ack")) return false;
     next = 11;
-    if (next < count && !std::strcmp(args[next], "inputs")) {
-        if (count - next < 3 || !fixtureInputs(args[next + 1], args[next + 2], request.facts)) return false;
-        next += 3;
-    }
-    return true;
+    return optionalInputs(args, count, next, request.facts.inputMask, request.facts.inputValue);
 }
 
 bool parseCommonPosition(char** args, std::size_t count, Lc57PositionCommand& request, std::size_t& next) {
     if (count < 15 || std::strcmp(args[13], "qualified") || std::strcmp(args[14], "triggers-inhibited") ||
         !positionRamps(args + 6, request) || !wordNumber(args[11], request.facts.expectedSubdivision) ||
-        !positionScale(args[12], request.axis.units.commandStepsPerMotorTurn)) return false;
+        !qualifiedScale(args[12], request.axis.units.commandStepsPerMotorTurn)) return false;
     auto& position = request.move.position;
     position.relative = !std::strcmp(args[2], "cmd");
     position.wrapped = !std::strcmp(args[2], "angle");
@@ -125,6 +129,42 @@ bool parseCommonPosition(char** args, std::size_t count, Lc57PositionCommand& re
         ++next;
     }
     return true;
+}
+
+bool parseJog(char** args, std::size_t count, Lc57VelocityCommand& request, std::size_t& next) {
+    if (!count) return false;
+    request.common = !std::strcmp(args[0], "rpm");
+    if (!request.common && std::strcmp(args[0], "native")) return false;
+    const std::size_t triggerToken = request.common ? 10 : 8;
+    if (count <= triggerToken || std::strcmp(args[triggerToken], "triggers-inhibited")) return false;
+    auto& jog = request.native;
+    if (!std::strcmp(args[1], "pos")) jog.direction = LC::JogDirection::POSITIVE;
+    else if (!std::strcmp(args[1], "neg")) jog.direction = LC::JogDirection::NEGATIVE;
+    else return false;
+    uint32_t durationMs = 0;
+    if (!wordNumber(args[3], jog.accelerationMs) || !wordNumber(args[4], jog.decelerationMs) ||
+        !ConsoleNumbers::number(args[5], durationMs) || !durationMs || durationMs > UINT32_MAX / 1000 ||
+        !wordNumber(args[6], request.facts.maximumSpeedWord) || !wordNumber(args[7], request.facts.minimumRampMs))
+        return false;
+    if (request.common && std::strcmp(args[9], "qualified")) return false;
+    jog.durationUs = durationMs * 1000;
+    jog.ramp = Core::VelocityRamp::VERIFIED_CONFIGURED;
+    jog.stop.behavior = Core::StopBehavior::PROFILE_NORMAL;
+    if (request.common) {
+        if (!qualifiedScale(args[8], request.facts.rawWordsPerRpm) || !Core::parseExactNumber(args[2], request.velocity.value) ||
+            request.velocity.value.numerator <= 0) return false;
+        if (jog.direction == LC::JogDirection::NEGATIVE) request.velocity.value.numerator = -request.velocity.value.numerator;
+        request.velocity.ramp = jog.ramp;
+        request.velocity.durationUs = jog.durationUs;
+        request.velocity.stop = jog.stop;
+    } else if (!wordNumber(args[2], jog.speedWord)) return false;
+    request.facts.inputTriggerInhibited = true;
+    request.options.stopDispatchWindowUs = LC57_JOG_STOP_DISPATCH_US;
+    const uint32_t interval = jog.durationUs / request.options.maxPolls +
+        (jog.durationUs % request.options.maxPolls != 0);
+    if (interval > request.options.pollIntervalUs) request.options.pollIntervalUs = interval;
+    next = triggerToken + 1;
+    return optionalInputs(args, count, next, request.facts.inputMask, request.facts.inputValue);
 }
 
 const char* positionRefusal(const Core::Status& refusal) {
@@ -167,21 +207,23 @@ const char* positionCompletionName(LC::PositionCompletion completion) {
     return "unknown";
 }
 
-bool positionWriteEvidence(char* output, std::size_t capacity, std::size_t& used,
-                           const LC::MoveStepObservation& step) {
-    if (!step.function) return append(output, capacity, used, "null");
-    const auto& evidence = step.evidence;
+bool lc57WriteEvidence(char* output, std::size_t capacity, std::size_t& used, uint8_t function,
+                       uint16_t count, const LC::ActionStepObservation& evidence) {
+    if (!evidence.reg) return append(output, capacity, used, "null");
     char raw[2 * sizeof(evidence.raw) + 1];
     hex(evidence.raw, evidence.length, raw, sizeof(raw));
     return append(output, capacity, used,
         "{\"function\":%u,\"first\":%u,\"count\":%u,\"value\":%u,\"rx_hex\":\"%s\","
         "\"received_length\":%u,\"tx_accepted\":%u,\"tx_complete\":%s,\"qualified\":%s,\"response_confirmed\":%s,"
         "\"earliest_us\":%llu,\"latest_us\":%llu,\"execution\":\"%s\",\"status\":\"%s\",\"detail\":%ld}",
-        step.function, evidence.reg, step.count, evidence.value, raw, static_cast<unsigned>(evidence.receivedLength),
+        function, evidence.reg, count, evidence.value, raw, static_cast<unsigned>(evidence.receivedLength),
         static_cast<unsigned>(evidence.txAccepted), boolean(evidence.txComplete), boolean(evidence.qualified),
         boolean(evidence.responseConfirmed), static_cast<unsigned long long>(evidence.earliestUs),
         static_cast<unsigned long long>(evidence.latestUs), executionName(evidence.execution),
         Core::errToString(evidence.status.code), static_cast<long>(evidence.status.detail));
+}
+bool positionWriteEvidence(char* output, std::size_t capacity, std::size_t& used, const LC::MoveStepObservation& step) {
+    return lc57WriteEvidence(output, capacity, used, step.function, step.count, step.evidence);
 }
 
 const char* variantName(LC::Variant variant) {
@@ -323,6 +365,9 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
     }
     if (count && !std::strcmp(args[0], "read")) { lc57ReadRoute(id, args + 1, count - 1); return; }
     if (count && !std::strcmp(args[0], "position")) { lc57PositionRoute(id, args + 1, count - 1); return; }
+    if (count && !std::strcmp(args[0], "jog")) { lc57VelocityRoute(id, args + 1, count - 1); return; }
+    if (count && !std::strcmp(args[0], "pause")) { lc57ActionRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "resume")) { error(id, "lc57-action", "unsupported", LC57_PROFILE_ID); return; }
     if (count && !std::strcmp(args[0], "qualify")) { lc57QualificationRoute(id, args + 1, count - 1); return; }
     if (count == 1 && !std::strcmp(args[0], "caps")) {
         const auto read = LC::readCapabilities();
@@ -336,14 +381,17 @@ void Console::lc57Route(uint32_t id, char** args, std::size_t count) noexcept {
             "\"emergency_stop\":%s,\"alarm_reset\":%s,\"position_zero\":%s,"
             "\"normal_stop\":%s,\"enable\":%s,\"release\":%s,\"observed_stop\":%s,\"device_queue_guarantee\":%s,"
             "\"native_position_acknowledged\":%s,\"native_position_observed\":%s,\"common_position_target_arrival\":%s,"
-            "\"position_n\":false,\"position_setup\":\"write_all\",\"position_ramp_unit\":\"ms\"}",
+            "\"position_n\":false,\"position_setup\":\"write_all\",\"position_ramp_unit\":\"ms\","
+            "\"native_jog_bounded\":%s,\"common_jog_rpm\":%s,\"native_jog_indefinite\":false,"
+            "\"pause_owned_finite_position\":%s,\"pause_active_jog\":false,\"resume\":false,\"jog_live_update\":false}",
             LC57_PROFILE_ID, static_cast<unsigned long>(id), boolean(read.probe), boolean(read.identity),
             boolean(read.config), boolean(read.state), boolean(read.velocityParameters), boolean(read.homingParameters),
             probe.probeFirst, probe.probeCount, read.maxSteps, read.maxReplyBytes,
             boolean(actions.emergencyStop), boolean(actions.alarmReset), boolean(actions.clearPosition),
             boolean(actions.normalStop), boolean(actions.enable), boolean(actions.release),
             boolean(actions.observedStop), boolean(actions.deviceQueueGuarantee),
-            boolean(host_.startLc57Position), boolean(host_.startLc57Position), boolean(host_.startLc57Position));
+            boolean(host_.startLc57Position), boolean(host_.startLc57Position), boolean(host_.startLc57Position),
+            boolean(host_.startLc57Velocity), boolean(host_.startLc57Velocity), boolean(host_.startLc57Action));
         emit();
         return;
     }
@@ -437,13 +485,15 @@ bool Console::formatLc57Position(uint32_t id, uint32_t commandId, uint8_t addres
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
         "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"position_kind\":\"%s\",\"completion_policy\":\"%s\","
         "\"segment\":%u,\"binding_generation\":%lu,\"configuration_generation\":%lu,\"coordinate_generation\":%lu,"
-        "\"deadline_us\":%llu,\"interrupting_stop_id\":%lu",
+        "\"deadline_us\":%llu,\"interrupting_stop_id\":%lu,\"pause_action_id\":%lu,\"stop_required\":%s,\"settled_stop_id\":%lu",
         inspection ? "reply" : "lc57_position", LC57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "lc57-position", static_cast<unsigned long>(commandId),
         static_cast<unsigned long>(operationId), address, boolean(pending), move.common ? "common" : "native",
         completionPolicy(move.command.completion), segment.segment, static_cast<unsigned long>(move.binding.read.target.generation),
         static_cast<unsigned long>(move.binding.read.configurationGeneration), static_cast<unsigned long>(move.binding.coordinateGeneration),
-        static_cast<unsigned long long>(move.deadlineUs), static_cast<unsigned long>(result.interruptingStopId))) return false;
+        static_cast<unsigned long long>(move.deadlineUs), static_cast<unsigned long>(result.interruptingStopId),
+        static_cast<unsigned long>(result.pauseActionId), boolean(result.stopRequired),
+        static_cast<unsigned long>(result.settledStopId))) return false;
     if (pending) {
         if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
     } else {
@@ -485,17 +535,124 @@ bool Console::formatLc57Position(uint32_t id, uint32_t commandId, uint8_t addres
     return true;
 }
 
+void Console::lc57VelocityRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* command = "lc57-velocity";
+    Lc57VelocityCommand request;
+    std::size_t next = 0;
+    if (!parseJog(args, count, request, next)) { error(id, command, "invalid_arguments", LC57_PROFILE_ID); return; }
+    uint32_t address = count == next ? selectedAddress() : 0;
+    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
+        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
+    }
+    if (!host_.startLc57Velocity) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
+    const auto target = static_cast<uint8_t>(address);
+    const bool available = availableSlot() != OUTSTANDING_SLOTS;
+    Core::Status refusal;
+    uint32_t operation = 0;
+    if (available) beginWork();
+    const auto admitted = available ? host_.startLc57Velocity(host_.context, id, target, request, operation, refusal) : Action::BUSY;
+    if (admitted == Action::OK) track(id, operation);
+    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+}
+
+bool Console::reportLc57Velocity(uint32_t id, uint8_t address, uint32_t operationId, const Lc57VelocityResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    if (outputPending()) return false;
+    setReportSerial(serial, generation);
+    for (auto& item : outstanding_) {
+        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
+        outputFormat_ = item.format;
+        syntax_ = helpCommand_ = nullptr;
+        if (!formatLc57Velocity(id, id, address, operationId, result, false, false)) return false;
+        if (item.operationId == operationId) item.transferred = true;
+        return true;
+    }
+    return false;
+}
+
+bool Console::formatLc57Velocity(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Lc57VelocityResult& result, bool inspection, bool pending) noexcept {
+    const auto& run = result.velocity;
+    const auto& jog = run.command;
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"velocity_kind\":\"%s\",\"direction\":\"%s\","
+        "\"speed_word\":%u,\"acceleration_ms\":%u,\"deceleration_ms\":%u,\"duration_us\":%lu,"
+        "\"binding_generation\":%lu,\"configuration_generation\":%lu,\"coordinate_generation\":%lu,"
+        "\"deadline_us\":%llu,\"stop_due_us\":%llu,\"stop_dispatch_deadline_us\":%llu,\"poll_interval_us\":%lu,"
+        "\"interrupting_stop_id\":%lu,\"settled_stop_id\":%lu,\"recovery_operation_id\":%lu",
+        inspection ? "reply" : "lc57_velocity", LC57_PROFILE_ID, static_cast<unsigned long>(id),
+        inspection ? "result" : "lc57-velocity", static_cast<unsigned long>(commandId),
+        static_cast<unsigned long>(operationId), address, boolean(pending), run.common ? "common" : "native",
+        jog.direction == LC::JogDirection::POSITIVE ? "positive" : "negative", jog.speedWord, jog.accelerationMs, jog.decelerationMs,
+        static_cast<unsigned long>(jog.durationUs), static_cast<unsigned long>(run.binding.read.target.generation),
+        static_cast<unsigned long>(run.binding.read.configurationGeneration), static_cast<unsigned long>(run.binding.coordinateGeneration),
+        static_cast<unsigned long long>(run.deadlineUs), static_cast<unsigned long long>(run.stopDueUs),
+        static_cast<unsigned long long>(run.stopDispatchDeadlineUs), static_cast<unsigned long>(run.options.pollIntervalUs),
+        static_cast<unsigned long>(result.interruptingStopId), static_cast<unsigned long>(result.settledStopId),
+        static_cast<unsigned long>(result.recoveryOperationId))) return false;
+    if (pending) {
+        if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        char admissionStatus[8] = "null", observedStatus[8] = "null";
+        if (run.admissionStatusKnown) std::snprintf(admissionStatus, sizeof(admissionStatus), "%u", run.rawAdmissionStatus);
+        if (run.observationKnown) std::snprintf(observedStatus, sizeof(observedStatus), "%u", run.rawStatus);
+        if (!append(output_, sizeof(output_), used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"stop_outcome\":\"%s\",\"owner_outcome\":\"%s\","
+            "\"reason\":\"%s\",\"cancellation\":\"%s\",\"execution\":\"%s\",\"setup_execution\":\"%s\","
+            "\"stop_execution\":\"%s\",\"completion\":\"not_observed\",\"needs_stop\":%s,\"stop_required\":%s,"
+            "\"service_missed\":%s,\"status\":\"%s\",\"detail\":%ld,\"stop_status\":\"%s\",\"stop_detail\":%ld,"
+            "\"stage_verified\":%s,\"raw_admission_status\":%s,\"raw_status\":%s,\"speed_reached\":%s,\"polls\":%u,"
+            "\"stop_binding_generation\":%lu,\"stop_rebound\":%s,\"recovery\":",
+            boolean(run.state == Core::ActionState::SUCCEEDED && !result.stale), boolean(result.stale), motorOutcome(run.outcome),
+            motorOutcome(run.stopOutcome), outcomeName(result.ownerOutcome), Rtu::reasonName(result.reason),
+            cancellationName(result.cancellation), executionName(run.execution), executionName(run.setupExecution),
+            executionName(run.stopExecution), boolean(run.needsStop), boolean(result.stopRequired), boolean(run.serviceMissed),
+            Core::errToString(run.status.code), static_cast<long>(run.status.detail),
+            Core::errToString(run.stopStatus.code), static_cast<long>(run.stopStatus.detail),
+            boolean(run.stagingVerified), admissionStatus, observedStatus,
+            run.flags.decoded ? boolean(run.flags.speedReached) : "null", run.polls,
+            static_cast<unsigned long>(run.stopBinding.read.target.generation), boolean(run.stopRebound))) return false;
+        if (result.recovery.id) {
+            if (!append(output_, sizeof(output_), used,
+                "{\"id\":%llu,\"ok\":%s,\"reason\":\"%s\",\"finished_us\":%llu}",
+                static_cast<unsigned long long>(result.recovery.id), boolean(result.recovery.outcome == Rtu::RecoveryOutcome::RECOVERED),
+                Rtu::reasonName(result.recovery.reason), static_cast<unsigned long long>(result.recovery.finishedUs))) return false;
+        } else if (!append(output_, sizeof(output_), used, "null")) return false;
+        if (!append(output_, sizeof(output_), used, ",\"stop_before_recovery\":")) return false;
+        if (result.stopBeforeRecoveryKnown) {
+            if (!append(output_, sizeof(output_), used,
+                "{\"tx_accepted\":0,\"tx_complete\":false,\"execution_unknown\":false,\"outcome\":\"%s\",\"reason\":\"%s\"}",
+                outcomeName(result.stopBeforeRecoveryOutcome), Rtu::reasonName(result.stopBeforeRecoveryReason))) return false;
+        } else if (!append(output_, sizeof(output_), used, "null")) return false;
+        if (!append(output_, sizeof(output_), used, ",\"writes\":[") ||
+            !lc57WriteEvidence(output_, sizeof(output_), used, 0x10, 3, run.stagingEvidence) ||
+            !append(output_, sizeof(output_), used, ",") ||
+            !lc57WriteEvidence(output_, sizeof(output_), used, 6, 1, run.triggerEvidence) ||
+            !append(output_, sizeof(output_), used, ",") ||
+            !lc57WriteEvidence(output_, sizeof(output_), used, 6, 1, run.stopEvidence) ||
+            !append(output_, sizeof(output_), used, "]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
+}
+
 void Console::lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept {
     using MotorControlRS::ActionKind;
     using MotorControlRS::StopBehavior;
     const char* command = "lc57-action";
     Lc57ActionCommand request;
     const bool stop = !std::strcmp(args[0], "stop");
-    std::size_t next = 2;
+    const bool pause = !std::strcmp(args[0], "pause");
+    std::size_t next = pause ? 1 : 2;
     if (stop) {
         if (count >= 2 && !std::strcmp(args[1], "emergency")) request.stop.behavior = StopBehavior::PROFILE_EMERGENCY;
         else if (count >= 2 && !std::strcmp(args[1], "normal")) request.stop.behavior = StopBehavior::PROFILE_NORMAL;
         else { error(id, command, "unsupported_policy", LC57_PROFILE_ID); return; }
+    } else if (pause) {
+        request.nativeAction = LC::NativeActionKind::PAUSE;
     } else if (!std::strcmp(args[0], "alarm")) {
         request.kind = ActionKind::CLEAR_ALARM;
         if (count > next && !std::strcmp(args[next], "allow-enable-change")) { request.allowEnableChange = true; ++next; }
@@ -535,18 +692,20 @@ bool Console::formatLc57Action(uint32_t id, uint32_t commandId, uint8_t address,
     using MotorControlRS::ActionKind;
     using MotorControlRS::ActionState;
     const auto& action = result.action;
-    const char* kind = action.kind == ActionKind::STOP ? "emergency_stop" :
+    const char* kind = action.nativeAction == LC::NativeActionKind::PAUSE ? "pause" :
+        action.kind == ActionKind::STOP ? action.controlWord == 0 ? "normal_stop" : "emergency_stop" :
         action.kind == ActionKind::CLEAR_ALARM ? "alarm_reset" : "position_zero";
     std::size_t used = 0;
     if (!append(output_, sizeof(output_), used,
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
         "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"action_kind\":\"%s\","
-        "\"interrupted_operation_id\":%lu,\"interrupting_stop_id\":%lu,"
+        "\"interrupted_operation_id\":%lu,\"interrupting_stop_id\":%lu,\"owned_jog_operation_id\":%lu,"
         "\"binding_generation\":%lu,\"configuration_generation\":%lu,\"deadline_us\":%llu,\"dispatch_deadline_us\":%llu",
         inspection ? "reply" : "lc57_action", LC57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "lc57-action", static_cast<unsigned long>(commandId),
         static_cast<unsigned long>(operationId), address, boolean(pending), kind,
         static_cast<unsigned long>(result.interruptedOperationId), static_cast<unsigned long>(result.interruptingStopId),
+        static_cast<unsigned long>(action.ownedJogOperationId),
         static_cast<unsigned long>(action.binding.read.target.generation),
         static_cast<unsigned long>(action.binding.read.configurationGeneration),
         static_cast<unsigned long long>(action.deadlineUs), static_cast<unsigned long long>(action.dispatchDeadlineUs))) return false;

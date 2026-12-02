@@ -54,7 +54,7 @@ States: Pending, In progress, COMPLETE, Blocked.
 | [25 LC57BK 03: typed reads and discovery](lichuan_lc57bk_rs485/03_reads_and_discovery.md) | C | [Typed reads and fixture-bound declarations](lichuan_lc57bk_rs485/progress.md#stage-03-handoff). Hardware NOT RUN. | COMPLETE |
 | [26 LC57BK 04: actions and stop](lichuan_lc57bk_rs485/04_actions_and_stop.md) | C | [Acknowledged actions and priority stop](lichuan_lc57bk_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. | COMPLETE |
 | [27 LC57BK 05: finite positioning](lichuan_lc57bk_rs485/05_finite_position.md) | C | [Single-segment moves and qualified target evidence](lichuan_lc57bk_rs485/progress.md#stage-05-handoff). Hardware NOT RUN. | COMPLETE |
-| [28 LC57BK 06: jog, velocity and pause](lichuan_lc57bk_rs485/06_velocity_and_pause.md) | C | | Pending |
+| [28 LC57BK 06: jog, velocity and pause](lichuan_lc57bk_rs485/06_velocity_and_pause.md) | C | [Bounded JOG and explicit pause](lichuan_lc57bk_rs485/progress.md#stage-06-handoff). Hardware NOT RUN. | COMPLETE |
 | [29 LC57BK 07: segments](lichuan_lc57bk_rs485/07_segments.md) | C | | Pending |
 | [30 LC57BK 08: homing](lichuan_lc57bk_rs485/08_homing.md) | C | | Pending |
 | [31 LC57BK 09: I/O and settings](lichuan_lc57bk_rs485/09_io_and_settings.md) | C | | Pending |

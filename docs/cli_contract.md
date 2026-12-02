@@ -96,9 +96,9 @@ release before reuse.
 
 The action result records protocol acknowledgement, known rejection, or
 uncertainty. Physical completion remains unobserved, including after a
-checked echo or an expired deadline. `lc57 stop normal` remains unavailable
-until the owned JOG route. Separate enable/release, configured or direct stop
-policies, custom ramps, device-queue guarantees and pause/resume are unavailable.
+checked echo or an expired deadline. `lc57 stop normal` applies only to
+an owned native JOG. Separate enable/release, configured or direct stop
+policies, custom ramps, device-queue guarantees and resume are unavailable.
 The config read retains both raw stop-time settings. Their ramp effect remains
 unqualified.
 
@@ -151,6 +151,44 @@ execution. An uncertain stage or clear ends the sequence before start. A
 lost trigger acknowledgement leaves execution unknown. Use `result`,
 `cancel` and `release` with the operation ID. The explicit LC emergency stop
 interrupts continuation and retains a separately correlated stop result.
+
+## LC57BK bounded JOG and pause
+
+| Command | Effect |
+| --- | --- |
+| `lc57 jog native pos\|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Stage and verify the JOG profile, start in the selected direction and service the timed normal stop. |
+| `lc57 jog rpm pos\|neg RPM ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS WORDS_PER_RPM qualified triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Use a qualified exact ratio from motor rpm to the native speed word. |
+| `lc57 stop normal [address]` | Issue `0x2402=0` for the caller-owned JOG, subject to its retained stop evidence. |
+| `lc57 pause [address]` | Issue `0x2402=0x80` for an owned finite position. Retain the position and pause results and the explicit emergency-stop obligation. |
+
+Use the [application API](../examples/probe_cli/ProbeApp.h) for the same
+owner-backed routes. The caller supplies qualified stationary evidence and
+inhibits physical starts during setup. The owner checks the commissioned raw
+input levels when required.
+
+The JOG speed word has an unresolved device unit. The raw route uses the word
+directly. The common route requires a caller-qualified ratio and computes one
+exact wire-word target before it can stage the profile. It uses the two
+explicit millisecond ramp words. The ramp reference speed remains unknown.
+Acceleration-unit policies and zero-speed runs are rejected.
+
+Duration includes setup. The owner reserves stop capacity in advance. It yields
+`0x2402=0` at expiry and retains separate dispatch and wire deadlines.
+The CLI allows 2.5 seconds after expiry for dispatch, including bus settlement
+and bounded recovery, then budgets a separate 0.5 seconds for wire settlement.
+It reports late service separately. Only a
+stop with zero accepted bytes and no execution uncertainty can continue after
+bounded transport recovery. The result distinguishes the setup, trigger and
+stop and retains any original failure. A checked stop acknowledgement closes
+the stop-command obligation. Physical rest remains unobserved. A deadline or
+local cancellation can leave `needs_stop` set. A separate attributed stop
+clears the owner's `stop_required` interlock and retains its own operation ID.
+
+Paused position commands retain their prior evidence. The explicit LC
+emergency stop remains available. The interaction between pause and the
+timed JOG's `0x00` stop is unresolved, so the owner refuses that combination.
+Resume, indefinite JOG, live speed updates and segment-speed triggers are
+unavailable. The qualified speed-reached bit reports a drive status level.
 
 ## API and application boundary
 

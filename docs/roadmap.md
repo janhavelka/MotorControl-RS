@@ -125,6 +125,9 @@ acknowledged emergency stop, alarm reset and position zero.
 single-segment finite positioning with exact common target preparation and
 separate acknowledgement and observation results. Exact-revision resolution
 and physical qualification remain open.
+[Stage 06](prompts/lichuan_lc57bk_rs485/progress.md#stage-06-handoff) adds
+host-bounded JOG with an explicit stop, qualified common velocity mapping and
+an explicit pause action. Segment-speed execution remains part of Stage 07.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

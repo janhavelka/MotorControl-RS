@@ -263,7 +263,21 @@ home behavior remains unknown. `0x21` sets present position zero; `0x80` pauses
 without a documented resume encoding. All control commands write whole words;
 read-modify-write and control readback as completion evidence are excluded.
 
-The common planned stop mapping is `PROFILE_EMERGENCY` to `0x40`, with
+The JOG speed field is 0–3000 in LC-USER p8 and gives no unit. Zero is a
+setting. A run uses a positive speed word with the direction in the control
+word. The example uses 50 with acceleration and deceleration words of
+100 ms. There is no documented ramp reference speed or conversion from
+physical acceleration. A common velocity uses a separately qualified
+words-per-motor-rpm ratio over the commissioned operating range.
+
+The timed JOG path owns an explicit stop. Duration includes setup. The owner
+settles any in-flight exchange, then submits the stop with its original
+dispatch and wire deadlines. Only a stop that accepted zero bytes can
+continue after bounded transport recovery. Bit4 under the working status
+qualification reports speed reached as a drive status level. It supplies
+neither a measured shaft speed nor proof of rest.
+
+The stop mapping is `PROFILE_EMERGENCY` to `0x40`, with
 unspecified device-queue semantics. P11 says the current command is abandoned
 and the drive stays enabled. P8 calls it maximum deceleration; p9 names an
 emergency-deceleration-time setting `0x2414`, without explicitly connecting

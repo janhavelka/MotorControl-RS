@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/Axis.h"
-#include "MotorControlRS/VelocityOperation.h"
+#include "AxisVelocity.h"
 #include "UnitFactors.h"
 #include <cmath>
 #include <limits>
@@ -133,8 +133,11 @@ void normalize(NativeQuantity& q) {
         ++q.integral; q.numerator = q.denominator - q.numerator; q.negative = true;
     }
 }
-Status quantize(const NativeQuantity& q, Rounding policy, double allowed, int64_t& result, double& error) {
-    result = q.integral; error = 0;
+Status roundQuantity(const NativeQuantity& q, Rounding policy, int64_t& result,
+                     uint64_t& errorNumerator, bool& negativeError) {
+    result = q.integral;
+    errorNumerator = 0;
+    negativeError = false;
     if (!q.numerator) return Ok();
     if (policy == Rounding::EXACT) return fail(AxisError::FRACTIONAL_TARGET,"target is not exactly representable");
     bool away = false;
@@ -146,11 +149,20 @@ Status quantize(const NativeQuantity& q, Rounding policy, double allowed, int64_
     }
     if (away && !add(result,q.negative ? -1 : 1,result))
         return fail(AxisError::ARITHMETIC_OVERFLOW,"rounded native target overflow");
-    const uint64_t errorNumerator = away ? q.denominator - q.numerator : q.numerator;
-    const long double exactError = static_cast<long double>(errorNumerator) / q.denominator;
+    errorNumerator = away ? q.denominator - q.numerator : q.numerator;
+    negativeError = away == q.negative;
+    return Ok();
+}
+Status quantize(const NativeQuantity& q, Rounding policy, double allowed, int64_t& result, double& error) {
+    uint64_t errorNumerator;
+    bool negativeError;
+    const auto rounded = roundQuantity(q, policy, result, errorNumerator, negativeError);
+    if (!rounded) return rounded;
+    if (!errorNumerator) { error = 0; return Ok(); }
     if (compareRatio(errorNumerator,q.denominator,allowed) > 0)
         return fail(AxisError::QUANTIZATION_ERROR,"rounding exceeds requested allowance");
-    error = static_cast<double>(exactError) * ((away != q.negative) ? 1 : -1);
+    const long double exactError = static_cast<long double>(errorNumerator) / q.denominator;
+    error = static_cast<double>(exactError) * (negativeError ? -1 : 1);
     return Ok();
 }
 bool inBounds(const NativeQuantity& q, int64_t low, int64_t high) {
@@ -594,8 +606,8 @@ Status preparePosition(const PositionRequest& r, const AxisConfig& c, const Axis
     next.zeroDisplacement = next.displacementKnown && next.displacementNative == 0;
     output = next; return Ok();
 }
-Status prepareVelocityTarget(const VelocityRequest& r, const AxisConfig& c,
-                             PreparedVelocityTarget& output) noexcept {
+namespace {
+Status velocityFactors(const VelocityRequest& r, const AxisConfig& c, detail::UnitFactors& f) {
     Status s = validateAxisConfig(c); if (!s) return s;
     if (r.configurationGeneration != c.generation)
         return fail(AxisError::STALE_GENERATION,"velocity configuration generation mismatch",Err::INVALID_CONFIG);
@@ -605,7 +617,6 @@ Status prepareVelocityTarget(const VelocityRequest& r, const AxisConfig& c,
         r.maximumQuantizationErrorRpm < 0 || !std::isfinite(r.maximumApproximationErrorRpm) ||
         r.maximumApproximationErrorRpm < 0 || (r.approximate && r.unit.position != PositionUnit::RADIANS))
         return fail(AxisError::INVALID_ARGUMENT,"invalid velocity quantity");
-    detail::UnitFactors f;
     if (r.frame == CoordinateFrame::NATIVE) {
         if (r.unit.position != PositionUnit::TURNS || r.unit.time != TimeUnit::MINUTE)
             return fail(AxisError::INVALID_ARGUMENT,"native velocity requires motor rpm");
@@ -628,10 +639,72 @@ Status prepareVelocityTarget(const VelocityRequest& r, const AxisConfig& c,
         f.add(units.commandStepsPerMotorTurn.denominator,units.commandStepsPerMotorTurn.numerator);
         if (r.unit.time != TimeUnit::MINUTE) f.add(r.unit.time == TimeUnit::SECOND ? 60 : 60000,1);
     }
+    return Ok();
+}
+
+PositionRequest velocityQuantity(const VelocityRequest& r) {
     PositionRequest quantity;
     quantity.value = r.value; quantity.unit = r.unit.position; quantity.rounding = r.rounding;
     quantity.maximumQuantizationError = r.maximumQuantizationErrorRpm;
     quantity.approximate = r.approximate; quantity.maximumApproximationError = r.maximumApproximationErrorRpm;
+    return quantity;
+}
+
+Status scaledVelocityError(uint64_t numerator, uint64_t denominator, const UnitScale& scale,
+                           double allowance, double& error) {
+    if (!numerator) { error = 0; return Ok(); }
+    const uint64_t scaleGcd = gcd(scale.numerator, scale.denominator);
+    uint64_t inverseNumerator = scale.denominator / scaleGcd;
+    uint64_t inverseDenominator = scale.numerator / scaleGcd;
+    const uint64_t cancelTop = gcd(numerator, inverseDenominator);
+    const uint64_t cancelBottom = gcd(denominator, inverseNumerator);
+    numerator /= cancelTop;
+    inverseDenominator /= cancelTop;
+    denominator /= cancelBottom;
+    inverseNumerator /= cancelBottom;
+    if (numerator > UINT64_MAX / inverseNumerator || denominator > UINT64_MAX / inverseDenominator)
+        return fail(AxisError::ARITHMETIC_OVERFLOW,"reduced velocity rounding error exceeds fixed storage");
+    numerator *= inverseNumerator;
+    denominator *= inverseDenominator;
+    if (compareRatio(numerator, denominator, allowance) > 0)
+        return fail(AxisError::QUANTIZATION_ERROR,"velocity rounding exceeds the rpm allowance");
+    error = static_cast<double>(static_cast<long double>(numerator) / denominator);
+    return Ok();
+}
+} // namespace
+
+Status detail::prepareScaledVelocityWord(const VelocityRequest& r, const AxisConfig& c,
+        const UnitScale& scale, uint16_t maximumWord, int16_t& word, NativeQuantity& requestedWords,
+        double& roundingErrorRpm) noexcept {
+    if (!scale.numerator || !scale.denominator || !maximumWord || maximumWord > INT16_MAX)
+        return fail(AxisError::INVALID_ARGUMENT,"invalid scaled velocity range or ratio",Err::INVALID_CONFIG);
+    if (r.approximate || r.unit.position == PositionUnit::RADIANS)
+        return fail(AxisError::APPROXIMATION_REQUIRED,"scaled velocity requires exact units",Err::UNSUPPORTED);
+    UnitFactors f;
+    Status s = velocityFactors(r, c, f); if (!s) return s;
+    f.add(scale.numerator, scale.denominator);
+    NativeQuantity requested;
+    s = exactNative(velocityQuantity(r), f, requested); if (!s) return s;
+    if (!inBounds(requested, -int64_t(maximumWord), maximumWord))
+        return fail(AxisError::LIMIT,"requested velocity exceeds the wire-word range");
+    int64_t effective;
+    uint64_t errorNumerator;
+    bool negativeError;
+    s = roundQuantity(requested, r.rounding, effective, errorNumerator, negativeError); if (!s) return s;
+    double rpmError;
+    s = scaledVelocityError(errorNumerator, requested.denominator, scale, r.maximumQuantizationErrorRpm, rpmError);
+    if (!s) return s;
+    word = static_cast<int16_t>(effective);
+    requestedWords = requested;
+    roundingErrorRpm = negativeError ? -rpmError : rpmError;
+    return Ok();
+}
+
+Status prepareVelocityTarget(const VelocityRequest& r, const AxisConfig& c,
+                             PreparedVelocityTarget& output) noexcept {
+    detail::UnitFactors f;
+    Status s = velocityFactors(r, c, f); if (!s) return s;
+    const auto quantity = velocityQuantity(r);
     PreparedVelocityTarget next; int64_t effective = 0;
     if (r.unit.position == PositionUnit::RADIANS && r.value.numerator) {
         s = approximateNative(quantity,f,next.requestedRpm,0,effective,next.roundingError,next.approximationErrorBound);

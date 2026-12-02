@@ -6,11 +6,13 @@
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
 
 namespace MotorControlRSExample { namespace Probe {
 
 constexpr const char* LC57_PROFILE_ID = "lichuan_lc57bk_rs485";
 constexpr std::size_t LC57_STOP_OPERATIONS = 2;
+constexpr uint32_t LC57_JOG_STOP_DISPATCH_US = 2500000;
 
 struct Lc57ProbeResult {
     MotorControlRS::Lichuan_LC57BK_RS485::ProbeObservation observation;
@@ -34,6 +36,8 @@ struct Lc57ActionCommand {
     MotorControlRS::ActionKind kind = MotorControlRS::ActionKind::STOP;
     MotorControlRS::StopPolicy stop;
     bool allowEnableChange = false;
+    MotorControlRS::Lichuan_LC57BK_RS485::NativeActionKind nativeAction =
+        MotorControlRS::Lichuan_LC57BK_RS485::NativeActionKind::COMMON;
 };
 struct Lc57ActionResult {
     MotorControlRS::Lichuan_LC57BK_RS485::ActionContext action;
@@ -60,6 +64,31 @@ struct Lc57PositionResult {
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     bool stale = false;
     uint32_t interruptingStopId = 0;
+    uint32_t pauseActionId = 0, settledStopId = 0;
+    bool stopRequired = false;
+};
+
+struct Lc57VelocityCommand {
+    MotorControlRS::Lichuan_LC57BK_RS485::JogCommand native;
+    MotorControlRS::Lichuan_LC57BK_RS485::VelocityPrerequisites facts;
+    MotorControlRS::Lichuan_LC57BK_RS485::VelocityOptions options;
+    bool common = false;
+    MotorControlRS::VelocityRequest velocity;
+    MotorControlRS::AxisConfig axis;
+};
+struct Lc57VelocityResult {
+    MotorControlRS::Lichuan_LC57BK_RS485::VelocityContext velocity;
+    Rtu::Outcome ownerOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    bool stale = false, stopRequired = false;
+    bool normalStopMayHaveTransmitted = false;
+    uint32_t interruptingStopId = 0, settledStopId = 0, recoveryOperationId = 0, recoveryBindingGeneration = 0;
+    uint64_t recoveryId = 0;
+    Rtu::RecoveryResult recovery;
+    bool stopBeforeRecoveryKnown = false;
+    Rtu::Outcome stopBeforeRecoveryOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason stopBeforeRecoveryReason = Rtu::Reason::NONE;
 };
 
 enum class Lc57Fact : uint8_t { VARIANT, STATUS_WORD, STATIONARY };

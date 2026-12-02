@@ -9,12 +9,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_probe as bench
 
 
+def rejects_forgery(validate, item):
+    try:
+        validate(item, False)
+    except bench.BenchError:
+        return
+    raise AssertionError(("forged terminal evidence", item))
+
+
 def check(executable):
     output = subprocess.check_output([executable, "--lc57-fixtures"], text=True, timeout=30)
     console = bench.Console(None, clock=lambda: 0)
     requests = {100: "debug", 101: "profile-list", 102: "lc57-probe", 103: "result", 104: "result", 105: "release",
                 106: "lc57-probe", 107: "lc57-probe", 108: "lc57-probe", 116: "release", 117: "release", 118: "release",
-                121: "result", 122: "result", 123: "result", 124: "result", 126: "result", 127: "result"}
+                121: "result", 122: "result", 123: "result", 124: "result", 126: "result", 127: "result",
+                128: "result", 129: "result", 130: "result"}
     expected_codes = {102: None, 106: 4, 107: 5, 108: 255}
     handles = {}
     seen = set()
@@ -73,12 +82,18 @@ def check(executable):
             for index, field, value in ((0, "first", 0x2403), (2, "rx_hex", "0206240200170000")):
                 tampered = deepcopy(item)
                 tampered["writes"][index][field] = value
-                try:
-                    bench.lc57.check_position(tampered, False)
-                except bench.BenchError:
-                    pass
-                else:
-                    raise AssertionError(("forged write acknowledgement", tampered))
+                rejects_forgery(bench.lc57.check_position, tampered)
+        if request == 128:
+            assert item["pending"] and item["profile"] == bench.lc57.PROFILE, item
+        if request == 129:
+            assert item["ok"] and item["execution"] == "acknowledged" and item["completion"] == "not_observed", item
+            for key, value in (("completion", "observed"), ("speed_reached", True)):
+                rejects_forgery(bench.lc57.check_velocity, dict(item, **{key: value}))
+        if request == 130:
+            assert item["stop_rebound"] and item["stop_before_recovery"]["tx_accepted"] == 0, item
+            tampered = deepcopy(item)
+            tampered["stop_before_recovery"]["tx_accepted"] = 1
+            rejects_forgery(bench.lc57.check_velocity, tampered)
     assert set(handles) == set(requests) and seen == set(expected_codes), (set(handles), seen)
     assert len(transmissions) == 4 and responses == [0, 4, 5, 255], responses
     assert all(handle.terminal is not None for handle in handles.values()) and not console.operations

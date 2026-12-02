@@ -14,14 +14,25 @@ struct ActionCapabilities {
     bool emergencyStop = true; ///< Control word 0x40. Drive remains enabled according to the manual.
     bool alarmReset = true; ///< Writes PA_008 to 0 then 1. Holding torque may be lost.
     bool clearPosition = true; ///< Explicitly requested device zero with a stationary fact.
-    bool normalStop = false, enable = false, release = false;
+    bool normalStop = true; ///< Only a caller-owned active jog with no prior stop transmission.
+    bool enable = false, release = false;
     bool observedStop = false, deviceQueueGuarantee = false;
+    bool pause = true, resume = false;
 };
 ActionCapabilities actionCapabilities() noexcept;
 
 struct ActionBinding {
     ReadBinding read;
     uint32_t coordinateGeneration = 0;
+};
+enum class NativeActionKind : uint8_t { COMMON, PAUSE };
+/** Host ownership of a possible native 0x38/0x58 jog. The owner must exclude
+ * overlapping normal stops and retain uncertain start/stop disposition. */
+struct JogOwnership {
+    ActionBinding binding;
+    uint32_t operationId = 0;
+    uint16_t startWord = 0;
+    bool mayBeActive = false, stopMayHaveTransmitted = false;
 };
 struct PreparedAction {
     ActionBinding binding;
@@ -55,6 +66,9 @@ struct ActionContext {
     ActionBinding binding;
     uint32_t operationId = 0;
     ActionKind kind = ActionKind::STOP;
+    NativeActionKind nativeAction = NativeActionKind::COMMON; ///< kind applies to COMMON only.
+    uint16_t controlWord = 0;
+    uint32_t ownedJogOperationId = 0;
     uint64_t servicedUs = 0, deadlineUs = 0, dispatchDeadlineUs = 0;
     uint8_t step = 0, acknowledgedWrites = 0;
     bool allowEnableChange = false, observeAlarm = false;
@@ -74,6 +88,13 @@ struct ActionContext {
 /** Prepare only PROFILE_EMERGENCY with unspecified device-queue semantics. */
 Status prepareStop(ActionContext&, const ActionBinding&, uint32_t operationId, const StopPolicy&,
                    uint64_t nowUs, uint64_t deadlineUs) noexcept;
+/** Prepare 0x00 only for a matching, owned native jog. No queue guarantee. */
+Status prepareJogStop(ActionContext&, const ActionBinding&, uint32_t operationId, const StopPolicy&,
+                      const JogOwnership&, uint64_t nowUs, uint64_t deadlineUs) noexcept;
+/** Explicit native 0x80 command. Acknowledgement neither observes stopped nor
+ * establishes a resume encoding. The caller retains the interrupted operation. */
+Status preparePause(ActionContext&, const ActionBinding&, uint32_t operationId,
+                    uint64_t nowUs, uint64_t deadlineUs) noexcept;
 /** Read both enable-related words, then send ordered FC06 writes only after the
  * settings checks pass. An optional matching status declaration enables one
  * post-reset alarm sample. The sample reports the current alarm level.

@@ -83,7 +83,8 @@ void policies() {
     static_assert(static_cast<uint8_t>(StopBehavior::DIRECT) == 2, "preserve public stop enum");
     const auto caps = LC::actionCapabilities();
     assert(caps.emergencyStop && caps.alarmReset && caps.clearPosition);
-    assert(!caps.normalStop && !caps.enable && !caps.release && !caps.observedStop && !caps.deviceQueueGuarantee);
+    assert(caps.normalStop && caps.pause && !caps.resume);
+    assert(!caps.enable && !caps.release && !caps.observedStop && !caps.deviceQueueGuarantee);
     auto context = stop();
     unsigned char saved[sizeof(context)];
     std::memcpy(saved, &context, sizeof(context));

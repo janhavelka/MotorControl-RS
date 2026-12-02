@@ -332,6 +332,7 @@ struct ResultView {
     const Lc57ReadResult* lc57Read = nullptr;
     const Lc57ActionResult* lc57Action = nullptr;
     const Lc57PositionResult* lc57Position = nullptr;
+    const Lc57VelocityResult* lc57Velocity = nullptr;
     const ProfileCandidateResult* profileStage = nullptr;
     const SimpleMotionView* simpleMotion = nullptr;
     HostTuple serialTuple;
@@ -392,6 +393,8 @@ struct Host {
         const Lc57ActionCommand&, uint32_t& operationId) = nullptr;
     Action (*startLc57Position)(void*, uint32_t commandId, uint8_t address,
         const Lc57PositionCommand&, uint32_t& operationId, MotorControlRS::Status& refusal) = nullptr;
+    Action (*startLc57Velocity)(void*, uint32_t commandId, uint8_t address,
+        const Lc57VelocityCommand&, uint32_t& operationId, MotorControlRS::Status& refusal) = nullptr;
     Action (*lc57Qualification)(void*, uint8_t address, const Lc57QualificationCommand*,
         MotorControlRS::Lichuan_LC57BK_RS485::ReadQualification&) = nullptr;
     /** Optional fixed CAPTURE_FIRST/CAPTURE_WORDS timing read. Same retained
@@ -546,6 +549,8 @@ public:
                            const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Position(uint32_t id, uint8_t address, uint32_t operationId, const Lc57PositionResult&,
                             const HostTuple* serial, uint32_t generation) noexcept;
+    bool reportLc57Velocity(uint32_t id, uint8_t address, uint32_t operationId, const Lc57VelocityResult&,
+                            const HostTuple* serial, uint32_t generation) noexcept;
     bool reportProbe(uint32_t id, uint8_t address, uint32_t operationId, const ProbeResult& result,
                      const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
     bool reportRecovery(uint32_t id, uint32_t operationId, const Rtu::RecoveryResult& result,
@@ -604,6 +609,7 @@ private:
     void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57PositionRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void lc57VelocityRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57QualificationRoute(uint32_t id, char** args, std::size_t count) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
@@ -613,6 +619,8 @@ private:
                           const Lc57ActionResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Position(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                           const Lc57PositionResult&, bool inspection, bool pending) noexcept;
+    bool formatLc57Velocity(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                          const Lc57VelocityResult&, bool inspection, bool pending) noexcept;
     void profileListRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void debugRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void positionClearFactsRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;

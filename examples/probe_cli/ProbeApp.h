@@ -113,6 +113,17 @@ bool copyLc57PositionResult(uint32_t operationId, Probe::Lc57PositionResult& out
 bool acknowledgeLc57PositionDelivery(uint32_t operationId);
 bool cancelLc57Position(uint32_t operationId);
 
+/** Snapshot the current endpoint binding and read declarations, without traffic.
+ * The application owns the bounded stop and requires an attributable control
+ * reply. A failed or cancelled run can retain an obligation to explicitly stop.
+ */
+MotorControlRS::Status inspectLc57VelocityPrerequisites(const Lc57ProbeTarget&,
+    MotorControlRS::Lichuan_LC57BK_RS485::VelocityPrerequisites&);
+MotorControlRS::Status submitLc57Velocity(const Lc57ProbeTarget&, const Probe::Lc57VelocityCommand&, uint32_t& operationId);
+bool copyLc57VelocityResult(uint32_t operationId, Probe::Lc57VelocityResult& output);
+bool acknowledgeLc57VelocityDelivery(uint32_t operationId);
+bool cancelLc57Velocity(uint32_t operationId);
+
 /** A host-only fixture declaration. Success returns the new facts with their binding.
  * Reinspect the target after a change. The caller must revoke stationary evidence
  * after external activity and redeclare facts after unobserved configuration changes.

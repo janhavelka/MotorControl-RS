@@ -8,7 +8,7 @@
 | 03 | SOFTWARE COMPLETE | NOT RUN | [Typed reads, variant and fixture declarations](#stage-03-handoff) |
 | 04 | SOFTWARE COMPLETE | NOT RUN | [Explicit actions, reset and stop outcomes](#stage-04-handoff) |
 | 05 | SOFTWARE COMPLETE | NOT RUN | [Finite segment staging and qualified common targets](#stage-05-handoff) |
-| 06 | NOT STARTED | NOT RUN | JOG, velocity, stop and pause |
+| 06 | SOFTWARE COMPLETE | NOT RUN | [Bounded JOG, velocity, stop and pause](#stage-06-handoff) |
 | 07 | NOT STARTED | NOT RUN | Stored segments, chain controls and settings context |
 | 08 | NOT STARTED | NOT RUN | Method-specific homing and explicit coordinate changes |
 | 09a | NOT STARTED | NOT RUN | Motor/current settings and encoder calibration |
@@ -466,3 +466,54 @@ sequence, fixture declarations and status/endpoint observation policy.
 Hardware **NOT RUN**. No applicable 12A result is available. Stage 06 can
 reuse the LC owner and guarded, correlated explicit stop path. JOG stop,
 pause and position/velocity unit relationships still need their own evidence.
+
+## Stage 06 handoff
+
+The [velocity API](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h)
+and [standalone JOG routes](../../cli_contract.md#lc57bk-bounded-jog-and-pause)
+stage and read back `0x2409/3`, send one `0x38` or `0x58` trigger, then
+service the timed `0x00` stop. LC-USER physical pages 8, 11 and 16 and
+LC-OP page 5 establish these frames. The native speed word stays raw.
+The common path uses exact shared unit factors and a separately qualified
+words-per-motor-rpm ratio. It rounds once in wire-word space and checks the
+error in rpm. The explicit ramp words are milliseconds. Their reference
+speed and physical acceleration remain unresolved.
+
+Duration starts at admission and includes setup. The shared owner settles an
+in-flight exchange, gives the stop priority and preserves the original
+dispatch and wire deadlines. Only a wholly unsent stop can continue after
+one recovery. The result retains setup, start and stop execution separately
+and keeps the first run failure. Method and transport uncertainty stay
+visible when the stop reply is lost. No request is automatically replayed.
+A checked stop reply acknowledges the command. No physical rest is reported.
+The owner blocks another motion on the affected endpoint while an outstanding
+stop obligation is unsettled. Local cancellation can leave that obligation active.
+
+The [action API](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h)
+adds a distinct `0x80` pause. The standalone route requires an owned finite
+position trigger and keeps the original motion evidence and separate
+emergency-stop obligation. Timed JOG pause stays guarded because the normal
+stop interaction after pause is unresolved. The current source establishes no
+resume, device watchdog, live speed update, or queue-discard guarantee.
+LC-D07, LC-D16 and LC-D17 remain open. LC-D02 still gates the interpretation
+of Bit4 as a speed-reached level and gives no measured speed or rest claim.
+
+Xtensa target ABI storage adds 1,808 bytes to the standalone application.
+The two ordinary JOG results use 872 bytes each, with no JOG context in
+ESS or urgent LC records. The remaining bytes retain pause and stop
+correlation. Runtime heap and stack watermarks remain unmeasured.
+
+Twenty-one focused suites passed. They cover exact conversion, wire plans,
+partial writes, lost start, poll and stop replies, expiry while a poll is
+queued or in flight, zero-byte recovery and retained pause/stop results.
+The Arduino and ESP-IDF fake ports exercise the ordinary routes. The
+installed consumers compile the public velocity API.
+
+FieldCore `b5ab02a9` retains its independent ESS module and bus owner.
+The LC sequence shares exact motor-unit arithmetic and owner concepts with
+existing code. Adding LC to FieldCore would require its own timed stop
+reservation, native profile and qualification in that consumer.
+
+Hardware **NOT RUN**. No Lichuan fixture evidence was available.
+Stage 07 can reuse the owner and closure evidence. Segment-speed triggers
+still need their own stored-record preparation and stop semantics.

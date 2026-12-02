@@ -71,14 +71,24 @@ App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     for (std::size_t i = 0; i < LC57_RECORDS; ++i) {
         const auto& r = a.lc57[i];
         if (!r.axisReserved || r.address == address) continue;
-        if ((r.actionOperation && !r.action.interruptingStopId) ||
-            (r.position && !r.position->interruptingStopId)) ++reserved;
+        if (!r.actionOperation && !r.position && !r.velocity) continue;
+        bool counted = false;
+        for (std::size_t j = 0; j < i; ++j) {
+            const auto& other = a.lc57[j];
+            if (other.address == r.address && other.axisReserved &&
+                (other.actionOperation || other.position || other.velocity)) counted = true;
+        }
+        if (counted) continue;
+        bool hasStop = false;
+        for (std::size_t j = LC57_RECORDS; j < LC57_RECORDS + Probe::LC57_STOP_OPERATIONS; ++j)
+            if (a.lc57[j].operationId && a.lc57[j].address == r.address) hasStop = true;
+        if (!hasStop) ++reserved;
     }
     return free > reserved ? available : nullptr;
 }
 
 Probe::Action lc57Admission(App& a, const Lc57ProbeTarget& target, HostTiming& timing, App::Lc57Record*& record,
-                           bool urgent = false) {
+                           bool urgent = false, bool interruptLc = false) {
     using MotorControlRS::DriveProfile;
     if (!platformReady || !a.serial.activeKnown) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned() ||
@@ -88,7 +98,7 @@ Probe::Action lc57Admission(App& a, const Lc57ProbeTarget& target, HostTiming& t
     if (!urgent && target.configurationGeneration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
     if (!hostTiming(target.tuple, timing, DriveProfile::LICHUAN_LC57BK)) return Probe::Action::UNSUPPORTED;
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
-    if (lc57Conflict(a, target.target.address, urgent)) return Probe::Action::AXIS_CONFLICT;
+    if (lc57Conflict(a, target.target.address, urgent || interruptLc)) return Probe::Action::AXIS_CONFLICT;
     if (urgent) record = lc57StopSlot(a, target.target.address);
     else for (std::size_t i = 0; i < LC57_RECORDS; ++i)
         if (!a.lc57[i].operationId) { record = &a.lc57[i]; break; }
@@ -185,7 +195,8 @@ Probe::Action startLc57Probe(void* context, uint32_t command, uint8_t address, u
 }
 
 bool lc57Stop(const App::Lc57Record& r) {
-    return r.actionOperation && r.action.action.kind == MotorControlRS::ActionKind::STOP;
+    return r.actionOperation && r.action.action.nativeAction == LC57::NativeActionKind::COMMON &&
+        r.action.action.kind == MotorControlRS::ActionKind::STOP;
 }
 bool currentLc57(const App& a, const App::Lc57Record& r) {
     return a.serial.activeKnown && a.serial.generation == r.serialGeneration &&
@@ -227,10 +238,12 @@ void invalidateLc57FactsForWrite(App& a) {
     // LC sequences hold their binding across writes. A possibly accepted
     // position trigger consumes the old stationary fact immediately.
     if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
-        if (expected->function == 6 && expected->first == 0x2402 &&
-            expected->value >= 0x10 && expected->value <= 0x17)
+        const bool position = expected->value >= 0x10 && expected->value <= 0x17;
+        const bool jog = expected->value == 0x38 || expected->value == 0x58;
+        if (expected->function == 6 && expected->first == 0x2402 && (position || jog))
             for (const auto& r : a.lc57) {
-                if (!r.position || r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
+                if ((!r.position || !position) && (!r.velocity || !jog)) continue;
+                if (r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
                 revokeLc57Stationary(a, r.address);
                 break;
             }
@@ -256,7 +269,7 @@ Probe::Action lc57Qualification(App& a, const Lc57ProbeTarget& target, const Pro
     if (facts) next = facts->qualification;
     if (!command) { output = next; return Action::OK; }
     for (const auto& record : a.lc57)
-        if (record.axisReserved && record.address == address && record.position) return Action::AXIS_CONFLICT;
+        if (record.axisReserved && record.address == address && (record.position || record.velocity)) return Action::AXIS_CONFLICT;
     const bool setting = command->fact == Probe::Lc57Fact::VARIANT ?
         command->variant != LC57::Variant::UNDECLARED : command->enabled;
     if (setting) {
@@ -456,12 +469,17 @@ void serviceLc57Read(App& a, App::Lc57Record& r, uint64_t now) {
     r.settled = true; r.axisReserved = false;
 }
 
-#include "Lc57ActionsApp.h"
 #include "Lc57PositionApp.h"
+#include "Lc57VelocityApp.h"
+#include "Lc57ActionsApp.h"
 
 void serviceLc57(App& a, uint64_t now) {
     for (auto& r : a.lc57) {
         if (!r.operationId) continue;
+        if (r.velocity) {
+            if (!r.settled) serviceLc57Velocity(a, r, now);
+            continue;
+        }
         if (r.position) {
             if (!r.settled) serviceLc57Position(a, r, now);
             continue;

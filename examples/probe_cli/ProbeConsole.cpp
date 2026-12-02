@@ -88,13 +88,16 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position", "lc57_reads_facts_and_explicit_actions", true,
+    {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
         "Use lc57 probe, lc57 read config|state|segment|jog|home, lc57 qualify ADDRESS, lc57 caps or lc57 alarm help. "
         "Finite moves overwrite the named segment and keep its delay. Establish stationary and input-trigger facts first. "
         "lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
-        "lc57 position common SLOT abs|cmd|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]."},
+        "lc57 position common SLOT abs|cmd|angle VALUE UNIT FRAME RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]. "
+        "lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
+        "lc57 jog rpm pos|neg RPM ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS WORDS_PER_RPM qualified triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
+        "lc57 stop normal applies to an owned jog before its stop was sent. lc57 pause applies to an owned active finite position; use emergency stop to settle it."},
     {"probe", Command::PROBE, "probe [address]", "read_model_word_only", true, "Read one model word to check communication."},
     {"capture-read", Command::CAPTURE_READ, "capture-read [address]", "read_0x0130_16_words_for_capture_qualification", true, "Read a fixed 16-word window for transport timing diagnostics."},
     {"read", Command::READ, "read identity|config|state [address]", "checked_nonchanging_read", true, "Refresh drive identity, configuration or state through checked reads."},
@@ -987,7 +990,8 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     const bool motor = std::strcmp(command, "position-interrupt") == 0 || std::strcmp(command, "home-auxiliary") == 0 || std::strcmp(command, "motion-profile-start-speed") == 0 || std::strcmp(command, "enable") == 0 || std::strcmp(command, "motor-release") == 0 || std::strcmp(command, "alarm-clear") == 0 || std::strcmp(command, "position-clear") == 0 || std::strcmp(command, "stop") == 0 || std::strncmp(command, "move-", 5) == 0 || std::strcmp(command, "velocity") == 0 || std::strcmp(command, "home") == 0 || std::strcmp(command, "driver") == 0 || (std::strcmp(command, "io") == 0 || std::strcmp(command, "segment") == 0 || std::strcmp(command, "control") == 0 || std::strcmp(command, "tuning") == 0) ||
         std::strcmp(command, "motion-profile-stage") == 0 || std::strcmp(command, "group-set") == 0 || std::strcmp(command, "group-move") == 0 ||
         std::strcmp(command, "group-stop") == 0 || std::strcmp(command, "group-read-state") == 0 ||
-        std::strcmp(command, "lc57-action") == 0 || std::strcmp(command, "lc57-position") == 0;
+        std::strcmp(command, "lc57-action") == 0 || std::strcmp(command, "lc57-position") == 0 ||
+        std::strcmp(command, "lc57-velocity") == 0;
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
@@ -3290,7 +3294,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     if (entry->command == Command::CANCEL || entry->command == Command::RELEASE) {
         ResultView target;
         const bool lc = host_.result && host_.result(host_.context, operationId, target) &&
-            (target.lc57Probe || target.lc57Read || target.lc57Action || target.lc57Position);
+            (target.lc57Probe || target.lc57Read || target.lc57Action || target.lc57Position || target.lc57Velocity);
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false, lc ? LC57_PROFILE_ID : "ess_rs"); return;
@@ -3317,6 +3321,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         }
         if (view.lc57Position) {
             if (!formatLc57Position(id, view.commandId, view.address, view.operationId, *view.lc57Position, true, view.pending))
+                error(id, "result", "output_full", LC57_PROFILE_ID);
+            return;
+        }
+        if (view.lc57Velocity) {
+            if (!formatLc57Velocity(id, view.commandId, view.address, view.operationId, *view.lc57Velocity, true, view.pending))
                 error(id, "result", "output_full", LC57_PROFILE_ID);
             return;
         }

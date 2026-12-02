@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h"
 #include "ActionEvidence.h"
+#include "InputPolicy.h"
 #include "ReadStatus.h"
 #include "../../ProbeEvidence.h"
 
@@ -12,7 +13,6 @@ constexpr uint16_t ENCODER_POSITION = 0x0314;
 constexpr uint16_t MIN_SUBDIVISION = 200, MAX_SUBDIVISION = 60000;
 constexpr uint16_t MAX_SPEED_RPM = 3000, MAX_RAMP_MS = 32767;
 constexpr uint8_t MAX_POLLS = 64;
-constexpr uint8_t INPUT_BITS = 0x0F;
 static_assert(12 + 2 * MAX_POLLS < UINT8_MAX, "move step correlation stays within one byte");
 
 struct Step { uint8_t function; uint16_t reg, count, value; };
@@ -51,8 +51,8 @@ Step stepFor(const MoveContext& move) {
     const uint16_t first = static_cast<uint16_t>(0x2600 + 8 * slot);
     switch (move.phase) {
     case MovePhase::SUBDIVISION: return {3, 0x0010, 1, 0};
-    case MovePhase::INPUT_CONFIGURATION: return {3, 0x001F, 10, 0};
-    case MovePhase::INPUT_STATE: return {3, 0x030B, 1, 0};
+    case MovePhase::INPUT_CONFIGURATION: return {3, Detail::INPUT_CONFIGURATION, Detail::INPUT_CONFIGURATION_WORDS, 0};
+    case MovePhase::INPUT_STATE: return {3, Detail::INPUT_STATE, 1, 0};
     case MovePhase::ADMISSION_STATUS: case MovePhase::POLL_STATUS: return {3, STATUS_WORD, 1, 0};
     case MovePhase::LOOP_MODE: return {3, 0x0015, 1, 0};
     case MovePhase::BASE_POSITION: return {3, COMMANDED_POSITION, 2, 0};
@@ -109,7 +109,7 @@ Status initialize(MoveContext& move, const PositionCommand& command, const MoveP
     if (deadline <= now) return invalid(MoveError::INVALID_DEADLINE, "expired LC57BK position deadline");
     if (!options.pollIntervalUs || !options.maxPolls || options.maxPolls > MAX_POLLS || options.runningPollIntervalUs)
         return invalid(MoveError::INVALID_OPTIONS, "LC57BK requires bounded fixed-interval observation");
-    if ((facts.inputMask & ~INPUT_BITS) || (facts.inputValue & ~facts.inputMask))
+    if (!Detail::validInputPolicy(facts.inputMask, facts.inputValue))
         return invalid(MoveError::INVALID_REQUEST, "invalid LC57BK raw input mask or value");
     if (!facts.inputTriggerInhibited || !stationaryEvidence(facts.qualification, facts.binding.read, now, facts.maximumAgeUs))
         return invalid(MoveError::READINESS, "current stationary and inhibited input-trigger evidence required");
@@ -155,20 +155,6 @@ void selectPreflight(MoveContext& move) {
 }
 MovePhase afterBasePosition(const MoveContext& move) {
     return observingEncoder(move) ? MovePhase::BASE_ENCODER : MovePhase::STAGE;
-}
-Status auditInputState(const MoveContext& move) {
-    uint8_t required = 0;
-    for (uint8_t i = 0; i < INPUT_COUNT; ++i) {
-        const auto fn = static_cast<InputFunction>(move.rawAssignments[i]);
-        if (move.rawAssignments[i] <= UINT8_MAX &&
-            ((fn >= InputFunction::SEGMENT_TRIGGER && fn <= InputFunction::NEGATIVE_LIMIT) ||
-             fn == InputFunction::PAUSE || fn == InputFunction::RELEASE))
-            required |= static_cast<uint8_t>(1u << i);
-    }
-    const auto& facts = move.prerequisites;
-    if ((required & ~facts.inputMask) || (move.rawInputs & facts.inputMask) != facts.inputValue)
-        return failure(MoveError::READINESS, "LC57BK input policy does not cover the observed assignments and levels");
-    return Ok();
 }
 Status useFreshBase(MoveContext& move, const uint16_t* words, uint64_t observedUs) {
     const uint32_t current = joinPositionWords(words[0], words[1]);
@@ -308,14 +294,13 @@ Status consume(MoveContext& move, const ReadEvent& event, const uint16_t (&words
         move.phase = MovePhase::INPUT_CONFIGURATION;
         break;
     case MovePhase::INPUT_CONFIGURATION:
-        move.rawInputPolarity = words[0];
-        for (uint8_t i = 0; i < INPUT_COUNT; ++i) move.rawAssignments[i] = words[3 + 2 * i];
+        Detail::decodeInputConfiguration(words, move.rawInputPolarity, move.rawAssignments);
         move.phase = MovePhase::INPUT_STATE;
         break;
     case MovePhase::INPUT_STATE: {
         move.rawInputs = words[0];
-        const auto status = auditInputState(move);
-        if (!status) return status;
+        if (!Detail::matchingInputState(move.rawAssignments, move.rawInputs, move.prerequisites.inputMask, move.prerequisites.inputValue))
+            return failure(MoveError::READINESS, "LC57BK input policy does not cover the observed assignments and levels");
         if (move.prerequisites.qualification.statusWordQualified) move.phase = MovePhase::ADMISSION_STATUS;
         else selectPreflight(move);
         break;
