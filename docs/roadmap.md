@@ -127,7 +127,11 @@ separate acknowledgement and observation results. Exact-revision resolution
 and physical qualification remain open.
 [Stage 06](prompts/lichuan_lc57bk_rs485/progress.md#stage-06-handoff) adds
 host-bounded JOG with an explicit stop, qualified common velocity mapping and
-an explicit pause action. Segment-speed execution remains part of Stage 07.
+an explicit pause action.
+[Stage 07](prompts/lichuan_lc57bk_rs485/progress.md#stage-07-handoff) adds
+checked stored-segment staging, serial single starts and bounded speed with
+an explicit stop command. Homing and general native settings are next.
+Physical I/O, automatic paths and segment-speed stop effects remain unqualified.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

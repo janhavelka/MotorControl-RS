@@ -182,11 +182,13 @@ struct App {
         Probe::Lc57ActionResult action;
         Probe::Lc57PositionResult* position = nullptr; ///< Only ordinary slots can borrow a position context.
         Probe::Lc57VelocityResult* velocity = nullptr; ///< Only ordinary slots can borrow a jog context.
+        Probe::Lc57SettingsResult* settings = nullptr;
         bool typed = false, actionOperation = false;
         bool settled = false, programmatic = false, cancelRequested = false, interactive = false;
     } lc57[LC57_RECORDS + Probe::LC57_STOP_OPERATIONS];
     Probe::Lc57PositionResult lc57Positions[LC57_RECORDS];
     Probe::Lc57VelocityResult lc57Velocities[LC57_RECORDS];
+    Probe::Lc57SettingsResult lc57Settings[LC57_RECORDS];
     struct Lc57Facts {
         LC57::ReadQualification qualification;
         uint32_t serialGeneration = 0;
@@ -3896,6 +3898,7 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         out.pending = !record->settled;
         if (record->velocity) out.lc57Velocity = record->velocity;
         else if (record->position) out.lc57Position = record->position;
+        else if (record->settings) out.lc57Settings = record->settings;
         else if (record->actionOperation) out.lc57Action = &record->action;
         else if (record->typed) out.lc57Read = &record->read;
         else out.lc57Probe = &record->result;
@@ -4011,7 +4014,11 @@ Probe::Action cancel(void* context, uint32_t operationId) {
     }
     if (!operationId) operationId = a.latestOperationId;
     if (operationId) if (auto* record = lc57Record(a, operationId)) {
-        const bool probe = !record->typed && !record->actionOperation && !record->position && !record->velocity;
+        const bool probe = !record->typed && !record->actionOperation && !record->position && !record->velocity && !record->settings;
+        if (record->velocity && record->velocity->velocity.storedSegmentSpeed &&
+            (lc57JogMayHaveStarted(a, *record) ||
+             (record->velocity->velocity.phase == LC57::VelocityPhase::TRIGGER && record->requestId.owner)))
+            return Probe::Action::UNSUPPORTED;
         if (record->settled || (probe && a.owner.result(record->requestId)))
             return Probe::Action::ALREADY_TERMINAL;
         // An in-flight step settles before local continuation is cancelled.
@@ -4392,6 +4399,7 @@ Probe::Host host(App* a) {
     h.startLc57Read = startLc57Read;
     h.startLc57Action = startLc57Action;
     h.startLc57Position = startLc57Position;
+    h.startLc57Settings = startLc57Settings;
     h.startLc57Velocity = startLc57Velocity;
     h.lc57Qualification = lc57QualificationCommand;
     h.startTypedRead = typedRead;
@@ -4451,7 +4459,7 @@ void recycleInteractiveResults(void* context) {
     // JSON/API results and failures remain explicitly retained.
     if (a.outputCount || a.console.outputPending()) return;
     for (auto& r : a.lc57) {
-        if (r.position || r.velocity) continue; // Motion results retain their independent write dispositions.
+        if (r.position || r.velocity || r.settings) continue; // Keep the independent write dispositions.
         const bool ok = r.actionOperation ? !r.action.stale && r.action.action.state == MotorControlRS::ActionState::SUCCEEDED :
             r.typed ? !r.read.stale && r.read.read.state == ReadState::SUCCEEDED :
             !r.result.stale && r.result.observation.outcome == MotorControlRS::ProbeOutcome::RESPONDER;
@@ -4495,6 +4503,8 @@ void deliver(App& a) {
             a.console.reportLc57Velocity(r.commandId, r.address, r.operationId, *r.velocity, &r.serialTuple, r.serialGeneration) :
             r.position ?
             a.console.reportLc57Position(r.commandId, r.address, r.operationId, *r.position, &r.serialTuple, r.serialGeneration) :
+            r.settings ?
+            a.console.reportLc57Settings(r.commandId, r.address, r.operationId, *r.settings, &r.serialTuple, r.serialGeneration) :
             r.actionOperation ?
             a.console.reportLc57Action(r.commandId, r.address, r.operationId, r.action, &r.serialTuple, r.serialGeneration) :
             r.typed ?
@@ -4776,6 +4786,31 @@ bool cancelLc57Velocity(uint32_t operationId) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
     return record && record->velocity && cancel(app, operationId) == Probe::Action::OK;
 }
+MotorControlRS::Status submitLc57Settings(const Lc57ProbeTarget& target, const Probe::Lc57SettingsCommand& request,
+                                           uint32_t& operationId) {
+    MotorControlRS::Status refusal;
+    const auto action = app ? admitLc57Settings(*app, 0, target, request, true, operationId, refusal) : Probe::Action::UNAVAILABLE;
+    if (!refusal) return refusal;
+    return action == Probe::Action::OK ? MotorControlRS::Ok() :
+        MotorControlRS::Status(MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(action), "LC57BK settings not admitted");
+}
+bool copyLc57SettingsResult(uint32_t operationId, Probe::Lc57SettingsResult& output) {
+    const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
+    if (!record || !record->settings || !record->settled) return false;
+    output = *record->settings;
+    return true;
+}
+bool acknowledgeLc57SettingsDelivery(uint32_t operationId) {
+    auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
+    if (!record || !record->settings || !record->settled || !record->programmatic) return false;
+    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
+    return true;
+}
+bool cancelLc57Settings(uint32_t operationId) {
+    const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
+    return record && record->settings && cancel(app, operationId) == Probe::Action::OK;
+}
+
 static MotorControlRS::Status lc57QualificationStatus(Probe::Action action) {
     if (action == Probe::Action::OK) return MotorControlRS::Ok();
     return MotorControlRS::Status(action == Probe::Action::UNSUPPORTED ? MotorControlRS::Err::UNSUPPORTED :
@@ -4792,6 +4827,15 @@ MotorControlRS::Status inspectLc57PositionPrerequisites(const Lc57ProbeTarget& t
 }
 MotorControlRS::Status inspectLc57VelocityPrerequisites(const Lc57ProbeTarget& target, LC57::VelocityPrerequisites& output) {
     LC57::VelocityPrerequisites current;
+    const auto action = app ? lc57Qualification(*app, target, nullptr, current.qualification) : Probe::Action::UNAVAILABLE;
+    if (action == Probe::Action::OK) {
+        current.binding = lc57ActionBinding(target);
+        output = current;
+    }
+    return lc57QualificationStatus(action);
+}
+MotorControlRS::Status inspectLc57SettingsPrerequisites(const Lc57ProbeTarget& target, LC57::SettingsPrerequisites& output) {
+    LC57::SettingsPrerequisites current;
     const auto action = app ? lc57Qualification(*app, target, nullptr, current.qualification) : Probe::Action::UNAVAILABLE;
     if (action == Probe::Action::OK) {
         current.binding = lc57ActionBinding(target);

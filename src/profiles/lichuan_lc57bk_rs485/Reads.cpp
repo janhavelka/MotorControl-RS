@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h"
+#include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Segments.h"
 #include "ReadTuple.h"
 #include "ReadStatus.h"
 #include "../../ProbeEvidence.h"
@@ -33,7 +34,7 @@ Window window(const ReadRequest& request, uint8_t step) {
     switch (request.kind) {
     case ReadKind::CONFIG: return CONFIG[step];
     case ReadKind::STATE: return STATE[step];
-    case ReadKind::SEGMENT: return {static_cast<uint16_t>(0x2600 + 8 * request.segment), 7};
+    case ReadKind::SEGMENT: return {segmentAddress(static_cast<SegmentIndex>(request.segment)), SEGMENT_WORDS};
     case ReadKind::VELOCITY_PARAMETERS: return {0x2409, 3};
     case ReadKind::HOMING_PARAMETERS: return {0x240C, 7};
     }

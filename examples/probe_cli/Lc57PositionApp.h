@@ -34,6 +34,9 @@ Probe::Action lc57PositionRefusal(const MotorControlRS::Status& refusal) {
 Probe::Action admitLc57Position(App& a, uint32_t command, const Lc57ProbeTarget& target,
         const Probe::Lc57PositionCommand& requested, bool programmatic, uint32_t& operation,
         MotorControlRS::Status& refusal) {
+    const bool stored = requested.position.setup == MotorControlRS::MoveSetup::USE_STORED;
+    if (stored && (requested.common || requested.position.interruption != LC57::PositionInterruption::IGNORE))
+        return Probe::Action::UNSUPPORTED;
     HostTiming timing;
     App::Lc57Record* record = nullptr;
     const auto admission = lc57Admission(a, target, timing, record);
@@ -63,7 +66,10 @@ Probe::Action admitLc57Position(App& a, uint32_t command, const Lc57ProbeTarget&
     auto& result = a.lc57Positions[record - a.lc57];
     result.~Lc57PositionResult();
     new (&result) Probe::Lc57PositionResult();
-    refusal = requested.common ?
+    if (stored) {
+        refusal = LC57::prepareStoredSegment(result.move, static_cast<LC57::SegmentIndex>(requested.position.segment.segment),
+            requested.position.completion, prerequisites, a.nextOperationId, requested.options, now, now + budget);
+    } else refusal = requested.common ?
         LC57::prepareMove(result.move, requested.position, requested.move, requested.axis,
             requested.referenceKnown ? &requested.reference : nullptr, prerequisites,
             a.nextOperationId, requested.options, now, now + budget) :
@@ -199,6 +205,10 @@ void serviceLc57Position(App& a, App::Lc57Record& record, uint64_t now) {
         record.requestId = Rtu::RequestId();
     }
     if (move.state != ActionState::ACTIVE) {
+        if (move.command.setup == MotorControlRS::MoveSetup::USE_STORED && !result.settledStopId &&
+            move.completion == LC57::PositionCompletion::UNOBSERVED &&
+            (move.execution == ActionExecution::ACKNOWLEDGED || move.execution == ActionExecution::UNKNOWN))
+            result.stopRequired = true;
         record.settled = true;
         record.axisReserved = result.stopRequired;
     }

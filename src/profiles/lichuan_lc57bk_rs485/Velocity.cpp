@@ -9,7 +9,7 @@
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
 namespace {
 constexpr uint16_t JOG_PROFILE = 0x2409, CONTROL_WORD = 0x2402;
-constexpr uint16_t JOG_POSITIVE = 0x38, JOG_NEGATIVE = 0x58, JOG_STOP = 0;
+constexpr uint16_t JOG_POSITIVE = 0x38, JOG_NEGATIVE = 0x58, JOG_STOP = 0, EMERGENCY_STOP = 0x40;
 constexpr uint16_t MAX_SPEED_WORD = 3000, MAX_RAMP_MS = 32767;
 constexpr uint8_t MAX_POLLS = 64;
 static_assert(8 + MAX_POLLS < UINT8_MAX, "jog step correlation stays within one byte");
@@ -26,6 +26,14 @@ Status failure(VelocityError detail, const char* message) {
     return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(detail), message);
 }
 uint16_t startWord(JogDirection direction) { return direction == JogDirection::POSITIVE ? JOG_POSITIVE : JOG_NEGATIVE; }
+uint16_t triggerWord(const VelocityContext& context) {
+    if (!context.storedSegmentSpeed) return startWord(context.command.direction);
+    const uint16_t base = context.segmentSpeed.direction == JogDirection::POSITIVE ? 0x30 : 0x50;
+    return static_cast<uint16_t>(base + static_cast<uint8_t>(context.segmentSpeed.index));
+}
+VelocityPhase setupPhase(const VelocityContext& context) {
+    return context.storedSegmentSpeed ? VelocityPhase::CHECK_SEGMENT_SPEED : VelocityPhase::STAGING;
+}
 uint64_t earlier(uint64_t a, uint64_t b) { return a < b ? a : b; }
 bool validSpeedLimit(uint16_t word) { return word && word <= MAX_SPEED_WORD; }
 
@@ -36,8 +44,11 @@ Step stepFor(const VelocityContext& context) {
     case VelocityPhase::ADMISSION_STATUS: case VelocityPhase::OBSERVING: return {3, STATUS_WORD, 1, 0};
     case VelocityPhase::STAGING: return {0x10, JOG_PROFILE, 3, 0};
     case VelocityPhase::VERIFY_STAGING: return {3, JOG_PROFILE, 3, 0};
-    case VelocityPhase::TRIGGER: return {6, CONTROL_WORD, 1, startWord(context.command.direction)};
-    case VelocityPhase::STOPPING: return {6, CONTROL_WORD, 1, JOG_STOP};
+    case VelocityPhase::CHECK_SEGMENT_SPEED:
+        return {3, static_cast<uint16_t>(segmentAddress(context.segmentSpeed.index) + 3), 1, 0};
+    case VelocityPhase::TRIGGER: return {6, CONTROL_WORD, 1, triggerWord(context)};
+    case VelocityPhase::STOPPING:
+        return {6, CONTROL_WORD, 1, context.storedSegmentSpeed ? EMERGENCY_STOP : JOG_STOP};
     }
     return {0, 0, 0, 0};
 }
@@ -47,6 +58,10 @@ const ActionBinding& stepBinding(const VelocityContext& context) {
 uint64_t dispatchDeadline(const VelocityContext& context) {
     if (context.phase == VelocityPhase::STOPPING) return context.stopDispatchDeadlineUs;
     return context.phase == VelocityPhase::OBSERVING ? context.stopDueUs : context.startDispatchDeadlineUs;
+}
+
+uint64_t wireDeadline(const VelocityContext& context) {
+    return context.storedSegmentSpeed && context.phase != VelocityPhase::STOPPING ? context.stopDueUs : context.deadlineUs;
 }
 
 void retainFailure(VelocityContext& context, ActionOutcome outcome, const Status& status) {
@@ -108,8 +123,10 @@ Status validateCommand(const JogCommand& command, const VelocityPrerequisites& f
 }
 Status initialize(VelocityContext& context, const JogCommand& command, const VelocityPrerequisites& facts,
                   uint32_t operation, const VelocityOptions& options, uint64_t now, uint64_t deadline) {
-    const auto checked = validateCommand(command, facts);
-    if (!checked) return checked;
+    if (!context.storedSegmentSpeed) {
+        const auto checked = validateCommand(command, facts);
+        if (!checked) return checked;
+    }
     const auto valid = validateReadBinding(facts.binding.read);
     if (!valid) return invalid(VelocityError::INVALID_TARGET, valid.msg);
     if (!facts.binding.coordinateGeneration || !sameReadBinding(facts.binding.read, facts.qualification.binding) ||
@@ -186,7 +203,7 @@ Status consume(VelocityContext& context, const uint16_t (&words)[Detail::INPUT_C
         if (!Detail::matchingInputState(context.rawAssignments, context.rawInputs,
                                       context.prerequisites.inputMask, context.prerequisites.inputValue))
             return failure(VelocityError::READINESS, "LC57BK jog input policy does not cover the observed assignments and levels");
-        context.phase = context.prerequisites.qualification.statusWordQualified ? VelocityPhase::ADMISSION_STATUS : VelocityPhase::STAGING;
+        context.phase = context.prerequisites.qualification.statusWordQualified ? VelocityPhase::ADMISSION_STATUS : setupPhase(context);
         break;
     case VelocityPhase::ADMISSION_STATUS: {
         context.rawAdmissionStatus = words[0];
@@ -194,7 +211,7 @@ Status consume(VelocityContext& context, const uint16_t (&words)[Detail::INPUT_C
         const auto flags = Detail::decodeStatusWord(words[0]);
         if (!flags.ready || flags.alarm || flags.limit)
             return failure(VelocityError::READINESS, "LC57BK ready, alarm or limit state refused jog start");
-        context.phase = VelocityPhase::STAGING;
+        context.phase = setupPhase(context);
         break;
     }
     case VelocityPhase::STAGING:
@@ -204,6 +221,13 @@ Status consume(VelocityContext& context, const uint16_t (&words)[Detail::INPUT_C
         for (uint8_t i = 0; i < 3; ++i)
             if (words[i] != context.words[i]) return failure(VelocityError::STALE_CONFIGURATION, "LC57BK jog profile differs from staging");
         context.stagingVerified = true;
+        context.phase = VelocityPhase::TRIGGER;
+        break;
+    case VelocityPhase::CHECK_SEGMENT_SPEED:
+        context.storedSpeedKnown = true;
+        context.storedSpeedRpm = words[0];
+        if (!words[0] || words[0] > context.segmentSpeed.maximumRpm)
+            return failure(VelocityError::INVALID_REQUEST, "LC57BK stored speed exceeds the declared operating envelope");
         context.phase = VelocityPhase::TRIGGER;
         break;
     case VelocityPhase::TRIGGER:
@@ -233,6 +257,25 @@ Status prepareNativeVelocity(VelocityContext& output, const JogCommand& command,
     const auto status = initialize(next, command, facts, operation, options, now, deadline);
     if (status) output = next;
     return status;
+}
+
+Status prepareSegmentSpeed(VelocityContext& output, const SegmentSpeedCommand& command,
+        const VelocityPrerequisites& facts, uint32_t operation, const VelocityOptions& options, uint64_t now,
+        uint64_t deadline) noexcept {
+    if (command.requireObservedStop)
+        return unsupported(VelocityError::UNSUPPORTED_CAPABILITY, "LC57BK segment-speed stop has no qualified standstill witness");
+    if (!validSegment(command.index) || command.direction == JogDirection::UNSPECIFIED ||
+        command.direction > JogDirection::NEGATIVE || !validSpeedLimit(command.maximumRpm))
+        return invalid(VelocityError::INVALID_REQUEST, "invalid LC57BK segment-speed index, direction or RPM limit");
+    VelocityContext next;
+    next.storedSegmentSpeed = true;
+    next.segmentSpeed = command;
+    JogCommand timing;
+    timing.direction = command.direction;
+    timing.durationUs = command.durationUs;
+    const auto admitted = initialize(next, timing, facts, operation, options, now, deadline);
+    if (admitted) output = next;
+    return admitted;
 }
 
 Status prepareVelocity(VelocityContext& output, const JogCommand& owned, const VelocityRequest& request,
@@ -318,7 +361,7 @@ Status nextVelocity(const VelocityContext& context, uint64_t now, PreparedVeloci
     work.binding = stepBinding(context); work.operationId = context.operationId; work.step = context.step;
     work.function = step.function; work.reg = step.reg; work.count = step.count; work.value = step.value;
     work.urgent = context.phase == VelocityPhase::STOPPING;
-    work.deadlineUs = context.deadlineUs; work.dispatchDeadlineUs = dispatch;
+    work.deadlineUs = wireDeadline(context); work.dispatchDeadlineUs = dispatch;
     const uint8_t address = work.binding.read.target.address;
     switch (step.function) {
     case 3: work.length = buildReadRegisters(address, step.reg, step.count, work.bytes, sizeof(work.bytes)); break;
@@ -363,7 +406,7 @@ Status advanceVelocity(VelocityContext& context, const ActionResponse& response,
     else if (event.kind == ReadEventKind::DEADLINE)
         evidence.status = failure(VelocityError::DEADLINE_EXPIRED, "LC57BK jog transaction expired");
     else evidence.status = failure(VelocityError::TRANSPORT_FAILURE, "LC57BK jog transport failed");
-    const bool onTime = event.qualified && event.latestUs <= context.deadlineUs;
+    const bool onTime = event.qualified && event.latestUs <= wireDeadline(context);
     const bool confirmed = frame && onTime && supplied.responseConfirmed && !event.executionUnknown;
     recordEvidence(context, evidence, confirmed);
     context.servicedUs = now;
@@ -417,6 +460,7 @@ Status advanceVelocity(VelocityContext& context, const ActionResponse& response,
 
 JogOwnership ownedJog(const VelocityContext& context) noexcept {
     JogOwnership owner;
+    if (context.storedSegmentSpeed) return owner;
     owner.binding = context.stopBinding;
     owner.operationId = context.operationId;
     owner.startWord = context.command.direction == JogDirection::UNSPECIFIED ? 0 : startWord(context.command.direction);

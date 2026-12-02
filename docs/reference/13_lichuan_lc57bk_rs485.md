@@ -256,6 +256,32 @@ times. A caller's operating envelope and fixture evidence govern actual use.
 Reading the command subdivision at `0x0010` checks the value used to bind a
 declared conversion. The manual leaves the relationship to position words open.
 
+Stage 07 also stages seven words with the documented delay at offset 6.
+The repeated RW table (LC-USER pp9?10), narrative wire addresses (pp11?12,
+LC-OP pp5?6), and FC10 ?6.3 (LC-USER p18) establish the same indexed
+record structure for all eight slots. The narrative PA labels differ from
+the parameter table, for example PA_077 versus PA_078 for mode at 0x2600.
+The original labels stay in the transcription. FC03 fits within one record
+and includes both target words when reading the pair. FC06 admits the five
+scalar words. The reviewed FC10 forms are the six- and seven-word records
+and the two-word target. The low target word comes first. Scalar target
+halves, the unused stride word and crossing the gap remain refused.
+
+The stored-position route reads the record under the axis reservation before
+using the same clear/start sequence. It preserves bits 8?10 with bit15 clear.
+A disabled transition leaves the delay and successor as stored data.
+Changing DI trigger and selector assignments uses scalar FC06 on
+`0x0022/24/26/28` with expected prior value, physical trigger inhibition
+and checked FC03 readback. The manual's four terminal assignments and
+function codes come from LC-USER p7 and p12.
+
+Segment-speed control uses `0x30..0x37` / `0x50..0x57` (LC-USER p11).
+The timed owner checks only the selected RPM field before start. The
+general `0x40` stop is dispatched by the existing bounded stop path.
+A checked stop reply does not qualify its mode-specific effect, standstill,
+or ramp source. JOG's `0x00` and the stored position ramps are outside this
+contract.
+
 Jog is `0x2409/3`, then `0x38` or `0x58`, then `0x00` (LC-USER p16,
 LC-OP p5). Home is `0x240C/7`, then `0x20` (LC-USER p16, LC-OP p6).
 Do not generalize position's clear step to either sequence. Repeated same-value

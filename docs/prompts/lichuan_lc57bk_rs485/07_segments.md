@@ -1,7 +1,8 @@
 # 07 — Native segment records and serial execution
 
 Execute this stage under [the execution contract](execution_contract.md), after
-04-06. Status: NOT STARTED. Unlike ESS, this family documents serial segment starts.
+04-06. Status: SOFTWARE COMPLETE. Hardware NOT RUN.
+See the [stage 07 handoff](progress.md#stage-07-handoff).
 
 ## Work
 

@@ -48,7 +48,7 @@ bool observingEncoder(const MoveContext& move) {
 
 Step stepFor(const MoveContext& move) {
     const uint16_t slot = move.command.segment.segment;
-    const uint16_t first = static_cast<uint16_t>(0x2600 + 8 * slot);
+    const uint16_t first = segmentAddress(static_cast<SegmentIndex>(slot));
     switch (move.phase) {
     case MovePhase::SUBDIVISION: return {3, 0x0010, 1, 0};
     case MovePhase::INPUT_CONFIGURATION: return {3, Detail::INPUT_CONFIGURATION, Detail::INPUT_CONFIGURATION_WORDS, 0};
@@ -151,7 +151,8 @@ Status finishDeadline(MoveContext& move) {
 }
 void selectPreflight(MoveContext& move) {
     move.phase = move.useEncoder ? MovePhase::LOOP_MODE :
-        move.checkBasePosition ? MovePhase::BASE_POSITION : MovePhase::STAGE;
+        move.checkBasePosition ? MovePhase::BASE_POSITION :
+        move.command.setup == MoveSetup::USE_STORED ? MovePhase::VERIFY_STAGE : MovePhase::STAGE;
 }
 MovePhase afterBasePosition(const MoveContext& move) {
     return observingEncoder(move) ? MovePhase::BASE_ENCODER : MovePhase::STAGE;
@@ -344,6 +345,33 @@ Status consume(MoveContext& move, const ReadEvent& event, const uint16_t (&words
         break;
     case MovePhase::VERIFY_STAGE:
         move.rawDelay = words[6]; move.delayKnown = true;
+        if (move.command.setup == MoveSetup::USE_STORED) {
+            SegmentObservation observed;
+            observed.segment = move.command.segment.segment;
+            observed.rawMode = words[0];
+            observed.target.low = words[1];
+            observed.target.high = words[2];
+            observed.speedRpm = words[3];
+            observed.rawAccelerationTime = words[4];
+            observed.rawDecelerationTime = words[5];
+            observed.rawDelay = words[6];
+            SegmentCandidate candidate;
+            const auto checked = decodeSegment(observed, candidate);
+            if (!checked) return checked;
+            auto& segment = move.command.segment;
+            segment.mode = words[0];
+            segment.targetBits = candidate.targetBits;
+            segment.speedRpm = candidate.speedRpm;
+            segment.accelerationMs = candidate.accelerationMs;
+            segment.decelerationMs = candidate.decelerationMs;
+            auto parameters = move.command;
+            parameters.setup = MoveSetup::WRITE_ALL;
+            const auto withinLimits = validateParameters(parameters, move.prerequisites.limits);
+            if (!withinLimits) return withinLimits;
+            if (candidate.relative && !candidate.targetBits)
+                return failure(MoveError::INVALID_REQUEST, "zero LC57BK relative displacement");
+            encodeCandidate(move);
+        }
         for (uint8_t i = 0; i < 6; ++i)
             if (words[i] != move.words[i]) return failure(MoveError::STALE_CONFIGURATION, "LC57BK segment readback differs from staged candidate");
         move.stageVerified = true;
@@ -388,6 +416,25 @@ Status prepareNativeMove(MoveContext& output, const PositionCommand& command, co
     encodeCandidate(next);
     output = next;
     return Ok();
+}
+
+Status prepareStoredSegment(MoveContext& output, SegmentIndex index, MoveCompletion completion,
+        const MovePrerequisites& facts, uint32_t operation, const ActionOptions& options, uint64_t now,
+        uint64_t deadline) noexcept {
+    if (!validSegment(index) || completion > MoveCompletion::NATIVE_COMPLETE)
+        return invalid(MoveError::INVALID_REQUEST, "invalid LC57BK stored segment index or completion");
+    if (!facts.limits.maximumRpm || facts.limits.maximumRpm > MAX_SPEED_RPM ||
+        !facts.limits.minimumRampMs || facts.limits.minimumRampMs > MAX_RAMP_MS)
+        return failure(MoveError::OPERATING_LIMIT, "LC57BK stored segment needs an explicit operating envelope");
+    PositionCommand command;
+    command.segment.segment = static_cast<uint8_t>(index);
+    command.completion = completion;
+    command.setup = MoveSetup::USE_STORED;
+    command.ramp = MoveRamp::VERIFIED_CONFIGURED;
+    MoveContext next;
+    const auto admitted = initialize(next, command, facts, operation, options, now, deadline);
+    if (admitted) output = next;
+    return admitted;
 }
 
 Status prepareMove(MoveContext& output, const PositionCommand& command, const MoveRequest& request,

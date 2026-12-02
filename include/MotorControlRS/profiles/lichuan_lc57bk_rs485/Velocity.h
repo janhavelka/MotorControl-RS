@@ -5,6 +5,7 @@
 #pragma once
 #include "MotorControlRS/VelocityOperation.h"
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h"
+#include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Segments.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
 
@@ -19,6 +20,15 @@ struct JogCommand {
     uint32_t durationUs = 0; ///< Finite owner service obligation, including setup.
     VelocityRamp ramp = VelocityRamp::UNSPECIFIED;
     StopPolicy stop; ///< PROFILE_NORMAL, unspecified device queue.
+};
+/** Native stored speed. Speed is read in RPM before start. The documented
+ * 0x40 stop and its acknowledgement cannot establish physical standstill. */
+struct SegmentSpeedCommand {
+    SegmentIndex index = SegmentIndex::S0;
+    JogDirection direction = JogDirection::UNSPECIFIED;
+    uint32_t durationUs = 0; ///< Includes admission and ends at the original host stop deadline.
+    uint16_t maximumRpm = 0;
+    bool requireObservedStop = false;
 };
 struct VelocityPrerequisites {
     ActionBinding binding;
@@ -35,7 +45,7 @@ struct VelocityOptions {
     uint8_t maxPolls = 64;
 };
 enum class VelocityPhase : uint8_t {
-    INPUT_CONFIGURATION, INPUT_STATE, ADMISSION_STATUS, STAGING, VERIFY_STAGING, TRIGGER, OBSERVING, STOPPING
+    INPUT_CONFIGURATION, INPUT_STATE, ADMISSION_STATUS, STAGING, VERIFY_STAGING, TRIGGER, OBSERVING, STOPPING, CHECK_SEGMENT_SPEED
 };
 struct PreparedVelocity {
     ActionBinding binding;
@@ -55,6 +65,9 @@ struct VelocityContext {
     ActionBinding binding, stopBinding;
     VelocityPrerequisites prerequisites;
     JogCommand command;
+    SegmentSpeedCommand segmentSpeed;
+    bool storedSegmentSpeed = false, storedSpeedKnown = false;
+    uint16_t storedSpeedRpm = 0;
     VelocityOptions options;
     NativeQuantity requestedWords; ///< Exact signed common-unit conversion result.
     double roundingErrorRpm = 0;
@@ -83,6 +96,10 @@ struct VelocityContext {
  * before any work. A continuous or indefinite native jog is outside this API. */
 Status prepareNativeVelocity(VelocityContext&, const JogCommand&, const VelocityPrerequisites&,
                              uint32_t operationId, const VelocityOptions&, uint64_t nowUs, uint64_t deadlineUs) noexcept;
+/** Read the stored speed, run within a finite owner deadline and issue
+ * the documented 0x40 stop. Requests for observed rest fail before work. */
+Status prepareSegmentSpeed(VelocityContext&, const SegmentSpeedCommand&, const VelocityPrerequisites&,
+                            uint32_t operationId, const VelocityOptions&, uint64_t nowUs, uint64_t deadlineUs) noexcept;
 /** Shared exact factors with one rounding to signed native jog words. The
  * common request owns signed speed, ramp policy, duration and stop policy.
  * JogCommand supplies only the explicit native ramp words on this route. */

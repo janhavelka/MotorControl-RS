@@ -1,6 +1,7 @@
 """Pass both applications' probe and retained operation transcripts through the bench client."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -99,9 +100,42 @@ def check(executable):
     assert all(handle.terminal is not None for handle in handles.values()) and not console.operations
 
 
+def check_segments_and_settings(executable, expected):
+    env = dict(os.environ, MOTORCONTROLRS_LC57_STAGE07_OUTPUT="1")
+    output = subprocess.check_output([executable], text=True, timeout=30, env=env)
+    console = bench.Console(None, clock=lambda: 0)
+    seen = set()
+    for line in output.splitlines():
+        item = json.loads(line, object_pairs_hook=bench.unique_object)
+        key = next(key for key in expected if key in item)
+        assert key not in seen and item["ok"], item
+        handle = bench.Command(console, item["id"], "result", 0, 1, None, None, item["operation_id"])
+        console.pending[handle.id] = handle
+        console._dispatch(item)
+        assert handle.terminal == item
+        if key == "position_kind":
+            tampered = deepcopy(item)
+            tampered["setup_execution"] = "acknowledged"
+            rejects_forgery(bench.lc57.check_position, tampered)
+        elif key == "velocity_kind":
+            tampered = deepcopy(item)
+            tampered["writes"][2]["value"] = 0
+            rejects_forgery(bench.lc57.check_velocity, tampered)
+        else:
+            tampered = deepcopy(item)
+            tampered["readback"][6] = 0
+            rejects_forgery(bench.lc57.check_settings, tampered)
+        seen.add(key)
+    assert seen == set(expected)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("expected the Arduino and IDF native application test executables")
-    for binary in sys.argv[1:]:
+    if len(sys.argv) != 7:
+        raise SystemExit("expected the Arduino and IDF application, segment and settings test executables")
+    for binary in sys.argv[1:3]:
         check(binary)
+    for binary in sys.argv[3:5]:
+        check_segments_and_settings(binary, ("position_kind", "velocity_kind"))
+    for binary in sys.argv[5:7]:
+        check_segments_and_settings(binary, ("settings_kind",))
     print("Both LC57BK application transcripts passed client validation.")

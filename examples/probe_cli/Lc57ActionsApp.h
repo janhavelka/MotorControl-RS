@@ -44,6 +44,9 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
     App::Lc57Record* record = nullptr;
     auto* motion = lc57MotionRecord(a, target.target.address);
     if (pause && (!lc57PauseAllowed(a, motion) || !writeResponseConfirmed)) return Probe::Action::UNSUPPORTED;
+    if (stop && motion && motion->velocity && motion->velocity->velocity.storedSegmentSpeed &&
+        !motion->settled && motion->velocity->velocity.phase == LC57::VelocityPhase::STOPPING &&
+        a.owner.txAccepted(motion->requestId)) return Probe::Action::BUSY;
     const auto witness = normal ? lc57JogOwnership(motion) : LC57::JogOwnership();
     if (normal && (!witness.mayBeActive || witness.stopMayHaveTransmitted)) return Probe::Action::UNSUPPORTED;
     const auto admission = lc57Admission(a, target, timing, record, stop, pause);
@@ -91,6 +94,7 @@ Probe::Action admitLc57Action(App& a, uint32_t command, const Lc57ProbeTarget& t
             record->action.interruptedOperationId = interrupted.operationId;
         if (interrupted.velocity) interrupted.velocity->interruptingStopId = operation;
         else if (interrupted.position) interrupted.position->interruptingStopId = operation;
+        else if (interrupted.settings) interrupted.settings->interruptingStopId = operation;
         else if (interrupted.actionOperation) interrupted.action.interruptingStopId = operation;
         else if (interrupted.typed) interrupted.read.interruptingStopId = operation;
         else interrupted.result.interruptingStopId = operation;
@@ -145,7 +149,7 @@ void cancelInvalidLc57(App& a, uint64_t now) {
         const bool current = currentLc57(a, record) || (record.velocity && lc57VelocityContinuesAfterRecovery(a, record));
         if (!current || (record.actionOperation &&
             (now >= record.action.action.dispatchDeadlineUs || a.owner.needsRecovery())) ||
-            (record.position && a.owner.needsRecovery()))
+            ((record.position || record.settings) && a.owner.needsRecovery()))
             a.owner.cancelUnsent(record.requestId, now);
     }
 }

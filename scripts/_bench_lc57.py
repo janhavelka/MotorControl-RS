@@ -268,7 +268,7 @@ def check_position(item, pending):
                                    ("position_kind", "completion_policy", "address", "segment"))
     require(item.get("profile") == PROFILE and item.get("pending") is pending
             and bounded(address, 1, 247) and bounded(slot, 0, 7), "wrong family, address, slot or lifecycle")
-    require((kind == "native" and policy in ("acknowledged", "native_complete")) or
+    require((kind in ("native", "stored") and policy in ("acknowledged", "native_complete")) or
             (kind == "common" and policy in ("native_complete", "target_arrival")), "invalid completion contract")
     require(all(bounded(item.get(key), 1, 0xFFFFFFFF)
                 for key in ("binding_generation", "configuration_generation", "coordinate_generation"))
@@ -279,19 +279,23 @@ def check_position(item, pending):
                 "pending operation publishes terminal evidence")
         return
 
-    require(bounded(item.get("mode"), 0, 0x0780)
+    stored = kind == "stored"
+    has_candidate = not stored or item.get("stage_verified") is True
+    require(not has_candidate or (bounded(item.get("mode"), 0, 0x0780)
             and (item["mode"] & ~0x0780) == 0 and bounded(item.get("native_target"), 0, 0x7FFFFFFF)
             and bounded(item.get("speed_rpm"), 1, 3000)
-            and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms")),
+            and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms"))),
             "invalid finite segment")
     execution_names = ("not_transmitted", "acknowledged", "rejected", "unknown")
     setup, clear, start = (item.get(field) for field in ("setup_execution", "clear_execution", "execution"))
+    setup_valid = setup == ("not_transmitted" if stored else "acknowledged")
     require(all(value in execution_names for value in (setup, clear, start))
-            and (clear == "not_transmitted" or setup == "acknowledged")
+            and (not stored or setup_valid)
+            and (clear == "not_transmitted" or setup_valid)
             and (start == "not_transmitted" or clear == "acknowledged"), "invalid write order or disposition")
     verified, delay = (item.get(field) for field in ("stage_verified", "raw_delay"))
     require(type(verified) is bool and (delay is None or bounded(delay, 0, 65535))
-            and (not verified or (setup == "acknowledged" and delay is not None))
+            and (not verified or (setup_valid and delay is not None))
             and (clear == "not_transmitted" or verified), "clear lacks verified staging")
     admission_status, admission_word = (item.get(field) for field in ("admission_status_known", "raw_admission_status"))
     require(type(admission_status) is bool and
@@ -340,8 +344,14 @@ def check_velocity(item, pending):
 
     address, kind, direction = (item.get(key) for key in ("address", "velocity_kind", "direction"))
     require(item.get("profile") == PROFILE and item.get("pending") is pending
-            and bounded(address, 1, 247) and kind in ("native", "common")
+            and bounded(address, 1, 247) and kind in ("native", "common", "stored_segment")
             and direction in ("positive", "negative"), "wrong family, address, direction or lifecycle")
+    segment = kind == "stored_segment"
+    if segment:
+        slot, rpm = item.get("segment"), item.get("stored_speed_rpm")
+        require(bounded(slot, 0, 7) and (rpm is None or bounded(rpm, 0, 65535))
+                and item.get("segment_stop_word") == 0x40 and item.get("segment_stop_qualified") is False,
+                "invalid stored speed or stop contract")
     duration, due, dispatch, deadline = (item.get(key) for key in
                                           ("duration_us", "stop_due_us", "stop_dispatch_deadline_us", "deadline_us"))
     require(bounded(duration, 1, 0xFFFFFFFF)
@@ -354,9 +364,11 @@ def check_velocity(item, pending):
         require(item.get("ok") is True and item.get("result") == "pending" and
                 not any(key in item for key in ("outcome", "completion", "writes")), "pending record has terminal evidence")
         return
-    require(bounded(item.get("speed_word"), 1, 3000) and bounded(item.get("polls"), 0, 64)
-            and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms")),
-            "invalid native jog profile")
+    require(bounded(item.get("polls"), 0, 64), "invalid observation count")
+    if not segment:
+        require(bounded(item.get("speed_word"), 1, 3000)
+                and all(bounded(item.get(key), 1, 32767) for key in ("acceleration_ms", "deceleration_ms")),
+                "invalid native jog profile")
     outcomes = ("acknowledged", "reply_error", "transport_error", "cancelled", "deadline", "timing_unqualified",
                 "unconfirmed_response", "observation_limit")
     outcome, stop_outcome, stale = (item.get(key) for key in ("outcome", "stop_outcome", "stale"))
@@ -366,12 +378,16 @@ def check_velocity(item, pending):
     setup, start, stop = (item.get(key) for key in ("setup_execution", "execution", "stop_execution"))
     executions = ("not_transmitted", "acknowledged", "rejected", "unknown")
     require(all(value in executions for value in (setup, start, stop))
-            and (start == "not_transmitted" or setup == "acknowledged")
+            and (segment or start == "not_transmitted" or setup == "acknowledged")
             and (stop == "not_transmitted" or start in ("acknowledged", "unknown")),
             "invalid setup, start or stop order")
     verified = item.get("stage_verified")
-    require(type(verified) is bool and (not verified or setup == "acknowledged")
-            and (start == "not_transmitted" or verified), "start lacks verified setup")
+    if segment:
+        require(verified is False and setup == "not_transmitted" and
+                (start == "not_transmitted" or bounded(rpm, 1, 3000)), "start lacks reviewed stored RPM")
+    else:
+        require(type(verified) is bool and (not verified or setup == "acknowledged")
+                and (start == "not_transmitted" or verified), "start lacks verified setup")
     needs_stop, required, missed = (item.get(key) for key in ("needs_stop", "stop_required", "service_missed"))
     settled = item.get("settled_stop_id")
     require(type(needs_stop) is bool and type(required) is bool and type(missed) is bool
@@ -388,8 +404,10 @@ def check_velocity(item, pending):
             and (reached is None or (type(reached) is bool and admission_status is not None
                  and raw_status is not None and reached == bool(raw_status & 0x10))),
             "invalid qualified speed-reached claim")
-    start_word = 0x38 if direction == "positive" else 0x58
-    plan = ((16, 0x2409, 3, 0, 15), (6, 0x2402, 1, start_word, 8), (6, 0x2402, 1, 0, 8))
+    offset = slot if segment else 8
+    start_word = (0x30 if direction == "positive" else 0x50) + offset
+    stop_word = 0x40 if segment else 0
+    plan = ((16, 0x2409, 3, 0, 15), (6, 0x2402, 1, start_word, 8), (6, 0x2402, 1, stop_word, 8))
     check_motion_writes(item, (setup, start, stop), plan, require)
     before, recovery, rebound = (item.get(key) for key in ("stop_before_recovery", "recovery", "stop_rebound"))
     require(before is None or (isinstance(before, dict) and bounded(before.get("tx_accepted"), 0, 0)
@@ -404,3 +422,50 @@ def check_velocity(item, pending):
                 and bounded(recovery.get("finished_us"), 0, dispatch - 1), "stop rebound lacks bounded recovery")
         if stop == "acknowledged":
             require(item["writes"][2]["earliest_us"] >= recovery["finished_us"], "stop reply predates recovery")
+
+
+def check_settings(item, pending):
+    """Check stored settings results without promoting an echo to a verified write."""
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 settings: " + message)
+
+    def bounded(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    address, reg, count, kind = (item.get(key) for key in ("address", "register", "count", "settings_kind"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and bounded(address, 1, 247)
+            and bounded(item.get("deadline_us"), 1, 0xFFFFFFFFFFFFFFFF), "invalid binding or lifecycle")
+    require((kind == "segment_input" and count == 1 and reg in range(0x22, 0x29, 2)) or
+            (kind == "segment" and count == 7 and reg in range(0x2600, 0x2640, 8)), "invalid settings window")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and
+                not any(key in item for key in ("write", "previous", "readback", "verified")),
+                "pending record has terminal evidence")
+        return
+
+    candidate, previous, readback = (item.get(key) for key in ("candidate", "previous", "readback"))
+    for words in (candidate, previous, readback):
+        require(words is None or (isinstance(words, list) and len(words) == count and
+                                  all(bounded(word, 0, 65535) for word in words)), "invalid setting words")
+    require(candidate is not None, "missing candidate")
+    if kind == "segment":
+        require(not candidate[0] & ~0x0780 and candidate[2] <= 0x7FFF and candidate[3] <= 3000 and
+                all(1 <= ramp <= 32767 for ramp in candidate[4:6]), "invalid segment candidate")
+    else:
+        require(candidate[0] in (32, 40, 41, 42), "unreviewed assignment")
+    write = item.get("write")
+    require(write is None or isinstance(write, dict), "invalid write evidence")
+    execution = write.get("execution") if write is not None else "not_transmitted"
+    require(execution in ("not_transmitted", "acknowledged", "unknown", "rejected"), "invalid write disposition")
+    function, value, length = (6, candidate[0], 8) if count == 1 else (16, 0, 23)
+    check_motion_writes(dict(item, writes=[write]), (execution,), ((function, reg, count, value, length),), require)
+    outcome, verified, stale = (item.get(key) for key in ("outcome", "verified", "stale"))
+    require(outcome in ("observed", "reply_error", "transport_error", "cancelled", "deadline",
+                        "timing_unqualified", "unconfirmed_response") and type(stale) is bool
+            and type(verified) is bool and verified == (outcome == "observed")
+            and item.get("ok") is (verified and not stale), "invalid settings disposition")
+    require((execution == "not_transmitted" or previous is not None) and
+            (readback is None or (previous is not None and
+                                 (execution == "acknowledged" or previous == readback == candidate))) and
+            (not verified or readback == candidate), "readback or prior evidence does not support the result")

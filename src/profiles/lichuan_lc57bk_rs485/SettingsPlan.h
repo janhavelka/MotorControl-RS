@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Settings.h"
+
+namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 { namespace Detail {
+
+// Called by typed setters after candidate validation.
+Status prepareSettings(SettingsContext&, uint16_t reg, const uint16_t* words, uint8_t count,
+                       const SettingsPrerequisites&, uint32_t operationId, uint64_t now, uint64_t deadline) noexcept;
+
+}}} // namespace MotorControlRS::Lichuan_LC57BK_RS485::Detail

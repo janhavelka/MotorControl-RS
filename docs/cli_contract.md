@@ -152,6 +152,39 @@ lost trigger acknowledgement leaves execution unknown. Use `result`,
 `cancel` and `release` with the operation ID. The explicit LC emergency stop
 interrupts continuation and retains a separately correlated stop result.
 
+## LC57BK stored segments
+
+| Command | Operation |
+| --- | --- |
+| `lc57 read segment SLOT [ADDRESS]` | Read all seven raw words at `0x2600 + 8*SLOT`. |
+| `lc57 segment set SLOT abs\|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Read the prior record, stage a seven-word candidate and read it back. |
+| `lc57 segment input DI1\|DI2\|DI3\|DI4 trigger\|cmd0\|cmd1\|cmd2 PRIOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Replace one assignment when its prior raw word equals `PRIOR`. Supported new values are 32 and 40?42. |
+| `lc57 segment start SLOT MAX_RPM MIN_RAMP_MS ack\|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Read and validate a stored record, clear control, then start with `0x10 + SLOT`. |
+| `lc57 segment speed SLOT pos\|neg DURATION_MS MAX_RPM ack triggers-inhibited [inputs MASK VALUE] [ADDRESS]` | Check the stored RPM, issue `0x30 + SLOT` or `0x50 + SLOT`, then service the original timed `0x40` stop. |
+
+Slots and successors are 0?7. The target is a native nonnegative integer
+through `0x7FFFFFFF`, encoded low word first. Stage and input updates require
+current stationary evidence and external trigger inhibition throughout the
+transaction. The input mask checks raw levels. The prior DI word names the
+assignment being replaced, including an unknown raw value. A serial assignment
+does not actuate a physical input. The result retains previous values, candidate,
+write evidence and readback. A possible settings write invalidates the earlier
+configuration declarations. Use `release` after inspecting the retained result.
+
+A stored position start with `observe` requires qualified status and a fresh
+Bit2 low-to-high cycle. Its stored delay is for an automatic transition.
+Automatic transitions, reserved mode bits and unresolved target signs block
+the start. An acknowledged-only or uncertain stored start reserves the axis
+until an attributed emergency stop if completion was unobserved. The stop
+acknowledgement leaves physical rest unobserved.
+
+Segment speed duration includes admission. Pre-stop exchanges close by the
+original run expiry. Its ramp source and physical
+response to `0x40` remain unqualified. Requests for observed rest are refused
+before transmission. After start dispatch use `lc57 stop emergency` to
+interrupt a timed run. Local cancellation is refused while the run holds its
+stop obligation.
+
 ## LC57BK bounded JOG and pause
 
 | Command | Effect |

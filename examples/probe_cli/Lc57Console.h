@@ -7,6 +7,7 @@
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h>
+#include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Settings.h>
 
 namespace MotorControlRSExample { namespace Probe {
 
@@ -72,7 +73,8 @@ struct Lc57VelocityCommand {
     MotorControlRS::Lichuan_LC57BK_RS485::JogCommand native;
     MotorControlRS::Lichuan_LC57BK_RS485::VelocityPrerequisites facts;
     MotorControlRS::Lichuan_LC57BK_RS485::VelocityOptions options;
-    bool common = false;
+    bool common = false, storedSegmentSpeed = false;
+    MotorControlRS::Lichuan_LC57BK_RS485::SegmentSpeedCommand segmentSpeed;
     MotorControlRS::VelocityRequest velocity;
     MotorControlRS::AxisConfig axis;
 };
@@ -89,6 +91,26 @@ struct Lc57VelocityResult {
     bool stopBeforeRecoveryKnown = false;
     Rtu::Outcome stopBeforeRecoveryOutcome = Rtu::Outcome::TRANSPORT;
     Rtu::Reason stopBeforeRecoveryReason = Rtu::Reason::NONE;
+};
+
+enum class Lc57SettingsKind : uint8_t { SEGMENT, SEGMENT_INPUT };
+struct Lc57SettingsCommand {
+    Lc57SettingsKind kind = Lc57SettingsKind::SEGMENT;
+    MotorControlRS::Lichuan_LC57BK_RS485::SettingsPrerequisites facts;
+    MotorControlRS::Lichuan_LC57BK_RS485::SegmentCandidate segment;
+    MotorControlRS::Lichuan_LC57BK_RS485::InputTerminal terminal =
+        MotorControlRS::Lichuan_LC57BK_RS485::InputTerminal::DI1;
+    MotorControlRS::Lichuan_LC57BK_RS485::InputFunction function =
+        MotorControlRS::Lichuan_LC57BK_RS485::InputFunction::UNKNOWN;
+    uint16_t expectedPrevious = 0;
+};
+struct Lc57SettingsResult {
+    MotorControlRS::Lichuan_LC57BK_RS485::SettingsContext settings;
+    Rtu::Outcome ownerOutcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0, configurationGenerationAfter = 0;
+    bool stale = false;
 };
 
 enum class Lc57Fact : uint8_t { VARIANT, STATUS_WORD, STATIONARY };

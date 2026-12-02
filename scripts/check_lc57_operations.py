@@ -43,14 +43,12 @@ READ_SURFACE = {
 }
 READ_OPERATIONS = {
     **dict.fromkeys(("default_enable", "subdivision", "encoder_lines", "loop_mode", "home_timeout", "power_on_home",
-                     "clear_alarm_on_enable", "input_polarity", "input_functions", "fault_detection", "stop_times"),
+                     "clear_alarm_on_enable", "input_polarity", "fault_detection", "stop_times"),
                     ("PARTIAL", "read_config", "lc57 read config [address]", "typedReadConsoleParity")),
     **dict.fromkeys(("input_states", "output_states", "feedback_position"),
                     ("PARTIAL", "read_state", "lc57 read state [address]", "typedReadQualifications")),
     **dict.fromkeys(("status", "command_position", "speed_feedback"),
                     ("IMPLEMENTED", "read_state", "lc57 read state [address]", "typedReadQualifications")),
-    **dict.fromkeys(("segment_records", "segment_position_mode", "segment_successor"),
-                    ("PARTIAL", "read_segment", "lc57 read segment INDEX [address]", "typedProfileReadRoutes")),
     "home_parameters": ("PARTIAL", "read_home", "lc57 read home [address]", "typedProfileReadRoutes"),
     "stationary": ("IMPLEMENTED", "stationary", "lc57 qualify ADDRESS stationary set|clear", "typedReadQualifications"),
 }
@@ -76,7 +74,6 @@ POSITION_COMMON_SYNTAX = ("lc57 position common SLOT abs|cmd|angle VALUE UNIT FR
                           "MAX_RPM MIN_RAMP_MS SUBDIV SCALE qualified triggers-inhibited [KEY=VALUE...] [ADDRESS]")
 POSITION_OPERATIONS = {
     "position_rearm": ("IMPLEMENTED", "position_native", POSITION_NATIVE_SYNTAX, "nativePositionParity"),
-    "segment_start": ("PARTIAL", "position_native", POSITION_NATIVE_SYNTAX, "nativePositionParity"),
     "position_target": ("PARTIAL", "position_common", POSITION_COMMON_SYNTAX, "commonPositionRoute"),
 }
 VELOCITY_SURFACE = {
@@ -97,8 +94,38 @@ VELOCITY_OPERATIONS = {
     "jog_stop": ("IMPLEMENTED", "jog_stop", "lc57 stop normal [address]", "jogPauseAndInterrupt"),
     "pause": ("PARTIAL", "pause", "lc57 pause [address]", "jogPauseAndInterrupt"),
 }
+SEGMENT_SURFACE = {
+    "segment_candidate": ("validSegment segmentAddress encodeSegment decodeSegment", ["storedRecords"]),
+    "segment_start": ("prepareStoredSegment", ["storedStartParity", "storedStop"]),
+    "segment_speed": ("prepareSegmentSpeed", ["segmentSpeedParity"]),
+}
+SETTINGS_SURFACE = {
+    "settings_sequence": ("nextSettings advanceSettings", ["settingsPartialEvidence"]),
+    "segment_settings": ("prepareSegmentSettings", ["segmentSettingsParity"]),
+    "segment_input_settings": ("prepareSegmentInputSettings", ["inputSettingsParity"]),
+}
+SEGMENT_SET_SYNTAX = ("lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR "
+                      "triggers-inhibited [inputs MASK VALUE] [ADDRESS]")
+SEGMENT_INPUT_SYNTAX = ("lc57 segment input DI1|DI2|DI3|DI4 trigger|cmd0|cmd1|cmd2 PRIOR "
+                        "triggers-inhibited [inputs MASK VALUE] [ADDRESS]")
+SEGMENT_START_SYNTAX = ("lc57 segment start SLOT MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited "
+                        "[inputs MASK VALUE] [ADDRESS]")
+SEGMENT_SPEED_SYNTAX = ("lc57 segment speed SLOT pos|neg DURATION_MS MAX_RPM ack triggers-inhibited "
+                        "[inputs MASK VALUE] [ADDRESS]")
+SEGMENT_TEST = "test/lc57_segments_test.cpp"
+SETTINGS_TEST = "test/lc57_settings_test.cpp"
+SEGMENT_OPERATIONS = {
+    **dict.fromkeys(("segment_records", "segment_position_mode"),
+                    ("PARTIAL", "segment_settings", SEGMENT_SET_SYNTAX, "segmentSettingsParity", SETTINGS_TEST)),
+    "segment_successor": ("IMPLEMENTED", "segment_settings", SEGMENT_SET_SYNTAX, "segmentSettingsParity", SETTINGS_TEST),
+    "segment_start": ("PARTIAL", "segment_start", SEGMENT_START_SYNTAX, "storedStartParity", SEGMENT_TEST),
+    **dict.fromkeys(("speed_segment_positive", "speed_segment_negative"),
+                    ("PARTIAL", "segment_speed", SEGMENT_SPEED_SYNTAX, "segmentSpeedParity", SEGMENT_TEST)),
+    "input_functions": ("PARTIAL", "segment_input_settings", SEGMENT_INPUT_SYNTAX, "inputSettingsParity", SETTINGS_TEST),
+}
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
-TYPED_SURFACES = READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE | VELOCITY_ACTION_SURFACE
+TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
+                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE)
 
 
 def check_public_surface(surface):
@@ -126,6 +153,11 @@ def check_public_surface(surface):
             header, test = "Velocity.h", "test/lc57_velocity_test.cpp"
         if name in VELOCITY_ACTION_SURFACE:
             header, test = "Actions.h", "test/lc57_velocity_test.cpp"
+        if name in SEGMENT_SURFACE:
+            header = {"segment_candidate": "Segments.h", "segment_start": "Position.h", "segment_speed": "Velocity.h"}[name]
+            test = SEGMENT_TEST
+        if name in SETTINGS_SURFACE:
+            header, test = "Settings.h", SETTINGS_TEST
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -384,7 +416,11 @@ def check(ledger):
             syntax, case = ACTION_OPERATIONS[name]
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
-        if name in OPERATION_ROUTES or name in ACTION_OPERATIONS:
+        if name in SEGMENT_OPERATIONS:
+            implementation, api, syntax, case, app_test = SEGMENT_OPERATIONS[name]
+            expected.update(implementation=implementation, native="PASS", api=api,
+                            cli={"syntax": syntax, "app_test": app_test, "case": case})
+        if name in OPERATION_ROUTES or name in ACTION_OPERATIONS or name in SEGMENT_OPERATIONS:
             case = expected["cli"]["case"]
             app = source_text(ROOT / expected["cli"]["app_test"])
             if not re.search(rf"^void {case}\(\)", app, re.MULTILINE) or f"{case}();" not in app.partition("int main(")[2]:

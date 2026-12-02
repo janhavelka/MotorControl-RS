@@ -124,6 +124,15 @@ bool copyLc57VelocityResult(uint32_t operationId, Probe::Lc57VelocityResult& out
 bool acknowledgeLc57VelocityDelivery(uint32_t operationId);
 bool cancelLc57Velocity(uint32_t operationId);
 
+/** Snapshot the current settings binding and host read declarations with no traffic.
+ * The caller supplies independent input inhibition for the entire update. */
+MotorControlRS::Status inspectLc57SettingsPrerequisites(const Lc57ProbeTarget&,
+    MotorControlRS::Lichuan_LC57BK_RS485::SettingsPrerequisites&);
+MotorControlRS::Status submitLc57Settings(const Lc57ProbeTarget&, const Probe::Lc57SettingsCommand&, uint32_t& operationId);
+bool copyLc57SettingsResult(uint32_t operationId, Probe::Lc57SettingsResult& output);
+bool acknowledgeLc57SettingsDelivery(uint32_t operationId);
+bool cancelLc57Settings(uint32_t operationId);
+
 /** A host-only fixture declaration. Success returns the new facts with their binding.
  * Reinspect the target after a change. The caller must revoke stationary evidence
  * after external activity and redeclare facts after unobserved configuration changes.

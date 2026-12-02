@@ -34,7 +34,8 @@ Probe::Action admitLc57Velocity(App& a, uint32_t command, const Lc57ProbeTarget&
         return Probe::Action::TIMING_UNQUALIFIED;
     }
     if (!lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
-    const uint32_t duration = requested.common ? requested.velocity.durationUs : requested.native.durationUs;
+    const uint32_t duration = requested.storedSegmentSpeed ? requested.segmentSpeed.durationUs :
+        requested.common ? requested.velocity.durationUs : requested.native.durationUs;
     const uint64_t budget = static_cast<uint64_t>(duration) + requested.options.stopDispatchWindowUs + timing.requestTimeoutUs;
     const uint64_t now = uart.sample();
     if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
@@ -54,7 +55,11 @@ Probe::Action admitLc57Velocity(App& a, uint32_t command, const Lc57ProbeTarget&
     auto& result = a.lc57Velocities[record - a.lc57];
     result.~Lc57VelocityResult();
     new (&result) Probe::Lc57VelocityResult();
-    refusal = requested.common ?
+    if (requested.common && requested.storedSegmentSpeed) return Probe::Action::INVALID;
+    if (requested.storedSegmentSpeed) {
+        refusal = LC57::prepareSegmentSpeed(result.velocity, requested.segmentSpeed, prerequisites,
+            a.nextOperationId, requested.options, now, now + budget);
+    } else refusal = requested.common ?
         LC57::prepareVelocity(result.velocity, requested.native, requested.velocity, requested.axis,
             prerequisites, a.nextOperationId, requested.options, now, now + budget) :
         LC57::prepareNativeVelocity(result.velocity, requested.native, prerequisites,
@@ -267,7 +272,7 @@ void serviceLc57Velocity(App& a, App::Lc57Record& record, uint64_t now) {
             if (expected.function == 0x10) {
                 run.setupExecution = ActionExecution::UNKNOWN;
                 evidence = &run.stagingEvidence;
-            } else if (expected.function == 6 && expected.value) {
+            } else if (expected.function == 6 && run.phase == LC57::VelocityPhase::TRIGGER) {
                 run.execution = ActionExecution::UNKNOWN;
                 run.needsStop = true;
                 evidence = &run.triggerEvidence;

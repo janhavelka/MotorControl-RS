@@ -71,12 +71,12 @@ App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     for (std::size_t i = 0; i < LC57_RECORDS; ++i) {
         const auto& r = a.lc57[i];
         if (!r.axisReserved || r.address == address) continue;
-        if (!r.actionOperation && !r.position && !r.velocity) continue;
+        if (!r.actionOperation && !r.position && !r.velocity && !r.settings) continue;
         bool counted = false;
         for (std::size_t j = 0; j < i; ++j) {
             const auto& other = a.lc57[j];
             if (other.address == r.address && other.axisReserved &&
-                (other.actionOperation || other.position || other.velocity)) counted = true;
+                (other.actionOperation || other.position || other.velocity || other.settings)) counted = true;
         }
         if (counted) continue;
         bool hasStop = false;
@@ -108,7 +108,8 @@ Probe::Action lc57Admission(App& a, const Lc57ProbeTarget& target, HostTiming& t
 Rtu::BusAdmission admitLc57WireStep(App& a, const MotorControlRS::ReadTarget& target, uint8_t function,
         uint16_t first, uint16_t count, uint16_t value, const uint8_t* bytes, std::size_t length,
         const HostTiming& timing, uint64_t deadline, uint64_t dispatchDeadline, uint64_t now,
-        Rtu::RequestId& id, bool urgent = false) {
+        Rtu::RequestId& id, bool urgent = false,
+        LC57::SingleWrite single = LC57::SingleWrite::ACTION) {
     Rtu::BusRequest request;
     request.producer = 1;
     request.expected.profile = MotorControlRS::DriveProfile::LICHUAN_LC57BK;
@@ -119,7 +120,7 @@ Rtu::BusAdmission admitLc57WireStep(App& a, const MotorControlRS::ReadTarget& ta
     request.expected.first = first;
     request.expected.count = count;
     request.expected.value = value;
-    request.validator = Rtu::lc57Validator(function == 6 ? LC57::SingleWrite::ACTION : LC57::SingleWrite::SETTING);
+    request.validator = Rtu::lc57Validator(function == 6 ? single : LC57::SingleWrite::SETTING);
     request.wire.bytes = bytes;
     request.wire.length = length;
     request.wire.replyLength = function == 3 ? 5u + 2u * count : 8u;
@@ -239,10 +240,11 @@ void invalidateLc57FactsForWrite(App& a) {
     // position trigger consumes the old stationary fact immediately.
     if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
         const bool position = expected->value >= 0x10 && expected->value <= 0x17;
-        const bool jog = expected->value == 0x38 || expected->value == 0x58;
-        if (expected->function == 6 && expected->first == 0x2402 && (position || jog))
+        const bool velocity = (expected->value >= 0x30 && expected->value <= 0x38) ||
+                              (expected->value >= 0x50 && expected->value <= 0x58);
+        if (expected->function == 6 && expected->first == 0x2402 && (position || velocity))
             for (const auto& r : a.lc57) {
-                if ((!r.position || !position) && (!r.velocity || !jog)) continue;
+                if ((!r.position || !position) && (!r.velocity || !velocity)) continue;
                 if (r.address != expected->address || !a.owner.txAccepted(r.requestId)) continue;
                 revokeLc57Stationary(a, r.address);
                 break;
@@ -471,6 +473,7 @@ void serviceLc57Read(App& a, App::Lc57Record& r, uint64_t now) {
 
 #include "Lc57PositionApp.h"
 #include "Lc57VelocityApp.h"
+#include "Lc57SettingsApp.h"
 #include "Lc57ActionsApp.h"
 
 void serviceLc57(App& a, uint64_t now) {
@@ -482,6 +485,10 @@ void serviceLc57(App& a, uint64_t now) {
         }
         if (r.position) {
             if (!r.settled) serviceLc57Position(a, r, now);
+            continue;
+        }
+        if (r.settings) {
+            if (!r.settled) serviceLc57Settings(a, r, now);
             continue;
         }
         if (r.actionOperation) {

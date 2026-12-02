@@ -4,13 +4,11 @@
  */
 #pragma once
 #include "MotorControlRS/MoveOperation.h"
+#include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Segments.h"
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
 
-constexpr uint16_t POSITION_RELATIVE_MODE = 0x0080;
-constexpr uint16_t POSITION_SUCCESSOR_MASK = 0x0700;
-constexpr uint32_t POSITION_MAX_WORD = 0x7FFFFFFFu;
 constexpr std::size_t MOVE_REQUEST_BYTES = 21;
 /** Common AxisError details returned by position preparation are added to this
  * base. MoveError and checked device exceptions retain their original details. */
@@ -29,7 +27,7 @@ struct PositionCommand {
     SegmentPosition segment;
     MoveCompletion completion = MoveCompletion::ACKNOWLEDGED;
     MoveRamp ramp = MoveRamp::UNSPECIFIED;
-    MoveSetup setup = MoveSetup::WRITE_ALL;
+    MoveSetup setup = MoveSetup::WRITE_ALL; ///< Stored execution uses prepareStoredSegment.
     PositionInterruption interruption = PositionInterruption::IGNORE;
 };
 /** Caller operating envelope, independent of the wire field ranges. Zero rpm or
@@ -119,6 +117,10 @@ struct MoveContext {
  * retains unknown units and does not infer a relative basis from bit 7. */
 Status prepareNativeMove(MoveContext&, const PositionCommand&, const MovePrerequisites&,
                          uint32_t operationId, const ActionOptions&, uint64_t nowUs, uint64_t deadlineUs) noexcept;
+/** Read and validate an existing single segment before the same clear/start
+ * path. It writes no segment parameters and requests no device save. */
+Status prepareStoredSegment(MoveContext&, SegmentIndex, MoveCompletion, const MovePrerequisites&,
+                            uint32_t operationId, const ActionOptions&, uint64_t nowUs, uint64_t deadlineUs) noexcept;
 /** Exact common-unit preparation. Slot, successor bits and ramp words are
  * supplied by the PositionCommand. MoveRequest owns mode, target, rpm and setup.
  * Common preparation requires qualified status and native scale. TARGET_ARRIVAL

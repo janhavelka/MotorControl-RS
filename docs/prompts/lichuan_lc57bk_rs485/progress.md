@@ -9,7 +9,7 @@
 | 04 | SOFTWARE COMPLETE | NOT RUN | [Explicit actions, reset and stop outcomes](#stage-04-handoff) |
 | 05 | SOFTWARE COMPLETE | NOT RUN | [Finite segment staging and qualified common targets](#stage-05-handoff) |
 | 06 | SOFTWARE COMPLETE | NOT RUN | [Bounded JOG, velocity, stop and pause](#stage-06-handoff) |
-| 07 | NOT STARTED | NOT RUN | Stored segments, chain controls and settings context |
+| 07 | SOFTWARE COMPLETE | NOT RUN | [Stored segments, bounded speed and settings context](#stage-07-handoff) |
 | 08 | NOT STARTED | NOT RUN | Method-specific homing and explicit coordinate changes |
 | 09a | NOT STARTED | NOT RUN | Motor/current settings and encoder calibration |
 | 09b | NOT STARTED | NOT RUN | Gains, filters and arrival settings |
@@ -525,3 +525,43 @@ reservation, native profile and qualification in that consumer.
 Hardware **NOT RUN**. No Lichuan fixture evidence was available.
 Stage 07 can reuse the owner and closure evidence. Segment-speed triggers
 still need their own stored-record preparation and stop semantics.
+
+
+## Stage 07 handoff
+
+The [segment candidates](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Segments.h)
+and [settings sequence](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Settings.h)
+cover eight records, seven words each, and trigger/selector assignment on
+DI1?DI4. The sequence retains prior words, a validated candidate, checked
+write disposition and a separate readback. It requires stationary evidence
+and independent trigger inhibition. A possibly applied write revokes the
+previous configuration declarations. There is no implicit start or save.
+
+The [position sequence](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h)
+adds a stored-read branch before the stage 05 clear/start. Observed completion
+still needs qualified fresh Bit2 evidence and is independent of the stored
+delay. The axis remains reserved after an acknowledged-only or uncertain
+start with unobserved completion. The [velocity sequence](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Velocity.h)
+uses the selected stored RPM and sends the mode-specific start with the
+existing timed owner and `0x40` expiry stop. The original run expiry also
+bounds admission and trigger wire exchanges. The lost-start regression
+showed that a short stop-dispatch window could expire while the old
+wire deadline still allowed response settlement and recovery. The run now
+settles its trigger by expiry, retains unknown execution without replay, and
+uses the original stop window for recovery and priority stop. The fixtures
+exercise lost start, poll and stop replies. Observed standstill is guarded.
+
+The [source review](../../reference/13_lichuan_lc57bk_rs485.md#reviewed-procedures-and-completion-policy)
+records the indexed wire derivation and PA label drift. LC-D02, LC-D03,
+LC-D04, LC-D07, LC-D08, LC-D09, LC-D16 and LC-D17 keep their unresolved
+status, label, sign, sequencing, I/O, readiness, units and stop details.
+The named operation ledger retains automatic paths and physical input edges
+as unimplemented. Position N and other DI assignments remain outside stage 07.
+[API and CLI parity](../../cli_contract.md#lc57bk-stored-segments) uses the
+same production owner on both firmware frontends.
+
+FieldCore `b5ab02a9` remains read-only. Its RodTester still uses ESS and has
+a 21-byte TX limit. The seven-word FC10 request needs 23 bytes.
+Hardware **NOT RUN** because a Lichuan fixture has not been established.
+Later homing and settings stages can reuse the settings sequence and its
+23-byte request storage.

@@ -359,6 +359,42 @@
       "symbols": ["preparePause"],
       "test": "test/lc57_velocity_test.cpp",
       "cases": ["pausedJog"]
+    },
+    "segment_candidate": {
+      "header": "Segments.h",
+      "symbols": ["validSegment", "segmentAddress", "encodeSegment", "decodeSegment"],
+      "test": "test/lc57_segments_test.cpp",
+      "cases": ["storedRecords"]
+    },
+    "segment_start": {
+      "header": "Position.h",
+      "symbols": ["prepareStoredSegment"],
+      "test": "test/lc57_segments_test.cpp",
+      "cases": ["storedStartParity", "storedStop"]
+    },
+    "segment_speed": {
+      "header": "Velocity.h",
+      "symbols": ["prepareSegmentSpeed"],
+      "test": "test/lc57_segments_test.cpp",
+      "cases": ["segmentSpeedParity"]
+    },
+    "settings_sequence": {
+      "header": "Settings.h",
+      "symbols": ["nextSettings", "advanceSettings"],
+      "test": "test/lc57_settings_test.cpp",
+      "cases": ["settingsPartialEvidence"]
+    },
+    "segment_settings": {
+      "header": "Settings.h",
+      "symbols": ["prepareSegmentSettings"],
+      "test": "test/lc57_settings_test.cpp",
+      "cases": ["segmentSettingsParity"]
+    },
+    "segment_input_settings": {
+      "header": "Settings.h",
+      "symbols": ["prepareSegmentInputSettings"],
+      "test": "test/lc57_settings_test.cpp",
+      "cases": ["inputSettingsParity"]
     }
   },
   "operations": [
@@ -1016,11 +1052,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_config",
+      "api": "segment_input_settings",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 segment input DI1|DI2|DI3|DI4 trigger|cmd0|cmd1|cmd2 PRIOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_settings_test.cpp",
+        "case": "inputSettingsParity"
       }
     },
     {
@@ -1465,11 +1501,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_segment",
+      "api": "segment_settings",
       "cli": {
-        "syntax": "lc57 read segment INDEX [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedProfileReadRoutes"
+        "syntax": "lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_settings_test.cpp",
+        "case": "segmentSettingsParity"
       }
     },
     {
@@ -1496,11 +1532,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_segment",
+      "api": "segment_settings",
       "cli": {
-        "syntax": "lc57 read segment INDEX [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedProfileReadRoutes"
+        "syntax": "lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_settings_test.cpp",
+        "case": "segmentSettingsParity"
       }
     },
     {
@@ -1531,13 +1567,13 @@
         "6": "successor slot 6",
         "7": "successor slot 7"
       },
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_segment",
+      "api": "segment_settings",
       "cli": {
-        "syntax": "lc57 read segment INDEX [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedProfileReadRoutes"
+        "syntax": "lc57 segment set SLOT abs|rel TARGET RPM ACCEL_MS DECEL_MS DELAY_MS SUCCESSOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_settings_test.cpp",
+        "case": "segmentSettingsParity"
       }
     },
     {
@@ -1619,11 +1655,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "position_native",
+      "api": "segment_start",
       "cli": {
-        "syntax": "lc57 position native SLOT abs|rel VALUE RPM ACCEL_MS DECEL_MS MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "nativePositionParity"
+        "syntax": "lc57 segment start SLOT MAX_RPM MIN_RAMP_MS ack|observe triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_segments_test.cpp",
+        "case": "storedStartParity"
       }
     },
     {
@@ -1787,6 +1823,14 @@
         "53": "positive speed using segment 5",
         "54": "positive speed using segment 6",
         "55": "positive speed using segment 7"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "segment_speed",
+      "cli": {
+        "syntax": "lc57 segment speed SLOT pos|neg DURATION_MS MAX_RPM ack triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_segments_test.cpp",
+        "case": "segmentSpeedParity"
       }
     },
     {
@@ -1814,6 +1858,14 @@
         "85": "negative speed using segment 5",
         "86": "negative speed using segment 6",
         "87": "negative speed using segment 7"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "segment_speed",
+      "cli": {
+        "syntax": "lc57 segment speed SLOT pos|neg DURATION_MS MAX_RPM ack triggers-inhibited [inputs MASK VALUE] [ADDRESS]",
+        "app_test": "test/lc57_segments_test.cpp",
+        "case": "segmentSpeedParity"
       }
     },
     {
