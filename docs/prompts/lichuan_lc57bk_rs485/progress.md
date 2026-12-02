@@ -759,3 +759,17 @@ separate host UART setup. The eight-byte LC57BK commissioning requests fit its
 raw TX capacity, with no LC57BK owner or device policy there. Physical LC57BK
 commissioning, durability and restart tests are **NOT RUN**. Stage 11 can use
 the shared owner routes and retained outcomes for its integration checks.
+
+### Stage 10 verification, 2026-12-02
+
+The [implementation](https://github.com/janhavelka/MotorControl-RS/commit/dd9e9f92eae019a49f780bab968d921dc7371b91)
+passed 12 focused commissioning, persistence, settings, codec, owner and
+console parity checks. Windows quick verification passed all 157 suites,
+both source and installed package consumers, and both codec-only symbol
+checks. The LC57BK inventory and verifier self-tests also passed.
+
+[Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46852771838)
+passed GCC, Clang, all four Arduino environments and the pinned ESP-IDF
+5.5.5 S3/S2 targets. Local firmware builds were not run. Physical address
+activation, restore and save survival across a controlled restart remain
+**NOT RUN** because the LC57BK fixture and restart control are unconfirmed.
