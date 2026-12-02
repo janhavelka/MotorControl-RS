@@ -109,7 +109,13 @@ void Console::familyProbeRoute(uint32_t id, char** args, std::size_t count, cons
 }
 
 void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
-    if (outputPending()) { ++inputDropped_; return; }
+    const bool stop = count && !std::strcmp(args[0], "stop");
+    if (outputPending() && !stop) { ++inputDropped_; return; }
+    if (count && (stop || !std::strcmp(args[0], "enable") || !std::strcmp(args[0], "release") ||
+        !std::strcmp(args[0], "clear-alarm") || !std::strcmp(args[0], "clear-position"))) {
+        tl57ActionRoute(id, args, count);
+        return;
+    }
     if (count && !std::strcmp(args[0], "probe")) {
         familyProbeRoute(id, args, count, "tl57-probe", TL57_PROFILE_ID, host_.startTl57Probe);
         return;
@@ -143,6 +149,89 @@ void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     action(id, "tl57-read", result, target, operation, false, 0, false, TL57_PROFILE_ID);
 }
 
+void Console::tl57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    using namespace MotorControlRS;
+    ActionRequest request;
+    const bool stop = !std::strcmp(args[0], "stop");
+    std::size_t next = 1;
+    if (stop) {
+        request.kind = ActionKind::STOP;
+        if (count > 1 && !std::strcmp(args[1], "normal")) request.stop.behavior = StopBehavior::PROFILE_NORMAL;
+        else if (count > 1 && !std::strcmp(args[1], "emergency")) request.stop.behavior = StopBehavior::PROFILE_EMERGENCY;
+        else { error(id, "tl57-action", "unsupported_policy", TL57_PROFILE_ID); return; }
+        ++next;
+    } else if (!std::strcmp(args[0], "clear-position")) {
+        request.kind = ActionKind::CLEAR_POSITION;
+        if (count < 2 || std::strcmp(args[1], "triggers-inhibited")) {
+            error(id, "tl57-action", "qualification_required", TL57_PROFILE_ID); return;
+        }
+        request.positionClearQualified = true;
+        ++next;
+    } else if (!std::strcmp(args[0], "clear-alarm")) request.kind = ActionKind::CLEAR_ALARM;
+    else if (!std::strcmp(args[0], "release")) request.kind = ActionKind::RELEASE;
+    else request.kind = ActionKind::ENABLE;
+    uint32_t address = count == next ? selectedAddress() : 0;
+    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
+        error(id, "tl57-action", "invalid_address", TL57_PROFILE_ID); return;
+    }
+    if (!host_.startTl57Action) { error(id, "tl57-action", "unavailable", TL57_PROFILE_ID); return; }
+    beginWork();
+    uint32_t operation = 0;
+    const auto target = static_cast<uint8_t>(address);
+    const auto result = availableSlot(false, false, false, stop) == OUTSTANDING_SLOTS ? Action::BUSY :
+        host_.startTl57Action(host_.context, id, target, request, operation);
+    if (result == Action::OK) track(id, operation, false, false, false, stop);
+    if (stop && outputPending()) retainStopReply(id, "tl57-action", result, target, operation, false, 0, false, TL57_PROFILE_ID);
+    else action(id, "tl57-action", result, target, operation, false, 0, false, TL57_PROFILE_ID);
+}
+
+bool Console::reportTl57Action(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ActionResult& result,
+                             const HostTuple* serial, uint32_t generation) noexcept {
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatTl57Action);
+}
+
+bool Console::formatTl57Action(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Tl57ActionResult& result, bool inspection, bool pending) noexcept {
+    const auto& a = result.action;
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
+        "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"action_register\":%u,\"action_word\":%u,\"interrupting_stop_id\":%lu,\"interrupted_operation_id\":%lu",
+        inspection ? "reply" : "tl57_action", TL57_PROFILE_ID, static_cast<unsigned long>(id),
+        inspection ? "result" : "tl57-action", static_cast<unsigned long>(commandId),
+        static_cast<unsigned long>(operationId), address, boolean(pending), a.reg, a.value,
+        static_cast<unsigned long>(result.interruptingStopId), static_cast<unsigned long>(result.interruptedOperationId))) return false;
+    if (pending) {
+        if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        if (!append(output_, sizeof(output_), used,
+            ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"execution\":\"%s\",\"completion\":\"%s\","
+            "\"owner_outcome\":\"%s\",\"reason\":\"%s\",\"cancellation\":\"%s\",\"status\":\"%s\",\"detail\":%ld",
+            boolean(!result.stale && a.state == MotorControlRS::ActionState::SUCCEEDED), boolean(result.stale),
+            motorOutcome(a.outcome), executionName(a.execution),
+            a.completion == MotorControlRS::ActionCompletion::OBSERVED ? "observed" : "not_observed",
+            outcomeName(result.outcome), Rtu::reasonName(result.reason), cancellationName(result.cancellation),
+            MotorControlRS::errToString(a.status.code), static_cast<long>(a.status.detail))) return false;
+        if (a.observed.operationId && !formatState(output_, sizeof(output_), used, a.observed)) return false;
+        if (!append(output_, sizeof(output_), used, ",\"steps\":[")) return false;
+        for (uint8_t i = 0; i < a.attempts; ++i) {
+            const auto& step = a.steps[i];
+            char raw[2 * sizeof(step.raw) + 1];
+            hex(step.raw, step.length, raw, sizeof(raw));
+            if (!append(output_, sizeof(output_), used,
+                "%s{\"reg\":%u,\"value\":%u,\"write\":%s,\"rx_hex\":\"%s\",\"tx_accepted\":%u,"
+                "\"tx_complete\":%s,\"qualified\":%s,\"response_confirmed\":%s,\"earliest_us\":%llu,\"latest_us\":%llu}",
+                i ? "," : "", step.reg, step.value, boolean(step.write), raw, static_cast<unsigned>(step.txAccepted),
+                boolean(step.txComplete), boolean(step.qualified), boolean(step.responseConfirmed),
+                static_cast<unsigned long long>(step.earliestUs), static_cast<unsigned long long>(step.latestUs))) return false;
+        }
+        if (!append(output_, sizeof(output_), used, "]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
+}
+
 bool Console::reportTl57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ProbeResult& result,
                               const HostTuple* serial, uint32_t generation) noexcept {
     return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatTl57Probe);
@@ -155,7 +244,7 @@ bool Console::formatTl57Probe(uint32_t id, uint32_t commandId, uint8_t address, 
         ? static_cast<unsigned>(obs.status.detail) : 0u;
     return formatFamilyProbe(id, commandId, address, operationId, result, inspection, pending,
         TL57_PROFILE_ID, "tl57-probe", "tl57_probe", "raw_version", obs.rawVersionKnown,
-        obs.rawVersion, frameError, 0);
+        obs.rawVersion, frameError, result.interruptingStopId);
 }
 
 bool Console::reportTl57Read(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ReadResult& result,
@@ -170,13 +259,13 @@ bool Console::formatTl57Read(uint32_t id, uint32_t commandId, uint8_t address, u
     if (!append(output_, sizeof(output_), used,
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
         "\"operation_id\":%lu,\"address\":%u,\"pending\":%s,\"read_kind\":\"%s\",\"binding_generation\":%lu,"
-        "\"configuration_generation\":%lu,\"reference_generation\":%lu",
+        "\"configuration_generation\":%lu,\"reference_generation\":%lu,\"interrupting_stop_id\":%lu",
         inspection ? "reply" : "tl57_read", TL57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "tl57-read", static_cast<unsigned long>(commandId),
         static_cast<unsigned long>(operationId), address, boolean(pending), readKind(read.kind),
         static_cast<unsigned long>(read.binding.target.generation),
         static_cast<unsigned long>(read.binding.configurationGeneration),
-        static_cast<unsigned long>(read.binding.referenceGeneration))) return false;
+        static_cast<unsigned long>(read.binding.referenceGeneration), static_cast<unsigned long>(result.interruptingStopId))) return false;
     if (pending) {
         if (!append(output_, sizeof(output_), used, ",\"ok\":true,\"result\":\"pending\"}")) return false;
     } else {

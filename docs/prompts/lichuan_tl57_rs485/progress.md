@@ -6,7 +6,8 @@
 | 02 | SOFTWARE COMPLETE | NOT RUN |
 | 02b | SOFTWARE COMPLETE | NOT RUN |
 | 03 | SOFTWARE COMPLETE | NOT RUN |
-| 04–12 | NOT STARTED | NOT RUN |
+| 04 | SOFTWARE COMPLETE | NOT RUN |
+| 05–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -254,3 +255,42 @@ offline reference checks. Local quick verification passed all 165 native
 tests, the source and installed package consumers, and the codec symbol checks.
 [Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46912646942)
 passed GCC, Clang, all four Arduino images and all four pinned ESP-IDF images.
+
+## Stage 04 handoff
+
+The installed core at `e525d6d` implements six explicit actions. The shared
+Arduino and ESP-IDF owner exposes `submitTl57Action` and the
+[TL57 commands](../../cli_contract.md#tl57-responder-probe-reads-and-actions).
+Both stop variants use reserved queue, correlation and result capacity.
+Admission settles the in-flight frame and cancels unsent same-address TL57
+work. Other families retain their reservations. All writes are isolated
+FC06 commands. A confirmed acknowledgement permits one checked state read.
+The result retains the write disposition even if observation fails.
+
+Clear-position requires explicit zero, caller exclusion of external triggers
+and a fresh stationary, fault-free pre-read. Selecting a write expires prior
+endpoint qualification and references even if the acknowledgement is lost.
+After clear-position the raw counter can report zero without establishing
+a mechanical origin. The core shares evidence copying and wire disposition
+with ESS and LC57BK. Each family supplies its own exception policy. Existing
+ESS stop policies and request bytes are preserved.
+
+Rechecked TL-USER physical pp. 10–11, 19, 23 and TL-EX pp. 7, 12 against the
+[preserved source hashes](../../reference/lichuan_tl57_rs485_sources.json).
+TL-D05/06 retain the open questions on rearm, latching, ramp and torque.
+TL-D10 distinguishes restart-remedy faults from resettable LED indications.
+TL-D11 retains open activation and persistence questions. The ledger now
+tracks 15 implemented operations, 27 unstarted, five unresolved and three
+unsupported. No image was flashed. TL57 physical verification was **NOT RUN**.
+
+FieldCore `b5ab02a9` was inspected read-only. Its `Rs485MotorModule.cpp`
+uses ESS actions and urgent stops through its own 8N1 bus owner. The standalone
+owner retains separate TL57 evidence and uses only the intersecting host tuple.
+Stage 05 must interrupt every new position setup and trigger phase, retain
+already-transmitted work and keep bit 4 out of ordinary motion admission.
+
+Focused native checks passed for TL57 actions, Arduino and IDF owner simulations,
+cross-platform console parity, ESS actions and LC57BK actions. Tests interrupted
+the configuration read, position-zero pre-read, write and post-read, including
+an in-flight write losing its acknowledgement before the stop could dispatch.
+Both retained operation IDs link the interruption to its independently settled stop.

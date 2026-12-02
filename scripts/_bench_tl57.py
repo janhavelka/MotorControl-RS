@@ -23,6 +23,69 @@ def check_probe(item, address, pending):
                        ("8N1", "8N2", "8E1", "8O1"), (1, 2, 3, 4), 0)
 
 
+def check_action(item, pending):
+    """Match retained TL57 execution and completion claims to their wire evidence."""
+    def require(ok, message):
+        if not ok:
+            raise BenchError("tl57 action: " + message)
+
+    address, reg, word = (item.get(k) for k in ("address", "action_register", "action_word"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and type(address) is int
+            and 1 <= address <= 247, "invalid target")
+    require((reg == 78 and word in (32, 64)) or (reg == 79 and word in (768, 1024, 1280, 1536)),
+            "unknown action word")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item,
+                "invalid pending result")
+        return
+    steps, execution, outcome = (item.get(k) for k in ("steps", "execution", "outcome"))
+    plan = ([False] if word == 1024 else []) + [True, False]
+    require(isinstance(steps, list) and len(steps) <= len(plan) and type(item.get("stale")) is bool
+            and execution in ("not_transmitted", "acknowledged", "rejected", "unknown")
+            and outcome in ("observed", "reply_error", "transport_error", "cancelled", "deadline",
+                            "unconfirmed_response", "timing_unqualified", "observation_limit"), "invalid disposition")
+    observed = outcome == "observed"
+    require(item.get("ok") is (observed and not item["stale"]) and
+            item.get("completion") == ("observed" if observed else "not_observed"), "inconsistent completion")
+    write_reply = bytes((address, 6, 0, reg, word >> 8, word & 255))
+    ack_end = None
+    for i, step in enumerate(steps):
+        write = plan[i]
+        require(isinstance(step, dict) and step.get("write") is write and step.get("reg") == (reg if write else 4)
+                and step.get("value") == (word if write else 0), "unexpected action step")
+        encoded = step.get("rx_hex")
+        require(isinstance(encoded, str) and re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,19}", encoded), "invalid wire evidence")
+        raw = bytes.fromhex(encoded)
+        if observed or (write and execution in ("acknowledged", "rejected")):
+            require(step.get("tx_accepted") == 8 and all(step.get(k) is True for k in
+                    ("tx_complete", "qualified", "response_confirmed")) and len(raw) >= 5 and wire_crc(raw) == 0,
+                    "missing checked reply")
+            if write and execution == "rejected":
+                require(len(raw) == 5 and raw[:2] == bytes((address, 0x86)) and raw[2] in (1, 2, 3, 4), "invalid rejection")
+            elif write:
+                require(len(raw) == 8 and raw[:-2] == write_reply, "wrong echo")
+                ack_end = step["latest_us"]
+            else:
+                require(len(raw) == 19 and raw[:3] == bytes((address, 3, 14)), "wrong state frame")
+                status, alarm = (int.from_bytes(raw[n:n+2], "big") for n in (3, 5))
+                speed = int.from_bytes(raw[15:17], "big", signed=True)
+                position = int.from_bytes(raw[11:15], "big", signed=True)
+                if i == len(plan) - 1:
+                    require(ack_end is not None and step["earliest_us"] > ack_end and
+                            (status, alarm, position, speed) == tuple(item.get(k) for k in
+                            ("raw_status", "raw_alarm", "raw_position", "speed_rpm")), "stale or inconsistent state")
+                    effect = {32: not status & 4 and speed == 0, 64: not status & 4 and speed == 0,
+                              768: not status & 8 and not alarm, 1024: not position and not status & 4 and not speed,
+                              1280: bool(status & 16), 1536: not status & 16}
+                    require(effect[word], "unobserved effect")
+                else:
+                    require(not status & 12 and not alarm and not speed, "unqualified position zero")
+    if execution in ("acknowledged", "rejected"):
+        require(any(s["write"] for s in steps), "missing write disposition")
+    if observed:
+        require(len(steps) == len(plan) and execution == "acknowledged", "incomplete action")
+
+
 def check_read(item, pending):
     """Validate retained typed reads and their checked wire evidence."""
     def require(ok, message):

@@ -4077,6 +4077,11 @@ class Console:
         payload, but must satisfy the same kind and original-command correlation.
         """
         if item.get("profile") == tl57.PROFILE:
+            if "action_word" in item:
+                if original is not None or "read_kind" in item:
+                    raise BenchError("TL57 action result belongs to another operation")
+                tl57.check_action(item, pending)
+                return
             if "read_kind" in item:
                 if original is not None:
                     raise BenchError("TL57 read result belongs to another operation")

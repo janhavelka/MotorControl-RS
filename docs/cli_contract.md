@@ -28,7 +28,7 @@ Decoded debug output uses the admitted transaction profile. Unassociated
 receive bytes carry profile `unknown` and remain raw. The [LC operation
 ledger](reference/lichuan_lc57bk_rs485_operations.json) records callable coverage.
 
-## TL57 responder probe and typed reads
+## TL57 responder probe, reads and actions
 
 `tl57 probe [address]` submits one FC03 read at `0x0001/1` through the shared
 owner. Omitting the address uses the selected endpoint. The active tuple must
@@ -48,6 +48,19 @@ to stage 11. [Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#st
 | `tl57 read versions [address]` | Read the raw pair at `0x0001/2` with unresolved version labels. |
 | `tl57 read state [address]` | Read status, alarm, DI/DO state, raw signed position and signed rpm at `0x0004/7`. |
 | `tl57 read config [address]` | Read eight bounded windows for I/O, stored serial settings, subdivision, motion and homing parameters, configured loop mode and raw factory values. |
+| `tl57 enable [address]` / `tl57 release [address]` | Send shaft lock/release and report status bit 4 from a new state sample. |
+| `tl57 clear-alarm [address]` | Request alarm clear and check the fault bit and raw alarm word. |
+| `tl57 clear-position triggers-inhibited [address]` | Declare external triggers inhibited. Check stationary, fault-free state, request zero, then check zero position and stationary state. |
+| `tl57 stop normal` / `tl57 stop emergency` (optional address) | Interrupt TL57 work at that address. Send only `0x0020` or `0x0040` to `0x004E` and check stopped state. |
+
+A stop requires a confirmed acknowledgement followed by one fresh FC03 sample
+with the running bit clear and speed zero. `observation_limit` retains an
+unmet predicate. Lost acknowledgement retains unknown execution. The owner
+expires cached qualifications at write dispatch. A retained result can be
+inspected after cancellation, deadline or recovery. Raw bit 4 reports the
+drive indication. Electrical disable, holding torque and shaft motion require
+independent evidence.
+
 
 Omitted addresses use the selected endpoint. The JSON terminal is
 `tl57_read` and includes step evidence and binding generations. A failed or

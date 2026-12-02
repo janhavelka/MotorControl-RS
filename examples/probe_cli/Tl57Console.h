@@ -2,15 +2,17 @@
 #pragma once
 #include "../common/RtuBusOwner.h"
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
-#include <MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h>
 
 namespace MotorControlRSExample { namespace Probe {
 constexpr const char* TL57_PROFILE_ID = "lichuan_tl57_rs485";
+constexpr std::size_t TL57_STOP_OPERATIONS = 2;
 struct Tl57ProbeResult {
     MotorControlRS::Lichuan_TL57_RS485::ProbeObservation observation;
     Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT;
     Rtu::Reason reason = Rtu::Reason::NONE;
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0;
     bool stale = false;
 };
 struct Tl57ReadResult {
@@ -18,6 +20,16 @@ struct Tl57ReadResult {
     Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT;
     Rtu::Reason reason = Rtu::Reason::NONE;
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0;
+    bool stale = false;
+};
+struct Tl57ActionResult {
+    MotorControlRS::Lichuan_TL57_RS485::ActionContext action;
+    uint32_t interruptedOperationId = 0;
+    Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0;
     bool stale = false;
 };
 }}

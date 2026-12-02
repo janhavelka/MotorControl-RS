@@ -171,7 +171,9 @@ its named operation ledger and host access policy.
 delivers checked codecs and package checks. [Stage 02b](prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff)
 delivers the TL57 responder probe through the same firmware owner as ESS and
 LC57BK. [Stage 03](prompts/lichuan_tl57_rs485/progress.md#stage-03-handoff)
-adds typed state and configuration observations. Stage 11 adds bounded TL57 scans.
+adds typed state and configuration observations. [Stage 04](prompts/lichuan_tl57_rs485/progress.md#stage-04-handoff)
+adds six explicit actions with checked state evidence and urgent stop. Stage 05
+uses that stop path during finite positioning. Stage 11 adds bounded TL57 scans.
 Advertised hardware support requires a qualified fixture.
 
 Other RS485 profiles require a concrete target and reviewed sources. CANopen

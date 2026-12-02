@@ -96,6 +96,11 @@ MotorControlRS::Status submitTl57Read(const Tl57ProbeTarget&,
 bool copyTl57ReadResult(uint32_t operationId, Probe::Tl57ReadResult& output);
 bool acknowledgeTl57ReadDelivery(uint32_t operationId);
 bool cancelTl57Read(uint32_t operationId);
+/** Submit an explicit TL57 action. Both stop policies interrupt only TL57 work at this address. */
+MotorControlRS::Status submitTl57Action(const Tl57ProbeTarget&, const MotorControlRS::ActionRequest&, uint32_t& operationId);
+bool copyTl57ActionResult(uint32_t operationId, Probe::Tl57ActionResult& output);
+bool acknowledgeTl57ActionDelivery(uint32_t operationId);
+bool cancelTl57Action(uint32_t operationId);
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
 /** Copy historical terminal evidence without consuming it. Acknowledge delivery

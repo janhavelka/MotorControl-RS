@@ -182,6 +182,129 @@ void consoleProbes(bool print) {
     }
 }
 
+Probe::Tl57ActionResult finishAction(uint32_t operation) {
+    Probe::Tl57ActionResult result;
+    for (unsigned i = 0; i < 60000; ++i) {
+        if (copyTl57ActionResult(operation, result)) return result;
+        step();
+    }
+    assert(false && "TL57 action did not terminate");
+    return result;
+}
+ActionRequest actionRequest(ActionKind kind, bool emergency = false) {
+    ActionRequest r; r.kind = kind;
+    r.positionClearQualified = kind == ActionKind::CLEAR_POSITION;
+    if (kind == ActionKind::STOP)
+        r.stop.behavior = emergency ? StopBehavior::PROFILE_EMERGENCY : StopBehavior::PROFILE_NORMAL;
+    return r;
+}
+uint32_t submitAction(ActionRequest r) {
+    Tl57ProbeTarget t;
+    uint32_t id = 0;
+    assert(inspectTl57ProbeTarget(2, t) && submitTl57Action(t, r, id));
+    return id;
+}
+void actionRoutes(bool console, bool print) {
+    struct Case { const char* text; ActionKind kind; uint16_t word; };
+    for (auto c : {Case{"enable", ActionKind::ENABLE, 1280}, {"release", ActionKind::RELEASE, 1536},
+            {"clear-alarm", ActionKind::CLEAR_ALARM, 768}, {"clear-position triggers-inhibited", ActionKind::CLEAR_POSITION, 1024},
+            {"stop normal", ActionKind::STOP, 32}, {"stop emergency", ActionKind::STOP, 64}}) {
+        fresh(); changeBaud(38400);
+        const auto initial = tl57Target(*app, 2);
+        unsigned writes = 0;
+        uint32_t id;
+        if (console) {
+            for (unsigned i = 0; i < 120; ++i) step(); // Drain the startup banner.
+            command(std::string("@111 tl57 ") + c.text + " 2"); contains("accepted"); printOutput(print);
+            id = app->latestOperationId;
+            command("@112 result " + std::to_string(id)); contains("pending"); printOutput(print);
+        } else id = submitAction(actionRequest(c.kind, c.word == 64));
+        if (c.kind == ActionKind::CLEAR_POSITION) readReply(writes++, 4, 7, {1,0,0,0,0,100,0});
+        writeFrame(writes++, 2, c.kind == ActionKind::STOP ? 78 : 79, c.word);
+        actionReply(hardware.tx);
+        const uint16_t status = c.kind == ActionKind::ENABLE ? 16 : 1;
+        readReply(writes++, 4, 7, {status,0,0,0,0,0,0});
+        auto result = finishAction(id);
+        assert(!result.stale && result.action.execution == ActionExecution::ACKNOWLEDGED &&
+            result.action.completion == ActionCompletion::OBSERVED && result.action.observed.rawStatus == status);
+        assert(hardware.writes == writes && tl57Target(*app, 2).coordinateGeneration > initial.coordinateGeneration);
+        uint32_t refused = 0;
+        assert(!submitTl57Read(initial, TL57::ReadKind::STATE, refused) && !refused);
+        if (console) {
+            for (unsigned i = 0; i < 800; ++i) step();
+            contains("tl57_action"); printOutput(print);
+            command("@113 result " + std::to_string(id)); contains("observed"); printOutput(print);
+            command("@114 release " + std::to_string(id)); printOutput(print);
+        } else {
+            assert(!releaseOperation(id) && !acknowledgeTl57ReadDelivery(id));
+            assert(acknowledgeTl57ActionDelivery(id) && releaseOperation(id));
+        }
+    }
+}
+
+void stopInterruption() {
+    // Preempt at every stage currently yielding a read or a write.
+    for (unsigned phase = 0; phase < 5; ++phase) {
+        fresh(); changeBaud(38400);
+        auto target = tl57Target(*app, 2);
+        uint32_t first = 0;
+        if (phase < 2) assert(submitTl57Read(target, TL57::ReadKind::CONFIGURATION, first));
+        else first = submitAction(actionRequest(ActionKind::CLEAR_POSITION));
+        unsigned sent = 0;
+        if (phase >= 3) readReply(sent++, 4, 7, {0,0,0,0,0,25,0});
+        if (phase == 4) {
+            writeFrame(sent++, 2, 79, 1024); actionReply(hardware.tx);
+        }
+        if (phase != 0) waitReadTx(sent);
+        uint32_t stop = submitAction(actionRequest(ActionKind::STOP, true));
+        uint32_t duplicate = 0;
+        assert(!submitTl57Action(tl57Target(*app, 2), actionRequest(ActionKind::STOP), duplicate));
+        if (phase == 1) readReply(sent++, 16, 6, {0,0,0,0,0,0});
+        if (phase == 2 || phase == 4) readReply(sent++, 4, 7, {0,0,0,0,0,0,0});
+        if (phase == 3) { writeFrame(sent++, 2, 79, 1024); actionReply(hardware.tx); }
+        writeFrame(sent++, 2, 78, 64); actionReply(hardware.tx);
+        readReply(sent++, 4, 7, {0,0,0,0,0,0,0});
+        const auto stopped = finishAction(stop);
+        assert(stopped.action.outcome == ActionOutcome::OBSERVED && stopped.interruptedOperationId == first && hardware.writes == sent);
+        if (phase < 2) assert(finishRead(first).read.outcome == ReadOutcome::CANCELLED);
+        else {
+            const auto prior = finishAction(first);
+            assert(prior.interruptingStopId == stop && prior.action.outcome == ActionOutcome::CANCELLED && prior.action.completion == ActionCompletion::NOT_OBSERVED);
+            assert(prior.action.execution == (phase >= 3 ? ActionExecution::ACKNOWLEDGED : ActionExecution::NOT_TRANSMITTED));
+        }
+    }
+}
+void uncertainActions() {
+    fresh(); changeBaud(38400);
+    auto id = submitAction(actionRequest(ActionKind::ENABLE));
+    assert(cancelTl57Action(id));
+    assert(finishAction(id).action.execution == ActionExecution::NOT_TRANSMITTED && !hardware.writes);
+    assert(acknowledgeTl57ActionDelivery(id) && releaseOperation(id));
+    id = submitAction(actionRequest(ActionKind::CLEAR_POSITION));
+    readReply(0, 4, 7, {0,0,0,0,0,25,0});
+    writeFrame(1, 2, 79, 1024);
+    assert(cancelTl57Action(id));
+    const auto lost = finishAction(id);
+    assert(lost.action.execution == ActionExecution::UNKNOWN && lost.action.outcome == ActionOutcome::CANCELLED &&
+        lost.action.completion == ActionCompletion::NOT_OBSERVED && app->owner.needsRecovery() && hardware.writes == 2);
+    fresh(); changeBaud(38400);
+    id = submitAction(actionRequest(ActionKind::STOP));
+    const auto stop = finishAction(id);
+    assert(stop.action.execution == ActionExecution::UNKNOWN && stop.action.completion == ActionCompletion::NOT_OBSERVED &&
+        hardware.writes == 1);
+    fresh(); changeBaud(38400);
+    id = submitAction(actionRequest(ActionKind::ENABLE)); writeFrame(0, 2, 79, 1280);
+    uint32_t waiting = submitAction(actionRequest(ActionKind::STOP));
+    assert(finishAction(id).action.execution == ActionExecution::UNKNOWN && app->owner.needsRecovery());
+    advanceHardware(tl57Record(*app, waiting)->deadlineUs);
+    const auto expired = finishAction(waiting);
+    assert(expired.action.outcome == ActionOutcome::DEADLINE && expired.action.execution == ActionExecution::NOT_TRANSMITTED &&
+        expired.action.completion == ActionCompletion::NOT_OBSERVED && hardware.writes == 1);
+
+    fresh(); changeBaud(38400);
+    command("@99 tl57 clear-position 2"); contains("qualification_required");
+    command("@100 tl57 stop direct 2"); contains("unsupported_policy"); assert(!hardware.writes);
+}
 void consoleReads(bool print) {
     fresh(); changeBaud(38400);
     command("@90 tl57 read unknown 2"); contains("invalid_kind");
@@ -225,6 +348,11 @@ void consoleReads(bool print) {
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--transcript") { consoleProbes(true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--read-transcript") { consoleReads(true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--action-transcript") { actionRoutes(true, true); return 0; }
+    actionRoutes(false, false);
+    actionRoutes(true, false);
+    stopInterruption();
+    uncertainActions();
     direct();
     directReads();
     mixedPressure();

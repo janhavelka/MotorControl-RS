@@ -55,11 +55,12 @@ bool matchesLc57Target(const App& a, const Lc57ProbeTarget& target) {
         a.serial.activeKnown && sameTuple(target.tuple, a.serial.active);
 }
 
-bool lc57Conflict(const App& a, uint8_t address, bool interruptLc = false) {
-    if (axisReserved(a, address, true, !interruptLc)) return true;
+bool lc57Conflict(const App& a, uint8_t address, bool interruptLc = false, bool interruptTl = false) {
+    if (axisReserved(a, address, true, !interruptLc, !interruptTl)) return true;
     const auto* active = a.owner.activeExpectation();
     if (active && (!active->address || active->address == address) &&
-        (!interruptLc || active->profile != MotorControlRS::DriveProfile::LICHUAN_LC57BK)) return true;
+        (!interruptLc || active->profile != MotorControlRS::DriveProfile::LICHUAN_LC57BK) &&
+        (!interruptTl || active->profile != MotorControlRS::DriveProfile::LICHUAN_TL57)) return true;
     for (const auto& ess : a.records)
         if (ess.operationId && !terminal(a, ess) && (ess.address == address || ess.broadcastFrame)) return true;
     return false;
@@ -106,9 +107,11 @@ Probe::Action profileAdmission(App& a, const ProfileProbeTarget& target, bool cu
     if (!current) return Probe::Action::INVALID;
     if (!urgent && target.configurationGeneration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
     if (!Esp32S3Uart::supports(target.tuple) || !hostTiming(target.tuple, timing, profile)) return Probe::Action::UNSUPPORTED;
-    if (a.owner.commissioningOwned() || (a.discovery.owned && !(urgent && lc57ScanStop(a))) || groupSequencing(a))
+    if (a.owner.commissioningOwned() || (a.discovery.owned && !(urgent && profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK && lc57ScanStop(a))) || groupSequencing(a))
         return Probe::Action::BUSY;
-    if (lc57Conflict(a, target.target.address, urgent || interruptLc)) return Probe::Action::AXIS_CONFLICT;
+    if (lc57Conflict(a, target.target.address,
+            (urgent || interruptLc) && profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK,
+            urgent && profile == MotorControlRS::DriveProfile::LICHUAN_TL57)) return Probe::Action::AXIS_CONFLICT;
     return Probe::Action::OK;
 }
 
@@ -299,6 +302,8 @@ void invalidateFactsForWrite(App& a, const Rtu::Expectation* previous, uint64_t 
     if (expected != previous) invalidateTl57ForWrite(a, *expected);
     if (expected->profile != MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
         if (expected == previous) return;
+        if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_TL57)
+            invalidateDriverAssumptions(a, expected->address, UINT32_MAX, now);
         if (expected->address) invalidateLc57Configuration(a, expected->address);
         else for (uint8_t address = 1; address <= 247; ++address)
             invalidateLc57Configuration(a, address);

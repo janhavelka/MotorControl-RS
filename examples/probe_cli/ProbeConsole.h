@@ -49,9 +49,10 @@ constexpr std::size_t OUTPUT_CAPACITY = GROUP_MEMBER_LINE_BYTES * (GROUP_CAPACIT
     GROUP_MEMBER_LINE_BYTES * (GROUP_CAPACITY + 1) : 8192;
 constexpr std::size_t OUTSTANDING_CAPACITY = 10; // Advertised by protocol 3: nine ordinary correlations plus one stop.
 constexpr std::size_t LC57_STOP_FIRST = OUTSTANDING_CAPACITY + 3 + GROUP_STOP_OPERATIONS;
-constexpr std::size_t OUTSTANDING_SLOTS = LC57_STOP_FIRST + LC57_STOP_OPERATIONS;
+constexpr std::size_t TL57_STOP_FIRST = LC57_STOP_FIRST + LC57_STOP_OPERATIONS;
+constexpr std::size_t OUTSTANDING_SLOTS = TL57_STOP_FIRST + TL57_STOP_OPERATIONS;
 constexpr std::size_t STOP_REPLY_CAPACITY = 7;
-constexpr std::size_t STOP_REPLY_STORAGE = STOP_REPLY_CAPACITY + LC57_STOP_OPERATIONS;
+constexpr std::size_t STOP_REPLY_STORAGE = STOP_REPLY_CAPACITY + LC57_STOP_OPERATIONS + TL57_STOP_OPERATIONS;
 constexpr std::size_t PROBE_TX_CAPACITY = 8;
 constexpr std::size_t PROBE_RX_CAPACITY = 64;
 // Fixed non-consuming FC03 timing fixture; function manual physical p77.
@@ -339,6 +340,7 @@ struct ProbeResult {
  * until the result callback's caller finishes formatting this view. */
 struct ResultView {
     const Tl57ProbeResult* tl57Probe = nullptr; ///< Borrowed during inspection, including pending records.
+    const Tl57ActionResult* tl57Action = nullptr;
     const Tl57ReadResult* tl57Read = nullptr;
     const Lc57ProbeResult* lc57Probe = nullptr; ///< Borrowed during inspection, including pending records.
     const Lc57ReadResult* lc57Read = nullptr;
@@ -401,6 +403,7 @@ struct Host {
     void (*snapshot)(void*, Snapshot&) = nullptr;
     Action (*startProbe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startTl57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    Action (*startTl57Action)(void*, uint32_t, uint8_t, const MotorControlRS::ActionRequest&, uint32_t&) = nullptr;
     Action (*startTl57Read)(void*, uint32_t commandId, uint8_t address,
         MotorControlRS::Lichuan_TL57_RS485::ReadKind, uint32_t& operationId) = nullptr;
     Action (*startLc57Probe)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
@@ -566,6 +569,8 @@ public:
                          const HostTuple* serial, uint32_t generation) noexcept;
     bool reportTl57Read(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ReadResult& result,
                         const HostTuple* serial, uint32_t generation) noexcept;
+    bool reportTl57Action(uint32_t id, uint8_t address, uint32_t operationId, const Tl57ActionResult& result,
+                        const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
                          const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Read(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ReadResult& result,
@@ -645,6 +650,7 @@ private:
                          bool inspection, bool pending, const char* profile, const char* command, const char* type,
                          const char* field, bool known, uint16_t value, unsigned frameError, uint32_t stopId) noexcept;
     void tl57Route(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;
@@ -657,6 +663,8 @@ private:
                          const Tl57ProbeResult&, bool inspection, bool pending) noexcept;
     bool formatTl57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                         const Tl57ReadResult&, bool inspection, bool pending) noexcept;
+    bool formatTl57Action(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                        const Tl57ActionResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -706,8 +714,8 @@ private:
     void qualificationReply(uint32_t id, const char* command, const char* result, const char* label, const char* value, bool ok = false) noexcept;
     void emit(uint32_t terminalOperation = 0, bool humanText = false) noexcept;
     bool outstanding(uint32_t id) const noexcept;
-    std::size_t availableSlot(bool stop = false, bool groupStop = false, bool lcStop = false) const noexcept;
-    bool track(uint32_t id, uint32_t operationId, bool stop = false, bool groupStop = false, bool lcStop = false) noexcept;
+    std::size_t availableSlot(bool stop = false, bool groupStop = false, bool lcStop = false, bool tlStop = false) const noexcept;
+    bool track(uint32_t id, uint32_t operationId, bool stop = false, bool groupStop = false, bool lcStop = false, bool tlStop = false) noexcept;
     void group(uint32_t id, const char* const* tokens, std::size_t count) noexcept;
     bool formatGroup(uint32_t id, uint32_t commandId, uint32_t operationId, const GroupResult&, bool inspection) noexcept;
     bool formatGroupView(uint32_t id, const char* command, Action result, const GroupView*) noexcept;

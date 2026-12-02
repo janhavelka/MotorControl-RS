@@ -85,6 +85,32 @@ def read_transcript(executable):
     return terminal
 
 
+def action_transcript(executable):
+    lines = subprocess.check_output([executable, "--action-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    terminal = {}
+    for item in events:
+        assert item["profile"] == bench.tl57.PROFILE
+        if "action_word" not in item:
+            continue
+        bench.tl57.check_action(item, item["pending"])
+        if item["type"] == "tl57_action":
+            terminal[item["action_word"]] = item
+        elif not item["pending"]:
+            assert terminal[item["action_word"]]["steps"] == item["steps"]
+    assert set(terminal) == {32, 64, 768, 1024, 1280, 1536}
+    stop = terminal[32]
+    for forged in (dict(stop, speed_rpm=1), dict(stop, steps=stop["steps"][:1]), dict(stop, execution="unknown")):
+        try:
+            bench.tl57.check_action(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("unobserved TL57 stop accepted")
+    return terminal
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
+    assert action_transcript(sys.argv[1]) == action_transcript(sys.argv[2])
