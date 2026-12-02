@@ -14,7 +14,7 @@
 | 09a | SOFTWARE COMPLETE | NOT RUN | [Motor/current settings and encoder calibration](#stage-09a-handoff) |
 | 09b | SOFTWARE COMPLETE | NOT RUN | [Gains, filters and arrival settings](#stage-09b-handoff) |
 | 09c | SOFTWARE COMPLETE | NOT RUN | [Terminal assignments, polarity and I/O](#stage-09c-handoff) |
-| 09d | NOT STARTED | NOT RUN | Protection, braking and timing |
+| 09d | SOFTWARE COMPLETE | NOT RUN | [Protection, braking and timing](#stage-09d-handoff) |
 | 10 | NOT STARTED | NOT RUN | Commissioning, save and factory restore |
 | 11 | NOT STARTED | NOT RUN | Mixed-profile ownership, scanning and console integration |
 | 12A | NOT STARTED | NOT RUN | Fixture-specific first contact, Q1–Q12 |
@@ -685,3 +685,29 @@ Digital extension reads the selected DO's live assignment and requires
 function 1. Guarded or uncertain writes retain separate disposition and
 readback. LC-D08, LC-D11 and LC-D17 stay open. FieldCore's ESS I/O vocabulary
 and consumer ownership remain independent. Hardware **NOT RUN**.
+
+
+## Stage 09d handoff
+
+The [native settings route](../../cli_contract.md#lc57bk-native-settings)
+covers timeout, power-on home, following error, brake delays, enable alarm
+policy, fault detection, and the two stop-time fields. The [source review](../../reference/13_lichuan_lc57bk_rs485.md#lc57bk-protection-and-timing)
+records units and activation limits. The enable word remains read-only in
+ordinary settings. The separately admitted stage 04 reset keeps its own
+semantics.
+
+The named fault mask takes only reviewed bits and keeps the remaining raw
+bits on update. Zero is refused. The `0x4083` fixture is a documented
+troubleshooting example only. Changes to deviation protection require a
+declared RC and live closed loop. Brake-delay writes check the actual DO
+assignment against the scoped brake. Power-on home enable checks the stored
+method and selected sensor/index facts, and revokes coordinate confidence
+after possible application. No reboot, save, alarm reset or physical I/O
+sequence follows any update.
+
+FieldCore remains read-only at `b5ab02a9`. Its ESS settings and ownership
+contracts are independent. LC-D08, LC-D09, LC-D10, LC-D11, LC-D16, LC-D17,
+LC-D18 and LC-D19 remain open where they govern actual effect and qualification.
+Hardware **NOT RUN**. Stage 10 owns explicit commissioning and persistence
+sequences. The stage 09 settings context is available for checked scalar
+updates in that work.

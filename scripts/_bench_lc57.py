@@ -443,6 +443,11 @@ NATIVE_SETTING_FIELDS = {
     **{f"do{i + 1}-level": (0x2400, 0, 1, 1 << i) for i in range(2)},
     **{f"di{i + 1}-state": (0x030B, 0, 1, 1 << i) for i in range(4)},
     **{f"do{i + 1}-state": (0x030D, 0, 1, 1 << i) for i in range(2)},
+    "home-timeout": (0x0016, 0, 65535), "power-on-home": (0x0017, 0, 1),
+    "following-error": (0x0019, 1, 60000), "brake-apply-delay": (0x001C, 0, 3000),
+    "brake-release-delay": (0x001D, 0, 3000), "clear-alarm-on-enable": (0x001E, 0, 1),
+    "fault-detection": (0x0300, 1, 0x608B, 0x608B), "stop-time": (0x2413, 1, 32767),
+    "emergency-stop-time": (0x2414, 1, 32767), "default-enable": (0x0008, 0, 1),
 }
 
 
@@ -475,7 +480,8 @@ def check_native_setting(item, pending):
     mask = spec[3] if len(spec) == 4 else 65535
 
     def interpreted(raw):
-        return int(bool(raw & mask)) if mask != 65535 else raw
+        selected = raw & mask
+        return int(bool(selected)) if mask in (1, 2, 4, 8) else selected
 
     def reviewed(value):
         if field.startswith("di") and field.endswith("-function"):
@@ -486,7 +492,8 @@ def check_native_setting(item, pending):
 
     require((candidate is None if read else candidate is not None and reviewed(interpreted(candidate[0]))),
             "invalid native candidate")
-    require(read or not field.endswith("-state"), "read-only state has a write candidate")
+    require(read or (not field.endswith("-state") and field != "default-enable"),
+            "read-only field has a write candidate")
     write = item.get("write")
     require(write is None or (not read and isinstance(write, dict) and previous is not None),
             "invalid write evidence")

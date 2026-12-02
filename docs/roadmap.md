@@ -140,6 +140,9 @@ adds motor/current reads and commissioning updates.
 adds checked gain, feedforward, FIR, vibration and arrival settings.
 [Stage 09c](prompts/lichuan_lc57bk_rs485/progress.md#stage-09c-handoff)
 adds reviewed terminal assignments, polarity, input filters and scoped outputs.
+[Stage 09d](prompts/lichuan_lc57bk_rs485/progress.md#stage-09d-handoff)
+adds scoped protection, brake and timing updates. Commissioning and persistence
+are the next implementation milestone.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

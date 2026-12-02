@@ -136,8 +136,8 @@ def check_typed_results(executable, expected):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 15:
-        raise SystemExit("expected the Arduino and IDF application, segment, settings, homing, motor setting, tuning and I/O test executables")
+    if len(sys.argv) != 17:
+        raise SystemExit("expected the Arduino and IDF application, segment, settings, homing, motor setting, tuning, I/O and protection test executables")
     for binary in sys.argv[1:3]:
         check(binary)
     for binary in sys.argv[3:5]:
@@ -146,6 +146,6 @@ if __name__ == "__main__":
         check_typed_results(binary, ("settings_kind",))
     for binary in sys.argv[7:9]:
         check_typed_results(binary, ("home_kind",))
-    for binary in sys.argv[9:15]:
+    for binary in sys.argv[9:17]:
         check_typed_results(binary, ("settings_kind",))
     print("Both LC57BK application transcripts passed client validation.")

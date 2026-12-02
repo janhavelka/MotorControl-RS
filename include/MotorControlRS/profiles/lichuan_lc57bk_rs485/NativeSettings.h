@@ -16,12 +16,14 @@ enum class NativeSetting : uint8_t {
     DI1_FILTER, DI2_FILTER, DI3_FILTER, DI4_FILTER,
     DI1_FUNCTION, DI2_FUNCTION, DI3_FUNCTION, DI4_FUNCTION,
     DO1_POLARITY, DO2_POLARITY, DO1_FUNCTION, DO2_FUNCTION, DO1_LEVEL, DO2_LEVEL,
-    DI1_STATE, DI2_STATE, DI3_STATE, DI4_STATE, DO1_STATE, DO2_STATE, COUNT
+    DI1_STATE, DI2_STATE, DI3_STATE, DI4_STATE, DO1_STATE, DO2_STATE,
+    HOME_TIMEOUT, POWER_ON_HOME, FOLLOWING_ERROR, BRAKE_APPLY_DELAY, BRAKE_RELEASE_DELAY,
+    CLEAR_ALARM_ON_ENABLE, FAULT_DETECTION, STOP_TIME, EMERGENCY_STOP_TIME, DEFAULT_ENABLE, COUNT
 };
-enum class SettingUnit : uint8_t { NATIVE, LINES, PULSES_PER_TURN };
+enum class SettingUnit : uint8_t { NATIVE, LINES, PULSES_PER_TURN, MILLISECONDS };
 enum class SettingKind : uint8_t {
     NUMBER, SWITCH, RAW_LEVEL, LOOP_MODE, INPUT_POLARITY, OUTPUT_POLARITY,
-    INPUT_FUNCTION, OUTPUT_FUNCTION, DIGITAL_OUTPUT, INPUT_STATE, OUTPUT_STATE
+    INPUT_FUNCTION, OUTPUT_FUNCTION, DIGITAL_OUTPUT, INPUT_STATE, OUTPUT_STATE, DETECTION_MASK
 };
 enum class SettingSwitch : uint16_t { OFF, ON };
 enum class SettingLoopMode : uint16_t { OPEN, CLOSED };
@@ -58,6 +60,24 @@ struct NativeSettingInfo {
  * callers cannot select an arbitrary register via the settings operation. */
 const NativeSettingInfo* nativeSettingInfo(NativeSetting) noexcept;
 
+enum class HomeMethod : uint8_t;
+enum class FaultDetector : uint16_t {
+    OVERCURRENT = 1u << 0, OVERVOLTAGE = 1u << 1, PHASE_LOSS = 1u << 3,
+    POSITION_DEVIATION = 1u << 7, HOME_TIMEOUT = 1u << 13, HOME_ERROR = 1u << 14
+};
+constexpr uint16_t REVIEWED_FAULT_DETECTORS = 0x608B;
+
+/** Commissioning scope for motion at a future power-up. The listed method
+ * must already match the stored method. The caller qualifies all travel and
+ * the wiring or accessible index for a future start. */
+struct StartupHomeScope {
+    HomeMethod method = static_cast<HomeMethod>(0);
+    InputTerminal origin = static_cast<InputTerminal>(INPUT_COUNT);
+    InputTerminal limit = static_cast<InputTerminal>(INPUT_COUNT);
+    uint8_t normallyOpenMask = 0;
+    bool qualified = false, indexQualified = false;
+};
+
 struct NativeSettingRequest {
     NativeSetting field = NativeSetting::COUNT;
     bool readOnly = true;
@@ -65,6 +85,7 @@ struct NativeSettingRequest {
     bool commissioning = false, encoderCalibrated = false;
     bool inputWiringQualified = false; ///< Wiring, permitted raw level and function effects for the selected DI.
     OutputScope output;
+    StartupHomeScope startupHome;
     bool expectPrevious = false;
     uint16_t expectedPrevious = 0; ///< Complete raw prior word when supplied.
 };

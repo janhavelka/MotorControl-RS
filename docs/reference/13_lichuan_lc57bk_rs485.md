@@ -432,6 +432,23 @@ DI function 43, unlisted DO choices and zero for either assignment are
 guarded. An observed unknown raw assignment remains eligible as an explicit
 prior value. The serial route does not synthesize physical edges.
 
+### LC57BK protection and timing
+
+LC-USER p6 prints milliseconds for homing timeout `0x0016`, and p9 prints
+milliseconds for both independent stop-time words `0x2413/0x2414`. The table
+does not identify the ramp used by serial or input stop in every operating mode.
+The zero timeout behavior, brake-delay units and real brake behavior are
+unresolved. Updating the brake delays requires the actual brake load, output
+polarity and live brake function. Power-on home enable requires a matching
+stored method and fixture for the future start. The settings route never
+forces a restart, clears an alarm or changes the live enable command.
+
+The documented detector mask at `0x0300` is `0x608B` (bits 0/1/3/7/13/14).
+Stage 09d preserves the other bits and rejects zero reviewed bits. The
+p19 troubleshooting value `0x4083` excludes phase loss and home timeout.
+Live closed loop on an RC is required to change Bit7 or the deviation
+threshold. Any inferred open-loop meaning stays unresolved.
+
 ### Alarm LED table
 
 The only detailed fault-cause display is the LED table (LC-USER p19; LC-OP p7

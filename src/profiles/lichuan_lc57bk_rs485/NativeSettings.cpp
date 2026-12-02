@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/NativeSettings.h"
 #include "MotorControlRS/MoveOperation.h"
+#include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Homing.h"
 #include "SettingsPlan.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
@@ -54,6 +55,17 @@ constexpr NativeSettingInfo FIELDS[] = {
     {Field::DI4_STATE, "di4-state", 0x030B, 0, 1, Unit::NATIVE, Kind::INPUT_STATE, false, 0x0008},
     {Field::DO1_STATE, "do1-state", 0x030D, 0, 1, Unit::NATIVE, Kind::OUTPUT_STATE, false, 0x0001},
     {Field::DO2_STATE, "do2-state", 0x030D, 0, 1, Unit::NATIVE, Kind::OUTPUT_STATE, false, 0x0002},
+    {Field::HOME_TIMEOUT, "home-timeout", 0x0016, 0, 65535, Unit::MILLISECONDS, Kind::NUMBER, false},
+    {Field::POWER_ON_HOME, "power-on-home", 0x0017, 0, 1, Unit::NATIVE, Kind::SWITCH, true},
+    {Field::FOLLOWING_ERROR, "following-error", 0x0019, 1, 60000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::BRAKE_APPLY_DELAY, "brake-apply-delay", 0x001C, 0, 3000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::BRAKE_RELEASE_DELAY, "brake-release-delay", 0x001D, 0, 3000, Unit::NATIVE, Kind::NUMBER, false},
+    {Field::CLEAR_ALARM_ON_ENABLE, "clear-alarm-on-enable", 0x001E, 0, 1, Unit::NATIVE, Kind::SWITCH, false},
+    {Field::FAULT_DETECTION, "fault-detection", 0x0300, 1, REVIEWED_FAULT_DETECTORS, Unit::NATIVE,
+     Kind::DETECTION_MASK, false, REVIEWED_FAULT_DETECTORS},
+    {Field::STOP_TIME, "stop-time", 0x2413, 1, 32767, Unit::MILLISECONDS, Kind::NUMBER, false},
+    {Field::EMERGENCY_STOP_TIME, "emergency-stop-time", 0x2414, 1, 32767, Unit::MILLISECONDS, Kind::NUMBER, false},
+    {Field::DEFAULT_ENABLE, "default-enable", 0x0008, 0, 1, Unit::NATIVE, Kind::SWITCH, false},
 };
 static_assert(sizeof(FIELDS) / sizeof(*FIELDS) == static_cast<unsigned>(Field::COUNT), "native setting inventory");
 
@@ -64,6 +76,7 @@ bool bitField(Kind kind) {
 
 bool inRange(const NativeSettingInfo& field, uint16_t value) {
     if (value < field.minimum || value > field.maximum) return false;
+    if (field.kind == Kind::DETECTION_MASK) return (value & ~field.mask) == 0;
     if (field.kind == Kind::INPUT_FUNCTION) return value <= 42 || value == 44 || value == 45;
     if (field.kind == Kind::OUTPUT_FUNCTION)
         return value == 1 || value == 2 || value == 4 || value == 8 || value >= 16;
@@ -114,23 +127,67 @@ void requireOutput(SettingsContext& settings, const OutputScope& output, OutputF
     }
 }
 
+bool brakeSetting(Field field) { return field == Field::BRAKE_APPLY_DELAY || field == Field::BRAKE_RELEASE_DELAY; }
+
+bool coveredInput(InputTerminal terminal, uint8_t mask) {
+    const auto index = static_cast<uint8_t>(terminal);
+    return index < INPUT_COUNT && (mask & (1u << index));
+}
+
+Status startupAdmission(const StartupHomeScope& scope, const SettingsPrerequisites& facts) {
+    const auto* method = homeMethodInfo(scope.method);
+    const auto mask = facts.inputMask;
+    if (!scope.qualified || !method || (scope.normallyOpenMask & ~mask) ||
+        (method->originInput && !coveredInput(scope.origin, mask)) ||
+        (method->limit != InputFunction::UNKNOWN && !coveredInput(scope.limit, mask)) ||
+        (method->originInput && method->limit != InputFunction::UNKNOWN && scope.origin == scope.limit) ||
+        (method->search == HomeSearch::INDEX &&
+         (!scope.indexQualified || facts.qualification.variant != Variant::CLOSED_LOOP_RC)))
+        return Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),
+                      "LC57BK power-on home needs the applicable qualified fixture and stored method");
+    return Ok();
+}
+
+void requireStartupHome(SettingsContext& settings, const StartupHomeScope& scope) {
+    const auto& method = *homeMethodInfo(scope.method);
+    settings.requiredRegister = 0x240C;
+    settings.requiredValue = static_cast<uint16_t>(scope.method);
+    settings.inputPolarityMask = settings.prerequisites.inputMask;
+    settings.expectedInputPolarity = scope.normallyOpenMask;
+    if (method.originInput)
+        settings.requiredInputs[static_cast<uint8_t>(scope.origin)] = static_cast<uint16_t>(InputFunction::ORIGIN);
+    if (method.limit != InputFunction::UNKNOWN)
+        settings.requiredInputs[static_cast<uint8_t>(scope.limit)] = static_cast<uint16_t>(method.limit);
+    if (method.search == HomeSearch::INDEX) {
+        settings.secondRegister = 0x0015;
+        settings.secondValue = 1;
+    }
+}
+
 Status admission(const NativeSettingRequest& request, const SettingsPrerequisites& facts, Kind kind) {
     const auto field = request.field;
     const auto variant = facts.qualification.variant;
     if (isInputSetting(field) || isOutputSetting(field)) return requireIo(request, facts, kind);
     if (field == Field::HALF_CURRENT_TIME || field == Field::HALF_CURRENT_RATIO ||
-        field == Field::FIR_FILTER || field == Field::VIBRATION || field == Field::ARRIVAL_THRESHOLD) return Ok();
+        field == Field::FIR_FILTER || field == Field::VIBRATION || field == Field::ARRIVAL_THRESHOLD ||
+        field == Field::HOME_TIMEOUT || field == Field::STOP_TIME || field == Field::EMERGENCY_STOP_TIME) return Ok();
+    if (field == Field::FAULT_DETECTION && request.commissioning) return Ok();
     if (!request.commissioning || (variant != Variant::OPEN_LOOP_R && variant != Variant::CLOSED_LOOP_RC))
         return Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),
                       "LC57BK setting needs explicit commissioning on a declared motor variant");
     const bool encoderRequired = field == Field::ENCODER_LINES ||
         (field == Field::LOOP_MODE && request.value == static_cast<uint16_t>(SettingLoopMode::CLOSED));
-    if ((encoderRequired || field == Field::CLOSED_CURRENT) && variant != Variant::CLOSED_LOOP_RC)
+    if ((encoderRequired || field == Field::CLOSED_CURRENT || field == Field::FOLLOWING_ERROR) &&
+        variant != Variant::CLOSED_LOOP_RC)
         return Status(Err::UNSUPPORTED, static_cast<int32_t>(MoveError::READINESS),
                       "LC57BK encoder or closed-loop current setting requires RC hardware");
     if (encoderRequired && !request.encoderCalibrated)
         return Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),
                       "LC57BK setting requires the actual encoder calibration");
+    if (brakeSetting(field) && (!validOutputScope(request.output) || request.output.load != OutputLoad::BRAKE))
+        return Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),
+                      "LC57BK brake delays require the brake output and connected brake");
+    if (field == Field::POWER_ON_HOME && request.value == 1) return startupAdmission(request.startupHome, facts);
     return Ok();
 }
 
@@ -149,8 +206,8 @@ Status prepareNativeSetting(SettingsContext& output, const NativeSettingRequest&
     if (!inRange(*field, request.value))
         return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(MoveError::OPERATING_LIMIT),
                       "LC57BK setting is outside the documented range");
-    if (field->kind == Kind::INPUT_STATE || field->kind == Kind::OUTPUT_STATE)
-        return Status(Err::UNSUPPORTED, 0, "LC57BK terminal state is read-only");
+    if (field->kind == Kind::INPUT_STATE || field->kind == Kind::OUTPUT_STATE || request.field == Field::DEFAULT_ENABLE)
+        return Status(Err::UNSUPPORTED, 0, "LC57BK field is read-only in ordinary settings");
     const auto admitted = admission(request, facts, field->kind);
     if (!admitted) return admitted;
     if (field->coordinateAffecting && facts.binding.coordinateGeneration == UINT32_MAX)
@@ -168,9 +225,15 @@ Status prepareNativeSetting(SettingsContext& output, const NativeSettingRequest&
             OutputFunction::BRAKE : OutputFunction::UNKNOWN;
         requireOutput(output, request.output, function);
     }
-    if (request.field == Field::OPEN_CURRENT || request.field == Field::CLOSED_CURRENT) {
+    if (brakeSetting(request.field)) requireOutput(output, request.output, OutputFunction::BRAKE);
+    if (request.field == Field::POWER_ON_HOME && request.value == 1) requireStartupHome(output, request.startupHome);
+    if (request.field == Field::OPEN_CURRENT || request.field == Field::CLOSED_CURRENT || request.field == Field::FOLLOWING_ERROR) {
         output.requiredRegister = 0x0015;
-        output.requiredValue = request.field == Field::CLOSED_CURRENT ? 1 : 0;
+        output.requiredValue = request.field == Field::OPEN_CURRENT ? 0 : 1;
+    }
+    if (request.field == Field::FAULT_DETECTION) {
+        output.requiredRegister = 0x0015;
+        output.modeSensitiveMask = static_cast<uint16_t>(FaultDetector::POSITION_DEVIATION);
     }
     return Ok();
 }
@@ -184,7 +247,8 @@ Status getNativeSetting(const SettingsContext& context, NativeSetting field, Nat
     next.operationId = context.operationId;
     next.field = field;
     next.raw = context.readback[0];
-    next.value = bitField(info->kind) ? static_cast<uint16_t>((next.raw & info->mask) != 0) : next.raw;
+    const auto selected = static_cast<uint16_t>(next.raw & info->mask);
+    next.value = bitField(info->kind) ? static_cast<uint16_t>(selected != 0) : selected;
     next.valueKnown = inRange(*info, next.value);
     output = next;
     return Ok();

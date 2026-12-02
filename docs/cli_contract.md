@@ -193,6 +193,27 @@ function 1 and change only the requested bit. `-state` reads are read-only
 and retain the complete raw word. Extra bits and unrecognized function
 codes stay visible without defining another terminal or a disable code.
 
+Protection and timing fields are `home-timeout`, `power-on-home`,
+`following-error`, `brake-apply-delay`, `brake-release-delay`,
+`clear-alarm-on-enable`, `fault-detection`, `stop-time`, and
+`emergency-stop-time`. `default-enable` is read-only on this route.
+Timeout and both stop words use milliseconds. The effect of zero timeout
+and the actual ramp selected by each stop path remain unqualified. Brake
+delays use native values and require commissioning and the scoped DO with
+live brake function 4.
+
+Setting `power-on-home` to 1 requires commissioning and
+`future-home METHOD NO_MASK` with `home-origin DIx`, `home-limit DIx` or
+`home-index` as applicable. This declares the actual fixture and the future
+motion scope. The method must already match its stored word. A possible write
+revokes the coordinate generation. No restart is part of the update.
+
+The fault-detection setter takes a nonzero mask of reviewed bits and
+requires explicit commissioning. Unknown bits in the raw prior word are
+preserved. The following-error threshold and changes to the deviation
+detector require RC in live closed loop. A detection mask is configuration.
+Actual fault cause remains separate.
+
 ## LC57BK native homing
 
 | Command | Operation |

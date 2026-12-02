@@ -861,13 +861,13 @@
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D18", "LC-D19"],
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "protectionParity"
       }
     },
     {
@@ -889,13 +889,13 @@
         "0": "disabled on power-up",
         "1": "enabled on power-up"
       },
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "futureHomeAdmission"
       }
     },
     {
@@ -915,7 +915,15 @@
       "stage": "09d",
       "documentation": "AMBIGUOUS",
       "availability": "CONDITIONAL",
-      "issue_ids": ["LC-D01", "LC-D18"]
+      "issue_ids": ["LC-D01", "LC-D18"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "deviationGuards"
+      }
     },
     {
       "id": "vibration",
@@ -980,7 +988,15 @@
       "stage": "09d",
       "documentation": "AMBIGUOUS",
       "availability": "CONDITIONAL",
-      "issue_ids": ["LC-D13", "LC-D17"]
+      "issue_ids": ["LC-D13", "LC-D17"],
+      "implementation": "IMPLEMENTED",
+      "native": "PASS",
+      "api": "native_setting_sequence",
+      "cli": {
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "brakeScope"
+      }
     },
     {
       "id": "clear_alarm_on_enable",
@@ -1003,13 +1019,13 @@
         "0": "do not clear on enable",
         "1": "clear on enable"
       },
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "protectionParity"
       }
     },
     {
@@ -1344,7 +1360,7 @@
         {"source_id": "LC-USER", "pdf_page": 19}
       ],
       "access": "READ_WRITE",
-      "effects": "Bits identify enabled detectors. Retain all other bits raw. P19 cites 16515 (0x4083) as a troubleshooting value, not a default. Never use as a cause register.",
+      "effects": "Bits identify enabled detectors. Retain all other bits raw and preserve unreviewed bits on update. P19 cites 16515 (0x4083) as a troubleshooting value, not a default. Never use as a cause register.",
       "prerequisites": "Separate explicit protection change. Read current mask with appropriate device quiescence. Source range 1..65535 excludes zero.",
       "completion": "Readback proves configuration only; phase-loss and home-timeout bits are absent from 0x4083.",
       "stage": "09d",
@@ -1361,11 +1377,11 @@
       },
       "implementation": "PARTIAL",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "protectionParity"
       }
     },
     {
@@ -1997,20 +2013,20 @@
         {"source_id": "LC-USER", "pdf_page": 11}
       ],
       "access": "READ_WRITE",
-      "effects": "Two separate native time words. Their names do not establish units or which command or input uses each ramp.",
+      "effects": "Two independent millisecond words in the LC-USER p9 table. The specific commands and inputs that use each ramp remain unresolved.",
       "prerequisites": "Select the explicit setting while quiescent; no assumed ramp physics or travel guarantee.",
       "completion": "A checked same-binding readback can establish stored words. Activation and persistence need independent evidence.",
       "stage": "09d",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D03", "LC-D07"],
-      "implementation": "PARTIAL",
+      "implementation": "IMPLEMENTED",
       "native": "PASS",
-      "api": "read_config",
+      "api": "native_setting_sequence",
       "cli": {
-        "syntax": "lc57 read config [address]",
-        "app_test": "test/lc57_app_test.cpp",
-        "case": "typedReadConsoleParity"
+        "syntax": "lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS [commissioning] [output DOx no|nc LOAD] [future-home METHOD NO_MASK] [home-origin DIx] [home-limit DIx] [home-index] [prior RAW] [ADDRESS]",
+        "app_test": "test/lc57_protection_test.cpp",
+        "case": "protectionParity"
       }
     },
     {

@@ -216,6 +216,23 @@ bool parseNativeSettings(char** args, std::size_t count, Lc57SettingsCommand& re
             if (native.output.load != LC::OutputLoad::UNDECLARED || count - next < 4 ||
                 !outputScope(args + next + 1, native.output)) return false;
             next += 3;
+        } else if (!std::strcmp(token, "future-home")) {
+            auto& scope = native.startupHome;
+            uint32_t method = 0, polarity = 0;
+            if (scope.qualified || count - next < 3 || !ConsoleNumbers::number(args[next + 1], method) ||
+                method < 4 || method > 19 || !ConsoleNumbers::number(args[next + 2], polarity) ||
+                (polarity & ~request.facts.inputMask)) return false;
+            scope.method = static_cast<LC::HomeMethod>(method);
+            scope.normallyOpenMask = static_cast<uint8_t>(polarity);
+            scope.qualified = true;
+            next += 2;
+        } else if (!std::strcmp(token, "home-origin") || !std::strcmp(token, "home-limit")) {
+            auto& terminal = token[5] == 'o' ? native.startupHome.origin : native.startupHome.limit;
+            if (static_cast<uint8_t>(terminal) < LC::INPUT_COUNT || count - next < 2 ||
+                !inputTerminal(args[++next], terminal)) return false;
+        } else if (!std::strcmp(token, "home-index")) {
+            if (native.startupHome.indexQualified) return false;
+            native.startupHome.indexQualified = true;
         } else if (!std::strcmp(token, "prior")) {
             if (native.expectPrevious || next + 1 >= count || !wordNumber(args[++next], native.expectedPrevious)) return false;
             native.expectPrevious = true;

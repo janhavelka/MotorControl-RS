@@ -17,6 +17,7 @@ Step stepFor(const SettingsContext& settings) {
     case SettingsPhase::INPUT_CONFIGURATION: return {3, Detail::INPUT_CONFIGURATION, Detail::INPUT_CONFIGURATION_WORDS, 0};
     case SettingsPhase::INPUT_STATE: return {3, Detail::INPUT_STATE, 1, 0};
     case SettingsPhase::REQUIREMENT: return {3, settings.requiredRegister, 1, 0};
+    case SettingsPhase::SECOND_REQUIREMENT: return {3, settings.secondRegister, 1, 0};
     case SettingsPhase::WRITE:
         if (settings.count == 1) return {6, settings.reg, 1, settings.candidate[0]};
         return {0x10, settings.reg, settings.count, 0};
@@ -54,14 +55,27 @@ void finishReadback(SettingsContext& settings, const uint16_t* words) {
     settings.outcome = ActionOutcome::OBSERVED;
 }
 
+bool matchingInputConfiguration(const SettingsContext& settings) {
+    if ((settings.rawInputPolarity & settings.inputPolarityMask) != settings.expectedInputPolarity) return false;
+    for (uint8_t i = 0; i < INPUT_COUNT; ++i) {
+        const auto fn = settings.requiredInputs[i];
+        if (!fn) continue;
+        if (settings.rawAssignments[i] != fn) return false;
+        for (uint8_t j = 0; j < INPUT_COUNT; ++j)
+            if (j != i && settings.rawAssignments[j] == fn) return false;
+    }
+    return true;
+}
+
 void consume(SettingsContext& settings, const uint16_t* words) {
     switch (settings.phase) {
     case SettingsPhase::INPUT_CONFIGURATION:
         Detail::decodeInputConfiguration(words, settings.rawInputPolarity, settings.rawAssignments);
         settings.rawOutputPolarity = words[1];
-        if ((settings.rawOutputPolarity & settings.outputPolarityMask) != settings.expectedOutputPolarity) {
+        if ((settings.rawOutputPolarity & settings.outputPolarityMask) != settings.expectedOutputPolarity ||
+            !matchingInputConfiguration(settings)) {
             fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
-                 static_cast<int32_t>(MoveError::READINESS), "LC57BK output polarity differs from the declared fixture"));
+                 static_cast<int32_t>(MoveError::READINESS), "LC57BK input or output configuration differs from the declared fixture"));
             break;
         }
         settings.phase = SettingsPhase::INPUT_STATE;
@@ -77,11 +91,20 @@ void consume(SettingsContext& settings, const uint16_t* words) {
         settings.phase = settings.requiredRegister ? SettingsPhase::REQUIREMENT : SettingsPhase::PRIOR;
         break;
     case SettingsPhase::REQUIREMENT:
-        if (words[0] != settings.requiredValue)
+    case SettingsPhase::SECOND_REQUIREMENT: {
+        const bool first = settings.phase == SettingsPhase::REQUIREMENT;
+        const bool modeSensitive = first && settings.modeSensitiveMask;
+        const auto expected = first ? settings.requiredValue : settings.secondValue;
+        if (modeSensitive ? words[0] > 1 : words[0] != expected) {
             fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
                  static_cast<int32_t>(MoveError::READINESS), "LC57BK setting prerequisite readback differs"));
-        else settings.phase = SettingsPhase::PRIOR;
+            break;
+        }
+        if (modeSensitive && (words[0] != 1 || settings.prerequisites.qualification.variant != Variant::CLOSED_LOOP_RC))
+            settings.restrictedChangeMask = settings.modeSensitiveMask;
+        settings.phase = first && settings.secondRegister ? SettingsPhase::SECOND_REQUIREMENT : SettingsPhase::PRIOR;
         break;
+    }
     case SettingsPhase::PRIOR: {
         const std::size_t size = settings.count * sizeof(uint16_t);
         std::memcpy(settings.previous, words, size);
@@ -94,6 +117,9 @@ void consume(SettingsContext& settings, const uint16_t* words) {
         } else if (settings.expectPrevious && words[0] != settings.expectedPrevious)
             fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::ILLEGAL_VALUE,
                  static_cast<int32_t>(MoveError::STALE_CONFIGURATION), "LC57BK setting differs from the declared prior value"));
+        else if ((words[0] ^ settings.candidate[0]) & settings.restrictedChangeMask)
+            fail(settings, ActionOutcome::REPLY_ERROR, Status(Err::UNSUPPORTED,
+                 static_cast<int32_t>(MoveError::READINESS), "LC57BK deviation protection change requires active RC closed loop"));
         else {
             if (settings.candidateMask != UINT16_MAX)
                 settings.candidate[0] = (words[0] & ~settings.candidateMask) | settings.candidate[0];

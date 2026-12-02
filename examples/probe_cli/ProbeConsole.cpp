@@ -101,6 +101,7 @@ const Entry COMMANDS[] = {
         "lc57 segment input DI1|DI2|DI3|DI4 trigger|cmd0|cmd1|cmd2 PRIOR triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "
         "lc57 settings read FIELD [ADDRESS] or lc57 settings set FIELD VALUE triggers-inhibited MASK LEVELS "
         "[commissioning] [encoder-calibrated] [input-wiring] [output DOx no|nc LOAD] [prior RAW] [ADDRESS]. "
+        "Power-on home uses future-home METHOD NO_MASK plus home-origin DIx, home-limit DIx or home-index as applicable. "
         "lc57 home stage|ack|detect METHOD POSITION HIGH_RPM LOW_RPM ACCEL_MS DECEL_MS [DETECT_MS] "
         "fixture-qualified triggers-inhibited MASK LEVELS NO_MASK [origin DIx] [limit DIx] [index] [ADDRESS]. "
         "lc57 jog native pos|neg SPEED_WORD ACCEL_MS DECEL_MS DURATION_MS MAX_WORD MIN_RAMP_MS triggers-inhibited [inputs MASK VALUE] [ADDRESS]. "

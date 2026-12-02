@@ -37,7 +37,7 @@ class VerificationFailures(unittest.TestCase):
         suffix = ".exe" if verify.os.name == "nt" else ""
         tests = [{"name": name, "command": [str(build / (binary + suffix))]} for name, binary in
                  [("foo", "foo_test"), ("units_preview", "units_preview"),
-                  *[(n, n + "_test") for n in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_move_app",
+                  *[(n, n + "_test") for n in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_move_app",
                                               "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app", "idf_position_start_speed_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_stop_path_app", "idf_motion_profile_app", "idf_io_qualification_app", "idf_input_start_app")]]]
         tests.append({"name": "foo_python", "command": [sys.executable, str(root / "test/foo_test.py")]})
         for name, script, args in (("version_generated", "generate_version.py", ["check"]),
@@ -116,7 +116,7 @@ class VerificationFailures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             listing, build = self.inventory(root)
-            for name in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_move_app",
+            for name in ("codec_independent", "probe_app_load", "idf_lc57_app", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_move_app",
                          "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app", "idf_position_start_speed_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_motion_profile_app"):
                 with self.subTest(name=name):
                     missing = copy.deepcopy(listing)
@@ -139,7 +139,8 @@ class VerificationFailures(unittest.TestCase):
                     ("lc57_app_test", "idf_lc57_app_test", "lc57_segments_test", "idf_lc57_segments_test",
                      "lc57_settings_test", "idf_lc57_settings_test", "lc57_homing_test", "idf_lc57_homing_test",
                          "lc57_motor_settings_test", "idf_lc57_motor_settings_test",
-                         "lc57_tuning_test", "idf_lc57_tuning_test", "lc57_io_test", "idf_lc57_io_test")]
+                         "lc57_tuning_test", "idf_lc57_tuning_test", "lc57_io_test", "idf_lc57_io_test",
+                         "lc57_protection_test", "idf_lc57_protection_test")]
             command = [sys.executable, str(script), *args]
             entry = {"name": "lc57_console_parity", "command": command}
             listing["tests"].append(entry)

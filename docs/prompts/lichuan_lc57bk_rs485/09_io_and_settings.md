@@ -1,7 +1,8 @@
 # 09 — Native I/O, protection and tuning settings
 
 Execute this stage under [the execution contract](execution_contract.md), after
-03 and 07. Status: IN PROGRESS. See [progress and handoffs](progress.md#stage-09a-handoff). LC-D08/D10/D11 and every ledger row remain applicable.
+03 and 07. Status: SOFTWARE COMPLETE. Hardware NOT RUN.
+See [progress and handoffs](progress.md#stage-09a-handoff). LC-D08/D10/D11 and every ledger row remain applicable.
 
 ## Work
 

@@ -158,11 +158,10 @@ class PublicCodecCoverage(unittest.TestCase):
                                       "jog_start", "jog_stop", "segment_successor", "half_current", "motor_identification",
                                       "direction_level", "subdivision", "motor_currents", "encoder_lines", "loop_mode",
                                       "loop_gains", "fir_filter", "vibration", "arrival_threshold", "input_polarity",
-                                      "output_polarity", "input_filters", "input_functions", "output_functions", "output_extension"})
+                                      "output_polarity", "input_filters", "input_functions", "output_functions", "output_extension",
+                                      "home_timeout", "power_on_home", "brake_delays", "clear_alarm_on_enable", "stop_times"})
         partial = {op["id"] for op in self.ledger["operations"] if op.get("implementation") == "PARTIAL"}
-        self.assertEqual(partial, {"default_enable", "home_timeout",
-                                  "power_on_home", "clear_alarm_on_enable",
-                                  "fault_detection", "stop_times", "input_states", "output_states", "feedback_position",
+        self.assertEqual(partial, {"default_enable", "fault_detection", "following_error", "input_states", "output_states", "feedback_position",
                                   "segment_records", "segment_position_mode", "jog_profile",
                                   "home_parameters", "home_method", "home_start", "segment_start", "position_target", "pause",
                                   "speed_segment_positive", "speed_segment_negative"})
@@ -183,6 +182,18 @@ class PublicCodecCoverage(unittest.TestCase):
                 next(op for op in changed["operations"] if op["id"] == name).update(updates)
                 with self.assertRaises(ValueError):
                     inventory.check(changed)
+
+    def test_native_scalar_fields_cover_the_stage_09_ledger(self):
+        routes = (inventory.MOTOR_SETTING_OPERATIONS | inventory.TUNING_OPERATIONS |
+                  inventory.IO_OPERATIONS | inventory.PROTECTION_OPERATIONS)
+        expected = {address for operation in self.ledger["operations"]
+                    if operation["id"] in routes or operation["id"] == "default_enable"
+                    for address in operation["addresses"]}
+        source = (inventory.ROOT / "src/profiles/lichuan_lc57bk_rs485/NativeSettings.cpp").read_text(encoding="utf-8")
+        fields = re.findall(r'\{Field::(\w+), "([a-z0-9-]+)", (0x[0-9A-Fa-f]+),', source)
+        self.assertEqual({int(address, 16) for _, _, address in fields}, expected)
+        self.assertEqual(len(fields), len({field for field, _, _ in fields}))
+        self.assertEqual(len(fields), len({name for _, name, _ in fields}))
 
     def test_unclassified_and_missing_lc_declarations(self):
         header = inventory.PUBLIC / "Codec.h"
