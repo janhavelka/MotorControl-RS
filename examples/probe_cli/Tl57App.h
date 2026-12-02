@@ -30,10 +30,11 @@ void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
     // Only the selected writer carries its reservation into the new generation.
     if (expected.profile == DriveProfile::LICHUAN_TL57) {
         for (auto& r : a.tl57) {
-            if (!r.action.action.operationId || !r.requestId.owner || &a.results[r.requestId.slot].completion.expected != &expected) continue;
+            if ((!r.move && !r.action.action.operationId) || !r.requestId.owner || &a.results[r.requestId.slot].completion.expected != &expected) continue;
             const auto generation = tl57Generation(a, r.address);
             r.configurationGeneration = r.coordinateGeneration = generation;
-            r.action.action.binding.configurationGeneration = r.action.action.binding.referenceGeneration = generation;
+            if (!r.move) r.action.action.binding.configurationGeneration = r.action.action.binding.referenceGeneration = generation;
+            // A move keeps its original coordinate declaration throughout the reserved sequence.
         }
     }
     // A changed node address can also invalidate a previously seen responder at the destination.
@@ -56,6 +57,7 @@ TL57::ReadBinding tl57ReadBinding(const Tl57ProbeTarget& target) {
     binding.activeSerial = communicationTuple(target.tuple);
     binding.configurationGeneration = target.configurationGeneration;
     binding.referenceGeneration = target.coordinateGeneration;
+    binding.serialGeneration = target.serialGeneration;
     return binding;
 }
 
@@ -219,15 +221,40 @@ void serviceTl57Read(App& a, App::Tl57Record& r, uint64_t now) {
         read.status = status; read.state = ReadState::FAILED;
         read.outcome = MotorControlRS::ReadOutcome::REPLY_ERROR;
     }
-    if (read.state != ReadState::ACTIVE) { r.axisReserved = false; r.settled = true; }
+    if (read.state != ReadState::ACTIVE) {
+        if (!result.stale && read.kind == TL57::ReadKind::STATE && read.state == ReadState::SUCCEEDED)
+            TL57::getState(read, a.tl57LastState);
+        r.axisReserved = false; r.settled = true;
+    }
 }
 
-Rtu::BusAdmission queueTl57Action(App& a, const TL57::ActionContext& action, const TL57::PreparedAction& work,
+uint64_t dispatchDeadline(const TL57::ActionContext& action) { return action.deadlineUs; }
+uint64_t dispatchDeadline(const TL57::MoveContext& move) {
+    return move.phase == TL57::MovePhase::POLL ? move.deadlineUs : move.startDeadlineUs;
+}
+bool eligible(const TL57::ActionContext&, uint64_t) { return true; }
+bool eligible(const TL57::MoveContext& move, uint64_t now) { return now >= move.eligibleUs; }
+bool urgent(const TL57::ActionContext& action) { return action.request.kind == MotorControlRS::ActionKind::STOP; }
+bool urgent(const TL57::MoveContext&) { return false; }
+MotorControlRS::Status nextWire(const TL57::MoveContext& move, uint64_t now, TL57::PreparedMove& wire) {
+    return TL57::nextMove(move, now, wire);
+}
+MotorControlRS::Status nextWire(const TL57::ActionContext& action, uint64_t now, TL57::PreparedMove& wire) {
+    TL57::PreparedAction work;
+    const auto status = TL57::nextAction(action, now, work);
+    if (!status) return status;
+    wire.function = work.write ? 6 : 3; wire.reg = work.reg; wire.count = work.count; wire.value = work.value;
+    wire.length = work.length;
+    std::memcpy(wire.bytes, work.bytes, work.length);
+    return status;
+}
+template<class Context>
+Rtu::BusAdmission queueTl57(App& a, const Context& sequence, const TL57::PreparedMove& work,
         const HostTiming& timing, uint64_t now, Rtu::RequestId& id) {
-    return admitProfileWireStep(a, action.binding.target, work.write ? 6 : 3, work.reg, work.count, work.value,
-        work.bytes, work.length, timing, action.deadlineUs, action.deadlineUs, now, id,
-        action.request.kind == MotorControlRS::ActionKind::STOP, 0, MotorControlRS::DriveProfile::LICHUAN_TL57,
-        TL57_PRODUCER, Rtu::tl57Validator(TL57::SingleWrite::ACTION));
+    const auto kind = work.reg == 0x4E || work.reg == 0x4F ? TL57::SingleWrite::ACTION : TL57::SingleWrite::SETTING;
+    return admitProfileWireStep(a, sequence.binding.target, work.function, work.reg, work.count, work.value,
+        work.bytes, work.length, timing, sequence.deadlineUs, dispatchDeadline(sequence), now, id,
+        urgent(sequence), 0, MotorControlRS::DriveProfile::LICHUAN_TL57, TL57_PRODUCER, Rtu::tl57Validator(kind));
 }
 
 Probe::Action admitTl57Action(App& a, uint32_t command, const Tl57ProbeTarget& target,
@@ -243,10 +270,10 @@ Probe::Action admitTl57Action(App& a, uint32_t command, const Tl57ProbeTarget& t
     TL57::ActionContext action;
     const auto prepared = TL57::prepareAction(action, tl57ReadBinding(target), request, a.nextOperationId, now, now + budget);
     if (!prepared) return prepared.code == MotorControlRS::Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
-    TL57::PreparedAction work;
-    if (!TL57::nextAction(action, now, work)) return Probe::Action::INVALID;
+    auto& work = slot->wire;
+    if (!nextWire(action, now, work)) return Probe::Action::INVALID;
     Rtu::RequestId id;
-    const auto sent = admissionResult(queueTl57Action(a, action, work, timing, now, id));
+    const auto sent = admissionResult(queueTl57(a, action, work, timing, now, id));
     if (sent != Probe::Action::OK) return sent;
     bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
         action.deadlineUs, id, operation);
@@ -256,7 +283,8 @@ Probe::Action admitTl57Action(App& a, uint32_t command, const Tl57ProbeTarget& t
             auto& other = a.tl57[i];
             if (!other.axisReserved || other.address != target.target.address) continue;
             slot->action.interruptedOperationId = other.operationId;
-            if (other.action.action.operationId) other.action.interruptingStopId = operation;
+            if (other.move) other.move->interruptingStopId = operation;
+            else if (other.action.action.operationId) other.action.interruptingStopId = operation;
             else if (other.read.read.operationId) other.read.interruptingStopId = operation;
             else other.result.interruptingStopId = operation;
             other.cancelRequested = true;
@@ -272,67 +300,138 @@ Probe::Action startTl57Action(void* context, uint32_t command, uint8_t address,
     return admitTl57Action(a, command, tl57Target(a, address), request, false, operation);
 }
 
-void serviceTl57Action(App& a, App::Tl57Record& r, uint64_t now) {
-    auto& result = r.action;
-    auto& action = result.action;
+Probe::Action admitTl57Move(App& a, uint32_t command, const Tl57ProbeTarget& target, const TL57::PositionCommand& request,
+        const MotorControlRS::AxisConfig& axis, const MotorControlRS::AxisReference& reference,
+        const TL57::PositionPrerequisites& facts, bool programmatic, uint32_t& operation) {
+    HostTiming timing;
+    App::Tl57Record* slot = nullptr;
+    const auto admission = tl57Admission(a, target, timing, slot);
+    if (admission != Probe::Action::OK) return admission;
+    if (!TL57::sameReadBinding(facts.binding, tl57ReadBinding(target))) return Probe::Action::INVALID;
+    auto& result = a.tl57Moves[slot - a.tl57];
+    const uint64_t now = uart.sample();
+    const uint64_t budget = TL57::MOVE_MAX_STEPS * uint64_t(REQUEST_US) +
+        uint64_t(request.maxPolls) * request.pollIntervalUs;
+    if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
+    const auto prepared = TL57::prepareMove(result.move, request, axis, reference, facts, a.nextOperationId, now, now + budget);
+    if (!prepared) return prepared.code == MotorControlRS::Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
+    if (!nextWire(result.move, now, slot->wire)) return Probe::Action::INVALID;
+    Rtu::RequestId id;
+    const auto sent = admissionResult(queueTl57(a, result.move, slot->wire, timing, now, id));
+    if (sent != Probe::Action::OK) return sent;
+    bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
+        result.move.deadlineUs, id, operation);
+    result.stale = false; result.interruptingStopId = 0; result.cancellation = Rtu::Cancellation::NONE;
+    slot->move = &result;
+    return Probe::Action::OK;
+}
+
+Probe::Action startTl57Move(void* ctx, uint32_t command, uint8_t address, const Probe::Tl57MoveCommand& cli,
+        uint32_t& operation) {
+    using namespace MotorControlRS;
+    auto& a = *static_cast<App*>(ctx);
+    const auto target = tl57Target(a,address);
+    TL57::PositionPrerequisites facts;
+    facts.binding = tl57ReadBinding(target); facts.state = a.tl57LastState; facts.loop = cli.loop;
+    facts.maximumRpm = cli.maximumRpm; facts.minimumRampMs = cli.minimumRampMs; facts.maximumTravelPulses = cli.maximumTravel;
+    facts.externalTriggersInhibited = true; // Required CLI declaration.
+    facts.closedBasisVerified = cli.loop == TL57::LoopMode::CLOSED;
+    facts.feedback = cli.feedback;
+    auto request = cli.command;
+    AxisConfig axis;
+    axis.target = target.target; axis.generation = target.coordinateGeneration;
+    axis.supportedRelativeBases = 1u << unsigned(request.move.position.basis);
+    request.move.position.configurationGeneration = axis.generation;
+    AxisReference reference;
+    reference.target = axis.target; reference.configurationGeneration = axis.generation;
+    reference.basis = request.move.position.basis; reference.nativeKnown = true;
+    reference.nativePosition = cli.loop == TL57::LoopMode::OPEN ? facts.state.rawPosition : cli.closedBase;
+    reference.source = ScaleSource::QUALIFIED; reference.observedUs = facts.state.earliestUs;
+    reference.maximumAgeUs = 5000000; // Standalone freshness policy in microseconds.
+    return admitTl57Move(a,command,target,request,axis,reference,facts,false,operation);
+}
+
+void uncertainWrite(TL57::ActionContext& action, const TL57::PreparedMove&) { action.execution = MotorControlRS::ActionExecution::UNKNOWN; }
+void uncertainWrite(TL57::MoveContext& move, const TL57::PreparedMove& wire) {
+    if (wire.reg == 0x4E) move.trigger = MotorControlRS::ActionExecution::UNKNOWN;
+}
+MotorControlRS::Status advanceSequence(TL57::ActionContext& c, const TL57::ActionResponse& r, uint64_t now) {
+    return TL57::advanceAction(c,r,now);
+}
+MotorControlRS::Status advanceSequence(TL57::MoveContext& c, const TL57::ActionResponse& r, uint64_t now) {
+    return TL57::advanceMove(c,r,now);
+}
+template<class Result, class Context>
+void serviceTl57Sequence(App& a, App::Tl57Record& r, Result& result, Context& sequence, uint64_t now) {
     result.stale = !currentTl57(a, r);
     TL57::ActionResponse response;
-    response.binding = action.binding;
+    response.binding = sequence.binding;
     response.cancelContinuation = r.cancelRequested || result.stale;
     auto& event = response.wire.transport;
-    event.target = action.binding.target; event.operationId = action.operationId;
+    event.target = sequence.binding.target; event.operationId = sequence.operationId;
     if (r.requestId.owner) {
         const auto* completion = a.owner.result(r.requestId);
         if (!completion) return;
-        event = discoveryEvent(*completion, action.operationId);
+        event = discoveryEvent(*completion, sequence.operationId);
         result.outcome = completion->outcome;
         result.reason = completion->transport.reason;
         result.cancellation = completion->cancellation;
-        const bool write = action.phase == TL57::ActionPhase::WRITE;
+        const auto& work = r.wire;
         const auto& expected = completion->expected;
         response.wire.txComplete = completion->transport.txComplete;
         response.wire.responseConfirmed = event.qualified && response.wire.txComplete &&
             expected.profile == r.profile && completion->producer == TL57_PRODUCER &&
-            expected.function == (write ? 6 : 3) && expected.first == (write ? action.reg : 4) &&
-            (write ? expected.value == action.value && writeResponseConfirmed : expected.count == 7);
-        if (event.kind != ReadEventKind::FRAME && now >= action.deadlineUs) event.kind = ReadEventKind::DEADLINE;
+            expected.function == work.function && expected.first == work.reg && expected.count == work.count &&
+            expected.value == work.value && (work.function != 6 || writeResponseConfirmed);
+        if (event.kind != ReadEventKind::FRAME && now >= dispatchDeadline(sequence)) event.kind = ReadEventKind::DEADLINE;
     } else if (response.cancelContinuation) {
         event.kind = ReadEventKind::CANCEL;
         result.outcome = Rtu::Outcome::CANCELLED;
-    } else if (now >= action.deadlineUs) {
+    } else if (now >= dispatchDeadline(sequence)) {
         event.kind = ReadEventKind::DEADLINE;
         result.outcome = Rtu::Outcome::QUEUE_EXPIRED; result.reason = Rtu::Reason::REQUEST_DEADLINE;
     } else {
         HostTiming timing;
-        TL57::PreparedAction work;
-        if (!a.owner.needsRecovery() && hostTiming(r.serialTuple, timing, r.profile) && TL57::nextAction(action, now, work)) {
-            const auto admitted = queueTl57Action(a, action, work, timing, now, r.requestId);
+        if (!eligible(sequence, now)) return;
+        auto& work = r.wire;
+        if (!a.owner.needsRecovery() && hostTiming(r.serialTuple, timing, r.profile) && nextWire(sequence, now, work)) {
+            const auto admitted = queueTl57(a, sequence, work, timing, now, r.requestId);
             if (admitted == Rtu::BusAdmission::ACCEPTED || admitted == Rtu::BusAdmission::QUEUE_FULL ||
                 admitted == Rtu::BusAdmission::RESULTS_FULL) return;
         }
         event.kind = ReadEventKind::TRANSPORT_FAILURE;
         result.outcome = Rtu::Outcome::TRANSPORT;
     }
-    event.step = action.attempts;
+    event.step = sequence.attempts;
     if (response.cancelContinuation && result.cancellation == Rtu::Cancellation::NONE)
         result.cancellation = result.stale ? Rtu::Cancellation::GENERATION : Rtu::Cancellation::REQUEST;
-    const auto consumed = TL57::advanceAction(action, response, now);
+    const auto consumed = advanceSequence(sequence, response, now);
     if (!consumed) {
-        if (action.phase == TL57::ActionPhase::WRITE && (event.txAccepted || event.executionUnknown))
-            action.execution = MotorControlRS::ActionExecution::UNKNOWN;
-        action.status = consumed; action.state = MotorControlRS::ActionState::FAILED;
-        action.outcome = MotorControlRS::ActionOutcome::REPLY_ERROR;
+        // The owner settled this request. Retain its bytes with an unqualified
+        // disposition even when its reported frame interval is unusable.
+        event.kind = ReadEventKind::TRANSPORT_FAILURE;
+        event.qualified = response.wire.responseConfirmed = false;
+        event.earliestUs = event.latestUs = 0;
+        if (!advanceSequence(sequence, response, now) && r.wire.function != 3 &&
+            (event.txAccepted || event.executionUnknown)) uncertainWrite(sequence, r.wire);
+        sequence.status = consumed; sequence.state = MotorControlRS::ActionState::FAILED;
+        sequence.outcome = MotorControlRS::ActionOutcome::REPLY_ERROR;
     }
     if (r.requestId.owner) { a.owner.release(r.requestId); r.requestId = Rtu::RequestId(); }
-    if (action.state != MotorControlRS::ActionState::ACTIVE) { r.axisReserved = false; r.settled = true; }
+    if (sequence.state != MotorControlRS::ActionState::ACTIVE) { r.axisReserved = false; r.settled = true; }
 }
 
 void serviceTl57(App& a, uint64_t now) {
     for (auto& r : a.tl57) {
         if (!r.operationId) continue;
         const bool current = currentTl57(a, r);
+        if (r.move) {
+            if (!r.settled) serviceTl57Sequence(a, r, *r.move, r.move->move, now);
+            else r.move->stale = !current;
+            continue;
+        }
         if (r.action.action.operationId) {
-            if (!r.settled) serviceTl57Action(a, r, now);
+            if (!r.settled) serviceTl57Sequence(a, r, r.action, r.action.action, now);
             else r.action.stale = !current;
             continue;
         }

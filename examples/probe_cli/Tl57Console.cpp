@@ -111,6 +111,7 @@ void Console::familyProbeRoute(uint32_t id, char** args, std::size_t count, cons
 void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     const bool stop = count && !std::strcmp(args[0], "stop");
     if (outputPending() && !stop) { ++inputDropped_; return; }
+    if (count && !std::strcmp(args[0], "move")) { tl57MoveRoute(id, args, count); return; }
     if (count && (stop || !std::strcmp(args[0], "enable") || !std::strcmp(args[0], "release") ||
         !std::strcmp(args[0], "clear-alarm") || !std::strcmp(args[0], "clear-position"))) {
         tl57ActionRoute(id, args, count);
@@ -147,6 +148,133 @@ void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     const Action result = available ? host_.startTl57Read(host_.context, id, target, kind, operation) : Action::BUSY;
     if (result == Action::OK) track(id, operation);
     action(id, "tl57-read", result, target, operation, false, 0, false, TL57_PROFILE_ID);
+}
+
+void Console::tl57MoveRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    using namespace MotorControlRS;
+    const char* name = "tl57-move";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-move\",\"ok\":true,"
+            "\"usage\":\"tl57 move rel|abs PULSES RPM START_RPM ACCEL_MS DECEL_MS write|update|stored ignore|interrupt "
+            "MAX_RPM MIN_RAMP_MS MAX_TRAVEL open|closed-actual|closed-commanded "
+            "[BASE_PULSES COUNTS_PER_PULSE TOLERANCE target|cycle] [poll-ms N] triggers-inhibited [ADDRESS]\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    Tl57MoveCommand cli;
+    auto& c = cli.command;
+    auto& pos = c.move.position;
+    uint32_t speed, start, accel, decel, maxRpm, minRamp;
+    if (count < 14 || (std::strcmp(args[1],"rel") && std::strcmp(args[1],"abs")) ||
+        !parseExactNumber(args[2],pos.value) || pos.value.denominator != 1 ||
+        !ConsoleNumbers::number(args[3],speed) || !ConsoleNumbers::number(args[4],start) ||
+        !ConsoleNumbers::number(args[5],accel) || !ConsoleNumbers::number(args[6],decel) ||
+        !ConsoleNumbers::number(args[9],maxRpm) || !ConsoleNumbers::number(args[10],minRamp) ||
+        !ConsoleNumbers::number(args[11],cli.maximumTravel) || speed > 3000 || start > 3000 ||
+        accel > 2000 || decel > 2000 || maxRpm > UINT16_MAX || minRamp > UINT16_MAX) {
+        error(id,name,"invalid_position_parameters",TL57_PROFILE_ID); return;
+    }
+    pos.relative = !std::strcmp(args[1],"rel"); pos.basis = RelativeBasis::COMMANDED;
+    c.move.speedRpm = speed; c.startRpm = start; c.accelerationMs = accel; c.decelerationMs = decel;
+    cli.maximumRpm = maxRpm; cli.minimumRampMs = minRamp;
+    if (!std::strcmp(args[7],"write")) c.move.setup = MoveSetup::WRITE_ALL;
+    else if (!std::strcmp(args[7],"update")) c.move.setup = MoveSetup::VERIFY_AND_UPDATE;
+    else if (!std::strcmp(args[7],"stored")) c.move.setup = MoveSetup::USE_STORED;
+    else { error(id,name,"invalid_setup",TL57_PROFILE_ID); return; }
+    if (!std::strcmp(args[8],"interrupt")) c.busy = Tl::BusyPolicy::INTERRUPT;
+    else if (std::strcmp(args[8],"ignore")) { error(id,name,"invalid_busy_policy",TL57_PROFILE_ID); return; }
+    std::size_t next = 13;
+    if (!std::strcmp(args[12],"open")) cli.loop = Tl::LoopMode::OPEN;
+    else if (!std::strcmp(args[12],"closed-actual") || !std::strcmp(args[12],"closed-commanded")) {
+        Rational base, ratio;
+        if (count < 18 || !parseExactNumber(args[13],base) || base.denominator != 1 ||
+            base.numerator < INT32_MIN || base.numerator > INT32_MAX || !parseExactNumber(args[14],ratio) ||
+            ratio.numerator < INT32_MIN || ratio.numerator > INT32_MAX || ratio.denominator > INT32_MAX ||
+            !ConsoleNumbers::number(args[15],cli.feedback.tolerance) || (std::strcmp(args[16],"target") && std::strcmp(args[16],"cycle"))) {
+            error(id,name,"invalid_feedback",TL57_PROFILE_ID); return;
+        }
+        cli.loop = Tl::LoopMode::CLOSED; cli.closedBase = static_cast<int32_t>(base.numerator);
+        cli.feedback.numerator = static_cast<int32_t>(ratio.numerator); cli.feedback.denominator = ratio.denominator;
+        pos.basis = !std::strcmp(args[12],"closed-actual") ? RelativeBasis::ACTUAL : RelativeBasis::COMMANDED;
+        c.witness = !std::strcmp(args[16],"cycle") ? Tl::PositionWitness::NATIVE_CYCLE : Tl::PositionWitness::TARGET;
+        next = 17;
+    } else { error(id,name,"invalid_loop",TL57_PROFILE_ID); return; }
+    if (!std::strcmp(args[next],"poll-ms")) {
+        uint32_t milliseconds = 0;
+        if (count < next+3 || !ConsoleNumbers::number(args[next+1],milliseconds) ||
+            !milliseconds || milliseconds > UINT32_MAX / 1000) { error(id,name,"invalid_poll_interval",TL57_PROFILE_ID); return; }
+        c.pollIntervalUs = milliseconds * 1000;
+        next += 2;
+    }
+    if (std::strcmp(args[next++],"triggers-inhibited")) { error(id,name,"qualification_required",TL57_PROFILE_ID); return; }
+    uint32_t address = count == next ? selectedAddress() : 0;
+    if (count > next+1 || (count > next && !ConsoleNumbers::number(args[next],address)) || !address || address > 247) {
+        error(id,name,"invalid_address",TL57_PROFILE_ID); return;
+    }
+    if (!host_.startTl57Move) { error(id,name,"unavailable",TL57_PROFILE_ID); return; }
+    beginWork();
+    uint32_t operation = 0;
+    auto target = static_cast<uint8_t>(address);
+    const auto result = availableSlot() == OUTSTANDING_SLOTS ? Action::BUSY :
+        host_.startTl57Move(host_.context,id,target,cli,operation);
+    if (result == Action::OK) track(id,operation);
+    action(id,name,result,target,operation,false,0,false,TL57_PROFILE_ID);
+}
+
+bool Console::reportTl57Move(uint32_t id, uint8_t address, uint32_t operationId, const Tl57MoveResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    return reportFamilyResult(id,address,operationId,result,serial,generation,&Console::formatTl57Move);
+}
+bool Console::formatTl57Move(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Tl57MoveResult& result, bool inspection, bool pending) noexcept {
+    const auto& m = result.move;
+    std::size_t used = 0;
+    if (!append(output_,sizeof(output_),used,
+        "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,"
+        "\"address\":%u,\"pending\":%s,\"position_kind\":\"finite\",\"effective_pulses\":%ld,\"endpoint_pulses\":%ld,"
+        "\"reference_generation\":%lu,\"interrupting_stop_id\":%lu",
+        inspection ? "reply" : "tl57_move",TL57_PROFILE_ID,static_cast<unsigned long>(id),inspection ? "result" : "tl57-move",
+        static_cast<unsigned long>(commandId),static_cast<unsigned long>(operationId),address,boolean(pending),
+        static_cast<long>(m.target.effectiveNative),static_cast<long>(m.target.endpointNative),
+        static_cast<unsigned long>(m.binding.referenceGeneration),static_cast<unsigned long>(result.interruptingStopId))) return false;
+    if (pending) {
+        if (!append(output_,sizeof(output_),used,",\"ok\":true,\"result\":\"pending\"}")) return false;
+    } else {
+        const char* completions[] = {"unobserved","commanded_endpoint","feedback_endpoint","native_cycle"};
+        if (!append(output_,sizeof(output_),used,
+            ",\"ok\":%s,\"stale\":%s,\"execution\":\"%s\",\"completion\":\"%s\",\"outcome\":\"%s\","
+            "\"status\":\"%s\",\"detail\":%ld,\"reason\":\"%s\",\"setup_verified\":%s,\"running_observed\":%s,\"polls\":%u,"
+            "\"loop\":\"%s\",\"busy_policy\":\"%s\",\"relative\":%s,\"native_cycle_requested\":%s,"
+            "\"feedback_ratio\":[%ld,%lu],\"feedback_origin\":%ld,\"command_origin\":%ld,\"feedback_tolerance\":%lu,"
+            "\"state_operation_id\":%lu,\"owner_outcome\":\"%s\",\"cancellation\":\"%s\","
+            "\"state_earliest_us\":%llu,\"state_latest_us\":%llu",
+            boolean(!result.stale && m.state == MotorControlRS::ActionState::SUCCEEDED),boolean(result.stale),executionName(m.trigger),
+            completions[unsigned(m.completion)],motorOutcome(m.outcome),MotorControlRS::errToString(m.status.code),
+            static_cast<long>(m.status.detail),Rtu::reasonName(result.reason),boolean(m.setupVerified),boolean(m.runningObserved),m.polls,
+            m.loop == Tl::LoopMode::OPEN ? "open" : "closed",m.command.busy == Tl::BusyPolicy::IGNORE ? "ignore" : "interrupt",
+            boolean(m.command.move.position.relative),boolean(m.command.witness == Tl::PositionWitness::NATIVE_CYCLE),
+            static_cast<long>(m.feedback.numerator),static_cast<unsigned long>(m.feedback.denominator),
+            static_cast<long>(m.feedback.feedbackOrigin),static_cast<long>(m.feedback.commandOrigin),static_cast<unsigned long>(m.feedback.tolerance),
+            static_cast<unsigned long>(m.lastState.operationId),outcomeName(result.outcome),cancellationName(result.cancellation),
+            static_cast<unsigned long long>(m.lastState.earliestUs),static_cast<unsigned long long>(m.lastState.latestUs)) ||
+            !formatState(output_,sizeof(output_),used,m.lastState) || !append(output_,sizeof(output_),used,",\"steps\":[")) return false;
+        for (uint8_t i=0; i<m.attempts; ++i) {
+            const auto& s = m.steps[i];
+            char tx[2*sizeof(s.request)+1], rx[2*sizeof(s.raw)+1];
+            hex(s.request,s.requestLength,tx,sizeof(tx)); hex(s.raw,s.length,rx,sizeof(rx));
+            if (!append(output_,sizeof(output_),used,
+                "%s{\"reg\":%u,\"function\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"tx_accepted\":%u,"
+                "\"execution\":\"%s\",\"qualified\":%s,\"response_confirmed\":%s,\"earliest_us\":%llu,\"latest_us\":%llu}",
+                i ? "," : "",s.reg,s.function,tx,rx,static_cast<unsigned>(s.txAccepted),executionName(s.execution),
+                boolean(s.qualified),boolean(s.responseConfirmed),static_cast<unsigned long long>(s.earliestUs),
+                static_cast<unsigned long long>(s.latestUs))) return false;
+        }
+        if (!append(output_,sizeof(output_),used,"]}")) return false;
+    }
+    if (!appendReportSerial(used)) return false;
+    emit(inspection ? 0 : operationId);
+    return true;
 }
 
 void Console::tl57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept {

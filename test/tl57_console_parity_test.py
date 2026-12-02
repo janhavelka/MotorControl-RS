@@ -110,7 +110,35 @@ def action_transcript(executable):
     return terminal
 
 
+def move_transcript(executable):
+    lines = subprocess.check_output([executable, "--move-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    results = {}
+    for item in events:
+        assert item["profile"] == bench.tl57.PROFILE
+        if "position_kind" not in item:
+            continue
+        bench.tl57.check_move(item, item["pending"])
+        if item["type"] == "tl57_move":
+            results[item["completion"]] = item
+        elif not item["pending"]:
+            assert results[item["completion"]]["steps"] == item["steps"]
+    assert set(results) == {"commanded_endpoint", "feedback_endpoint", "native_cycle"}
+    terminal = results["commanded_endpoint"]
+    assert terminal["endpoint_pulses"] == -1000
+    for forged in (dict(terminal, raw_position=1000), dict(terminal, steps=terminal["steps"][:-1]),
+                   dict(terminal, completion="feedback_endpoint")):
+        try:
+            bench.tl57.check_move(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("invalid TL57 position completion accepted")
+    return results
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
     assert action_transcript(sys.argv[1]) == action_transcript(sys.argv[2])
+    assert move_transcript(sys.argv[1]) == move_transcript(sys.argv[2])

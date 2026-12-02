@@ -23,6 +23,79 @@ def check_probe(item, address, pending):
                        ("8N1", "8N2", "8E1", "8O1"), (1, 2, 3, 4), 0)
 
 
+def check_move(item, pending):
+    """Check finite-position disposition against the retained wire transactions."""
+    def require(ok, message):
+        if not ok:
+            raise BenchError("tl57 move: " + message)
+
+    address = item.get("address")
+    require(item.get("profile") == PROFILE and item.get("position_kind") == "finite" and
+            item.get("pending") is pending and type(address) is int and 1 <= address <= 247, "invalid target")
+    require(all(type(item.get(k)) is int and -(2**31) <= item[k] < 2**31
+                for k in ("effective_pulses", "endpoint_pulses")), "invalid target conversion")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item, "invalid pending move")
+        return
+    steps = item.get("steps")
+    success = item.get("outcome") == "observed"
+    require(isinstance(steps, list) and len(steps) <= 17 and type(item.get("stale")) is bool and
+            item.get("ok") is (success and not item["stale"]), "invalid terminal state")
+    started = None
+    state = None
+    ran = False
+    for step in steps:
+        require(isinstance(step, dict), "missing wire evidence")
+        encoded = [step.get(key) for key in ("tx_hex", "rx_hex")]
+        require(all(isinstance(value, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,23}", value)
+                    for value in encoded), "invalid wire hex")
+        tx, rx = (bytes.fromhex(value) for value in encoded)
+        require(len(tx) in (8, 13) and tx[0] == address and wire_crc(tx) == 0, "invalid request")
+        fc, reg = tx[1], int.from_bytes(tx[2:4], "big")
+        require(fc == step.get("function") and reg == step.get("reg") and
+                ((fc == 16 and reg == 55 and tx[4:7] == bytes((0, 2, 4))
+                  and int.from_bytes(tx[7:11], "big", signed=True) == item["effective_pulses"])
+                 or (fc == 6 and reg in (51, 52, 53, 54, 78))
+                 or (fc == 3 and (reg, tx[5]) in ((4, 7), (48, 9)) and tx[4] == 0)), "unexpected position frame")
+        if success or step.get("execution") == "acknowledged":
+            require(wire_crc(rx) == 0 and rx[:2] == tx[:2] and step.get("qualified") is True and
+                    step.get("response_confirmed") is True and step.get("tx_accepted") == len(tx), "unqualified reply")
+            if fc == 3:
+                require(len(rx) == 5 + 2 * tx[5] and rx[2] == 2 * tx[5], "invalid state or parameter reply")
+            else:
+                require(len(rx) == 8 and rx[:6] == tx[:6] and step.get("execution") == "acknowledged", "wrong write echo")
+        if reg == 78:
+            require(started is None and int.from_bytes(tx[4:6], "big") ==
+                    1 + 2 * (not item["relative"]) + 4 * (item["busy_policy"] == "interrupt"), "wrong or repeated trigger")
+            started = step
+        elif started is not None:
+            require(fc == 3 and reg == 4, "write after trigger")
+            if success:
+                require(step["earliest_us"] > started["latest_us"], "stale post-trigger state")
+                state = rx
+                ran |= bool(rx[4] & 4)
+    require(item.get("execution") == (started["execution"] if started else "not_transmitted"), "wrong trigger disposition")
+    if not success:
+        require(item.get("completion") == "unobserved", "failed move claims completion")
+        return
+    require(state and item["execution"] == "acknowledged" and item["setup_verified"] is True and
+            item["state_operation_id"] == item["operation_id"], "missing fresh completion evidence")
+    status = int.from_bytes(state[3:5], "big")
+    raw = int.from_bytes(state[11:15], "big", signed=True)
+    require(status & 1 and not status & 108 and state[5:7] == bytes(2) and state[15:17] == bytes(2) and
+            (item.get("raw_status"), item.get("raw_position"), item.get("speed_rpm"), item.get("raw_alarm")) ==
+            (status, raw, 0, 0) and item.get("running_observed") is ran, "invalid completion state")
+    if item["loop"] == "open":
+        require(item["completion"] == "commanded_endpoint" and raw == item["endpoint_pulses"], "wrong commanded endpoint")
+    elif item.get("native_cycle_requested") is True:
+        require(item["completion"] == "native_cycle" and ran and item["busy_policy"] == "ignore", "missing status cycle")
+    else:
+        n, d = item["feedback_ratio"]
+        require(item["completion"] == "feedback_endpoint" and n and d > 0 and
+                abs((raw - item["feedback_origin"]) * d - (item["endpoint_pulses"] - item["command_origin"]) * n)
+                <= item["feedback_tolerance"] * d, "wrong feedback endpoint")
+
+
 def check_action(item, pending):
     """Match retained TL57 execution and completion claims to their wire evidence."""
     def require(ok, message):

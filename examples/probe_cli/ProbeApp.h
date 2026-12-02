@@ -101,6 +101,13 @@ MotorControlRS::Status submitTl57Action(const Tl57ProbeTarget&, const MotorContr
 bool copyTl57ActionResult(uint32_t operationId, Probe::Tl57ActionResult& output);
 bool acknowledgeTl57ActionDelivery(uint32_t operationId);
 bool cancelTl57Action(uint32_t operationId);
+/** Submit a finite TL57 move with this endpoint's checked state and coordinate facts. */
+MotorControlRS::Status submitTl57Move(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::PositionCommand&,
+    const MotorControlRS::AxisConfig&, const MotorControlRS::AxisReference&,
+    const MotorControlRS::Lichuan_TL57_RS485::PositionPrerequisites&, uint32_t& operationId);
+bool copyTl57MoveResult(uint32_t operationId, Probe::Tl57MoveResult& output);
+bool acknowledgeTl57MoveDelivery(uint32_t operationId);
+bool cancelTl57Move(uint32_t operationId);
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
 /** Copy historical terminal evidence without consuming it. Acknowledge delivery

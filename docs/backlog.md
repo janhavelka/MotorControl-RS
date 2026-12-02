@@ -1043,6 +1043,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
   through the shared owner, application API and console.
 - [x] Deliver [TL57 explicit actions and stops](prompts/lichuan_tl57_rs485/progress.md#stage-04-handoff)
   through the ordinary owner. Physical stop, latch, shaft lock and restart behavior remain untested.
+- [x] Deliver [TL57 finite signed position moves](prompts/lichuan_tl57_rs485/progress.md#stage-05-handoff)
+  with checked setup, bounded completion observations and urgent stop. Fixture calibration and physical motion remain open.
 - [ ] Add bounded TL57 scanning in stage 11.
 - [ ] Develop CANopen in a separate future library, initially the verified
   CL86-C subset, after obtaining firmware-matched manual/EDS and transport

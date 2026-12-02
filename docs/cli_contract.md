@@ -68,6 +68,45 @@ stale result retains its wire evidence. A successful configuration result
 covers several transactions with an enclosing acquisition span.
 [Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#stage-03-handoff).
 
+### Finite TL57 positioning
+
+Use `tl57 read state ADDRESS` before `tl57 move`. The console uses its latest
+checked TL57 state sample. The address, tuple and generations must match.
+The sample has a five-second admission and start-dispatch age limit.
+`tl57 move help` prints the syntax.
+
+```text
+tl57 move rel|abs PULSES RPM START_RPM ACCEL_MS DECEL_MS write|update|stored ignore|interrupt MAX_RPM MIN_RAMP_MS MAX_TRAVEL open|closed-actual|closed-commanded [BASE_PULSES COUNTS_PER_PULSE TOLERANCE target|cycle] [poll-ms N] triggers-inhibited [ADDRESS]
+```
+
+The optional four feedback arguments are required for either closed-loop mode.
+Declare the established base in command pulses, signed feedback counts per pulse
+(integer or fraction), and tolerance in raw counts. The console uses coincident
+command and feedback origins. The application API also accepts calibrated
+offsets, common units, axis limits, rounding and wrapped-angle policies.
+Use a zero ratio only for a closed-loop relative `ignore` move requesting a
+native status cycle with an independently established base. The caller must
+keep external triggers inhibited through setup and start.
+
+`MAX_TRAVEL` bounds the displacement in pulses. Both speeds are limited by
+`MAX_RPM` and 3000 rpm. Start speed may be zero. Run speed and both ramp times
+must be positive. Ramp times must be at least `MIN_RAMP_MS` and at most
+2000 ms. Mechanical limits and the feedback calibration come from the caller.
+The console samples at 100 ms by default, up to eight times. Select an interval
+appropriate to the commanded travel. Observation exhaustion retains the last
+state and the independent trigger disposition.
+
+- `write` stages the target pair, speed, start speed and ramp words, then checks
+  the setup readback. `update` reads the settings and writes only differences.
+  `stored` requires all six words to match before starting.
+- `ignore` requires a fresh stationary state. `interrupt` explicitly selects
+  control bit 2 on the drive. The owner reserves the endpoint for each sequence.
+  `tl57 stop normal|emergency` can interrupt every phase of that sequence.
+- Inspect `execution` for the trigger and `steps` for individual writes.
+  `commanded_endpoint` reports open-loop command position. `feedback_endpoint`
+  reports a calibrated comparison. `native_cycle` reports running followed by
+  stopped, in-position status with raw feedback left uncompared.
+
 ## LC57BK reads and fixture facts
 
 | Command | Effect |

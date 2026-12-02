@@ -344,11 +344,168 @@ void consoleReads(bool print) {
     command("@107 release " + std::to_string(id)); contains("lichuan_tl57_rs485"); printOutput(print);
     assert(hardware.writes == 10);
 }
+struct MoveInput {
+    Tl57ProbeTarget target;
+    TL57::PositionPrerequisites facts;
+    AxisConfig axis;
+    AxisReference ref;
+    TL57::PositionCommand cmd;
+};
+MoveInput moveInput() {
+    fresh(); changeBaud(38400);
+    MoveInput v;
+    assert(inspectTl57ProbeTarget(2,v.target));
+    uint32_t read;
+    assert(submitTl57Read(v.target,TL57::ReadKind::STATE,read));
+    readReply(0,4,7,{1,0,0,0,0,0,0});
+    assert(TL57::getState(finishRead(read).read,v.facts.state));
+    assert(acknowledgeTl57ReadDelivery(read) && releaseOperation(read));
+    v.facts.binding=tl57ReadBinding(v.target); v.facts.loop=TL57::LoopMode::OPEN;
+    v.facts.maximumRpm=200; v.facts.minimumRampMs=10; v.facts.maximumTravelPulses=1000;
+    v.facts.externalTriggersInhibited=true; v.axis.target=v.target.target;
+    v.axis.generation=v.target.coordinateGeneration; v.axis.supportedRelativeBases=2;
+    v.ref.target=v.axis.target; v.ref.configurationGeneration=v.axis.generation;
+    v.ref.basis=RelativeBasis::COMMANDED; v.ref.nativeKnown=true; v.ref.source=ScaleSource::READBACK;
+    v.ref.observedUs=v.facts.state.earliestUs; v.ref.maximumAgeUs=5000000;
+    v.cmd.move.position.configurationGeneration=v.axis.generation; v.cmd.move.position.basis=v.ref.basis;
+    v.cmd.move.position.value=Rational(-1000); v.cmd.move.speedRpm=200;
+    v.cmd.accelerationMs=20; v.cmd.decelerationMs=30; v.cmd.pollIntervalUs=1000;
+    return v;
+}
+Probe::Tl57MoveResult finishMove(uint32_t id) {
+    Probe::Tl57MoveResult r;
+    for (unsigned i=0;i<60000;++i) {
+        if (copyTl57MoveResult(id,r)) return r;
+        step();
+    }
+    assert(false && "TL57 move did not settle"); return r;
+}
+void moveReply(unsigned phase, unsigned before) {
+    switch (phase) {
+    case 0:
+        waitReadTx(before);
+        assert(hardware.tx == frame({2,16,0,55,0,2,4,255,255,252,24}));
+        actionReply(frame({2,16,0,55,0,2})); break;
+    case 1: writeFrame(before,2,54,200); actionReply(hardware.tx); break;
+    case 2: writeFrame(before,2,51,0); actionReply(hardware.tx); break;
+    case 3: writeFrame(before,2,52,20); actionReply(hardware.tx); break;
+    case 4: writeFrame(before,2,53,30); actionReply(hardware.tx); break;
+    case 5: readReply(before,48,9,{0,0,0,0,20,30,200,65535,0xFC18}); break;
+    case 6: readReply(before,4,7,{1,0,0,0,0,0,0}); break;
+    case 7: writeFrame(before,2,78,1); actionReply(hardware.tx); break;
+    case 8: readReply(before,4,7,{1,0,0,0,65535,0xFC18,0}); break;
+    default: assert(false);
+    }
+}
+void moveRoute(bool cli, bool print) {
+    auto v=moveInput(); uint32_t id=0;
+    if (cli) {
+        command("@190 tl57 move rel -1000 200 0 20 30 write ignore 200 10 1000 open poll-ms 1 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+        command("@191 result "+std::to_string(id)); contains("pending"); printOutput(print);
+    } else assert(submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id));
+    for (unsigned i=0;i<=8;++i) moveReply(i,i+1);
+    auto r=finishMove(id);
+    assert(!r.stale && r.move.completion==TL57::MoveCompletion::COMMANDED_ENDPOINT && r.move.attempts==9 &&
+        r.move.steps[0].execution==ActionExecution::ACKNOWLEDGED && r.move.trigger==ActionExecution::ACKNOWLEDGED);
+    assert(!submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id) && hardware.writes==10);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("commanded_endpoint"); printOutput(print);
+        command("@192 result "+std::to_string(id)); contains("commanded_endpoint"); printOutput(print);
+        command("@193 release "+std::to_string(id)); printOutput(print);
+    } else {
+        assert(!acknowledgeTl57ActionDelivery(id) && !releaseOperation(id));
+        assert(acknowledgeTl57MoveDelivery(id) && releaseOperation(id));
+    }
+}
+void closedMoveRoutes(bool cli, bool print) {
+    for (bool cycle : {false,true}) {
+        auto v=moveInput(); uint32_t id=0;
+        v.facts.loop=TL57::LoopMode::CLOSED; v.facts.closedBasisVerified=true;
+        v.ref.basis=v.cmd.move.position.basis=RelativeBasis::ACTUAL; v.axis.supportedRelativeBases=1;
+        v.cmd.move.setup=MoveSetup::USE_STORED;
+        v.cmd.witness=cycle ? TL57::PositionWitness::NATIVE_CYCLE : TL57::PositionWitness::TARGET;
+        v.facts.feedback.numerator=cycle ? 0 : 2; v.facts.feedback.tolerance=1;
+        if (cli) {
+            command(std::string("@200 tl57 move rel -1000 200 0 20 30 stored ignore 200 10 1000 closed-actual 0 ") +
+                (cycle ? "0 1 cycle" : "2 1 target") + " poll-ms 1 triggers-inhibited 2");
+            contains("accepted"); printOutput(print); id=app->latestOperationId;
+        } else assert(submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id));
+        unsigned sent=1;
+        moveReply(5,sent++); moveReply(6,sent++); moveReply(7,sent++);
+        if (cycle) readReply(sent++,4,7,{4,0,0,0,0,9,10});
+        const int16_t raw=cycle ? -757 : -1999;
+        readReply(sent++,4,7,{1,0,0,0,65535,static_cast<uint16_t>(raw),0});
+        const auto result=finishMove(id);
+        assert(result.move.completion==(cycle ? TL57::MoveCompletion::NATIVE_CYCLE : TL57::MoveCompletion::FEEDBACK_ENDPOINT));
+        assert(result.move.lastState.rawPosition==raw && hardware.writes==sent);
+        if (cli) {
+            for (unsigned i=0;i<1000;++i) step();
+            contains(cycle ? "native_cycle" : "feedback_endpoint"); printOutput(print);
+        }
+    }
+}
+void interruptMove() {
+    for (int phase=-2;phase<=8;++phase) {
+        auto v=moveInput(); uint32_t id=0;
+        if (phase==-2) v.cmd.move.setup=MoveSetup::VERIFY_AND_UPDATE;
+        assert(submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id));
+        for (int i=0;i<phase;++i) moveReply(i,i+1);
+        unsigned sent=1+(phase>0 ? unsigned(phase) : 0);
+        if (phase!=-1) waitReadTx(sent);
+        uint32_t stop=submitAction(actionRequest(ActionKind::STOP,true));
+        if (phase==-2) readReply(sent++,48,9,{0,0,0,0,20,30,200,65535,0xFC18});
+        else if (phase>=0) moveReply(unsigned(phase),sent++);
+        writeFrame(sent++,2,78,64); actionReply(hardware.tx);
+        readReply(sent++,4,7,{0,0,0,0,0,0,0});
+        const auto stopped=finishAction(stop);
+        const auto prior=finishMove(id);
+        assert(stopped.interruptedOperationId==id && stopped.action.outcome==ActionOutcome::OBSERVED);
+        assert(prior.interruptingStopId==stop && prior.move.outcome==ActionOutcome::CANCELLED &&
+            prior.move.completion==TL57::MoveCompletion::UNOBSERVED && hardware.writes==sent);
+        assert(prior.move.trigger==(phase>=7 ? ActionExecution::ACKNOWLEDGED : ActionExecution::NOT_TRANSMITTED));
+    }
+    auto v=moveInput(); uint32_t id=0;
+    changeBaud(19200); changeBaud(38400);
+    assert(inspectTl57ProbeTarget(2,v.target));
+    assert(!submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id) && hardware.writes==1);
+    v=moveInput();
+    assert(submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id));
+    moveReply(0,1);
+    // Model an invalid owner interval on an already-transmitted setup write.
+    auto* record=tl57Record(*app,id);
+    assert(record && record->move);
+    for (unsigned i=0;i<8000 && !app->owner.result(record->requestId);++i) {
+        advanceHardware(hardware.time+10);
+        app->owner.service(uart.sample());
+    }
+    const auto* completion=app->owner.result(record->requestId);
+    assert(completion && completion->transport.closureQualified);
+    record->move->move.servicedUs=completion->transport.closureEarliestUs+1;
+    const auto invalid=finishMove(id);
+    assert(invalid.move.outcome==ActionOutcome::REPLY_ERROR && invalid.move.attempts==1 &&
+        invalid.move.steps[0].reg==55 && invalid.move.steps[0].execution==ActionExecution::UNKNOWN &&
+        invalid.move.steps[0].receivedLength==8 && hardware.writes==2);
+
+    v=moveInput();
+    assert(submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id));
+    for (unsigned i=0;i<7;++i) moveReply(i,i+1);
+    writeFrame(8,2,78,1); // Drop the start acknowledgement.
+    const auto lost=finishMove(id);
+    assert(lost.move.trigger==ActionExecution::UNKNOWN && lost.move.completion==TL57::MoveCompletion::UNOBSERVED &&
+        hardware.writes==9 && app->owner.needsRecovery());
+}
+
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--transcript") { consoleProbes(true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--read-transcript") { consoleReads(true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--action-transcript") { actionRoutes(true, true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--move-transcript") { moveRoute(true,true); closedMoveRoutes(true,true); return 0; }
+    moveRoute(false,false); moveRoute(true,false);
+    closedMoveRoutes(false,false); closedMoveRoutes(true,false);
+    interruptMove();
     actionRoutes(false, false);
     actionRoutes(true, false);
     stopInterruption();

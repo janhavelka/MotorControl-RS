@@ -7,7 +7,8 @@
 | 02b | SOFTWARE COMPLETE | NOT RUN |
 | 03 | SOFTWARE COMPLETE | NOT RUN |
 | 04 | SOFTWARE COMPLETE | NOT RUN |
-| 05–12 | NOT STARTED | NOT RUN |
+| 05 | SOFTWARE COMPLETE | NOT RUN |
+| 06–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -294,3 +295,57 @@ cross-platform console parity, ESS actions and LC57BK actions. Tests interrupted
 the configuration read, position-zero pre-read, write and post-read, including
 an in-flight write losing its acknowledgement before the stop could dispatch.
 Both retained operation IDs link the interruption to its independently settled stop.
+
+## Stage 05 handoff
+
+The installed core at `17c6247` prepares signed finite targets with the
+common axis/reference API and explicit native start speed and ramp times.
+Rechecked TL-OP p. 8, TL-EX p. 7 and TL-USER p. 10 against their preserved
+PDFs. The positive and negative 1000-pulse FC10 requests reproduce the
+published bytes. The trigger uses a newly constructed whole word.
+[Source hashes](../../reference/lichuan_tl57_rs485_sources.json).
+
+FieldCore `b5ab02a9` was inspected read-only. Its `Rs485MotorModule.cpp`
+calls ESS relative/absolute preparation and retains ESS feedback and urgent
+stop behavior. The TL57 owner uses a 13-byte target write, a 23-byte setup
+snapshot and a 19-byte state sample. FieldCore's 21/192-byte scratch fits
+those frames. Its supported serial formats and independent module remain
+consumer constraints.
+
+`submitTl57Move` and the [ordinary console](../../cli_contract.md#finite-tl57-positioning)
+use the same sequence, with individual retained setup and trigger dispositions.
+A checked state observation and fresh command reference are required before
+the first request. The axis generation identifies that coordinate reference.
+The owner also compares the serial generation, including after a change away
+from and back to the same tuple. The final state read before start checks
+fault, alarm, soft limits, current base and busy policy. External-trigger
+inhibition spans the whole operation through start.
+
+WRITE_ALL stages all settings. VERIFY_AND_UPDATE uses a checked live snapshot.
+USE_STORED requires an exact match. A changed setup gets checked readback before
+the trigger. VERIFIED_CONFIGURED also checks the declared native ramp words
+before any write. The software accepts positive run speed and positive native
+ramp times within explicit application limits. The meaning of a zero ramp and
+a generic acceleration conversion remain open.
+
+TL-D05 keeps starts free of control-word pre-clears. TL-D06 retains unknown
+stop latch, ramp and torque behavior. TL-D09 requires an established feedback
+scale and tolerance for a closed-loop endpoint. Native status-cycle evidence
+retains uncompared feedback. Open-loop endpoint evidence is commanded position.
+TL-D14 leaves feedback latching and timing for physical measurement. The ledger
+now records 17 implemented operations, 25 unstarted, five unresolved and three
+unsupported.
+
+Seven focused tests passed for the core, axis, Arduino and IDF owners and
+console parity. They cover setup failures, stop preemption at each phase, lost
+start acknowledgement, an unusable reply interval and all three completion
+witnesses. The ordinary ESP32-S3 Arduino and pinned IDF 5.5.5 images built
+locally.
+
+The pinned ESP32-S3 IDF compiler measured the standalone PSRAM App at 1,362,520
+bytes before this stage and 1,368,032 bytes after. Each of the two ordinary TL57
+slots has a 2,608-byte move result. The urgent stop slots keep separate capacity.
+Live memory watermarks and physical motion were **NOT RUN**. An identified TL57
+fixture, established scale/limits, small travel and prepared stop/restoration
+remain prerequisites for first motion checks. Stage 06 adds its finite JOG
+duration, stop-dispatch and observation rules.
