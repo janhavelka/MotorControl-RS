@@ -711,3 +711,24 @@ LC-D18 and LC-D19 remain open where they govern actual effect and qualification.
 Hardware **NOT RUN**. Stage 10 owns explicit commissioning and persistence
 sequences. The stage 09 settings context is available for checked scalar
 updates in that work.
+
+### Stage 09 verification, 2026-12-02
+
+The focused groups passed 13 motor/current, 8 tuning, 18 I/O and 10
+protection checks, including tests through both firmware frontends. The
+Windows quick verifier passed all 153 suites, both package-consumer suites
+and both codec-only symbol checks. All four exact-commit CI runs passed native
+GCC and Clang, all four Arduino environments, and the pinned ESP-IDF 5.5.5
+S3/S2 targets. Local firmware builds were not run.
+
+| Block | Implementation commit | Exact-commit CI |
+| --- | --- | --- |
+| 09a Motor/current | [`accbc88`](https://github.com/janhavelka/MotorControl-RS/commit/accbc88af1fc0fcebaa7b986e15eb00845f719c4) | [46845573074](https://github.com/janhavelka/MotorControl-RS/actions/runs/46845573074) |
+| 09b Tuning | [`b9bdbf1`](https://github.com/janhavelka/MotorControl-RS/commit/b9bdbf1181993494bf4d1b7fbdc47676718e2393) | [46845933206](https://github.com/janhavelka/MotorControl-RS/actions/runs/46845933206) |
+| 09c I/O | [`4d5c0b4`](https://github.com/janhavelka/MotorControl-RS/commit/4d5c0b4840d767cc5462fff23e21ab9e2c1753fc) | [46846881223](https://github.com/janhavelka/MotorControl-RS/actions/runs/46846881223) |
+| 09d Protection/timing | [`36e6c82`](https://github.com/janhavelka/MotorControl-RS/commit/36e6c82da075069b00b1b426098aa2b86eb19304) | [46847708211](https://github.com/janhavelka/MotorControl-RS/actions/runs/46847708211) |
+
+The scalar settings inventory covers 53 fields on 44 wire registers. The
+75-operation ledger records 38 implemented, 17 partial and 20 unimplemented
+operations. All 55 callable dispositions have native software evidence.
+Physical LC57BK I/O, brake, current and protection checks are **NOT RUN**.
