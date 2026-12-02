@@ -60,3 +60,15 @@ checks the operation ledger and compares the reviewed access tables with
 the register rows and published frame dispositions. Negative fixtures cover
 gaps, partial pairs, unsupported windows, missing words, false qualification
 and invalid citations. Workflow triggers and test registration stay unchanged.
+
+### Verification
+
+The policy commit `9ce69fea0def6c04bc104f46d7304c89a6798a6f` passed both
+Lichuan offline source checks, the repository check, 36 reference tests and
+17 verifier self-tests. Local quick verification passed all 159 native
+tests and both source and installed package consumers, including the
+codec symbol checks.
+
+[Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46886438810)
+passed native GCC, native Clang, Arduino and ESP-IDF. Physical qualification
+was **NOT RUN**.
