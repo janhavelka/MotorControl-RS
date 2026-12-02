@@ -168,9 +168,9 @@ records the ESS sequence and owner contracts available to each family.
 [TL57 Stage 01](prompts/lichuan_tl57_rs485/progress.md#stage-01-handoff) freezes
 its named operation ledger and host access policy.
 [TL57 Stage 02](prompts/lichuan_tl57_rs485/progress.md#stage-02-handoff)
-delivers checked codecs and package checks. Stage 02b adds the TL57 read-only
-probe and owner-backed console route. LC57BK stage
-02b supplies the first owner-backed probe and application/console route.
+delivers checked codecs and package checks. [Stage 02b](prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff)
+delivers the TL57 responder probe through the same firmware owner as ESS and
+LC57BK. Stage 03 starts typed reads. Stage 11 adds bounded TL57 scans.
 Advertised hardware support requires a qualified fixture.
 
 Other RS485 profiles require a concrete target and reviewed sources. CANopen

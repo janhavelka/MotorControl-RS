@@ -4,7 +4,8 @@
 | --- | --- | --- |
 | 01 | SOFTWARE COMPLETE | NOT RUN |
 | 02 | SOFTWARE COMPLETE | NOT RUN |
-| 02b, 03–12 | NOT STARTED | NOT RUN |
+| 02b | SOFTWARE COMPLETE | NOT RUN |
+| 03–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -127,3 +128,63 @@ checks.
 
 [Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46894103374)
 passed native GCC, native Clang, Arduino and ESP-IDF.
+
+## Stage 02b handoff
+
+The installed profile and validator landed in `207231d`. The ordinary owner,
+console and Python client landed in `5fb96ad`. They extend the integration
+from LC57BK. A full run exposed a historical LC57BK status report with
+an unknown cache and no raw-word field. `045b040` restores that accepted
+input while still checking any reported word. The [TL57 ledger](../../reference/lichuan_tl57_rs485_operations.json)
+now records two implemented host operations, 39 unstarted, five unresolved
+and three unsupported.
+
+**Evidence.** TL-USER physical PDF p. 15 marks address 1 read-only and gives
+conflicting version labels. Page 17 lists the four baud rates and four
+formats. SHA-256 `92cdf9e8021b791ee74f2550181967c8702c50e0dc3b6dd49619a57c4a835f34`.
+TL-D01 retains the version word without assigning a hardware or software
+label. TL-D02 admits only a caller-declared current tuple and unicast 1–247.
+DIP selection, communication changes, activation timing and hardware
+qualification remain open. The probe adds no dispositions to TL-D03–15.
+
+**Application.** `prepareProbe` and `checkProbe` bind the FC03 request for
+`0x0001/1` to a target, generation, tuple and operation. The ordinary
+firmware exposes `inspectTl57ProbeTarget`, `submitTl57Probe`,
+`copyTl57ProbeResult`, `acknowledgeTl57ProbeDelivery`, `cancelTl57Probe` and
+`releaseOperation`. The console uses `tl57 probe [address]`. Both paths use
+the same two retained TL57 records, common operation header and third
+producer on the existing bus owner. A normal reply supplies a raw version
+word. Codes 05 and FF retain unknown execution. The software never confirms
+a manufacturer or model from these frames. Debug observes copied traffic.
+The active host supports 9600/19200/38400/115200 and 8N1/8N2/8E1/8O1.
+All TL57 tuples use ordinary RTU turnaround. The firmware rejects a TL57
+scan before TX. Typed reads are next in stage 03.
+
+**Integration boundary.** FieldCore `b5ab02a9` was inspected read-only.
+`Rs485MotorModule.cpp` routes ESS contexts. `Rs485OwnerTransaction.h`
+provides 21-byte TX, 192-byte RX and an 8N1-only motor route. The eight-byte
+probe and seven-byte normal reply fit. FieldCore additionally admits 57600
+baud, outside the TL57 policy. Its narrower formats and missing TL57 route
+remain consumer work. No image was flashed or motor traffic sent.
+
+**Storage.** With the same ESP-IDF 5.5.5 S3 load/timer compiler flags,
+`sizeof(App)` grew from 1,351,896 bytes at `4843fb1` to 1,354,488 bytes at
+`5fb96ad` (+2,592). The console stayed at 103,656 bytes. Each TL57 record
+is 288 bytes. The per-address generation table occupies 992 bytes and the
+probe cache 24 bytes. The runner retains 32-byte TX and 64-byte RX scratch.
+A larger read in stage 03 must fit the supplied RX capacity. Runtime heap
+and stack watermarks remain unmeasured.
+
+### Stage 02b verification
+
+The clean local quick run on `045b040` passed 164 tests, three source consumer
+tests, three installed consumer tests and both codec-only symbol checks.
+All four local Arduino environments and the ordinary ESP-IDF 5.5.5 S3 image
+built successfully. [Exact implementation CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46901412796)
+passed GCC, Clang, all four Arduino images and all four pinned IDF images.
+
+Compared with [stage 02 CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46894103374),
+Arduino linked flash grew by 10,240 bytes for probe, 10,016 for load-poll
+and 10,008 for load-timer. The units image and Arduino linked static RAM
+figures stayed the same. The IDF probe image grew by 12,432 bytes and the
+portable S2 image by 6,272. Both IDF core consumer images kept their size.

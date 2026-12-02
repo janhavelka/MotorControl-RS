@@ -291,14 +291,12 @@ for every field and operation, not treating this transcription as implemented.
 
 ## Current source and integration boundary
 
-Stage 01 reviewed MotorControl-RS `7976d86`. The installed discovery inventory
-and concrete probe overloads cover ESS and LC57BK. TL57 will use
-`include/MotorControlRS/profiles/lichuan_tl57_rs485/` and namespace
-`MotorControlRS::Lichuan_TL57_RS485`. Profile inventory registration belongs to
-02b with a real probe. Stage 02 delivers the [checked codec](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Codec.h)
-and applies this policy in the [codec tests](../../test/tl57_codec_test.cpp).
-The [handoff](../prompts/lichuan_tl57_rs485/progress.md#stage-02-handoff)
-records the installed API and app boundaries.
+Stage 02 delivered the [checked TL57 codec](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Codec.h).
+Stage 02b registered `lichuan_tl57_rs485` alongside ESS and LC57BK. Its
+[installed probe](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h)
+and `tl57 probe` use a single FC03 query. Its raw version word proves
+responsiveness. The [stage handoff](../prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff)
+records API, application and qualification limits.
 
 `src/rtu/Frame.h` supplies private byte order, CRC, checked envelope and echo
 validation. `src/ProbeEvidence.h` supplies correlation, time and retained probe

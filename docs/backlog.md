@@ -1037,9 +1037,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   checkers and the ESS stop, homing and input regressions.
 - [x] Deliver [TL57 Stage 02 checked codecs](prompts/lichuan_tl57_rs485/progress.md#stage-02-handoff),
   callable ledger coverage and codec-only package checks. The ESS checker owns common and ESS headers.
-- [ ] Implement the TL57 read-only probe and owner-backed `tl57 probe` command.
-  The [02b integration contract](prompts/lichuan_shared/02_profile_integration_contract.md)
-  owns the first ordinary owner-backed probe and subsequent family dispatch.
+- [x] Deliver the [02b TL57 responder probe](prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff)
+  through the shared owner, application API and console. Hardware qualification remains open.
+- [ ] Add TL57 typed reads in stage 03 and bounded TL57 scanning in stage 11.
 - [ ] Develop CANopen in a separate future library, initially the verified
   CL86-C subset, after obtaining firmware-matched manual/EDS and transport
   evidence. Preserve the common motion vocabulary; extract shared types only

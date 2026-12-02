@@ -3,7 +3,7 @@
 Execute with the first Lichuan family's stage 02b after its checked codec.
 LC57BK stage 02b implemented the shared inventory, owner and application path.
 The [stage handoff](../lichuan_lc57bk_rs485/progress.md#stage-02b-handoff) records its scope and evidence.
-TL57 extends this integration when its own checked codec is ready.
+TL57 extends the same owner and inventory in its [02b handoff](../lichuan_tl57_rs485/progress.md#stage-02b-handoff).
 
 Read both family execution contracts, the current source and affected tests,
 [CLI contract](../../cli_contract.md), [discovery contract](../../discovery_contract.md)
