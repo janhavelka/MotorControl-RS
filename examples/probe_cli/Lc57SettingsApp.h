@@ -2,9 +2,13 @@
 // Included by Lc57App.h inside the owner task.
 
 Rtu::BusAdmission admitLc57SettingsStep(App& a, const LC57::PreparedSettings& work, const HostTiming& timing,
-                                       uint64_t now, Rtu::RequestId& id) {
+                                       uint64_t now, Rtu::RequestId& id, uint64_t lease = 0) {
     return admitLc57WireStep(a, work.binding.read.target, work.function, work.reg, work.count, work.value,
-        work.bytes, work.length, timing, work.deadlineUs, work.deadlineUs, now, id, false, work.singleWrite);
+        work.bytes, work.length, timing, work.deadlineUs, work.deadlineUs, now, id, false, work.singleWrite, lease);
+}
+
+bool commissioningSettings(Probe::Lc57SettingsKind kind) {
+    return kind == Probe::Lc57SettingsKind::ADDRESS || kind == Probe::Lc57SettingsKind::PERSISTENCE;
 }
 
 Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget& target,
@@ -15,7 +19,11 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
     const auto admitted = lc57Admission(a, target, timing, record);
     if (admitted != Probe::Action::OK) return admitted;
     const bool readOnly = requested.kind == Probe::Lc57SettingsKind::NATIVE && requested.native.readOnly;
-    if (!readOnly && !lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
+    const bool commissioning = commissioningSettings(requested.kind);
+    if (!readOnly && !commissioning && !lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
+    if (commissioning && (axisReserved(a) || reading(a) || acting(a) || a.owner.active() || a.owner.pending() ||
+                          a.monitorState.settings.enabled || (a.recovery.operationId && !a.recovery.automatic)))
+        return Probe::Action::BUSY;
     if (!readOnly && !writeResponseConfirmed) return Probe::Action::TIMING_UNQUALIFIED;
     const auto binding = lc57ActionBinding(target);
     auto prerequisites = requested.facts;
@@ -28,10 +36,12 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
     if (!prerequisites.maximumAgeUs || (a.observationAgeUs() && a.observationAgeUs() < prerequisites.maximumAgeUs))
         prerequisites.maximumAgeUs = a.observationAgeUs();
     const uint64_t now = uart.sample();
-    const uint64_t budget = readOnly ? REQUEST_US : LC57::NATIVE_SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
-    if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
+    const uint64_t budget = requested.kind == Probe::Lc57SettingsKind::ADDRESS ? requested.addressBudgetUs :
+        readOnly ? REQUEST_US : LC57::NATIVE_SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
+    if (!budget || now > UINT64_MAX - budget) return Probe::Action::INVALID;
     auto& result = a.lc57Settings[record - a.lc57];
     result = Probe::Lc57SettingsResult();
+    result.kind = requested.kind;
     switch (requested.kind) {
     case Probe::Lc57SettingsKind::SEGMENT:
         refusal = LC57::prepareSegmentSettings(result.settings, requested.segment, prerequisites,
@@ -46,15 +56,42 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
                                              a.nextOperationId, now, now + budget);
         result.field = requested.native.field;
         break;
+    case Probe::Lc57SettingsKind::ADDRESS: {
+        const auto& endpoint = requested.addressChange.requested;
+        if (!endpoint.read.target.address || endpoint.read.target.address > 247) return Probe::Action::INVALID;
+        const auto expected = lc57ActionBinding(lc57Target(a, endpoint.read.target.address));
+        if (!LC57::sameReadBinding(endpoint.read, expected.read) || endpoint.coordinateGeneration != expected.coordinateGeneration)
+            return Probe::Action::INVALID;
+        refusal = LC57::prepareAddressChange(result.settings, requested.addressChange, prerequisites,
+                                             a.nextOperationId, now, now + budget);
+        result.requestedConfigurationGeneration = endpoint.read.configurationGeneration;
+        result.requestedCoordinateGeneration = endpoint.coordinateGeneration;
+        break;
+    }
+    case Probe::Lc57SettingsKind::PERSISTENCE: {
+        LC57::PersistenceContext persistence;
+        refusal = LC57::preparePersistence(persistence, requested.persistence, prerequisites,
+                                            a.nextOperationId, now, now + budget);
+        if (refusal) {
+            result.settings = persistence.sequence;
+            result.backupSource = persistence.request.backupSource;
+        }
+        break;
+    }
     default: return Probe::Action::INVALID;
     }
     if (!refusal) return lc57PositionRefusal(refusal);
     LC57::PreparedSettings work;
     refusal = LC57::nextSettings(result.settings, now, work);
     if (!refusal) return lc57PositionRefusal(refusal);
+    if (commissioning && !a.owner.beginCommissioning(now, a.lc57SettingsLease)) return Probe::Action::BUSY;
     Rtu::RequestId id;
-    const auto sent = admissionResult(admitLc57SettingsStep(a, work, timing, now, id));
-    if (sent != Probe::Action::OK) return sent;
+    const auto sent = admissionResult(admitLc57SettingsStep(a, work, timing, now, id,
+                                                           commissioning ? a.lc57SettingsLease : 0));
+    if (sent != Probe::Action::OK) {
+        if (commissioning && a.owner.endCommissioning(a.lc57SettingsLease, now)) a.lc57SettingsLease = 0;
+        return sent;
+    }
     bindLc57Record(a, *record, target, command, programmatic, result.settings.deadlineUs, id, operation);
     record->settings = &result;
     result.coordinateGenerationAfter = target.coordinateGeneration;
@@ -69,6 +106,11 @@ Probe::Action startLc57Settings(void* context, uint32_t command, uint8_t address
     const auto target = lc57Target(a, address);
     auto bound = requested;
     bound.facts.binding = lc57ActionBinding(target);
+    if (requested.kind == Probe::Lc57SettingsKind::ADDRESS) {
+        const auto& next = requested.addressChange.requested.read;
+        if (next.activeSerial.baud != target.tuple.baud) return Probe::Action::INVALID;
+        bound.addressChange.requested = lc57ActionBinding(lc57Target(a, next.target.address));
+    }
     return admitLc57Settings(a, command, target, bound, false, operation, refusal);
 }
 
@@ -76,8 +118,8 @@ Probe::Action startLc57Settings(void* context, uint32_t command, uint8_t address
 template<class Result, class Next>
 bool lc57SettingsEvent(App& a, App::Lc57Record& record, Result& result, const LC57::ActionBinding& binding,
         uint8_t step, uint64_t now, uint64_t eligibleUs, const Next& next,
-        LC57::ActionResponse& response, const Rtu::Completion*& completion) {
-    result.stale = !currentLc57(a, record);
+        LC57::ActionResponse& response, const Rtu::Completion*& completion, uint64_t lease = 0) {
+    result.stale = result.stale || !currentLc57(a, record);
     response.configurationGeneration = binding.read.configurationGeneration;
     response.coordinateGeneration = binding.coordinateGeneration;
     response.cancelContinuation = result.stale || record.cancelRequested;
@@ -109,7 +151,7 @@ bool lc57SettingsEvent(App& a, App::Lc57Record& record, Result& result, const LC
         const auto prepared = next(work);
         event.kind = ReadEventKind::TRANSPORT_FAILURE;
         if (prepared && !a.owner.needsRecovery() && hostTiming(record.serialTuple, timing, record.profile)) {
-            const auto admitted = admitLc57SettingsStep(a, work, timing, now, record.requestId);
+            const auto admitted = admitLc57SettingsStep(a, work, timing, now, record.requestId, lease);
             if (admitted == Rtu::BusAdmission::ACCEPTED || admitted == Rtu::BusAdmission::QUEUE_FULL ||
                 admitted == Rtu::BusAdmission::RESULTS_FULL) return false;
             if (admitted == Rtu::BusAdmission::EXPIRED) event.kind = ReadEventKind::DEADLINE;
@@ -136,6 +178,14 @@ void invalidateLc57AfterSettings(App& a, uint8_t address, const LC57::SettingsCo
         a.lc57Generations[address] = lc57Generation(a, address) + 1;
 }
 
+bool currentLc57Settings(const App& a, const App::Lc57Record& record) {
+    const auto& result = *record.settings;
+    const uint8_t requested = result.settings.readbackBinding.read.target.address;
+    return currentLc57(a, record) && (!requested ||
+        (result.requestedConfigurationGeneration == lc57Generation(a, requested) &&
+         result.requestedCoordinateGeneration == lc57Coordinate(a, requested)));
+}
+
 void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
     using MotorControlRS::ActionState;
     auto& result = *record.settings;
@@ -143,8 +193,14 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
     LC57::ActionResponse response;
     const Rtu::Completion* completion = nullptr;
     const auto next = [&](LC57::PreparedSettings& work) { return LC57::nextSettings(settings, now, work); };
-    if (!lc57SettingsEvent(a, record, result, settings.prerequisites.binding, settings.step, now, now,
-            next, response, completion)) return;
+    result.stale = result.stale || !currentLc57Settings(a, record);
+    const uint8_t requested = settings.readbackBinding.read.target.address;
+    const bool checking = requested && settings.phase == LC57::SettingsPhase::READBACK;
+    const auto& binding = checking ? settings.readbackBinding : settings.prerequisites.binding;
+    const auto eligible = checking ? std::min(settings.readbackEligibleUs, settings.deadlineUs) : now;
+    const auto lease = commissioningSettings(result.kind) ? a.lc57SettingsLease : 0;
+    if (!lc57SettingsEvent(a, record, result, binding, settings.step, now, eligible,
+            next, response, completion, lease)) return;
     const auto& event = response.wire.transport;
     const auto consumed = LC57::advanceSettings(settings, response, now);
     if (!consumed) {
@@ -160,8 +216,27 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
     }
     if (settings.state == ActionState::ACTIVE) return;
     invalidateLc57AfterSettings(a, record.address, settings);
-    if (settings.coordinateAffecting && lc57MayHaveWritten(settings.writeEvidence.execution))
+    const bool mayHaveWritten = lc57MayHaveWritten(settings.writeEvidence.execution);
+    if (settings.coordinateAffecting && mayHaveWritten && lc57Coordinate(a, record.address) != UINT32_MAX)
         a.lc57Coordinates[record.address] = lc57Coordinate(a, record.address) + 1;
+    if (requested && requested <= 247) {
+        invalidateLc57AfterSettings(a, requested, settings);
+        if (mayHaveWritten && lc57Coordinate(a, requested) != UINT32_MAX)
+            a.lc57Coordinates[requested] = lc57Coordinate(a, requested) + 1;
+        result.requestedConfigurationGeneration = lc57Generation(a, requested);
+        result.requestedCoordinateGeneration = lc57Coordinate(a, requested);
+    }
+    if (result.kind == Probe::Lc57SettingsKind::PERSISTENCE && settings.coordinateAffecting &&
+        mayHaveWritten) {
+        // The restored address is unknown. Previous LC endpoint and coordinate bindings cannot be reused.
+        for (uint8_t address = 1; address <= 247; ++address) {
+            if (address == record.address) continue;
+            invalidateLc57AfterSettings(a, address, settings);
+            if (lc57Coordinate(a, address) != UINT32_MAX) a.lc57Coordinates[address] = lc57Coordinate(a, address) + 1;
+        }
+    }
+    if (mayHaveWritten && (requested || (result.kind == Probe::Lc57SettingsKind::PERSISTENCE && settings.coordinateAffecting)))
+        a.lc57Cache = App::Lc57Cache();
     record.configurationGeneration = result.configurationGenerationAfter = lc57Generation(a, record.address);
     record.coordinateGeneration = result.coordinateGenerationAfter = lc57Coordinate(a, record.address);
     record.settled = true;

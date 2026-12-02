@@ -419,6 +419,18 @@
       "symbols": ["nativeSettingInfo", "prepareNativeSetting", "getNativeSetting"],
       "test": "test/lc57_motor_settings_test.cpp",
       "cases": ["motorDescriptors", "motorSettingParity", "commissioningGuards", "coordinateUncertainty"]
+    },
+    "persistence_sequence": {
+      "header": "Persistence.h",
+      "symbols": ["preparePersistence"],
+      "test": "test/lc57_persistence_test.cpp",
+      "cases": ["persistenceFrames", "persistenceParity", "persistenceAdmission", "restorePartialEvidence"]
+    },
+    "address_change": {
+      "header": "Communication.h",
+      "symbols": ["prepareAddressChange"],
+      "test": "test/lc57_communication_test.cpp",
+      "cases": ["addressTiming", "addressParity", "addressGuards", "unknownActivation"]
     }
   },
   "operations": [
@@ -2256,11 +2268,19 @@
       "access": "READ_WRITE",
       "effects": "Stored address range is 1..255; host unicast is 1..247. SW1..3 all ON selects the software setting. No wire read exposes DIP positions.",
       "prerequisites": "Commissioning-only route. Require known old/new tuple, explicit DIP declaration, endpoint reservation, stop/restoration and an activation/reconciliation plan.",
-      "completion": "Readback at one endpoint does not prove a guaranteed transition or persistence. After possible TX with a lost ACK, do not replay.",
+      "completion": "One qualified FC06 to the old address, followed only after a checked old-address acknowledgement by one bounded FC03 to the declared new address. A match observes that route and stored word. Missing acknowledgement, other replies or failed check leave activation unresolved. Save, restart and manual reconciliation are separate.",
       "stage": "10",
       "documentation": "AMBIGUOUS",
       "availability": "CONDITIONAL",
-      "issue_ids": ["LC-D06", "LC-D12", "LC-D14"]
+      "issue_ids": ["LC-D06", "LC-D12", "LC-D14"],
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "address_change",
+      "cli": {
+        "syntax": "lc57 settings address NEW BAUD CHECK_DELAY_MS BUDGET_MS software-dip endpoint-vacant route-back triggers-inhibited MASK LEVELS OLD",
+        "app_test": "test/lc57_communication_test.cpp",
+        "case": "addressParity"
+      }
     },
     {
       "id": "software_baud",
@@ -2344,13 +2364,21 @@
       "access": "ACTION",
       "effects": "Write 1 to save parameters; source says command self-clears without another write. Frequent saves may cause drive faults.",
       "prerequisites": "Explicit commissioned save only. Establish stable settings, stopped/trigger-inhibited drive, wear and restart scope.",
-      "completion": "No save reply is printed. A checked FC06 echo or self-cleared zero cannot establish completion, persisted fields, timing or survival of restart.",
+      "completion": "No save reply is printed. The typed route retains a checked FC06 acknowledgement separately. It reads the stored address for the recovery record and never polls the self-clearing command. Persisted fields, completion and restart survival remain unknown.",
       "stage": "10",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D05", "LC-D14"],
       "choices": {
         "1": "request save"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "persistence_sequence",
+      "cli": {
+        "syntax": "lc57 settings save effects-qualified triggers-inhibited MASK LEVELS [ADDRESS]",
+        "app_test": "test/lc57_persistence_test.cpp",
+        "case": "persistenceParity"
       }
     },
     {
@@ -2366,13 +2394,21 @@
       "access": "ACTION",
       "effects": "Write 1 to initialize factory settings. Source states self-clear. May invalidate motion settings, address, enable and power-on home assumptions.",
       "prerequisites": "Explicit destructive-operation acceptance, restoration plan, restart control and independent safeguards. Never use as automatic fault recovery.",
-      "completion": "No operation-specific reply is printed. Requalify all affected settings/tuple and verify after controlled restart; never restore a motion trigger.",
+      "completion": "The typed route retains checked acknowledgement, prior stored address and an external backup reference. Possible write revokes all LC endpoint and coordinate bindings. No implicit restart, host change, replay or reapplication. Restore completion and post-restart state remain unqualified.",
       "stage": "10",
       "documentation": "DOCUMENTED",
       "availability": "DOCUMENTED",
       "issue_ids": ["LC-D05", "LC-D06", "LC-D11", "LC-D14"],
       "choices": {
         "1": "request factory initialization"
+      },
+      "implementation": "PARTIAL",
+      "native": "PASS",
+      "api": "persistence_sequence",
+      "cli": {
+        "syntax": "lc57 settings factory-restore effects-qualified isolated restart-controlled route-back backup TOKEN triggers-inhibited MASK LEVELS [ADDRESS]",
+        "app_test": "test/lc57_persistence_test.cpp",
+        "case": "persistenceParity"
       }
     },
     {
@@ -2441,9 +2477,9 @@
     "LC-D09": "Separate FC03 0x0312 command-coordinate words from 0x0314 feedback. P17 calls the former current position. Stage 03 reports two independent raw pairs and leaves pair coherence unqualified.",
     "LC-D10": "Supply, current, wattage and brake options must match the actual hardware; do not derive electrical defaults from conflicting listing values.",
     "LC-D11": "Read 0x0008/0x001E before explicit reset. Write 0 then 1 only with acceptance of ending enable level. Torque release and DI precedence unresolved. Stage 04 checks both stored settings, reports partial writes, and requires explicit acceptance to end default-disabled at 1.",
-    "LC-D12": "Use host unicast 1..247; software-address table says 1..255 and requires physical switch selection. No broadcast or address writes during discovery.",
+    "LC-D12": "Use host unicast 1..247; software-address table says 1..255. Stage 10 records the actual software DIP declaration, old-address write and checked requested-route reply separately. No broadcast or address writes during discovery.",
     "LC-D13": "Keep LC57BK-R/RC-82N220 separate from manufacturer candidate 82N230 until nameplate/revision evidence. Do not equate shaft or brake variants.",
-    "LC-D14": "Save/factory-restore requests self-clear. Self-clear or ACK does not prove durability/latency; exact saved scope, endurance and restart effects need qualification.",
+    "LC-D14": "Stage 10 implements explicit acknowledgement and retains a prior route snapshot. Self-clear, durability, latency, exact saved scope, endurance and restart effects need qualification.",
     "LC-D15": "No identity word, serial detailed alarm code, coherent grouping guarantee or device-wide maximum. All bulk limits are bounded host choices. Stage 03 exposes read capabilities and the physical LED table in help. Identity and fault-cause reads stay unavailable.",
     "LC-D16": "Target and feedback scales and JOG/Position N speed units remain unestablished. Only segment and homing speeds state rpm; do not import ESS scale. Stage 03 reports low/high bits and raw speed words without a physical scale.",
     "LC-D17": "Read actual terminal assignments, polarity and levels. A wiring declaration or unconnected terminal does not disable a stop, limit or trigger. Stage 03 exposes documented assignments and raw terminal state. Stationarity remains a caller-qualified fact.",

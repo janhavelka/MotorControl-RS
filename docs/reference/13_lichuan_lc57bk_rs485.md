@@ -125,6 +125,45 @@ shows parity None/38400 in a tool named LC42-86BK-P, not verified LC57BK framing
 8N1 is an initial caller-declared assumption. PA_049 might concern only COM,
 but this is unproven; its address and value encoding remain unknown.
 
+## LC57BK commissioning and persistence
+
+LC-USER pp5 and 7 establish the PA_054 word at `0x0036` and the DIP
+software-selection mode. The device table gives 1–255. Checked host unicast
+uses 1–247 and the current 9600/19200/38400 8N1 host policy. The 4800 DIP
+choice remains documented. The host can report the stored address without
+inferring the active route. The commissioning route writes once to the
+declared old endpoint with SW1–SW3 all ON. It uses an independently vacant
+new endpoint and reads `0x0036` there only after a checked old-endpoint
+acknowledgement. The caller declares the delay and fixes the deadline before
+admission. Activation time, other reply routes, save requirements and restart
+behavior remain unqualified. A lost acknowledgement leaves activation
+unknown. No automatic discovery, fallback write, UART change or restart.
+
+LC-USER pp10, 15–16 and LC-OP p6 document PA_141 and PA_142. The printed
+slave-1 requests are `01 06 03 F0 00 01 48 7D` and
+`01 06 03 F1 00 01 19 BD`. The operation sections give no persistence-specific
+reply. They describe the action words as self-clearing. The owner issues
+one explicit FC06, checks its reply against the original request, and keeps
+the acknowledgement separate from completion. The action words are excluded
+from routine reads. Zero would not establish when or whether the command
+completed. The manual's phrase “save all parameters” does not enumerate
+durable words or state which runtime `0x24xx` fields survive. The generic
+restore procedure does not establish exact factory words, new interface
+settings, or restart effects. LC-USER p19 mentions a restart in a separate
+EEPROM fault remedy. An identified drive and controlled restart are needed to
+verify survival of any particular field. LC-USER p15 warns against frequent
+save requests because they can cause a drive fault. It gives no endurance
+rating or safe interval.
+
+The software restoration record contains the old active host tuple, the raw
+prior stored address and, for factory restore, an externally retained backup
+reference. It produces no replayable writes. Activate independent safeguards
+for enable, outputs and startup homing before restore or any subsequent
+restart. Recover through explicit checked reads and reviewed, named settings.
+Possible restore invalidates the application’s LC57BK configuration and
+coordinate generations, including cached candidates at a different address.
+LC-D06, LC-D12 and LC-D14 remain open.
+
 ## Protocol and operation map
 
 LC-USER pp17-19 documents FC03, FC06 and FC10. Words are transmitted high byte

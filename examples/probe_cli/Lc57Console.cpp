@@ -185,7 +185,49 @@ bool outputScope(char** args, LC::OutputScope& scope) {
     return true;
 }
 
+bool parseCommissioningSettings(char** args, std::size_t count, Lc57SettingsCommand& request, std::size_t& next) {
+    std::size_t scope = 0;
+    if (!std::strcmp(args[0], "address")) {
+        uint32_t address = 0, baud = 0, delay = 0, budget = 0;
+        if (count != 12 || !ConsoleNumbers::number(args[1], address) || !address || address > 247 ||
+            !ConsoleNumbers::number(args[2], baud) || !ConsoleNumbers::number(args[3], delay) ||
+            !ConsoleNumbers::number(args[4], budget) || !budget || delay >= budget ||
+            std::strcmp(args[5], "software-dip") || std::strcmp(args[6], "endpoint-vacant") ||
+            std::strcmp(args[7], "route-back")) return false;
+        request.kind = Lc57SettingsKind::ADDRESS;
+        auto& change = request.addressChange;
+        change.requested.read.target.address = static_cast<uint8_t>(address);
+        change.requested.read.activeSerial.baud = baud;
+        change.softwareDip = change.endpointReserved = change.routeBackQualified = true;
+        change.checkDelayUs = uint64_t(delay) * 1000;
+        request.addressBudgetUs = uint64_t(budget) * 1000;
+        scope = 8;
+    } else {
+        const bool restore = !std::strcmp(args[0], "factory-restore");
+        if (count < (restore ? 10u : 5u) || std::strcmp(args[1], "effects-qualified")) return false;
+        request.kind = Lc57SettingsKind::PERSISTENCE;
+        auto& persistence = request.persistence;
+        persistence.effectsQualified = true;
+        scope = 2;
+        if (restore) {
+            if (std::strcmp(args[2], "isolated") || std::strcmp(args[3], "restart-controlled") ||
+                std::strcmp(args[4], "route-back") || std::strcmp(args[5], "backup") ||
+                !ConsoleNumbers::number(args[6], persistence.backupSource) || !persistence.backupSource) return false;
+            persistence.kind = LC::PersistenceKind::FACTORY_RESTORE;
+            persistence.isolated = persistence.restartControlled = persistence.routeBackQualified = true;
+            scope = 7;
+        }
+    }
+    if (std::strcmp(args[scope], "triggers-inhibited") ||
+        !fixtureInputs(args[scope + 1], args[scope + 2], request.facts.inputMask, request.facts.inputValue)) return false;
+    request.facts.inputTriggerInhibited = true;
+    next = scope + 3;
+    return true;
+}
+
 bool parseNativeSettings(char** args, std::size_t count, Lc57SettingsCommand& request, std::size_t& next) {
+    if (count && (!std::strcmp(args[0], "address") || !std::strcmp(args[0], "save") ||
+                  !std::strcmp(args[0], "factory-restore"))) return parseCommissioningSettings(args, count, request, next);
     if (count < 2) return false;
     request.kind = Lc57SettingsKind::NATIVE;
     auto& native = request.native;
@@ -882,8 +924,12 @@ bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t addres
         const Lc57SettingsResult& result, bool inspection, bool pending) noexcept {
     const auto& settings = result.settings;
     const auto* field = LC::nativeSettingInfo(result.field);
-    const char* kind = field ? (settings.readOnly ? "native_read" : "native_set") :
+    const bool persistence = result.kind == Lc57SettingsKind::PERSISTENCE;
+    const bool addressChange = result.kind == Lc57SettingsKind::ADDRESS;
+    const char* kind = persistence ? (settings.coordinateAffecting ? "factory_restore" : "save") :
+        addressChange ? "address" : field ? (settings.readOnly ? "native_read" : "native_set") :
         settings.count == 1 ? "segment_input" : "segment";
+    const bool acknowledged = settings.state == Core::ActionState::SUCCEEDED && settings.outcome == Core::ActionOutcome::ACKNOWLEDGED;
     std::size_t used = 0;
     if (!append(output_, sizeof(output_), used,
         "{\"type\":\"%s\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,"
@@ -892,7 +938,7 @@ bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t addres
         inspection ? "reply" : "lc57_settings", LC57_PROFILE_ID, static_cast<unsigned long>(id),
         inspection ? "result" : "lc57-settings", static_cast<unsigned long>(commandId),
         static_cast<unsigned long>(operationId), address, boolean(pending),
-        boolean(pending || (settings.verified && !result.stale)), kind, settings.reg, settings.count, static_cast<unsigned long long>(settings.writeDeadlineUs))) return false;
+        boolean(pending || ((settings.verified || acknowledged) && !result.stale)), kind, settings.reg, settings.count, static_cast<unsigned long long>(settings.writeDeadlineUs))) return false;
     if (field && !append(output_, sizeof(output_), used, ",\"field\":\"%s\"", field->name)) return false;
     if (pending) {
         if (!append(output_, sizeof(output_), used, ",\"result\":\"pending\"}")) return false;
@@ -907,6 +953,21 @@ bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t addres
             static_cast<unsigned long>(result.configurationGenerationAfter), static_cast<unsigned long>(result.interruptingStopId)) ||
             !lc57WriteEvidence(output_, sizeof(output_), used, settings.count == 1 ? 6 : 0x10,
                                settings.count, settings.writeEvidence)) return false;
+        if (persistence && !append(output_, sizeof(output_), used,
+            ",\"durability\":\"unverified\",\"prior_register\":%u,\"backup_source\":%lu,\"coordinate_generation_after\":%lu",
+            settings.priorRegister, static_cast<unsigned long>(result.backupSource),
+            static_cast<unsigned long>(result.coordinateGenerationAfter))) return false;
+        if (addressChange) {
+            const auto execution = settings.writeEvidence.execution;
+            const bool observed = settings.verified && !result.stale;
+            const bool possibleWrite = execution == Core::ActionExecution::ACKNOWLEDGED || execution == Core::ActionExecution::UNKNOWN;
+            if (!append(output_, sizeof(output_), used,
+                ",\"requested_address\":%u,\"check_deadline_us\":%llu,\"check_eligible_us\":%llu,\"activation_observed\":%s,"
+                "\"activation_unknown\":%s,\"check\":",
+                settings.readbackBinding.read.target.address, static_cast<unsigned long long>(settings.deadlineUs),
+                static_cast<unsigned long long>(settings.readbackEligibleUs), boolean(observed), boolean(possibleWrite && !observed)) ||
+                !lc57WriteEvidence(output_, sizeof(output_), used, 3, 1, settings.readbackEvidence)) return false;
+        }
         if (field) {
             LC::NativeSettingObservation observation;
             const bool known = LC::getNativeSetting(settings, result.field, observation).isOk();

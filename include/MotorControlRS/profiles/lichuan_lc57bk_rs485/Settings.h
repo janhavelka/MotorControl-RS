@@ -41,8 +41,11 @@ struct SettingsContext {
     SettingsPrerequisites prerequisites;
     uint32_t operationId = 0;
     uint64_t servicedUs = 0, deadlineUs = 0, writeDeadlineUs = 0;
+    uint64_t readbackDelayUs = 0, readbackEligibleUs = 0;
     uint8_t step = 0, count = 0;
-    uint16_t reg = 0;
+    uint16_t reg = 0, priorRegister = 0;
+    SingleWrite singleWrite = SingleWrite::SETTING;
+    ActionBinding readbackBinding; ///< A different endpoint only for address commissioning.
     SettingsPhase phase = SettingsPhase::INPUT_CONFIGURATION;
     ActionState state = ActionState::EMPTY;
     ActionOutcome outcome = ActionOutcome::NONE;
@@ -61,7 +64,7 @@ struct SettingsContext {
     bool expectPrevious = false;
     uint16_t expectedPrevious = 0;
     bool previousKnown = false, readbackKnown = false, verified = false;
-    ActionStepObservation writeEvidence, lastEvidence;
+    ActionStepObservation writeEvidence, lastEvidence, readbackEvidence;
 };
 
 /** Stage seven validated words. No trigger or save is part of this operation. */

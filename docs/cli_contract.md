@@ -214,6 +214,37 @@ preserved. The following-error threshold and changes to the deviation
 detector require RC in live closed loop. A detection mask is configuration.
 Actual fault cause remains separate.
 
+## LC57BK communication and persistence
+
+| Command | Operation |
+| --- | --- |
+| `lc57 settings read stored-address [ADDRESS]` | Read the raw PA_054 word. Source range 1–255. |
+| `lc57 settings address NEW BAUD CHECK_DELAY_MS BUDGET_MS software-dip endpoint-vacant route-back triggers-inhibited MASK LEVELS OLD` | Attempt one software-address write at `OLD` and one bounded check at `NEW` after an attributed old-address acknowledgement. Host framing is the same 8N1 tuple for both endpoints. |
+| `lc57 settings save effects-qualified triggers-inhibited MASK LEVELS [ADDRESS]` | Explicit FC06 `0x03F0 = 1`. |
+| `lc57 settings factory-restore effects-qualified isolated restart-controlled route-back backup TOKEN triggers-inhibited MASK LEVELS [ADDRESS]` | Explicit FC06 `0x03F1 = 1`. `TOKEN` identifies an independent backup and a manual recommissioning plan. |
+
+All three writes require current stationary evidence, independently inhibited
+triggers and exclusive bus ownership. Address change requires SW1–SW3 all ON,
+an independently known vacant `NEW` endpoint and a manual route back. The
+stored word must match `OLD` before the write. Both routes use the currently
+configured host baud. The caller budgets the entire exchange and declares
+the delay before the check. The checked new-route response and stored word
+are retained separately from the write. If the check or acknowledgement
+fails, activation may remain unknown. No host UART change, endpoint
+selection, save, restart, retry or scan is part of the address operation.
+Read `stored-address` separately at an explicitly selected endpoint during
+manual reconciliation. PA_049 and serial DIP changes have no setter.
+
+Persistence results retain the old active host tuple, raw prior PA_054 and
+the write disposition. Factory restore also retains the backup reference.
+`ok` with outcome `acknowledged` means the checked command acknowledgement.
+`durability` stays `unverified` and `verified` stays false. Possible save
+invalidates configuration evidence for that endpoint. Possible restore revokes
+all LC57BK endpoint and coordinate bindings. Restore may change enable,
+power-on homing, I/O and communication assumptions. The isolated fixture
+and independent safeguards must cover any subsequent restart. The owner never
+reapplies enable, auto-home, control words or previous motion.
+
 ## LC57BK native homing
 
 | Command | Operation |

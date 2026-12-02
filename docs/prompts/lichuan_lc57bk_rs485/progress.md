@@ -15,7 +15,7 @@
 | 09b | SOFTWARE COMPLETE | NOT RUN | [Gains, filters and arrival settings](#stage-09b-handoff) |
 | 09c | SOFTWARE COMPLETE | NOT RUN | [Terminal assignments, polarity and I/O](#stage-09c-handoff) |
 | 09d | SOFTWARE COMPLETE | NOT RUN | [Protection, braking and timing](#stage-09d-handoff) |
-| 10 | NOT STARTED | NOT RUN | Commissioning, save and factory restore |
+| 10 | SOFTWARE COMPLETE | NOT RUN | [Qualified address change and acknowledged save and restore](#stage-10-handoff) |
 | 11 | NOT STARTED | NOT RUN | Mixed-profile ownership, scanning and console integration |
 | 12A | NOT STARTED | NOT RUN | Fixture-specific first contact, Q1–Q12 |
 | 12B | NOT STARTED | NOT RUN | Reconcile callable software against the ledger and qualify named operations |
@@ -732,3 +732,30 @@ The scalar settings inventory covers 53 fields on 44 wire registers. The
 75-operation ledger records 38 implemented, 17 partial and 20 unimplemented
 operations. All 55 callable dispositions have native software evidence.
 Physical LC57BK I/O, brake, current and protection checks are **NOT RUN**.
+
+## Stage 10 handoff
+
+The [address operation](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Communication.h)
+and [persistence API](../../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Persistence.h)
+reuse the bounded settings context. The same [standalone routes](../../cli_contract.md#lc57bk-communication-and-persistence)
+use the production owner and its exclusive commissioning lease. Before writes,
+the sequence checks stationary binding, retained input policy and stored PA_054.
+The address route reserves both endpoints, writes the old address once, and
+checks the selected new address after a checked echo and the declared delay.
+Stale or failed checks leave activation unresolved. Save and restore record
+command acknowledgment and never poll the self-clearing words. The prior route
+record and external backup reference support manual recovery. Possible restore
+revokes LC57BK configuration and coordinate evidence. No settings, startup,
+motion, fault, or restore sequence implicitly saves or restarts the drive.
+
+LC-D06, LC-D12 and LC-D14 remain open. The [source review](../../reference/13_lichuan_lc57bk_rs485.md#lc57bk-commissioning-and-persistence)
+preserves the source DIP and address limits. PA_049 remains guarded. Exact
+persisted fields, completion latency, factory settings and actual activation
+and restart effects need fixture evidence. The operation ledger records 38
+implemented, 20 partial and 17 unimplemented operations.
+
+FieldCore `b5ab02a9` stays read-only. Its RodTester still uses ESS and a
+separate host UART setup. The eight-byte LC57BK commissioning requests fit its
+raw TX capacity, with no LC57BK owner or device policy there. Physical LC57BK
+commissioning, durability and restart tests are **NOT RUN**. Stage 11 can use
+the shared owner routes and retained outcomes for its integration checks.

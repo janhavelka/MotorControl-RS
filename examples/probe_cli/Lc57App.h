@@ -109,7 +109,7 @@ Rtu::BusAdmission admitLc57WireStep(App& a, const MotorControlRS::ReadTarget& ta
         uint16_t first, uint16_t count, uint16_t value, const uint8_t* bytes, std::size_t length,
         const HostTiming& timing, uint64_t deadline, uint64_t dispatchDeadline, uint64_t now,
         Rtu::RequestId& id, bool urgent = false,
-        LC57::SingleWrite single = LC57::SingleWrite::ACTION) {
+        LC57::SingleWrite single = LC57::SingleWrite::ACTION, uint64_t lease = 0) {
     Rtu::BusRequest request;
     request.producer = 1;
     request.expected.profile = MotorControlRS::DriveProfile::LICHUAN_LC57BK;
@@ -128,6 +128,7 @@ Rtu::BusAdmission admitLc57WireStep(App& a, const MotorControlRS::ReadTarget& ta
     request.wire.responseTimeoutUs = timing.responseTimeoutUs;
     request.wire.deadlineUs = deadline;
     request.dispatchDeadlineUs = dispatchDeadline;
+    if (lease) return a.owner.admitCommissioning(request, lease, now, id);
     return urgent ? a.owner.admitUrgent(request, now, id) : a.owner.admit(request, now, id);
 }
 
@@ -220,7 +221,8 @@ App::Lc57Facts* lc57Facts(App& a, uint8_t address) {
 
 void invalidateLc57Facts(App& a, App::Lc57Facts& facts) {
     const uint8_t address = facts.qualification.binding.target.address;
-    a.lc57Generations[address] = lc57Generation(a, address) + 1;
+    const auto generation = lc57Generation(a, address);
+    if (generation != UINT32_MAX) a.lc57Generations[address] = generation + 1;
     facts = App::Lc57Facts();
 }
 
@@ -486,6 +488,7 @@ void serviceLc57Read(App& a, App::Lc57Record& r, uint64_t now) {
 #include "Lc57ActionsApp.h"
 
 void serviceLc57(App& a, uint64_t now) {
+    bool commissioningPending = false;
     for (auto& r : a.lc57) {
         if (!r.operationId) continue;
         if (r.velocity) {
@@ -501,8 +504,9 @@ void serviceLc57(App& a, uint64_t now) {
             continue;
         }
         if (r.settings) {
-            if (r.settled) r.settings->stale = r.settings->stale || !currentLc57(a, r);
+            if (r.settled) r.settings->stale = r.settings->stale || !currentLc57Settings(a, r);
             else serviceLc57Settings(a, r, now);
+            if (!r.settled && commissioningSettings(r.settings->kind)) commissioningPending = true;
             continue;
         }
         if (r.actionOperation) {
@@ -548,4 +552,6 @@ void serviceLc57(App& a, uint64_t now) {
             a.lc57Cache.responsive = result.observation.confidence == MotorControlRS::ProbeConfidence::RESPONDER_ONLY;
         }
     }
+    if (a.lc57SettingsLease && !commissioningPending && a.owner.endCommissioning(a.lc57SettingsLease, now))
+        a.lc57SettingsLease = 0;
 }

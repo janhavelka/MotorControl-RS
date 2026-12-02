@@ -448,6 +448,7 @@ NATIVE_SETTING_FIELDS = {
     "brake-release-delay": (0x001D, 0, 3000), "clear-alarm-on-enable": (0x001E, 0, 1),
     "fault-detection": (0x0300, 1, 0x608B, 0x608B), "stop-time": (0x2413, 1, 32767),
     "emergency-stop-time": (0x2414, 1, 32767), "default-enable": (0x0008, 0, 1),
+    "stored-address": (0x0036, 1, 255),
 }
 
 
@@ -473,6 +474,7 @@ def check_native_setting(item, pending):
         return
 
     read = item["settings_kind"] == "native_read"
+    require(read or field != "stored-address", "stored address requires the commissioning sequence")
     candidate, previous, readback = (item.get(key) for key in ("candidate", "previous", "readback"))
     for values in (candidate, previous, readback):
         require(values is None or (isinstance(values, list) and len(values) == 1 and word(values[0])),
@@ -518,10 +520,79 @@ def check_native_setting(item, pending):
         require(item.get("value_known") is False and "raw" not in item and "value" not in item, "missing raw provenance")
 
 
+def check_commissioning(item, pending):
+    def require(condition, message):
+        if not condition:
+            raise BenchError("lc57 commissioning: " + message)
+
+    def bounded(value, low, high):
+        return type(value) is int and low <= value <= high
+
+    kind, address, deadline = (item.get(key) for key in ("settings_kind", "address", "deadline_us"))
+    reg = {"address": 0x0036, "save": 0x03F0, "factory_restore": 0x03F1}[kind]
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and bounded(address, 1, 247)
+            and item.get("register") == reg and item.get("count") == 1 and bounded(deadline, 1, 0xFFFFFFFFFFFFFFFF),
+            "invalid binding or register")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and
+                not any(key in item for key in ("write", "verified", "activation_observed", "durability")),
+                "pending result has terminal evidence")
+        return
+
+    candidate, previous, readback = (item.get(key) for key in ("candidate", "previous", "readback"))
+    for words in (candidate, previous, readback):
+        require(words is None or (isinstance(words, list) and len(words) == 1 and bounded(words[0], 0, 65535)),
+                "invalid retained word")
+    write = item.get("write")
+    require(write is None or isinstance(write, dict), "invalid write evidence")
+    execution = write.get("execution") if write is not None else "not_transmitted"
+    require(execution in ("not_transmitted", "acknowledged", "unknown", "rejected"), "unknown write disposition")
+    verified, stale, outcome = (item.get(key) for key in ("verified", "stale", "outcome"))
+    require(type(verified) is bool and type(stale) is bool and (execution == "not_transmitted" or previous is not None),
+            "missing prior or terminal disposition")
+    require(outcome in ("acknowledged", "observed", "reply_error", "transport_error", "cancelled", "deadline",
+                        "timing_unqualified", "unconfirmed_response"), "unknown outcome")
+    if kind != "address":
+        require(item.get("prior_register") == 0x0036 and item.get("durability") == "unverified" and
+                bounded(item.get("backup_source"), int(kind == "factory_restore"), 0xFFFFFFFF) and
+                verified is False and readback is None and candidate == [1] and outcome != "observed" and
+                (outcome != "acknowledged" or execution == "acknowledged") and
+                item.get("ok") is (outcome == "acknowledged" and not stale), "persistence exceeds acknowledgement")
+        value = 1
+    else:
+        value, eligible, stop = (item.get(key) for key in ("requested_address", "check_eligible_us", "check_deadline_us"))
+        require(bounded(value, 1, 247) and value != address and candidate == [value] and
+                bounded(stop, deadline, 0xFFFFFFFFFFFFFFFF) and bounded(eligible, 0, 0xFFFFFFFFFFFFFFFF) and
+                (execution == "not_transmitted" or previous == [address]), "invalid endpoint or activation budget")
+        observed = verified and not stale
+        require(outcome != "acknowledged" and verified == (outcome == "observed") and
+                item.get("ok") is observed and item.get("activation_observed") is observed and
+                item.get("activation_unknown") is (execution in ("acknowledged", "unknown") and not observed),
+                "activation claim disagrees with observation")
+        check = item.get("check")
+        require(check is None or (isinstance(check, dict) and execution == "acknowledged" and check.get("first") == reg
+                                  and check.get("count") == 1 and check.get("function") == 3), "unattributed route check")
+        if readback is not None:
+            raw_hex = check.get("rx_hex") if check else None
+            require(check and isinstance(raw_hex, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){7}", raw_hex)
+                    and check.get("received_length") == 7 and check.get("tx_accepted") == 8 and
+                    check.get("status") == "OK" and all(check.get(key) is True for key in ("tx_complete", "response_confirmed", "qualified")) and
+                    bounded(check.get("earliest_us"), eligible, stop) and bounded(check.get("latest_us"), check["earliest_us"], stop),
+                    "missing timely checked route response")
+            raw = bytes.fromhex(raw_hex)
+            require(raw[:5] == bytes((value, 3, 2, readback[0] >> 8, readback[0] & 255)) and wire_crc(raw) == 0,
+                    "wrong new endpoint or retained word")
+        require(not verified or readback == candidate, "no matched route observation")
+    check_motion_writes(dict(item, writes=[write]), (execution,), ((6, reg, 1, value, 8),), require)
+
+
 def check_settings(item, pending):
     """Check stored settings results without promoting an echo to a verified write."""
     if item.get("settings_kind") in ("native_read", "native_set"):
         check_native_setting(item, pending)
+        return
+    if item.get("settings_kind") in ("address", "save", "factory_restore"):
+        check_commissioning(item, pending)
         return
 
     def require(condition, message):

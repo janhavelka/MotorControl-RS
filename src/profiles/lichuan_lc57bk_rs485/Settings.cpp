@@ -21,7 +21,8 @@ Step stepFor(const SettingsContext& settings) {
     case SettingsPhase::WRITE:
         if (settings.count == 1) return {6, settings.reg, 1, settings.candidate[0]};
         return {0x10, settings.reg, settings.count, 0};
-    case SettingsPhase::PRIOR: case SettingsPhase::READBACK: return {3, settings.reg, settings.count, 0};
+    case SettingsPhase::PRIOR: return {3, settings.priorRegister, settings.count, 0};
+    case SettingsPhase::READBACK: return {3, settings.reg, settings.count, 0};
     }
     return {};
 }
@@ -123,13 +124,17 @@ void consume(SettingsContext& settings, const uint16_t* words) {
         else {
             if (settings.candidateMask != UINT16_MAX)
                 settings.candidate[0] = (words[0] & ~settings.candidateMask) | settings.candidate[0];
-            if (std::memcmp(settings.candidate, words, size) == 0) finishReadback(settings, words);
+            if (settings.singleWrite == SingleWrite::SETTING && std::memcmp(settings.candidate, words, size) == 0)
+                finishReadback(settings, words);
             else settings.phase = SettingsPhase::WRITE;
         }
         break;
     }
     case SettingsPhase::WRITE:
-        settings.phase = SettingsPhase::READBACK;
+        if (settings.singleWrite == SingleWrite::ACTION) {
+            settings.state = ActionState::SUCCEEDED;
+            settings.outcome = ActionOutcome::ACKNOWLEDGED;
+        } else settings.phase = SettingsPhase::READBACK;
         break;
     case SettingsPhase::READBACK:
         finishReadback(settings, words);
@@ -150,7 +155,7 @@ Status Detail::prepareSettingsRead(SettingsContext& output, uint16_t reg, const 
     next.operationId = operationId;
     next.servicedUs = now;
     next.deadlineUs = next.writeDeadlineUs = deadline;
-    next.reg = reg;
+    next.reg = next.priorRegister = reg;
     next.count = 1;
     next.readOnly = true;
     next.phase = SettingsPhase::PRIOR;
@@ -160,11 +165,15 @@ Status Detail::prepareSettingsRead(SettingsContext& output, uint16_t reg, const 
 }
 
 Status Detail::prepareSettings(SettingsContext& output, uint16_t reg, const uint16_t* words, uint8_t count,
-        const SettingsPrerequisites& facts, uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {
+        const SettingsPrerequisites& facts, uint32_t operationId, uint64_t now, uint64_t deadline,
+        SingleWrite single, uint16_t priorRegister) noexcept {
     const auto valid = validateReadBinding(facts.binding.read);
     if (!valid) return valid;
+    if (!priorRegister) priorRegister = reg;
     if (!operationId || !facts.binding.coordinateGeneration || deadline <= now || !count || count > SETTINGS_MAX_WORDS ||
-        !words || !canRead(reg, count) || (count == 1 ? !canWriteSingle(reg) : !canWriteMultiple(reg, count)))
+        !words || !canRead(priorRegister, count) || (count == 1 ?
+        !validateWriteSingleRegisterRequest(facts.binding.read.target.address, reg, words[0], single) :
+        single != SingleWrite::SETTING || !canRead(reg, count) || !canWriteMultiple(reg, count)))
         return Status(Err::INVALID_CONFIG, 0, "invalid LC57BK settings plan");
     if (!validInputPolicy(facts.inputMask, facts.inputValue) || !facts.inputTriggerInhibited ||
         !stationaryEvidence(facts.qualification, facts.binding.read, now, facts.maximumAgeUs))
@@ -178,6 +187,8 @@ Status Detail::prepareSettings(SettingsContext& output, uint16_t reg, const uint
     const uint64_t expiry = evidenceAgeDeadline(facts.qualification.stationaryObservedUs, facts.maximumAgeUs);
     next.writeDeadlineUs = expiry < deadline ? expiry : deadline;
     next.reg = reg;
+    next.priorRegister = priorRegister;
+    next.singleWrite = single;
     next.count = count;
     next.state = ActionState::ACTIVE;
     std::memcpy(next.candidate, words, count * sizeof(uint16_t));
@@ -215,9 +226,12 @@ Status nextSettings(const SettingsContext& settings, uint64_t now, PreparedSetti
     if (settings.state != ActionState::ACTIVE || now < settings.servicedUs)
         return Status(Err::INVALID_CONFIG, 0, "LC57BK settings are not eligible");
     if (now >= dispatchDeadline(settings)) return expired();
+    if (settings.phase == SettingsPhase::READBACK && now < settings.readbackEligibleUs)
+        return Status(Err::INVALID_CONFIG, 0, "LC57BK readback is not yet eligible");
     const auto step = stepFor(settings);
     PreparedSettings work;
-    work.binding = settings.prerequisites.binding;
+    work.binding = settings.phase == SettingsPhase::READBACK && settings.readbackBinding.read.target.address ?
+        settings.readbackBinding : settings.prerequisites.binding;
     work.operationId = settings.operationId;
     work.step = settings.step;
     work.function = step.function;
@@ -225,11 +239,12 @@ Status nextSettings(const SettingsContext& settings, uint64_t now, PreparedSetti
     work.count = step.count;
     work.value = step.value;
     work.deadlineUs = dispatchDeadline(settings);
+    work.singleWrite = settings.singleWrite;
     const auto address = work.binding.read.target.address;
     if (step.function == 3)
         work.length = buildReadRegisters(address, step.reg, step.count, work.bytes, sizeof(work.bytes));
     else if (step.function == 6)
-        work.length = buildWriteSingleRegister(address, step.reg, step.value, SingleWrite::SETTING, work.bytes, sizeof(work.bytes));
+        work.length = buildWriteSingleRegister(address, step.reg, step.value, work.singleWrite, work.bytes, sizeof(work.bytes));
     else if (step.function == 0x10)
         work.length = buildWriteMultipleRegisters(address, step.reg, settings.candidate, step.count, work.bytes, sizeof(work.bytes));
     if (!work.length) return Status(Err::INVALID_CONFIG, 0, "invalid LC57BK settings step");
@@ -238,7 +253,9 @@ Status nextSettings(const SettingsContext& settings, uint64_t now, PreparedSetti
 }
 
 Status advanceSettings(SettingsContext& settings, const ActionResponse& response, uint64_t now) noexcept {
-    const auto& binding = settings.prerequisites.binding;
+    const bool readback = settings.phase == SettingsPhase::READBACK;
+    const auto& binding = readback && settings.readbackBinding.read.target.address ?
+        settings.readbackBinding : settings.prerequisites.binding;
     if (settings.state != ActionState::ACTIVE || response.configurationGeneration != binding.read.configurationGeneration ||
         response.coordinateGeneration != binding.coordinateGeneration)
         return Status(Err::INVALID_CONFIG, 0, "LC57BK settings state or generation differs");
@@ -250,7 +267,8 @@ Status advanceSettings(SettingsContext& settings, const ActionResponse& response
         settings.servicedUs, dispatchDeadline(settings), length, event, now);
     if (!envelope) return envelope;
     const bool frame = event.kind == ReadEventKind::FRAME;
-    if ((supplied.txComplete && event.txAccepted != length) ||
+    if ((readback && event.kind == ReadEventKind::FRAME && event.qualified && event.earliestUs < settings.readbackEligibleUs) ||
+        (supplied.txComplete && event.txAccepted != length) ||
         (supplied.responseConfirmed && (!frame || !event.qualified || !supplied.txComplete)))
         return Status(Err::INVALID_CONFIG, 0, "invalid LC57BK settings transport evidence");
 
@@ -261,7 +279,7 @@ Status advanceSettings(SettingsContext& settings, const ActionResponse& response
     const bool confirmed = frame && onTime && supplied.responseConfirmed && !event.executionUnknown;
     if (frame && step.function == 6)
         evidence.status = parseWriteSingleRegister(event.frame, event.length, address, step.reg, step.value,
-                                                   SingleWrite::SETTING, &evidence.frameError);
+                                                   settings.singleWrite, &evidence.frameError);
     else if (frame && step.function == 0x10)
         evidence.status = parseWriteMultipleRegisters(event.frame, event.length, address, step.reg, settings.candidate,
                                                        step.count, &evidence.frameError);
@@ -277,6 +295,7 @@ Status advanceSettings(SettingsContext& settings, const ActionResponse& response
         settings.writeEvidence = evidence;
     }
     settings.lastEvidence = evidence;
+    if (readback) settings.readbackEvidence = evidence;
     settings.servicedUs = now;
     if (event.kind == ReadEventKind::CANCEL || response.cancelContinuation)
         return fail(settings, ActionOutcome::CANCELLED, Status(Err::ILLEGAL_VALUE, 0, "LC57BK settings cancelled"));
@@ -289,6 +308,8 @@ Status advanceSettings(SettingsContext& settings, const ActionResponse& response
     if (!confirmed) return fail(settings, ActionOutcome::UNCONFIRMED_RESPONSE,
                                 Status(Err::ILLEGAL_VALUE, 0, "LC57BK settings response source is unconfirmed"));
     consume(settings, words);
+    if (step.function == 6 && settings.phase == SettingsPhase::READBACK && settings.readbackDelayUs)
+        settings.readbackEligibleUs = now > UINT64_MAX - settings.readbackDelayUs ? UINT64_MAX : now + settings.readbackDelayUs;
     if (settings.state == ActionState::ACTIVE) ++settings.step;
     return Ok();
 }

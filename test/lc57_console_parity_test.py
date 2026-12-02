@@ -102,7 +102,7 @@ def check(executable):
 
 def check_typed_results(executable, expected):
     env = dict(os.environ, MOTORCONTROLRS_LC57_STAGE07_OUTPUT="1", MOTORCONTROLRS_LC57_STAGE08_OUTPUT="1",
-               MOTORCONTROLRS_LC57_STAGE09_OUTPUT="1")
+               MOTORCONTROLRS_LC57_STAGE09_OUTPUT="1", MOTORCONTROLRS_LC57_STAGE10_OUTPUT="1")
     output = subprocess.check_output([executable], text=True, timeout=30, env=env)
     console = bench.Console(None, clock=lambda: 0)
     seen = set()
@@ -126,6 +126,12 @@ def check_typed_results(executable, expected):
             for field, value in (("reference_established", True), ("travel_completion_observed", True),
                                  ("home_complete_low_observed", False), ("stop_required", False)):
                 rejects_forgery(bench.lc57.check_home, dict(item, **{field: value}))
+        elif item["settings_kind"] in ("save", "factory_restore"):
+            rejects_forgery(bench.lc57.check_settings, dict(item, durability="verified"))
+        elif item["settings_kind"] == "address":
+            tampered = deepcopy(item)
+            tampered["check"]["rx_hex"] = "02" + tampered["check"]["rx_hex"][2:]
+            rejects_forgery(bench.lc57.check_settings, tampered)
         else:
             tampered = deepcopy(item)
             slot = 0 if item["settings_kind"] == "native_set" else 6
@@ -136,8 +142,8 @@ def check_typed_results(executable, expected):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 17:
-        raise SystemExit("expected the Arduino and IDF application, segment, settings, homing, motor setting, tuning, I/O and protection test executables")
+    if len(sys.argv) != 21:
+        raise SystemExit("expected the Arduino and IDF application and LC57BK operation test executables")
     for binary in sys.argv[1:3]:
         check(binary)
     for binary in sys.argv[3:5]:
@@ -146,6 +152,6 @@ if __name__ == "__main__":
         check_typed_results(binary, ("settings_kind",))
     for binary in sys.argv[7:9]:
         check_typed_results(binary, ("home_kind",))
-    for binary in sys.argv[9:17]:
+    for binary in sys.argv[9:21]:
         check_typed_results(binary, ("settings_kind",))
     print("Both LC57BK application transcripts passed client validation.")

@@ -66,6 +66,7 @@ constexpr NativeSettingInfo FIELDS[] = {
     {Field::STOP_TIME, "stop-time", 0x2413, 1, 32767, Unit::MILLISECONDS, Kind::NUMBER, false},
     {Field::EMERGENCY_STOP_TIME, "emergency-stop-time", 0x2414, 1, 32767, Unit::MILLISECONDS, Kind::NUMBER, false},
     {Field::DEFAULT_ENABLE, "default-enable", 0x0008, 0, 1, Unit::NATIVE, Kind::SWITCH, false},
+    {Field::STORED_ADDRESS, "stored-address", 0x0036, 1, 255, Unit::NATIVE, Kind::NUMBER, false},
 };
 static_assert(sizeof(FIELDS) / sizeof(*FIELDS) == static_cast<unsigned>(Field::COUNT), "native setting inventory");
 
@@ -206,7 +207,8 @@ Status prepareNativeSetting(SettingsContext& output, const NativeSettingRequest&
     if (!inRange(*field, request.value))
         return Status(Err::ILLEGAL_VALUE, static_cast<int32_t>(MoveError::OPERATING_LIMIT),
                       "LC57BK setting is outside the documented range");
-    if (field->kind == Kind::INPUT_STATE || field->kind == Kind::OUTPUT_STATE || request.field == Field::DEFAULT_ENABLE)
+    if (field->kind == Kind::INPUT_STATE || field->kind == Kind::OUTPUT_STATE ||
+        request.field == Field::DEFAULT_ENABLE || request.field == Field::STORED_ADDRESS)
         return Status(Err::UNSUPPORTED, 0, "LC57BK field is read-only in ordinary settings");
     const auto admitted = admission(request, facts, field->kind);
     if (!admitted) return admitted;

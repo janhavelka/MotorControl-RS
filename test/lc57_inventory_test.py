@@ -164,7 +164,7 @@ class PublicCodecCoverage(unittest.TestCase):
         self.assertEqual(partial, {"default_enable", "fault_detection", "following_error", "input_states", "output_states", "feedback_position",
                                   "segment_records", "segment_position_mode", "jog_profile",
                                   "home_parameters", "home_method", "home_start", "segment_start", "position_target", "pause",
-                                  "speed_segment_positive", "speed_segment_negative"})
+                                  "speed_segment_positive", "speed_segment_negative", "software_address", "save", "factory_restore"})
         for name, updates in (("read_words", {"api": "position_words"}),
                               ("probe", {"implementation": "IMPLEMENTED", "native": "PASS", "api": "read_words"}),
                               ("probe", {"cli": "lc57 scan"}), ("identity", {"cli": "lc57 probe"}),
@@ -187,7 +187,7 @@ class PublicCodecCoverage(unittest.TestCase):
         routes = (inventory.MOTOR_SETTING_OPERATIONS | inventory.TUNING_OPERATIONS |
                   inventory.IO_OPERATIONS | inventory.PROTECTION_OPERATIONS)
         expected = {address for operation in self.ledger["operations"]
-                    if operation["id"] in routes or operation["id"] == "default_enable"
+                    if operation["id"] in routes or operation["id"] in ("default_enable", "software_address")
                     for address in operation["addresses"]}
         source = (inventory.ROOT / "src/profiles/lichuan_lc57bk_rs485/NativeSettings.cpp").read_text(encoding="utf-8")
         fields = re.findall(r'\{Field::(\w+), "([a-z0-9-]+)", (0x[0-9A-Fa-f]+),', source)

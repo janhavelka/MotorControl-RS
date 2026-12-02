@@ -999,7 +999,11 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Deliver [LC57BK protection and timing settings](prompts/lichuan_lc57bk_rs485/progress.md#stage-09d-handoff).
   Software covers scoped brake and startup changes, separate stop timers and the reviewed fault mask.
   Open-loop deviation and physical brake/protection behavior remain unqualified.
-- [ ] Deliver remaining LC57BK commissioning, persistence and integration work,
+- [x] Deliver [LC57BK commissioning and persistence](prompts/lichuan_lc57bk_rs485/progress.md#stage-10-handoff).
+  The software-address route checks the declared old and new endpoints. Save
+  and restore retain acknowledgement, prior route and write uncertainty.
+- [ ] Resolve PA_049 and qualify address activation, persisted fields and restore/restart effects.
+- [ ] Deliver remaining LC57BK integration work,
   following its revised stages and [LC-D01..LC-D19 evidence issues](reference/13_lichuan_lc57bk_rs485.md).
   Keep status-address, encoder, sign, I/O and communication ambiguities explicit.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately

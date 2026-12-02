@@ -141,8 +141,11 @@ adds checked gain, feedforward, FIR, vibration and arrival settings.
 [Stage 09c](prompts/lichuan_lc57bk_rs485/progress.md#stage-09c-handoff)
 adds reviewed terminal assignments, polarity, input filters and scoped outputs.
 [Stage 09d](prompts/lichuan_lc57bk_rs485/progress.md#stage-09d-handoff)
-adds scoped protection, brake and timing updates. Commissioning and persistence
-are the next implementation milestone.
+adds scoped protection, brake and timing updates.
+[Stage 10](prompts/lichuan_lc57bk_rs485/progress.md#stage-10-handoff) adds
+qualified software-address changes and explicit save and factory-restore
+acknowledgements. PA_049, durability and restart evidence remain open.
+Mixed-profile integration is the next implementation milestone.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
 now covers the requested L-type RS485 family with three preserved manuals,

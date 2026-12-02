@@ -175,9 +175,26 @@ PROTECTION_OPERATIONS = {
     "fault_detection": ("PARTIAL", "native_setting_sequence", PROTECTION_SET, "protectionParity", PROTECTION_TEST),
     "following_error": ("PARTIAL", "native_setting_sequence", PROTECTION_SET, "deviationGuards", PROTECTION_TEST),
 }
+PERSISTENCE_TEST = "test/lc57_persistence_test.cpp"
+COMMUNICATION_TEST = "test/lc57_communication_test.cpp"
+COMMISSIONING_SURFACE = {
+    "persistence_sequence": ("preparePersistence", ["persistenceFrames", "persistenceParity", "persistenceAdmission", "restorePartialEvidence"]),
+    "address_change": ("prepareAddressChange", ["addressTiming", "addressParity", "addressGuards", "unknownActivation"]),
+}
+ADDRESS_SYNTAX = ("lc57 settings address NEW BAUD CHECK_DELAY_MS BUDGET_MS software-dip endpoint-vacant "
+                  "route-back triggers-inhibited MASK LEVELS OLD")
+SAVE_SYNTAX = "lc57 settings save effects-qualified triggers-inhibited MASK LEVELS [ADDRESS]"
+RESTORE_SYNTAX = ("lc57 settings factory-restore effects-qualified isolated restart-controlled route-back backup TOKEN "
+                  "triggers-inhibited MASK LEVELS [ADDRESS]")
+COMMISSIONING_OPERATIONS = {
+    "software_address": ("PARTIAL", "address_change", ADDRESS_SYNTAX, "addressParity", COMMUNICATION_TEST),
+    "save": ("PARTIAL", "persistence_sequence", SAVE_SYNTAX, "persistenceParity", PERSISTENCE_TEST),
+    "factory_restore": ("PARTIAL", "persistence_sequence", RESTORE_SYNTAX, "persistenceParity", PERSISTENCE_TEST),
+}
 OPERATION_ROUTES = READ_OPERATIONS | POSITION_OPERATIONS | VELOCITY_OPERATIONS
 TYPED_SURFACES = (READ_SURFACE | ACTION_SURFACE | POSITION_SURFACE | VELOCITY_SURFACE |
-                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE | MOTOR_SETTING_SURFACE)
+                  VELOCITY_ACTION_SURFACE | SEGMENT_SURFACE | SETTINGS_SURFACE | HOME_SURFACE | MOTOR_SETTING_SURFACE |
+                  COMMISSIONING_SURFACE)
 
 
 def check_public_surface(surface):
@@ -214,6 +231,10 @@ def check_public_surface(surface):
             header, test = "Homing.h", HOME_TEST
         if name in MOTOR_SETTING_SURFACE:
             header, test = "NativeSettings.h", MOTOR_SETTING_TEST
+        if name == "persistence_sequence":
+            header, test = "Persistence.h", PERSISTENCE_TEST
+        if name == "address_change":
+            header, test = "Communication.h", COMMUNICATION_TEST
         expected = symbols.split()
         if (entry["header"] != header or not isinstance(entry["symbols"], list)
                 or sorted(entry["symbols"]) != sorted(expected)):
@@ -473,7 +494,7 @@ def check(ledger):
             expected.update(implementation="IMPLEMENTED", native="PASS", api=name,
                             cli={"syntax": syntax, "app_test": "test/lc57_app_test.cpp", "case": case})
         typed_owner_routes = (SEGMENT_OPERATIONS | HOME_OPERATIONS | MOTOR_SETTING_OPERATIONS |
-                              TUNING_OPERATIONS | IO_OPERATIONS | PROTECTION_OPERATIONS)
+                              TUNING_OPERATIONS | IO_OPERATIONS | PROTECTION_OPERATIONS | COMMISSIONING_OPERATIONS)
         if name in typed_owner_routes:
             implementation, api, syntax, case, app_test = typed_owner_routes[name]
             expected.update(implementation=implementation, native="PASS", api=api,
