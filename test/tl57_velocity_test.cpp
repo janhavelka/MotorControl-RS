@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+#include "MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h"
+#include <cassert>
+#include <vector>
+
+using namespace MotorControlRS;
+namespace Tl = Lichuan_TL57_RS485;
+namespace {
+std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
+    std::vector<uint8_t> bytes = {1,3,static_cast<uint8_t>(2*words.size())};
+    for (auto x : words) { bytes.push_back(static_cast<uint8_t>(x>>8)); bytes.push_back(static_cast<uint8_t>(x)); }
+    auto crc = Tl::calcCrc16(bytes.data(),bytes.size());
+    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc>>8));
+    return bytes;
+}
+struct Run {
+    Tl::JogCommand cmd;
+    Tl::JogTiming timing;
+    Tl::JogPrerequisites facts;
+    Tl::JogContext j;
+    Run() {
+        auto& b=facts.binding;
+        b.target.id=b.target.address=b.target.generation=1;
+        b.configurationGeneration=b.referenceGeneration=b.serialGeneration=2;
+        b.activeSerial.known=true; b.activeSerial.baud=38400; b.activeSerial.dataBits=8;
+        b.activeSerial.parity=SerialParity::NONE; b.activeSerial.stopBits=1;
+        facts.stationary.operationId=8; facts.stationary.binding=b;
+        facts.stationary.earliestUs=10; facts.stationary.latestUs=12;
+        facts.externalTriggersInhibited=true; facts.maximumAgeUs=50000;
+        facts.minimumRampMs=10; facts.maximumRpm=3000;
+        cmd.rpm=-100; cmd.durationUs=1000; cmd.accelerationMs=20; cmd.decelerationMs=30;
+        timing.pollIntervalUs=100; timing.stopWindowUs=300;
+    }
+    Status prepare(uint64_t now=20) { return Tl::prepareJog(j,cmd,facts,timing,77,now,now+10000); }
+    Tl::PreparedAction next(uint64_t when) {
+        Tl::PreparedAction w; assert(Tl::nextJog(j,when,w)); return w;
+    }
+    void consume(uint64_t now, std::vector<uint8_t> bytes, ReadEventKind kind=ReadEventKind::FRAME, bool sent=true) {
+        Tl::ActionResponse r; r.binding=j.phase==Tl::JogPhase::STOP ? j.stop.binding : j.binding;
+        auto& e=r.wire.transport; e.target=r.binding.target; e.operationId=j.operationId; e.step=j.attempts;
+        e.kind=kind; e.txAccepted=sent ? 8 : 0; r.wire.txComplete=sent;
+        if (kind==ReadEventKind::FRAME) {
+            e.frame=bytes.data(); e.length=bytes.size();
+            r.wire.responseConfirmed=e.qualified=true; e.earliestUs=e.latestUs=now;
+        }
+        assert(Tl::advanceJog(j,r,now));
+    }
+    void setup() {
+        for (unsigned i=0;i<5;++i) {
+            const auto w=next(j.servicedUs);
+            if (i<3) {
+                assert(w.reg==48+i && w.value==(i==0 ? uint16_t(cmd.rpm) : i==1 ? 20 : 30));
+                consume(j.servicedUs+1,{w.bytes,w.bytes+w.length});
+            } else if (i==3) consume(j.servicedUs+1,reply({uint16_t(cmd.rpm),20,30}));
+            else consume(j.servicedUs+1,reply({0,0,0,0,0,0,0}));
+        }
+        assert(next(j.servicedUs).value==8 && j.stop.value==32 && !j.needsStop);
+    }
+    void start() { setup(); auto w=next(j.servicedUs); consume(j.servicedUs+1,{w.bytes,w.bytes+8}); }
+    void stopped(uint64_t now) {
+        auto w=next(now); assert(w.reg==78 && w.value==32);
+        consume(now+1,{w.bytes,w.bytes+8});
+        assert(j.needsStop && next(now+1).reg==4);
+        consume(now+2,reply({0,0,0,0,0,0,0}));
+    }
+};
+void admission() {
+    Run a;
+    assert(a.prepare());
+    for (int rpm : {3000,-3000,3001,-3001,0}) {
+        a.cmd.rpm=static_cast<int16_t>(rpm);
+        assert(bool(a.prepare())==(rpm==3000 || rpm==-3000));
+    }
+    a.cmd.rpm=-100; a.cmd.durationUs=0; assert(!a.prepare());
+    a.cmd.durationUs=UINT32_MAX; assert(!a.prepare());
+    a.cmd.durationUs=1000; assert(!a.prepare(UINT64_MAX-500));
+    a.facts.stationary.flags.running=true; assert(!a.prepare()); a.facts.stationary.flags.running=false;
+    assert(!a.prepare(50010)); ++a.facts.binding.serialGeneration; assert(!a.prepare());
+    a=Run(); a.cmd.decelerationMs=2001; assert(!a.prepare()); a.cmd.decelerationMs=0; assert(!a.prepare());
+    a=Run(); AxisConfig axis; axis.target=a.facts.binding.target; axis.generation=2;
+    VelocityRequest request; request.value.numerator=-100; request.durationUs=1000; request.configurationGeneration=2;
+    request.ramp=VelocityRamp::VERIFIED_CONFIGURED; request.stop.behavior=StopBehavior::PROFILE_NORMAL;
+    auto common=[&] { return Tl::prepareVelocity(a.j,request,axis,20,30,a.facts,a.timing,77,20,10000); };
+    assert(common() && a.j.command.rpm==-100);
+    request.liveUpdate=true; assert(!common()); request.liveUpdate=false;
+    request.stop.deviceQueue=DeviceQueue::PRESERVE; assert(!common()); request.stop.deviceQueue=DeviceQueue::UNSPECIFIED;
+    request.ramp=VelocityRamp::ACCELERATION; assert(!common()); request.ramp=VelocityRamp::VERIFIED_CONFIGURED;
+    request.stop.behavior=StopBehavior::DIRECT; assert(!common()); request.stop.behavior=StopBehavior::PROFILE_NORMAL;
+    request.configurationGeneration=3; assert(!common());
+}
+void deadlines() {
+    for (auto duration : {180u,300u,511u,1900u}) {
+        Run r; r.cmd.durationUs=duration; assert(r.prepare()); r.start();
+        while (r.j.eligibleUs < r.j.stopDueUs) {
+            const auto now=r.j.eligibleUs;
+            assert(r.next(now).reg==4 && Tl::jogDispatchDeadline(r.j)==r.j.stopDueUs);
+            r.consume(now+1,reply({4,0,0,0,0,0,uint16_t(-75)}));
+        }
+        const auto due=r.j.stopDueUs;
+        Tl::serviceJog(r.j,due); r.stopped(due+2);
+        assert(r.j.state==ActionState::SUCCEEDED && r.j.runningObserved && !r.j.needsStop);
+    }
+    Run r; assert(r.prepare()); r.start();
+    // In-flight poll closes after expiry. Its settlement uses the wire deadline.
+    r.consume(r.j.stopDueUs+10,reply({4,0,0,0,0,0,uint16_t(-100)}));
+    Tl::serviceJog(r.j,r.j.servicedUs); r.stopped(r.j.servicedUs); assert(r.j.status);
+    r=Run(); assert(r.prepare()); r.start();
+    Tl::serviceJog(r.j,r.j.stopDispatchDeadlineUs);
+    r.consume(r.j.stopDispatchDeadlineUs,{},ReadEventKind::DEADLINE,false);
+    assert(r.j.needsStop && r.j.serviceMissed && r.j.stop.execution==ActionExecution::NOT_TRANSMITTED && !r.j.status);
+}
+void uncertainty() {
+    Run r; assert(r.prepare()); r.setup();
+    r.consume(100,{},ReadEventKind::TRANSPORT_FAILURE);
+    assert(r.j.needsStop && r.j.setup[5].execution==ActionExecution::UNKNOWN && r.j.phase==Tl::JogPhase::STOP);
+    auto target=r.j.binding.target; ++target.generation;
+    assert(Tl::rebindJogStop(r.j,target,101)); assert(!Tl::rebindJogStop(r.j,target,101));
+    r.stopped(101); assert(!r.j.status && !r.j.needsStop && r.j.stop.completion==ActionCompletion::OBSERVED);
+    r=Run(); assert(r.prepare()); r.start();
+    r.consume(50,{},ReadEventKind::TRANSPORT_FAILURE);
+    assert(r.next(51).value==32);
+    r.consume(52,{},ReadEventKind::TRANSPORT_FAILURE);
+    assert(r.j.needsStop && r.j.stop.execution==ActionExecution::UNKNOWN && !Tl::rebindJogStop(r.j,target,54));
+    r=Run(); assert(r.prepare()); r.start();
+    r.consume(50,reply({4,0,0,0,0,0,50})); assert(!r.j.status && r.next(51).value==32);
+    r=Run(); assert(r.prepare()); r.start(); Tl::serviceJog(r.j,r.j.stopDueUs); r.stopped(r.j.stopDueUs);
+    assert(!r.j.needsStop && r.j.outcome==ActionOutcome::OBSERVATION_LIMIT);
+}
+}
+int main() { admission(); deadlines(); uncertainty(); }

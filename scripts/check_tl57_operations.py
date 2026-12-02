@@ -21,6 +21,8 @@ READS = {"versions", "working_status", "alarm_code", "terminal_states", "positio
 CONFIG_WINDOWS = [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]]
 NATIVE_ACTIONS = {"normal_stop", "emergency_stop", "enable", "release", "clear_alarm", "clear_position"}
 IMPLEMENTED = {
+    **{name: ("06", access, f"include/MotorControlRS/profiles/{PROFILE}/Velocity.h", "test/tl57_velocity_test.cpp")
+       for name, access in (("jog_setup", "CONFIG"), ("jog_start", "ACTION"))},
     **{name: ("05", access, f"include/MotorControlRS/profiles/{PROFILE}/Position.h", "test/tl57_position_test.cpp")
        for name, access in (("position_setup", "CONFIG"), ("position_start", "ACTION"))},
     **{name: ("04", "ACTION", f"include/MotorControlRS/profiles/{PROFILE}/Actions.h", "test/tl57_actions_test.cpp")

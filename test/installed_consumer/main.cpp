@@ -33,6 +33,7 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Position.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Actions.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Position.h>
@@ -307,6 +308,14 @@ int main() {
         Tl::StateObservation state;
         if (!Tl::advanceRead(read, response, 230) || !Tl::getState(read, state) || state.rawPosition != -1000 ||
             !Tl::stationaryEvidence(state, binding, 230, 100)) return 128;
+        Tl::JogCommand jog;
+        jog.rpm = -100; jog.durationUs = 100000; jog.accelerationMs = jog.decelerationMs = 10;
+        Tl::JogPrerequisites jf;
+        jf.binding = binding; jf.stationary = state; jf.maximumAgeUs = 1000;
+        jf.externalTriggersInhibited = true; jf.maximumRpm = 200; jf.minimumRampMs = 5;
+        Tl::JogContext run; Tl::PreparedAction jogWire;
+        if (!Tl::prepareJog(run,jog,jf,Tl::JogTiming(),14,230,2000000) || !Tl::nextJog(run,230,jogWire) ||
+            jogWire.reg != 48 || jogWire.value != uint16_t(-100) || run.stop.value != 32) return 132;
         Tl::MoveContext m; Tl::PositionCommand move; Tl::PositionPrerequisites facts;
         facts.state = state; facts.binding = binding; facts.loop = Tl::LoopMode::OPEN; facts.externalTriggersInhibited = true;
         facts.maximumRpm = 100; facts.minimumRampMs = 1; facts.maximumTravelPulses = 1000;

@@ -520,8 +520,9 @@
       "activation": "Validate the full typed candidate and live prerequisites. Activation timing and restart survival are separate. No implicit save.",
       "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
       "api_plan": "Bounded JOG setup",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h", "symbols": ["prepareJog", "prepareVelocity", "serviceJog", "jogDispatchDeadline", "nextJog", "advanceJog", "rebindJogStop"], "test": "test/tl57_velocity_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D06"]
     },
@@ -746,8 +747,9 @@
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "jog start",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h", "symbols": ["prepareJog", "prepareVelocity", "serviceJog", "jogDispatchDeadline", "nextJog", "advanceJog", "rebindJogStop"], "test": "test/tl57_velocity_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D05", "TL-D06"],
       "command": {
