@@ -616,3 +616,15 @@ admission, fresh detection after more than 64 polls, partial staging, stop
 interruption and invalidated coordinates. Hardware **NOT RUN** because the
 actual Lichuan drive, encoder and switch fixture have yet to be established.
 Stage 09 can reuse the settings context for its separate field groups.
+
+### Stage 08 verification, 2026-12-02
+
+The [homing implementation](https://github.com/janhavelka/MotorControl-RS/commit/90a5efe90087ec61091236a815a69cd748db2a3b)
+passed 15 focused homing, read, codec, action, settings, owner and console
+checks. Windows quick verification passed all 145 suites, the source and
+installed consumers, and the codec-only symbol checks.
+
+[Exact-commit CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46842265481)
+passed native GCC and Clang, all four Arduino environments, and the pinned
+ESP-IDF 5.5.5 S3/S2 targets. The duplicate local Arduino sweep was stopped
+after its remote check passed. A local ESP-IDF firmware build was not run.
