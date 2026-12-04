@@ -233,8 +233,11 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   word for about 100 ms after ARRIVED with RUNNING clear. The speed-0 condition
   was too narrow and was fixed by refusing on RUNNING clear alone. Without explicit reads the race stays open. The observer concludes as
   soon as a poll shows the end, so the window is the time since its last RUNNING
-  poll, and no held sample covers it; closing it needs a read immediately before the
-  trigger. Still missing: staging isolation while moving and a completion witness
+  poll, and no held sample covers it. Determined 2026-12-04: an explicit `read state`
+  immediately before the interrupt narrows the window to the reply, owner turnaround
+  and trigger frame (a few ms, inside the 500 ms budget) and the route already uses
+  it; no automatic pre-trigger read is added, and the race after the last sample
+  stays open. Still missing: staging isolation while moving and a completion witness
   for the replacement ([remaining work](ess_position.md#remaining-replacement-work)).
   Hardware: measured (I1-I4). On image L ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md))
   every I3K late point with a newer RUNNING-clear sample was refused with no motion
@@ -242,19 +245,24 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   debug. Image K's speed-0 rule had refused 1 of 4. Implementation: ACK-only plus the RUNNING-clear `original_stopped` refusal
   (native tests). Still open: the race without such a sample (I3N, I3K 1.05 s),
   staging isolation while moving, and a completion witness.
-- [ ] Input-start standstill rule: completion and "stopped after the stop" in
+- [x] Input-start standstill rule: completion and "stopped after the stop" in
   `InputStart.cpp` need RUNNING clear and speed word 0. Image K showed drive 4
   reporting a residual speed word for about 100 ms after ARRIVED with RUNNING clear.
-  Check whether that only delays the conclusion or can miss it; admission is unaffected.
+  Determined 2026-12-04 (native test): the rule delays completion to the first
+  speed-0 sample; if the armed window ends inside the speed tail the result is
+  `deadline` with completion not observed, while `start` keeps the witnessed start.
+  The guard is kept; a window shorter than move time plus about 100 ms can lose
+  the completion. Admission is unaffected.
 - [ ] Raw debug drops records under read-state load. In the image L I3 run, 2,686 of
   5,592 observed records were dropped, with sequence gaps in every trial window. A
   wire frame count over such a window is indeterminate (the harness reports None).
   Measure the observer capacity, or sample less where a wire count is needed.
-- [ ] Remaining `original_stopped` test variants from the stage c review (F6, native
+- [x] Remaining `original_stopped` test variants from the stage c review (F6, native
   only). Cover the stopped sample both before owner admission and while queued; cached
   target id and address variants; the motion-sample age boundary at the freshness
   helper; and the retained original trigger evidence and interlock state after the
-  cancel.
+  cancel. Done 2026-12-04 in `position_interrupt_app_test`: the witness age expires
+  before the sample's own age can decide ([remaining work](ess_position.md#remaining-replacement-work)).
 - [x] Stage validated position-profile candidates and host archives without motion
   ([standalone 02](reports/2026-11-15_standalone_02_profile_staging.md)). Fresh session reads,
   one retained result slot and the shared owner preserve deadlines and evidence.
@@ -416,7 +424,10 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   [report](reports/2026-11-16_multi_drive_04_input_programming.md).
   R-01's narrow active-origin refusal is corrected in standalone 16.
 - [ ] Resolve K-01's endpoint/tolerance question through
-  [standalone 08](prompts/standalone/08_motion_measurement.md).
+  [standalone 08](prompts/standalone/08_motion_measurement.md). Exact matching is
+  kept (2026-12-04); a one-increment-short missed-RUNNING move stays unconfirmed
+  with its last report visible (native test). Missing: an independent shaft
+  measurement to support a tolerance.
 - [ ] Apply the bounded cleanup in [standalone 17](prompts/standalone/17_application_cleanup.md)
   after correctness work. The
   [current revalidation](reports/2026-11-15_standalone_audit_revalidation.md)

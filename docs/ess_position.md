@@ -503,8 +503,32 @@ motion ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md)).
 The original observer's own polls do not decide. As soon as a poll shows the
 end, the observer concludes and the route returns `already_terminal`. Without
 explicit reads, the race therefore stays open for the time since the
-observer's last RUNNING poll, which no held sample covers. Closing it would need
-a read immediately before the trigger. New targets or profiles during motion
+observer's last RUNNING poll, which no held sample covers.
+
+A checked state read immediately before the trigger narrows this window but
+cannot close it. The route already decides on any newer checked sample, so an
+application that issues `read state` right before `position interrupt` gets the
+narrower window without new sequencing. The remaining race is then the time
+from the drive capturing that sample to the trigger frame reaching it: the
+19-byte reply (about 1.6 ms at 115200 baud), the owner turnaround and the 8-byte
+trigger frame (about 0.7 ms), plus the queue wait. This is far inside the 500 ms
+replacement budget, against 83-184 ms since the last observer poll in the
+[standalone 03 runs](reports/2026-11-29_standalone_03_n05_evidence.md). The
+drive can still arrive inside it, and no sample can be newer than the last one
+read before the trigger, so the race remains open after the last sample. The
+production route does not add an automatic pre-trigger read: it would not
+attribute completion, and the owner already accepts an explicit one.
+
+Native owner tests cover the `original_stopped` refusal and cancel paths: a
+stopped sample before owner admission and while queued (both cancel with
+nothing sent), a sample for another target id or address (does not decide),
+the original's trigger evidence, relation and `axisReserved` interlock kept
+after the cancel, and the freshness boundary. A motion sample begins after the
+start ACK, so it is always younger than the stored-position witness qualified
+before the trigger. With the same age policy the witness expires first
+(`unavailable`), so the sample's own age limit never decides admission.
+
+New targets or profiles during motion
 still need two kinds of evidence:
 
 - When each profile/target write takes effect, and whether the drive can hold
@@ -805,7 +829,11 @@ window. If RUNNING was missed, an acknowledged trigger followed by two consecuti
 checked reports of the exact prepared endpoint, ARRIVED, not-RUNNING, zero speed
 and no fault establishes completion. A mismatch resets the first witness. No
 arbitrary displacement, tolerance, lost trigger acknowledgement or persistent
-RUNNING is accepted. The usual RUNNING path also requires zero reported speed
+RUNNING is accepted. A missed-RUNNING move that stops one increment short (as
+plain serial moves on drive 4 sometimes do) therefore ends `OBSERVATION_LIMIT`
+with completion `NOT_OBSERVED`; its last checked report stays in
+`observedPosition`/`lastObservation` (native test). Exact matching stays until
+an independent shaft measurement supports a tolerance. The usual RUNNING path also requires zero reported speed
 when feedback is available. The window is not documented as an atomic internal
 snapshot; the two reports do not claim exact drive sample timing.
 

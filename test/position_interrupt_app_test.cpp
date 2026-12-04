@@ -796,7 +796,7 @@ void sample(uint8_t block, uint16_t speed, uint64_t earliestUs, bool valid=true)
 void testNewerStoppedSampleRefuses() {
     const uint8_t motion=static_cast<uint8_t>(ESS::StateBlock::MOTION);
     const uint8_t feedback=static_cast<uint8_t>(ESS::StateBlock::FEEDBACK);
-    for (unsigned c : {0u,7u,1u,2u,3u,4u,5u,6u,8u,9u}) {
+    for (unsigned c : {0u,7u,1u,2u,3u,4u,5u,6u,8u,9u,10u,11u}) {
         const bool refuses = c==0 || c==5 || c==6 || c==7 || c==8;
         fresh(); baseline(); const auto old=original(); startOriginal(old);
         if (c!=8) { moveReply(old,words({0,4})); assert(view(old).pending && view(old).moveContext->runningObserved); }
@@ -814,6 +814,10 @@ void testNewerStoppedSampleRefuses() {
             stateRead(3,0,0); assert(!view(old).moveContext->runningObserved); break;
         case 9: // Another target generation never decides.
             sample(motion,0,ack+1); ++app->stateCache.blocks[motion].value.target.generation; break;
+        case 10: // Nor another target id (same address and generation).
+            sample(motion,0,ack+1); ++app->stateCache.blocks[motion].value.target.id; break;
+        case 11: // Nor another address (same id and generation).
+            sample(motion,0,ack+1); app->stateCache.blocks[motion].value.target.address=2; break;
         }
         assert(view(old).pending);
         const auto writes=hardware.writes; const auto next=app->nextOperationId; uint32_t id=77;
@@ -840,6 +844,82 @@ void testNewerStoppedSampleRefuses() {
     }
 }
 
+// N05 remaining F6 variants. The stopped sample decides wherever the replacement
+// waits: before the owner admits it (results pressure) and while queued. The
+// original keeps its trigger evidence, cancelled outcome and relation, and the
+// possible-motion interlock stays until a checked stop.
+void testStoppedSampleCancelsAtEveryWaitingPoint() {
+    const uint8_t motion=static_cast<uint8_t>(ESS::StateBlock::MOTION);
+    for (bool queued : {false,true}) {
+        fresh(); baseline(); const auto old=original(); startOriginal(old);
+        const Saved<ESS::ActionEvidence> trigger(view(old).moveContext->triggerEvidence);
+        Rtu::RequestId retained[RESULT_SLOTS - OWNER_URGENT_RECORDS];
+        const auto bytes=crc({2,3,0,0,0,1});
+        if (!queued) for (auto& id : retained) { // Every ordinary owner result held elsewhere.
+            Rtu::BusRequest request;
+            request.expected.address=2; request.expected.target=2; request.expected.targetGeneration=app->bindingGeneration;
+            request.expected.function=3; request.expected.count=1; request.validator=Rtu::essValidator();
+            request.wire.bytes=bytes.data(); request.wire.length=bytes.size(); request.wire.replyLength=7;
+            request.wire.responseTimeoutUs=app->serial.timing.responseTimeoutUs;
+            request.wire.replyGapUs=app->serial.timing.replyGapUs; request.wire.deadlineUs=nowUs()+REQUEST_US;
+            assert(app->owner.admit(request,nowUs(),id)==Rtu::BusAdmission::ACCEPTED);
+            bool replied=false;
+            for (unsigned i=0; i<25000 && !app->owner.result(id); ++i) {
+                advanceHardware(hardware.time+10); app->owner.service(uart.sample());
+                if (!replied && app->owner.txAccepted(id)) { schedule(words({0x4EEA},2)); replied=true; }
+            }
+            assert(app->owner.result(id));
+        }
+        const auto replacement=interrupt(old);
+        if (queued) {
+            for (unsigned i=0; i<1000 && !findRecord(*app,replacement)->requestId.owner; ++i) step();
+            assert(findRecord(*app,replacement)->requestId.owner && !app->owner.txAccepted(findRecord(*app,replacement)->requestId));
+        } else {
+            pump(10); assert(!findRecord(*app,replacement)->requestId.owner && findRecord(*app,replacement)->interruptWaiting);
+        }
+        const auto writes=hardware.writes; const uint64_t deadline=view(replacement).moveContext->deadlineUs;
+        sample(motion,0,hardware.time);
+        if (!queued) assert(app->owner.release(retained[0]));
+        terminalResult(replacement);
+        const auto& r=*view(replacement).moveContext;
+        assert(r.outcome==ActionOutcome::CANCELLED && r.execution==ActionExecution::NOT_TRANSMITTED && !r.triggerEvidence.txAccepted);
+        assert(hardware.time<deadline && hardware.writes==writes);
+        trigger.unchanged(view(old).moveContext->triggerEvidence);
+        assert(view(old).moveContext->outcome==ActionOutcome::CANCELLED && view(old).moveContext->execution==ActionExecution::ACKNOWLEDGED);
+        MoveRelation relation; copied(replacement,relation);
+        assert(relation.originalOperationId==old && relation.replacementOperationId==replacement);
+        uint32_t next=0; // Possible motion stays interlocked: no ordinary move until a checked stop.
+        assert(axisReserved(*app,1) && !moveBy(Rational(20),PositionUnit::STEPS,next) && !next && hardware.writes==writes);
+        if (!queued) for (unsigned i=1; i<RESULT_SLOTS - OWNER_URGENT_RECORDS; ++i) assert(app->owner.release(retained[i]));
+    }
+}
+// Freshness boundary. Probe::fresh admits a motion sample up to and including the
+// observation age. The sample began after the start ACK, so it is younger than the
+// stored-position witness qualified before the trigger: with the same age policy
+// the witness expires first (UNAVAILABLE), and the sample's own age never decides.
+void testOriginalStoppedFreshnessBoundary() {
+    const uint8_t motion=static_cast<uint8_t>(ESS::StateBlock::MOTION);
+    for (unsigned at=0; at<2; ++at) {
+        fresh(10000); baseline(); const auto old=original(); startOriginal(old);
+        moveReply(old,words({0,4}));
+        stateRead(3,1,0); // ARRIVED, RUNNING clear, after the ACK.
+        const auto& block=app->stateCache.blocks[motion];
+        const auto& witness=findRecord(*app,old)->storedPosition;
+        const uint64_t maxAge=app->observationAgeUs(), sampled=block.observedEarliestUs;
+        assert(maxAge==witness.maximumAgeUs && sampled>view(old).moveContext->triggerEvidence.latestUs && sampled>witness.qualifiedUs);
+        assert(Probe::fresh(block,witness.target,sampled+maxAge,maxAge) && !Probe::fresh(block,witness.target,sampled+maxAge+1,maxAge));
+        const uint64_t expires=witness.qualifiedUs+witness.maximumAgeUs;
+        assert(expires<sampled+maxAge);
+        // Each fake clock read steps time, so stop a few reads short of the expiry.
+        assert(storedPositionCurrent(*app,witness,expires-1) && !storedPositionCurrent(*app,witness,expires));
+        advanceHardware(at ? expires : expires-20*hardware.clockStep);
+        const auto writes=hardware.writes; uint32_t id=77;
+        const auto status=submitPositionInterrupt(old,candidate(),20,true,id);
+        assert(!status && id==77 && hardware.writes==writes && view(old).pending);
+        assert(status.detail==static_cast<int32_t>(at ? Probe::Action::UNAVAILABLE : Probe::Action::ORIGINAL_STOPPED));
+    }
+}
+
 int main(int argc, char** argv) {
     // Host-parser parity consumes the actual production formatter after the
     // same checked reads, original trigger and replacement ACK used above.
@@ -854,5 +934,6 @@ int main(int argc, char** argv) {
     testStopAtReplacementBoundaries(); testCancellationAndUnknownReplies();
     testOriginalFailureConservation(); testWitnessAgeAndImmutableDeadline(); testUnsupportedOriginsAndResultKinds();
     testInvalidationBeforeDispatch(); testNewerStoppedSampleRefuses(); testOwnerResultPressureKeepsAdmissionGuard();
+    testStoppedSampleCancelsAtEveryWaitingPoint(); testOriginalStoppedFreshnessBoundary();
     testPartialEnqueueAndCancelDuringTx(); testConsoleRouteAndRetention();
 }

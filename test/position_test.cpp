@@ -832,6 +832,21 @@ static void testShortMoveEndpointEvidence() {
     Ess::MoveContext untouched; const Saved<Ess::MoveContext> saved(untouched);
     assert(!Ess::prepareMoveRelative(untouched, axis(), nullptr, 12, request(), p, 100, 10000)); saved.check(untouched);
 }
+// K-01: without RUNNING, completion needs the exact endpoint; no tolerance is
+// applied until independent shaft measurements support one. A drive that ends
+// one increment short (as plain serial moves on drive 4 did, wired bench 09)
+// stays unconfirmed, and its report stays visible as observed evidence.
+static void testOneIncrementShortStaysUnconfirmed() {
+    auto c = prepareEndpointMove();
+    for (unsigned i = 0; i < 20 && c.state == ActionState::ACTIVE; ++i) {
+        observeEndpointMove(c, 124);
+        assert(!c.positionMatchEvidence.length && !c.positionConfirmed);
+    }
+    assert(c.state == ActionState::FAILED && c.outcome == ActionOutcome::OBSERVATION_LIMIT);
+    assert(c.completion == ActionCompletion::NOT_OBSERVED && !c.runningObserved && !c.positionMismatch);
+    assert(c.observedPosition == 124 && c.prepared.endpointNative == 125 && c.observedSpeed == 0);
+    assert(c.observationKnown && c.lastObservation.length == 19);
+}
 // K-01: a known contradiction is exposed without failing tested motion.
 static void testRunningCompletionReportsEndpointMismatch() {
     auto far = prepareEndpointMove(); observeEndpointMove(far, 110, 4); observeEndpointMove(far, 200);
@@ -1043,6 +1058,7 @@ int main() {
     testRunningCompletionReportsEndpointMismatch(); testWriteReplyClassification(); testRelativeMoveChecksConsumedReference();
     testOperatingLimitsCommonParity();
     testShortMoveEndpointEvidence();
+    testOneIncrementShortStaysUnconfirmed();
     testOptionalAgePolicy();
     testTypedPositionProfile(); testNativeAbsoluteDoesNotInventDisplacement(); testNativeAbsoluteTargetsAndReadiness();
     testTriggerObservationKeepsUnknownExecution(); testTriggerPreservesFailures();
