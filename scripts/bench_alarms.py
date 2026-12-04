@@ -29,6 +29,7 @@ import bench_velocity as velocity
 
 OWNER = records.FIXTURE["y0_owner"]
 ALARM_DRIVES = (2, 4)              # D15 item 3: drives that have cleared alarm 5 with alarm-clear before.
+OWNER_ALARM_DRIVES = (1, 2, 4)     # D16: with the owner at the bench (--owner-present) a restart-only alarm is allowed.
 RUNNING, ALARM, RELEASED = 4, 8, 16  # 0x0007 motion word bits (p68).
 THRESHOLD_KEY = "filters.deviation-threshold"
 ALARM_THRESHOLD = 1                # Prompt 15's lowest admitted value (A1, A2, A4, A5).
@@ -54,7 +55,8 @@ CASES = {
                assertion="drive 4, Y0 = 1, threshold 1, +2000 at 60 rpm x3: alarm 5; first poll 0 RX; aux1 inactive "
                          "(Y0 on) inside the silence bracket; alarm 5 read >= 2 s after the start ACK"),
     "A2": dict(kind="alarm", owner=False, levels=["drive-reported"],
-               assertion="drive 2 (drive 1 deferred: owner away, D15), threshold 1, the same move x2: alarm 5, silence bracketed"),
+               assertion="drive 2, or drive 1 with the owner present (D16), threshold 1, the same move x2: alarm 5, "
+                         "silence bracketed"),
     "A3": dict(kind="clear-start", levels=["drive-reported", "controller-timestamped"],
                assertion="A1 latched: stop fast, alarm-clear, a start 0.2, 0.5, 1.0 s after the clear's ACK; Y0 off "
                          "edge; whether each start is acted on (threshold 1 re-latches alarm 5 only when motion begins)"),
@@ -320,7 +322,8 @@ def clear_alarm(live) -> dict:
     out["after"] = {k: s.get(k) for k in ("motion", "alarm", "speed")} if s else None
     if s is None or s["alarm"] or s["motion"] & ALARM:
         prepared_stop(live)
-        raise probe.BenchError("alarm on drive %d not cleared by alarm-clear; the run stops (D15)" % live.address)
+        raise probe.BenchError("alarm on drive %d not cleared by alarm-clear; the run stops (a restart may be needed)"
+                               % live.address)
     time.sleep(1.1)  # HW-15 (wired bench 16 A3): accepted alarm-clear bytes start the 1 s enable wait.
     if s["motion"] & RUNNING:
         out["reconcile"] = prepared_stop(live).get("outcome")
@@ -406,9 +409,15 @@ def alarm_edges(trial: dict, polarity: int) -> dict:
 # --------------------------------------------------------------------------
 # Cases
 
+def alarm_drives(args) -> tuple:
+    """Drives that may latch alarm 5: drive 1 has no alarm-clear record, so it
+    needs the owner present for a possible restart (D16)."""
+    return OWNER_ALARM_DRIVES if getattr(args, "owner_present", False) else ALARM_DRIVES
+
+
 def case_regression(live, out):
-    if live.address not in ALARM_DRIVES:
-        out["not_run"] = "alarm 5 only on drives 2 and 4 (D15)"
+    if live.address not in alarm_drives(live.args):
+        out["not_run"] = "alarm 5 only on drives %s" % (alarm_drives(live.args),)
         return out
     base = tuning.baseline_value(live, THRESHOLD_KEY)
     write(live, THRESHOLD_KEY, 8)
@@ -450,8 +459,8 @@ def case_regression(live, out):
 
 def case_alarm(live, cid, out):
     case = CASES[cid]
-    if live.address not in ALARM_DRIVES:
-        out["not_run"] = "alarm 5 only on drives 2 and 4 (D15)"
+    if live.address not in alarm_drives(live.args):
+        out["not_run"] = "alarm 5 only on drives %s" % (alarm_drives(live.args),)
         return out
     if case.get("owner") and live.address != OWNER:
         out["not_run"] = "Y0 timing needs drive 4"
@@ -948,7 +957,7 @@ def plan(args, baseline, facts_):
                 "R2: position limits set 2000 1706667 100 case q05; move relative 12800 steps native 900|2000 configured; "
                 "read state every 50 ms for 3 s; stop fast on persistent RUNNING",
                 "restoration: stop fast, alarm-clear/enable if needed, position limits default, the plan"]
-    bounds = {"address": address, "alarm_drives": list(ALARM_DRIVES), "alarm_move": [ALARM_STEPS, ALARM_RPM],
+    bounds = {"address": address, "alarm_drives": list(alarm_drives(args)), "alarm_move": [ALARM_STEPS, ALARM_RPM],
               "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "q05": dict(Q05),
               "exposure": "finite moves end by themselves; a creep or persistent RUNNING ends with stop fast within 2 s "
                           "of the failed stop's terminal; free shaft (D11)"}

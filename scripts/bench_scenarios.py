@@ -193,6 +193,8 @@ def arguments(argv=None):
     parser.add_argument('--c1-rows', nargs='+', help='velocity-jog-pv C1: RAMP:SIGN rows to run (a resumed run), default all four')
     parser.add_argument('--fields', nargs='+', help='control-tuning T5/T6: only these gain fields (a resumed run)')
     parser.add_argument('--delays', nargs='+', type=float, help='alarms-failures A3: starts after the alarm-clear ACK (s)')
+    parser.add_argument('--owner-present', action='store_true',
+                        help='alarms-failures: the owner is at the bench (D16); alarm 5 may also run on drive 1')
     parser.add_argument('--terminals', nargs='+', choices=records.TERMINALS,
                         help='status-mapping: terminals in order (default x0 x1 x2 x3)')
     parser.add_argument('--filter-value', type=int, help='input-timing: input-filter coefficient for the run')
@@ -275,7 +277,7 @@ def arguments(argv=None):
                           (args.c4_rpm, ('velocity-jog-pv',)),
                           (args.c1_rows, ('velocity-jog-pv',)),
                           (args.fields, ('control-tuning',)),
-                          (args.delays, ('alarms-failures',)),
+                          (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures',)),
                           (args.terminals, ('status-mapping',)), (args.mapping_cases, ('status-mapping',)),
                           (args.filter_value, ('input-timing',)), (args.widths, ('input-timing', 'stop-inputs')),
                           (args.function, ('stop-inputs',)), (args.deceleration, ('stop-inputs',)),
@@ -676,8 +678,8 @@ def _folder_arguments(parser, args):
         if args.address not in records.FIXTURE['input_drives']:
             parser.error('alarms-failures runs on drive 1, 2 or 4')
         alarm = {c for c in args.cases if bench_alarms.CASES[c]['kind'] in ('regression', 'alarm', 'clear-start', 'velocity-alarm')}
-        if alarm and args.address not in bench_alarms.ALARM_DRIVES:
-            parser.error('alarm 5 runs on drives 2 and 4 only (D15 safeguard for prompt 16)')
+        if alarm and args.address not in bench_alarms.alarm_drives(args):
+            parser.error('alarm 5 runs on drives 2 and 4 only; drive 1 needs --owner-present (D16)')
         if args.repetitions is not None and not 1 <= args.repetitions <= 5:
             parser.error('alarms-failures --repetitions sets the A1/A2 trials within 1..5')
         if args.delays is not None and (len(args.delays) > 6 or any(not 0 <= d <= 2.0 for d in args.delays)):
