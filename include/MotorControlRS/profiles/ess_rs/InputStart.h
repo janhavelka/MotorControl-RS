@@ -44,7 +44,10 @@ enum class InputStartOutcome : uint8_t {
     NO_START,            ///< No change through the hold, the release and the post-release window.
     UNATTRIBUTED_MOTION, ///< Change before the edge, or with the edge outside the armed window.
     SECOND_START,        ///< RUNNING reported again after the first completion.
-    STOPPED,             ///< A stop was recorded; a stopped state and the post-release window followed.
+    /** A stop was recorded; a stopped state and the post-release window followed.
+     * The stop observation is valid; the start evidence is reported separately
+     * (InputStartResult::start, missing) and may be absent. */
+    STOPPED,
     DRIVE_FAULT,         ///< A sample reported alarm, release or a soft limit.
     TRANSPORT_ERROR,     ///< The application could no longer sample the drive.
     DEADLINE,            ///< The armed window closed before the context could conclude.
@@ -52,6 +55,13 @@ enum class InputStartOutcome : uint8_t {
 };
 /// Start of motion seen in a sample after the source edge (RUNNING or a position change).
 enum class InputStartExecution : uint8_t { NOT_OBSERVED, OBSERVED };
+/** Start evidence, kept apart from the outcome so a STOPPED (or DEADLINE)
+ * conclusion cannot hide it. NOT_EVALUATED: no source ON was noted, or no checked
+ * sample requested at or after it was consumed. OBSERVED: a change after the ON
+ * with every attribution witness held. NONE_SEEN: a NO_START conclusion (complete
+ * window, every witness, no change). UNCONFIRMED: sampled after the ON, but a
+ * witness is missing or the window ended (stop, deadline) before a change was seen. */
+enum class InputStartEvidence : uint8_t { NOT_EVALUATED, OBSERVED, UNCONFIRMED, NONE_SEEN };
 /** Completion evidence, separate from execution. "Stopped" is the drive's own
  * standstill report: RUNNING clear and speed word 0 (a sample without RUNNING but
  * with speed is still moving; wired bench 09). FINITE_STOPPED: stopped with a
@@ -195,6 +205,7 @@ struct InputStartContext {
     int32_t baselinePosition = 0, lastPosition = 0, completedPosition = 0;
     bool inputObserved = false;      ///< The input read active in a sample after the ON.
     uint64_t inputObservedUs = 0;
+    bool sampledAfterEdge = false;   ///< A checked sample requested at or after the ON was consumed.
     bool changeObserved = false, changeAfterEdge = false, runningObserved = false;
     uint64_t changeStartUs = 0, changeEndUs = 0; ///< First-change bracket.
     bool completed = false, homedObserved = false;
@@ -218,6 +229,7 @@ struct InputStartResult {
     ActionState state = ActionState::EMPTY;
     InputStartOutcome outcome = InputStartOutcome::NONE;
     InputStartExecution execution = InputStartExecution::NOT_OBSERVED;
+    InputStartEvidence start = InputStartEvidence::NOT_EVALUATED;
     InputStartCompletion completion = InputStartCompletion::NOT_OBSERVED;
     InputStartFurther further = InputStartFurther::NOT_EVALUATED;
     uint16_t missing = 0;
@@ -244,8 +256,9 @@ struct InputStartResult {
 Status prepareInputStart(InputStartContext& output, const InputStartPrerequisites&, uint32_t operationId,
                          const InputStartOptions&, uint64_t nowUs) noexcept;
 /** Note one application-commanded source edge (ON active=true, OFF false) at its
- * controller time. A second ON is refused with the context unchanged; an ON
- * outside the armed window is kept and makes any later change unattributed. */
+ * controller time. A second ON, or an ON after a recorded stop, is refused with
+ * the context unchanged; an ON outside the armed window is kept and makes any
+ * later change unattributed. */
 Status noteInputStartSource(InputStartContext&, uint64_t atUs, bool active) noexcept;
 /** Next work; repeated calls yield the same sample until it is consumed. Never a write. */
 Status nextInputStart(const InputStartContext&, uint64_t nowUs, PreparedInputStart& output) noexcept;

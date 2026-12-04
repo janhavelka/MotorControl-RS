@@ -275,7 +275,8 @@ void testStopFaultTransportDeadline() {
       r.time(); assert(r.c.state == ActionState::ACTIVE); // Not at the stop acknowledgement.
       r.wait(40000); r.sample(STOPPED_WORD, 1100); r.settle(1100);
       const auto x = r.result();
-      assert(x.outcome == InputStartOutcome::STOPPED && x.stopId == 77 && x.stoppedAfterStop && x.execution == InputStartExecution::OBSERVED); }
+      assert(x.outcome == InputStartOutcome::STOPPED && x.stopId == 77 && x.stoppedAfterStop && x.execution == InputStartExecution::OBSERVED);
+      assert(x.start == InputStartEvidence::OBSERVED && !x.missing); } // A stop after a witnessed start.
     { Run r; armToEdge(r); r.wait(40000); r.sample(RUNNING_WORD, 900, 0, false, 5);
       assert(r.c.outcome == InputStartOutcome::DRIVE_FAULT); }
     { Run r; armToEdge(r);
@@ -307,6 +308,70 @@ void testHomeAndVelocityEffects() {
       InputStartEvent stop; stop.kind = InputStartEventKind::STOP; stop.operationId = OP; stop.stopId = 5;
       assert(advanceInputStart(r.c, stop, r.now)); r.wait(40000); r.sample(STOPPED_WORD, 1500); r.settle(1500);
       assert(r.c.outcome == InputStartOutcome::STOPPED && r.result().completion == InputStartCompletion::VELOCITY_STOPPED); }
+}
+// Review A2-F8: STOPPED is a valid stop observation; the start evidence beside it
+// is judged from the witnesses and never implied by the outcome.
+void testStoppedKeepsStartEvidence() {
+    const auto stop = [](Run& r, uint32_t id) {
+        InputStartEvent e = r.event(InputStartEventKind::STOP); e.stopId = id; assert(advanceInputStart(r.c, e, r.now));
+    };
+    { // Stop before any start evidence: recorded while armed, before the ON.
+        Run r; r.sample(STOPPED_WORD, 500); r.wait(40000); stop(r, 31);
+        assert(!noteInputStartSource(r.c, r.now, true) && !r.c.sourceOns); // No ON after the stop.
+        r.wait(40000); r.sample(STOPPED_WORD, 500); r.time(); assert(r.c.state == ActionState::ACTIVE);
+        r.settle(500);
+        const auto x = r.result();
+        assert(x.outcome == InputStartOutcome::STOPPED && x.state == ActionState::SUCCEEDED && x.stoppedAfterStop && x.stopId == 31);
+        assert(x.start == InputStartEvidence::NOT_EVALUATED && x.execution == InputStartExecution::NOT_OBSERVED);
+        assert((x.missing & INPUT_START_MISSING_SOURCE_EDGE) && !x.sourceCommanded);
+    }
+    { // Stop after the ON, before any change: the window was cut short, so no start is excluded.
+        Run r; armToEdge(r); r.wait(40000); r.sample(STOPPED_WORD, 500); stop(r, 32); r.off();
+        r.wait(40000); r.sample(STOPPED_WORD, 500); r.settle(500);
+        const auto x = r.result();
+        assert(x.outcome == InputStartOutcome::STOPPED && !x.missing && x.execution == InputStartExecution::NOT_OBSERVED);
+        assert(x.start == InputStartEvidence::UNCONFIRMED && x.start != InputStartEvidence::NONE_SEEN);
+    }
+    { // Stop during an incomplete observation: a lost sample before the change.
+        Run r; armToEdge(r); r.lost(); r.wait(40000); r.sample(RUNNING_WORD, 800); stop(r, 33); r.off();
+        r.wait(40000); r.sample(STOPPED_WORD, 1000); r.settle(1000);
+        const auto x = r.result();
+        assert(x.outcome == InputStartOutcome::STOPPED && x.execution == InputStartExecution::OBSERVED);
+        assert(x.start == InputStartEvidence::UNCONFIRMED && (x.missing & INPUT_START_MISSING_SAMPLE));
+    }
+    { // The other outcomes carry the same field.
+        Run r; armToEdge(r); r.wait(40000); r.sample(STOPPED_WORD, 500); r.off(); r.settle(500);
+        assert(r.result().outcome == InputStartOutcome::NO_START && r.result().start == InputStartEvidence::NONE_SEEN);
+        Run a; armToEdge(a); moveAndRelease(a); a.settle(1500);
+        assert(a.result().outcome == InputStartOutcome::ATTRIBUTED && a.result().start == InputStartEvidence::OBSERVED);
+        Run f; armToEdge(f); // Ended before any sample after the ON.
+        assert(advanceInputStart(f.c, f.event(InputStartEventKind::FAULT), f.now));
+        assert(f.result().outcome == InputStartOutcome::TRANSPORT_ERROR && f.result().start == InputStartEvidence::NOT_EVALUATED);
+    }
+}
+// RUNNING clears while the speed word decays (wired bench 09, A6d). The standstill
+// guard only delays the completion to the first speed-0 sample; when the armed
+// window closes inside the tail the outcome is DEADLINE with the start evidence
+// kept and no completion, never a completion invented from RUNNING alone.
+void testRunningClearsBeforeSpeedZero() {
+    { Run r; armToEdge(r); r.wait(40000); r.sample(RUNNING_WORD, 900, 0, false, 0, 0, 60);
+      r.wait(40000); r.sample(0, 1400, 0, false, 0, 0, 40); r.off();
+      r.wait(40000); r.sample(0, 1480, 0, false, 0, 0, 12);
+      assert(!r.c.completed);
+      r.wait(40000); r.sample(0, 1500); assert(r.c.completed && r.c.completedPosition == 1500);
+      r.settle(1500);
+      const auto x = r.result();
+      assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.positionMatches && x.further == InputStartFurther::NONE_SEEN); }
+    { auto o = options(); o.windowUs = 400000; Run r(facts(), o); armToEdge(r);
+      r.wait(40000); r.sample(RUNNING_WORD, 900, 0, false, 0, 0, 60); r.off();
+      uint16_t speed = 40;
+      while (r.now < r.c.windowEndUs) { r.wait(40000); r.sample(0, 1400 + speed, 0, false, 0, 0, speed); if (speed > 1) speed -= 1; }
+      PreparedInputStart w; assert(nextInputStart(r.c, r.now, w) && w.kind == InputStartWork::CONCLUDE);
+      r.time();
+      const auto x = r.result();
+      assert(x.outcome == InputStartOutcome::DEADLINE && x.state == ActionState::FAILED && !x.missing);
+      assert(x.start == InputStartEvidence::OBSERVED && x.execution == InputStartExecution::OBSERVED);
+      assert(x.completion == InputStartCompletion::NOT_OBSERVED && !x.positionMatches && x.positionKnown); }
 }
 } // namespace
 
@@ -366,6 +431,8 @@ int main() {
     testNoStartAndRepeatedEndpoint();
     testStopFaultTransportDeadline();
     testHomeAndVelocityEffects();
+    testStoppedKeepsStartEvidence();
+    testRunningClearsBeforeSpeedZero();
     std::puts("input_start: PASS");
     return 0;
 }

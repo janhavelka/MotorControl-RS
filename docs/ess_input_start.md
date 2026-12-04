@@ -284,14 +284,23 @@ tolerance (`position_matches`).
 | `no_start` | No change through the hold, the release and the post-release window |
 | `unattributed_motion` | A change before the edge, or with the edge outside the armed window |
 | `second_start` | RUNNING reported again after the first completion (during the hold or after the falling edge) |
-| `stopped` | A stop was recorded by its stop ID; a stopped sample and the post-release window followed |
+| `stopped` | A stop was recorded by its stop ID; a stopped sample and the post-release window followed. The start evidence is in `start`, not implied |
 | `drive_fault` | A sample reported alarm, release or a soft limit |
 | `transport_error` | Sampling could not continue (bus recovery required) |
 | `deadline` | The armed window closed first |
 | `cancelled` | Disarm, a settings or wiring change, `useaddr`, a group change, rebinding or recovery |
 
 Execution (start observed) and completion (`finite_stopped`, `homed`,
-`velocity_stopped`) are separate fields. `further` says whether a further start
+`velocity_stopped`) are separate fields. `start` judges the start evidence from
+the witnesses whatever the outcome (review A2-F8): `observed` (a change after
+the ON with every witness), `unconfirmed` (sampled after the ON, but a witness is
+missing or a stop or the deadline ended the window before a change),
+`not_evaluated` (no ON, or no sample after it) and `none_seen` (only with
+`no_start`). A `stopped` result therefore keeps a valid stop observation without
+claiming the start. Standstill needs RUNNING clear and speed word 0: a speed
+tail after RUNNING clears delays the completion to the first speed-0 sample,
+and an armed window that closes inside the tail ends `deadline` with `start`
+kept and no completion. `further` says whether a further start
 is excluded: `none_seen`, `seen`, or `not_excluded` for an endpoint already
 reached, where a repeated start shows no position change, and for a position
 change at standstill after the completion. A repeated absolute
@@ -305,7 +314,10 @@ another trigger or write.
 A stop request quiesces every bench output before its admission, as every stop
 does. A stop of an armed drive is recorded by its stop ID; the context ends
 `stopped` once a stopped state is read and the post-release window has passed,
-not at the stop acknowledgement. `disarm ID` closes observation (contexts
+not at the stop acknowledgement. A stop recorded before the trigger ends the
+start's eligibility: the trigger is refused (`L4`, member stopped since arming)
+before any port call, the context refuses a later ON, and the result is
+`stopped` with `start` `not_evaluated`. `disarm ID` closes observation (contexts
 `cancelled`), releases the reservation and turns the owned output off if it is
 still on. It neither stops a drive nor changes an assignment, so it does not
 prevent a later start from another source or a later `bench on`; removing

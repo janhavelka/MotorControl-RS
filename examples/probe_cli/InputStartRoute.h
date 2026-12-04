@@ -266,6 +266,16 @@ inline const char* inputStartCompletionName(MotorControlRS::ESS_RS::InputStartCo
     }
     return "unknown";
 }
+inline const char* inputStartEvidenceName(MotorControlRS::ESS_RS::InputStartEvidence start) {
+    using S = MotorControlRS::ESS_RS::InputStartEvidence;
+    switch (start) {
+    case S::NOT_EVALUATED: return "not_evaluated";
+    case S::OBSERVED: return "observed";
+    case S::UNCONFIRMED: return "unconfirmed";
+    case S::NONE_SEEN: return "none_seen";
+    }
+    return "unknown";
+}
 inline const char* inputStartFurtherName(MotorControlRS::ESS_RS::InputStartFurther further) {
     using F = MotorControlRS::ESS_RS::InputStartFurther;
     switch (further) {

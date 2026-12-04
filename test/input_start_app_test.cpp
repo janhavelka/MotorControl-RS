@@ -658,6 +658,24 @@ void testStopOfInputStartedMotion() {
     assert(session().members[0].stopId == stopId && !std::strcmp(session().members[0].stopResult, "confirmed"));
     assert(bench.onCalls == 1 && drives[1].regs[0x0044] == 7); // Assignment unchanged: removal stays explicit.
 }
+// Review A2-F8: a stop recorded while armed ends the start's eligibility. The
+// trigger is refused before any port call, and the context ends STOPPED with
+// the start never evaluated instead of running to its deadline.
+void testStopWhileArmedRefusesTheOn() {
+    fresh(); selectedFacts(1);
+    const auto id = arm("x3 relative 1000 60");
+    command("@50 stop normal\n"); contains("\"result\":\"accepted\"");
+    const auto stopId = latest();
+    runUntil([] { return !std::strcmp(session().members[0].stopResult, "confirmed"); });
+    command("@21 arm trigger " + std::to_string(id) + " mosfet2 200\n"); contains("\"result\":\"accepted\"");
+    runUntil([] { return session().phase != Phase::TRIGGERING; });
+    assert(!session().admitted && !std::strcmp(session().decisionReason, "member stopped since arming"));
+    assert(!bench.onCalls && !count(isStart));
+    done();
+    assert(result().outcome == Outcome::STOPPED && result().stopId == stopId && result().stoppedAfterStop);
+    assert(result().start == ESS::InputStartEvidence::NOT_EVALUATED && !result().sourceCommanded);
+    assert((result().missing & ESS::INPUT_START_MISSING_SOURCE_EDGE) && !bench.onCalls);
+}
 // Review A2-F10: a disarm while the staging frame is on the wire reports the stage
 // session's own execution evidence, not NOT_TRANSMITTED.
 void testDisarmDuringStagingReportsTheStageEvidence() {
@@ -1340,6 +1358,7 @@ int main() {
     testLineIsolationTruthTable();
     testReadAgeBackstop();
     testStopOfInputStartedMotion();
+    testStopWhileArmedRefusesTheOn();
     testDisarmDuringStagingReportsTheStageEvidence();
     testDisarmAndStuckPort();
     testInvalidation();

@@ -50,12 +50,15 @@ for row in rows:
             mutations += [lambda r, i=index: r["session"]["members"][i]["result"].update(missing=["spacing"]),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(change_end_us=0),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(execution="not_observed"),
+                          lambda r, i=index: r["session"]["members"][i]["result"].update(start="unconfirmed"),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(position_change=999)]
         if result["outcome"] == "indeterminate":
             mutations += [lambda r, i=index: r["session"]["members"][i]["result"].update(missing=[]),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(state="succeeded")]
         if result["outcome"] == "stopped":
-            mutations += [lambda r, i=index: r["session"]["members"][i]["result"].update(stopped_after_stop=False)]
+            mutations += [lambda r, i=index: r["session"]["members"][i]["result"].update(stopped_after_stop=False),
+                          lambda r, i=index: r["session"]["members"][i]["result"].update(start="none_seen"),
+                          lambda r, i=index: r["session"]["members"][i]["result"].update(start="sideways")]
         mutations += [lambda r, i=index: r["session"]["members"][i]["result"].update(effect="velocity_run",
                                                                                       completion="finite_stopped")]
     for mutate in mutations:

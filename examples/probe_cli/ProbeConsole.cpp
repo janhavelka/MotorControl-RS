@@ -1403,9 +1403,9 @@ bool inputStartResult(char* out, std::size_t size, std::size_t& used, const Ess:
     if (!append(out, size, used, ",\"result\":{\"known\":%s", boolean(known))) return false;
     if (!known) return append(out, size, used, "}");
     bool fits = append(out, size, used,
-        ",\"effect\":\"%s\",\"state\":\"%s\",\"outcome\":\"%s\",\"execution\":\"%s\",\"completion\":\"%s\",\"further\":\"%s\",\"missing\":[",
+        ",\"effect\":\"%s\",\"state\":\"%s\",\"outcome\":\"%s\",\"execution\":\"%s\",\"start\":\"%s\",\"completion\":\"%s\",\"further\":\"%s\",\"missing\":[",
         inputStartEffectName(r.effect), inputActionState(r.state), inputStartOutcomeName(r.outcome),
-        r.execution == Ess::InputStartExecution::OBSERVED ? "observed" : "not_observed",
+        r.execution == Ess::InputStartExecution::OBSERVED ? "observed" : "not_observed", inputStartEvidenceName(r.start),
         inputStartCompletionName(r.completion), inputStartFurtherName(r.further));
     bool first = true;
     for (std::size_t bit = 0; fits && bit < sizeof(INPUT_START_MISSING_NAMES) / sizeof(INPUT_START_MISSING_NAMES[0]); ++bit)

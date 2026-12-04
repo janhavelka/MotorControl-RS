@@ -1327,9 +1327,14 @@ void decideTrigger(App& a, uint64_t now) {
     // its position changed or its speed is nonzero since arming; a context that already
     // concluded or expired (also during the interlock reads) cannot be attributed. Any
     // such participant refuses before any port call.
+    // A stop recorded since arming ends the start's eligibility: the context refuses
+    // an ON after a stop, so the port is never called for it.
     for (uint8_t i = 0; i < v.count; ++i) {
         const auto& context = s.members[i].context;
-        if (context.state == MotorControlRS::ActionState::ACTIVE) continue;
+        if (context.state == MotorControlRS::ActionState::ACTIVE && !context.stopRequested) continue;
+        if (context.state == MotorControlRS::ActionState::ACTIVE) {
+            refuseTrigger(a, "L4", v.members[i].address, "member stopped since arming"); return;
+        }
         refuseTrigger(a, "L4", v.members[i].address,
             context.outcome == ESS::InputStartOutcome::UNATTRIBUTED_MOTION ? "member changed since arming (position or speed)" :
             "member context concluded before the ON");

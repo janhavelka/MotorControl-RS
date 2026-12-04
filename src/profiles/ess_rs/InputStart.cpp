@@ -91,6 +91,9 @@ void consume(InputStartContext& c, const InputStartSample& s, int32_t position, 
     const bool changed = inMotion || position != reference;
     bool inputActive = false;
     inputStartLevel(s.words[2], p.terminal, p.polarity, p.statusMapping, inputActive);
+    // A stop recorded before the ON concludes STOPPED like any other stop (start NOT_EVALUATED).
+    if (c.stopRequested && s.requestUs >= c.stopUs && !inMotion) c.stoppedAfterStop = true;
+    if (released(c) && s.requestUs >= releaseReference(c) && c.samplesAfterRelease != UINT32_MAX) ++c.samplesAfterRelease;
     if (s.preEdge) {
         c.preEdgeKnown = true; c.preEdge = s;
         c.preEdgeMatched = !changed && !inputActive && !speed;
@@ -105,8 +108,7 @@ void consume(InputStartContext& c, const InputStartSample& s, int32_t position, 
         else c.unchangedRequestUs = s.requestUs;
         return;
     }
-    if (c.stopRequested && s.requestUs >= c.stopUs && !inMotion) c.stoppedAfterStop = true;
-    if (released(c) && s.requestUs >= releaseReference(c) && c.samplesAfterRelease != UINT32_MAX) ++c.samplesAfterRelease;
+    if (s.requestUs >= c.onUs) c.sampledAfterEdge = true;
     if (inputActive && !c.inputObserved) { c.inputObserved = true; c.inputObservedUs = s.requestUs; }
     if (changed && c.sourceOutsideWindow) {
         finish(c, InputStartOutcome::UNATTRIBUTED_MOTION, nowUs, "change with the source edge outside the armed window"); return;
@@ -205,6 +207,8 @@ Status noteInputStartSource(InputStartContext& c, uint64_t atUs, bool active) no
     if (c.state != ActionState::ACTIVE) return invalid(InputStartError::INVALID_STATE, "input start is not active");
     if (active) {
         if (c.sourceOns) return invalid(InputStartError::SECOND_SOURCE_ON, "one source ON per arm");
+        // The stop is the release reference; a start after it cannot be observed against it.
+        if (c.stopRequested) return invalid(InputStartError::INVALID_STATE, "stop recorded before the ON");
         c.sourceOns = 1; c.sourceActive = true; c.onUs = atUs;
         c.sourceOutsideWindow = atUs < c.armedUs || atUs > c.windowEndUs;
         return Ok();
@@ -307,6 +311,10 @@ Status getInputStart(const InputStartContext& c, InputStartResult& out) noexcept
     r.effect = c.effect; r.state = c.state; r.outcome = c.outcome; r.status = c.status;
     r.missing = c.state == ActionState::ACTIVE ? attributionMissing(c) : c.missing;
     r.execution = c.changeObserved ? InputStartExecution::OBSERVED : InputStartExecution::NOT_OBSERVED;
+    // Judged from the witnesses themselves, whatever the outcome (review A2-F8).
+    r.start = !c.sampledAfterEdge ? InputStartEvidence::NOT_EVALUATED :
+        c.outcome == InputStartOutcome::NO_START ? InputStartEvidence::NONE_SEEN :
+        c.changeObserved && !attributionMissing(c) ? InputStartEvidence::OBSERVED : InputStartEvidence::UNCONFIRMED;
     if (c.completed)
         r.completion = c.effect == InputStartEffect::VELOCITY_RUN ? InputStartCompletion::VELOCITY_STOPPED :
             c.effect == InputStartEffect::HOME_COMPLETION && c.homedObserved ? InputStartCompletion::HOMED :

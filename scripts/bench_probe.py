@@ -537,6 +537,7 @@ INPUT_START_OUTCOMES = ("none", "attributed", "indeterminate", "no_start", "unat
 INPUT_START_EFFECTS = ("displacement", "endpoint", "home_completion", "velocity_run")
 INPUT_START_COMPLETIONS = ("not_observed", "finite_stopped", "homed", "velocity_stopped")
 INPUT_START_FURTHER = ("not_evaluated", "none_seen", "seen", "not_excluded")
+INPUT_START_EVIDENCE = ("not_evaluated", "observed", "unconfirmed", "none_seen")
 INPUT_START_MISSING = ("pre_edge_sample", "sample_lost", "spacing", "overwrite", "serial_start", "isolation",
                        "generation", "source_edge", "change_after_edge", "input_before_edge", "running_not_sampled")
 INPUT_START_ROWS = ("L1", "L2", "L3", "L4", "L5", "L6", "L7", "M")
@@ -2736,8 +2737,8 @@ class Console:
                 continue
             require(result.get("effect") in INPUT_START_EFFECTS and result.get("state") in ("active", "succeeded", "failed") and
                     result.get("outcome") in INPUT_START_OUTCOMES and result.get("execution") in ("observed", "not_observed") and
-                    result.get("completion") in INPUT_START_COMPLETIONS and result.get("further") in INPUT_START_FURTHER,
-                    "invalid result vocabulary")
+                    result.get("completion") in INPUT_START_COMPLETIONS and result.get("further") in INPUT_START_FURTHER and
+                    result.get("start") in INPUT_START_EVIDENCE, "invalid result vocabulary")
             missing = result.get("missing")
             require(isinstance(missing, list) and len(set(missing)) == len(missing) and all(m in INPUT_START_MISSING for m in missing),
                     "invalid missing witnesses")
@@ -2747,6 +2748,11 @@ class Console:
                     "only attributed, no-start and stopped results succeed")
             if outcome in ("attributed", "no_start"):
                 require(not missing and result.get("source_commanded") is True, "attribution with a missing witness or no edge")
+            # Review A2-F8: start evidence is reported apart from the outcome.
+            require((result["start"] == "observed") <= (not missing and result["execution"] == "observed"),
+                    "observed start with a missing witness or no change")
+            require((outcome == "attributed") <= (result["start"] == "observed") and
+                    (result["start"] == "none_seen") == (outcome == "no_start"), "start evidence differs from its outcome")
             if outcome == "attributed":
                 require(result["execution"] == "observed" and result.get("change_observed") is True and
                         result["change_start_us"] <= result["change_end_us"] and result["change_end_us"] > result["on_us"],
