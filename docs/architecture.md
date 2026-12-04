@@ -216,6 +216,7 @@ register-oriented helpers are not mandatory public operations for every drive.
 | --- | --- |
 | Request validation | `validateReadRegistersRequest`, `validateWriteSingleRegisterRequest`, `validateWriteMultipleRegistersRequest`; return diagnostic `Status` |
 | Generic builders | `buildReadRegisters`, `buildWriteSingleRegister`, `buildWriteMultipleRegisters`; return frame length or zero |
+| D8 experiment read | `validateExperimentReadRequest`, `buildExperimentRead`: only the ledger's exact read-only windows (`0x003B/2`); the ordinary read map is unchanged |
 | Full response validation | `validateReadResponseExpected` with expected address/count and structured failure reason |
 | Checked generic parsing | `parseRegister`, `parseRegisters`, `parseWriteSingleRegister`, `parseWriteMultipleRegisters` |
 | Typed reads | `buildReadIdentity` / `parseIdentity`, `buildReadMotorStatus` / `parseMotorStatus` |

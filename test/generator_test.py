@@ -113,7 +113,7 @@ class WriteWindowValidation(unittest.TestCase):
         # Wired bench 13 W0a promoted the PT pairs; no experiment table remains.
         rows = catalogue.expand(SOURCE)
         header = catalogue.access_header(SOURCE, rows)
-        self.assertNotIn("Experiment", header)
+        self.assertNotIn("Experiment", header.split("isExperimentRead")[0])
         production = header.split("canWriteMultiple")[1].split("hasWriteMultipleCount")[0]
         for n in range(16):
             self.assertIn("(start == 0x%04X && count == 2)" % (0x0060 + 6 * n), production)
@@ -126,6 +126,39 @@ class WriteWindowValidation(unittest.TestCase):
     def test_missing_pair_disposition(self):
         self.rejected(lambda d: next(r for r in d["registers"] if r["name"] == "HOMING_OFFSET").pop("write_constraint"))
         self.rejected(lambda d: next(g for g in d["indexed_groups"] if g["name"] == "POSITION_SEGMENT")["templates"][0].pop("write_constraint"))
+
+
+class ExperimentReadValidation(unittest.TestCase):
+    """D8 read-only windows stay exact and never widen ordinary access."""
+
+    def rejected(self, change):
+        data = copy.deepcopy(SOURCE)
+        change(data)
+        with self.assertRaises(ValueError):
+            catalogue.validate(data, catalogue.expand(data))
+
+    def test_ledger_window_and_outputs(self):
+        self.assertEqual([(w["start"], w["count"], w["decision"]) for w in SOURCE["experiment_reads"]],
+                         [("0x003B", 2, "D8")])
+        rows = catalogue.expand(SOURCE)
+        header = catalogue.access_header(SOURCE, rows)
+        self.assertIn("(start == 0x003B && count == 2)", header.split("isExperimentRead")[1])
+        flags = catalogue.access_flags(rows)
+        self.assertEqual((flags[0x003B], flags[0x003C]), (0, 0))
+        self.assertIn("EXPERIMENT_READS = ((59, 2),)", catalogue.bench_access(SOURCE, rows))
+
+    def test_only_unspecified_documented_words(self):
+        for start, count in (("0x0000", 1), ("0x003A", 2), ("0x003B", 3), ("0x003D", 1), ("0x0122", 2),
+                             ("0x00BF", 1), ("0xFFFF", 1)):
+            with self.subTest(start=start, count=count):
+                self.rejected(lambda d: d["experiment_reads"][0].update(start=start, count=count))
+
+    def test_decision_source_and_bounds(self):
+        for change in (dict(decision="D4"), dict(pages=[]), dict(pages=[80]), dict(evidence=" "),
+                       dict(count=0), dict(count=17), dict(count=True)):
+            with self.subTest(change=change):
+                self.rejected(lambda d: d["experiment_reads"][0].update(change))
+        self.rejected(lambda d: d["experiment_reads"].append(d["experiment_reads"][0]))
 
 
 if __name__ == "__main__":

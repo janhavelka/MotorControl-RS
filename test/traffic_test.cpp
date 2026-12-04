@@ -88,6 +88,18 @@ void decode() {
     assert(Ess::decodeTraffic(rx, &tx, decoded) && decoded.wordCount == 0);
     tx.complete = false; assert(!Ess::decodeTraffic(tx, nullptr, decoded));
     rx.kind = TrafficKind::END; assert(Ess::decodeTraffic(rx, &tx, decoded).code == Err::UNSUPPORTED);
+    // The D8 experiment window decodes from passive copies; other 0x003B reads do not.
+    tx = record(TrafficKind::TX, PROBE, sizeof(PROBE));
+    tx.length = static_cast<uint16_t>(Ess::buildExperimentRead(4, 0x3B, 2, tx.bytes, sizeof(tx.bytes)));
+    assert(tx.length == 8 && Ess::decodeTraffic(tx, nullptr, decoded) && decoded.start == 0x3B && decoded.count == 2);
+    const uint8_t collision[] = {4, 3, 4, 0, 200, 0, 50};
+    rx = record(TrafficKind::RX, collision, sizeof(collision) + 2);
+    const uint16_t crc3 = Ess::calcCrc16(rx.bytes, sizeof(collision));
+    rx.bytes[7] = static_cast<uint8_t>(crc3); rx.bytes[8] = static_cast<uint8_t>(crc3 >> 8);
+    assert(Ess::decodeTraffic(rx, &tx, decoded) && decoded.wordCount == 2 && decoded.words[0] == 200 && decoded.words[1] == 50);
+    tx.bytes[5] = 1; const uint16_t crc4 = Ess::calcCrc16(tx.bytes, 6);
+    tx.bytes[6] = static_cast<uint8_t>(crc4); tx.bytes[7] = static_cast<uint8_t>(crc4 >> 8);
+    assert(Ess::decodeTraffic(tx, nullptr, decoded).code == Err::UNSUPPORTED);
 }
 struct Fake {
     uint64_t now = 0, txEnd = 0;

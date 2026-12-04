@@ -713,9 +713,63 @@ void testPromotedPairWindows() {
         assert(validateWriteSingleRegisterRequest(4, reg, 1).code == Err::UNSUPPORTED);
 }
 
+// D8 experiment read of 0x003B/2 (function PDF physical page 73). The ordinary
+// map still refuses both words; only the exact window builds; no write admits.
+void testExperimentRead() {
+    uint8_t frame[8] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+    uint8_t expected[] = {4, 3, 0, 0x3B, 0, 2, 0, 0};
+    seal(expected, sizeof(expected));
+    assert(buildExperimentRead(4, 0x003B, 2, frame, sizeof(frame)) == 8);
+    assert(std::memcmp(frame, expected, sizeof(expected)) == 0);
+    assert(validateExperimentReadRequest(1, 0x003B, 2).isOk());
+    for (uint16_t word : {uint16_t(0x003B), uint16_t(0x003C)}) {
+        assert(!isReadRangeValid(word, 1));
+        assert(validateReadRegistersRequest(1, word, 1).code == Err::UNSUPPORTED);
+        assert(validateWriteSingleRegisterRequest(1, word, 200).code == Err::UNSUPPORTED);
+    }
+    assert(buildReadRegisters(1, 0x003B, 2, frame, sizeof(frame)) == 0);
+    const uint16_t words[2] = {200, 50};
+    assert(validateWriteMultipleRegistersRequest(1, 0x003B, words, 2).code == Err::UNSUPPORTED);
+    // Exact window only: subsets, extensions, neighbours and broadcast refuse.
+    const struct { uint8_t address; uint16_t start, count; } refused[] = {
+        {1, 0x003B, 1}, {1, 0x003C, 1}, {1, 0x003A, 2}, {1, 0x003B, 3}, {1, 0x003C, 2},
+        {1, 0x0000, 1}, {1, 0x0122, 2}, {0, 0x003B, 2}, {248, 0x003B, 2}};
+    for (const auto& r : refused) {
+        uint8_t untouched[8] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+        assert(!validateExperimentReadRequest(r.address, r.start, r.count));
+        assert(buildExperimentRead(r.address, r.start, r.count, untouched, sizeof(untouched)) == 0);
+        filled(untouched, uint8_t(0xEE));
+    }
+    uint8_t small[7] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+    assert(buildExperimentRead(1, 0x003B, 2, small, sizeof(small)) == 0 && buildExperimentRead(1, 0x003B, 2, nullptr, 8) == 0);
+    filled(small, uint8_t(0xEE));
+    // The reply uses the ordinary checked parser with the same count.
+    uint8_t reply[] = {4, 3, 4, 0, 200, 0, 50, 0, 0};
+    seal(reply, sizeof(reply));
+    uint16_t out[2] = {0xA55A, 0xA55A}; std::size_t count = 9; FrameError error = FrameError::NONE;
+    assert(parseRegisters(reply, sizeof(reply), 4, 2, out, 2, count, &error).isOk());
+    assert(count == 2 && out[0] == 200 && out[1] == 50 && error == FrameError::NONE);
+    out[0] = out[1] = 0xA55A;
+    assert(parseRegisters(reply, sizeof(reply), 4, 1, out, 2, count, &error).code != Err::OK);
+    assert(count == 0 && out[0] == 0xA55A && error == FrameError::LENGTH);
+    uint8_t wrongAddress[sizeof(reply)]; std::memcpy(wrongAddress, reply, sizeof(reply)); wrongAddress[0] = 2;
+    seal(wrongAddress, sizeof(wrongAddress));
+    assert(!parseRegisters(wrongAddress, sizeof(wrongAddress), 4, 2, out, 2, count, &error) && error == FrameError::ADDRESS);
+    // A device exception keeps its raw code and publishes no words.
+    for (uint8_t code : {uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(4)}) {
+        uint8_t exception[] = {4, 0x83, code, 0, 0};
+        seal(exception, sizeof(exception));
+        out[0] = out[1] = 0xA55A; count = 9;
+        const Status rejected = parseRegisters(exception, sizeof(exception), 4, 2, out, 2, count, &error);
+        assert(rejected.code == Err::EXCEPTION && rejected.detail == code && error == FrameError::EXCEPTION);
+        assert(count == 0 && out[0] == 0xA55A && out[1] == 0xA55A);
+    }
+}
+
 } // namespace
 
 int main() {
+    testExperimentRead();
     testPromotedPairWindows();
     testCrcAndSizes();
     testRequestPolicy();

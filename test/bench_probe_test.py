@@ -144,10 +144,10 @@ def reply(request_id, command, **fields):
             fields.setdefault(key, value)
         if command == "health":
             fields.setdefault("alarms", "unknown"); fields.setdefault("state", "unknown")
-    if command in {"probe", "capture-read", "recover"} and (fields.get("result") == "accepted"
-                                           or fields.get("type") in {"probe", "capture_read", "recovery"}):
+    if command in {"probe", "capture-read", "experiment-read", "recover"} and (fields.get("result") == "accepted"
+            or fields.get("type") in {"probe", "capture_read", "experiment_read", "recovery"}):
         fields.setdefault("operation_id", request_id + 100)
-        if fields.get("type") in {"probe", "capture_read", "recovery"}:
+        if fields.get("type") in {"probe", "capture_read", "experiment_read", "recovery"}:
             fields.setdefault("command_id", request_id)
     return {"type": "reply", "id": request_id, "command": command,
             "profile": "ess_rs", "ok": True, **fields}
@@ -700,6 +700,23 @@ class Serial:
                                     delivered_us=16000, identity="not_requested",
                                     tx_hex="01030130001045F5",
                                     rx_hex="010320" + "00" * 32 + "927A")))
+        if command == "experiment-read":
+            address = int(args[0]) if args else 1
+            assert address == 1  # Fixed independent raw-frame fixture for node 1.
+            return (encoded(reply(request_id, command, result="accepted", address=address))
+                    + encoded(reply(request_id, command, type="experiment_read", address=address,
+                                    transport="FRAME", codec="OK", detail=0, frame_error=0, raw_model=None,
+                                    outcome="success", execution_unknown=False,
+                                    duration_us=12345, tx_bytes=8, rx_bytes=9,
+                                    capture_read=False, register_start=59, register_count=2,
+                                    timing_valid=True, raw_truncated=False,
+                                    observed_earliest_us=13300, observed_latest_us=13345,
+                                    delivered_us=16000, identity="not_requested",
+                                    tx_hex="0103003B0002B5C6", rx_hex="01030400C80032FA18",
+                                    experiment_read=True, decision="D8", words=[200, 50],
+                                    exception_code=None, confidence="not_requested",
+                                    manufacturer_confirmed=False, exact_model_confirmed=False,
+                                    collision_excluded=False)))
         if command in {"release", "cancel"}:
             return encoded(reply(request_id, command, operation_id=int(args[0]), result="done"))
         if command == "recover":
@@ -5137,6 +5154,50 @@ class Framing(unittest.TestCase):
                 self.port.handler = handler
                 self.failed(lambda: console.command("capture-read", timeout_s=0.1),
                             "inconsistent|result evidence|sequence is invalid|result kind does not match retained operation")
+
+    def test_experiment_read_words_exception_and_release(self):
+        console = self.session()
+        handle = console.begin("experiment-read", address=1, timeout_s=0.1)
+        terminal = console.wait(handle)
+        self.assertEqual((terminal["words"], terminal["exception_code"]), ([200, 50], None))
+        console.command("release", operation_id=handle.operation_id, timeout_s=0.1)
+        self.assertTrue(handle.released)
+        self.assertEqual(sum(b"experiment-read" in value for value in self.port.writes), 1)
+        # A device exception keeps its raw code and publishes no words.
+        def rejected(i, cmd, args):
+            if cmd != "experiment-read":
+                return Serial.normal(i, cmd, args)
+            accepted, terminal = map(json.loads, Serial.normal(i, cmd, args).splitlines())
+            return encoded(accepted) + encoded({**terminal, "ok": False, "codec": "EXCEPTION", "detail": 2,
+                "frame_error": 10, "outcome": "device_rejected", "rx_bytes": 5, "rx_hex": "018302C0F1",
+                "words": None, "exception_code": 2})
+        console = self.session()
+        self.port.handler = rejected
+        terminal = console.command("experiment-read", timeout_s=0.1)
+        self.assertEqual((terminal["ok"], terminal["words"], terminal["exception_code"]), (False, None, 2))
+
+    def test_experiment_read_rejects_wrong_window_frames_words_and_kind(self):
+        for change in ({"register_start": 0x0122}, {"register_count": 1}, {"experiment_read": False},
+                       {"experiment_read": "yes"}, {"decision": "D4"}, {"capture_read": True}, {"recovery": True},
+                       {"raw_model": 60}, {"identity": "responder_only"}, {"confidence": "none"},
+                       {"words": [200, 51]}, {"words": None}, {"words": [200]}, {"exception_code": 2},
+                       {"tx_hex": "0103003B0001F5C7"}, {"tx_hex": "010301220002642D"},
+                       {"rx_hex": "01030400000000FA33"}, {"rx_hex": "01030400C80032FA19"},
+                       {"rx_bytes": 7}, {"type": "probe"}, {"read_kind": "config"}):
+            with self.subTest(change=change):
+                console = self.session()
+                def handler(i, cmd, args):
+                    accepted, terminal = map(json.loads, Serial.normal(i, cmd, args).splitlines())
+                    return encoded(accepted) + encoded({**terminal, **change})
+                self.port.handler = handler
+                self.failed(lambda: console.command("experiment-read", timeout_s=0.1),
+                            "inconsistent|result evidence|sequence is invalid|does not match retained operation")
+
+    def test_experiment_read_window_is_the_only_traffic_exception(self):
+        self.assertTrue(bench.traffic_window_allowed("ess_rs", 3, 0x003B, 2, b""))
+        for first, count in ((0x003B, 1), (0x003C, 1), (0x003A, 2), (0x003B, 3)):
+            self.assertFalse(bench.traffic_window_allowed("ess_rs", 3, first, count, b""))
+        self.assertFalse(bench.traffic_window_allowed("ess_rs", 6, 0x003B, 1, b""))
 
     def test_capture_read_pending_inspection_cannot_change_kind(self):
         for command in ("probe", "capture-read"):

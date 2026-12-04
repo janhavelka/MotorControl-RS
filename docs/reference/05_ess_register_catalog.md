@@ -335,6 +335,16 @@ and the hardware evidence of each promoted window.
 | `POSITION_SEGMENT_15_PULSES` | `0x00B4` | Production FC10 window since wired bench 13 W0a (D10): one FC10 of the two words, order 0, non-negative targets only (the sign witness W0b did not run; negative targets refuse before TX). Wired bench 10 storage: FC10 of two words acknowledged and read back exactly for all sixteen records on drive 4 ([n, 0x1000+n]) and segment 1 -500 [65535,65036] at 0x0019 = 0 (P2), segment 1 on drives 1 and 2 (P4) and on drive 4 at 0x0019 = 1 (P3, storage only). Split FC06 and record spans over the reserved word stay unavailable. p75 documents 100000 = 0x0001/0x86A0 at 0x0060/61. |
 | `POSITION_SEGMENT_16_PULSES` | `0x00BA` | Production FC10 window since wired bench 13 W0a (D10): one FC10 of the two words, order 0, non-negative targets only (the sign witness W0b did not run; negative targets refuse before TX). Wired bench 10 storage: FC10 of two words acknowledged and read back exactly for all sixteen records on drive 4 ([n, 0x1000+n]) and segment 1 -500 [65535,65036] at 0x0019 = 0 (P2), segment 1 on drives 1 and 2 (P4) and on drive 4 at 0x0019 = 1 (P3, storage only). Split FC06 and record spans over the reserved word stay unavailable. p75 documents 100000 = 0x0001/0x86A0 at 0x0060/61. |
 
+## D8 read-only experiment windows
+
+Exact FC03 windows over documented words with unspecified access. Only
+`buildExperimentRead` admits them; the ordinary read map and every write
+still refuse these words. A readback is access evidence only.
+
+| Start | Count | Decision | Physical PDF pages | Evidence |
+| --- | ---: | --- | --- | --- |
+| `0x003B` | 2 | D8 | 73 | Physical page 73 (printed 71) lists 0x003B collision return threshold (50-4000, default 200) and 0x003C collision return current percentage (20-100, default 50) with no access marker. D8 allows one bounded read-only FC03 probe per drive (wired bench 15 T14). Ordinary FC03 access and every write stay refused; a readback is access evidence only, not their meaning or a relation to 0x0122/0x0123. |
+
 ## Undocumented address holes
 
 Within the appendix span 0x0000-0x013F, the following holes have no ESS

@@ -142,6 +142,19 @@ std::size_t buildReadRegisters(uint8_t address, uint16_t start, uint16_t count,
     return Rtu::finishFrame(output, 6);
 }
 
+Status validateExperimentReadRequest(uint8_t address, uint16_t start, uint16_t count) noexcept {
+    if (!isValidAddress(address)) return invalid(address, "expected unicast address 1..247");
+    if (!Detail::isExperimentRead(start, count)) return unsupported(start, "not a D8 experiment read window");
+    return Ok();
+}
+
+std::size_t buildExperimentRead(uint8_t address, uint16_t start, uint16_t count,
+                                uint8_t* output, std::size_t capacity) noexcept {
+    if (!validateExperimentReadRequest(address, start, count) || !output || capacity < READ_REQUEST_LEN) return 0;
+    Rtu::writeHeader(output, address, READ, start, count);
+    return Rtu::finishFrame(output, 6);
+}
+
 std::size_t buildWriteSingleRegister(uint8_t address, uint16_t reg, uint16_t value,
                                     uint8_t* output, std::size_t capacity) noexcept {
     if (!validateWriteSingleRegisterRequest(address, reg, value) || !output || capacity < 8) return 0;

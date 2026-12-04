@@ -1482,6 +1482,19 @@ class InputStartAnalysisTest(unittest.TestCase):
         late = dict(full, moving_witness={})
         self.assertEqual(starts.stop_classification(late, 3000, 2_000_000)[4]['class'], 'indeterminate')
 
+    def test_armed_stop_needs_stopped_session_refused_trigger_and_no_motion(self):
+        good = {'phase': 'done', 'outcome': 'stopped', 'start': 'not_evaluated', 'trigger': {'ok': False},
+                'bus_traffic': False, 'ons_before': 3, 'ons_after': 3, 'position_before': 100, 'position_after': 100}
+        self.assertEqual(starts.case_verdicts('A12', good, None)['sent'][0], 'PASS')
+        self.assertEqual(starts.case_verdicts('A12', good, None)['drive-reported'][0], 'PASS')
+        for change in ({'phase': 'armed'}, {'outcome': 'deadline'}, {'start': 'unconfirmed'}, {'trigger': {'ok': True}},
+                       {'bus_traffic': True}, {'ons_after': 4}):
+            with self.subTest(change=change):
+                self.assertEqual(starts.case_verdicts('A12', dict(good, **change), None)['sent'][0], 'FAIL')
+        for change in ({'position_after': 101}, {'position_after': None}, {'continued_motion': {4: True}}):
+            with self.subTest(change=change):
+                self.assertEqual(starts.case_verdicts('A12', dict(good, **change), None)['drive-reported'][0], 'FAIL')
+
     def test_interrupt_analysis_compares_both_meanings(self):
         samples = [_sample(0, 4, position=0), _sample(1_000_000, 4, position=900), _sample(2_000_000, 4, position=2500),
                    _sample(3_000_000, 1, position=3900), _sample(4_000_000, 1, position=3900)]

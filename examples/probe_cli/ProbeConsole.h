@@ -57,6 +57,8 @@ constexpr std::size_t PROBE_TX_CAPACITY = 8;
 constexpr std::size_t PROBE_RX_CAPACITY = 64;
 // Fixed non-consuming FC03 timing fixture; function manual physical p77.
 constexpr uint16_t CAPTURE_FIRST = 0x0130, CAPTURE_WORDS = 16;
+// D8 read-only experiment window (wired bench 15 T14); function manual physical p73.
+constexpr uint16_t EXPERIMENT_FIRST = 0x003B, EXPERIMENT_WORDS = 2;
 
 /** Host action result; admitted reads and recovery complete asynchronously. */
 enum class Action : uint8_t { OK, BUSY, RECOVERY_REQUIRED, UNAVAILABLE, FAILED,
@@ -314,6 +316,10 @@ const char* broadcastName(BroadcastFrame) noexcept;
 
 struct ProbeResult {
     bool captureRead = false; ///< Fixed timing read, never a model/presence observation.
+    /** D8 experiment read of EXPERIMENT_FIRST/EXPERIMENT_WORDS: access evidence only.
+     * words are published only for FRAME plus a successful checked parser. */
+    bool experimentRead = false, wordsKnown = false;
+    uint16_t words[EXPERIMENT_WORDS] = {};
     bool broadcast = false; ///< Transmit-only fixture frame; SENT is never a confirmation.
     BroadcastFrame broadcastFrame = BroadcastFrame::ACCEL_300;
     uint32_t silenceUs = 0;
@@ -357,7 +363,7 @@ struct ResultView {
     uint32_t serialGeneration = 0; ///< Zero means historical tuple unavailable.
     uint32_t commandId = 0, operationId = 0;
     uint8_t address = 0;
-    bool pending = false, recovery = false, captureRead = false;
+    bool pending = false, recovery = false, captureRead = false, experimentRead = false;
     bool ordinaryStop = false, stopEscalation = false;
     uint32_t replacedOperationId = 0; ///< Delivered stop result replaced by this admission; zero means none.
     uint32_t stopRecoveryOperationId = 0;
@@ -428,6 +434,9 @@ struct Host {
     /** Optional fixed CAPTURE_FIRST/CAPTURE_WORDS timing read. Same retained
      * lifetime as startProbe; reports captureRead=true, never refreshes model. */
     Action (*startCaptureRead)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    /** Optional D8 experiment read of EXPERIMENT_FIRST/EXPERIMENT_WORDS, the same
+     * owner path as startCaptureRead; reports experimentRead=true. */
+    Action (*startExperimentRead)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
     Action (*startTypedRead)(void*, uint32_t commandId, uint8_t address,
                             MotorControlRS::ESS_RS::ReadKind, uint32_t& operationId) = nullptr;
     Action (*startAction)(void*, uint32_t commandId, uint8_t address,

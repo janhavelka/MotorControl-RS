@@ -61,7 +61,7 @@ bool boardWiring(char* output, std::size_t capacity, std::size_t& used, const Bo
         static_cast<unsigned>(board.inputs[3]), static_cast<unsigned>(board.outputs[0]), static_cast<unsigned>(board.outputs[1]));
 }
 
-enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, TL57, CAPTURE_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, GROUP, BENCH, ARM, DISARM };
+enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, TL57, CAPTURE_READ, EXPERIMENT_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, GROUP, BENCH, ARM, DISARM };
 struct Entry { const char* name; Command command; const char* syntax; const char* effect; bool bus; const char* description; };
 const Entry COMMANDS[] = {
     {"moveby", Command::MOVE_BY, "moveby VALUE [steps|deg|turn|mm]", "finite_relative_move_with_readonly_preparation", true, "Move by an amount; default unit is command steps. Round to nearest command step, ties to even."},
@@ -117,6 +117,7 @@ const Entry COMMANDS[] = {
         "lc57 stop normal applies to an owned jog before its stop was sent. lc57 pause applies to an owned active finite position; use emergency stop to settle it."},
     {"probe", Command::PROBE, "probe [address]", "read_model_word_only", true, "Read one model word to check communication."},
     {"capture-read", Command::CAPTURE_READ, "capture-read [address]", "read_0x0130_16_words_for_capture_qualification", true, "Read a fixed 16-word window for transport timing diagnostics."},
+    {"experiment-read", Command::EXPERIMENT_READ, "experiment-read [address]", "read_0x003B_2_words_d8_experiment", true, "D8 experiment: read 0x003B/0x003C once; access evidence only, no write."},
     {"read", Command::READ, "read identity|config|state [address]", "checked_nonchanging_read", true, "Refresh drive identity, configuration or state through checked reads."},
     {"profile", Command::PROFILE, "profile list", "list_available_profiles", false, "List available drive profiles."},
     {"driver", Command::DRIVER, "driver read [address] | driver set field integer [field integer ...] [address]", "typed_drive_settings_with_checked_readback", true, "Read or update supported drive settings and check their readback."},
@@ -1008,7 +1009,7 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
-        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "tl57-probe") != 0 && std::strcmp(command, "tl57-read") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
+        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "tl57-probe") != 0 && std::strcmp(command, "tl57-read") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "experiment-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
         static_cast<unsigned long>(operationId), typed ? (std::strcmp(command, "read-identity") == 0 ? ",\"read_kind\":\"identity\"" : std::strcmp(command, "read-config") == 0 ? ",\"read_kind\":\"config\"" : std::strcmp(command, "velocity-read") == 0 ? ",\"read_kind\":\"velocity_parameters\"" : std::strcmp(command, "home-read") == 0 ? ",\"read_kind\":\"homing_parameters\"" : ",\"read_kind\":\"state\"") : "");
     if (result == Action::OK && ordinaryStop) {
         std::size_t used = std::strlen(output_) - 1;
@@ -3158,7 +3159,8 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     const char* arg = args ? tokens[first + 1] : nullptr;
     const bool loadCommand = entry->command == Command::LOAD;
     const bool typedCommand = entry->command == Command::READ_IDENTITY || entry->command == Command::READ_CONFIG || entry->command == Command::READ_STATE;
-    const bool readCommand = entry->command == Command::PROBE || entry->command == Command::CAPTURE_READ || typedCommand;
+    const bool readCommand = entry->command == Command::PROBE || entry->command == Command::CAPTURE_READ ||
+        entry->command == Command::EXPERIMENT_READ || typedCommand;
     const bool optionalArg = entry->command == Command::HELP ||
         entry->command == Command::STATS || readCommand ||
         entry->command == Command::RESULT || entry->command == Command::CANCEL;
@@ -3223,6 +3225,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         case Command::PERSISTENCE: return host_.persistence != nullptr;
         case Command::DISCOVER: return host_.discovery != nullptr;
         case Command::CAPTURE_READ: return host_.startCaptureRead != nullptr;
+        case Command::EXPERIMENT_READ: return host_.startExperimentRead != nullptr;
         case Command::BROADCAST: return host_.broadcast != nullptr;
         case Command::GROUP: return host_.group != nullptr;
         case Command::ENABLE: case Command::MOTOR_RELEASE: case Command::ALARM_CLEAR: case Command::STOP: case Command::POSITION_CLEAR: return host_.startAction && host_.snapshot;
@@ -3459,6 +3462,10 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
                 !view.actionContext ? "null" : view.actionContext->request.kind == Core::ActionKind::ENABLE ? "\"enable\"" : view.actionContext->request.kind == Core::ActionKind::RELEASE ? "\"release\"" : view.actionContext->request.kind == Core::ActionKind::CLEAR_ALARM ? "\"clear_alarm\"" : view.actionContext->request.kind == Core::ActionKind::CLEAR_POSITION ? "\"clear_position\"" : "\"stop\"",
                 view.actionContext ? stopPolicy(view.actionContext->request) : "null", view.moveContext ? (view.moveContext->request.position.wrapped ? "\"angle\"" : view.moveContext->request.position.relative ? "\"relative\"" : "\"absolute\"") : "null", boolean(view.velocityContext != nullptr), boolean(view.driverContext != nullptr), boolean(view.homeContext != nullptr));
             std::size_t used = std::strlen(output_);
+            if (view.experimentRead) {
+                --used;
+                if (!append(output_, sizeof(output_), used, ",\"experiment_read\":true}")) { error(id, "result", "output_full"); return; }
+            }
             if (view.ordinaryStop) {
                 --used;
                 if (!append(output_, sizeof(output_), used, ",\"replaced_operation_id\":%lu,\"stop_escalation\":%s}",
@@ -3534,7 +3541,8 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         if (!arg) address = data.address;
         if (address < 1 || address > 247) { error(id, entry->name, "invalid_address"); return; }
         if (availableSlot() == OUTSTANDING_SLOTS) { action(id, entry->name, Action::BUSY); return; }
-        const auto start = entry->command == Command::CAPTURE_READ ? host_.startCaptureRead : host_.startProbe;
+        const auto start = entry->command == Command::CAPTURE_READ ? host_.startCaptureRead :
+            entry->command == Command::EXPERIMENT_READ ? host_.startExperimentRead : host_.startProbe;
         beginWork();
         const Action result = typedCommand ? host_.startTypedRead(host_.context, id, static_cast<uint8_t>(address),
             entry->command == Command::READ_IDENTITY ? Ess::ReadKind::IDENTITY : entry->command == Command::READ_CONFIG ? Ess::ReadKind::CONFIG : Ess::ReadKind::STATE, operationId) :
@@ -3695,19 +3703,21 @@ bool Console::formatProbe(uint32_t id, uint32_t commandId, uint8_t address, uint
     hex(result.rx, result.rxLength, rxHex, sizeof(rxHex));
     const bool truncated = result.transport.rxTruncated || result.txLength > PROBE_TX_CAPACITY || result.rxLength > PROBE_RX_CAPACITY ||
         (!result.tx && result.txLength) || (!result.rx && result.rxLength);
-    if (ok && !result.captureRead) std::snprintf(model, sizeof(model), "%u", result.rawModel);
-    const char* command = result.captureRead ? "capture-read" : "probe";
+    const bool fixedRead = result.captureRead || result.experimentRead;
+    if (ok && !fixedRead) std::snprintf(model, sizeof(model), "%u", result.rawModel);
+    const char* command = result.captureRead ? "capture-read" : result.experimentRead ? "experiment-read" : "probe";
     const int written = std::snprintf(output_, sizeof(output_),
         "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":%s,\"address\":%u,\"outcome\":\"%s\",\"execution_unknown\":%s,\"cancellation\":\"%s\",\"transport\":\"%s\",\"codec\":\"%s\",\"detail\":%ld,\"frame_error\":%u,\"raw_model\":%s,\"capture_read\":%s,\"register_start\":%u,\"register_count\":%u,\"duration_us\":%llu,\"tx_bytes\":%u,\"rx_bytes\":%u,\"identity\":\"%s\",\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"raw_truncated\":%s,\"timing_valid\":%s,\"tx_uncertainty_us\":%lu,\"max_rx_uncertainty_us\":%lu,\"tx_end_us\":%llu,\"first_rx_start_us\":%llu,\"observed_earliest_us\":%llu,\"observed_latest_us\":%llu,\"delivered_us\":%llu}",
-        inspection ? "reply" : result.captureRead ? "capture_read" : "probe", static_cast<unsigned long>(id), inspection ? "result" : command,
+        inspection ? "reply" : result.captureRead ? "capture_read" : result.experimentRead ? "experiment_read" : "probe", static_cast<unsigned long>(id), inspection ? "result" : command,
         static_cast<unsigned long>(commandId), static_cast<unsigned long>(operationId), boolean(ok), address,
         outcomeName(result.outcome), boolean(result.executionUnknown), cancellationName(result.cancellation),
         Rtu::reasonName(result.transport.reason), result.codecChecked ? MotorControlRS::errToString(result.codec.code) : "NOT_CHECKED",
         result.codecChecked ? static_cast<long>(result.codec.detail) : 0L,
         result.codecChecked ? static_cast<unsigned>(result.frameError) : 0U, model, boolean(result.captureRead),
-        result.captureRead ? CAPTURE_FIRST : 0U, result.captureRead ? CAPTURE_WORDS : 1U,
+        result.captureRead ? CAPTURE_FIRST : result.experimentRead ? EXPERIMENT_FIRST : 0U,
+        result.captureRead ? CAPTURE_WORDS : result.experimentRead ? EXPERIMENT_WORDS : 1U,
         static_cast<unsigned long long>(duration),
-        result.transport.txAccepted, result.transport.rxLength, result.captureRead ? "not_requested" : ok ? "responder_only" : "unknown", txHex, rxHex, boolean(truncated), boolean(result.timingValid),
+        result.transport.txAccepted, result.transport.rxLength, fixedRead ? "not_requested" : ok ? "responder_only" : "unknown", txHex, rxHex, boolean(truncated), boolean(result.timingValid),
         static_cast<unsigned long>(result.txUncertaintyUs), static_cast<unsigned long>(result.maxRxUncertaintyUs),
         static_cast<unsigned long long>(result.txEndUs), static_cast<unsigned long long>(result.firstRxStartUs),
         static_cast<unsigned long long>(result.observedEarliestUs), static_cast<unsigned long long>(result.observedLatestUs),
@@ -3720,8 +3730,18 @@ bool Console::formatProbe(uint32_t id, uint32_t commandId, uint8_t address, uint
     std::size_t used = static_cast<std::size_t>(written);
     --used;
     const bool exception = result.transport.reason==Rtu::Reason::FRAME && result.codecChecked && result.codec.code==MotorControlRS::Err::EXCEPTION;
+    // D8 experiment: words only from a checked reply, else the raw exception code.
+    if (result.experimentRead) {
+        const bool words = ok && result.wordsKnown;
+        if (!append(output_, sizeof(output_), used, ",\"experiment_read\":true,\"decision\":\"D8\",\"words\":"))
+            return false;
+        if (!(words ? append(output_, sizeof(output_), used, "[%u,%u]", result.words[0], result.words[1]) :
+                      append(output_, sizeof(output_), used, "null"))) return false;
+        if (!(exception ? append(output_, sizeof(output_), used, ",\"exception_code\":%ld", static_cast<long>(result.codec.detail)) :
+                          append(output_, sizeof(output_), used, ",\"exception_code\":null"))) return false;
+    }
     if(!append(output_,sizeof(output_),used,",\"confidence\":\"%s\",\"manufacturer_confirmed\":false,\"exact_model_confirmed\":false,\"collision_excluded\":false}",
-        result.captureRead?"not_requested":ok?"responder_model_unresolved":exception?"responder_only":"none")) return false;
+        fixedRead?"not_requested":ok?"responder_model_unresolved":exception?"responder_only":"none")) return false;
     if (!appendReportSerial(used)) return false;
     emit(inspection ? 0 : operationId);
     return true;

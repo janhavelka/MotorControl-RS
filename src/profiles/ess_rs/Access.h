@@ -67,5 +67,10 @@ inline bool hasWriteMultipleCount(uint16_t count) noexcept {
     return count == 2 || count == 3 || count == 5 || count == 6;
 }
 
+// D8 read-only experiment windows. canRead stays false for these words.
+inline bool isExperimentRead(uint16_t start, uint16_t count) noexcept {
+    return (start == 0x003B && count == 2);
+}
+
 } // namespace Detail
 }} // namespace MotorControlRS::ESS_RS

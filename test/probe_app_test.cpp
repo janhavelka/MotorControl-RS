@@ -444,6 +444,51 @@ void testCaptureReadRejectsMalformedRepliesAndArguments() {
         contains("\"capture_read\":true"); contains("\"raw_model\":null");
     }
 }
+// D8 experiment read (wired bench 15 T14): exact 0x003B/2 request through the
+// ordinary owner, checked words or a retained exception, and no model refresh.
+std::vector<uint8_t> sealed(std::vector<uint8_t> bytes) {
+    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(bytes.data(), bytes.size());
+    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8)); return bytes;
+}
+void testExperimentReadUsesOwnerAndKeepsEvidence() {
+    for (unsigned variant = 0; variant < 3; ++variant) {
+        fresh(); timerCapture();
+        const uint32_t modelId = admit(); reply(modelId, 0);
+        command("@2 experiment-read 0\n"); contains("invalid_address");
+        command("@2 experiment-read 1 2\n"); contains("invalid_arguments");
+        assert(hardware.writes == 1 && app->owner.pending() == 0);
+        command("@3 experiment-read 1\n"); contains("\"result\":\"accepted\"");
+        const uint32_t operation = view(0).operationId;
+        assert(view(operation).experimentRead && !view(operation).captureRead && view(operation).pending);
+        command(("@4 result " + std::to_string(operation) + "\n").c_str());
+        contains("\"result\":\"pending\""); contains("\"experiment_read\":true");
+        const std::vector<uint8_t> words = sealed({1, 3, 4, 0, 200, 0, 50});
+        const std::vector<uint8_t> exception = sealed({1, 0x83, 2});
+        const std::vector<uint8_t> wrongCount = sealed({1, 3, 2, 0, 200});
+        reply(operation, 1, variant == 0 ? words : variant == 1 ? exception : wrongCount);
+        const uint8_t expected[8] = {1, 3, 0, 0x3B, 0, 2, 0, 0};
+        uint8_t built[8]; assert(MotorControlRS::ESS_RS::buildExperimentRead(1, 0x3B, 2, built, 8) == 8);
+        assert(std::memcmp(hardware.tx.data(), built, 8) == 0 && std::memcmp(hardware.tx.data(), expected, 6) == 0);
+        const auto result = view(operation); const auto& p = result.probe;
+        assert(p.experimentRead && !p.captureRead && hardware.writes == 2);
+        if (variant == 0) {
+            assert(p.outcome == Rtu::Outcome::SUCCESS && p.wordsKnown && p.words[0] == 200 && p.words[1] == 50);
+            contains("\"type\":\"experiment_read\""); contains("\"words\":[200,50]"); contains("\"exception_code\":null");
+        } else if (variant == 1) {
+            assert(p.outcome == Rtu::Outcome::DEVICE_REJECTED && !p.wordsKnown && !app->owner.needsRecovery());
+            contains("\"words\":null"); contains("\"exception_code\":2");
+        } else {
+            assert(p.outcome != Rtu::Outcome::SUCCESS && !p.wordsKnown);
+            contains("\"words\":null"); contains("\"exception_code\":null");
+        }
+        contains("\"register_start\":59"); contains("\"register_count\":2"); contains("\"raw_model\":null");
+        contains("\"identity\":\"not_requested\""); contains("\"decision\":\"D8\"");
+        // The cached model is untouched: an experiment read is not a probe.
+        assert(app->model == 60 && app->modelOperationId == modelId && app->cacheOperationId == modelId);
+        command(("@5 result " + std::to_string(operation) + "\n").c_str());
+        contains("\"experiment_read\":true"); assert(hardware.writes == 2);
+    }
+}
 void testCheckedExceptionKeepsValidModelAndAge() {
     std::vector<uint8_t> exception = {2, 0x83, 2};
     const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(exception.data(), exception.size());
@@ -1972,6 +2017,7 @@ int main() {
         testStopAndInterruptedResultSurviveBlockedConsole(mode);
     testActionEffectsInvalidateHistoricalFreshnessAndReleaseOrigin();
     testCaptureReadUsesOwnerAndPreservesModel(); testCaptureReadRejectsMalformedRepliesAndArguments();
+    testExperimentReadUsesOwnerAndKeepsEvidence();
     testActiveConsoleAndBoundedInputOutput(); testQueuePressureAndQueuedCancellation();
     testOutputBackpressureKeepsTransportAndTerminal(); testFullRetainedResultsAndIndependentRecovery();
     testSaturatedUsbDoesNotBlockCancellation();

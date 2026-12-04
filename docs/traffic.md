@@ -23,6 +23,7 @@ display format. See the [console guide](console.md) for mixed human/automation u
 | Memory and stack watermarks | `memory` | Host measurements |
 | Bounded injected CPU/service/output load | `load work_us delay_us bytes` | Explicit host fixture change, only while settled |
 | Long checked read for capture diagnostics | `capture-read [address]` | Fixed non-consuming FC03, 16 reviewed words |
+| D8 collision-word access experiment | `experiment-read [address]` | One FC03 of `0x003B/2`; decoded passively as that exact window only |
 | Position parameters and restoration | `motion-profile read|inspect|restore` | Ordinary typed read / cached inspect / explicit write and readback |
 
 The low-level views preserve raw bytes, CRC/parser errors, TX completion,

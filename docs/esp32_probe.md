@@ -121,6 +121,14 @@ python scripts/bench_probe.py --port COM13 --log build/bench/long_read.jsonl cap
 python scripts/bench_probe.py --port COM13 --log build/bench/long_load.jsonl load --capture-read --count 20 --work-us 2000 --owner-delay-us 5000 --console-bytes 128
 ```
 
+`experiment-read [address]` is the D8 read of `0x003B/2` (wired bench 15 T14):
+one FC03 through the same owner, reported with raw TX/RX and `words` or
+`exception_code`. It does not admit these words for ordinary reads or writes.
+
+```powershell
+python scripts/bench_probe.py --port COM13 --address 4 --log build/bench/t14_4.jsonl experiment-read
+```
+
 ## Build and board
 
 From the repository root:

@@ -43,7 +43,7 @@ from _bench_evidence import (
 MAX_LINE = 49152
 MAX_INPUT = 98304
 MAX_TRAFFIC_INPUT = 1048576  # Independent finite diagnostic budget per command/drain.
-COMMANDS = frozenset({"version", "config", "probe", lc57.COMMAND, "capture-read", "status", "health", "memory", "stats", "load",
+COMMANDS = frozenset({"version", "config", "probe", lc57.COMMAND, "capture-read", "experiment-read", "status", "health", "memory", "stats", "load",
                       "drv", "result", "release", "cancel", "recover", "caps", "host", "useaddr", "wiring", "bench", "communication", "persistence", "motion-profile", "motion-profile-stage", "motion-profile-start-speed", "motion-profile-start-speed-relation", "home-auxiliary", "debug",
                       "home-restore", "velocity-restore", "velocity-jog", "velocity-limits", "position-limits", "tuning-candidates", "driver-experiment",
                       "home-qualification-install", "home-qualification-revoke", "velocity-qualification-install", "velocity-qualification-revoke",
@@ -82,7 +82,7 @@ HOME_TERMINAL_S = 32.0  # Firmware's largest home deadline (moveTimeoutMs) plus 
 MAX_PROBES = 8
 TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state": "state",
                "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
-READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", *TYPED_READS)
+READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", *TYPED_READS)
 HOST_FORMATS = ("8N1", "8N2", "8E1", "8O1")
 ADMISSION_FAILURES = frozenset({"busy", "recovery_required", "unavailable", "failed", "queue_full", "results_full",
     "ids_exhausted", "invalid", "already_terminal", "timing_unqualified", "unsupported", "axis_conflict",
@@ -260,6 +260,8 @@ def traffic_window_allowed(profile, function, first, count, request):
     if profile == "ess_rs":
         if function == 16:
             return (first, count) in ess_access.FC10
+        if function == 3 and (first, count) in ess_access.EXPERIMENT_READS:
+            return True  # D8 read-only experiment window, exact start and count.
         flag = 1 if function == 3 else 2
         return end <= len(ess_access.ACCESS) and all(ess_access.ACCESS[reg] & flag for reg in range(first, end))
     if profile == tl57.PROFILE:
@@ -1445,6 +1447,7 @@ class Console:
     _check_probe = staticmethod(_evidence.check_probe)
     _check_read_evidence = staticmethod(_evidence.check_read_evidence)
     _check_capture_read = staticmethod(_evidence.check_capture_read)
+    _check_experiment_read = staticmethod(_evidence.check_experiment_read)
     _check_typed_read = staticmethod(_evidence.check_typed_read)
     _check_state_values = staticmethod(_evidence.check_state_values)
     _check_state_block = staticmethod(_evidence.check_state_block)
@@ -4139,6 +4142,12 @@ class Console:
             return
         recovery = item.get("recovery", False)
         capture_read = item.get("capture_read", False)
+        experiment_read = item.get("experiment_read", False)
+        if (type(experiment_read) is not bool or
+                (experiment_read and (capture_read or recovery or item.get("read_kind") is not None or
+                    item.get("action_kind") is not None or item.get("move_kind") is not None)) or
+                (original is not None and experiment_read != (original.command == "experiment-read"))):
+            raise BenchError("result experiment-read kind does not match retained operation")
         read_kind = item.get("read_kind")
         action_kind = item.get("action_kind")
         move_kind = item.get("move_kind")
@@ -4201,7 +4210,7 @@ class Console:
         if pending:
             if position_interrupt and item.keys() - {
                     "type", "profile", "id", "command", "command_id", "operation_id", "ok", "result", "host_serial",
-                    "recovery", "capture_read", "read_kind", "action_kind", "stop_policy", "move_kind",
+                    "recovery", "capture_read", "experiment_read", "read_kind", "action_kind", "stop_policy", "move_kind",
                     "velocity", "driver", "home", "position_interrupt", "relation"}:
                 raise BenchError("pending position interruption contains terminal evidence")
             if action_kind == "stop" or velocity:
@@ -4243,6 +4252,8 @@ class Console:
             self._check_recovery(item)
         elif capture_read:
             self._check_capture_read(item, address)
+        elif experiment_read:
+            self._check_experiment_read(item, address)
         elif read_kind is not None:
             kind = TYPED_READS[original.command] if original else read_kind
             self._check_typed_read(item, kind, address)
@@ -4373,7 +4384,7 @@ class Console:
                 self.operations[operation_id] = handle
                 self.last_operation_id = operation_id
                 return
-            expected_type = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read", "recover": "recovery",
+            expected_type = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read", "experiment-read": "experiment_read", "recover": "recovery",
                              **dict.fromkeys(TYPED_READS, "read"),
                              **dict.fromkeys(ACTION_COMMANDS, "action"), **dict.fromkeys(MOVE_COMMANDS, "move"), "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment", "control": "control", "tuning": "tuning", "home": "home", "motion-profile-start-speed": "motion-profile-start-speed", "home-auxiliary": "home-auxiliary",
                              "motion-profile-stage": "profile_stage", **dict.fromkeys(GROUP_OPERATIONS, "group")}[handle.command]
@@ -5673,6 +5684,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     host_check.add_argument("--baud", dest="host_baud", type=int, required=True, choices=HOST_BAUDS)
     host_check.add_argument("--fmt", required=True, choices=HOST_FORMATS)
     sub.add_parser("capture-read", help="one fixed 0x0130/16-word timing-fixture read")
+    sub.add_parser("experiment-read", help="D8: one read of 0x003B/2 (collision words); access evidence only, no write")
     for name in ACTION_COMMANDS:
         action = sub.add_parser(name, help="one explicit action attempt; never retried")
         if name == "stop":
@@ -5929,6 +5941,10 @@ def main(argv: list[str] | None = None) -> int:
                             result = console.command("motion-profile", host_args=args.host_args, timeout_s=args.timeout)
                             if not result["ok"]:
                                 raise BenchError("motion-profile command failed: " + str(result.get("result")))
+                    elif args.mode == "experiment-read":
+                        result = console.command("experiment-read", address=args.address, timeout_s=args.timeout)
+                        if not result["ok"]:
+                            raise BenchError("experiment-read failed: " + str(result.get("outcome", result.get("result"))))
                     elif args.mode in (lc57.COMMAND, tl57.COMMAND):
                         result = console.command(args.mode, address=args.address, timeout_s=args.timeout)
                         if not result["ok"]:

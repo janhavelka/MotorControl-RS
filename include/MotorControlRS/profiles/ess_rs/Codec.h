@@ -83,6 +83,17 @@ std::size_t buildWriteMultipleRegisters(uint8_t address, uint16_t start,
                                        uint8_t* output, std::size_t capacity) noexcept;
 /** @} */
 
+/** @brief Validate a D8 read-only experiment window: exactly the ledger's
+ * 0x003B/2 (function PDF physical page 73, collision threshold and current with
+ * no access marker). Ordinary reads (buildReadRegisters) still refuse these
+ * words and no write is admitted. Parse the reply with parseRegisters and the
+ * same count; a readback is access evidence only, not the words' meaning. */
+Status validateExperimentReadRequest(uint8_t address, uint16_t start, uint16_t count) noexcept;
+/** @brief Build the FC03 request for a D8 experiment window; zero with the output
+ * unchanged on any failure, as the raw builders above. */
+std::size_t buildExperimentRead(uint8_t address, uint16_t start, uint16_t count,
+                                uint8_t* output, std::size_t capacity) noexcept;
+
 /** @name Checked responses
  * Every parser checks the expected unicast slave/function and exact reply length,
  * byte count (FC03), CRC and echo (writes). Error precedence: invalid expectations,

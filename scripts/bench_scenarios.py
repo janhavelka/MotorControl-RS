@@ -54,7 +54,7 @@ FOLDER_SCENARIOS = {
                    'ASSIGN facts, fresh config, driver, profile and state reads, a FINITE_MOVE record with triggers '
                    'inhibited, arm, one owned MOSFET pulse after the firmware isolation reads, observation to its '
                    'conclusion, disarm, restoration of the case write',
-    'input-start-single': 'wired bench 09: cases A1..A11 (--cases) on drive 4: function 7 on X0 started by mosfet1 '
+    'input-start-single': 'wired bench 09: cases A1..A12 (--cases) on drive 4: function 7 on X0 started by mosfet1 '
                           'through the arm route (or a deliberate unarmed pulse, D13), named states NA-abs, NA-rel, '
                           'NA-X3 entered by ordinary writes and the documented fresh reads; restoration from the baseline',
     'input-start-shared': 'wired bench 09: cases B1..B3 (--cases): X0 = 7 and 0x0050 = 1 on drives 1, 2, 4 as one '
@@ -3298,6 +3298,8 @@ STARTS_ASSERTIONS = {
           'move ends at its target',
     'A10': 'NA-abs: arm P0+1000, disarm untriggered, unarmed mosfet1 50 ms (deliberate, D13): reaches P0+1000; stage '
            'P0, io set x0 0, pulse again: the drive stays; cleanup X0 = 7',
+    'A12': 'NA-abs: arm P0+1000, serial stop fast while armed: the session ends STOPPED with start not_evaluated; '
+           'arm trigger after it: refused with no port call, drive 4 stays at P0',
     'A11': 'NA-rel: +300 staged, velocity 30 rpm 1000 ms, unarmed mosfet1 50 ms at ~300 ms (named running member, '
            'fixed-length), 3 runs: end position from the edge and the velocity result (p29 method 1)',
     'B1': 'NB: 50 x (arm group absolute-by +2000 / -2000; trigger 50 ms; disarm): every member attributed once; '

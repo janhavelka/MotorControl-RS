@@ -4,6 +4,12 @@
 
 ### Added
 
+- Added the D8 experiment read of the collision words `0x003B/2` (wired bench
+  15 T14): ledger `experiment_reads`, generated `isExperimentRead`,
+  `buildExperimentRead` and the `experiment-read [address]` console and harness
+  route through the ordinary owner. Ordinary reads and all writes of these
+  words stay refused; a readback is access evidence only.
+
 - Added LC57BK emergency stop, ordered alarm reset and stationary-qualified
   position zero. Priority stop preserves interrupted work and uncertain
   execution evidence. LC hardware NOT RUN.
@@ -588,6 +594,14 @@
   and tuning writes that copied them.
 
 ### Fixed
+
+- An input-start STOPPED result no longer hides missing start evidence: it
+  reports `start` as observed, unconfirmed, not_evaluated or none_seen. A stop
+  recorded while armed concludes at once, and the owner refuses a trigger
+  after it before any port call (review A2-F8 remainder).
+- Native tests cover the remaining position-replacement `original_stopped`
+  cases, the witness freshness boundary and a final position one increment
+  short of the target, which stays unconfirmed.
 
 - A serial velocity run's stop budget after its timed stop is 4.5 s (direct)
   and 5.5 s (normal), each including the ordinary stops' recovery allowance

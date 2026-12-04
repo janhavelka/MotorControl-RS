@@ -724,6 +724,34 @@ void testCaptureReadOptionalHookAndDiagnostics() {
     send(console, "stats\n"); fake.contains("\"sample_gap_exceeded\":true");
 }
 
+void testExperimentReadOptionalHookAndEvidence() {
+    Fake fake; Probe::Console unavailable(fake.host(), Probe::Format::JSON);
+    send(unavailable, "experiment-read\n"); fake.contains("unavailable");
+    assert(fake.probes == 0);
+    send(unavailable, "help\n"); assert(fake.lines.back().find("experiment-read") == std::string::npos);
+    auto host = fake.host(); host.startExperimentRead = Fake::probe;
+    Probe::Console console(host, Probe::Format::JSON);
+    send(console, "@1 help experiment-read\n"); fake.contains("read_0x003B_2_words_d8_experiment");
+    send(console, "@2 experiment-read 4\n"); fake.contains("accepted"); assert(fake.address == 4);
+    const uint32_t first = fake.nextOperation - 1;
+    Probe::ProbeResult result; result.experimentRead = true;
+    result.transport.reason = Rtu::Reason::FRAME; result.codecChecked = true; result.rawModel = 123;
+    result.wordsKnown = true; result.words[0] = 200; result.words[1] = 50;
+    result.transport.txAccepted = 8; result.transport.rxLength = 9;
+    assert(console.reportProbe(2, 4, first, result));
+    fake.contains("\"type\":\"experiment_read\""); fake.contains("\"command\":\"experiment-read\"");
+    fake.contains("\"register_start\":59,\"register_count\":2"); fake.contains("\"raw_model\":null");
+    fake.contains("\"capture_read\":false"); fake.contains("\"experiment_read\":true,\"decision\":\"D8\",\"words\":[200,50],\"exception_code\":null");
+    fake.contains("\"identity\":\"not_requested\""); fake.contains("\"confidence\":\"not_requested\"");
+    // Words need a checked reply; an exception keeps its raw code and no words.
+    result.codec = MotorControlRS::Status(MotorControlRS::Err::EXCEPTION, 2, "exception");
+    send(console, "@3 experiment-read 4\n"); assert(console.reportProbe(3, 4, fake.nextOperation - 1, result));
+    fake.contains("\"words\":null,\"exception_code\":2");
+    result.codec = MotorControlRS::Status(); result.transport.reason = Rtu::Reason::NO_RESPONSE;
+    send(console, "@4 experiment-read 4\n"); assert(console.reportProbe(4, 4, fake.nextOperation - 1, result));
+    fake.contains("\"words\":null,\"exception_code\":null");
+}
+
 void sealTypedReply(uint8_t* frame, std::size_t length) {
     uint16_t crc = 0xFFFF;
     for (std::size_t i = 0; i < length - 2; ++i) {
@@ -2973,6 +3001,7 @@ int main(int argc, char** argv) {
     testOwnerControlsAndRetainedInspections();
     testRecoveryTerminalAndOptionalOwnerHooks();
     testCaptureReadOptionalHookAndDiagnostics();
+    testExperimentReadOptionalHookAndEvidence();
     testTypedRoutesAndValidation();
     testTypedTerminalInspectionAndBound();
     testStateRoutesCacheAndPolling();

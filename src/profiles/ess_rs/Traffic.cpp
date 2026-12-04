@@ -26,6 +26,11 @@ Status requestFields(const TrafficRecord& record, TrafficDecoded& decoded,
         if (length != READ_REQUEST_LEN) return bad(FrameError::LENGTH, error, "FC03 request length");
         decoded.count = Rtu::readWord(frame + 4);
         status = validateReadRegistersRequest(decoded.address, decoded.start, decoded.count);
+        // A D8 experiment window decodes as a read; only its own builder sends it.
+        if (!status) {
+            const Status experiment = validateExperimentReadRequest(decoded.address, decoded.start, decoded.count);
+            if (experiment) status = experiment;
+        }
     } else if (frame[1] == 6) {
         if (length != WRITE_RESPONSE_LEN) return bad(FrameError::LENGTH, error, "FC06 request length");
         decoded.count = 1; decoded.wordCount = 1; decoded.words[0] = Rtu::readWord(frame + 4);

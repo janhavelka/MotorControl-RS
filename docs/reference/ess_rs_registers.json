@@ -4209,5 +4209,16 @@
       "evidence": "POSITION_SEGMENT_16_PULSES pair alone; promoted by wired bench 13 W0a (D10): storage exact at 0x0019 = 0 (wired bench 10 P2, P4); order witnessed on drives 1, 2 and 4 by record 1 = [0x0001,0x0000] started through its PT trigger (X0 = 12): +65538, +65536, +65536 (order 0; swapped words would move +1). Order 0 and non-negative targets only: the sign witness W0b did not run; docs/reports/2026-11-19_wired_bench_13_pt_segments.md",
       "partial_application": "UNSPECIFIED"
     }
+  ],
+  "experiment_reads": [
+    {
+      "start": "0x003B",
+      "count": 2,
+      "decision": "D8",
+      "pages": [
+        73
+      ],
+      "evidence": "Physical page 73 (printed 71) lists 0x003B collision return threshold (50-4000, default 200) and 0x003C collision return current percentage (20-100, default 50) with no access marker. D8 allows one bounded read-only FC03 probe per drive (wired bench 15 T14). Ordinary FC03 access and every write stay refused; a readback is access evidence only, not their meaning or a relation to 0x0122/0x0123."
+    }
   ]
 }

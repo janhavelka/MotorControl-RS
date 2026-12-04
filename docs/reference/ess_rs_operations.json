@@ -3307,6 +3307,7 @@
     {
       "header": "include/MotorControlRS/profiles/ess_rs/Codec.h",
       "symbols": [
+        "buildExperimentRead",
         "buildProbe",
         "buildReadRegisters",
         "buildWriteMultipleRegisters",
@@ -3326,6 +3327,7 @@
         "parseRegisters",
         "parseWriteMultipleRegisters",
         "parseWriteSingleRegister",
+        "validateExperimentReadRequest",
         "validateReadRegistersRequest",
         "validateReadResponseExpected",
         "validateWriteMultipleRegistersRequest",

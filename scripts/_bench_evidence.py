@@ -220,6 +220,45 @@ def check_capture_read(item: dict, address: int | None) -> None:
         raise BenchError("capture-read raw frame evidence is inconsistent") from exc
 
 
+def check_experiment_read(item: dict, address: int | None) -> None:
+    """D8 read of 0x003B/2: exact window, raw frames and words agree. A device
+    exception keeps its code; a readback is access evidence only."""
+    if (item.get("experiment_read") is not True or item.get("decision") != "D8"
+            or item.get("capture_read", False) is not False
+            or item.get("recovery", False) is not False
+            or item.get("read_kind") is not None
+            or type(item.get("register_start")) is not int or item["register_start"] != 0x003B
+            or type(item.get("register_count")) is not int or item["register_count"] != 2
+            or "raw_model" not in item or item["raw_model"] is not None
+            or item.get("identity") != "not_requested" or item.get("confidence") != "not_requested"):
+        raise BenchError("experiment-read result kind/window is inconsistent")
+    words, code = item.get("words"), item.get("exception_code")
+    exception = item.get("transport") == "FRAME" and item.get("codec") == "EXCEPTION"
+    if ((words is not None) != bool(item["ok"]) or (code is not None) != exception or
+            (code is not None and (type(code) is not int or not 0 <= code <= 255))):
+        raise BenchError("experiment-read words or exception code are inconsistent")
+    check_read_evidence(item, address, 9)
+    try:
+        raw = {}
+        for name in ("tx_hex", "rx_hex"):
+            value = item.get(name)
+            if not isinstance(value, str) or re.fullmatch(r"(?:[0-9A-Fa-f]{2})*", value) is None:
+                raise ValueError("invalid raw frame")
+            raw[name] = bytes.fromhex(value)
+        tx, rx = raw["tx_hex"], raw["rx_hex"]
+        if len(tx) != 8 or wire_crc(tx) != 0 or tx[:6] != bytes((item["address"], 3, 0, 0x3B, 0, 2)):
+            raise ValueError("wrong request")
+        if item["ok"]:
+            if (type(words) is not list or len(words) != 2 or
+                    _reply_status(rx, len(rx), item["address"], 3, 9) != ("OK", 0, 0) or rx[2] != 4 or
+                    words != [int.from_bytes(rx[3:5], "big"), int.from_bytes(rx[5:7], "big")]):
+                raise ValueError("wrong reply or decoded words")
+        elif exception and _reply_status(rx, len(rx), item["address"], 3, 9) != ("EXCEPTION", code, 10):
+            raise ValueError("wrong exception frame")
+    except ValueError as exc:
+        raise BenchError("experiment-read raw frame evidence is inconsistent") from exc
+
+
 def check_typed_read(item: dict, kind: str, address: int | None) -> None:
     """Check retained FC03 provenance and decoded fields independently."""
     def require(condition, message):

@@ -104,7 +104,7 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Profile candidates | `motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]` | `submitProfileCandidate`, `copyProfileCandidate`, `releaseProfileCandidate`: fresh prior read, shared staging owner and retained result; no start or prepared-move witness |
 | Host session and wiring | `useaddr ADDRESS`, `host ...`, `wiring [x0..x3|y0..y1 unknown|unconnected|connected]` | Idle local target selection, explicit wiring declarations and settled UART tuple callback; no drive setting change |
 | Local lifecycle | `result [ID]`, `release ID`, `cancel [ID]`, `monitor ...`, `stats reset`, `recover` | Non-consuming retained inspection, explicit release/cancel, finite polling, host recovery |
-| Diagnostics/profile snapshot | `debug off|raw|decoded`, `motion-profile read|inspect|restore|forget`, `load ...`, `capture-read` | Installed traffic capture/decoder, typed position-profile codecs, bounded application adapters |
+| Diagnostics/profile snapshot | `debug off|raw|decoded`, `motion-profile read|inspect|restore|forget`, `load ...`, `capture-read`, `experiment-read` | Installed traffic capture/decoder, typed position-profile codecs, D8 `buildExperimentRead`, bounded application adapters |
 
 `help COMMAND` describes exact syntax. Equivalent common, profile and simple routes reuse public preparations and the same application callbacks. Relative previews require an
 explicit basis. Integers/rational values are checked before admission; a
@@ -200,7 +200,7 @@ The remaining gaps are tracked by feature, independently of hardware evidence:
 | Homing | Unresolved homing methods | 31 implemented, zero unimplemented, four unresolved (-4..-1); physical switch/index qualification remains separate from software support |
 | Homing | Nonzero homing offset and additional paired-write forms | Zero-only reviewed staging does not resolve offset order, signedness or units |
 | Settings | Limit and stored-position paired setters | Reviewed write restrictions stay in the source denominator; no split FC06 workaround |
-| Tuning | Earlier collision entries `0x003B/0x003C` | Unspecified access stays unresolved; no alias to the later collision pair |
+| Tuning | Earlier collision entries `0x003B/0x003C` | Unspecified access; the D8 `experiment-read` reads `0x003B/2` as access evidence only. No ordinary read, write, meaning or alias to the later collision pair |
 
 Unsupported torque/current motion and serial segment start remain distinct from
 those gaps. Settings access does not establish those motion capabilities.

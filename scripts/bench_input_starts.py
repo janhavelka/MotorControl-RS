@@ -99,6 +99,9 @@ CASES = {
                 levels=["drive-reported"]),
     "A11": dict(family="single", state="NA-rel", kind="fixed-length", steps=300, rpm=30, duration_ms=1000,
                 width_ms=50, at_s=0.3, runs=3, levels=["drive-reported"]),
+    # Review A2-F8: a serial stop recorded while armed concludes the session.
+    "A12": dict(family="single", state="NA-abs", kind="armed-stop", steps=1000, width_ms=50, runs=1,
+                levels=["sent", "drive-reported"]),
     "B1": dict(family="shared", state="NB", kind="group-start", steps=2000, width_ms=50, runs=50,
                levels=["controller-timestamped", "drive-reported"]),
     "B2": dict(family="shared", state="NB", kind="group-stop", steps=3000, width_ms=50, runs=5,
@@ -1207,6 +1210,46 @@ def run_disarm(live, case):
     return out
 
 
+def run_armed_stop(live, case):
+    """A12: a serial stop while armed ends the session STOPPED with start
+    not_evaluated; a later trigger is refused before any port call and the
+    drive stays at its position. No trigger reaches the bus."""
+    p = selected_reference(live)["position"]
+    session, armed = arm(live, "absolute", p + case["steps"])
+    if session is None:
+        raise probe.BenchError("A12 arm refused: %s %s" % (armed.get("result"), armed.get("reason")))
+    out = {"position_before": p, "armed_phase": armed.get("phase")}
+    before = live.view()
+    stop = live.call("stop", stop_policy="fast", address=OWNER)
+    s = wait_phase(live, session, lambda s: s["phase"] == "done", 3.0)
+    member = next((m for m in s.get("members", []) if m.get("address") == OWNER), {})
+    result = member.get("result") or {}
+    trigger = live.call("arm-trigger", host_args=(str(session), START_OUTPUT, str(case["width_ms"])))
+    after = live.view()
+    ons = lambda v: next((o.get("ons") for o in v.get("outputs", []) if o.get("name") == START_OUTPUT), None)
+    out.update(stop={k: stop.get(k) for k in ("ok", "result", "outcome")}, phase=s.get("phase"),
+               outcome=result.get("outcome"), start=result.get("start"), execution=result.get("execution"),
+               trigger={k: trigger.get(k) for k in ("ok", "result", "reason")}, bus_traffic=trigger.get("bus_traffic"),
+               ons_before=ons(before), ons_after=ons(after))
+    live.call("release", operation_id=session)
+    moving, reads = settle_stopped(live, [OWNER])
+    out["continued_motion"] = moving or None
+    out["position_after"] = stops.position(reads[OWNER]) if reads[OWNER] else None
+    return out
+
+
+def armed_stop_verdicts(detail):
+    sent_ok = (detail.get("phase") == "done" and detail.get("outcome") == "stopped" and
+               detail.get("start") == "not_evaluated" and (detail.get("trigger") or {}).get("ok") is False and
+               not detail.get("bus_traffic") and detail.get("ons_before") == detail.get("ons_after"))
+    drive_ok = (not detail.get("continued_motion") and detail.get("position_after") is not None and
+                detail.get("position_after") == detail.get("position_before"))
+    return {"sent": ("PASS" if sent_ok else "FAIL" if detail else "NOT RUN", None if sent_ok else "armed stop %s" % detail),
+            "drive-reported": ("PASS" if drive_ok else "FAIL" if detail else "NOT RUN",
+                               None if drive_ok else "position %s -> %s" % (detail.get("position_before"),
+                                                                           detail.get("position_after")))}
+
+
 def run_disarm_inhibit(live, case):
     """A10: disarm is not inhibition; removing function 7 is."""
     out = {}
@@ -1607,7 +1650,7 @@ def run_serial_endpoint(live, case):
 
 RUNNERS = {"restore-only": lambda live, case: {"note": "no motion; the run's restoration restores the profile words"},
            "regression": run_regression, "serial-endpoint": run_serial_endpoint, "start": run_start, "width": run_width, "held": run_held, "serial-stop": run_serial_stop,
-           "input-stop": run_input_stop, "held-stop": run_held_stop, "disarm": run_disarm,
+           "input-stop": run_input_stop, "held-stop": run_held_stop, "disarm": run_disarm, "armed-stop": run_armed_stop,
            "disarm-inhibit": run_disarm_inhibit, "fixed-length": run_fixed_length, "group-start": run_group_start,
            "group-stop": run_group_stop, "group-input-stop": lambda live, case: run_input_stop(live, case, group=True),
            "interrupt": run_interrupt}
@@ -1819,6 +1862,8 @@ def case_verdicts(cid, detail, error, tolerance=0):
                 "drive-reported": ("PASS" if drive_ok else "FAIL" if b else "NOT RUN",
                                    None if drive_ok else "disarm while moving: %s, final %s, target %s" % (
                                        b.get("disarm"), b.get("final"), b.get("target")))}
+    if kind == "armed-stop":
+        return armed_stop_verdicts(detail)
     if kind == "disarm-inhibit":
         first, second = detail.get("first_pulse") or {}, detail.get("second_pulse") or {}
         ok = bool(first.get("reached")) and bool(second.get("stayed"))
