@@ -1495,6 +1495,22 @@ class InputStartAnalysisTest(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual(starts.case_verdicts('A12', dict(good, **change), None)['drive-reported'][0], 'FAIL')
 
+    def test_armed_stop_race_needs_l4_refusal_without_on(self):
+        good = {'race': True, 'phase': 'done', 'outcome': 'stopped', 'start': 'not_evaluated',
+                'trigger': {'ok': True}, 'bus_traffic': False, 'ons_before': 3, 'ons_after': 3,
+                'phase_after_trigger': 'armed', 'source_triggered': False,
+                'isolation': {'decided': True, 'admitted': False, 'row': 'L4', 'address': 4,
+                              'reason': 'member stopped since arming'},
+                'position_before': 100, 'position_after': 100}
+        self.assertEqual(starts.case_verdicts('A13', good, None)['sent'][0], 'PASS')
+        self.assertEqual(starts.case_verdicts('A13', good, None)['drive-reported'][0], 'PASS')
+        refused_late = dict(good['isolation'], reason='member context concluded before the ON')
+        for change in ({'phase_after_trigger': 'done'}, {'source_triggered': True}, {'ons_after': 4},
+                       {'isolation': refused_late}, {'isolation': dict(good['isolation'], admitted=True)},
+                       {'isolation': {}}, {'outcome': 'deadline'}, {'start': 'observed'}):
+            with self.subTest(change=change):
+                self.assertEqual(starts.case_verdicts('A13', dict(good, **change), None)['sent'][0], 'FAIL')
+
     def test_interrupt_analysis_compares_both_meanings(self):
         samples = [_sample(0, 4, position=0), _sample(1_000_000, 4, position=900), _sample(2_000_000, 4, position=2500),
                    _sample(3_000_000, 1, position=3900), _sample(4_000_000, 1, position=3900)]

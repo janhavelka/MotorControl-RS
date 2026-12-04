@@ -198,6 +198,10 @@ the prompt Partial the same way.
 
 ## Owner absence, 20 November to about 6 December 2026
 
+**4 December 2026, D16:** the owner is present and these rules are lifted
+while the owner is at the bench (owner steps by the owner, no rewiring). They
+apply again when the owner leaves.
+
 Decision D15. The owner is away and nobody can touch the bench. A drive that
 becomes unreachable or needs a restart stays lost for the rest of the
 absence and blocks later prompts. Until the owner's return is recorded here,

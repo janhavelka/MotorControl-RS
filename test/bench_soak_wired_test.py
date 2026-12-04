@@ -168,6 +168,44 @@ class LoopTests(unittest.TestCase):
             self.assertEqual((s.live.events, s.live.views), (list(range(4990, 5000)), []))
 
 
+class RelationTests(unittest.TestCase):
+    class Console:
+        def __init__(self, members, set_ok=True):
+            self.members, self.set_ok, self.calls = members, set_ok, []
+
+        def command(self, name, host_args=(), timeout_s=None):
+            self.calls.append(name)
+            if name == "group-set":
+                return {"ok": self.set_ok, "result": "done" if self.set_ok else "busy"}
+            if name == "group-show":
+                return {"ok": True, "members": self.members}
+            return {"ok": True}
+
+    def test_group_cases_read_the_relation_and_clear_the_group(self):
+        console = self.Console([{"address": 1, "start_speed_relation_required": False},
+                                {"address": 2, "start_speed_relation_required": True},
+                                {"address": 4}])
+        self.assertEqual(soak.revoked_relation(console, ["velocity", "group_stop_armed"], 5), [2, 4])
+        self.assertEqual(console.calls, ["group-set", "group-show", "group-clear"])
+        clear = self.Console([{"address": a, "start_speed_relation_required": False} for a in (1, 2, 4)])
+        self.assertEqual(soak.revoked_relation(clear, ["group_relative_staged"], 5), [])
+
+    def test_runs_without_group_cases_send_nothing(self):
+        console = self.Console([])
+        for names in (["velocity", "pt_trigger"], ["start_relative", "stop_input", "interrupt"]):
+            self.assertEqual(soak.revoked_relation(console, names, 5), [])
+        self.assertEqual(console.calls, [])
+        self.assertEqual(soak.GROUP_CASES, {"start_group", "group_stop_armed", "group_relative_staged",
+                                            "group_relative_sequential", "group_absolute_staged",
+                                            "group_absolute_sequential", "group_stop_normal", "group_stop_fast"})
+
+    def test_a_refused_group_set_still_clears(self):
+        console = self.Console([], set_ok=False)
+        with self.assertRaises(soak.probe.BenchError):
+            soak.revoked_relation(console, ["start_group"], 5)
+        self.assertEqual(console.calls, ["group-set", "group-clear"])
+
+
 class ScenarioTests(unittest.TestCase):
     def test_scenario_record_is_valid_and_restorable(self):
         baseline = soak.records.load_baseline()

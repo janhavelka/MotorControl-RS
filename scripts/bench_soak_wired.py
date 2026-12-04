@@ -33,7 +33,9 @@ readback (``enter_state BASE``), a per-field diff of the I/O words of 1, 2
 and 4 against the 01 baseline and fresh stopped, alarm-free reads. The
 profile words 0x0021/5 are restored once at the end through the stage route:
 restoring them after each case revokes the start-speed relation and refuses
-group moves until a controller restart. Any exception or failed case sends
+group moves until a controller restart. A run with group cases first reads the
+relation of 1, 2 and 4 (``revoked_relation``) and stops before any write when
+one is revoked, for example by an earlier run's final restore. Any exception or failed case sends
 the prepared ``group stop fast`` and ``stop fast`` to every drive at once,
 writes its incident file and ends the soak; nothing is retried or replayed.
 Relay operations are counted from ``bench`` views; only the PT case
@@ -95,6 +97,31 @@ CASES = {
     "velocity": ("velocity", 10, None),
     "pt_trigger": ("pt", 6, None),
 }
+
+# Cases that move or arm the group 1, 2, 4: they need each member's start-speed relation.
+GROUP_CASES = frozenset(n for n, (family, _weight, argument) in CASES.items()
+                        if family == "group" or argument in ("B1", "B2"))
+
+
+def revoked_relation(console, names, timeout):
+    """Members whose start-speed relation is revoked (or not reported), read before any write.
+
+    A profile restore through the stage route revokes it, including the end of an earlier soak
+    run, and a group move or arm then refuses before TX until an interlocked controller restart
+    (2026-12-04, B2 after a group_stop_fast run). Reads only: group set, group show, group clear.
+    Returns [] when no selected case uses the group."""
+    if not GROUP_CASES.intersection(names):
+        return []
+    joined = console.command("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(timeout, 10))
+    try:
+        if not joined.get("ok"):
+            raise probe.BenchError("relation check: group set refused: %s %s" % (joined.get("result"),
+                                                                                joined.get("reason")))
+        members = console.command("group-show", timeout_s=timeout).get("members") or []
+    finally:
+        console.command("group-clear", timeout_s=timeout)
+    seen = {m.get("address"): m.get("start_speed_relation_required") for m in members}
+    return [a for a in DRIVES if seen.get(a) is not False]
 
 
 # --------------------------------------------------------------------------
@@ -611,6 +638,11 @@ def main(argv=None):
         live.console = vlive.console = ptlive.console = console
         live.detail["motion"] = True
         multi.baseline_before(live)
+        revoked = revoked_relation(console, soak.names, live.timeout)
+        if revoked:
+            raise probe.BenchError("start-speed relation revoked on drives %s: an interlocked controller restart "
+                                   "(baseline-compare, before_flash_check, reset) is required before group cases"
+                                   % revoked)
         soak.share_declarations(records.check_declarations(console, timeout_s=live.timeout))
         starts.enter_state(live, "BASE")
         soak.velocity_plans = {a: records.restoration_plan(

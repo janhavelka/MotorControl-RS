@@ -154,6 +154,12 @@ bench. Bench work continues unattended under the rules in the wired-bench
 no save, factory restore or communication-setting write, no fault that only a
 restart clears, and owner steps deferred instead of asked for.
 
+Owner present, 4 December 2026 (D16): the owner is at the bench and lifted
+these absence rules while present. Saves, communication-setting writes,
+restart-only faults and owner steps (power cycles, plug pulls of a drive's
+power or RS485 connector) are allowed with the owner doing the physical step.
+The wiring stays as found. The absence rules apply again when the owner leaves.
+
 Latest user direction: supported motor behavior belongs in the regular library
 API and ordinary firmware. A coherent runtime debug mode observes and exercises
 that same production path; it must not introduce separate motor semantics or an
