@@ -7,6 +7,7 @@ No report makes its recorded bench state a fresh observation.
 
 | Record | Current significance |
 | --- | --- |
+| [ESS core gaps](2026-12-04_ess_core_gaps.md) | Input-start `STOPPED` reports start evidence separately (A12 bench PASS); N05 coverage and the measured 20-30 ms window after an explicit `read state`; T14: `0x003B/2` reads 200, 50 on drives 1, 2, 4 through the D8 experiment route (access evidence only). A group session's own end revokes the start-speed relation. 573/573 fields equal at the end |
 | [Shared Lichuan prerequisites](2026-12-01_lichuan_shared_prerequisite.md) | Offline bundle and ledger checks for LC57BK and TL57, plus a host regression of the ESS behavior required by later stages. |
 | [Standalone 05: homing](2026-12-01_standalone_05_homing.md) | Partial. Method 18 implemented on the positive limit: the H11 experiment on drive 1 supported the positive-limit line on both branches twice, the negative-limit line ran to the guard; the ordinary route then passed both branches twice. N06 switch offsets settled by wired bench 12 H9; H-02 rechecked. Collision methods and physical switch qualification (Q07) remain. |
 | [Standalone 04: paired values](2026-11-30_standalone_04_paired_values.md) | Partial. Disposition of all 20 writable pairs: limits, non-negative stored targets and home offset production at order 0; order 1 refused. Added sequence-level FC10 reply-failure tests for limits and stored targets. Open: W0b sign (owner), order 1 after restart (17), FC10 atomicity (vendor) |

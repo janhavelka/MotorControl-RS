@@ -104,13 +104,27 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+ESS core gaps (4 December 2026, [report](reports/2026-12-04_ess_core_gaps.md)):
+Arduino image N (`68FB06D2992E4C5B549363EA330987999D53EDEDA28E5E354F7915B8C457BFD2`,
+built from `9147703`: input-start `start` evidence, the D8 `experiment-read`)
+replaced the LC57BK candidate below after baseline-compare 573/573 and
+`before_flash_check`. T14 read `0x003B/2` = 200, 50 on drives 1, 2 and 4. A12,
+`start_relative`, `stop_input`, `group_stop_fast`, `group_stop_armed` (after an
+interlocked reset) and `interrupt` passed. A group session's own end revokes
+the start-speed relation of the drives it restores (measured with `group show`).
+Ending state: drives 1, 2 and 4 enabled, stopped and alarm-free, RAM only,
+nothing saved; baseline-compare 573/573 equal; bench outputs off; COM13 closed.
+Relay totals unchanged: relay1 124, relay2 521. The relation of 1, 2 and 4 is
+revoked, so the next group session needs an interlocked reset first.
+
 On 1 December 2026 the LC57BK integration [memory comparison and ESS
 regression](prompts/lichuan_lc57bk_rs485/progress.md#controller-memory-and-ess-regression)
 installed the Arduino `bench_s3_load_timer` image from `d604d1c` on COM13.
 Drive 1 returned the checked ESS model word 0x4EEA. Fresh reads on drives 1,
 2 and 4 confirmed zero speed, stopped state and no alarm. All four fixture
 outputs were off. No motor writes or relay operations occurred. COM13 was
-closed. The following records describe earlier images.
+closed. That candidate stayed on the board until image N. The following
+records describe earlier images.
 
 Queue prompt 6, standalone 05 homing (1 December 2026,
 [report](reports/2026-12-01_standalone_05_homing.md)): Arduino image P

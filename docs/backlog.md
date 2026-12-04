@@ -203,7 +203,12 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   start-speed relation, so the next group session is refused `start_speed_relation`
   until an interlocked controller restart (period A bench, incident_01). The driver
   could check the relation before its first group case and report "restart
-  required" instead of an anomaly.
+  required" instead of an anomaly. 2026-12-04 (image N): a group session's own
+  end does this too. After `group_stop_fast` restored the profiles of 1, 2 and 4,
+  `group show` reported `start_speed_relation_required` true on all three and the
+  next `group_stop_armed` arm was refused `move_readiness` before TX; after the
+  interlocked reset all three read false, B2 passed, and its own end set them
+  true again ([report](reports/2026-12-04_ess_core_gaps.md)).
 
 ## Native ESS coverage
 
@@ -234,10 +239,12 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   was too narrow and was fixed by refusing on RUNNING clear alone. Without explicit reads the race stays open. The observer concludes as
   soon as a poll shows the end, so the window is the time since its last RUNNING
   poll, and no held sample covers it. Determined 2026-12-04: an explicit `read state`
-  immediately before the interrupt narrows the window to the reply, owner turnaround
-  and trigger frame (a few ms, inside the 500 ms budget) and the route already uses
-  it; no automatic pre-trigger read is added, and the race after the last sample
-  stays open. Still missing: staging isolation while moving and a completion witness
+  immediately before the interrupt narrows the window to the rest of that read
+  (MOTION is its first of three FC03 steps), owner turnaround and trigger frame:
+  roughly 20-30 ms, measured 4 December on image N as 26.6-34.7 ms per `read state`
+  and 6.1-6.3 ms per 2-word FC03 ([report](reports/2026-12-04_ess_core_gaps.md)),
+  inside the 500 ms budget. The route already uses it; no automatic pre-trigger read
+  is added, and the race after the last sample stays open. Still missing: staging isolation while moving and a completion witness
   for the replacement ([remaining work](ess_position.md#remaining-replacement-work)).
   Hardware: measured (I1-I4). On image L ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md))
   every I3K late point with a newer RUNNING-clear sample was refused with no motion
@@ -388,9 +395,15 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   raw. [Tuning evidence](archive/reports/ess_release_18_2026-10-04.md).
   Wired bench 15: `0x0122`/`0x0123` take 200 and 50 (read back) and return to
   0/0 only through the D7 exact restore of the pinned read; their effect needs
-  a mechanical stop. The FC03 probe of `0x003B/2` (T14, D8) did not run: it
-  needs a ledger access field for experimental reads and a bounded read route
-  ([report](reports/2026-11-19_wired_bench_15_control_tuning.md)).
+  a mechanical stop ([report](reports/2026-11-19_wired_bench_15_control_tuning.md)).
+  T14 (D8) ran on 2026-12-04 through the ledger `experiment_reads` window and the
+  ordinary owner (`experiment-read`): drives 1, 2 and 4 (`0x4EEA`/`0x0029`)
+  answered FC03 `0x003B/2` with 200 and 50, the printed defaults, no exception
+  ([report](reports/2026-12-04_ess_core_gaps.md)). That is read access evidence
+  only. Still missing: the meaning of both words and their relation to
+  `0x0122/0x0123` (needs a mechanical stop, owner, G3), and the write access
+  (no write was tried; any write needs a new D-decision). Ordinary reads and
+  writes stay refused.
 
 ## Open re-audit findings
 
@@ -577,7 +590,7 @@ functional evidence; independent shaft calibration remains absent.
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
 - [ ] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop.
-- [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64), backlog only: A2-F6 OFF/SHOW port results ignored on port-failure paths; A2-F2; A2-F5; A2-F12; A2-F14. A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline.
+- [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64), backlog only: A2-F6 OFF/SHOW port results ignored on port-failure paths; A2-F2; A2-F5; A2-F12; A2-F14. A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion is native-tested only.
 - [x] Review F6 (wired bench 20 stage c): member mode and PT record publication now require the member's admission generation and operation-ID ordering (`record.memberGeneration`), tested with a DRIVE update between a member read's steps.
 - [ ] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address.
 - [ ] Wired bench 19 audit remainder: F6 the broadcast-trial route and read-only

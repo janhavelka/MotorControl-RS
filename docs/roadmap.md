@@ -91,7 +91,8 @@ the full standalone regression or qualify wired inputs and outputs.
    Native reads, scalar setters and 28 switch homing methods are implemented.
    Stored-profile retrigger remains ACK-only. Broader N05 replacement needs
    [staging and completion evidence](ess_position.md#remaining-replacement-work).
-   Collision homing and order-1 offsets remain guarded.
+   Collision homing and order-1 offsets remain guarded; `0x003B/0x003C` are
+   readable as a D8 experiment (200, 50 on all three drives), meaning unknown.
 3. **Qualify remaining hardware behavior.** Repeat overnight testing; measure
    independent shaft/electrical behavior; use actual fixtures for external I/O,
    restart/persistence, wire faults and loaded mechanics. The complete list and
