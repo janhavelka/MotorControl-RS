@@ -104,6 +104,16 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Owner session (4 December 2026, [report](reports/2026-12-04_owner_session.md)),
+image N unchanged. The owner power-cycled the shared drive supply three times
+(all three drives restart together; the controller stayed up). Drive 4 saved
+lock delay 300 and then 200 again, so its stored image is back at S1.
+Ending state: stored images of 1, 2 and 4 equal S1 and the committed baseline;
+drives enabled, stopped and alarm-free; baseline-compare 573/573 equal; bench
+outputs off; COM13 closed. Relay totals unchanged: relay1 124, relay2 521. The
+start-speed relation of 1, 2 and 4 is revoked, so the next group session needs
+an interlocked reset first. The owner left at about 19:00; D15 applies again.
+
 ESS core gaps (4 December 2026, [report](reports/2026-12-04_ess_core_gaps.md)):
 Arduino image N (`68FB06D2992E4C5B549363EA330987999D53EDEDA28E5E354F7915B8C457BFD2`,
 built from `9147703`: input-start `start` evidence, the D8 `experiment-read`)

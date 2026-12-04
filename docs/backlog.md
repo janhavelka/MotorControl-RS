@@ -199,7 +199,7 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   `bench_velocity.py`; `checked` in `bench_outputs.py`, `bench_pairs.py` and
   `bench_stop_inputs.py`; the session wrappers of `bench_link.py`, `bench_multi.py`
   and `bench_soak_wired.py` share one `run()` closure.
-- [ ] Wired soak: a session that ends with a profile restore revokes the
+- [x] Wired soak: a session that ends with a profile restore revokes the
   start-speed relation, so the next group session is refused `start_speed_relation`
   until an interlocked controller restart (period A bench, incident_01). The driver
   could check the relation before its first group case and report "restart
@@ -208,7 +208,10 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   `group show` reported `start_speed_relation_required` true on all three and the
   next `group_stop_armed` arm was refused `move_readiness` before TX; after the
   interlocked reset all three read false, B2 passed, and its own end set them
-  true again ([report](reports/2026-12-04_ess_core_gaps.md)).
+  true again ([report](reports/2026-12-04_ess_core_gaps.md)). Done (`5493fbc`):
+  `bench_soak_wired.py` checks the relation of 1, 2 and 4 before its first group
+  case and stops before any write with "an interlocked controller restart is
+  required"; bench check on 4 December ([owner session](reports/2026-12-04_owner_session.md)).
 
 ## Native ESS coverage
 
@@ -309,7 +312,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   at least 2.0 s after the last acknowledged write and classifies
   `alarm_after_silence`, `drive_silent` or `no_alarm`
   ([rule](ess_actions.md#alarm-5-on-firmware-0x0029), `bench_alarms.classify_silence`).
-  Implementation and hardware: done (drives 4 and 2, 9 latches).
+  Implementation and hardware: done (drives 4 and 2, 9 latches; drive 1, 2 latches
+  cleared by `alarm-clear`, 4 December, [owner session](reports/2026-12-04_owner_session.md)).
 - [x] Measure the paired-value encodings and promote what is measured
   ([wired bench 10](prompts/ess_wired_bench/10_paired_value_encodings.md)).
   Implementation: done.
@@ -449,7 +453,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
 - [ ] Resolve the [2 November persistent RUNNING failure](reports/2026-11-02_standalone_14_bench_regression.md#the-failure): once in four
   interrupted moves at 1,000 increments/s, far below earlier cases, clearing only with a power cycle. Capture supply voltage and continuous status on a rerun.
   Wired bench 16 R1 (HW-01 x20) was deferred: owner away (D15 item 3); the
-  owner's return row in the wired bench README unlocks it.
+  owner's return row in the wired bench README unlocks it. Not run in the
+  4 December owner session either: R1 has no harness runner yet.
 - [x] Close R-16's application home rate policy in 16. Physical rate qualification
   remains open. Stage 15's R-17 release contract permits no hidden release,
   enable or motion restart.
@@ -590,7 +595,7 @@ functional evidence; independent shaft calibration remains absent.
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
 - [ ] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop.
-- [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64), backlog only: A2-F6 OFF/SHOW port results ignored on port-failure paths; A2-F2; A2-F5; A2-F12; A2-F14. A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion is native-tested only.
+- [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64), backlog only: A2-F6 OFF/SHOW port results ignored on port-failure paths; A2-F2; A2-F5; A2-F12; A2-F14. A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion: wired case A13 PASS on image N ([owner session](reports/2026-12-04_owner_session.md)).
 - [x] Review F6 (wired bench 20 stage c): member mode and PT record publication now require the member's admission generation and operation-ID ordering (`record.memberGeneration`), tested with a DRIVE update between a member read's steps.
 - [ ] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address.
 - [ ] Wired bench 19 audit remainder: F6 the broadcast-trial route and read-only
@@ -763,10 +768,15 @@ functional evidence; independent shaft calibration remains absent.
   restarts are proven host-side); S0 live snapshots PASS on drives 1, 2, 4. Every hardware case (P0,
   S1, S2, P2-P5, F1, F2, C1, C2, D1, D2, S3) is deferred to the owner's return
   (D15) with the [run plan](reports/2026-11-19_wired_bench_17_communication_and_persistence.md#owner-return-run-plan).
-  Open: the restricted recommissioning after a factory restore (item 6) is
+  Owner session (4 December, [report](reports/2026-12-04_owner_session.md)):
+  S1 and S2 PASS (two saves on drive 4, stored images of 1, 2, 4 equal S1 at
+  the end), P2 revert for `0x0107`/`0x0108`, P3 for `0x0107`; restarts proven
+  by the host-side JOG witness on every drive. The drive does not answer a
+  read sent right after a save; a capture 3 s later passed (interval not
+  measured). Open: the restricted recommissioning after a factory restore (item 6) is
   specified, not implemented, so factory restore stays refused before TX;
-  the alternate tuples and the save-before-restart question (C1) wait for the
-  owner.
+  C1, C2, D1, D2, P4a-c, P2's X3 = 5, S3 and the inherited saves wait for the
+  owner; C1 needs a harness runner.
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is
