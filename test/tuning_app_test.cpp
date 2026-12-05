@@ -342,18 +342,19 @@ void collisionRows() {
     request.tuningValues[0] = 201; request.configurationGeneration = app->axis.generation; id = 99;
     assert(host(app).startDriver(app, 62, 1, ESS::DriverKind::UPDATE, request, id) != Probe::Action::OK && id == 99);
 }
-// T12: encoder resolution 2000 is the one admitted change; the baseline word
-// is an exact restore; other values refuse. The check sends nothing.
+// T12: encoder resolution changes refuse (2000 hunted on drive 4); the
+// baseline word is still an exact restore. The check sends nothing.
 void encoderRow() {
     fresh(); read(ESS::DriverGroup::CONTROL_SETTINGS, {3, 4000, 3000, 2000, 1000, 2000, 1500, 200}); identity(); ioBaseline(); stationary();
     const auto before = hardware.writes;
     candidates("@90 tuning candidates check control encoder-resolution 2000\n");
-    assert(Serial.output.find("\"admitted\":true") != std::string::npos && Serial.output.find("\"rule\":\"row\"") != std::string::npos);
+    assert(Serial.output.find("\"admitted\":false") != std::string::npos &&
+           Serial.output.find("\"reason\":\"encoder_change_refused\"") != std::string::npos);
     candidates("@91 tuning candidates check control encoder-resolution 4000\n");
     assert(Serial.output.find("\"rule\":\"exact_restore\"") != std::string::npos);
     candidates("@92 tuning candidates check control encoder-resolution 3000\n");
     assert(Serial.output.find("\"admitted\":false") != std::string::npos &&
-           Serial.output.find("\"reason\":\"outside_candidates\"") != std::string::npos);
+           Serial.output.find("\"reason\":\"encoder_change_refused\"") != std::string::npos);
     assert(hardware.writes == before);
 }
 // Wired bench 05: the input-filter experiment admits MEASURED_INPUT_FILTERS

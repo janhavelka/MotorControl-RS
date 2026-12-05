@@ -103,7 +103,8 @@ CASES = {
     "T12": dict(kind="encoder", levels=["drive-reported"], reason="deferred: owner away (D15; encoder change supervision)",
                 assertion="owner present (D16): encoder resolution 4000 -> 2000 in RAM (never saved) at the baseline "
                           "algorithm word, one +200 move at 30 rpm read every 50 ms for <= 3 s: feedback scale change, "
-                          "alarm or no effect; runaway: stop fast, motor-release; restore, read back, +200 check move exact"),
+                          "alarm or no effect; runaway: stop fast, motor-release (after a failed stop: release after it, stop fast); "
+                          "restore, read back, +200 check move exact"),
     "T13": dict(kind="collision", levels=["read back"],
                 assertion="collision 200 and 50 written and read back, then the D7 exact restore of 0/0, proven first"),
     "T14": dict(kind="not-run", levels=["read back"],
@@ -824,11 +825,41 @@ def t12_silence(live) -> dict:
     return out
 
 
-def t12_release(live) -> dict:
-    """Runaway, after its stop fast and the move's terminal: motor-release, one read."""
-    reply = live.call("motor-release", address=live.address)
-    return {"release": {k: reply.get(k) for k in ("ok", "result", "outcome")},
-            "after": brief(live.read_state(live.address))}
+def runaway_stop(live) -> tuple:
+    """Runaway: stop fast with its result kept. Returns (outcome, ID of a failed
+    stop for the qualified release, or None)."""
+    stop = live.console.begin("stop", stop_policy="fast", address=live.address, timeout_s=max(live.timeout, 10))
+    terminal = live.console.wait(stop)
+    if not stop.accepted:
+        return terminal.get("result"), None
+    if terminal.get("ok"):
+        live.call("release", operation_id=stop.operation_id)
+        return terminal.get("outcome"), None
+    return terminal.get("outcome"), stop.operation_id
+
+
+def t12_release(live, stop_id=None) -> dict:
+    """Runaway, after its stop fast and the move's terminal. A hunting closed
+    loop stays RUNNING, so stop fast can fail, and the host conflict then refuses
+    plain motor-release (T12, 5 December 2026). After a failed stop: the
+    qualified release after it (free shaft, triggers inhibited), then one stop
+    fast to reconcile; the restore needs that. One read."""
+    out = {}
+    try:
+        if stop_id:
+            reply = live.console.release_after_stop(stop_id, mechanics_permit_release=True, triggers_inhibited=True,
+                                                    timeout_s=max(live.timeout, 5))
+        else:
+            reply = live.call("motor-release", address=live.address)
+        out["release"] = {k: reply.get(k) for k in ("ok", "result", "outcome")}
+        if stop_id:
+            time.sleep(0.3)
+            out["reconcile_stop"] = prepared_stop(live).get("outcome")
+    finally:
+        if stop_id:
+            live.call("release", operation_id=stop_id)
+    out["after"] = brief(live.read_state(live.address))
+    return out
 
 
 def t12_clear(live) -> dict:
@@ -856,10 +887,11 @@ def t12_settle(live, decision) -> dict:
             raise probe.BenchError("drive %d silent after the encoder write and one recovery" % live.address)
         if not alarmed(out["silence"]["after"]):
             return out
-    out["stop"] = prepared_stop(live).get("outcome")
     if decision in ("drift", "runaway-speed"):
-        out.update(t12_release(live))
+        out["stop"], stop_id = runaway_stop(live)
+        out.update(t12_release(live, stop_id))
     else:
+        out["stop"] = prepared_stop(live).get("outcome")
         out["clear"] = t12_clear(live)
     return out
 
@@ -867,7 +899,7 @@ def t12_settle(live, decision) -> dict:
 def t12_move(live, out):
     """The watched T12 move into ``out``: +T12_STEPS at T12_RPM, read state
     every T12_POLL_S; the first deciding sample (watch_decision) ends the
-    watch. Runaway: stop fast, the terminal, motor-release. Alarm: stop fast,
+    watch. Runaway: stop fast, the terminal, t12_release. Alarm: stop fast,
     the terminal, t12_clear. A failed terminal otherwise is reconciled."""
     headroom(live)
     motion_ready(live)
@@ -902,12 +934,15 @@ def t12_move(live, out):
         if out["silence"]["after"] is None:
             raise probe.BenchError("drive %d silent during the T12 move after one recovery" % live.address)
         alarm = alarmed(out["silence"]["after"])
-    if alarm or decision.startswith("runaway"):
+    stop_id = None
+    if decision.startswith("runaway"):
+        out["stop"], stop_id = runaway_stop(live)
+    elif alarm:
         out["stop"] = prepared_stop(live).get("outcome")
     out["terminal"] = terminal_summary(live.console.wait(handle, release=True))
     out["end"] = brief(live.read_state(live.address))
     if decision.startswith("runaway"):
-        out.update(t12_release(live))
+        out.update(t12_release(live, stop_id))
     elif alarm:
         out["clear"] = t12_clear(live)
     elif not out["terminal"].get("ok"):

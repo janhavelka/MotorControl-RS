@@ -4,9 +4,12 @@
 
 ### Added
 
-- Admitted encoder resolution 2000 as the one candidate change (wired bench
-  15 T12, RAM only); the harness runs T12, 16 R1 (HW-01) and R3 (Q04) only
-  with `--owner-present` (D16).
+- The harness runs wired bench 15 T12, 16 R1 (HW-01) and R3 (Q04) only with
+  `--owner-present` (D16). T12 ran once on image P (5 December 2026): encoder
+  resolution 2000 in RAM made drive 4 hunt violently, so encoder changes
+  refuse `encoder_change_refused` again; only the exact restore is admitted.
+  After a failed runaway stop the T12 harness now uses the qualified release
+  after that stop; plain `motor-release` was refused `axis_conflict`.
 - Added the D8 experiment read of the collision words `0x003B/2` (wired bench
   15 T14): ledger `experiment_reads`, generated `isExperimentRead`,
   `buildExperimentRead` and the `experiment-read [address]` console and harness

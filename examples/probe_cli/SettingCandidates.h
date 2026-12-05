@@ -47,13 +47,12 @@ constexpr uint16_t LOCK_PERCENTS[] = {50};
 constexpr uint16_t GAIN_PERCENTS[] = {75, 125};
 constexpr uint16_t COLLISION_THRESHOLDS[] = {200};
 constexpr uint16_t COLLISION_CURRENTS[] = {50};
-constexpr uint16_t ENCODER_RESOLUTIONS[] = {2000}; // T12, owner present (D16).
 using G = MotorControlRS::ESS_RS::DriverGroup;
 constexpr CandidateRow ROWS[] = {
     {G::CONTROL_SETTINGS, 0, "algorithm", CandidateRule::REFUSED, 0, 0, nullptr, 0, 0, "algorithm_refused",
      "control mode and the meaning of 0x000A; no current tuple is qualified for algorithm 1 or 2 (T10, T11 NOT RUN)"},
-    {G::CONTROL_SETTINGS, 1, "encoder-resolution", CandidateRule::SET, 0, 0, ENCODER_RESOLUTIONS, 1, 0, "outside_candidates",
-     "feedback scale (T12); RAM only, the harness runs it with the owner present"},
+    {G::CONTROL_SETTINGS, 1, "encoder-resolution", CandidateRule::REFUSED, 0, 0, nullptr, 0, 0, "encoder_change_refused",
+     "feedback scale; 2000 on drive 4 (4000 stored) hunted violently and stop fast did not end it (T12, 5 Dec 2026)"},
     {G::CONTROL_SETTINGS, 2, "maximum-effective-current", CandidateRule::REFUSED, 0, 0, nullptr, 0, 0, "current_ceiling_unresolved",
      "current; needs an instrument (standalone 08)"},
     {G::CONTROL_SETTINGS, 3, "closed-maximum-current", CandidateRule::LISTED_CURRENT, 0, 0, CLOSED_LOOP_PERCENTS, 3, 3,

@@ -254,15 +254,21 @@ class T12AnalysisTest(unittest.TestCase):
 
 class FakeConsole:
     def __init__(self, log):
-        self.log = log
+        self.log, self.stop_ok = log, True
 
     def begin(self, name, **kwargs):
         self.log.append(("begin", name))
-        return SimpleNamespace(accepted=True, terminal={"ok": True}, name=name)
+        return SimpleNamespace(accepted=True, terminal={"ok": True}, name=name, operation_id=77)
 
     def wait(self, handle, release=False):
         self.log.append(("wait", handle.name))
+        if handle.name == "stop" and not self.stop_ok:
+            return {"ok": False, "outcome": "observation_limit"}
         return {"ok": True, "outcome": "completed"}
+
+    def release_after_stop(self, stop_id, **kwargs):
+        self.log.append(("release-after-stop", stop_id, kwargs["mechanics_permit_release"], kwargs["triggers_inhibited"]))
+        return {"ok": True, "outcome": "observed"}
 
 
 class FakeLive:
@@ -292,7 +298,7 @@ class T12FlowTest(unittest.TestCase):
         def check(_, key, value):
             live.log.append(("check", value))
             return {"admitted": value == 4000 or admitted, "rule": "exact_restore" if value == 4000 else "row",
-                    "reason": "none" if admitted else "encoder_change_deferred"}
+                    "reason": "none" if admitted else "encoder_change_refused"}
 
         def written(_, key, value):
             live.log.append(("write", value))
@@ -322,7 +328,7 @@ class T12FlowTest(unittest.TestCase):
     def test_refused_admission_sends_nothing(self):
         live = FakeLive([])
         out = self.run_case(live, admitted=False)
-        self.assertEqual(out["not_run"], "encoder-resolution 2000 refused before TX: encoder_change_deferred")
+        self.assertEqual(out["not_run"], "encoder-resolution 2000 refused before TX: encoder_change_refused")
         self.assertEqual(live.log, [("check", 4000), ("check", 2000)])
 
     def test_no_effect_run(self):
@@ -342,7 +348,7 @@ class T12FlowTest(unittest.TestCase):
         self.assertEqual(writes, [("write", 2000), ("write", 4000)])
         self.assertNotIn(("stop fast",), live.log)
 
-    def test_runaway_stops_releases_then_restores_before_enable(self):
+    def runaway(self, stop_ok):
         released = tun.RELEASED
         reads = [st(1000), st(1000), st(1000), st(1000),
                  st(1000), st(1100, tun.RUNNING, speed=30), st(1450, tun.RUNNING, speed=30),
@@ -350,16 +356,31 @@ class T12FlowTest(unittest.TestCase):
                  st(1500, released), st(1500, released),               # restore before/after
                  st(1500), st(1700)]
         live = FakeLive(reads)
+        live.console.stop_ok = stop_ok
         out = self.run_case(live, stopped=st(1500, released))
         self.assertEqual(out["move"]["decision"], "runaway-position")
-        names = [e[0] for e in live.log]
-        order = [names.index(n) for n in ("stop fast", "motor-release")] + \
-            [live.log.index(("write", 4000)), names.index("stopped"), names.index("enable"), names.index("relative")]
-        self.assertEqual(order, sorted(order), live.log)
-        self.assertLess(names.index("stop fast"), live.log.index(("wait", "move-relative")))
+        self.assertLess(live.log.index(("wait", "stop")), live.log.index(("wait", "move-relative")))
         passed, reason = tun.t12_verdict(out)
         self.assertFalse(passed)
         self.assertIn("outcome runaway", reason)
+        return live, [e[0] for e in live.log]
+
+    def test_runaway_stops_releases_then_restores_before_enable(self):
+        live, names = self.runaway(stop_ok=True)
+        order = [live.log.index(("wait", "stop")), names.index("release"), names.index("motor-release"),
+                 live.log.index(("write", 4000)), names.index("stopped"), names.index("enable"), names.index("relative")]
+        self.assertEqual(order, sorted(order), live.log)
+        self.assertNotIn("release-after-stop", names)
+
+    def test_failed_runaway_stop_uses_the_release_after_it(self):
+        # T12, 5 December 2026: stop fast ended observation_limit on a hunting
+        # loop and plain motor-release was refused axis_conflict.
+        live, names = self.runaway(stop_ok=False)
+        self.assertIn(("release-after-stop", 77, True, True), live.log)
+        self.assertNotIn("motor-release", names)
+        order = [live.log.index(("wait", "stop")), names.index("release-after-stop"), names.index("stop fast"),
+                 names.index("release"), live.log.index(("write", 4000)), names.index("enable")]
+        self.assertEqual(order, sorted(order), live.log)
 
     def test_alarm_after_the_write_clears_and_skips_the_move(self):
         released = tun.RELEASED

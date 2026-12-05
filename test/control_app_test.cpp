@@ -322,7 +322,7 @@ void listedCurrentAndRestore() {
     auto two = control(3,50); two.fields |= static_cast<uint32_t>(ESS::DriverField::LOCK_CURRENT); two.lockPercent = 20;
     assert(refusedBeforeTx(two));
     for (const uint16_t algorithm : {1, 2}) assert(refusedBeforeTx(control(0,algorithm)));
-    assert(refusedBeforeTx(control(1,3000))); // Encoder: only 2000 is listed (T12).
+    assert(refusedBeforeTx(control(1,2000))); // Encoder change refused: 2000 hunted (T12).
     ESS::DriverRequest base; base.group = ESS::DriverGroup::CONTROL_SETTINGS; base.configurationGeneration = app->axis.generation;
     base.fields = static_cast<uint32_t>(ESS::DriverField::CLOSED_BASE_CURRENT); base.closedBasePercent = 20;
     assert(refusedBeforeTx(base));
@@ -339,9 +339,6 @@ void listedCurrentAndRestore() {
     // A pin read at algorithm 3 does not admit a prior read at another word.
     fresh(); readControlWords(3,100,40); readIdentity(); readControlWords(1,100,40);
     assert(refusedBeforeTx(control(3,50)));
-    // T12: the listed encoder resolution passes the core and is written.
-    fresh(); readControlWords(3,100,40); readIdentity(); stationary();
-    written(control(1,2000), 0x0101, 2000);
 }
 } // namespace
 static void testDefaultAgeKeepsCheckedControlIdentity() {
