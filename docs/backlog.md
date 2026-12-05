@@ -458,7 +458,9 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   interrupted moves at 1,000 increments/s, far below earlier cases, clearing only with a power cycle. Capture supply voltage and continuous status on a rerun.
   Wired bench 16 R1 (HW-01 x20) was deferred: owner away (D15 item 3); the
   owner's return row in the wired bench README unlocks it. Not run in the
-  4 December owner session either: R1 has no harness runner yet.
+  4 December owner session either: R1 has no harness runner yet. 5 December
+  ([owner session 2](reports/2026-12-05_owner_session_2.md)): R1 NOT REPRODUCED in 24 tries on drive 4
+  (image P); supply data still missing.
 - [x] Close R-16's application home rate policy in 16. Physical rate qualification
   remains open. Stage 15's R-17 release contract permits no hidden release,
   enable or motion restart.
@@ -561,7 +563,8 @@ functional evidence; independent shaft calibration remains absent.
 - [ ] Distinguish supply transients from internal firmware failure in the
   reproduced reset-like loss of volatile settings (Q04). Wired bench 16 R3 was
   deferred (owner away, D15 item 3; it needs a power cycle and ideally a supply
-  instrument); the question is in the vendor bundle. Failure occurred both above
+  instrument); the question is in the vendor bundle. 5 December ([owner session 2](reports/2026-12-05_owner_session_2.md)):
+  R3 NOT REPRODUCED in 3 Q04 moves plus the 500/500 control. Failure occurred both above
   and below 200,000 command increments/s; ramp comparisons narrow the case but
   do not identify its cause. [Boundary experiment](reports/2026-10-07_rate_boundary.md).
 - [ ] Resolve persistent RUNNING and normal-stop failure at the recorded high
@@ -691,9 +694,24 @@ functional evidence; independent shaft calibration remains absent.
   window, pulse filters, current-loop and LA gains at +-25 %, and found that the
   brake output does not follow the lock time. Still open: the percent base and
   effective-current ceiling, algorithm changes (T10, T11), the encoder change
-  (T12, deferred to the owner), current, torque and bandwidth (instruments).
+  (T12: FAIL on 5 December, [owner session 2](reports/2026-12-05_owner_session_2.md); encoder resolution 2000 in RAM
+  made drive 4 hunt with RUNNING reported; encoder changes are refused again,
+  only the exact restore is admitted), current, torque and bandwidth (instruments).
 
 ## Transport, endurance and platform qualification
+
+- [ ] Other host tuples and the 5 December bus faults
+  ([owner session 2](reports/2026-12-05_owner_session_2.md)). The ESS
+  turnaround exception covers only 115200 8N1; at 38400 drive 2 answers about
+  1.3 ms after TX end, inside the 1750 µs reply gap, so the ordinary path
+  refuses every reply (`EARLY_REPLY`). A rule for another tuple needs measured
+  turnaround evidence and its own decision; do not widen the exception
+  silently. Unresolved: ordinary probes at 38400 saw one byte `E2` 0.5 ms after
+  TX end while the silent window saw a clean `02 ...` at 1.3 ms; a stream of
+  validly framed bytes with no host TX filled the capture for about 10 minutes
+  until a drive power cycle; one UART RX error in three of four drive 1 config
+  reads while drive 2 sat at 38400 (none after its route back). Missing: a bus
+  capture at 38400 and the stream's bytes and source.
 
 - [ ] Resolve HW-12 and repeat overnight qualification on the shared USB-driver
   image. The 2-3 November run reached 9,212 cases but found one USB output stall;
@@ -753,7 +771,9 @@ functional evidence; independent shaft calibration remains absent.
   controller reset loses the conflict bit and refuses motion until fresh reads;
   a same-context delayed reply needs the owner interlock or a recovery boundary
   before reuse (native test). The cable pulls (L1-L4) and the USB unplug (U1)
-  wait for the owner.
+  wait for the owner. 5 December: not run; each pull must land inside a 5-12 s
+  motion, and the owner skipped timed pulls. A longer motion window would make
+  them owner-paced.
 - [ ] Wired bench 18 audit follow-ups (aud-20261120-041436-4bd24b), left open:
   F2, pin the late-poll recovery test to the deadline boundary for both stop
   policies; F3, compare the old read's retained evidence in
@@ -781,7 +801,15 @@ functional evidence; independent shaft calibration remains absent.
   the verification read for `SAVE_QUIET_US` (2 s), checked on image O. Open: the restricted recommissioning after a factory restore (item 6) is
   specified, not implemented, so factory restore stays refused before TX;
   C1, C2, D1, D2, P4a-c, P2's X3 = 5, S3 and the inherited saves wait for the
-  owner; C1 needs a harness runner.
+  owner; C1 needs a harness runner. Owner session 2 (5 December, [owner session 2](reports/2026-12-05_owner_session_2.md)):
+  C1 reverted (a baud write takes effect only at a restart); P2 X3 = 5, P3,
+  P4a, P5 PASS; drive 1 `0x0019` = 1 and `0x0017` = 1 survive a restart, and
+  order 1 swaps the position words only after it. P4b/P4c: the host refused
+  the move before TX; the drive's reaction to a held input stays unresolved.
+  C2 38400 FAIL: drive 2 answers about 1.3 ms after TX end, inside the 1750 µs
+  reply gap, so no checked exchange is possible outside 115200 8N1; drive 2 was
+  routed back with the fixture-only `unconfirmed` route (image Q). C2 8E1, D1,
+  D2, S3, 11's `0x0018` and 13's `0x0050` NOT RUN.
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is

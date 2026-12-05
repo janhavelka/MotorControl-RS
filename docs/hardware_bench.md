@@ -104,6 +104,15 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Owner session 2 (5 December 2026, [report](reports/2026-12-05_owner_session_2.md)):
+Arduino image Q (`396128e`, SHA-256 `0C51DAA9…7744`) is flashed: image P
+plus the fixture-only `unconfirmed` unicast route. Eight owner power cycles
+and six saves; the stored images of 1, 2 and 4 are back at S1 (drive 2 was
+routed back from 38400 with `unconfirmed`). Ending state: all drives at
+115200 8N1; enabled, stopped and alarm-free; baseline-compare 573/573 equal;
+bench outputs off; COM13 closed. A drive saved at another tuple cannot be
+checked by the ordinary path (the 1750 µs reply gap refuses its replies).
+
 Post-save silence (5 December 2026, [report](reports/2026-12-05_post_save_silence.md)):
 image O (`ba36fa3`, SHA-256 `AA7F4972…7DBF`) is flashed; it holds the
 verification read for the post-save quiet time. 18 saves on drives 1, 2 and 4
