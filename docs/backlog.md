@@ -164,6 +164,10 @@ review. These are future refactors, not unfinished prompts from the completed se
   qualified physical RX timing), runtime/resource verification and actual
   product/load/mechanism testing. These stay in FieldCore-node's RodTester
   prompts; they are not missing standalone-library implementation.
+- [ ] RodTester: hold traffic for `ESS_RS::SAVE_QUIET_US` (2 s) after a save,
+  factory restore or saved communication change, once it adds one of those
+  routes (none at `82866a9`). Consumer work; the rule is in the
+  [handoff](fieldcore_handoff.md#pending-consumer-change-quiet-time-after-a-save).
 
 ### Period A complexity review
 

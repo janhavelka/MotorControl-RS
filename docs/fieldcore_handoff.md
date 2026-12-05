@@ -108,6 +108,44 @@ policy deliberately, then qualify it with the selected workload/controller.
 Direct stop has separate behavior/evidence. Local cancel, runtime disable,
 watchdog restart and transport recovery send no implicit stop.
 
+## Pending consumer change: quiet time after a save
+
+Added 5 December 2026; not yet in FieldCore. Checked read-only against
+FieldCore-node `rodtester` at `82866a929d7c17b3e9279d7c3beabe5d92122e50`:
+RodTester has no save, factory restore or communication-setting write, so
+nothing there needs it today. Implement it in RodTester when it adds one of
+those routes.
+
+This is drive-specific behavior of the ESS-RS profile (ESS23-RS20, firmware
+`0x0029`), not a bus or common-API rule. The save (`FC06 0x002D = 0x0042`)
+reply is the echo only, sent before the drive's internal write ends. The
+drive then ignores requests for 1.03-1.13 s; requests sent in that time were
+dropped or, once, answered 74 ms late
+([measurement](reports/2026-12-05_post_save_silence.md)).
+
+What RodTester must do:
+
+- After a save that may have executed (echo confirmed, or a timeout after
+  TX), send nothing to that drive for `ESS_RS::SAVE_QUIET_US` (2 s) after the
+  write's outcome. `ESS_RS::persistenceQuietUntilUs(context)` returns that
+  time when the core persistence sequencer is used; a custom save route uses
+  `deliveredUs + SAVE_QUIET_US`. Schedule the first read for that time.
+- Do not cover the silence with retries or a longer timeout. FieldCore's
+  sensor backoff (75/150/300 ms) ends inside it, and a late reply can match a
+  retried request.
+- Use the same hold for factory restore (unmeasured). A communication-setting
+  write that needs a save also needs it.
+- Other devices on the same bus were not tested during the silence. The
+  simplest safe rule is to hold the whole RS485 bus for the 2 s; a save is a
+  rare commissioning step. Relax this only after a bench test with sensor
+  traffic during the silence.
+- Stops are never delayed by this rule, but a stop sent in the silence may be
+  dropped. The drive must be stopped before a save anyway (function manual
+  p26).
+
+The rule needs MotorControl-RS at or after `ba36fa3` for the constant and
+helper; the RodTester pin (`4125a09`) predates it.
+
 ## Verification and continued integration
 
 Use FieldCore's current workflows, motor runtime checks and native owner/product

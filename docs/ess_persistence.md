@@ -132,7 +132,11 @@ keeps a margin over that, and `persistenceQuietUntilUs` gives the earliest
 time for the next request to the drive. The application starts a capture's
 first read no earlier than that; `verify` stays pending meanwhile. This is a
 scheduled start, not a retry, and not a completion signal. Factory restore is
-unmeasured and uses the same value.
+unmeasured and uses the same value. The delay is a property of this drive and
+firmware, declared by the ESS profile. In this application the commissioning
+lease refuses all other bus traffic until that read, so nothing reaches any
+drive during the hold. Other applications hold traffic themselves; see the
+[FieldCore handoff](fieldcore_handoff.md#pending-consumer-change-quiet-time-after-a-save).
 
 There are two nonvolatile invocation attempts per firmware boot, one retained
 persistence result, and at most two verification captures per invocation,
