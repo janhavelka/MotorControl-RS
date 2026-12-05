@@ -86,6 +86,8 @@ Archive decision ([wired bench 20 item 6, 26 November 2026](../../reports/2026-1
 The owner is away from 20 November to about 6 December 2026 (D15,
 [COMMON](COMMON.md#owner-absence-20-november-to-about-6-december-2026)).
 Executors add a row for each step that needs the owner and do not wait.
+The [owner-attended session prompt](owner_attended_session.md) orders these
+rows for one session with the owner at the bench.
 
 | From | Owner action | Unlocks |
 | --- | --- | --- |
