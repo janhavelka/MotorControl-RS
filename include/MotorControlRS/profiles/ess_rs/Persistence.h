@@ -106,6 +106,20 @@ Status prepareSave(PersistenceContext&, const ReadTarget&, uint32_t operationId,
 Status prepareFactoryRestore(PersistenceContext&, const ReadTarget&, uint32_t operationId,
                              const PersistencePrerequisites&, uint64_t nowUs, uint64_t deadlineUs) noexcept;
 Status nextPersistence(const PersistenceContext&, uint64_t nowUs, PreparedPersistence&) noexcept;
+/** Bus quiet time after a save that may have executed. The FC06 echo is the
+ * only reply; nothing reports the end of the internal write. On the bench
+ * image the drive ignored requests for about 1.1 s after the echo and dropped
+ * or late-answered requests sent then (docs/ess_persistence.md). This value
+ * keeps a margin over that measurement; it is not a completion signal.
+ * Factory restore is unmeasured and uses the same value. */
+constexpr uint64_t SAVE_QUIET_US = 2000000;
+/** Earliest time to send this drive another request after the invocation:
+ * writeEvidence.deliveredUs + SAVE_QUIET_US when the write may have executed
+ * (effects), else 0. Applications hold their own traffic to the drive; no
+ * request is generated here. */
+inline uint64_t persistenceQuietUntilUs(const PersistenceContext& c) noexcept {
+    return c.effects && c.state != ReadState::ACTIVE ? c.writeEvidence.deliveredUs + SAVE_QUIET_US : 0;
+}
 /** Exact target/token, checked echo and qualified source are required for ACK.
  * A lost/unconfirmed reply preserves possible execution and never yields replay.
  * Qualified on-time closure can be delivered after the absolute deadline. */

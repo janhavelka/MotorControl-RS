@@ -152,7 +152,7 @@ struct App {
     ESS::ReadContext persistenceReads[3];
     Rtu::RequestId persistenceRequest, persistenceReadRequest;
     MotorControlRS::ReadTarget persistenceReadTarget;
-    uint64_t persistenceReadDeadline = 0;
+    uint64_t persistenceReadDeadline = 0, persistenceCaptureStartUs = 0;
     uint32_t persistenceReadOperation = 0, persistenceSnapshotSerialGeneration = 0,
         persistenceSnapshotBinding = 0, persistenceConfirmedGeneration = 0;
     uint8_t persistenceReadIndex = 0, persistenceInvocations = 0, persistenceVerificationAttempts = 0;

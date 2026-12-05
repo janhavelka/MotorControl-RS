@@ -3521,10 +3521,11 @@
       "symbols": [
         "advancePersistence",
         "nextPersistence",
+        "persistenceQuietUntilUs",
         "verifyPersistence"
       ],
       "classification": "SEQUENCER",
-      "reason": "Explicit stopped save/factory action and evidence verification; readback is not durability.",
+      "reason": "Explicit stopped save/factory action, the post-save bus quiet time and evidence verification; readback is not durability.",
       "cli_topics": [
         "persistence",
         "profile"

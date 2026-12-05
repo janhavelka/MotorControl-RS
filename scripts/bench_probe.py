@@ -5022,11 +5022,13 @@ def persistence_campaign(console: Console, *, kind: str, timeout_s: float,
             raise BenchError("persistence session changed; no further work attempted")
         return result
     def settled(result):
+        # 100 polls at 50 ms cover the firmware's post-save quiet hold (2 s)
+        # before the first verification read; the deadline still bounds it.
         for _ in range(100):
             if not result["pending"]:return result
             remaining=deadline-console.clock()
             if remaining <= 0:break
-            console.sleep(min(.01,remaining))
+            console.sleep(min(.05,remaining))
             result=command(("inspect",))
         raise BenchError("persistence pending bound reached; no replay or automatic cleanup")
     try:

@@ -72,24 +72,31 @@ bool persistencePrepareRead(App& a, uint64_t now) {
 }
 void persistenceCaptureFailed(App& a) {
     a.persistenceCapture = false; a.persistenceSnapshotFailed = true;
-    a.persistenceConfirmedGeneration = 0;
+    a.persistenceConfirmedGeneration = 0; a.persistenceCaptureStartUs = 0;
     // Failed partial reads remain in their caller-owned contexts. No new attempt
     // or write is scheduled, and the commissioning lease remains inspectable.
+}
+Probe::Action persistenceCaptureBegin(App& a, uint64_t now) {
+    a.persistenceReadDeadline = now + 3000000;
+    if (!persistencePrepareRead(a, now)) { persistenceCaptureFailed(a); return Probe::Action::INVALID; }
+    const auto admitted = persistenceReadStep(a, now);
+    if (admitted != Probe::Action::OK) persistenceCaptureFailed(a);
+    return admitted;
 }
 Probe::Action persistenceCaptureStart(App& a, uint64_t now, bool after) {
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
     a.persistenceAfter = after; a.persistenceReadIndex = 0;
     a.persistenceCapture = true; a.persistenceSnapshotFailed = false;
-    a.persistenceReadDeadline = now + 3000000;
     a.persistenceReadOperation = a.nextOperationId++;
     a.persistenceSnapshotSerialGeneration = a.serial.generation;
     a.persistenceSnapshotBinding = a.bindingGeneration;
     a.persistenceConfirmedGeneration = 0;
     if (!after) a.persistenceBaselineKnown = false;
-    if (!persistencePrepareRead(a, now)) { persistenceCaptureFailed(a); return Probe::Action::INVALID; }
-    const auto admitted = persistenceReadStep(a, now);
-    if (admitted != Probe::Action::OK) persistenceCaptureFailed(a);
-    return admitted;
+    // The drive ignores requests for a while after a save: the first read waits
+    // for the profile's quiet time (scheduled once, not a retry).
+    const uint64_t quiet = ESS::persistenceQuietUntilUs(a.persistence);
+    a.persistenceCaptureStartUs = quiet > now ? quiet : 0;
+    return a.persistenceCaptureStartUs ? Probe::Action::OK : persistenceCaptureBegin(a, now);
 }
 void serviceNode(App& a, uint64_t now);
 void servicePersistence(App& a, uint64_t now) {
@@ -115,6 +122,14 @@ void servicePersistence(App& a, uint64_t now) {
         }
     }
     if (!a.persistenceCapture) return;
+    if (a.persistenceCaptureStartUs) {
+        if (now < a.persistenceCaptureStartUs) return;
+        a.persistenceCaptureStartUs = 0;
+        if (a.persistenceSnapshotSerialGeneration != a.serial.generation ||
+            a.persistenceSnapshotBinding != a.bindingGeneration) persistenceCaptureFailed(a);
+        else persistenceCaptureBegin(a, now);
+        return;
+    }
     auto& read = a.persistenceReads[a.persistenceReadIndex];
     if (a.persistenceReadRequest.owner) {
         const auto* result = a.owner.result(a.persistenceReadRequest);

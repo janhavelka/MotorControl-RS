@@ -107,8 +107,14 @@ void reply(const std::vector<uint8_t>& supplied = {}) {
     for (unsigned i = 0; i < 50000 && sameRequest(request, selected); ++i) step();
     assert(!sameRequest(request, selected));
 }
+// The first verification read waits for the profile's post-save quiet time;
+// nothing is transmitted before it.
+void quiet() {
+    const auto until = ESS::persistenceQuietUntilUs(app->persistence); const auto writes = hardware.writes;
+    while (hardware.time + 1000 < until) { step(1000); assert(hardware.writes == writes && !app->persistenceReadRequest.owner); }
+}
 void verify(uint16_t custom = 0) {
-    assert(command(Kind::VERIFY) == Probe::Action::OK);
+    assert(command(Kind::VERIFY) == Probe::Action::OK); quiet();
     // Existing identity/configuration/state reads, one owner and one lease.
     reply(words({0x4EEA, 0x0029, 1, 0}));
     reply(words({0, 400})); reply(words({custom, 0, 0})); reply(words({1, 0, 0}));
@@ -183,6 +189,24 @@ void acknowledgementAndLiveEvidence() {
     assert(app->persistence.persistence == ESS::PersistenceKnowledge::UNVERIFIED && !app->persistence.verifiedFields);
     assert(command(Kind::FINISH) == Probe::Action::OK && !app->owner.commissioningOwned());
 }
+// Measured post-save silence (5 December 2026): the capture is held, not retried.
+void quietTimeBeforeVerification() {
+    fresh(); baseline(); begin(); reply();
+    const auto until = ESS::persistenceQuietUntilUs(app->persistence);
+    assert(until == app->persistence.writeEvidence.deliveredUs + ESS::SAVE_QUIET_US && until > hardware.time + 1900000);
+    const auto writes = hardware.writes;
+    assert(command(Kind::VERIFY) == Probe::Action::OK && inspect().pending && app->persistenceVerificationAttempts == 1);
+    assert(command(Kind::VERIFY) == Probe::Action::BUSY && command(Kind::FINISH) == Probe::Action::BUSY);
+    while (hardware.time + 1000 < until) { step(1000); assert(hardware.writes == writes); }
+    for (unsigned i = 0; i < 2000 && !app->persistenceReadRequest.owner; ++i) step(10);
+    assert(app->persistenceReadRequest.owner && hardware.time >= until);
+    reply(words({0x4EEA, 0x0029, 1, 0}));
+    reply(words({0, 400})); reply(words({0, 0, 0})); reply(words({1, 0, 0}));
+    reply(words({0, 0, 0, 0, 0})); reply(words({0, 4000}));
+    reply(words({0, 1})); reply(words({0, 0})); reply(words({0, 0, 0}));
+    assert(!inspect().pending && app->persistence.liveReadbackKnown && hardware.writes == writes + 9);
+    assert(command(Kind::FINISH) == Probe::Action::OK);
+}
 void exclusionAndUnconfirmedReply() {
     fresh(); baseline(); qualify(); writeResponseConfirmed = false;
     assert(command(Kind::BEGIN) == Probe::Action::OK);
@@ -224,7 +248,7 @@ void lostReplyRetainsBackup() {
 void failedVerificationDoesNotReplaceBefore() {
     fresh(); baseline(); begin(); reply(); const auto saved = app->persistence.before.beforeConfig;
     const auto count = hardware.writes;
-    assert(command(Kind::VERIFY) == Probe::Action::OK);
+    assert(command(Kind::VERIFY) == Probe::Action::OK); quiet();
     reply(words({0x4EEA, 0x0029, 1, 0})); reply(crc({1, 0x83, 2}));
     assert(!inspect().pending && !app->persistence.liveReadbackKnown);
     assert(!std::memcmp(&saved.raw, &app->persistence.before.beforeConfig.raw, sizeof(saved.raw)));
@@ -439,7 +463,7 @@ Probe::Action baudCommand(Probe::CommunicationCommandKind kind) {
     return host(app).communication(app, &value, out);
 }
 void verifyAt(uint16_t baud, uint8_t address = 1) {
-    assert(command(Kind::VERIFY) == Probe::Action::OK);
+    assert(command(Kind::VERIFY) == Probe::Action::OK); quiet();
     reply(words({0x4EEA, 0x0029, address, 0}, address));
     reply(words({0, 400}, address)); reply(words({0, baud, 0}, address)); reply(words({1, 0, 0}, address));
     reply(words({0, 0, 0, 0, 0}, address)); reply(words({0, 4000}, address));
@@ -561,7 +585,7 @@ void nodeRestoreRefusals() {
 }
 }
 int main() {
-    admissionGuards(); acknowledgementAndLiveEvidence(); exclusionAndUnconfirmedReply();
+    admissionGuards(); acknowledgementAndLiveEvidence(); quietTimeBeforeVerification(); exclusionAndUnconfirmedReply();
     lostReplyRetainsBackup(); failedVerificationDoesNotReplaceBefore();
     factoryRestoreRefusedBeforeTx();
     changedCommunicationRetainsOwnership(); completedInvocationCannotReuseOldBaseline();
