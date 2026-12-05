@@ -194,7 +194,8 @@ def arguments(argv=None):
     parser.add_argument('--fields', nargs='+', help='control-tuning T5/T6: only these gain fields (a resumed run)')
     parser.add_argument('--delays', nargs='+', type=float, help='alarms-failures A3: starts after the alarm-clear ACK (s)')
     parser.add_argument('--owner-present', action='store_true',
-                        help='alarms-failures: the owner is at the bench (D16); alarm 5 may also run on drive 1')
+                        help='alarms-failures, control-tuning: the owner is at the bench (D16); alarm 5 may also run on drive 1, '
+                             'R1, R3 and T12 run')
     parser.add_argument('--terminals', nargs='+', choices=records.TERMINALS,
                         help='status-mapping: terminals in order (default x0 x1 x2 x3)')
     parser.add_argument('--filter-value', type=int, help='input-timing: input-filter coefficient for the run')
@@ -277,7 +278,7 @@ def arguments(argv=None):
                           (args.c4_rpm, ('velocity-jog-pv',)),
                           (args.c1_rows, ('velocity-jog-pv',)),
                           (args.fields, ('control-tuning',)),
-                          (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures',)),
+                          (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures', 'control-tuning')),
                           (args.terminals, ('status-mapping',)), (args.mapping_cases, ('status-mapping',)),
                           (args.filter_value, ('input-timing',)), (args.widths, ('input-timing', 'stop-inputs')),
                           (args.function, ('stop-inputs',)), (args.deceleration, ('stop-inputs',)),

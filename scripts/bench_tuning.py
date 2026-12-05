@@ -17,6 +17,19 @@ explicit recovery runs only when needed, then ``stop fast`` and ``alarm-clear``;
 an alarm that ``alarm-clear`` does not clear ends the run. Every trial loop
 sends the prepared ``stop fast`` when it raises. Pure analysis functions are
 unit-tested (``test/bench_tuning_test.py``).
+
+T12 runs only with ``--owner-present`` (D16); without it, it stays NOT RUN with
+no frame. It needs the live algorithm word equal to the baseline word and not 1
+(open loop), the D7 restore proof and the admission of encoder resolution 2000
+from ``tuning candidates check``, both without a frame. Then: the write (RAM,
+never saved) and its readback, three reads (alarm, drift), one +200 move at
+30 rpm read every 50 ms for at most 3 s, the restore in ``finally``, enable if
+released, and a +200 check move. Runaway (position more than 400 increments
+from the start, speed word above 60, RUNNING after 3 s, or drift after the
+write): ``stop fast``, ``motor-release``. Alarm: ``stop fast``, two fresh
+reads, ``alarm-clear`` once. The state read has one position (``0x000A``),
+the encoder feedback in closed loop (p69); there is no separate command
+position, so the move's feedback change is compared with the +200 command.
 """
 import time
 
@@ -38,6 +51,18 @@ BRAKE_WATCH_S = 1.5            # After a stop: aux1 watched this long beyond the
 THRESHOLD_STEPS = 12           # T3 bisection bound per speed.
 POLL_PAUSE_S = 0.02            # Between read-state polls of a move: bounds the evidence of long series.
 SILENT_S = 1.0                 # Failed reads this long during a move: alarm 5 silence, recover before waiting.
+
+# T12 (owner present, D16): encoder resolution in RAM and one watched move.
+T12_KEY = "control.encoder-resolution"
+T12_VALUE, T12_STEPS, T12_RPM = 2000, 200, 30
+T12_POLL_S, T12_WATCH_S = 0.05, 3.0       # Read state every 50 ms for at most 3 s.
+T12_RUNAWAY = 2                           # Runaway: position or speed word beyond this multiple of the command.
+T12_TOLERANCE = 20                        # Increments (10 % of the move): a larger change is a scale effect.
+T12_SETTLE_READS, T12_SETTLE_S = 3, 0.2   # Reads after the write, before the move.
+T12_PASS = ("scale change", "alarm", "no effect")
+OPEN_LOOP = 1                             # p77: algorithm word 1 is open loop; the bench's 3 is undocumented.
+TERMINAL_KEYS = ("ok", "outcome", "status", "detail", "completion", "polls", "started_us", "refused",
+                 "recovered_while_silent", "interrupted_by_stop")
 
 # Field keys (planner keys) and the case values of prompt 15's table.
 GAIN_KEYS = [("current-loop", n) for n in ("multiplier", "kp", "ki", "kc")]
@@ -74,8 +99,11 @@ CASES = {
                 assertion="open-loop maximum under algorithm 1"),
     "T11": dict(kind="algorithm", levels=["sent"],
                 assertion="control set algorithm 1 and 2 refuse before TX (no qualified forward transition)"),
-    "T12": dict(kind="not-run", levels=["drive-reported"], reason="deferred: owner away (D15; encoder change supervision)",
-                assertion="encoder 4000 -> 2000 in closed loop, one +200 move at 30 rpm"),
+    # Runs only with --owner-present (D16); ``reason`` is its NOT RUN reason without it.
+    "T12": dict(kind="encoder", levels=["drive-reported"], reason="deferred: owner away (D15; encoder change supervision)",
+                assertion="owner present (D16): encoder resolution 4000 -> 2000 in RAM (never saved) at the baseline "
+                          "algorithm word, one +200 move at 30 rpm read every 50 ms for <= 3 s: feedback scale change, "
+                          "alarm or no effect; runaway: stop fast, motor-release; restore, read back, +200 check move exact"),
     "T13": dict(kind="collision", levels=["read back"],
                 assertion="collision 200 and 50 written and read back, then the D7 exact restore of 0/0, proven first"),
     "T14": dict(kind="not-run", levels=["read back"],
@@ -158,6 +186,132 @@ def brake_edges(edges, stop_us, end_us):
     """aux1 edges after a stop (Y0 = 5), as ms after the stop with their level."""
     return [{"after_ms": round((e["at_us"] - stop_us) / 1000.0, 1), "active": e["active"]}
             for e in edges if stop_us <= e["at_us"] <= end_us]
+
+
+def owner_present(args) -> bool:
+    """D16: the owner is at the bench (``--owner-present``); T12 runs only then."""
+    return bool(getattr(args, "owner_present", False))
+
+
+def alarmed(s) -> bool:
+    """A sample or brief with an alarm word or the ALARM motion bit."""
+    return bool(s["alarm"] or s["motion"] & ALARM)
+
+
+def brief(s):
+    """The T12 record of one sample: the feedback position (0x000A, the only
+    position the state read has), motion, alarm and raw speed words."""
+    if s is None:
+        return None
+    return {"position": stops.position(s), "motion": s["motion"], "alarm": s["alarm"], "speed": s["speed"]}
+
+
+def runaway(s, start, steps=T12_STEPS, rpm=T12_RPM):
+    """T12 runaway rule for one sample: 'position' when the position is more
+    than T12_RUNAWAY x steps from ``start`` either way, 'speed' when the signed
+    speed word is above T12_RUNAWAY x rpm (read as rpm: p69 gives no unit), or None."""
+    p = stops.position(s)
+    if p is not None and start is not None and abs(p - start) > T12_RUNAWAY * abs(steps):
+        return "position"
+    if abs(velocity.signed16(s["speed"])) > T12_RUNAWAY * rpm:
+        return "speed"
+    return None
+
+
+def settle_decision(samples):
+    """The reads after the encoder write, before any move: 'silent' (a failed
+    read or no position), 'alarm', 'runaway-speed', 'drift' (RUNNING, a speed
+    word, or the position changing by more than T12_TOLERANCE between reads),
+    or None (still). A steady jump from the read before the write is a scale
+    effect, not drift."""
+    if not samples or any(s is None or stops.position(s) is None for s in samples):
+        return "silent"
+    for s in samples:
+        if alarmed(s):
+            return "alarm"
+        if runaway(s, None) == "speed":
+            return "runaway-speed"
+        if stops.moving(s):
+            return "drift"
+    positions = [stops.position(s) for s in samples]
+    if any(abs(b - a) > T12_TOLERANCE for a, b in zip(positions, positions[1:])):
+        return "drift"
+    return None
+
+
+def watch_decision(s, start, elapsed_s, terminal_seen):
+    """One poll of the T12 move: 'runaway-position', 'runaway-speed', 'alarm',
+    'runaway-time' (still moving after T12_WATCH_S), 'done' (stopped after the
+    terminal, or after T12_WATCH_S), or None (keep polling)."""
+    away = runaway(s, start)
+    if away:
+        return "runaway-" + away
+    if alarmed(s):
+        return "alarm"
+    if stops.moving(s):
+        return "runaway-time" if elapsed_s > T12_WATCH_S else None
+    return "done" if terminal_seen or elapsed_s > T12_WATCH_S else None
+
+
+def _briefs(value):
+    """Every sample brief inside a T12 record part."""
+    if isinstance(value, list):
+        return [b for v in value for b in _briefs(v)]
+    if isinstance(value, dict):
+        if {"position", "motion", "alarm", "speed"} <= set(value):
+            return [value]
+        return [b for v in value.values() for b in _briefs(v)]
+    return []
+
+
+def t12_outcome(out) -> dict:
+    """Outcome of a T12 record: kind ('runaway', 'alarm', 'scale change', 'no
+    effect' or 'incomplete'), the position jump at the write, the move's
+    feedback change and its ratio to the +200 command, and the first alarm."""
+    before = (out.get("before") or {}).get("position")
+    settle = [s for s in out.get("after_write") or [] if s]
+    written = settle[-1]["position"] if settle else None
+    move = out.get("move") or {}
+    start, end = move.get("start"), (move.get("end") or {}).get("position")
+    jump = None if before is None or written is None else written - before
+    delta = None if start is None or end is None else end - start
+    seen = _briefs([out.get("after_write"), out.get("settle"), move])
+    alarm = next((s["alarm"] or "flag" for s in seen if alarmed(s)), None)
+    decision = out.get("settle_decision") or move.get("decision")
+    if decision and (decision.startswith("runaway") or decision == "drift"):
+        kind = "runaway"
+    elif alarm is not None:
+        kind = "alarm"
+    elif jump is not None and abs(jump) > T12_TOLERANCE:
+        kind = "scale change"
+    elif delta is None:
+        kind = "incomplete"
+    elif abs(delta - T12_STEPS) > T12_TOLERANCE:
+        kind = "scale change"
+    else:
+        kind = "no effect"
+    return {"kind": kind, "decision": decision, "jump": jump, "delta": delta,
+            "ratio": None if delta is None else round(delta / T12_STEPS, 3), "alarm": alarm}
+
+
+def t12_verdict(out) -> tuple:
+    """(passed, reason) of a T12 record: a recorded outcome in T12_PASS, the
+    restore read back equal to the baseline word and an exact check move."""
+    o = t12_outcome(out)
+    restore = out.get("restore") or {}
+    check = out.get("check_move") or {}
+    move = out.get("move") or {}
+    restored = "readback" in restore and restore["readback"] == out.get("baseline")
+    exact = check.get("ok") is True and check.get("delta") == T12_STEPS and check.get("alarm") == 0
+    reason = ("outcome %s (decision %s): write %s read back %s, position jump %s at the write; move feedback change %s "
+              "for +%d commanded (ratio %s), terminal %s; alarm %s; algorithm word %s; restore to %s read back %s%s; "
+              "check move +%d: %s, change %s, alarm %s" % (
+                  o["kind"], o["decision"], out.get("value"), out.get("readback"), o["jump"], o["delta"], T12_STEPS,
+                  o["ratio"], (move.get("terminal") or {}).get("outcome") or move.get("refused"), o["alarm"],
+                  out.get("algorithm"), out.get("baseline"), restore.get("readback"),
+                  " (%s)" % restore["error"] if restore.get("error") else "", T12_STEPS, check.get("outcome"),
+                  check.get("delta"), check.get("alarm")))
+    return o["kind"] in T12_PASS and restored and exact, reason
 
 
 # --------------------------------------------------------------------------
@@ -647,6 +801,226 @@ def case_collision(live):
     return out
 
 
+def control_words(live) -> list:
+    """A fresh control read: the eight raw words (algorithm, encoder, ...)."""
+    return list(live.checked("control", driver_args=("read",), address=live.address)["observation"]["raw"])
+
+
+def terminal_summary(terminal: dict) -> dict:
+    return {k: terminal.get(k) for k in TERMINAL_KEYS if k in (terminal or {})}
+
+
+def t12_silence(live) -> dict:
+    """After failed reads (alarm 5 silences the drive 1.0-1.9 s): 2 s, a read,
+    one host recovery only when that read fails, a read."""
+    time.sleep(2.0)
+    out = {}
+    s = live.read_state(live.address)
+    if s is None:
+        handle = live.console.begin("recover", timeout_s=max(live.timeout, 10))
+        out["recover"] = live.console.wait(handle, release=True).get("ok") if handle.accepted else "refused"
+        s = live.read_state(live.address)
+    out["after"] = brief(s)
+    return out
+
+
+def t12_release(live) -> dict:
+    """Runaway, after its stop fast and the move's terminal: motor-release, one read."""
+    reply = live.call("motor-release", address=live.address)
+    return {"release": {k: reply.get(k) for k in ("ok", "result", "outcome")},
+            "after": brief(live.read_state(live.address))}
+
+
+def t12_clear(live) -> dict:
+    """Alarm, after its stop fast: two fresh reads (the alarm-clear witness of a
+    held conflict), alarm-clear once when both are stopped, one read."""
+    time.sleep(0.3)
+    reads = [live.read_state(live.address), live.read_state(live.address)]
+    out = {"before": [brief(s) for s in reads]}
+    if any(s is None or stops.moving(s) for s in reads):
+        out["not_cleared"] = "no fresh stopped read"
+        return out
+    reply = live.call("alarm-clear", address=live.address)
+    out["clear"] = {k: reply.get(k) for k in ("ok", "result", "outcome", "completion")}
+    time.sleep(1.1)  # HW-15: accepted alarm-clear bytes start the 1 s enable wait.
+    out["after"] = brief(live.read_state(live.address))
+    return out
+
+
+def t12_settle(live, decision) -> dict:
+    """The action for a deciding read after the write (no move follows)."""
+    out = {}
+    if decision == "silent":
+        out["silence"] = t12_silence(live)
+        if out["silence"]["after"] is None:
+            raise probe.BenchError("drive %d silent after the encoder write and one recovery" % live.address)
+        if not alarmed(out["silence"]["after"]):
+            return out
+    out["stop"] = prepared_stop(live).get("outcome")
+    if decision in ("drift", "runaway-speed"):
+        out.update(t12_release(live))
+    else:
+        out["clear"] = t12_clear(live)
+    return out
+
+
+def t12_move(live, out):
+    """The watched T12 move into ``out``: +T12_STEPS at T12_RPM, read state
+    every T12_POLL_S; the first deciding sample (watch_decision) ends the
+    watch. Runaway: stop fast, the terminal, motor-release. Alarm: stop fast,
+    the terminal, t12_clear. A failed terminal otherwise is reconciled."""
+    headroom(live)
+    motion_ready(live)
+    s = live.read_state(live.address)
+    out.update(start=stops.position(s) if s else None, samples=[])
+    if out["start"] is None:
+        raise probe.BenchError("no position read on drive %d before the T12 move" % live.address)
+    handle = live.console.begin("move-relative", move_args=(str(T12_STEPS), "steps", "native", str(T12_RPM), "configured"),
+                                address=live.address, timeout_s=max(live.timeout, 20))
+    if not handle.accepted:
+        out["refused"] = live.console.wait(handle).get("result")
+        return out
+    t0 = time.monotonic()
+    decision, silent_since, polls = None, None, 0
+    while decision is None:
+        s = live.read_state(live.address)
+        now = time.monotonic()
+        out["samples"].append(brief(s))
+        if s is None:
+            silent_since = silent_since or now
+            decision = "silent" if now - silent_since > SILENT_S else None
+        else:
+            silent_since = None
+            decision = watch_decision(s, out["start"], now - t0, handle.terminal is not None)
+        polls += 1
+        if decision is None:
+            time.sleep(max(0.0, t0 + polls * T12_POLL_S - time.monotonic()))
+    out.update(decision=decision, elapsed_s=round(time.monotonic() - t0, 3))
+    alarm = decision == "alarm"
+    if decision == "silent":
+        out["silence"] = t12_silence(live)
+        if out["silence"]["after"] is None:
+            raise probe.BenchError("drive %d silent during the T12 move after one recovery" % live.address)
+        alarm = alarmed(out["silence"]["after"])
+    if alarm or decision.startswith("runaway"):
+        out["stop"] = prepared_stop(live).get("outcome")
+    out["terminal"] = terminal_summary(live.console.wait(handle, release=True))
+    out["end"] = brief(live.read_state(live.address))
+    if decision.startswith("runaway"):
+        out.update(t12_release(live))
+    elif alarm:
+        out["clear"] = t12_clear(live)
+    elif not out["terminal"].get("ok"):
+        out["reconcile"] = reconcile(live)
+    return out
+
+
+def t12_trial(live, out):
+    """The encoder write and readback, the reads after it and the watched
+    move, into ``out``; the prepared stop if anything raises."""
+    try:
+        out["readback"] = write(live, T12_KEY, T12_VALUE)
+        settle = []
+        for n in range(T12_SETTLE_READS):
+            if n:
+                time.sleep(T12_SETTLE_S)
+            settle.append(live.read_state(live.address))
+        out["after_write"] = [brief(s) for s in settle]
+        out["settle_decision"] = settle_decision(settle)
+        if out["settle_decision"] is not None:
+            out["settle"] = t12_settle(live, out["settle_decision"])
+            return
+        t12_move(live, out.setdefault("move", {}))
+    except BaseException:
+        prepared_stop(live)
+        raise
+
+
+def t12_restore(live, base) -> dict:
+    """The D7 exact restore of the encoder word after a fresh state read. A
+    refusal or readback mismatch is recorded (with a fresh control word), not raised."""
+    out = {"before": brief(live.read_state(live.address))}
+    try:
+        out["readback"] = write(live, T12_KEY, base)
+    except probe.BenchError as refused:
+        out["error"] = str(refused)
+        try:
+            out["word"] = control_words(live)[1]
+        except probe.BenchError as unread:
+            out["word_error"] = str(unread)
+    out["after"] = brief(live.read_state(live.address))
+    return out
+
+
+def stopped_sample(live):
+    """A fresh stopped, alarm-free read as a sample (probe.observe_stopped raises otherwise)."""
+    s = stops.sample(probe.observe_stopped(live.console, address=live.address, timeout_s=live.timeout))
+    if s:
+        live.samples.append(s)
+    return s
+
+
+def t12_check(live) -> dict:
+    """+T12_STEPS at T12_RPM with the baseline resolution: drive-reported change."""
+    headroom(live)
+    motion_ready(live)
+    before = live.read_state(live.address)
+    terminal, _ = relative(live, T12_STEPS, T12_RPM)
+    after = live.read_state(live.address)
+    out = {"ok": terminal.get("ok"), "outcome": terminal.get("outcome") or terminal.get("refused")}
+    if before and after and stops.position(before) is not None and stops.position(after) is not None:
+        out["delta"] = stops.position(after) - stops.position(before)
+        out["alarm"] = after["alarm"]
+    if not terminal.get("ok"):
+        out["reconcile"] = reconcile(live)
+    return out
+
+
+def case_encoder(live, out):
+    """T12 with the owner present (D16): encoder resolution T12_VALUE in RAM,
+    never saved. Gates without a frame first: the algorithm word equal to the
+    baseline word and not open loop, the live encoder word equal to the
+    baseline, the D7 restore proof and the admission of T12_VALUE. Then the
+    trial, the restore in ``finally``, enable when released and the check move."""
+    base = baseline_value(live, T12_KEY)
+    algorithm = baseline_value(live, "control.algorithm")
+    words = control_words(live)
+    out.update(baseline=base, value=T12_VALUE, algorithm=words[0], live_word=words[1])
+    if words[0] != algorithm or words[0] == OPEN_LOOP:
+        out["not_run"] = "algorithm word %s (baseline %s): not the baseline closed-loop word" % (words[0], algorithm)
+        return out
+    if words[1] != base:
+        out["not_run"] = "encoder word %s differs from the baseline %s" % (words[1], base)
+        return out
+    out["restore_proof"] = restore_check(live, T12_KEY, base)
+    if not out["restore_proof"].get("admitted"):
+        out["not_run"] = "restore not proven: %s %s" % (out["restore_proof"].get("rule"), out["restore_proof"].get("reason"))
+        return out
+    out["admission"] = restore_check(live, T12_KEY, T12_VALUE)
+    if not out["admission"].get("admitted"):
+        out["not_run"] = "encoder-resolution %d refused before TX: %s" % (T12_VALUE, out["admission"].get("reason"))
+        return out
+    headroom(live)
+    s = live.read_state(live.address)
+    out["before"] = brief(s)
+    if s is None or alarmed(s) or stops.moving(s):
+        out["not_run"] = "drive %d not stopped and alarm-free before the write" % live.address
+        return out
+    try:
+        t12_trial(live, out)
+    finally:
+        out["restore"] = t12_restore(live, base)
+    if out["restore"].get("readback") != base:
+        raise probe.BenchError("encoder resolution on drive %d not restored: %s" % (live.address, out["restore"]))
+    s = stopped_sample(live)
+    out["stopped"] = brief(s)
+    if s is not None and s["motion"] & RELEASED:
+        out["enable"] = live.call("enable", address=live.address).get("outcome")
+        time.sleep(1.1)  # HW-15: accepted enable bytes hold starts for 1 s.
+    out["check_move"] = t12_check(live)
+    return out
+
+
 def run_cases(live, args, cases):
     detail = {"cases": {}, "address": live.address}
     live.partial = detail["cases"]
@@ -658,11 +1032,18 @@ def run_cases(live, args, cases):
         entry = records.read_group(live.console, live.address, group, timeout_s=live.timeout)
         detail["pins"][group] = {"operation_id": entry.get("operation_id"), "raw": entry.get("raw")}
     live.call("tuning-candidates", host_args=("reset",))
+    # Recorded before any case runs, so the reason survives a run that stops earlier.
+    for cid in cases:
+        if CASES[cid]["kind"] == "encoder" and not owner_present(args):
+            detail["cases"][cid] = {"not_run": CASES[cid]["reason"]}
     for cid in cases:
         kind = CASES[cid]["kind"]
         try:
             if kind == "not-run":
                 detail["cases"][cid] = {"note": CASES[cid]["reason"]}
+            elif kind == "encoder":
+                if owner_present(args):
+                    case_encoder(live, detail["cases"].setdefault(cid, {}))
             elif kind == "baseline":
                 case_baseline(live, detail["cases"].setdefault(cid, {}))
             elif kind == "candidates":
@@ -706,6 +1087,8 @@ def plan(args, baseline, facts_):
             keys.add("control.closed-maximum-current")
         if case["kind"] == "collision":
             keys.update(("collision.threshold", "collision.current"))
+        if case["kind"] == "encoder" and owner_present(args):
+            keys.add(T12_KEY)
         if address == OWNER and (case.get("y0") or case["kind"] in ("baseline", "closed-loop")):
             keys.add("io.y0")
     write_list = [{"drive": address, "key": k, "index": None, "candidate": None} for k in sorted(keys)]
@@ -724,9 +1107,27 @@ def plan(args, baseline, facts_):
                 "alarm 5 (T3, T9; drives 2, 4): 2 s, recover only if needed, stop fast, alarm-clear, enable if released",
                 "T3: deviation threshold bisection at 120 and 600 rpm; tuning candidates threshold 8000|65535; reset",
                 "restoration: stop fast, alarm-clear/enable if needed, the plan (Y0, settings, profile stage)"]
+    if "T12" in args.cases:
+        commands.insert(-1, (
+            "T12 (--owner-present, D16): control read A (algorithm word = baseline and not 1, encoder word = baseline); "
+            "tuning candidates check control encoder-resolution BASELINE A and %d A (restore proof and admission, no "
+            "frame); read state; control set encoder-resolution %d A, read back (RAM, never saved); read state x%d; "
+            "move relative %d steps native %d configured, read state every %d ms for <= %.0f s; runaway (position "
+            "more than %d from the start, speed word above %d, RUNNING after %.0f s, drift after the write): stop fast A, "
+            "motor-release A; alarm: stop fast A, read state x2, alarm-clear A once; finally control set "
+            "encoder-resolution BASELINE A (D7 exact restore), read back; read state (stopped), enable A if released; "
+            "check move relative %d at %d rpm" % (
+                T12_VALUE, T12_VALUE, T12_SETTLE_READS, T12_STEPS, T12_RPM, T12_POLL_S * 1000, T12_WATCH_S,
+                T12_RUNAWAY * T12_STEPS, T12_RUNAWAY * T12_RPM, T12_WATCH_S, T12_STEPS, T12_RPM)
+            if owner_present(args) else "T12: NOT RUN without --owner-present (no frame)"))
     bounds = {"address": address, "move_steps": M_STEPS, "rpm": [M_RPM, M_FAST_RPM], "moves_per_candidate": MOVES,
               "returns": RETURNS, "threshold_steps": THRESHOLD_STEPS, "alarm_drives": list(ALARM_DRIVES),
               "exposure": "every move is finite (2000 steps); the controller's own position move ends it"}
+    if "T12" in args.cases:
+        bounds["t12"] = {"owner_present": owner_present(args), "value": T12_VALUE, "steps": T12_STEPS, "rpm": T12_RPM,
+                         "poll_ms": int(T12_POLL_S * 1000), "watch_s": T12_WATCH_S,
+                         "runaway_position": T12_RUNAWAY * T12_STEPS, "runaway_speed_word": T12_RUNAWAY * T12_RPM,
+                         "tolerance": T12_TOLERANCE, "storage": "RAM; no save"}
     expected = {"controller-timestamped": "aux1 edges of Y0 2/4/5 per move (tuning.json)",
                 "drive-reported": "final positions, IN_POSITION samples, alarms and recoveries",
                 "read back": "setter readbacks; the D7 restore terminals name their source read",
@@ -753,6 +1154,12 @@ def case_verdicts(run, cid, detail, error):
         _not_reached(run, cid, out["not_run"], ev)
         return
     kind = case["kind"]
+    if kind == "encoder":
+        passed, reason = t12_verdict(out)
+        if error and not passed:
+            reason += "; run stopped: %s" % error
+        run.verdict(cid, "drive-reported", "PASS" if passed else "FAIL", reason, ev)
+        return
     if kind == "algorithm":
         ok = all(not w["accepted"] and w["latest_before"] == w["latest_after"] for w in out["writes"].values()) and \
             all(not c.get("admitted") and c.get("reason") == "algorithm_refused" for c in out["checks"].values())

@@ -16,6 +16,13 @@ D6). Every failed stop is classified by the eligibility predicate of prompt
 16 step 5 and fresh state; a moving eligible stop runs the release after stop
 (F2). Every trial loop sends the prepared ``stop fast`` when it raises. Pure
 analysis functions are unit-tested (``test/bench_alarms_test.py``).
+
+R1 (HW-01) and R3 (Q04) run on drive 4 only with the owner at the bench
+(``--owner-present``, D16); without it they stay NOT RUN (D15). R1 repeats the
+interrupted move and classifies each try with ``hw01_class``; R3 runs the Q04
+move with Y0 = 9 and custom bit 0 on as a RAM canary and classifies each try
+with ``q04_class``. Both stop at the first reproduction, which needs an owner
+power cycle: no later motion case runs in the same invocation.
 """
 import random
 import re
@@ -30,7 +37,7 @@ import bench_velocity as velocity
 OWNER = records.FIXTURE["y0_owner"]
 ALARM_DRIVES = (2, 4)              # D15 item 3: drives that have cleared alarm 5 with alarm-clear before.
 OWNER_ALARM_DRIVES = (1, 2, 4)     # D16: with the owner at the bench (--owner-present) a restart-only alarm is allowed.
-RUNNING, ALARM, RELEASED = 4, 8, 16  # 0x0007 motion word bits (p68).
+IN_POSITION, RUNNING, ALARM, RELEASED = 1, 4, 8, 16  # 0x0007 motion word bits (p68).
 THRESHOLD_KEY = "filters.deviation-threshold"
 ALARM_THRESHOLD = 1                # Prompt 15's lowest admitted value (A1, A2, A4, A5).
 ALARM_STEPS, ALARM_RPM = 2000, 60
@@ -42,6 +49,18 @@ HW14 = {"subdivision": 4000, "rpm": 2000, "steps": 40000, "ramp": 500, "band_s":
         "limits": (2000, 133334, 100), "case": "hw14"}
 Q05 = {"subdivision": 51200, "steps": 12800, "ramp": 100, "rpm": 900, "control_rpm": 2000, "attempts": 3,
        "limits": (2000, 1706667, 100), "case": "q05", "watch_s": 3.0}
+# R1: the HW-01 sequence of the 2 November report (60 rpm at subdivision 1000 is
+# 1,000 increments/s, inside the default limits). frozen_s: the end of the wait
+# that must show RUNNING at speed 0 with one position.
+HW01 = {"subdivision": 1000, "y0": 2, "ramp": 100, "steps": 3000, "rpm": 60, "interrupt_s": 1.75, "wait_s": 6.0,
+        "frozen_s": 1.0, "attempts": 20}
+# R3: the Q04 case of the 7 October rate boundary report (180,000 increments/s).
+# Y0 = 9 with custom bit 0 on is a RAM canary: a reset-like event drops Y0 (an
+# aux1 active edge, aux1 read inverted).
+Q04 = {"subdivision": 4000, "y0": 9, "custom": 1, "rpm": 2700, "steps": 20000, "ramp": 100, "control_ramp": 500,
+       "attempts": 3, "limits": (2700, 180000, 100), "case": "q04", "watch_s": 3.0}
+MOTION_KINDS = ("regression", "alarm", "clear-start", "velocity-alarm", "hw14", "q05", "hw01", "q04")
+POWER_CYCLE = "power cycle required after a reproduction"
 STOP_NORMAL_HEX, STOP_FAST_HEX = "0600270100", "0600270200"
 TRAFFIC = re.compile(r'"kind":"TX","at_us":(\d+).*?"raw_hex":"([0-9A-Fa-f]*)"')
 
@@ -78,13 +97,21 @@ CASES = {
                assertion="F1 reproduced again with X3 = 6 on drive 4: bench on mosfet2 200 after the failed stop"),
     "F4": dict(kind="not-run", levels=["drive-reported"], reason="deferred: owner away (D15; cable pull)",
                assertion="owner pulls drive 4's RS485 plug during a long run; stop fast; reconnect; step 5"),
-    "R1": dict(kind="not-run", levels=["drive-reported"], reason="deferred: owner away (D15 item 3: HW-01 needed a power cycle)",
-               assertion="HW-01 sequence x20, subdivision 1000, Y0 = 2"),
+    "R1": dict(kind="hw01", levels=["drive-reported", "controller-timestamped"],
+               reason="deferred: owner away (D15 item 3: HW-01 needed a power cycle)",
+               assertion="drive 4, owner present (D16), subdivision 1000, Y0 = 2, ramps 100/100: +3000 at 60 rpm, "
+                         "position interrupt at about 1.75 s, read state every 50 ms for 6 s, stop normal, three reads; "
+                         "at most 20 tries, stop at the first reproduction (RUNNING at speed 0 with the position frozen, "
+                         "or stop normal observation_limit with RUNNING), then stop fast once and a power cycle"),
     "R2": dict(kind="q05", levels=["drive-reported", "controller-timestamped"],
                assertion="drive 4, subdivision 51200, limits 2000/1706667/100 case q05: 51200/100/900/12800 x3 with Y0 = 2 "
                          "and x3 with Y0 = 4, control 51200/100/2000/12800 x3; persistent RUNNING ended by stop fast"),
-    "R3": dict(kind="not-run", levels=["drive-reported"], reason="deferred: owner away (D15 item 3: Q04 lost volatile settings)",
-               assertion="Q04 move at most 3 times; 500/500 control"),
+    "R3": dict(kind="q04", levels=["drive-reported", "controller-timestamped"],
+               reason="deferred: owner away (D15 item 3: Q04 lost volatile settings)",
+               assertion="drive 4, owner present (D16), subdivision 4000, limits 2700/180000/100 case q04, Y0 = 9 with "
+                         "custom bit 0 on, ramps 100/100: +20000 at 2700 rpm at most 3 times, stop at the first "
+                         "reproduction (a missing reply, a RAM word not as written, or the Y0 drop on aux1); 500/500 "
+                         "control once; cause unresolved without supply data"),
     "N1": dict(kind="not-run", levels=["drive-reported"],
                reason="Err1 needs a phase fault; Err2 exceeds the 24 V input and 36 V TVS ratings; Err3 needs lowering the "
                       "shared supply that also feeds the board and inputs",
@@ -229,6 +256,70 @@ def started(terminal: dict):
     return e.get("earliest_us") if e.get("tx_accepted") else None
 
 
+def state_row(t, s) -> dict:
+    """One timed read state row (R1, R3); None fields when the read failed."""
+    if not s:
+        return {"t": t, "motion": None, "speed": None, "position": None}
+    return {"t": t, "motion": s["motion"], "speed": s["speed"], "position": stops.position(s)}
+
+
+def hw01_class(samples, stop_terminal, after) -> str:
+    """R1 outcome from the rows of the 6 s wait (``state_row``), the stop normal
+    terminal and the fresh rows after it. 'reproduced' is the HW-01 signature:
+    RUNNING at speed 0 with one position through the last HW01 frozen_s of the
+    wait, or stop normal ending observation_limit while every fresh row reports
+    RUNNING. 'normal': in position and not RUNNING at the end, the stop ok and
+    no fresh row RUNNING. Otherwise 'indeterminate' (unreadable or moving)."""
+    good = [r for r in samples or () if r and r.get("motion") is not None]
+    rows = list(after or ())
+    fresh = [r for r in rows if r and r.get("motion") is not None]
+    stop = stop_terminal if isinstance(stop_terminal, dict) else {}
+    if good:
+        tail = [r for r in good if r["t"] >= good[-1]["t"] - HW01["frozen_s"]]
+        if len(tail) >= 3 and all(r["motion"] & RUNNING and r["speed"] == 0 and r["position"] is not None and
+                                  r["position"] == tail[0]["position"] for r in tail):
+            return "reproduced"
+    if stop.get("outcome") == "observation_limit" and fresh and all(r["motion"] & RUNNING for r in fresh):
+        return "reproduced"
+    if (good and fresh and len(fresh) == len(rows) and good[-1]["motion"] & IN_POSITION and
+            not good[-1]["motion"] & RUNNING and stop.get("ok") and not any(r["motion"] & RUNNING for r in fresh)):
+        return "normal"
+    return "indeterminate"
+
+
+def q04_signature(attempt: dict) -> dict:
+    """What one R3 try shows: a missing reply, RAM words that differ from the
+    written values (``lost``) or were not read (``unread``), the Y0 canary drop
+    (an aux1 active edge in the window, or aux1 inactive before and active
+    after) and an alarm on the reads after the move."""
+    expected, got = attempt.get("expected") or {}, attempt.get("settings") or {}
+    edges = attempt.get("edges") or ()
+    return {"missing_reply": bool(attempt.get("missing_reply")),
+            "lost": sorted(k for k, v in expected.items() if got.get(k) is not None and got.get(k) != v),
+            "unread": sorted(k for k in expected if got.get(k) is None),
+            "canary_drop": any(e.get("active") for e in edges) or (
+                attempt.get("aux1_before") is False and attempt.get("aux1_after") is True),
+            "alarm": bool(attempt.get("alarm"))}
+
+
+def q04_class(attempt: dict) -> str:
+    """R3 outcome of one try. 'reproduced': a RAM word lost, the canary dropped,
+    or a missing reply without an alarm (alarm 5's silence keeps RAM, so a
+    missing reply with an alarm and every word kept is 'indeterminate').
+    'normal': the move ended ok with every reply, word and the canary kept.
+    Otherwise 'indeterminate' (refused, words unread, failed move)."""
+    if not isinstance(attempt, dict) or attempt.get("refused"):
+        return "indeterminate"
+    sig = q04_signature(attempt)
+    if sig["lost"] or sig["canary_drop"]:
+        return "reproduced"
+    if sig["missing_reply"]:
+        return "indeterminate" if sig["alarm"] else "reproduced"
+    if sig["unread"] or not (attempt.get("terminal") or {}).get("ok"):
+        return "indeterminate"
+    return "normal"
+
+
 # --------------------------------------------------------------------------
 # Live helpers
 
@@ -240,6 +331,7 @@ class Live(tuning.Live):
         self.rng = random.Random(args.seed if getattr(args, "seed", None) is not None else 16)
         self.correction_s = -0.02  # Stop request minus requested delay, after the start frame (measured per trial).
         self.reproductions = 0
+        self.power_cycle_required = False  # An R1/R3 reproduction: no further motion in this invocation.
 
     def offset_us(self):
         """Controller minus host clock (us), from one bench view."""
@@ -338,10 +430,10 @@ def reconcile(live) -> dict:
     return tuning.reconcile(live)
 
 
-def move(live, steps, rpm, *, wait_terminal=True):
+def move(live, steps, rpm, *, wait_terminal=True, timeout_s=30):
     """One finite relative move (ordinary advanced route); returns (handle, terminal or None)."""
     handle = live.console.begin("move-relative", move_args=(str(steps), "steps", "native", str(rpm), "configured"),
-                                address=live.address, timeout_s=max(live.timeout, 30))
+                                address=live.address, timeout_s=max(live.timeout, timeout_s))
     if not handle.accepted:
         return handle, {"refused": live.console.wait(handle).get("result")}
     if not wait_terminal:
@@ -409,10 +501,15 @@ def alarm_edges(trial: dict, polarity: int) -> dict:
 # --------------------------------------------------------------------------
 # Cases
 
+def owner_present(args) -> bool:
+    """--owner-present: the owner is at the bench for a restart (D16)."""
+    return bool(getattr(args, "owner_present", False))
+
+
 def alarm_drives(args) -> tuple:
     """Drives that may latch alarm 5: drive 1 has no alarm-clear record, so it
     needs the owner present for a possible restart (D16)."""
-    return OWNER_ALARM_DRIVES if getattr(args, "owner_present", False) else ALARM_DRIVES
+    return OWNER_ALARM_DRIVES if owner_present(args) else ALARM_DRIVES
 
 
 def case_regression(live, out):
@@ -885,6 +982,286 @@ def case_q05(live, out):
     return out
 
 
+# --- R1: HW-01, R3: Q04 ----------------------------------------------------
+
+def current(live, key):
+    """Fresh value of one baseline field (its group read), or None when unread."""
+    field = records.baseline_field(live.baseline, live.address, key)
+    entry = records.read_group(live.console, live.address, field["read"], timeout_s=live.timeout)
+    return records.field_value(field, entry.get("raw"))
+
+
+def put(live, key, value):
+    """write() only when the fresh value differs (a reset may have reverted it already)."""
+    if current(live, key) == value:
+        return value
+    return write(live, key, value)
+
+
+def set_custom(live, word):
+    """0x004F custom output word. A set bit 0 needs Y0 = 9 (core custom
+    dependency): set Y0 first and clear the bit first."""
+    if velocity.io_words(live)[probe.IO_FIELDS.index("custom")] != word:
+        write(live, "io.custom", word)
+
+
+def reproduced(live, out):
+    """Mark an R1/R3 reproduction: an owner power cycle before any further motion."""
+    live.reproductions += 1
+    live.power_cycle_required = True
+    out["power_cycle_required"] = True
+
+
+def hw01_attempt(live, out) -> dict:
+    """One R1 try into ``out``: +3000 at 60 rpm, ``position interrupt`` of it at
+    about 1.75 s after acceptance (interrupt_trial's calls), read state every
+    POLL_S for 6 s with the aux1 level at each RUNNING read (Y0 = 2), stop normal,
+    three fresh reads. A reproduction gets the prepared stop fast once and three
+    reads; release and enable are not tried (the host holds the conflict).
+    Otherwise the prepared stop and a stopped read settle the interlock."""
+    spec = HW01
+    tuning.headroom(live)
+    live.call("motion-profile", host_args=("forget",))
+    tuning.motion_ready(live)  # Config, state, a fresh profile read and the start-speed relation.
+    before = read_raw(live)[1]
+    out["position_before"] = before and stops.position(before)
+    v0 = live.view()
+    handle, refused = move(live, spec["steps"], spec["rpm"], wait_terminal=False, timeout_s=40)
+    if not handle.accepted:
+        out["refused"] = refused["refused"]
+        return out
+    accepted = time.monotonic()
+    out["original_id"] = handle.operation_id
+    held = [handle]
+    try:
+        out["running_seen"] = stops.wait_running(live, accepted, spec["interrupt_s"], address=live.address)
+        interrupt = live.console.begin("position-interrupt", host_args=(str(handle.operation_id),),
+                                       timeout_s=max(live.timeout, 40))
+        out["interrupt_at_s"] = round(time.monotonic() - accepted, 3)
+        out["interrupt_accepted"] = interrupt.accepted
+        if interrupt.accepted:
+            held.append(interrupt)
+        else:
+            refusal = interrupt.terminal if isinstance(interrupt.terminal, dict) else {}
+            out["interrupt_refusal"] = {k: refusal.get(k) for k in ("ok", "result", "reason")}
+        began = time.monotonic()
+        rows, aux1 = [], []
+        while time.monotonic() - began < spec["wait_s"]:
+            s = read_raw(live)[1]
+            t = round(time.monotonic() - began, 3)
+            rows.append(state_row(t, s))
+            if s and s["motion"] & RUNNING:
+                aux1.append([t, live.view()["input"]["active"]])  # Y0 = 2 on while RUNNING -> aux1 inactive.
+            time.sleep(POLL_S)
+        out["rows"], out["aux1_running"] = rows, aux1
+        stop = live.console.begin("stop", stop_policy="normal", address=live.address, timeout_s=max(live.timeout, 10))
+        if stop.accepted:
+            held.append(stop)
+            stop_terminal = live.console.wait(stop)
+        else:
+            stop_terminal = {"refused": live.console.wait(stop).get("result")}
+        out["stop"] = slim_terminal(stop_terminal)
+        out["after"] = [state_row(round(time.monotonic() - began, 3), read_raw(live)[1]) for _ in range(3)]
+        out["original"] = slim_terminal(live.console.wait(handle))
+        if interrupt.accepted:
+            out["interrupt"] = slim_terminal(live.console.wait(interrupt))
+        cls = hw01_class(rows, stop_terminal, out["after"])
+        out["class"] = "indeterminate" if cls == "normal" and not interrupt.accepted else cls
+        if out["class"] == "reproduced":
+            out["stop_fast"] = slim_terminal(prepared_stop(live))
+            out["after_stop_fast"] = [state_row(round(time.monotonic() - began, 3), read_raw(live)[1])
+                                      for _ in range(3)]
+        else:
+            out["settle"] = stops.reconcile(live, [live.address])
+    except BaseException:
+        prepared_stop(live)
+        raise
+    v1 = live.view()
+    found, lost = live.edges()
+    out["edges"] = [e for e in found if v0["now_us"] <= e["at_us"] <= v1["now_us"]]
+    out["lost_edges"] = [w for w in lost if w.get("to_us") and w["to_us"] >= v0["now_us"]]
+    for h in held:
+        live.call("release", operation_id=h.operation_id)
+    return out
+
+
+def case_hw01(live, out):
+    """R1: the HW-01 sequence at most 20 times; stop at the first reproduction."""
+    if not owner_present(live.args):
+        out["not_run"] = CASES["R1"]["reason"]
+        return out
+    if live.address != OWNER:
+        out["not_run"] = "R1 runs on drive 4"
+        return out
+    spec = HW01
+    base_sub = tuning.baseline_value(live, "drive.subdivision")
+    attempts = out.setdefault("attempts", [])
+    try:
+        out["subdivision"] = put(live, "drive.subdivision", spec["subdivision"])
+        tuning.set_y0(live, spec["y0"])
+        out["profile"] = stage_profile(live, spec["ramp"], spec["ramp"])
+        for n in range(spec["attempts"]):
+            attempt = {"n": n}
+            attempts.append(attempt)  # Kept when the try raises.
+            hw01_attempt(live, attempt)
+            if attempt.get("refused"):
+                break
+            if attempt.get("class") == "reproduced":
+                reproduced(live, attempt)
+                out["power_cycle_required"] = True
+                break  # Stop at the first reproduction (Implement 2).
+    finally:
+        if out.get("power_cycle_required"):
+            # Setting writes need a stopped drive; the power cycle reverts the RAM words.
+            out["cleanup"] = "deferred to the owner power cycle (Y0 and subdivision are RAM words)"
+        else:
+            tuning.set_y0(live, tuning.baseline_value(live, "io.y0"))
+            put(live, "drive.subdivision", base_sub)
+    return out
+
+
+def q04_settings(live) -> dict:
+    """Fresh reads of the RAM words a reset-like event reverts: subdivision, the
+    I/O words (Y0 function, custom word) and the 0x0020-0x0025 profile words."""
+    io = records.read_group(live.console, live.address, "io", timeout_s=live.timeout).get("raw")
+    out = {"subdivision": current(live, "drive.subdivision"), "io": io,
+           "y0": io[probe.IO_FIELDS.index("y0")] if io else None,
+           "custom": io[probe.IO_FIELDS.index("custom")] if io else None}
+    live.call("motion-profile", host_args=("forget",))
+    live.call("read-config", address=live.address)
+    live.read_state(live.address)
+    profile = records.read_group(live.console, live.address, "motion-profile", timeout_s=live.timeout).get("raw")
+    out["profile"] = profile
+    # The move writes 0x0021/5 (ramps, speed, target); a reset reverts them to the stored words.
+    out["ramps_speed"] = list(profile[1:4]) if isinstance(profile, list) and len(profile) == 6 else None
+    return out
+
+
+def q04_attempt(live, out, ramp) -> dict:
+    """One R3 try into ``out``: +20000 at 2700 rpm with ramps ``ramp``, read
+    state every POLL_S until the move ends or watch_s. A failed poll gets one
+    explicit recover and a read state at least CLASSIFY_AFTER_S after the start
+    ACK; the move is never resent. Then the alarm clear or the prepared stop,
+    the RAM words read back, the aux1 edges of the window and ``q04_class``."""
+    spec = Q04
+    tuning.headroom(live)
+    tuning.motion_ready(live)
+    out["reinstalled"] = bool(ensure_limits(live, spec))
+    out["expected"] = {"subdivision": spec["subdivision"], "y0": spec["y0"], "custom": spec["custom"],
+                       "ramps_speed": [ramp, ramp, spec["rpm"]]}
+    before = read_raw(live)[1]
+    out["position_before"] = before and stops.position(before)
+    offset = live.offset_us()
+    v0 = live.view()
+    out["aux1_before"] = v0["input"]["active"]  # Canary on: Y0 on -> aux1 inactive.
+    handle, refused = move(live, spec["steps"], spec["rpm"], wait_terminal=False)
+    if not handle.accepted:
+        out["refused"] = refused["refused"]
+        return out
+    began = time.monotonic()
+    rows, failed, failed_at = [], None, None
+    try:
+        while handle.terminal is None and time.monotonic() - began < spec["watch_s"]:
+            reply, s = read_raw(live)
+            rows.append(state_row(round(time.monotonic() - began, 3), s))
+            if not reply.get("ok"):
+                failed_at = time.monotonic()
+                failed = {k: reply.get(k) for k in ("result", "outcome", "detail")}
+                break
+            time.sleep(POLL_S)
+        out["rows"], out["failed_read"] = rows, failed
+        early = handle.terminal or {}
+        failed_silent = bool(failed) and (failed.get("outcome") == "transport_error" or
+                                          failed.get("result") == "recovery_required")
+        silent = failed_silent or early.get("outcome") == "transport_error"
+        if silent:
+            failed_at = failed_at or time.monotonic()
+            out["recover"] = recover(live)
+            terminal = live.console.wait(handle, release=True)
+            ack = (terminal.get("trigger_evidence") or {}).get("latest_us")
+            if ack is not None:
+                live.wait_until(ack + CLASSIFY_AFTER_S * 1e6, offset)
+            else:  # The ACK preceded the failure.
+                time.sleep(max(0.0, CLASSIFY_AFTER_S - (time.monotonic() - failed_at)))
+            reply, s = read_raw(live)
+            window = read_window(reply)
+            out["deciding_read"] = dict(window, row=state_row(None, s), after_ack_ms=None if ack is None or
+                                        window["start_us"] is None else round((window["start_us"] - ack) / 1000.0, 1))
+        else:
+            terminal = live.console.wait(handle, release=True)
+        out["terminal"] = slim_terminal(terminal)
+        out["missing_reply"] = (failed or {}).get("outcome") == "transport_error" or \
+            terminal.get("outcome") == "transport_error"
+        if silent and not reply.get("ok"):
+            out["unavailable"] = True
+            out["class"] = q04_class(out)
+            reproduced(live, out)
+            raise probe.BenchError("R3: drive %d unreadable after the silence; live work ends" % live.address)
+        after = read_raw(live)[1]
+        out["after"] = state_row(None, after)
+        out["alarm"] = bool(after and (after["alarm"] or after["motion"] & ALARM))
+        if out["alarm"]:
+            out["alarm_clear"] = clear_alarm(live)
+        elif not terminal.get("ok"):
+            out["reconcile"] = reconcile(live)
+        out["settings"] = q04_settings(live)
+    except BaseException:
+        prepared_stop(live)
+        raise
+    v1 = live.view()
+    out["aux1_after"] = v1["input"]["active"]
+    found, lost = live.edges()
+    out["edges"] = [e for e in found if v0["now_us"] <= e["at_us"] <= v1["now_us"]]
+    out["lost_edges"] = [w for w in lost if w.get("to_us") and w["to_us"] >= v0["now_us"]]
+    out["signature"] = q04_signature(out)
+    out["class"] = q04_class(out)
+    if out["class"] == "reproduced":
+        reproduced(live, out)
+    return out
+
+
+def case_q04(live, out):
+    """R3: the Q04 move at most three times, stop at the first reproduction; then
+    the 500/500 control once unless a power cycle is required."""
+    if not owner_present(live.args):
+        out["not_run"] = CASES["R3"]["reason"]
+        return out
+    if live.address != OWNER:
+        out["not_run"] = "R3 runs on drive 4"
+        return out
+    spec = Q04
+    base = {k: tuning.baseline_value(live, k) for k in ("drive.subdivision", "io.y0", "io.custom")}
+    attempts = out.setdefault("attempts", [])
+    try:
+        out["subdivision"] = put(live, "drive.subdivision", spec["subdivision"])
+        tuning.set_y0(live, spec["y0"])  # Y0 before the custom bit (core custom dependency).
+        set_custom(live, spec["custom"])
+        out["profile"] = stage_profile(live, spec["ramp"], spec["ramp"])
+        out["limits"] = install_limits(live, spec)
+        for n in range(spec["attempts"]):
+            attempt = {"n": n, "ramp": spec["ramp"]}
+            attempts.append(attempt)  # Kept when the try raises.
+            q04_attempt(live, attempt, spec["ramp"])
+            if attempt.get("refused") or attempt.get("class") == "reproduced":
+                break
+        if live.power_cycle_required:
+            out["control"] = {"not_run": POWER_CYCLE}
+        elif not any(a.get("refused") for a in attempts):
+            # Ramp 500 is inside the q04 limits (minimum ramp 100); the stage may end the install, reinstalled per try.
+            out["control_profile"] = stage_profile(live, spec["control_ramp"], spec["control_ramp"])
+            out["control"] = {"n": 0, "ramp": spec["control_ramp"], "control": True}
+            q04_attempt(live, out["control"], spec["control_ramp"])
+    finally:
+        live.call("position-limits", host_args=("default",))
+        if any(a.get("unavailable") for a in attempts + [out.get("control") or {}]):
+            out["cleanup"] = "deferred: drive 4 unreadable; the owner power cycle reverts the RAM words"
+        else:
+            set_custom(live, base["io.custom"])  # The custom bit off before Y0 leaves 9.
+            tuning.set_y0(live, base["io.y0"])
+            put(live, "drive.subdivision", base["drive.subdivision"])
+    return out
+
+
 def run_cases(live, args, cases):
     detail = {"cases": {}, "address": live.address}
     live.partial = detail["cases"]
@@ -896,6 +1273,8 @@ def run_cases(live, args, cases):
         try:
             if kind == "not-run":
                 detail["cases"][cid] = {"note": CASES[cid]["reason"]}
+            elif live.power_cycle_required and kind in MOTION_KINDS:
+                detail["cases"][cid] = {"not_run": POWER_CYCLE}
             elif kind == "regression":
                 case_regression(live, detail["cases"].setdefault(cid, {}))
             elif kind == "alarm":
@@ -908,6 +1287,10 @@ def run_cases(live, args, cases):
                 case_hw14(live, detail["cases"])
             elif kind == "q05":
                 case_q05(live, detail["cases"].setdefault(cid, {}))
+            elif kind == "hw01":
+                case_hw01(live, detail["cases"].setdefault(cid, {}))
+            elif kind == "q04":
+                case_q04(live, detail["cases"].setdefault(cid, {}))
         except BaseException:
             prepared_stop(live)
             raise
@@ -921,18 +1304,22 @@ def run_cases(live, args, cases):
 def plan(args, baseline, facts_):
     """Scenario-record fields of one alarms-and-failures run, before any port access."""
     address = args.address
-    keys = set()
+    keys = {}  # Key -> candidate; the I/O candidates order the restoration under the custom dependency.
     for cid in args.cases:
         kind = CASES[cid]["kind"]
+        if kind in ("hw01", "q04") and not (owner_present(args) and address == OWNER):
+            continue  # NOT RUN: no write.
         if kind in ("regression", "alarm", "velocity-alarm"):
-            keys.add(THRESHOLD_KEY)
-        if address == OWNER and kind in ("alarm", "q05"):
-            keys.add("io.y0")
+            keys.setdefault(THRESHOLD_KEY, None)
+        if address == OWNER and kind in ("alarm", "q05", "hw01"):
+            keys.setdefault("io.y0", None)
         if cid == "A4":
-            keys.add("io.output-polarity")
-        if kind in ("hw14", "q05"):
-            keys.add("drive.subdivision")
-    write_list = [{"drive": address, "key": k, "index": None, "candidate": None} for k in sorted(keys)]
+            keys.setdefault("io.output-polarity", None)
+        if kind in ("hw14", "q05", "hw01", "q04"):
+            keys.setdefault("drive.subdivision", None)
+        if kind == "q04":
+            keys["io.y0"], keys["io.custom"] = Q04["y0"], Q04["custom"]
+    write_list = [{"drive": address, "key": k, "index": None, "candidate": keys[k]} for k in sorted(keys)]
     write_list += [{"drive": address, "key": k, "index": None, "candidate": None}
                    for k in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target")]
     if "A5" in args.cases:
@@ -956,13 +1343,29 @@ def plan(args, baseline, facts_):
                 "mechanics-permit-release triggers-inhibited, enable, alarm-clear, stop fast, enable, +200",
                 "R2: position limits set 2000 1706667 100 case q05; move relative 12800 steps native 900|2000 configured; "
                 "read state every 50 ms for 3 s; stop fast on persistent RUNNING",
+                "R1 (owner present, drive 4): driver set subdivision 1000 if different, io set y0 2, motion-profile stage "
+                "100 100 60 0 0 0 4; per try: motion-profile forget, read config, read state, motion-profile read, "
+                "start-speed relation, move relative 3000 steps native 60 configured, read state to RUNNING, position "
+                "interrupt ID at about 1.75 s, read state every 50 ms for 6 s (bench at each RUNNING read), stop normal 4, "
+                "read state x3; reproduced: stop fast 4 once, read state x3, no release or enable, owner power cycle; "
+                "else stop fast and a stopped read; at most 20 tries",
+                "R3 (owner present, drive 4): driver set subdivision 4000, io set y0 9, io set custom 1, motion-profile "
+                "stage 100 100 60 0 0 0 4, position limits set 2700 180000 100 case q04; per try: move relative 20000 "
+                "steps native 2700 configured, read state every 50 ms to the end or 3 s; a failed poll: recover once, read "
+                "state at least 2.0 s after the start ACK, no resend; alarm-clear or stop fast; driver read, io read, "
+                "motion-profile read; at most 3 tries; control: motion-profile stage 500 500 60 0 0 0 4 and the same move "
+                "once; position limits default, io set custom 0, io set y0 0, driver set subdivision 1000",
                 "restoration: stop fast, alarm-clear/enable if needed, position limits default, the plan"]
     bounds = {"address": address, "alarm_drives": list(alarm_drives(args)), "alarm_move": [ALARM_STEPS, ALARM_RPM],
-              "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "q05": dict(Q05),
+              "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "q05": dict(Q05), "hw01": dict(HW01),
+              "q04": dict(Q04), "owner_present": owner_present(args),
               "exposure": "finite moves end by themselves; a creep or persistent RUNNING ends with stop fast within 2 s "
-                          "of the failed stop's terminal; free shaft (D11)"}
-    expected = {"drive-reported": "alarm words, motion words, positions, stop and move terminals (alarms.json)",
-                "controller-timestamped": "aux1 edges against the silence bracket and the clear",
+                          "of the failed stop's terminal; R1 persistent RUNNING gets one stop fast and an owner power "
+                          "cycle; an R3 reset-like event ends the 20000-increment move; free shaft (D11)"}
+    expected = {"drive-reported": "alarm words, motion words, positions, stop and move terminals, R3 RAM words "
+                                  "read back (alarms.json)",
+                "controller-timestamped": "aux1 edges against the silence bracket and the clear; aux1 level during R1 "
+                                          "RUNNING; the R3 canary edge",
                 "sent": "refusals leave the latest operation unchanged; raw TX stop frames",
                 "acknowledged": "stop normal echoes and their wire times after the start frame"}
     return write_list, restoration, cases, commands, bounds, expected, []
@@ -1072,3 +1475,46 @@ def case_verdicts(run, cid, detail, error):
                                                  (r.get("terminal") or {}).get("outcome")) for r in rows]
         _verdicts(run, cid, levels, "PASS" if rows and not error else "FAIL", "; ".join(notes))
         return
+    if cid in ("R1", "R3"):
+        # A reproduction attempt is never a pass of the drive: PASS means reproduced;
+        # not reproduced is indeterminate (NOT REPRODUCED); FAIL is a harness error.
+        tries = list(out.get("attempts") or [])
+        control = out.get("control") or {}
+        if cid == "R3" and control and not control.get("not_run"):
+            tries.append(control)
+        hit = next((a for a in tries if a.get("class") == "reproduced"), None)
+        notes = [(_hw01_note if cid == "R1" else _q04_note)(a) for a in tries]
+        complete = bool(tries) and not any(a.get("refused") for a in tries)
+        if cid == "R3":
+            complete = complete and bool(control)
+            if control.get("not_run"):
+                notes.append("control 500/500 not run: %s" % control["not_run"])
+        if hit:
+            head = "reproduced at %s; power cycle required" % ("the control" if hit.get("control") else
+                                                             "try %d" % (hit["n"] + 1))
+        else:
+            head = "NOT REPRODUCED in %d tries" % len(tries)
+        tail = "; cause unresolved without supply data" if cid == "R3" else ""
+        _verdicts(run, cid, levels, "PASS" if hit else "indeterminate" if complete and not error else "FAIL",
+                  "%s: %s%s" % (head, "; ".join(notes), tail))
+        return
+
+
+def _hw01_note(a: dict) -> str:
+    if a.get("refused"):
+        return "%d refused %s" % (a["n"] + 1, a["refused"])
+    last = next((r for r in reversed(a.get("rows") or []) if r.get("motion") is not None), {})
+    aux1 = (a.get("aux1_running") or [[None, None]])[-1][1]
+    return "%d %s: end motion %s speed %s position %s, stop normal %s, aux1 at the last RUNNING read %s" % (
+        a["n"] + 1, a.get("class"), last.get("motion"), last.get("speed"), last.get("position"),
+        (a.get("stop") or {}).get("outcome"), aux1)
+
+
+def _q04_note(a: dict) -> str:
+    label = "control %d/%d" % (a.get("ramp"), a.get("ramp")) if a.get("control") else "%d" % (a["n"] + 1)
+    if a.get("refused"):
+        return "%s refused %s" % (label, a["refused"])
+    sig = a.get("signature") or q04_signature(a)
+    return "%s %s: move %s, missing reply %s, lost %s, canary drop %s, alarm %s" % (
+        label, a.get("class"), (a.get("terminal") or {}).get("outcome"), sig["missing_reply"], sig["lost"] or "none",
+        sig["canary_drop"], sig["alarm"])

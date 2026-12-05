@@ -4,6 +4,9 @@
 
 ### Added
 
+- Admitted encoder resolution 2000 as the one candidate change (wired bench
+  15 T12, RAM only); the harness runs T12, 16 R1 (HW-01) and R3 (Q04) only
+  with `--owner-present` (D16).
 - Added the D8 experiment read of the collision words `0x003B/2` (wired bench
   15 T14): ledger `experiment_reads`, generated `isExperimentRead`,
   `buildExperimentRead` and the `experiment-read [address]` console and harness

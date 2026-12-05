@@ -1,13 +1,15 @@
 """Wired bench 16 alarms-and-failures harness: the Implement 3 silence
 classification, the silence bracket, the step 5 eligibility and branch, stop
-frame counting, the position-limits grammar and reply check, and the plan
-(no port)."""
+frame counting, the position-limits grammar and reply check, the R1 (HW-01)
+and R3 (Q04) classification, owner gating and verdicts, and the plan (no
+port)."""
 import copy
 import random
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_alarms as alarms  # noqa: E402
@@ -202,6 +204,215 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(run.out[("F1", "drive-reported")][0], "indeterminate")
         alarms.case_verdicts(run, "F2", {"cases": {"F1": {"trials": [{"n": 0, "stop_ok": True}]}}}, None)
         self.assertEqual(run.out[("F2", "drive-reported")][0], "NOT RUN")
+
+    def test_owner_cases_plan(self):
+        baseline = records.load_baseline(records.DEFAULT_BASELINE)
+        args = SimpleNamespace(address=4, cases=["R1", "R3"], image_level="16", owner_present=True)
+        write_list, restoration, cases, commands, bounds, *_ = alarms.plan(args, baseline, velocity.facts())
+        planned = {e["key"]: e["candidate"] for e in write_list}
+        self.assertEqual({k: planned[k] for k in ("drive.subdivision", "io.y0", "io.custom")},
+                         {"drive.subdivision": None, "io.y0": 9, "io.custom": 1})
+        self.assertIn("profile.acceleration", planned)
+        self.assertTrue(restoration["admissible"], restoration["refused"])
+        order = [s["key"] for s in restoration["steps"]]
+        self.assertLess(order.index("io.custom"), order.index("io.y0"))  # The custom bit off before Y0 leaves 9.
+        self.assertEqual((bounds["hw01"]["attempts"], bounds["q04"]["attempts"], bounds["owner_present"]), (20, 3, True))
+        self.assertTrue(any(c.startswith("R1 (owner present") for c in commands))
+        self.assertTrue(any(c.startswith("R3 (owner present") for c in commands))
+        r1 = dict(vars(args), cases=["R1"])
+        planned = {e["key"]: e["candidate"] for e in alarms.plan(SimpleNamespace(**r1), baseline, velocity.facts())[0]}
+        self.assertTrue({"drive.subdivision", "io.y0"} <= set(planned) and "io.custom" not in planned)
+        for changes in (dict(owner_present=False), dict(address=2)):  # NOT RUN: no write planned.
+            other = SimpleNamespace(**dict(vars(args), **changes))
+            keys = {e["key"] for e in alarms.plan(other, baseline, velocity.facts())[0]}
+            self.assertFalse({"drive.subdivision", "io.y0", "io.custom"} & keys, changes)
+
+
+def row(t, motion, speed=0, position=6112):
+    return {"t": t, "motion": motion, "speed": speed, "position": position}
+
+
+class Hw01ClassTest(unittest.TestCase):
+    STOP_OK = {"ok": True, "outcome": "completed"}
+    STOP_LIMIT = {"ok": False, "outcome": "observation_limit"}
+
+    def wait(self, end):
+        """Six seconds of rows: moving for 3 s, then ``end(t)`` from 3 s."""
+        moving = [row(i * 0.05, 4, 60, 3000 + 50 * i) for i in range(60)]
+        return moving + [end(3.0 + i * 0.05) for i in range(60)]
+
+    def test_frozen_tail_reproduced(self):
+        rows = self.wait(lambda t: row(t, 4, 0, 6112))
+        after = [row(6.1 + i * 0.05, 4) for i in range(3)]
+        before = copy.deepcopy((rows, after))
+        self.assertEqual(alarms.hw01_class(rows, self.STOP_LIMIT, after), "reproduced")
+        self.assertEqual(alarms.hw01_class(rows, self.STOP_OK, [row(6.1, 1)] * 3), "reproduced")
+        self.assertEqual((rows, after), before)
+
+    def test_stop_limit_with_running_reproduced(self):
+        rows = self.wait(lambda t: row(t, 4, 60, int(t * 1000)))  # Still moving: no frozen tail.
+        self.assertEqual(alarms.hw01_class(rows, self.STOP_LIMIT, [row(6.1, 4)] * 3), "reproduced")
+        self.assertEqual(alarms.hw01_class(rows, self.STOP_LIMIT, [row(6.1, 4), row(6.2, 1)]), "indeterminate")
+        self.assertEqual(alarms.hw01_class(rows, self.STOP_LIMIT, []), "indeterminate")
+
+    def test_normal(self):
+        rows = self.wait(lambda t: row(t, 1, 0, 6000))
+        self.assertEqual(alarms.hw01_class(rows, self.STOP_OK, [row(6.1, 1)] * 3), "normal")
+
+    def test_indeterminate(self):
+        in_position = self.wait(lambda t: row(t, 1, 0, 6000))
+        unread = alarms.state_row(6.1, None)
+        self.assertEqual(alarms.hw01_class(in_position, self.STOP_OK, [row(6.1, 1), unread, row(6.2, 1)]), "indeterminate")
+        self.assertEqual(alarms.hw01_class(in_position, {"ok": False, "outcome": "transport_error"}, [row(6.1, 1)] * 3),
+                         "indeterminate")
+        self.assertEqual(alarms.hw01_class(in_position, self.STOP_OK, [row(6.1, 5)] * 3), "indeterminate")
+        moving = self.wait(lambda t: row(t, 4, 60, int(t * 1000)))
+        self.assertEqual(alarms.hw01_class(moving, self.STOP_OK, [row(6.1, 1)] * 3), "indeterminate")
+        short = [row(0.0, 4, 60, 1), row(5.5, 4, 0, 6112), row(6.0, 4, 0, 6112)]  # Two tail rows are not enough.
+        self.assertEqual(alarms.hw01_class(short, self.STOP_OK, [row(6.1, 1)] * 3), "indeterminate")
+        self.assertEqual(alarms.hw01_class([alarms.state_row(t, None) for t in (0, 1, 2)], None, None), "indeterminate")
+
+    def test_state_row(self):
+        self.assertEqual(alarms.state_row(1.5, {"motion": 4, "speed": 0, "position_words": [0xFFFF, 0xFFF6]}),
+                         {"t": 1.5, "motion": 4, "speed": 0, "position": -10})
+        self.assertEqual(alarms.state_row(1.5, None), {"t": 1.5, "motion": None, "speed": None, "position": None})
+
+
+class Q04ClassTest(unittest.TestCase):
+    def attempt(self, **changes):
+        expected = {"subdivision": 4000, "y0": 9, "custom": 1, "ramps_speed": [100, 100, 2700]}
+        a = {"n": 0, "ramp": 100, "expected": expected, "settings": copy.deepcopy(expected),
+             "terminal": {"ok": True, "outcome": "completed"}, "missing_reply": False, "alarm": False,
+             "aux1_before": False, "aux1_after": False, "edges": [{"at_us": 5, "active": False}]}
+        a.update(changes)
+        return a
+
+    def test_normal(self):
+        a = self.attempt()
+        before = copy.deepcopy(a)
+        self.assertEqual(alarms.q04_class(a), "normal")
+        self.assertEqual(alarms.q04_signature(a), {"missing_reply": False, "lost": [], "unread": [],
+                                                   "canary_drop": False, "alarm": False})
+        self.assertEqual(a, before)
+
+    def test_reset_to_stored_values(self):
+        stored = {"subdivision": 1000, "y0": 0, "custom": 0, "ramps_speed": [100, 100, 60]}
+        a = self.attempt(settings=stored, missing_reply=True, terminal={"ok": False, "outcome": "transport_error"})
+        self.assertEqual(alarms.q04_signature(a)["lost"], ["custom", "ramps_speed", "subdivision", "y0"])
+        self.assertEqual(alarms.q04_class(a), "reproduced")
+        self.assertEqual(alarms.q04_class(self.attempt(settings=dict(self.attempt()["settings"], subdivision=1000))),
+                         "reproduced")
+
+    def test_canary(self):
+        self.assertEqual(alarms.q04_class(self.attempt(edges=[{"at_us": 9, "active": True}])), "reproduced")
+        self.assertEqual(alarms.q04_class(self.attempt(aux1_after=True)), "reproduced")
+        self.assertEqual(alarms.q04_class(self.attempt(aux1_before=None, aux1_after=True)), "normal")
+
+    def test_missing_reply(self):
+        silent = {"ok": False, "outcome": "transport_error"}
+        self.assertEqual(alarms.q04_class(self.attempt(missing_reply=True, terminal=silent)), "reproduced")
+        # Alarm 5's silence keeps RAM: a missing reply with an alarm and every word kept is not Q04.
+        self.assertEqual(alarms.q04_class(self.attempt(missing_reply=True, terminal=silent, alarm=True)), "indeterminate")
+
+    def test_indeterminate(self):
+        self.assertEqual(alarms.q04_class(self.attempt(settings={"subdivision": 4000, "y0": 9})), "indeterminate")
+        self.assertEqual(alarms.q04_class(self.attempt(terminal={"ok": False, "outcome": "observation_limit"})),
+                         "indeterminate")
+        self.assertEqual(alarms.q04_class({"n": 0, "refused": "busy"}), "indeterminate")
+        self.assertEqual(alarms.q04_class(None), "indeterminate")
+
+
+class OwnerCaseTest(unittest.TestCase):
+    def live(self, owner, address=4):
+        return SimpleNamespace(args=SimpleNamespace(owner_present=owner), address=address)
+
+    def test_gating_before_any_call(self):
+        self.assertEqual(alarms.case_hw01(self.live(False), {}), {"not_run": alarms.CASES["R1"]["reason"]})
+        self.assertEqual(alarms.case_q04(self.live(False), {}), {"not_run": alarms.CASES["R3"]["reason"]})
+        self.assertEqual(alarms.case_hw01(self.live(True, 2), {}), {"not_run": "R1 runs on drive 4"})
+        self.assertEqual(alarms.case_q04(self.live(True, 1), {}), {"not_run": "R3 runs on drive 4"})
+
+    def test_power_cycle_blocks_later_motion(self):
+        class Live:
+            address, timeout, console, power_cycle_required = 4, 1.0, None, True
+
+            def __init__(self):
+                self.record, self.relay_operations, self.calls = {}, [], []
+
+            def call(self, name, **kwargs):
+                self.calls.append(name)
+                return {"ok": True}
+        live = Live()
+        with mock.patch.object(alarms.records, "check_input_agreement", return_value={}), \
+                mock.patch.object(alarms.records, "use_drive"):
+            detail = alarms.run_cases(live, SimpleNamespace(owner_present=True), ["R1", "R2", "R3", "N1"])
+        for cid in ("R1", "R2", "R3"):
+            self.assertEqual(detail["cases"][cid], {"not_run": alarms.POWER_CYCLE})
+        self.assertEqual(detail["cases"]["N1"], {"note": alarms.CASES["N1"]["reason"]})
+        self.assertEqual(live.calls, ["position-limits"])
+
+
+class OwnerVerdictTest(unittest.TestCase):
+    class Run:
+        def __init__(self):
+            self.out = {}
+
+        def verdict(self, cid, level, verdict, reason=None, evidence=()):
+            self.out[(cid, level)] = (verdict, reason)
+
+    def verdict(self, cid, out, error=None):
+        run = self.Run()
+        alarms.case_verdicts(run, cid, {"cases": {cid: out}}, error)
+        (first, reason), (second, other) = run.out[(cid, "drive-reported")], run.out[(cid, "controller-timestamped")]
+        self.assertEqual(first, second)
+        self.assertIsNone(other)  # The reason is recorded once.
+        return first, reason
+
+    @staticmethod
+    def hw01(n, cls):
+        return {"n": n, "class": cls, "rows": [row(6.0, 4 if cls == "reproduced" else 1)],
+                "stop": {"outcome": "observation_limit" if cls == "reproduced" else "completed"},
+                "aux1_running": [[1.0, False]]}
+
+    @staticmethod
+    def q04(n, cls, **extra):
+        return dict({"n": n, "ramp": 100, "class": cls, "terminal": {"outcome": "completed"},
+                     "signature": {"missing_reply": False, "lost": [], "unread": [], "canary_drop": False,
+                                   "alarm": False}}, **extra)
+
+    def test_r1(self):
+        verdict, reason = self.verdict("R1", {"attempts": [self.hw01(0, "normal"), self.hw01(1, "reproduced")],
+                                              "power_cycle_required": True})
+        self.assertEqual(verdict, "PASS")
+        self.assertTrue(reason.startswith("reproduced at try 2; power cycle required: 1 normal"), reason)
+        verdict, reason = self.verdict("R1", {"attempts": [self.hw01(n, "normal") for n in range(20)]})
+        self.assertEqual(verdict, "indeterminate")
+        self.assertTrue(reason.startswith("NOT REPRODUCED in 20 tries"), reason)
+        self.assertEqual(self.verdict("R1", {"attempts": [self.hw01(0, "normal")]}, error="lost reply")[0], "FAIL")
+        self.assertEqual(self.verdict("R1", {"attempts": [{"n": 0, "refused": "busy"}]})[0], "FAIL")
+        self.assertEqual(self.verdict("R1", {"attempts": []}, error="setup")[0], "FAIL")
+        self.assertEqual(self.verdict("R1", {"not_run": alarms.CASES["R1"]["reason"]}),
+                         ("NOT RUN", alarms.CASES["R1"]["reason"]))
+
+    def test_r3(self):
+        control = self.q04(0, "normal", ramp=500, control=True)
+        verdict, reason = self.verdict("R3", {"attempts": [self.q04(n, "normal") for n in range(3)], "control": control})
+        self.assertEqual(verdict, "indeterminate")
+        self.assertTrue(reason.startswith("NOT REPRODUCED in 4 tries") and "control 500/500 normal" in reason, reason)
+        self.assertTrue(reason.endswith("cause unresolved without supply data"), reason)
+        verdict, reason = self.verdict("R3", {"attempts": [self.q04(0, "reproduced")],
+                                              "control": {"not_run": alarms.POWER_CYCLE}})
+        self.assertEqual(verdict, "PASS")
+        self.assertTrue(reason.startswith("reproduced at try 1; power cycle required") and
+                        "control 500/500 not run" in reason, reason)
+        verdict, reason = self.verdict("R3", {"attempts": [self.q04(n, "normal") for n in range(3)],
+                                              "control": dict(control, **{"class": "reproduced"})})
+        self.assertEqual(verdict, "PASS")
+        self.assertTrue(reason.startswith("reproduced at the control"), reason)
+        self.assertEqual(self.verdict("R3", {"attempts": [self.q04(n, "normal") for n in range(3)]})[0], "FAIL")
+        self.assertEqual(self.verdict("R3", {"attempts": [self.q04(0, "normal")], "control": control},
+                                      error="lost reply")[0], "FAIL")
+        self.assertEqual(self.verdict("R3", {"not_run": "R3 runs on drive 4"}), ("NOT RUN", "R3 runs on drive 4"))
 
 
 if __name__ == "__main__":

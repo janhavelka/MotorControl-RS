@@ -1409,12 +1409,13 @@ reads and facts, prepares nothing for the bus and sends no frame; it adds
 `checked_address` (the drive checked; `address` stays the selected axis),
 `group`, `field`, `value`, `admitted`, `rule` (`row`, `listed_current`,
 `exact_restore`, `none`), `reason` (`algorithm_refused`,
-`encoder_change_deferred`, `current_ceiling_unresolved`, `current_not_listed`,
+`current_ceiling_unresolved`, `current_not_listed`,
 `outside_candidates`, `threshold_needs_call`, `pin_required`,
 `one_field_per_request`, `admission_refused` when the row admits but the core
 refuses), `pin_known`, `pin_operation_id`, `pin_word`, `core_status`,
 `core_detail` and the row's `effect`. Wired bench 15 runs a check of the
-baseline word before every listed change (the restore proof).
+baseline word before every listed change (the restore proof). Encoder
+resolution admits 2000 alone (T12) besides the exact restore.
 
 ### Paired values (wired bench 10)
 
