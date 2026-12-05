@@ -171,8 +171,10 @@ and select the matching policy. Do not strip every request-identical prefix.
 ### Transmit-only frames
 
 A nonzero `Request.silenceUs` selects a transmit-only frame. It requires
-address 0 and `replyLength` 0; a unicast frame with a silent window, or address
-0 without one, is rejected before TX. The runner records physical TX completion,
+`replyLength` 0; address 0 without a window, or an address above 247, is
+rejected before TX. Address 0 is a broadcast. A unicast address with a window
+sends a frame whose reply is never read: the bench route back to a drive whose
+replies are unreadable at the active tuple. The runner records physical TX completion,
 consumes a required local copy as usual, and then listens for `silenceUs`
 measured from the latest possible TX end. The adapter watermark must cover the
 whole window.
@@ -181,13 +183,16 @@ whole window.
   no drive confirms a broadcast.
 - Any byte after DE release: kept in the RX buffer and the trace, and the window
   still runs to its end. Then `UNEXPECTED_RX`, a fault that needs explicit
-  recovery. A byte before DE release is `EARLY_REPLY`, as for unicast.
+  recovery. The reply gap does not apply: a unicast window keeps a reply that
+  starts before the gap as evidence, and nothing parses it. A byte before DE
+  release is `EARLY_REPLY`, as for an ordinary unicast request.
 - A missing required local copy at the window end is `ECHO_ERROR`.
 - Cancellation or a request deadline before the window closes is `CANCELLED`
   or `REQUEST_DEADLINE`, both faults.
 
 The passive traffic observer copies the window bytes like any other RX byte.
-Only the standalone bench fixture uses this path (multi-drive 01).
+Only the standalone bench fixture uses this path (multi-drive 01 broadcasts and
+the owner session 2 `unconfirmed` route).
 
 ## Failures, cancellation and recovery
 

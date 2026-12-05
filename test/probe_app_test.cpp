@@ -1827,7 +1827,9 @@ void testBroadcastFixtureRouteAcceptsOnlyListedFrames() {
     }
     fresh(); timerCapture();
     uint32_t unchanged = 77;
-    assert(startBroadcast(*app, 1, static_cast<Probe::BroadcastFrame>(5), unchanged) == Probe::Action::INVALID);
+    assert(startBroadcast(*app, 1, static_cast<Probe::BroadcastFrame>(5), 0, unchanged) == Probe::Action::INVALID);
+    assert(startBroadcast(*app, 1, static_cast<Probe::BroadcastFrame>(8), 2, unchanged) == Probe::Action::INVALID);
+    assert(startBroadcast(*app, 1, Probe::BroadcastFrame::ACCEL_300, 2, unchanged) == Probe::Action::INVALID);
     for (const char* line : {"@1 broadcast accel 302\n", "@2 broadcast\n", "@3 broadcast stop normal 1\n",
                              "@4 broadcast start absolute\n", "@5 broadcast raw 00 06\n"}) {
         command(line); contains("invalid_arguments");
@@ -1865,6 +1867,62 @@ void testBroadcastSilentWindowInvalidatesEveryDrive() {
     assert(app->owner.needsRecovery()); contains("\"rx_hex\":\"008602\"");
     command("@3 broadcast stop fast\n"); contains("\"result\":\"recovery_required\"");
     assert(hardware.writes == 1);
+}
+void testUnconfirmedFrameKeepsEveryReplyByteUnread() {
+    using namespace MotorControlRS;
+    const uint8_t probe[] = {0x02, 0x03, 0x00, 0x00, 0x00, 0x01, 0x84, 0x39};
+    const uint8_t baud[] = {0x02, 0x06, 0x00, 0x14, 0x00, 0x00, 0xC9, 0xFD};
+    const uint8_t save[] = {0x02, 0x06, 0x00, 0x2D, 0x00, 0x42, 0x99, 0xC1};
+    const uint8_t* frames[] = {probe, baud, save};
+    for (std::size_t i = 0; i < 3; ++i) {
+        uint8_t built[8];
+        const auto kind = static_cast<Probe::BroadcastFrame>(static_cast<std::size_t>(Probe::BroadcastFrame::UNREAD_PROBE) + i);
+        assert(buildUnread(kind, 2, built) && std::memcmp(built, frames[i], 8) == 0);
+        Rtu::Request r; r.bytes = frames[i]; r.length = 8; r.silenceUs = BROADCAST_WINDOW_US;
+        Rtu::Expectation e; e.address = 2; e.function = frames[i][1]; e.count = 1;
+        e.first = static_cast<uint16_t>(frames[i][2] << 8 | frames[i][3]);
+        if (e.function == 6) e.value = static_cast<uint16_t>(frames[i][4] << 8 | frames[i][5]);
+        assert(listedUnread(e, r) && !listedBroadcast(e, r));
+        uint8_t changed[8];
+        for (std::size_t b = 0; b < 8; ++b) {
+            std::memcpy(changed, frames[i], 8); changed[b] ^= 1; r.bytes = changed;
+            assert(!listedUnread(e, r));
+        }
+        r.bytes = frames[i]; e.address = 3; assert(!listedUnread(e, r));
+        e.address = 2; r.silenceUs = 0; assert(!listedUnread(e, r));
+        r.silenceUs = BROADCAST_WINDOW_US; r.replyLength = 7; assert(!listedUnread(e, r));
+    }
+    fresh(); timerCapture();
+    for (const char* line : {"@1 unconfirmed 0 probe\n", "@2 unconfirmed 248 probe\n", "@3 unconfirmed 2\n",
+                             "@4 unconfirmed 2 baud 115200\n", "@5 unconfirmed 2 baud 38400 stationary route-back\n",
+                             "@6 unconfirmed 2 save\n", "@7 unconfirmed 2 probe extra\n", "@8 unconfirmed 2 raw 02 06\n"}) {
+        command(line); contains("invalid_arguments");
+    }
+    assert(hardware.writes == 0 && !app->owner.pending());
+    // The probe leaves once; an early corrupted reply is kept as unread evidence.
+    command("@9 unconfirmed 2 probe\n"); contains("\"result\":\"accepted\"");
+    const uint32_t operation = view(0).operationId;
+    startTx(0);
+    assert(hardware.tx == std::vector<uint8_t>(probe, probe + 8));
+    scheduleReply(hardware.writeStarted + 8 * 87 + 400, {0xE2, 0xE3, 0xE2});
+    waitBroadcast(operation);
+    const auto& p = view(operation).probe;
+    assert(p.transport.reason == Rtu::Reason::UNEXPECTED_RX && p.outcome == Rtu::Outcome::TRANSPORT && p.rxLength == 3);
+    assert(app->owner.needsRecovery() && hardware.writes == 1 && !app->modelKnown);
+    contains("\"type\":\"unconfirmed\""); contains("\"ok\":true"); contains("\"address\":2");
+    contains("\"frame\":\"probe\""); contains("\"confirmed\":false"); contains("\"rx_hex\":\"E2E3E2\"");
+    contains("\"tx_hex\":\"020300000001843");
+    command("@10 unconfirmed 2 save stationary route-back\n"); contains("\"result\":\"recovery_required\"");
+    assert(hardware.writes == 1);
+    // A silent window is ok too, and still not a confirmation.
+    fresh(); timerCapture();
+    command("@11 unconfirmed 2 baud 115200 stationary route-back\n"); contains("\"result\":\"accepted\"");
+    const uint32_t write = view(0).operationId;
+    startTx(0);
+    assert(hardware.tx == std::vector<uint8_t>(baud, baud + 8));
+    waitBroadcast(write);
+    assert(view(write).probe.transport.reason == Rtu::Reason::SILENT && !app->owner.needsRecovery());
+    contains("\"frame\":\"baud_115200\""); contains("\"ok\":true"); contains("\"confirmed\":false");
 }
 void testBroadcastStopPassesReservationAndUnicastStopWaitsForWindow() {
     using namespace MotorControlRS;
@@ -2048,6 +2106,7 @@ int main() {
 #if MOTORCONTROLRS_LOAD_FIXTURE
     testBroadcastFixtureRouteAcceptsOnlyListedFrames();
     testBroadcastSilentWindowInvalidatesEveryDrive();
+    testUnconfirmedFrameKeepsEveryReplyByteUnread();
     testBroadcastStopPassesReservationAndUnicastStopWaitsForWindow();
     testLoadLocalAdmission();
     testLoadDelayExhaustsSetupTxBudgetWithoutTransmission();

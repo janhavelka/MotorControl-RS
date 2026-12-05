@@ -177,8 +177,9 @@ bool Runner::accepts(const Request& request) const noexcept {
         request.bytes[1] != 0 && request.bytes[1] < 0x80 &&
         (request.echo == Echo::NONE || request.echo == Echo::REQUIRED);
     if (!shape) return false;
-    // Address 0 is transmit-only and needs a silent window; unicast needs a reply.
-    if (request.silenceUs) return request.bytes[0] == 0 && request.replyLength == 0;
+    // Address 0 is transmit-only and needs a silent window. A unicast frame with a
+    // window keeps every byte heard as unread evidence; nothing parses a reply.
+    if (request.silenceUs) return request.bytes[0] <= 247 && request.replyLength == 0;
     return request.replyLength >= 5 && request.replyLength <= storage_.rxCapacity &&
         request.responseTimeoutUs && request.bytes[0] >= 1 && request.bytes[0] <= 247;
 }

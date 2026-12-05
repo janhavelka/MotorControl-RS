@@ -61,7 +61,7 @@ bool boardWiring(char* output, std::size_t capacity, std::size_t& used, const Bo
         static_cast<unsigned>(board.inputs[3]), static_cast<unsigned>(board.outputs[0]), static_cast<unsigned>(board.outputs[1]));
 }
 
-enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, TL57, CAPTURE_READ, EXPERIMENT_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, GROUP, BENCH, ARM, DISARM };
+enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, TL57, CAPTURE_READ, EXPERIMENT_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, UNCONFIRMED, GROUP, BENCH, ARM, DISARM };
 struct Entry { const char* name; Command command; const char* syntax; const char* effect; bool bus; const char* description; };
 const Entry COMMANDS[] = {
     {"moveby", Command::MOVE_BY, "moveby VALUE [steps|deg|turn|mm]", "finite_relative_move_with_readonly_preparation", true, "Move by an amount; default unit is command steps. Round to nearest command step, ties to even."},
@@ -148,6 +148,7 @@ const Entry COMMANDS[] = {
     {"disarm", Command::DISARM, "disarm ID", "close_input_start_observation_no_stop_no_assignment_change", false, "Close an input-start session and turn its owned output off; it does not stop the drive or change the assignment."},
     {"bench", Command::BENCH, "bench | bench on relay1|relay2|mosfet1|mosfet2 HOLD_MS | bench off [relay1|relay2|mosfet1|mosfet2] | bench clear", "bench_fixture_outputs_and_input_no_bus_traffic", false, "Bench fixture only: switch board outputs wired to drive inputs and read the wired drive output. Each on lasts 1..60000 ms, then turns off; any stop turns all off."},
     {"broadcast", Command::BROADCAST, "broadcast accel 300|301 | broadcast start relative | broadcast stop normal|fast", "fixture_only_unconfirmed_address_0_frame_then_silent_window", true, "Bench fixture only: send one fixed address-0 frame to every drive, then listen 200 ms. No drive confirms it; read each drive back."},
+    {"unconfirmed", Command::UNCONFIRMED, "unconfirmed ADDRESS probe | unconfirmed ADDRESS baud 115200 stationary route-back | unconfirmed ADDRESS save stationary route-back", "fixture_only_unread_unicast_frame_then_silent_window", true, "Bench fixture only: send one checked-built frame to ADDRESS once and keep every byte of a 200 ms window unread. For a drive whose replies are unreadable at the active tuple. Nothing confirms it; a checked read at the intended tuple does."},
     {"release", Command::RELEASE, "release operation_id", "release_retained_terminal_result", false, "Release an inspected terminal result to free its storage."}
 };
 const Entry IDENTITY_ENTRY = {"read-identity", Command::READ_IDENTITY, "read identity [address]", "checked_identity_read", true, "Read drive identity."};
@@ -1009,7 +1010,7 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"address\":%u,\"operation_id\":%lu%s}",
         profile, static_cast<unsigned long>(id), command, boolean(result == Action::OK),
-        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "tl57-probe") != 0 && std::strcmp(command, "tl57-read") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "experiment-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0) ? "done" : actionName(result), address,
+        result == Action::OK && !typed && !motor && (std::strcmp(command, "probe") != 0 && std::strcmp(command, "lc57-probe") != 0 && std::strcmp(command, "tl57-probe") != 0 && std::strcmp(command, "tl57-read") != 0 && std::strcmp(command, "lc57-read") != 0 && std::strcmp(command, "capture-read") != 0 && std::strcmp(command, "experiment-read") != 0 && std::strcmp(command, "recover") != 0 && std::strcmp(command, "broadcast") != 0 && std::strcmp(command, "unconfirmed") != 0) ? "done" : actionName(result), address,
         static_cast<unsigned long>(operationId), typed ? (std::strcmp(command, "read-identity") == 0 ? ",\"read_kind\":\"identity\"" : std::strcmp(command, "read-config") == 0 ? ",\"read_kind\":\"config\"" : std::strcmp(command, "velocity-read") == 0 ? ",\"read_kind\":\"velocity_parameters\"" : std::strcmp(command, "home-read") == 0 ? ",\"read_kind\":\"homing_parameters\"" : ",\"read_kind\":\"state\"") : "");
     if (result == Action::OK && ordinaryStop) {
         std::size_t used = std::strlen(output_) - 1;
@@ -1876,6 +1877,7 @@ void Console::dispatch(std::size_t tokenLimit) noexcept {
         entry->command == Command::POSITION_CLEAR || entry->command == Command::STOP) { actionRoute(id, tokens, first, count); return; }
     if (entry->command == Command::GROUP) { group(id, tokens + first + 1, count - first - 1); return; }
     if (entry->command == Command::BROADCAST) { broadcastRoute(id, tokens, first, count); return; }
+    if (entry->command == Command::UNCONFIRMED) { unconfirmedRoute(id, tokens, first, count); return; }
     if (entry->command == Command::USEADDR) { useaddrRoute(id, tokens, first, count); return; }
     if (entry->command == Command::WIRING) { wiringRoute(id, tokens, first, count); return; }
     if (entry->command == Command::BENCH) { benchRoute(id, tokens, first, count); return; }
@@ -3039,10 +3041,34 @@ void Console::broadcastRoute(uint32_t id, char** tokens, std::size_t first, std:
     if (availableSlot() == OUTSTANDING_SLOTS) { action(id, "broadcast", Action::BUSY); return; }
     uint32_t operationId = 0;
     beginWork();
-    const Action result = host_.broadcast(host_.context, id, frame, operationId);
+    const Action result = host_.broadcast(host_.context, id, frame, 0, operationId);
     if (result == Action::OK) track(id, operationId);
     action(id, "broadcast", result, 0, result == Action::OK ? operationId : 0);
     return;
+}
+void Console::unconfirmedRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
+    if (outputPending()) { ++inputDropped_; return; }
+    // Three named frames to one explicit address; never raw bytes. The writes
+    // need the operator's stationary and route-back statements.
+    uint32_t address = 0;
+    const bool addressed = count > first + 2 && number(tokens[first + 1], address) && address >= 1 && address <= 247;
+    const char* kind = addressed ? tokens[first + 2] : "";
+    const auto facts = [&](std::size_t at) {
+        return count == at + 2 && !std::strcmp(tokens[at], "stationary") && !std::strcmp(tokens[at + 1], "route-back");
+    };
+    BroadcastFrame frame;
+    if (!std::strcmp(kind, "probe") && count == first + 3) frame = BroadcastFrame::UNREAD_PROBE;
+    else if (!std::strcmp(kind, "baud") && count > first + 3 && !std::strcmp(tokens[first + 3], "115200") && facts(first + 4))
+        frame = BroadcastFrame::UNREAD_BAUD_115200;
+    else if (!std::strcmp(kind, "save") && facts(first + 3)) frame = BroadcastFrame::UNREAD_SAVE;
+    else { error(id, "unconfirmed", "invalid_arguments"); return; }
+    if (!host_.broadcast) { error(id, "unconfirmed", "unavailable"); return; }
+    if (availableSlot() == OUTSTANDING_SLOTS) { action(id, "unconfirmed", Action::BUSY); return; }
+    uint32_t operationId = 0;
+    beginWork();
+    const Action result = host_.broadcast(host_.context, id, frame, static_cast<uint8_t>(address), operationId);
+    if (result == Action::OK) track(id, operationId);
+    action(id, "unconfirmed", result, static_cast<uint8_t>(address), result == Action::OK ? operationId : 0);
 }
 void Console::useaddrRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
     if (outputPending()) { ++inputDropped_; return; }
@@ -3226,7 +3252,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         case Command::DISCOVER: return host_.discovery != nullptr;
         case Command::CAPTURE_READ: return host_.startCaptureRead != nullptr;
         case Command::EXPERIMENT_READ: return host_.startExperimentRead != nullptr;
-        case Command::BROADCAST: return host_.broadcast != nullptr;
+        case Command::BROADCAST: case Command::UNCONFIRMED: return host_.broadcast != nullptr;
         case Command::GROUP: return host_.group != nullptr;
         case Command::ENABLE: case Command::MOTOR_RELEASE: case Command::ALARM_CLEAR: case Command::STOP: case Command::POSITION_CLEAR: return host_.startAction && host_.snapshot;
         case Command::SETTINGS: return host_.simpleMotion != nullptr;
@@ -3754,6 +3780,9 @@ const char* broadcastName(BroadcastFrame frame) noexcept {
     case BroadcastFrame::RELATIVE_START: return "start_relative";
     case BroadcastFrame::STOP_NORMAL: return "stop_normal";
     case BroadcastFrame::STOP_FAST: return "stop_fast";
+    case BroadcastFrame::UNREAD_PROBE: return "probe";
+    case BroadcastFrame::UNREAD_BAUD_115200: return "baud_115200";
+    case BroadcastFrame::UNREAD_SAVE: return "save";
     }
     return "unknown";
 }
@@ -3762,16 +3791,22 @@ bool Console::formatBroadcast(uint32_t id, uint32_t commandId, uint32_t operatio
                               const ProbeResult& result, bool inspection) noexcept {
     // SENT means the frame left and the silent window stayed quiet. It never
     // confirms that any drive applied it; every drive is read back by unicast.
+    // An unread unicast frame is ok once it left whole and its window closed;
+    // heard bytes are evidence only, never a reply.
+    const bool unread = unreadFrame(result.broadcastFrame);
+    const char* name = unread ? "unconfirmed" : "broadcast";
+    const bool ok = unread ? result.transport.txComplete && (result.transport.reason == Rtu::Reason::SILENT ||
+        result.transport.reason == Rtu::Reason::UNEXPECTED_RX) : result.outcome == Rtu::Outcome::SENT;
     char txHex[PROBE_TX_CAPACITY * 2 + 1], rxHex[PROBE_RX_CAPACITY * 2 + 1];
     hex(result.tx, result.txLength, txHex, sizeof(txHex));
     hex(result.rx, result.rxLength, rxHex, sizeof(rxHex));
     const bool truncated = result.transport.rxTruncated || result.txLength > PROBE_TX_CAPACITY ||
         result.rxLength > PROBE_RX_CAPACITY || (!result.tx && result.txLength) || (!result.rx && result.rxLength);
     const int written = std::snprintf(output_, sizeof(output_),
-        "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":%s,\"address\":0,\"frame\":\"%s\",\"outcome\":\"%s\",\"confirmed\":false,\"execution_unknown\":%s,\"cancellation\":\"%s\",\"transport\":\"%s\",\"window_us\":%lu,\"tx_bytes\":%u,\"rx_bytes\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"raw_truncated\":%s,\"started_us\":%llu,\"tx_end_us\":%llu,\"tx_uncertainty_us\":%lu,\"first_rx_start_us\":%llu,\"max_rx_uncertainty_us\":%lu,\"ended_us\":%llu,\"delivered_us\":%llu}",
-        inspection ? "reply" : "broadcast", static_cast<unsigned long>(id), inspection ? "result" : "broadcast",
+        "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":%s,\"address\":%u,\"frame\":\"%s\",\"outcome\":\"%s\",\"confirmed\":false,\"execution_unknown\":%s,\"cancellation\":\"%s\",\"transport\":\"%s\",\"window_us\":%lu,\"tx_bytes\":%u,\"rx_bytes\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"raw_truncated\":%s,\"started_us\":%llu,\"tx_end_us\":%llu,\"tx_uncertainty_us\":%lu,\"first_rx_start_us\":%llu,\"max_rx_uncertainty_us\":%lu,\"ended_us\":%llu,\"delivered_us\":%llu}",
+        inspection ? "reply" : name, static_cast<unsigned long>(id), inspection ? "result" : name,
         static_cast<unsigned long>(commandId), static_cast<unsigned long>(operationId),
-        boolean(result.outcome == Rtu::Outcome::SENT), broadcastName(result.broadcastFrame), outcomeName(result.outcome),
+        boolean(ok), static_cast<unsigned>(result.broadcastAddress), broadcastName(result.broadcastFrame), outcomeName(result.outcome),
         boolean(result.executionUnknown), cancellationName(result.cancellation), Rtu::reasonName(result.transport.reason),
         static_cast<unsigned long>(result.silenceUs), result.transport.txAccepted, result.transport.rxLength,
         txHex, rxHex, boolean(truncated), static_cast<unsigned long long>(result.transport.startedUs),
@@ -3779,7 +3814,7 @@ bool Console::formatBroadcast(uint32_t id, uint32_t commandId, uint32_t operatio
         static_cast<unsigned long long>(result.firstRxStartUs), static_cast<unsigned long>(result.maxRxUncertaintyUs),
         static_cast<unsigned long long>(result.transport.endedUs), static_cast<unsigned long long>(result.deliveredUs));
     if (written < 0 || static_cast<std::size_t>(written) >= sizeof(output_)) {
-        error(id, inspection ? "result" : "broadcast", "output_full");
+        error(id, inspection ? "result" : name, "output_full");
         if (!inspection) { if (outputPending_) pendingTerminalOperation_ = operationId; else untrack(operationId); }
         return true;
     }

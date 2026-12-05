@@ -242,6 +242,7 @@ struct App {
         bool monitored = false, simpleChild = false, programmaticRead = false;
         bool cancelContinuation = false; ///< Cancel the operation after its current frame settles.
         uint8_t broadcastFrame = 0; ///< 1 + Probe::BroadcastFrame for a fixture broadcast; 0 otherwise.
+        uint8_t unreadTx[8] = {}; ///< The built frame of an unread unicast fixture frame (address in `address`).
         ESS::ReadContext read;
         bool effectsInvalidated = false, interruptedByStop = false;
         bool motionUnresolved = false; // Our possible movement, until a later checked stop; not historical outcome.
@@ -1254,10 +1255,46 @@ bool listedBroadcast(const Rtu::Expectation& e, const Rtu::Request& r) {
 MotorControlRS::Status noBroadcastReply(const Rtu::Expectation&, const uint8_t*, std::size_t) {
     return MotorControlRS::Status(MotorControlRS::Err::FRAME_ERROR, 0, "broadcast has no reply");
 }
-Probe::Action startBroadcast(App& a, uint32_t commandId, Probe::BroadcastFrame frame, uint32_t& operationId) {
+// Bench route back for a drive whose replies are unreadable at the active tuple
+// (owner session 2, 5 Dec 2026: drive 2 saved at 38400 answered corrupted). One
+// checked-built unicast frame, sent once; every byte of its window is unread
+// evidence. Nothing confirms it: a checked read at the intended tuple does.
+bool buildUnread(Probe::BroadcastFrame frame, uint8_t address, uint8_t (&output)[8]) {
+    switch (frame) {
+    case Probe::BroadcastFrame::UNREAD_PROBE:
+        return ESS::buildReadRegisters(address, 0, 1, output, sizeof(output)) == sizeof(output);
+    case Probe::BroadcastFrame::UNREAD_BAUD_115200:
+        return ESS::buildWriteSingleRegister(address, ESS::Registers::BAUD_RATE, 0, output, sizeof(output)) == sizeof(output);
+    case Probe::BroadcastFrame::UNREAD_SAVE:
+        return ESS::buildWriteSingleRegister(address, ESS::Registers::AUXILIARY_COMMAND,
+            static_cast<uint16_t>(ESS::AuxiliaryCommand::SAVE_PARAMETERS), output, sizeof(output)) == sizeof(output);
+    default: return false;
+    }
+}
+Probe::BroadcastFrame unreadKind(const Rtu::Expectation& e) {
+    if (e.function == 3 && e.first == 0 && e.count == 1) return Probe::BroadcastFrame::UNREAD_PROBE;
+    if (e.function == 6 && e.count == 1 && e.first == ESS::Registers::BAUD_RATE && e.value == 0)
+        return Probe::BroadcastFrame::UNREAD_BAUD_115200;
+    if (e.function == 6 && e.count == 1 && e.first == ESS::Registers::AUXILIARY_COMMAND &&
+        e.value == static_cast<uint16_t>(ESS::AuxiliaryCommand::SAVE_PARAMETERS)) return Probe::BroadcastFrame::UNREAD_SAVE;
+    return Probe::BroadcastFrame::ACCEL_300;
+}
+bool listedUnread(const Rtu::Expectation& e, const Rtu::Request& r) {
+    uint8_t frame[8];
+    const auto kind = unreadKind(e);
+    return Probe::unreadFrame(kind) && e.address >= 1 && e.address <= 247 && r.bytes && r.length == sizeof(frame) &&
+        !r.replyLength && r.silenceUs == BROADCAST_WINDOW_US && buildUnread(kind, e.address, frame) &&
+        std::memcmp(r.bytes, frame, sizeof(frame)) == 0;
+}
+MotorControlRS::Status noUnreadReply(const Rtu::Expectation&, const uint8_t*, std::size_t) {
+    return MotorControlRS::Status(MotorControlRS::Err::FRAME_ERROR, 0, "unread frame has no checked reply");
+}
+Probe::Action startBroadcast(App& a, uint32_t commandId, Probe::BroadcastFrame frame, uint8_t address, uint32_t& operationId) {
     if (lichuanReserved(a, 0)) return Probe::Action::AXIS_CONFLICT;
     const auto index = static_cast<std::size_t>(frame);
-    if (index >= BROADCAST_FRAME_COUNT) return Probe::Action::INVALID;
+    const bool unread = Probe::unreadFrame(frame);
+    if (unread ? index > static_cast<std::size_t>(Probe::BroadcastFrame::UNREAD_SAVE) || address < 1 || address > 247 :
+        index >= BROADCAST_FRAME_COUNT || address != 0) return Probe::Action::INVALID;
     const bool stop = frame == Probe::BroadcastFrame::STOP_NORMAL || frame == Probe::BroadcastFrame::STOP_FAST;
     if (a.owner.commissioningOwned() || a.discovery.owned) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
@@ -1276,16 +1313,18 @@ Probe::Action startBroadcast(App& a, uint32_t commandId, Probe::BroadcastFrame f
     for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
         if (!a.records[i].operationId) { record = &a.records[i]; break; }
     if (!record) return Probe::Action::RESULTS_FULL;
-    const uint8_t* bytes = BROADCAST_FRAMES[index];
+    if (unread && !buildUnread(frame, address, record->unreadTx)) return Probe::Action::INVALID;
+    const uint8_t* bytes = unread ? record->unreadTx : BROADCAST_FRAMES[index];
     Rtu::BusRequest request;
-    request.wire.bytes = bytes; request.wire.length = sizeof(BROADCAST_FRAMES[index]);
+    request.wire.bytes = bytes; request.wire.length = 8;
     request.wire.silenceUs = BROADCAST_WINDOW_US;
     request.wire.deadlineUs = now + BROADCAST_WINDOW_US + REQUEST_US;
-    request.expected.address = 0; request.expected.function = 6; request.expected.count = 1;
+    request.expected.address = address; request.expected.function = bytes[1]; request.expected.count = 1;
     request.expected.first = static_cast<uint16_t>(bytes[2] << 8 | bytes[3]);
-    request.expected.value = static_cast<uint16_t>(bytes[4] << 8 | bytes[5]);
+    if (bytes[1] == 6) request.expected.value = static_cast<uint16_t>(bytes[4] << 8 | bytes[5]);
     request.expected.targetGeneration = a.bindingGeneration;
-    request.validator.checkRequest = listedBroadcast; request.validator.checkReply = noBroadcastReply;
+    request.validator.checkRequest = unread ? listedUnread : listedBroadcast;
+    request.validator.checkReply = unread ? noUnreadReply : noBroadcastReply;
     Rtu::RequestId id;
     switch (a.owner.admit(request, now, id)) {
     case Rtu::BusAdmission::ACCEPTED: break;
@@ -1296,15 +1335,15 @@ Probe::Action startBroadcast(App& a, uint32_t commandId, Probe::BroadcastFrame f
     }
     record->serialTuple = a.serial.active; record->serialGeneration = a.serial.generation;
     record->operationId = a.nextOperationId++; record->commandId = commandId;
-    MotorControlRS::ReadTarget broadcastTarget; broadcastTarget.generation = a.bindingGeneration;
+    MotorControlRS::ReadTarget broadcastTarget; broadcastTarget.generation = a.bindingGeneration; broadcastTarget.address = address;
     record->bind(broadcastTarget, 0, 0);
     record->requestId = id; operationId = a.latestOperationId = record->operationId;
     record->deadlineUs = request.wire.deadlineUs;
     record->kind = App::OperationKind::TRANSACTION; record->broadcastFrame = static_cast<uint8_t>(index + 1);
     return Probe::Action::OK;
 }
-Probe::Action broadcast(void* context, uint32_t commandId, Probe::BroadcastFrame frame, uint32_t& operationId) {
-    return startBroadcast(*static_cast<App*>(context), commandId, frame, operationId);
+Probe::Action broadcast(void* context, uint32_t commandId, Probe::BroadcastFrame frame, uint8_t address, uint32_t& operationId) {
+    return startBroadcast(*static_cast<App*>(context), commandId, frame, address, operationId);
 }
 #endif
 Rtu::BusAdmission admitStep(App& a, App::Record& record, uint64_t sampled) {
@@ -4092,9 +4131,11 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
     if (record->broadcastFrame) {
         p.broadcast = true;
         p.broadcastFrame = static_cast<Probe::BroadcastFrame>(record->broadcastFrame - 1);
+        const bool unread = Probe::unreadFrame(p.broadcastFrame);
+        p.broadcastAddress = unread ? record->address : 0;
         p.silenceUs = BROADCAST_WINDOW_US;
         p.txLength = sizeof(BROADCAST_FRAMES[0]);
-        std::memcpy(a.viewTx, BROADCAST_FRAMES[record->broadcastFrame - 1], p.txLength);
+        std::memcpy(a.viewTx, unread ? record->unreadTx : BROADCAST_FRAMES[record->broadcastFrame - 1], p.txLength);
     } else
     p.txLength = record->captureRead ? MotorControlRS::ESS_RS::buildReadRegisters(record->address,
         Probe::CAPTURE_FIRST, Probe::CAPTURE_WORDS, a.viewTx, sizeof(a.viewTx)) :

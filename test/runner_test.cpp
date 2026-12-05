@@ -1284,6 +1284,11 @@ void testTransmitOnlyWindow() {
         assert(Ess::calcCrc16(BROADCAST, 6) == (BROADCAST[6] | (BROADCAST[7] << 8)));
         Request unicast = request(); unicast.silenceUs = 200000;
         assert(!rig.runner.accepts(unicast)); // A unicast frame keeps its reply.
+        Request unread = request(PROBE, sizeof(PROBE), 0); unread.responseTimeoutUs = 0; unread.silenceUs = 200000;
+        assert(rig.runner.accepts(unread)); // Unless its reply is kept unread.
+        uint8_t far[sizeof(BROADCAST)]; std::memcpy(far, BROADCAST, sizeof(far)); far[0] = 248;
+        Request beyond = broadcast(); beyond.bytes = far;
+        assert(!rig.runner.accepts(beyond));
         Request replied = broadcast(); replied.replyLength = 8;
         assert(!rig.runner.accepts(replied));
         Request silent = broadcast(); silent.silenceUs = 0;
@@ -1314,6 +1319,18 @@ void testTransmitOnlyWindow() {
         assert(result.reason == Reason::UNEXPECTED_RX && rig.runner.needsRecovery());
         assert(result.rxLength == 3 && std::memcmp(rig.rx, answer, 3) == 0 && result.firstRxStartUs == 2190);
         assert(std::strcmp(reasonName(Reason::UNEXPECTED_RX), "UNEXPECTED_RX") == 0);
+    }
+    {
+        Rig rig; // A unicast window keeps a reply heard after DE release as unread evidence.
+        const uint8_t answer[] = {0xE2, 0xE3};
+        rig.fake.bytes(answer, sizeof(answer), 2190);
+        Request unread = request(PROBE, sizeof(PROBE), 0); unread.responseTimeoutUs = 0; unread.silenceUs = 200000;
+        rig.start(unread);
+        rig.send(); rig.receive();
+        rig.poll(202160);
+        const Result& result = rig.runner.result();
+        assert(result.reason == Reason::UNEXPECTED_RX && rig.runner.needsRecovery());
+        assert(result.rxLength == 2 && std::memcmp(rig.rx, answer, 2) == 0 && rig.runner.stats().frames == 0);
     }
     {
         Rig rig(makeTiming(), 2); // Overflow is still a finding, not a frame.

@@ -108,10 +108,12 @@ struct Request {
     Echo echo = Echo::NONE;
     uint64_t deadlineUs = 0;        ///< Absolute closure deadline; zero disables it.
                                   ///< New DE assertion/enqueue requires now < deadline.
-    /** Nonzero selects a transmit-only address-0 frame: replyLength must be zero.
+    /** Nonzero selects a transmit-only frame: replyLength must be zero. Address 0
+     * is a broadcast; a unicast address sends a frame whose reply is not read
+     * (bench route back when a drive's replies are unreadable at the tuple).
      * After physical TX end (and any required local copy) the runner listens this
      * long. Every byte in the window is retained as a finding, never a reply.
-     * SILENT is not an acknowledgement: no drive confirms a broadcast. */
+     * SILENT is not an acknowledgement, and neither are heard bytes. */
     uint32_t silenceUs = 0;
     /** True: any byte while waiting for bus idle ends the request before TX
      * (UNEXPECTED_RX, fault, explicit recovery). False keeps the ordinary

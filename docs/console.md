@@ -293,8 +293,9 @@ group status
     member, back to back, each after the previous member's start reply was
     checked. Each start relies on that member's checked staged words (its
     stored-word witness); a write, settings change, profile restore, broadcast,
-    `useaddr` or recovery between the phases ends the witness and blocks every
-    remaining start. Observation polls wait until the last start resolved.
+    `unconfirmed` frame, `useaddr` or recovery between the phases ends the
+    witness and blocks every remaining start. Observation polls wait until the
+    last start resolved.
     `setup verify` is refused: staging always writes all five words.
   - `start sequential`: each member runs its ordinary move (write or verify,
     then start) after the previous member's start reply was checked, as before.
@@ -351,8 +352,8 @@ member intents, references, plan contents and terminal evidence. Use
 exceed the buffer; it then keeps the summary, drops later member details and ends
 with a note to inspect `@ID result N`.
 
-`useaddr`, `recover`, a host tuple change and a broadcast expire every member's
-facts: run `group set` again. A write to a member drive expires that member.
+`useaddr`, `recover`, a host tuple change, a broadcast and an `unconfirmed`
+frame expire every member's facts: run `group set` again. A write to a member drive expires that member.
 Moves and enables expire the member's state: run `group read state` again. Each
 address has its own 1 s post-enable wait, even after removal from the group.
 `group status` reports the retained deadline for each current member.

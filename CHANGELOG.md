@@ -4,6 +4,11 @@
 
 ### Added
 
+- Added the fixture-only `unconfirmed ADDRESS probe|baud 115200|save` route
+  (owner session 2): one checked-built unicast frame, sent once, then a 200 ms
+  window whose bytes are kept unread as evidence. The runner now admits a
+  unicast silent window. It is the route back for drive 2, whose replies at
+  its saved 38400 reach the host corrupted. Nothing confirms it.
 - The harness runs wired bench 15 T12, 16 R1 (HW-01) and R3 (Q04) only with
   `--owner-present` (D16). T12 ran once on image P (5 December 2026): encoder
   resolution 2000 in RAM made drive 4 hunt violently, so encoder changes

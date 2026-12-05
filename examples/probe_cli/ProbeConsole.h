@@ -310,8 +310,12 @@ struct Snapshot {
     uint32_t psramFree = 0, psramMin = 0, psramLargest = 0, stackFreeBytes = 0;
 };
 
-/** The five reviewed address-0 FC06 frames of the multi-drive 01 bench test. */
-enum class BroadcastFrame : uint8_t { ACCEL_300, ACCEL_301, RELATIVE_START, STOP_NORMAL, STOP_FAST };
+/** The five reviewed address-0 FC06 frames of the multi-drive 01 bench test,
+ * then the three unicast frames of `unconfirmed` (model read, baud 115200,
+ * save), sent once to an explicit address with the reply kept unread. */
+enum class BroadcastFrame : uint8_t { ACCEL_300, ACCEL_301, RELATIVE_START, STOP_NORMAL, STOP_FAST,
+                                      UNREAD_PROBE, UNREAD_BAUD_115200, UNREAD_SAVE };
+constexpr bool unreadFrame(BroadcastFrame frame) noexcept { return frame >= BroadcastFrame::UNREAD_PROBE; }
 const char* broadcastName(BroadcastFrame) noexcept;
 
 struct ProbeResult {
@@ -322,6 +326,7 @@ struct ProbeResult {
     uint16_t words[EXPERIMENT_WORDS] = {};
     bool broadcast = false; ///< Transmit-only fixture frame; SENT is never a confirmation.
     BroadcastFrame broadcastFrame = BroadcastFrame::ACCEL_300;
+    uint8_t broadcastAddress = 0; ///< 0 for a broadcast; the unicast address of an unread frame.
     uint32_t silenceUs = 0;
     Rtu::Result transport;
     bool codecChecked = false;
@@ -480,9 +485,10 @@ struct Host {
      * attempt for a stop that was never sent and no guarantee that the stop is
      * delivered. */
     Action (*recover)(void*, uint32_t commandId, uint32_t& operationId) = nullptr;
-    /** Fixture-only bench route: one fixed address-0 frame, then a silent window.
-     * Not a production API; reported through reportProbe with broadcast=true. */
-    Action (*broadcast)(void*, uint32_t commandId, BroadcastFrame, uint32_t& operationId) = nullptr;
+    /** Fixture-only bench route: one fixed address-0 frame (address 0), or one
+     * unread unicast frame to address 1..247, then a silent window. Not a
+     * production API; reported through reportProbe with broadcast=true. */
+    Action (*broadcast)(void*, uint32_t commandId, BroadcastFrame, uint8_t address, uint32_t& operationId) = nullptr;
     void (*resetStats)(void*) = nullptr;
     Action (*load)(void*, const LoadSettings* requested, LoadSnapshot&) = nullptr;
     /** Local finite polling control; null queries, disabled cancels local continuation. */
@@ -710,6 +716,7 @@ private:
     void communicationRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void candidatesRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void broadcastRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
+    void unconfirmedRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void useaddrRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void wiringRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void benchRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
