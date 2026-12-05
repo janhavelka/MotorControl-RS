@@ -771,9 +771,10 @@ functional evidence; independent shaft calibration remains absent.
   Owner session (4 December, [report](reports/2026-12-04_owner_session.md)):
   S1 and S2 PASS (two saves on drive 4, stored images of 1, 2, 4 equal S1 at
   the end), P2 revert for `0x0107`/`0x0108`, P3 for `0x0107`; restarts proven
-  by the host-side JOG witness on every drive. The drive does not answer a
-  read sent right after a save; a capture 3 s later passed (interval not
-  measured). Open: the restricted recommissioning after a factory restore (item 6) is
+  by the host-side JOG witness on every drive. Post-save silence (5 December,
+  [report](reports/2026-12-05_post_save_silence.md)): the drive answers nothing
+  for 1.03-1.13 s after the save echo on 1, 2 and 4; the application now holds
+  the verification read for `SAVE_QUIET_US` (2 s), checked on image O. Open: the restricted recommissioning after a factory restore (item 6) is
   specified, not implemented, so factory restore stays refused before TX;
   C1, C2, D1, D2, P4a-c, P2's X3 = 5, S3 and the inherited saves wait for the
   owner; C1 needs a harness runner.

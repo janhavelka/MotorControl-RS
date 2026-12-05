@@ -2788,13 +2788,14 @@
         ]
       },
       "hardware": {
-        "state": "NOT_RUN",
+        "state": "PASS",
         "evidence": [
           "docs/ess_persistence.md",
-          "docs/archive/reports/ess_release_21_2026-10-04.md",
-          "docs/reports/2026-11-19_wired_bench_17_communication_and_persistence.md"
+          "docs/reports/2026-11-19_wired_bench_17_communication_and_persistence.md",
+          "docs/reports/2026-12-04_owner_session.md",
+          "docs/reports/2026-12-05_post_save_silence.md"
         ],
-        "reason": "Begin needs stated persistence facts with the field-table token for the snapshot's endpoint (wired bench 17); none installed on the bench. No in-app restart evidence: the restart marker and fact were withdrawn after the audit, so VERIFIED_FIELDS is unreachable and restarts are proven host-side; every save and power cycle is deferred to the owner (D15). No nonvolatile command transmitted."
+        "reason": "Drives 1, 2, 4 (0x4EEA/0x0029), images N and O: save with stated facts, confirmed echo and live verification; on drive 4 a saved 0x0107 survived the owner's power cycle and unsaved words reverted (host-side JOG restart witness). The drive ignores requests for about 1.1 s after the echo; verification waits SAVE_QUIET_US. VERIFIED_FIELDS stays unreachable in-app (no in-app restart fact); one-word stored changes only."
       },
       "reason": "Explicit stopped-state all-parameter action, one admitted FC06 and no replay. ACK, live register readback and restart-qualified individual field survival are distinct. Partial15-word backup never proves all-parameter persistence; factory restore requires complete external backup and route back. Pending-address save reuses communication commissioning token."
     },

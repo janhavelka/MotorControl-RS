@@ -65,7 +65,9 @@ of the invocation passed and finish completed. In cycle 3 the capture was sent
 stops answering for some time after a save, ending within about 3 s. The exact
 interval is not measured: the persistence session holds the bus, so probes
 during it are refused `busy`. Harness rule: wait 3 s after the save response
-before the verification capture.
+before the verification capture. (Measured on 5 December: 1.03-1.13 s; the
+firmware now holds the read, see the
+[post-save silence report](2026-12-05_post_save_silence.md).)
 
 The restart proof is host-side (the witness), not the in-app restart fact
 (withdrawn after the wired bench 17 audit), so verification reports

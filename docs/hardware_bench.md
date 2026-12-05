@@ -104,6 +104,14 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Post-save silence (5 December 2026, [report](reports/2026-12-05_post_save_silence.md)):
+image O (`ba36fa3`, SHA-256 `AA7F4972…7DBF`) is flashed; it holds the
+verification read for the post-save quiet time. 18 saves on drives 1, 2 and 4
+wrote the stored S1 image (drive 4's lock-delay pair ended at S1 again); no
+power cycle. Ending state: drives enabled, stopped and alarm-free;
+baseline-compare 573/573 equal; bench outputs off; COM13 closed. The owner is
+away (D15). Start the next group session with an interlocked reset.
+
 Owner session (4 December 2026, [report](reports/2026-12-04_owner_session.md)),
 image N unchanged. The owner power-cycled the shared drive supply three times
 (all three drives restart together; the controller stayed up). Drive 4 saved

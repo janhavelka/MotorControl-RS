@@ -123,6 +123,17 @@ token; ordinary/urgent producers, monitoring and ordinary host changes are
 excluded. The original host tuple is retained even if capture fails. Explicit
 `host before` can repair failed UART setup without abandoning the lease.
 
+**Quiet time after a save.** The echo is sent before the drive's internal
+write ends. On the bench drives (ESS23-RS20, `0x4EEA`/`0x0029`) the drive
+ignored requests for 1.03-1.13 s after the echo, for unchanged and one-word
+changed images; requests sent then were dropped or, once, answered 74 ms late
+([report](reports/2026-12-05_post_save_silence.md)). `SAVE_QUIET_US` (2 s)
+keeps a margin over that, and `persistenceQuietUntilUs` gives the earliest
+time for the next request to the drive. The application starts a capture's
+first read no earlier than that; `verify` stays pending meanwhile. This is a
+scheduled start, not a retry, and not a completion signal. Factory restore is
+unmeasured and uses the same value.
+
 There are two nonvolatile invocation attempts per firmware boot, one retained
 persistence result, and at most two verification captures per invocation,
 including failed attempts. Each capture is bounded to nine reads. The next
