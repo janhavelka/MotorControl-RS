@@ -710,7 +710,10 @@ functional evidence; independent shaft calibration remains absent.
   replies at 1.28-1.30 ms); 115200 8E1 and the other tuples keep t3.5 until
   measured. 38400 8N1 with D17 passed on drives 1, 2 and 4 together (image R:
   15/15 probes, tables, 1 s velocity runs, saves, route back; 0 RX errors).
-  Open: a long run at 38400; the other tuples; the ten-minute stream of
+  Ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 (all drives on one
+  rate) passed with 0 failed frames and 0 RX errors; replies come about five
+  characters after the request, so 19200 and 9600 pass with t3.5.
+  Open: longer runs; 8E1, 8O1 and 8N2; the ten-minute stream of
   validly framed bytes (fits two off-speed drives triggering each other, not
   captured).
 

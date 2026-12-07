@@ -98,6 +98,36 @@ route if 38400 did not answer.
 38400 8N1 works on drives 1, 2 and 4 when every drive uses it. This covers
 reads, finite velocity runs, staging and saves at 38400, not a long run.
 
+## Ten-minute soak at each baud rate (image R)
+
+All three drives at the same 8N1 baud rate each time: 115200, then 38400,
+19200 and 9600, then back to 115200 (four owner power cycles, twelve saves,
+two per controller boot). The soak script
+(`build/bench/2026-12-07_all38400/soak.py`) loops for 10 minutes: probe,
+read-state and read-config of 1, 2 and 4 back to back; every 60 s a 1 s
+velocity run at 30 rpm on each drive (fast stop prepared, velocity words
+restored and read back, travel checked); every 120 s a full table of one
+drive. Full tables of all three before and after. Each baud rate was first
+checked with 5 probes per drive under `debug raw` and 3 s of idle.
+
+| Baud | First reply after TX end | Host reply gap | Reads | Velocity runs (counts) | Frames | Failed | RX errors |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 115200 | 435-478 µs (two of 36 at 570 and 597 µs) | 304 µs (D17) | 6705 | 30 (493-495) | 22101 | 0 | 0 |
+| 38400 | 1.24-1.34 ms | 912 µs (D17) | 5823 | 30 (490-494) | 19428 | 0 | 0 |
+| 19200 | 2.48-2.68 ms | 1823 µs (t3.5) | 4788 | 30 (486-490) | 16224 | 0 | 0 |
+| 9600 | 4.94-5.04 ms | 3646 µs (t3.5) | 3150 | 30 (489-493) | 11250 | 0 | 0 |
+
+Every table check matched S1 plus the baud word; idle was silent at every
+rate. The drive answers about five characters after the
+request at every rate. At 19200 and 9600 that is later than t3.5, so the
+ordinary rule already accepts it; no new rule is needed there. Reply times
+are polling-timestamp bounds, not wire measurements.
+
+The first 115200 soak attempt stopped after 200 s when the harness reached
+its default 16 MiB evidence cap (2193 reads, 0 failures until then); the
+rerun used a 96 MiB cap. Not tested: 8N2, 8E1 and 8O1, runs longer than
+10 minutes, and group or input-started motion at the slower rates.
+
 ## Link-loss pulls (wired bench 18)
 
 The owner pulled the controller-side RS485 connector (L2, L4) and the
@@ -125,12 +155,12 @@ stayed in RAM. The PR case restored them before the 38400 saves.
 Image R on the board. Drives 1, 2 and 4 at 115200 8N1 (stored and active),
 enabled, stopped and alarm-free; baseline compare 573/573 equal; bench
 outputs off; COM13 closed. The 38400 run used six saves and two owner power
-cycles.
+cycles; the baud soaks used twelve saves and four power cycles.
 
 ## Open
 
-- 38400 endurance (a long run or soak) and the other tuples (19200, 9600,
-  8E1, 8O1, 8N2): not measured; they keep t3.5.
+- Runs longer than 10 minutes at any rate, and the 8E1, 8O1 and 8N2 formats:
+  not measured.
 - The ten-minute stream: cause unproven (capture missing). It was not seen on
   a single-speed bus today.
 - Termination and bias against the manual's recommendation (no instrument).

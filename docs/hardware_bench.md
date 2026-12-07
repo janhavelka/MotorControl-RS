@@ -106,8 +106,9 @@ new unattended soak during maintenance.
 
 Bus faults (7 December 2026, [report](reports/2026-12-07_bus_faults.md)):
 Arduino image R (`e57ea1e`, SHA-256 `A3EC3D63…251A`) is flashed: image Q
-plus the ESS 8N1 38400 first-reply gap (D17). All three drives ran at 38400
-and were routed back (six saves, two owner power cycles). Ending state: all
+plus the ESS 8N1 38400 first-reply gap (D17). All three drives ran at 38400,
+then ten-minute soaks at 115200, 38400, 19200 and 9600, and were routed back
+(eighteen saves, six owner power cycles). Ending state: all
 drives at 115200 8N1; enabled, stopped and alarm-free; baseline-compare
 573/573 equal; bench outputs off; COM13 closed. Keep every drive on one
 tuple: drives at another speed transmit when a frame passes.
