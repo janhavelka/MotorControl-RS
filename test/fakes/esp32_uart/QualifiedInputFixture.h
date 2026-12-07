@@ -31,7 +31,7 @@ inline void install() {
     using namespace MotorControlRSExample;
     namespace ESS = MotorControlRS::ESS_RS;
     read(ESS::ReadKind::CONFIG, {{0,1000},{0,0,0},{1,0,0},{0,2,0,0,0},{2,4000}});
-    read(ESS::ReadKind::STATE, {{0,1},{0,0},{0,0,0}});
+    read(ESS::ReadKind::STATE, {{0,1,0,0,0,0,0}});
     IoQualification q; assert(inspectIoQualification(1,0,IoPurpose::CONFIGURE,q));
     q.input.supplied = true; q.input.statusMapping = ESS::IoStatusMapping::AFTER_INVERSION;
     q.input.externalTriggersInhibited = true; assert(installIoQualification(q));

@@ -2415,11 +2415,11 @@ def classify_mapping(off_bit, on_bit) -> str:
 # Correlation (COMMON Timing): intervals on the controller clock
 
 def io_sample(address: int, state: dict) -> dict | None:
-    """Input-status sample (0x0008) of one ``read state``: request start and reply end bounds."""
+    """Input-status sample (0x0008) of one ``read state`` (one 0x0006/7 reply): request start and reply end bounds."""
     if not state.get("ok"):
         return None
     status = _blocks(state).get(1) or {}
-    step = next((s for s in state.get("steps") or [] if s.get("first") == 8), None)
+    step = next((s for s in state.get("steps") or [] if s.get("first") == 6), None)
     start = step.get("attempted_us") if step else state.get("started_us")
     end = step.get("latest_us") if step else state.get("serviced_us")
     if type(start) is not int or type(end) is not int or type(status.get("raw_inputs")) is not int:

@@ -18,8 +18,8 @@ enum class ReadKind : uint8_t { IDENTITY, CONFIG, STATE, VELOCITY_PARAMETERS, HO
 enum class StateBlock : uint8_t { MOTION, IO, FEEDBACK };
 
 /** Copied wire provenance for each consumed step, including a failing reply.
- * Failed and partial operations retain this evidence. Identity/configuration/parameters
- * publish only a whole successful operation; state publishes successful blocks.
+ * Failed and partial operations retain this evidence. Every read kind publishes
+ * only a whole successful operation.
  * deliveredUs is application servicing, not freshness. */
 struct ReadStepObservation {
     uint16_t first = 0, count = 0;
@@ -189,7 +189,8 @@ struct ConfigObservation {
 enum class PositionSource : uint8_t {
     UNRESOLVED, COMMAND_GIVEN, SUBDIVISION_EQUIVALENT_FEEDBACK
 };
-/** One successful non-consuming register block, not an atomic motor snapshot.
+/** One block of a successful state read. All blocks come from the same FC03
+ * reply; the manual does not say whether the drive samples them together.
  * Fields outside block are unavailable, even though their raw storage is zero.
  * pairKnown permits unsigned bit assembly only: signed values and physical units
  * remain unresolved. Input/output booleans are logical valid levels, not voltage.
@@ -241,9 +242,10 @@ Status prepareVelocityParameters(ReadContext& output, const ReadTarget& target, 
 Status prepareHomingParameters(ReadContext& output, const ReadTarget& target, uint32_t operationId,
                                uint32_t configurationGeneration, uint64_t nowUs, uint64_t deadlineUs,
                                const ActiveSerialTuple& activeSerial = ActiveSerialTuple()) noexcept;
-/** Supplied configuration is copied only if its exact target/generation matches.
- * Unknown configuration leaves pair/source decoding explicitly unresolved. No
- * state field in these three reviewed windows is consuming/read-to-clear. */
+/** One FC03 0x0006/7 step (19-byte reply): alarm, motion status, inputs,
+ * outputs, position pair and speed. Supplied configuration is copied only if its
+ * exact target/generation matches. Unknown configuration leaves pair/source
+ * decoding explicitly unresolved. No word in this window is read-to-clear. */
 Status prepareState(ReadContext& output, const ReadTarget& target, uint32_t operationId,
                     uint64_t nowUs, uint64_t deadlineUs,
                     const ActiveSerialTuple& activeSerial = ActiveSerialTuple(),
@@ -267,8 +269,9 @@ Status getVelocityParameters(const ReadContext&, VelocityParametersObservation& 
 /** Whole successful homing-parameter observation only. Unknown raw codes succeed;
  * wrong kind, pending and failed reads preserve output. No frame pointer remains. */
 Status getHomingParameters(const ReadContext&, HomingParametersObservation& output) noexcept;
-/** Publish one successful block even if a later block failed. No output change
- * for an absent/failed block or wrong kind. Index corresponds to StateBlock. */
+/** Publishes one block of the complete successful state read. Index corresponds
+ * to StateBlock. Wrong kind, pending or failed reads and an invalid index
+ * preserve output. */
 Status getStateBlock(const ReadContext&, uint8_t block, StateObservation& output) noexcept;
 
 }} // namespace MotorControlRS::ESS_RS

@@ -70,7 +70,7 @@ void baseline(uint16_t subdivision = 4000) {
     readReply(config,words({0,1,2,3,0})); readReply(config,words({3,4000}));
     pump(300); assert(app->configuration.operationId==config && releaseOperation(config));
     command("@2 read state\n"); const uint32_t state = app->latestOperationId;
-    readReply(state,words({0,1})); readReply(state,words({0,0})); readReply(state,words({0,0,0}));
+    readReply(state,words({0,1,0,0,0,0,0}));
     pump(300); assert(releaseOperation(state));
     Probe::MotionProfileView profile;
     motionProfileCommand(app,Probe::MotionProfileCommand::FORGET,profile); // A repeated baseline reads a new snapshot.

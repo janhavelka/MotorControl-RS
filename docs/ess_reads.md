@@ -24,8 +24,8 @@ An accepted event returns OK even when the operation becomes FAILED: inspect
 before supplying FRAME; the core checks target, function, exact count/length
 and CRC again before publishing data.
 
-Only complete success permits `getIdentity` or `getConfig` to replace an
-observation. Atomic publication does not make five separate physical reads
+Only complete success permits `getIdentity`, `getConfig` or `getStateBlock` to
+replace an observation. Atomic publication does not make five separate physical reads
 simultaneous; retain each window's timing provenance. Rejected, partial and
 failed core operations leave the caller's previous observation unchanged.
 Separately, the application invalidates dependent motion/decoding assumptions
@@ -43,7 +43,7 @@ not merely the last received byte.
 | Operation | Reviewed FC03 windows (first/count) | Maximum success replies |
 | --- | --- | --- |
 | Identity | `0x0000/4` | 13 bytes |
-| State | `0x0006/2`, `0x0008/2`, `0x000A/3` | 9, 9, 11 bytes |
+| State | `0x0006/7` | 19 bytes |
 | Configuration | `0x0010/2`, `0x0013/3`, `0x0017/3`, `0x0040/5`, `0x0100/2` | 9, 11, 11, 15, 9 bytes |
 
 These windows deliberately exclude ledger gaps. No read exceeds 16 words;
@@ -72,7 +72,7 @@ The rest of `UnitConfig` stays unknown.
 
 Input assignments, declared wiring and observed levels are independent. Function
 0 is the documented no-function assignment. UNKNOWN or UNCONNECTED wiring never
-disables an assigned function. Configuration input levels stay unknown; the independently timed state I/O block supplies logical levels. Serial-only reads require no external I/O. Homing,
+disables an assigned function. Configuration input levels stay unknown; the state read's I/O block supplies logical levels. Serial-only reads require no external I/O. Homing,
 limit, enable/stop and trigger operations must check only their relevant input
 assignments, wiring and state; this operation changes none of them.
 
@@ -257,12 +257,18 @@ binding generation; its operation ID, known word order and algorithm are copied.
 No configuration pointer is retained. Unknown or absent configuration permits
 raw reads while leaving pair/source interpretation unresolved.
 
-`getStateBlock(context, block, output)` publishes a checked MOTION, IO or FEEDBACK
-block once available, including when a later step failed. An absent/failed block
-leaves output unchanged. Other fields in that block's struct are unavailable,
-not observations of zero. Three FC03 windows are not an atomic snapshot.
-None of their fields are consuming/read-to-clear; future consuming fields require
-an explicit consumer and cannot be added implicitly to this poll set.
+The state read is one FC03 `0x0006/7` request (19-byte reply): alarm, motion
+status, inputs, outputs, the position pair and speed. `getStateBlock(context,
+block, output)` publishes the MOTION, IO or FEEDBACK block of a complete
+successful read; a pending or failed read publishes no block and leaves output
+unchanged. All three blocks share one provenance. The manual does not say
+whether the drive samples the seven registers together, so one reply is not
+claimed as an atomic drive snapshot. Other fields in a block's struct are
+unavailable, not observations of zero. None of the seven words is
+consuming/read-to-clear; future consuming fields require an explicit consumer
+and cannot be added implicitly to this poll set. Until 7 December 2026 the read
+used three requests (`0x0006/2`, `0x0008/2`, `0x000A/3`) and could publish the
+blocks before a later failure.
 
 The original function manual physical pages 68/69 establish bits 0..6 and released
 polarity: bit 4 set means released, clear means enabled. Alarm labels 0, 1, 2, 3, 5
@@ -279,6 +285,7 @@ position, physical angle or motion completion is inferred.
 
 The application-only [StateCache.h](../examples/probe_cli/StateCache.h) retains
 one previous checked value per block plus latest attempt target/operation/error.
+A failed read keeps the previous values of every block.
 Admission records last attempt. On success, the runner request-start time is a
 conservative lower observation bound including bus wait; qualified closure is
 the upper bound/last success, and delivery is separate. Age uses the lower bound.
@@ -300,8 +307,8 @@ invalidated, future-timestamped or wrong-generation evidence still fails.
 
 `monitor` queries, `monitor <interval_ms> <count>` enables 100..60000 ms and 1..1000
 finite attempts, and `monitor off` disables/cancels future work. Default disabled
-means no polling traffic. One private frontend record yields only these three
-normal-priority read windows through the existing owner; urgent work still wins
+means no polling traffic. One private frontend record yields only this one
+normal-priority read window through the existing owner; urgent work still wins
 at the next permitted bus opportunity. Admission rejection consumes/counts an
 attempt, with no retry or catch-up burst. Internal results have an explicit cache
 consumer and release; their operation ID is diagnostic, not a foreground command

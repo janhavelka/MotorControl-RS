@@ -51,8 +51,8 @@ Ess::PersistencePrerequisites prerequisites(uint64_t start = 10, uint16_t motion
     }
     assert(Ess::getConfig(c, p.beforeConfig));
     assert(Ess::prepareState(c, target(), 23, now, now + 1000, serial(), &p.beforeConfig));
-    const uint16_t state[] = {0, motion}; readStep(c, state, now);
-    assert(Ess::getStateBlock(c, 0, p.stationary)); // Production partial-state publication, no fabricated observation.
+    const uint16_t state[] = {0, motion, 0, 0, 0, 0, 0}; readStep(c, state, now);
+    assert(Ess::getStateBlock(c, 0, p.stationary)); // Motion block of the production state read.
     return p;
 }
 Ess::PersistenceContext operation(Ess::PersistenceKind kind = Ess::PersistenceKind::SAVE) {

@@ -86,7 +86,7 @@ void baseline() {
     assert(!copySettingsResult(configuration, wrongKind) && wrongKind.operationId == 987);
     assert(releaseOperation(configuration));
     command("@2 read state\n"); const auto state = app->latestOperationId;
-    readReply(state, words({0, 1})); readReply(state, words({0, 0})); readReply(state, words({0, 0, 0}));
+    readReply(state, words({0, 1, 0, 0, 0, 0, 0}));
     pump(); assert(view(state).typedRead->state == ReadState::SUCCEEDED && releaseOperation(state));
     assert(singleSettingPolicy(*app, hardware.time));
 }
@@ -354,19 +354,15 @@ void testNewerStateBlocksQueuedSettingWrite() {
             assert(app->owner.result(request));
         };
         ownerReply(id, words({7}));
-        const unsigned badBlock = scenario < 3 ? 0 : scenario == 3 ? 1 : 2;
-        // Harvest only the independent read until its selected block is queued.
-        // The setting's successful prior remains unharvested until that point.
-        for (unsigned block = 0; block < badBlock; ++block) {
-            ownerReply(state, block == 0 ? words({0, 1}) : words({0, 0}));
-            advanceReads(*app, hardware.time);
-        }
+        // The setting's successful prior remains unharvested until the state reply.
         advanceActions(*app, hardware.time);
         assert(setting(id).kind == ESS::DriverKind::UPDATE && !setting(id).effects);
         assert(!app->owner.txAccepted(findRecord(*app, id)->requestId));
         const auto writes = hardware.writes;
-        const auto bad = scenario == 0 ? words({0, 5}) : scenario == 1 ? words({1, 1}) :
-            scenario == 2 ? words({0, 0x21}) : scenario == 3 ? words({1, 0}) : words({0, 0, 1});
+        // One 0x0006/7 reply; each scenario changes one fact: alarm/motion bits, an input, speed.
+        const auto bad = scenario == 0 ? words({0, 5, 0, 0, 0, 0, 0}) : scenario == 1 ? words({1, 1, 0, 0, 0, 0, 0}) :
+            scenario == 2 ? words({0, 0x21, 0, 0, 0, 0, 0}) : scenario == 3 ? words({0, 1, 1, 0, 0, 0, 0}) :
+            words({0, 1, 0, 0, 0, 0, 1});
         ownerReply(state, bad);
         // The owner has the new checked read, but no setting byte has left TX.
         assert(!app->owner.txAccepted(findRecord(*app, id)->requestId));

@@ -168,6 +168,12 @@ review. These are future refactors, not unfinished prompts from the completed se
   factory restore or saved communication change, once it adds one of those
   routes (none at `82866a9`). Consumer work; the rule is in the
   [handoff](fieldcore_handoff.md#pending-consumer-change-quiet-time-after-a-save).
+- [ ] RodTester: listen for the drive's reply about five characters after TX
+  end (435-478 µs at 115200; the 35-bit first-reply gap lives in
+  `examples/common/HostSerial.h`, not the core) and keep one speed per
+  physical bus, since `Rs485Task` calls `configureBaud` per transaction.
+  Consumer work, recorded as RT-LIB-04 in FieldCore-node
+  `docs/guidelines/open_questions.md` (7 December 2026).
 
 ### Period A complexity review
 
@@ -232,6 +238,12 @@ records the implementation and checks. The
 [November bench regression](reports/2026-11-02_standalone_14_bench_regression.md)
 exercised reads, settings, home 33/34/35 and ACK-only retrigger.
 
+- [x] One-request state read (7 December 2026): `prepareState` reads
+  `0x0006/7` in one FC03 request and publishes only a complete read. Native
+  tests and the bench check on image S (drives 1, 2, 4: one transaction per
+  read and per monitor poll, 9.75-9.96 ms per read, velocity runs, tables,
+  [report](reports/2026-12-07_state_one_read.md)).
+
 - [ ] Resolve N05 active profile/target replacement and attributable completion.
   The existing retrigger remains ACK-only. [Wired bench 09](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)
   measured its meaning on drive 4: a relative retrigger restarts the stored
@@ -246,11 +258,12 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   was too narrow and was fixed by refusing on RUNNING clear alone. Without explicit reads the race stays open. The observer concludes as
   soon as a poll shows the end, so the window is the time since its last RUNNING
   poll, and no held sample covers it. Determined 2026-12-04: an explicit `read state`
-  immediately before the interrupt narrows the window to the rest of that read
-  (MOTION is its first of three FC03 steps), owner turnaround and trigger frame:
-  roughly 20-30 ms, measured 4 December on image N as 26.6-34.7 ms per `read state`
-  and 6.1-6.3 ms per 2-word FC03 ([report](reports/2026-12-04_ess_core_gaps.md)),
-  inside the 500 ms budget. The route already uses it; no automatic pre-trigger read
+  immediately before the interrupt narrows the window to the rest of that read,
+  owner turnaround and trigger frame: roughly 20-30 ms on image N (three FC03
+  requests, 26.6-34.7 ms per `read state`, [report](reports/2026-12-04_ess_core_gaps.md)).
+  Since 7 December the read is one `0x0006/7` request: 9.75-9.96 ms per `read state`
+  on image S ([report](reports/2026-12-07_state_one_read.md)), so the window is
+  below about 10 ms plus the trigger frame, inside the 500 ms budget. The route already uses it; no automatic pre-trigger read
   is added, and the race after the last sample stays open. Still missing: staging isolation while moving and a completion witness
   for the replacement ([remaining work](ess_position.md#remaining-replacement-work)).
   Hardware: measured (I1-I4). On image L ([queue prompt 4](reports/2026-11-29_standalone_03_n05_evidence.md))

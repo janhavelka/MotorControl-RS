@@ -13,8 +13,7 @@ BUDGET = {"gap_ms": 150, "decision_ms": 700}
 
 def reply(position, t_us, address=1, motion=4, operation_id=1):
     words = [(position >> 16) & 0xFFFF, position & 0xFFFF]
-    steps = [{"first": first, "attempted_us": t_us + k * 25000, "latest_us": t_us + k * 25000 + 20000}
-             for k, first in enumerate((6, 8, 10))]
+    steps = [{"first": 6, "attempted_us": t_us, "latest_us": t_us + 20000}]
     return {"ok": True, "operation_id": operation_id, "address": address,
             "state_blocks": [{"block": 0, "raw_motion": motion, "raw_alarm": 0},
                              {"block": 1, "raw_outputs": 0, "raw_inputs": 0},

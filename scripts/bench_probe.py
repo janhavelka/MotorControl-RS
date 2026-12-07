@@ -5530,7 +5530,7 @@ def state_health_campaign(console: Console, *, count: int, interval_s: float, ti
             if "state_blocks" not in status or "state_blocks" not in health:
                 raise BenchError("state observation cache is unavailable")
             for block_index, (previous, later) in enumerate(zip(status["state_blocks"], health["state_blocks"])):
-                step = terminal["steps"][block_index]
+                step = terminal["steps"][0]  # one 0x0006/7 reply carries every block
                 expected = terminal["state_blocks"][block_index]
                 for cached in (previous, later):
                     if (not cached["valid"] or cached["value"] != expected

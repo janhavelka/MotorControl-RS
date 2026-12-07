@@ -908,13 +908,10 @@ void testExternalFeedbackInvalidatesOnlyCurrentTarget() {
         if (!sameTarget) { old.value.target.address = 2; old.value.target.id = 2; }
         uint32_t operation = 0;
         assert(startTypedRead(app, 1, 1, ESS::ReadKind::STATE, operation, false) == Probe::Action::OK);
-        const std::vector<uint8_t> responses[] = {registers(1, {0, 1}), registers(1, {0, 0}), registers(1, {0, 51, 0})};
-        for (unsigned block = 0; block < 3; ++block) {
-            waitTx(operation); scheduleReply(hardware.time + 2000, responses[block]);
-            for (unsigned i = 0; i < 25000 && view(operation).pending && view(operation).typedRead->step == block; ++i) step();
-            assert(!view(operation).pending || view(operation).typedRead->step != block);
-        }
-        assert(!view(operation).pending && hardware.writes == 3);
+        const std::vector<uint8_t> responses[] = {registers(1, {0, 1, 0, 0, 0, 51, 0})};
+        waitTx(operation); scheduleReply(hardware.time + 2000, responses[0]);
+        for (unsigned i = 0; i < 25000 && view(operation).pending; ++i) step();
+        assert(!view(operation).pending && hardware.writes == 1);
         assert(app->axis.originKnown != sameTarget && app->coordinateReference.nativeKnown != sameTarget);
     }
 }
@@ -937,8 +934,10 @@ void testExternalFeedbackDuringStopInvalidatesCoordinates() {
             const auto* stopRecord = findRecord(*app, stop);
             const bool stopTx = app->owner.txAccepted(stopRecord->requestId);
             const uint16_t reg = uint16_t(hardware.tx[2]) << 8 | hardware.tx[3];
-            const auto reply = stopTx ? registers(1, {0, 4}) : reg == 6 ? registers(1, {0, uint16_t(runningOnly ? 4 : 1)}) :
-                reg == 8 ? registers(1, {0, 0}) : registers(1, {0, uint16_t(runningOnly ? 0 : 1), 0});
+            // The state read is one 0x0006/7 request: running bit, or a changed position word.
+            const auto reply = stopTx ? registers(1, {0, 4}) : reg == 6 ?
+                registers(1, {0, uint16_t(runningOnly ? 4 : 1), 0, 0, 0, uint16_t(runningOnly ? 0 : 1), 0}) : std::vector<uint8_t>{};
+            assert(!reply.empty());
             scheduleReply(hardware.time + hardware.tx.size() * 87 + 1000, reply);
         }
         assert(!view(read).pending && view(stop).pending && axisReserved(*app, 1));
@@ -985,7 +984,7 @@ static void readProductionMoveBaseline() {
     };
     read(ESS::ReadKind::CONFIG, {registers(1, {0, 1000}), registers(1, {0, 0, 0}),
         registers(1, {0, 0, 0}), registers(1, {0, 1, 2, 3, 0}), registers(1, {3, 4000})});
-    read(ESS::ReadKind::STATE, {registers(1, {0, 1}), registers(1, {0, 0}), registers(1, {0, 0, 0})});
+    read(ESS::ReadKind::STATE, {registers(1, {0, 1, 0, 0, 0, 0, 0})});
     Probe::MotionProfileView profile;
     assert(motionProfileCommand(app, Probe::MotionProfileCommand::SNAPSHOT, profile) == Probe::Action::OK);
     const auto ownerRequest = app->motionProfile.request;
@@ -1100,7 +1099,7 @@ static void testRepeatedMovePolicies() {
     const auto refreshState=[]() {
         command("@99 read state\n"); const uint32_t read=view(0).operationId;
         assert(view(read).typedRead && view(read).pending);
-        for(const auto& response : {registers(1,{0,1}),registers(1,{0,0}),registers(1,{0,100,0})}) {
+        for(const auto& response : {registers(1,{0,1,0,0,0,100,0})}) {
             const auto token=view(read).typedRead->step;waitTx(read);scheduleReply(hardware.time+2000,response);
             for(unsigned i=0;i<25000 && view(read).pending && view(read).typedRead->step==token;++i)step();
         }

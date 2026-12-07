@@ -60,21 +60,19 @@ MOVE_STEPS = (1000, -1000, 3000, -3000)
 
 def state_sample(reply: dict) -> dict | None:
     """One `read state` reply as a sample: motion word, alarm, I/O status and
-    the controller-clock window of each read step (request start bound to
-    reply end bound)."""
+    the controller-clock window of its one 0x0006/7 read (request start bound
+    to reply end bound), the same for every quantity."""
     if not isinstance(reply, dict) or not reply.get('ok'):
         return None
     try:
         blocks = {b['block']: b for b in reply['state_blocks']}
-        steps = {s['first']: s for s in reply['steps']}
-        motion, status, feedback = steps[6], steps[8], steps[10]
+        step = {s['first']: s for s in reply['steps']}[6]
+        window = [step['attempted_us'], step['latest_us']]
         return {'operation_id': reply.get('operation_id'), 'address': reply.get('address'),
                 'motion': blocks[0]['raw_motion'], 'alarm': blocks[0]['raw_alarm'],
                 'outputs': blocks[1]['raw_outputs'], 'inputs': blocks[1]['raw_inputs'],
                 'speed': blocks[2]['raw_speed'], 'position_words': blocks[2].get('position_words'),
-                'windows': {'motion': [motion['attempted_us'], motion['latest_us']],
-                            'outputs': [status['attempted_us'], status['latest_us']],
-                            'feedback': [feedback['attempted_us'], feedback['latest_us']]}}
+                'windows': {'motion': window, 'outputs': list(window), 'feedback': list(window)}}
     except (KeyError, TypeError):
         return None
 

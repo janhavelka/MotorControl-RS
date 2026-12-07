@@ -159,8 +159,7 @@ void candidateReadiness(ESS::WordOrder order=ESS::WordOrder::HIGH_WORD_FIRST) {
     candidateReadReply(config,words({0,0,0,0,0})); candidateReadReply(config,words({3,4000}));
     candidatePump(); assert(releaseOperation(config));
     candidateCommand("@602 read state\n"); const auto state=app->latestOperationId;
-    candidateReadReply(state,words({0,1})); candidateReadReply(state,words({0,0}));
-    candidateReadReply(state,words({0,0,0})); candidatePump(); assert(releaseOperation(state));
+    candidateReadReply(state,words({0,1,0,0,0,0,0})); candidatePump(); assert(releaseOperation(state));
     assert(singleSettingPolicy(*app,hardware.time));
 }
 void candidateSnapshot(uint16_t a=0,uint16_t b=7,uint16_t speed=30) {

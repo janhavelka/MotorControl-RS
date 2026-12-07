@@ -840,8 +840,7 @@ void restoreReads(uint16_t firstFunction = 0, uint16_t motion = 1, uint16_t spee
     typedReply(config, registers(1, {3, 4000})); pump();
     assert(app->configuration.operationId == config && releaseOperation(config));
     command("@91 read state\n"); const uint32_t state = app->latestOperationId;
-    typedReply(state, registers(1, {0, motion})); typedReply(state, registers(1, {0, 0}));
-    typedReply(state, registers(1, {0, 0, speed})); pump();
+    typedReply(state, registers(1, {0, motion, 0, 0, 0, 0, speed})); pump();
     assert(releaseOperation(state));
 }
 uint32_t velocitySnapshot(uint16_t speed, uint16_t acceleration, uint16_t deceleration) {
@@ -900,7 +899,7 @@ void velocityRestoreRoutes() {
     restoreReads(0, 1 | 4); const auto moving = velocitySnapshot(120, 100, 100);
     writes = hardware.writes; id = 77;
     assert(!restoreVelocityParameters(moving, id) && id == 77);
-    restoreReads(0, 1, 7); assert(!restoreVelocityParameters(moving, id) && id == 77 && hardware.writes == writes + 8);
+    restoreReads(0, 1, 7); assert(!restoreVelocityParameters(moving, id) && id == 77 && hardware.writes == writes + 6);
     command("@95 useaddr 2\n"); writes = hardware.writes;
     assert(!restoreVelocityParameters(moving, id) && id == 77 && hardware.writes == writes);
     // JOG (9) or speed (8) inputs refuse without a CONFIGURE record that inhibits them.

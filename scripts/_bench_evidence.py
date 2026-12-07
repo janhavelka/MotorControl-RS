@@ -19,7 +19,7 @@ HOST_BAUDS = (9600, 19200, 38400, 115200)
 
 TYPED_WINDOWS = {"identity": ((0x0000, 4),),
                  "config": ((0x0010, 2), (0x0013, 3), (0x0017, 3), (0x0040, 5), (0x0100, 2)),
-                 "state": ((0x0006, 2), (0x0008, 2), (0x000A, 3)),
+                 "state": ((0x0006, 7),),
                  "velocity_parameters": ((0x001D, 3),),
                  "homing_parameters": ((0x0030, 7),)}
 
@@ -472,7 +472,7 @@ def check_state_values(item: dict, words: list[int]) -> None:
             raise BenchError("typed-read state " + message)
 
     blocks, config = item.get("state_blocks"), item.get("decode_config")
-    require(isinstance(blocks, list) and len(blocks) == item["completed_steps"], "partial blocks are inconsistent")
+    require(isinstance(blocks, list) and len(blocks) == (3 if item["ok"] else 0), "only a complete read publishes blocks")
     require(isinstance(config, dict) and type(config.get("operation_id")) is int
             and 0 <= config["operation_id"] <= 0xFFFFFFFF, "decode configuration is invalid")
     for flag, code, choices in (("word_order_known", "word_order", (0, 1)),

@@ -1124,8 +1124,7 @@ void testTypedReadRoutesAndAtomicPublication() {
 void seedConfigAssumptions() {
     uint32_t state = 0;
     assert(startTypedRead(app, 9, 1, ESS::ReadKind::STATE, state, false) == Probe::Action::OK);
-    readStep(state, 0, registerReply({0, 1})); readStep(state, 1, registerReply({0, 0}));
-    readStep(state, 2, registerReply({0, 0, 0})); pump(100);
+    readStep(state, 0, registerReply({0, 1, 0, 0, 0, 0, 0})); pump(100);
     for (uint8_t terminal = 0; terminal < 4; ++terminal) {
         IoQualification q; assert(inspectIoQualification(1, terminal, IoPurpose::CONFIGURE, q));
         q.input.supplied = true; q.input.statusMapping = ESS::IoStatusMapping::AFTER_INVERSION;
@@ -1340,7 +1339,7 @@ ESS::ReadContext motionContext(MotorControlRS::ReadTarget target, uint32_t opera
                               uint64_t started, uint64_t closed, uint16_t motion = 0) {
     ESS::ReadContext context;
     assert(ESS::prepareState(context, target, operation, started, closed + 1000));
-    const auto bytes = registerReply({0, motion});
+    const auto bytes = registerReply({0, motion, 0, 0, 0, 0, 0});
     MotorControlRS::ReadEvent event; event.target = target; event.operationId = operation;
     event.frame = bytes.data(); event.length = bytes.size(); event.qualified = true;
     event.earliestUs = closed - 10; event.latestUs = closed; event.txAccepted = 8;
@@ -1402,9 +1401,7 @@ void testStateCacheLateDeliveryCannotRejuvenateObservation() {
     assert(Probe::current(cache.blocks[0], target));
 }
 void completeState(uint32_t operation, uint16_t alarm = 0, uint16_t motion = 0) {
-    readStep(operation, 0, registerReply({alarm, motion}));
-    readStep(operation, 1, registerReply({0x8005, 0x4002}));
-    readStep(operation, 2, registerReply({0x1234, 0xABCD, 0xFFFF})); pump(100);
+    readStep(operation, 0, registerReply({alarm, motion, 0x8005, 0x4002, 0x1234, 0xABCD, 0xFFFF})); pump(100);
 }
 void testActionEffectsInvalidateHistoricalFreshnessAndReleaseOrigin() {
     using namespace MotorControlRS;
@@ -1419,7 +1416,7 @@ void testActionEffectsInvalidateHistoricalFreshnessAndReleaseOrigin() {
     assert(app->axis.originKnown && app->axis.generation == generation);
     assert(Probe::current(app->stateCache.blocks[0], app->axis.target));
     const uint32_t released = actionAdmission(ActionKind::RELEASE, 3);
-    startTx(3);
+    startTx(1);
     assert(!app->axis.originKnown && !app->axis.encoderOriginKnown && !app->axis.softLimitsKnown);
     assert(app->axis.generation == generation + 1);
     const auto& invalidated = app->stateCache.blocks[0];
@@ -1463,26 +1460,26 @@ void testHostAxisPreparationUsesPublicApiWithoutTraffic() {
     assert(app->axis.units.settings.velocity.position == PositionUnit::TURNS && app->axis.units.settings.velocity.time == TimeUnit::MINUTE);
     assert(app->axis.units.settings.acceleration.position == PositionUnit::RADIANS);
     command("@14 axis origin 0\n"); contains("\"ok\":false");
-    assert(!app->axis.originKnown && hardware.writes == 3);
+    assert(!app->axis.originKnown && hardware.writes == 1);
     command("@15 prepare absolute 1 deg load\n"); contains("\"ok\":false");
     command("@16 axis config set acceleration-unit rpm/s2\n"); contains("\"ok\":false");
-    assert(app->axis.generation == generation + 3 && hardware.writes == 3);
+    assert(app->axis.generation == generation + 3 && hardware.writes == 1);
 }
 void testAxisConfigurationRequiresFreshIdleEvidenceAndInvalidatesPreparation() {
     using namespace MotorControlRS;
     fresh(5000); timerCapture(); command("@1 read state\n"); completeState(view(0).operationId);
     command("@2 axis config set relative-bases 1\n"); assert(app->axis.generation == 2);
     PositionRequest prior; prior.configurationGeneration = app->axis.generation; prior.value = Rational(3);
-    const uint32_t probe = admit(3); startTx(3);
+    const uint32_t probe = admit(3); startTx(1);
     command("@4 axis config set command 1000\n"); contains("\"ok\":false"); assert(app->axis.generation == 2);
-    reply(probe, 3);
+    reply(probe, 1);
     command("@5 axis config set command 1000\n"); contains("\"ok\":true");
     PreparedTarget retained; retained.effectiveNative = 123;
     assert(!preparePosition(prior, app->axis, nullptr, retained) && retained.effectiveNative == 123);
     const auto generation = app->axis.generation;
     advanceHardware(hardware.time + 5000001);
     command("@6 status\n"); command("@7 axis config set gear 1\n"); contains("\"ok\":false");
-    assert(app->axis.generation == generation && hardware.writes == 4);
+    assert(app->axis.generation == generation && hardware.writes == 2);
     // Failed/raw history survives, but transport recovery invalidates host targets.
     uint32_t operation = 0; assert(recover(app, 8, operation) == Probe::Action::OK);
     assert(app->axis.generation == generation + 1 && app->axis.target.generation == app->bindingGeneration);
@@ -1495,17 +1492,15 @@ void testAxisConfigurationRequiresFreshIdleEvidenceAndInvalidatesPreparation() {
     prior.configurationGeneration = 1;
     assert(!preparePosition(prior, app->axis, nullptr, retained) && retained.effectiveNative == 123);
     command("@9 prepare relative 3 steps native actual\n"); contains("\"ok\":false");
-    assert(app->axis.generation == 0 && hardware.writes == 4);
+    assert(app->axis.generation == 0 && hardware.writes == 2);
 }
 void testStateReadUnknownBitsAndPassiveQueries() {
     fresh(); timerCapture(); command("@1 read state\n"); const uint32_t operation = view(0).operationId;
-    readStep(operation, 0, registerReply({4, 0x8010}));
-    assert(app->stateCache.blocks[0].valid && !app->stateCache.blocks[1].valid);
+    readStep(operation, 0, registerReply({4, 0x8010, 0x8005, 0x4002, 0x1234, 0xABCD, 0xFFFF})); pump(100);
+    assert(view(operation).typedRead->state == ReadState::SUCCEEDED && hardware.writes == 1); // One request.
+    assert(app->stateCache.blocks[0].valid && app->stateCache.blocks[1].valid && app->stateCache.blocks[2].valid);
     assert(!app->stateCache.blocks[0].value.alarmKnown && app->stateCache.blocks[0].value.rawAlarm == 4);
     assert(app->stateCache.blocks[0].value.released && !app->stateCache.blocks[0].value.enabled);
-    readStep(operation, 1, registerReply({0x8005, 0x4002}));
-    readStep(operation, 2, registerReply({0x1234, 0xABCD, 0xFFFF})); pump(100);
-    assert(view(operation).typedRead->state == ReadState::SUCCEEDED && hardware.writes == 3);
     const auto& io = app->stateCache.blocks[1].value;
     assert(io.inputs[0] && !io.inputs[1] && io.inputs[2] && io.outputs[1]);
     assert(io.unknownInputBits == 0x8000 && io.unknownOutputBits == 0x4000);
@@ -1514,32 +1509,31 @@ void testStateReadUnknownBitsAndPassiveQueries() {
     assert(feedback.rawPositionWords[0] == 0x1234 && feedback.rawPositionWords[1] == 0xABCD && feedback.rawSpeed == 0xFFFF);
     const uint64_t successes[] = {app->stateCache.blocks[0].lastSuccessUs, app->stateCache.blocks[1].lastSuccessUs,
                                 app->stateCache.blocks[2].lastSuccessUs};
-    assert(successes[0] < successes[1] && successes[1] < successes[2]);
+    assert(successes[0] == successes[1] && successes[1] == successes[2]); // Same transaction.
     command("@2 status\n"); command("@3 health\n");
-    assert(hardware.writes == 3);
+    assert(hardware.writes == 1);
     command("@4 read identity\n"); const uint32_t identity = view(0).operationId;
     readStep(identity, 0, registerReply({0x4EEA, 0x29, 1, 0})); pump(100);
     for (unsigned i = 0; i < 3; ++i) assert(app->stateCache.blocks[i].lastSuccessUs == successes[i]);
-    assert(hardware.writes == 4);
+    assert(hardware.writes == 2);
 }
-void testStatePartialRefreshPreservesPreviousBlocks() {
+void testStateFailedRefreshPreservesPreviousBlocks() {
     fresh(); timerCapture(); command("@1 read state\n"); const uint32_t first = view(0).operationId;
     completeState(first);
     const auto previous = app->stateCache;
     command("@2 read state\n"); const uint32_t second = view(0).operationId;
-    readStep(second, 0, registerReply({5, 0xC}));
-    assert(app->stateCache.blocks[0].value.operationId == second && app->stateCache.blocks[0].value.running);
-    readStep(second, 1, {1, 0x83, 2, 0xC0, 0xF1}); pump(100);
+    readStep(second, 0, {1, 0x83, 2, 0xC0, 0xF1}); pump(100);
     assert(view(second).typedRead->state == ReadState::FAILED && !app->owner.needsRecovery());
-    assert(app->stateCache.blocks[1].value.operationId == first && app->stateCache.blocks[1].valid);
-    assert(!app->stateCache.blocks[1].lastAttemptOk && app->stateCache.blocks[1].lastAttemptStatus.code == MotorControlRS::Err::EXCEPTION);
-    assert(app->stateCache.blocks[1].lastSuccessUs == previous.blocks[1].lastSuccessUs);
-    assert(app->stateCache.blocks[1].lastAttemptUs > previous.blocks[1].lastAttemptUs);
-    assert(app->stateCache.blocks[2].lastAttemptUs == previous.blocks[2].lastAttemptUs);
-    assert(app->stateCache.blocks[2].lastSuccessUs == previous.blocks[2].lastSuccessUs);
+    for (unsigned i = 0; i < ESS::STATE_BLOCK_COUNT; ++i) { // A failed read publishes no block.
+        const auto& block = app->stateCache.blocks[i];
+        assert(block.valid && block.value.operationId == first);
+        assert(!block.lastAttemptOk && block.lastAttemptStatus.code == MotorControlRS::Err::EXCEPTION);
+        assert(block.lastSuccessUs == previous.blocks[i].lastSuccessUs);
+        assert(block.lastAttemptUs > previous.blocks[i].lastAttemptUs);
+    }
     assert(app->communicationKnown && app->communicationLatestUs > previous.blocks[1].lastSuccessUs);
     command("@3 health\n"); contains("\"communication\":\"current\"");
-    pump(1000); assert(hardware.writes == 5);
+    pump(1000); assert(hardware.writes == 2);
 }
 void testStateDelayedServiceAndStaleConfigurationStayExplicit() {
     fresh(); timerCapture();
@@ -1551,23 +1545,23 @@ void testStateDelayedServiceAndStaleConfigurationStayExplicit() {
     command("@1 read state\n"); const uint32_t operation = view(0).operationId;
     assert(view(operation).typedRead->configOperationId == 0);
     startTx(0); const uint64_t before = hardware.time;
-    scheduleReply(hardware.writeStarted + 8 * 87 + 1000, registerReply({0, 0}));
+    scheduleReply(hardware.writeStarted + 8 * 87 + 1000, registerReply({0, 0, 0, 0, 0, 0, 0}));
     advanceHardware(before + 50000); loop();
     const auto observed = app->stateCache.blocks[0];
     assert(observed.valid && observed.observedEarliestUs <= hardware.writeStarted);
     assert(observed.observedEarliestUs < observed.observedLatestUs);
     assert(observed.deliveredUs - observed.observedLatestUs > 30000);
     assert(Probe::ageUs(observed, hardware.time) >= 50000);
-    readStep(operation, 1, registerReply({0, 0})); readStep(operation, 2, registerReply({0, 0, 0})); pump(100);
+    pump(100); assert(view(operation).typedRead->state == ReadState::SUCCEEDED);
     assert(!app->stateCache.blocks[2].value.pairKnown);
     const uint64_t earliest = app->stateCache.blocks[0].observedEarliestUs;
     command("@2 status\n"); command("@3 health\n");
-    assert(app->stateCache.blocks[0].observedEarliestUs == earliest && hardware.writes == 3);
+    assert(app->stateCache.blocks[0].observedEarliestUs == earliest && hardware.writes == 1);
     command("@4 recover\n");
     MotorControlRS::ReadTarget current; current.id = current.address = 1; current.generation = app->bindingGeneration;
     assert(app->stateCache.blocks[0].valid && !Probe::current(app->stateCache.blocks[0], current));
     for (unsigned i = 0; i < 80000 && app->owner.recovering(); ++i) step();
-    assert(!app->owner.recovering() && hardware.writes == 3);
+    assert(!app->owner.recovering() && hardware.writes == 1);
     assert(app->stateCache.blocks[0].observedEarliestUs == earliest);
 }
 void testNewConfigurationSeparatesHistoricalFeedbackInterpretation() {
@@ -1597,7 +1591,7 @@ void testNewConfigurationSeparatesHistoricalFeedbackInterpretation() {
     assert(refreshed.value.positionSource == ESS::PositionSource::SUBDIVISION_EQUIVALENT_FEEDBACK);
     assert(refreshed.lastSuccessUs > previous.lastSuccessUs && app->bindingGeneration == 1);
     command("@7 health\n"); contains("\"interpretation_current\":true"); contains(currentConfig.c_str());
-    assert(hardware.writes == 16);
+    assert(hardware.writes == 12);
 }
 void pollStep(uint8_t index, const std::vector<uint8_t>& bytes) {
     auto& record = app->records[REQUEST_CAPACITY];
@@ -1617,12 +1611,12 @@ void testMonitorDisabledFiniteAndOwnResultRelease() {
     assert(app->latestOperationId == 0 && app->records[REQUEST_CAPACITY].monitored);
     Probe::ResultView unavailable;
     assert(!lookup(app, app->monitorState.operationId, unavailable));
-    pollStep(0, registerReply({0, 0})); pollStep(1, registerReply({0, 0})); pollStep(2, registerReply({0, 0, 0})); pump(100);
+    pollStep(0, registerReply({0, 0, 0, 0, 0, 0, 0})); pump(100);
     assert(!app->monitorState.settings.enabled && !app->monitorState.operationId);
-    assert(!app->records[REQUEST_CAPACITY].operationId && hardware.writes == 3);
+    assert(!app->records[REQUEST_CAPACITY].operationId && hardware.writes == 1);
     Probe::Snapshot cached; snapshot(app, cached); assert(cached.retained == 0 && cached.reserved == 0);
-    advanceHardware(hardware.time + 500000); loop(); pump(100); assert(hardware.writes == 3);
-    command("@4 status\n"); command("@5 health\n"); assert(hardware.writes == 3);
+    advanceHardware(hardware.time + 500000); loop(); pump(100); assert(hardware.writes == 1);
+    command("@4 status\n"); command("@5 health\n"); assert(hardware.writes == 1);
 }
 void testMonitorCancellationSettlesTransmission() {
     fresh(); timerCapture(); hardware.txCharacterUs = 1000;
@@ -1648,14 +1642,13 @@ void testMonitorYieldsToUrgentOwnerAdmission() {
     urgent.expected.target = urgent.expected.address = 1; urgent.expected.targetGeneration = app->bindingGeneration;
     urgent.expected.function = 3; urgent.expected.count = 1; urgent.validator = Rtu::essValidator();
     Rtu::RequestId id; assert(app->owner.admitUrgent(urgent, nowUs(), id) == Rtu::BusAdmission::ACCEPTED);
-    pollStep(0, registerReply({0, 0})); startTx(1);
-    assert(hardware.tx[3] == 0 && hardware.tx[5] == 1); // urgent model read before polling I/O.
+    pollStep(0, registerReply({0, 0, 0, 0, 0, 0, 0})); startTx(1);
+    assert(hardware.tx[3] == 0 && hardware.tx[5] == 1); // urgent model read after the in-flight poll.
     scheduleReply(hardware.writeStarted + 8 * 87 + 1000, REPLY);
     for (unsigned i = 0; i < 1000 && !app->owner.result(id); ++i) step();
     assert(app->owner.result(id) && app->owner.result(id)->outcome == Rtu::Outcome::SUCCESS);
-    assert(app->owner.release(id));
-    pollStep(1, registerReply({0, 0})); pollStep(2, registerReply({0, 0, 0})); pump(100);
-    assert(hardware.writes == 4 && !app->monitorState.settings.enabled);
+    assert(app->owner.release(id)); pump(100);
+    assert(hardware.writes == 2 && !app->monitorState.settings.enabled);
 }
 void testMonitorPressurePreservesUnreadForegroundResults() {
     fresh(); timerCapture();
@@ -1719,7 +1712,7 @@ void segmentBaseline() {
     fresh(); timerCapture();
     const auto probeId = admit(); reply(probeId, 0); assert(release(app, probeId) == Probe::Action::OK);
     command("@2 read state\n"); const auto stateId = app->latestOperationId;
-    readStep(stateId, 0, registerReply({0, 1})); readStep(stateId, 1, registerReply({0, 0})); readStep(stateId, 2, registerReply({0, 0, 0}));
+    readStep(stateId, 0, registerReply({0, 1, 0, 0, 0, 0, 0}));
     assert(release(app, stateId) == Probe::Action::OK);
     command("@3 io read\n"); const auto ioId = app->latestOperationId;
     driverStep(ioId, registerReply({0, 1, 2, 3, 0})); driverStep(ioId, registerReply({0, 0, 0})); driverStep(ioId, registerReply({0}));
@@ -2096,7 +2089,7 @@ int main() {
     testTypedConfigYieldsBusAndPreservesUnknownHardwareCode();
     testStateCacheRetainsValuesAcrossFailureAndGenerationChange();
     testStateCacheLateDeliveryCannotRejuvenateObservation();
-    testStateReadUnknownBitsAndPassiveQueries(); testStatePartialRefreshPreservesPreviousBlocks();
+    testStateReadUnknownBitsAndPassiveQueries(); testStateFailedRefreshPreservesPreviousBlocks();
     testHostAxisPreparationUsesPublicApiWithoutTraffic();
     testAxisConfigurationRequiresFreshIdleEvidenceAndInvalidatesPreparation();
     testStateDelayedServiceAndStaleConfigurationStayExplicit(); testMonitorDisabledFiniteAndOwnResultRelease();

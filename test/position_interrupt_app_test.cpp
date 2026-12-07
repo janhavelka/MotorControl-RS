@@ -94,7 +94,7 @@ void baseline(bool lowWordFirst = false) {
     readReply(config,words({0,1,2,3,0})); readReply(config,words({3,4000}));
     pump(300); assert(app->configuration.operationId==config && releaseOperation(config));
     command("@2 read state\n"); const uint32_t state = app->latestOperationId;
-    readReply(state,words({0,1})); readReply(state,words({0,0})); readReply(state,words({0,0,0}));
+    readReply(state,words({0,1,0,0,0,0,0}));
     pump(300); assert(releaseOperation(state));
     Probe::MotionProfileView profile;
     assert(motionProfileCommand(app,Probe::MotionProfileCommand::SNAPSHOT,profile)==Probe::Action::OK);
@@ -397,17 +397,17 @@ void testLostInterruptAckReconciliationPreservesHistory() {
     assert(axisReserved(*app,1) && triggeredMotion(*app,1));
     oldResult.unchanged(*view(old).moveContext); replacementResult.unchanged(*view(replacement).moveContext);
     command("@92 read state\n"); const auto state=app->latestOperationId;
-    readReply(state,words({0,1})); readReply(state,words({0,0})); readReply(state,words({0,0,0}));
+    readReply(state,words({0,1,0,0,0,0,0}));
     terminalResult(state);
-    assert(view(state).typedRead->outcome==ReadOutcome::SUCCESS && hardware.writes==writes+3);
+    assert(view(state).typedRead->outcome==ReadOutcome::SUCCESS && hardware.writes==writes+1);
     assert(view(state).typedRead->target.generation==binding+1);
     assert(axisReserved(*app,1) && triggeredMotion(*app,1));
     uint32_t untouched=77; const auto next=app->nextOperationId;
     assert(!moveBy(Rational(20),PositionUnit::STEPS,untouched) && untouched==77);
-    assert(app->nextOperationId==next && hardware.writes==writes+3);
+    assert(app->nextOperationId==next && hardware.writes==writes+1);
     oldResult.unchanged(*view(old).moveContext); replacementResult.unchanged(*view(replacement).moveContext);
     stopped(stop()); assert(!axisReserved(*app,1) && !triggeredMotion(*app,1));
-    assert(hardware.writes==writes+5);
+    assert(hardware.writes==writes+3);
     oldResult.unchanged(*view(old).moveContext); replacementResult.unchanged(*view(replacement).moveContext);
     // Recovery changed the binding. The saved profile belongs to that old
     // binding and requires explicit local release before a fresh snapshot.
@@ -554,7 +554,7 @@ void testUnsupportedOriginsAndResultKinds() {
     const auto parent=app->simple.view.operationId; assert(parent && app->simple.view.pending);
     for (unsigned i=0; i<1000 && !app->simple.view.readOperationId; ++i) step();
     const auto state=app->simple.view.readOperationId; assert(state);
-    readReply(state,words({0,1})); readReply(state,words({0,0})); readReply(state,words({0,0,0}));
+    readReply(state,words({0,1,0,0,0,0,0}));
     for (unsigned i=0; i<1000 && !app->simple.view.moveOperationId && !app->motionProfile.view.pending; ++i) step();
     if (app->motionProfile.view.pending) {
         for (unsigned i=0; i<25000 && !app->owner.txAccepted(app->motionProfile.request); ++i) step();
@@ -746,7 +746,7 @@ void testRejectedTriggerConservesIndependentEffects() {
     // The transmitted request invalidated readiness. Refresh it explicitly;
     // a known rejection must not require an unrelated stop to clear conflict.
     command("@92 read state\n"); const auto refreshed = app->latestOperationId;
-    readReply(refreshed, words({0, 1})); readReply(refreshed, words({0, 0})); readReply(refreshed, words({0, 0, 0}));
+    readReply(refreshed, words({0, 1, 0, 0, 0, 0, 0}));
     terminalResult(refreshed); assert(releaseOperation(refreshed));
     uint32_t next = 0; const auto refreshedWrites = hardware.writes;
     assert(moveBy(Rational(20), PositionUnit::STEPS, next));
@@ -780,7 +780,7 @@ void testRejectedTriggerConservesIndependentEffects() {
 void stateRead(unsigned correlation, uint16_t motion, uint16_t speed) {
     command("@"+std::to_string(correlation)+" read state\n"); const uint32_t id=app->latestOperationId;
     assert(view(id).typedRead);
-    readReply(id,words({0,motion})); readReply(id,words({0,0})); readReply(id,words({0,0,speed}));
+    readReply(id,words({0,motion,0,0,0,0,speed}));
     pump(300); assert(releaseOperation(id));
 }
 void sample(uint8_t block, uint16_t speed, uint64_t earliestUs, bool valid=true) {

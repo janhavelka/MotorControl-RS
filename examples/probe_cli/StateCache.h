@@ -47,9 +47,9 @@ inline void stateAttempt(StateCache& cache, const MotorControlRS::ReadTarget& ta
     entry.lastAttemptOperationId = operationId; entry.lastAttemptUs = nowUs;
     entry.lastAttemptOk = false; entry.lastAttemptStatus = MotorControlRS::Ok();
 }
-/** Harvest each completed block before releasing its retained owner result.
- * Calling again for the same event is harmless. Older delivered observations
- * cannot replace newer wire evidence. Failed blocks keep previous values. */
+/** Harvest every block of a completed state read before releasing its retained
+ * owner result. Calling again for the same event is harmless. Older delivered
+ * observations cannot replace newer wire evidence. A failed read keeps previous values. */
 inline void stateResult(StateCache& cache, const MotorControlRS::ESS_RS::ReadContext& context,
                         uint8_t block, uint64_t transactionStartedUs) {
     namespace ESS = MotorControlRS::ESS_RS;
@@ -61,7 +61,7 @@ inline void stateResult(StateCache& cache, const MotorControlRS::ESS_RS::ReadCon
     const auto decoded = ESS::getStateBlock(context, block, checked);
     if (latestAttempt) {
         entry.lastAttemptOk = decoded.isOk();
-        entry.lastAttemptStatus = decoded ? MotorControlRS::Ok() : context.observations[block].status;
+        entry.lastAttemptStatus = decoded ? MotorControlRS::Ok() : context.observations[0].status;
         if (entry.lastAttemptStatus && !decoded) entry.lastAttemptStatus = context.status;
     }
     if (!decoded) return;

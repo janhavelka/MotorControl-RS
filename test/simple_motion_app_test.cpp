@@ -20,13 +20,8 @@ void simpleReadStep(uint16_t rawSpeed = 0, uint16_t subdivision = 1000, uint32_t
         default: assert(false);
         }
     } else {
-        assert(kind==ESS::ReadKind::STATE);
-        switch(token) {
-        case 0: reply=registers(app->simple.view.address,{0,1}); break;
-        case 1: reply=registers(app->simple.view.address,{0,0}); break;
-        case 2: reply=registers(app->simple.view.address,{uint16_t(position>>16),uint16_t(position),rawSpeed}); break;
-        default: assert(false);
-        }
+        assert(kind==ESS::ReadKind::STATE && token==0); // One 0x0006/7 request.
+        reply=registers(app->simple.view.address,{0,1,0,0,uint16_t(position>>16),uint16_t(position),rawSpeed});
     }
     waitTx(id); assert(hardware.tx[1]==3);
     scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),reply);
@@ -100,7 +95,7 @@ void finishSubdivision(uint16_t original, uint16_t value, bool rejectWrite = fal
 void testOneCommandSubdivisionAndFollowingMove() {
     fresh(); command("subdivision 1600\n"); finishSubdivision(1600,1600);
     assert(app->simple.view.ok && app->simple.desired.stepsPerTurn.numerator==1600 && app->axis.originKnown);
-    assert(hardware.writes==12); // Config, driver baseline and state reads only.
+    assert(hardware.writes==10); // Config, driver baseline and state reads only.
     fresh();
     uint16_t current=1000;
     for(unsigned i=0;i<12;++i) {
@@ -296,7 +291,7 @@ void testSpeedBelowDriveStartHasSpecificFailure() {
     fresh(); command("@1 speed 1\n@2 moveby 100\n");
     assert(app->simple.desired.speedRpm==1);
     prepareSimple(); pump(1000);
-    assert(!app->simple.view.ok && !app->simple.view.moveAdmitted && hardware.writes==9);
+    assert(!app->simple.view.ok && !app->simple.view.moveAdmitted && hardware.writes==7);
     assert(!std::strcmp(app->simple.view.error,"Requested speed is below the drive starting speed; see settings"));
 }
 void testSimpleAbsoluteMoveUsesOrdinaryAbsoluteTrigger() {
@@ -379,15 +374,15 @@ void testColdSettingsReadPreparationAndRepeat() {
     assert(app->simple.view.phase==Probe::SimpleMotionPhase::STATE);
     prepareSimple(); assert(app->simple.view.moveAdmitted);
     assert(app->simple.view.move->request.setup==MoveSetup::USE_STORED);
-    completeSimple(); assert(app->simple.view.ok && hardware.writes==before+6);
+    completeSimple(); assert(app->simple.view.ok && hardware.writes==before+4);
 }
 void testUnknownScaleAndExplicitColdScale() {
     fresh(0,UnitConfig()); command("@1 moveby 36 deg\n"); prepareSimple(); pump(1000);
     assert(!app->simple.view.moveAdmitted && !app->simple.view.ok && app->simple.view.delivered);
-    assert(hardware.writes==9); // Five config + three state + one profile, all FC03.
+    assert(hardware.writes==7); // Five config + one state + one profile, all FC03.
     const auto failed=app->simple.view.operationId;
     // A conversion rejected before staging must not require manual release.
-    command("@3 stepsperturn 1000\n"); assert(hardware.writes==9);
+    command("@3 stepsperturn 1000\n"); assert(hardware.writes==7);
     command("@4 moveby 36 deg\n"); assert(app->simple.view.operationId!=failed); prepareSimple();
     assert(app->simple.view.moveAdmitted);
     assert(app->simple.view.move->prepared.effectiveNative==100);
@@ -396,7 +391,7 @@ void testUnknownScaleAndExplicitColdScale() {
 }
 void testBootZeroSurvivesCompletedMovesAndInvalidatesOnLoss() {
     fresh(); command("@1 moveby 90 deg\n");
-    for(unsigned i=0;i<8;++i) simpleReadStep(0,1000,49890);
+    for(unsigned i=0;i<6;++i) simpleReadStep(0,1000,49890);
     prepareSimple();
     assert(app->axis.originKnown && app->axis.originNative==49890);
     assert(app->axis.originSource==ScaleSource::ASSUMED && !app->bootOriginPending);
@@ -409,10 +404,10 @@ void testBootZeroSurvivesCompletedMovesAndInvalidatesOnLoss() {
     // correction merely because reported feedback differs by one increment.
     const unsigned writes = hardware.writes;
     command("@20 moveto 0 steps\n");
-    for(unsigned i=0;i<3;++i) simpleReadStep(0,1000,49889);
+    simpleReadStep(0,1000,49889);
     pump(1000);
     assert(app->simple.view.alreadyAtTarget && app->simple.view.ok && !app->simple.view.moveAdmitted);
-    assert(hardware.writes == writes + 3); // Only the mandatory new STATE read.
+    assert(hardware.writes == writes + 1); // Only the mandatory new STATE read.
     invalidateAxis(*app); // release/unknown motion/configuration loss cannot re-zero.
     command("@3 moveto 0 deg\n"); prepareSimple(); pump(1000);
     assert(!app->simple.view.moveAdmitted && !app->axis.originKnown);
@@ -423,7 +418,7 @@ void testBootZeroSurvivesCompletedMovesAndInvalidatesOnLoss() {
 }
 void testIdleAndProfileRestoreKeepBootZero() {
     fresh(5000); command("@1 moveto 0 deg\n");
-    for(unsigned i=0;i<8;++i) simpleReadStep(0,1000,49890);
+    for(unsigned i=0;i<6;++i) simpleReadStep(0,1000,49890);
     prepareSimple(); pump(1000);
     assert(app->simple.view.ok && app->simple.view.alreadyAtTarget);
     assert(app->axis.originKnown && app->axis.originNative==49890 && app->coordinateReference.nativeKnown);
@@ -437,11 +432,9 @@ void testIdleAndProfileRestoreKeepBootZero() {
     completeSimple();
     command("@20 read state\n");
     const uint32_t state=app->latestOperationId;
-    const std::vector<uint8_t> responses[]={registers(1,{0,1}),registers(1,{0,0}),registers(1,{0,50140,0})};
-    for(unsigned block=0;block<3;++block) {
-        waitTx(state); scheduleReply(hardware.time+2000,responses[block]);
-        for(unsigned n=0;n<25000 && view(state).pending && view(state).typedRead->step==block;++n) step();
-    }
+    const std::vector<uint8_t> responses[]={registers(1,{0,1,0,0,0,50140,0})};
+    waitTx(state); scheduleReply(hardware.time+2000,responses[0]);
+    for(unsigned n=0;n<25000 && view(state).pending;++n) step();
     pump(1000); assert(view(state).typedRead->state==ReadState::SUCCEEDED);
     assert(release(app,state)==Probe::Action::OK);
     Probe::MotionProfileView profile;
@@ -495,7 +488,7 @@ void refreshStateForExplicitAxisConfiguration() {
     uint32_t id=0;
     assert(startTypedRead(app,50,1,ESS::ReadKind::STATE,id,false)==Probe::Action::OK);
     findRecord(*app,id)->simpleChild=true; // Fixture owns this ordinary read's delivery.
-    for (const auto& response : {registers(1,{0,1}),registers(1,{0,0}),registers(1,{0,0,0})}) {
+    for (const auto& response : {registers(1,{0,1,0,0,0,0,0})}) {
         const auto token=findRecord(*app,id)->read.step;
         waitTx(id);
         scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),response);
@@ -558,7 +551,7 @@ void testFailedReadIsInspectableAndOwned() {
 }
 void testEnabledFeedbackDoesNotEraseHostOffset() {
     fresh(); command("@1 moveto 0 deg\n");
-    for(unsigned i=0;i<8;++i) simpleReadStep(0,1000,100);
+    for(unsigned i=0;i<6;++i) simpleReadStep(0,1000,100);
     prepareSimple(); pump(1000); assert(app->axis.originKnown && app->axis.originNative==100);
     command("@2 subdivision 1600\n");
     finishSubdivision(1000,1600,false,0,101);
@@ -568,27 +561,27 @@ void testCompletedMoveSettlingPreservesOrigin() {
     fresh(); command("@1 moveby 100\n"); prepareSimple(); completeSimple();
     assert(app->axis.originKnown);
     command("@2 moveto 0 deg\n");
-    for (unsigned i=0;i<3;++i) simpleReadStep(4,1000,98);
+    simpleReadStep(4,1000,98);
     assert(app->simple.view.pending && app->axis.originKnown);
-    for (unsigned i=0;i<3;++i) simpleReadStep(0,1000,100);
+    simpleReadStep(0,1000,100);
     assert(app->axis.originKnown); // Settling of our acknowledged move, not external displacement.
     prepareSimple(true,100); completeSimple();
 }
 void testReportedArrivalWaitsForStoppedFeedback() {
     fresh(); command("@1 moveby 100\n");
-    for(unsigned i=0;i<7;++i) simpleReadStep();
+    for(unsigned i=0;i<5;++i) simpleReadStep();
     simpleReadStep(4); // ARRIVED flag with residual speed is not stationary.
     assert(app->simple.view.phase==Probe::SimpleMotionPhase::STATE);
-    assert(app->simple.view.pending && !app->simple.view.moveAdmitted && hardware.writes==8);
-    prepareSimple(); assert(app->simple.view.moveAdmitted && hardware.writes==12);
+    assert(app->simple.view.pending && !app->simple.view.moveAdmitted && hardware.writes==6);
+    prepareSimple(); assert(app->simple.view.moveAdmitted && hardware.writes==8);
     completeSimple(); assert(app->simple.view.ok);
 
     fresh(); command("@1 moveby 100\n");
-    for(unsigned i=0;i<7;++i) simpleReadStep();
+    for(unsigned i=0;i<5;++i) simpleReadStep();
     simpleReadStep(4);
     app->simple.deadlineUs=hardware.time;
     serviceSimpleMotion(*app,hardware.time); pump(1000);
-    assert(!app->simple.view.pending && !app->simple.view.moveAdmitted && hardware.writes==8);
+    assert(!app->simple.view.pending && !app->simple.view.moveAdmitted && hardware.writes==6);
 }
 void testRetainedChildAndBlockedTerminal() {
     fresh(); command("@1 moveby 100\n"); prepareSimple();
@@ -612,7 +605,7 @@ void testRetainedChildAndBlockedTerminal() {
 }
 void testBoundsAndUncertainResultNotReplayed() {
     fresh(); command("@1 moveby 2147483648\n"); prepareSimple(); pump(1000);
-    assert(!app->simple.view.moveAdmitted && hardware.writes==9);
+    assert(!app->simple.view.moveAdmitted && hardware.writes==7);
     fresh(); command("@1 moveby 100\n"); prepareSimple();
     const auto child=app->simple.view.moveOperationId;
     moveStep(child); waitTx(child);
@@ -761,7 +754,7 @@ void testConvenienceRoundingUsesSharedPreparation() {
         assert(v.roundingError>=-0.5 && v.roundingError<=0.5);
         if (!item.target) {
             assert(v.ok && v.alreadyAtTarget && !v.moveAdmitted);
-            assert(hardware.writes==9); // CONFIG + STATE + profile reads only.
+            assert(hardware.writes==7); // CONFIG + STATE + profile reads only.
         } else {
             assert(v.moveAdmitted && v.move->prepared.effectiveNative==item.target);
             assert(v.move->request.position.rounding==Rounding::NEAREST);
@@ -816,7 +809,7 @@ void testDefaultPositionBoundary() {
     for (const char* settings : {"speed 2001\n", "accel 99\n", "decel 99\n"}) {
         fresh(); command(settings); command("moveby 90 deg\n"); prepareSimple(); pump(1000);
         assert(!app->simple.view.ok && !app->simple.view.moveAdmitted);
-        assert(hardware.writes==9); // Only prerequisite reads, no stage/start.
+        assert(hardware.writes==7); // Only prerequisite reads, no stage/start.
         assert(app->simple.view.status.detail==static_cast<int>(MoveError::OPERATING_LIMIT));
         assert(Serial.output.find("operating limits")!=std::string::npos || Serial.output.find("RPM/subdivision limit")!=std::string::npos);
         command("speed 60\naccel 100\ndecel 100\nmoveby 90 deg\n"); prepareSimple(); completeSimple();

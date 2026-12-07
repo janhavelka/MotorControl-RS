@@ -874,7 +874,7 @@ void testStateRoutesCacheAndPolling() {
     fake.blocked = false; assert(console.serviceOutput());
     Ess::ReadContext context = typedContext(true, 100);
     assert(Ess::prepareState(context, context.target, 100, context.startedUs, context.deadlineUs, context.activeSerial));
-    for (unsigned i = 0; i < 3; ++i) completeTypedStep(context);
+    completeTypedStep(context); // One 0x0006/7 request.
     assert(console.reportRead(1, 100, context));
     fake.contains("\"state_blocks\":[{\"block\":0"); fake.contains("\"released\":true,\"enabled\":false");
     fake.contains("\"unknown_motion_bits\":65408"); fake.contains("\"raw_encoder_counts\":null");
@@ -882,7 +882,7 @@ void testStateRoutesCacheAndPolling() {
     Probe::StateCache cache;
     for (uint8_t i = 0; i < 3; ++i) {
         Probe::stateAttempt(cache, context.target, 100, i, context.startedUs);
-        Probe::stateResult(cache, context, i, context.observations[i].attemptedUs);
+        Probe::stateResult(cache, context, i, context.observations[0].attemptedUs);
     }
     for (auto& block : cache.blocks) {
         block.lastAttemptTarget = context.target; block.lastAttemptOperationId = UINT32_MAX;

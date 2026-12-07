@@ -505,6 +505,14 @@
 
 ### Changed
 
+- `prepareState` reads the state in one FC03 `0x0006/7` request (19-byte
+  reply) instead of `0x0006/2`, `0x0008/2` and `0x000A/3`. `StateBlock`,
+  `STATE_BLOCK_COUNT` and `getStateBlock` keep their API; the three blocks
+  share one provenance. Only a complete successful read publishes blocks; a
+  failed read no longer publishes the blocks of earlier steps, and the console
+  cache keeps all previous values. Persistence still checks alarm and motion
+  from the first two words. A `read state` or monitor poll is one bus
+  transaction, and the bench tools check the new window.
 - Period A complexity review (internal simplification, no behavior change: the same
   console commands, output lines, error texts, wire frames and public API under
   `include/`). The position arm calls the shared `armPreflight`; the three arm kinds

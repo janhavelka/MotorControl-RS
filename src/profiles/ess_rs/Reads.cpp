@@ -21,8 +21,7 @@ bool validTuple(const ActiveSerialTuple& tuple) {
 }
 uint8_t steps(ReadKind kind) {
     switch (kind) {
-    case ReadKind::IDENTITY: case ReadKind::VELOCITY_PARAMETERS: case ReadKind::HOMING_PARAMETERS: return 1;
-    case ReadKind::STATE: return 3;
+    case ReadKind::IDENTITY: case ReadKind::STATE: case ReadKind::VELOCITY_PARAMETERS: case ReadKind::HOMING_PARAMETERS: return 1;
     case ReadKind::CONFIG: return 5;
     }
     return 0;
@@ -37,13 +36,9 @@ bool window(ReadKind kind, uint8_t step, uint16_t& first, uint16_t& count) {
     if (kind == ReadKind::IDENTITY && step == 0) {
         first = Registers::DRIVER_MODEL; count = 4; return true;
     }
-    if (kind == ReadKind::STATE) {
-        switch (step) {
-        case 0: first = Registers::ERROR_CODE; count = 2; return true;
-        case 1: first = Registers::INPUT_STATUS; count = 2; return true;
-        case 2: first = Registers::CURRENT_POSITION; count = 3; return true;
-        default: return false;
-        }
+    if (kind == ReadKind::STATE && step == 0) {
+        // 0x0006..0x000C: alarm, motion, inputs, outputs, position pair, speed.
+        first = Registers::ERROR_CODE; count = 7; return true;
     }
     if (kind != ReadKind::CONFIG) return false;
     switch (step) {
@@ -296,15 +291,16 @@ Status getConfig(const ReadContext& context, ConfigObservation& output) noexcept
     return Ok();
 }
 Status getStateBlock(const ReadContext& context, uint8_t block, StateObservation& output) noexcept {
-    if (context.kind != ReadKind::STATE) return invalid(ReadError::WRONG_KIND, "wrong read operation kind");
-    if (block >= STATE_BLOCK_COUNT || block >= context.completedSteps)
-        return invalid(ReadError::NOT_COMPLETE, "state block is unavailable");
-    uint16_t values[5] = {};
-    const Status parsed = words(context, block, values, 5); if (!parsed) return parsed;
+    const Status ready = publishable(context, ReadKind::STATE); if (!ready) return ready;
+    if (block >= STATE_BLOCK_COUNT) return invalid(ReadError::NOT_COMPLETE, "state block is unavailable");
+    uint16_t all[7] = {};
+    const Status parsed = words(context, 0, all, 7); if (!parsed) return parsed;
+    static const uint8_t OFFSET[STATE_BLOCK_COUNT] = {0, 2, 4};
+    const uint16_t* values = all + OFFSET[block];
     StateObservation state;
     state.target = context.target; state.operationId = context.operationId;
     state.configOperationId = context.configOperationId; state.block = static_cast<StateBlock>(block);
-    state.provenance = context.observations[block];
+    state.provenance = context.observations[0];
     if (block == static_cast<uint8_t>(StateBlock::MOTION)) {
         state.rawAlarm = values[0]; state.rawMotion = values[1];
         state.alarmKnown = values[0] <= 3 || values[0] == 5;

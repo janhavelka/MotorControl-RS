@@ -118,7 +118,7 @@ void homeQualified() {
     readReply(config, words({3, 4000})); pump(64);
     assert(app->configuration.operationId == config && releaseOperation(config));
     command("@91 read state\n"); const uint32_t state = latest();
-    readReply(state, words({0, 1})); readReply(state, words({0, 0})); readReply(state, words({0, 0, 0})); pump(64);
+    readReply(state, words({0, 1, 0, 0, 0, 0, 0})); pump(64);
     assert(releaseOperation(state));
     uint32_t parameters = 0; assert(submitHomingParameterRead(parameters));
     readReply(parameters, words({7, 3, 60, 30, 100, 0, 0})); pump(64);
@@ -421,8 +421,8 @@ void sameContextDelayedReply() {
     command("@4 read state\n"); const auto second = latest(); waitTx(second);
     assert(hardware.tx == frame && hardware.writes == writes + 1);
     // The first request's late reply arrives now; nothing separates it from the second's.
-    readReply(second, words({0, 1}));
-    assert(view(second).typedRead->step == 1 && view(second).pending);
+    readReply(second, words({0, 1, 0, 0, 0, 0, 0}));
+    assert(view(second).typedRead->state == ReadState::SUCCEEDED && view(second).typedRead->completedSteps == 1);
     assert(view(first).typedRead->state == ReadState::FAILED && view(first).typedRead->step == failed.step);
 }
 // An explicit recover arriving after a stop was queued holds that stop too.
@@ -531,9 +531,10 @@ void cancelAndMonitorOffDoNotInterlock() {
     command("@61 cancel " + std::to_string(read) + "\n");
     assert(said("\"result\":\"done\"") || said("\"result\":\"accepted\""));
     assert(app->owner.active());
-    deliver(words({0, 1}));
+    deliver(words({0, 1, 0, 0, 0, 0, 0}));
     for (unsigned i = 0; i < 25000 && view(read).pending; ++i) step();
-    assert(!view(read).pending && view(read).typedRead->outcome == ReadOutcome::CANCELLED);
+    // The in-flight request was the whole read; cancel stops only unsent work.
+    assert(!view(read).pending && view(read).typedRead->outcome == ReadOutcome::SUCCESS);
     assert(!app->owner.needsRecovery());
     const auto stopping = accepted("@62 stop fast");
     assert(!findRecord(*app, stopping)->stopHeld);
@@ -549,7 +550,7 @@ void cancelAndMonitorOffDoNotInterlock() {
     assert(app->owner.txAccepted(request));
     command("@64 monitor off\n"); assert(said("\"enabled\":false"));
     assert(app->owner.active() && !app->owner.needsRecovery());
-    deliver(words({0, 1}));
+    deliver(words({0, 1, 0, 0, 0, 0, 0}));
     pump(3000);
     assert(!app->owner.needsRecovery() && !monitored.operationId);
     const auto afterMonitor = accepted("@65 stop fast");

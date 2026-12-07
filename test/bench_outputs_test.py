@@ -16,9 +16,8 @@ import bench_scenarios as scenarios  # noqa: E402
 
 
 def state_reply(operation, start, motion=0, outputs_bits=0, alarm=0, speed=0):
-    """A `read state` terminal in the console's shape (three read steps)."""
-    steps = [{"first": first, "attempted_us": start + 25000 * i, "latest_us": start + 25000 * i + 9000}
-             for i, first in enumerate((6, 8, 10))]
+    """A `read state` terminal in the console's shape (one 0x0006/7 step)."""
+    steps = [{"first": 6, "attempted_us": start, "latest_us": start + 9000}]
     return {"ok": True, "operation_id": operation, "address": 4, "steps": steps, "state_blocks": [
         {"block": 0, "raw_motion": motion, "raw_alarm": alarm},
         {"block": 1, "raw_outputs": outputs_bits, "raw_inputs": 0},
@@ -45,7 +44,7 @@ class SampleTest(unittest.TestCase):
         s = outputs.state_sample(state_reply(7, 1000, motion=5, outputs_bits=1, alarm=0, speed=60))
         self.assertEqual((s["motion"], s["outputs"], s["speed"]), (5, 1, 60))
         self.assertEqual(s["windows"]["motion"], [1000, 10000])
-        self.assertEqual(s["windows"]["outputs"], [26000, 35000])
+        self.assertEqual(s["windows"]["outputs"], [1000, 10000])
         self.assertIsNone(outputs.state_sample({"ok": False}))
         self.assertIsNone(outputs.state_sample({"ok": True, "steps": []}))
         self.assertEqual(outputs.sample_value(s, ("motion", outputs.RUNNING)), 1)
@@ -53,9 +52,9 @@ class SampleTest(unittest.TestCase):
         self.assertEqual(outputs.sample_value(outputs.state_sample(state_reply(8, 0, motion=24)), ("alarm",)), 1)
 
     def test_transitions_and_overlapping_brackets(self):
-        samples = [outputs.state_sample(state_reply(1, 0, outputs_bits=0)),
-                   outputs.state_sample(state_reply(2, 100000, outputs_bits=1)),
-                   outputs.state_sample(state_reply(3, 200000, outputs_bits=1))]
+        samples = [outputs.state_sample(state_reply(1, 25000, outputs_bits=0)),
+                   outputs.state_sample(state_reply(2, 125000, outputs_bits=1)),
+                   outputs.state_sample(state_reply(3, 225000, outputs_bits=1))]
         found = outputs.transitions(samples, ("outputs", 1))
         self.assertEqual(len(found), 1)
         self.assertEqual((found[0]["earliest_us"], found[0]["latest_us"]), (25000, 134000))

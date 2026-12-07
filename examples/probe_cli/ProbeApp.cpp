@@ -1361,9 +1361,12 @@ Rtu::BusAdmission admitStep(App& a, App::Record& record, uint64_t sampled) {
     const auto admitted = a.owner.admit(request, sampled, record.requestId);
     if (admitted == Rtu::BusAdmission::ACCEPTED && record.read.kind == ESS::ReadKind::STATE) {
         auto* member = record.groupChild ? groupMember(a, record.read.target.address) : nullptr;
-        if (!record.groupChild) Probe::stateAttempt(a.stateCache, record.read.target, record.read.operationId, record.read.step, sampled);
-        else if (member && Probe::sameTarget(member->axis.target, record.read.target))
-            Probe::stateAttempt(member->state, record.read.target, record.read.operationId, record.read.step, sampled);
+        // The one state request carries every block.
+        for (uint8_t block = 0; block < ESS::STATE_BLOCK_COUNT; ++block) {
+            if (!record.groupChild) Probe::stateAttempt(a.stateCache, record.read.target, record.read.operationId, block, sampled);
+            else if (member && Probe::sameTarget(member->axis.target, record.read.target))
+                Probe::stateAttempt(member->state, record.read.target, record.read.operationId, block, sampled);
+        }
     }
     return admitted;
 }
@@ -3259,7 +3262,6 @@ void advanceReads(App& a, uint64_t sampled) {
         if (!record.operationId || record.kind != App::OperationKind::TYPED_READ || record.read.state != ReadState::ACTIVE) continue;
         if (record.requestId.owner) {
             const auto* result = a.owner.result(record.requestId); if (!result) continue;
-            const uint8_t block = record.read.step;
             const auto kind = result->transport.reason == Rtu::Reason::FRAME ? ReadEventKind::FRAME :
                 result->transport.reason == Rtu::Reason::REQUEST_DEADLINE ||
                 result->outcome == Rtu::Outcome::QUEUE_EXPIRED || result->outcome == Rtu::Outcome::DISPATCH_EXPIRED ? ReadEventKind::DEADLINE :
@@ -3277,47 +3279,54 @@ void advanceReads(App& a, uint64_t sampled) {
                 if (!ESS::advanceRead(record.read, failed, sampled)) continue;
             }
             observeCommunication(a, *result);
-            reconcileMemberState(a, record, block, sampled);
-            if (record.groupChild) {
-                // Member reads publish into the member's own cache only.
-                auto* member = groupMember(a, record.read.target.address);
-                if (record.read.kind == ESS::ReadKind::STATE && member &&
-                    Probe::sameTarget(member->axis.target, record.read.target) &&
-                    record.configurationGeneration == member->axis.generation) {
-                    Probe::stateResult(member->state, record.read, block, result->transport.startedUs);
-                }
-            } else {
+            if (!record.groupChild) {
                 reconcileConfigRead(a, record, sampled);
                 reconcileVelocityParameters(a, record);
                 reconcileHomingParameters(a, record);
             }
-            if (!record.groupChild && record.read.kind == ESS::ReadKind::STATE && record.configurationGeneration == a.axis.generation) {
-                const auto& previous = a.stateCache.blocks[static_cast<uint8_t>(block)];
-                const auto& reference = a.coordinateReference;
-                const bool hadPosition = Probe::current(previous, a.axis.target) && previous.value.pairKnown &&
-                    (!reference.nativeKnown || previous.observedLatestUs >= reference.observedUs);
-                const auto previousPosition = previous.value.rawPosition;
-                const auto previousSuccess = previous.observedLatestUs;
-                const auto before = previous;
-                Probe::stateResult(a.stateCache, record.read, block, result->transport.startedUs);
-                if (block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) &&
-                    a.stateCache.blocks[block].observedEarliestUs != before.observedEarliestUs) a.previousFeedback = before;
-                const auto& current = a.stateCache.blocks[static_cast<uint8_t>(block)];
-                // Homing's correlated zero replaces older feedback as the baseline.
-                // Zero/nonzero is order/sign neutral; no unresolved pair conversion
-                // is needed to detect departure from that qualified zero witness.
-                const bool leftZero = reference.nativeKnown && reference.nativePosition == 0 &&
-                    current.observedLatestUs >= reference.observedUs &&
-                    (current.value.rawPositionWords[0] || current.value.rawPositionWords[1]);
-                if (block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) && Probe::current(current, a.axis.target) &&
-                    current.observedLatestUs > previousSuccess &&
-                    ((hadPosition && current.value.pairKnown && current.value.rawPosition != previousPosition) || leftZero) && coordinateKnowledge(a) &&
-                    !a.bootCoordinates && !a.motionObservationPending && !triggeredMotion(a, a.axis.target.address)) invalidateAxis(a);
-                // The standalone RAM zero is a fixed counter offset. Enabled
-                // feedback changes (including servo settling/quantization) do
-                // not reset that counter. Release, unexpected running, clear,
-                // configuration changes and unresolved encoding still invalidate
-                // through their evidence paths; homed references stay strict.
+            // The one state request carries every block; harvest them in StateBlock order.
+            const uint8_t blocks = record.read.kind == ESS::ReadKind::STATE ? ESS::STATE_BLOCK_COUNT : 0;
+            for (uint8_t block = 0; block < blocks; ++block) {
+                reconcileMemberState(a, record, block, sampled);
+                if (record.groupChild) {
+                    // Member reads publish into the member's own cache only.
+                    auto* member = groupMember(a, record.read.target.address);
+                    if (member && Probe::sameTarget(member->axis.target, record.read.target) &&
+                        record.configurationGeneration == member->axis.generation) {
+                        Probe::stateResult(member->state, record.read, block, result->transport.startedUs);
+                    }
+                }
+                if (!record.groupChild && record.configurationGeneration == a.axis.generation) {
+                    const auto& previous = a.stateCache.blocks[static_cast<uint8_t>(block)];
+                    const auto& reference = a.coordinateReference;
+                    const bool hadPosition = Probe::current(previous, a.axis.target) && previous.value.pairKnown &&
+                        (!reference.nativeKnown || previous.observedLatestUs >= reference.observedUs);
+                    const auto previousPosition = previous.value.rawPosition;
+                    const auto previousSuccess = previous.observedLatestUs;
+                    const auto before = previous;
+                    Probe::stateResult(a.stateCache, record.read, block, result->transport.startedUs);
+                    if (block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) &&
+                        a.stateCache.blocks[block].observedEarliestUs != before.observedEarliestUs) a.previousFeedback = before;
+                    const auto& current = a.stateCache.blocks[static_cast<uint8_t>(block)];
+                    // Homing's correlated zero replaces older feedback as the baseline.
+                    // Zero/nonzero is order/sign neutral; no unresolved pair conversion
+                    // is needed to detect departure from that qualified zero witness.
+                    const bool leftZero = reference.nativeKnown && reference.nativePosition == 0 &&
+                        current.observedLatestUs >= reference.observedUs &&
+                        (current.value.rawPositionWords[0] || current.value.rawPositionWords[1]);
+                    if (block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) && Probe::current(current, a.axis.target) &&
+                        current.observedLatestUs > previousSuccess &&
+                        ((hadPosition && current.value.pairKnown && current.value.rawPosition != previousPosition) || leftZero) && coordinateKnowledge(a) &&
+                        !a.bootCoordinates && !a.motionObservationPending && !triggeredMotion(a, a.axis.target.address)) invalidateAxis(a);
+                }
+            }
+            // The standalone RAM zero is a fixed counter offset. Enabled
+            // feedback changes (including servo settling/quantization) do
+            // not reset that counter. Release, unexpected running, clear,
+            // configuration changes and unresolved encoding still invalidate
+            // through their evidence paths; homed references stay strict.
+            if (!record.groupChild && record.read.kind == ESS::ReadKind::STATE &&
+                record.configurationGeneration == a.axis.generation) {
                 if (record.read.state == ReadState::SUCCEEDED && a.motionObservationPending) {
                     const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
                     const auto& feedback = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::FEEDBACK)];

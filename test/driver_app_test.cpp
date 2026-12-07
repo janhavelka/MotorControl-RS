@@ -86,7 +86,7 @@ void qualify() {
     }
     uint32_t state = 0;
     assert(host(app).startTypedRead(app,71,1,ESS::ReadKind::STATE,state) == Probe::Action::OK);
-    configReply(state,words({0,1})); configReply(state,words({0,0})); configReply(state,words({0,0,0}));
+    configReply(state,words({0,1,0,0,0,0,0}));
     for (uint8_t terminal = 0; terminal < 4; ++terminal) {
         IoQualification facts;
         assert(inspectIoQualification(1,terminal,IoPurpose::CONFIGURE,facts));

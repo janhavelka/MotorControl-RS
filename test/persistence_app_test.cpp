@@ -57,7 +57,7 @@ void baseline() {
     const auto identity = typed(ESS::ReadKind::IDENTITY); readReply(identity, words({0x4EEA, 0x0029, 1, 0}));
     configuration();
     const auto state = typed(ESS::ReadKind::STATE);
-    readReply(state, words({0, 1})); readReply(state, words({0, 0})); readReply(state, words({0, 0, 0})); pump();
+    readReply(state, words({0, 1, 0, 0, 0, 0, 0})); pump();
     assert(app->identity.operationId == identity);
     assert(app->stateCache.blocks[0].valid && !app->stateCache.blocks[0].value.running);
 }
@@ -119,7 +119,7 @@ void verify(uint16_t custom = 0) {
     reply(words({0x4EEA, 0x0029, 1, 0}));
     reply(words({0, 400})); reply(words({custom, 0, 0})); reply(words({1, 0, 0}));
     reply(words({0, 0, 0, 0, 0})); reply(words({0, 4000}));
-    reply(words({0, 1})); reply(words({0, 0})); reply(words({0, 0, 0}));
+    reply(words({0, 1, 0, 0, 0, 0, 0}));
     assert(!inspect().pending);
 }
 void snapshot(uint16_t custom = 0, uint8_t address = 1, uint16_t baud = 0, uint16_t active = 0) {
@@ -127,7 +127,7 @@ void snapshot(uint16_t custom = 0, uint8_t address = 1, uint16_t baud = 0, uint1
     reply(words({0x4EEA, 0x0029, static_cast<uint16_t>(active ? active : address), 0}, address));
     reply(words({0, 400}, address)); reply(words({custom, baud, 0}, address)); reply(words({1, 0, 0}, address));
     reply(words({0, 0, 0, 0, 0}, address)); reply(words({0, 4000}, address));
-    reply(words({0, 1}, address)); reply(words({0, 0}, address)); reply(words({0, 0, 0}, address));
+    reply(words({0, 1, 0, 0, 0, 0, 0}, address));
     assert(!inspect().pending && app->persistenceBaselineKnown);
 }
 void recoverHost() {
@@ -203,8 +203,8 @@ void quietTimeBeforeVerification() {
     reply(words({0x4EEA, 0x0029, 1, 0}));
     reply(words({0, 400})); reply(words({0, 0, 0})); reply(words({1, 0, 0}));
     reply(words({0, 0, 0, 0, 0})); reply(words({0, 4000}));
-    reply(words({0, 1})); reply(words({0, 0})); reply(words({0, 0, 0}));
-    assert(!inspect().pending && app->persistence.liveReadbackKnown && hardware.writes == writes + 9);
+    reply(words({0, 1, 0, 0, 0, 0, 0}));
+    assert(!inspect().pending && app->persistence.liveReadbackKnown && hardware.writes == writes + 7);
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
 void exclusionAndUnconfirmedReply() {
@@ -242,7 +242,7 @@ void lostReplyRetainsBackup() {
     assert(command(Kind::FINISH) != Probe::Action::OK);
     recoverHost(); assert(app->commissioningLease == lease && hardware.writes == count);
     assert(command(Kind::FINISH) != Probe::Action::OK);
-    verify(); assert(app->persistence.uncertain && hardware.writes == count + 9);
+    verify(); assert(app->persistence.uncertain && hardware.writes == count + 7);
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
 void failedVerificationDoesNotReplaceBefore() {
@@ -294,7 +294,7 @@ void completedInvocationCannotReuseOldBaseline() {
 }
 void readOnlySnapshotAndInvocationBudget() {
     fresh(); snapshot();
-    assert(app->persistenceInvocations == 0 && hardware.writes == 9 && inspect().owned);
+    assert(app->persistenceInvocations == 0 && hardware.writes == 7 && inspect().owned);
     assert(command(Kind::FINISH) == Probe::Action::OK && !inspect().owned);
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         snapshot(); begin(); reply(); verify();
@@ -369,7 +369,7 @@ void historicalCommunicationCannotFinishNewLease() {
     reply(words({0x4EEA, 0x0029, 1, 0}));
     reply(words({0, 400})); reply(words({0, 0, 0})); reply(words({1, 0, 0}));
     reply(words({0, 0, 0, 0, 0})); reply(words({0, 4000}));
-    reply(words({0, 1})); reply(words({0, 0})); reply(words({0, 0, 0}));
+    reply(words({0, 1, 0, 0, 0, 0, 0}));
     begin(); reply(); const auto lease = app->commissioningLease;
     assert(communicationCommand(Probe::CommunicationCommandKind::FINISH) != Probe::Action::OK);
     assert(app->owner.commissioningOwned() && app->commissioningLease == lease);
@@ -467,7 +467,7 @@ void verifyAt(uint16_t baud, uint8_t address = 1) {
     reply(words({0x4EEA, 0x0029, address, 0}, address));
     reply(words({0, 400}, address)); reply(words({0, baud, 0}, address)); reply(words({1, 0, 0}, address));
     reply(words({0, 0, 0, 0, 0}, address)); reply(words({0, 4000}, address));
-    reply(words({0, 1}, address)); reply(words({0, 0}, address)); reply(words({0, 0, 0}, address));
+    reply(words({0, 1, 0, 0, 0, 0, 0}, address));
     assert(!inspect().pending);
 }
 // V2-Q1 (item 7): the exact D1/C2 order with the save under the open
@@ -512,7 +512,7 @@ void handoffLostSaveReplyAndReturn() {
     assert(command(Kind::FINISH) == Probe::Action::OK && app->owner.commissioningOwned());
     assert(baudCommand(Probe::CommunicationCommandKind::SELECT_REQUESTED) == Probe::Action::OK); changeCharacter();
     assert(baudCommand(Probe::CommunicationCommandKind::SELECT_BEFORE) == Probe::Action::OK); changeCharacter();
-    assert(app->serial.active.baud == 115200 && hardware.writes == count + 9);
+    assert(app->serial.active.baud == 115200 && hardware.writes == count + 7);
     assert(baudCommand(Probe::CommunicationCommandKind::FINISH) == Probe::Action::RECOVERY_REQUIRED);
     assert(baudCommand(Probe::CommunicationCommandKind::CONFIRM_BEFORE) == Probe::Action::OK); communicationReply(words({1}));
     assert(baudCommand(Probe::CommunicationCommandKind::FINISH) == Probe::Action::OK && app->serial.active.baud == 115200);
@@ -580,7 +580,7 @@ void nodeRestoreRefusals() {
     assert(command(Kind::FINISH) == Probe::Action::OK);
     snapshot(2, 2); // 0x0013 equals the address: 0x0002 cannot show the switches.
     assert(named(node(Node::RESTORE, 0, source), "dip_not_governing"));
-    assert(hardware.writes == writes + 18 && !app->node.request.owner && !app->node.view.restore.attempted);
+    assert(hardware.writes == writes + 14 && !app->node.request.owner && !app->node.view.restore.attempted);
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
 }

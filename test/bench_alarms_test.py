@@ -28,8 +28,7 @@ def silent_move():
 
 
 def state(start_us, ok=True, motion=24, alarm=5, position=(0, 100)):
-    steps = [{"first": first, "attempted_us": start_us + 9000 * i, "latest_us": start_us + 9000 * i + 8000}
-             for i, first in enumerate((6, 8, 10))]
+    steps = [{"first": 6, "attempted_us": start_us, "latest_us": start_us + 8000}]
     if not ok:
         return {"ok": False, "outcome": "transport_error", "steps": [{"first": 6, "attempted_us": start_us,
                                                                        "delivered_us": start_us + 200_000}]}
@@ -85,9 +84,9 @@ class BracketTest(unittest.TestCase):
                  alarms.read_window(state(ACK_US + 2_000_000))]
         b = alarms.silence_bracket(poll, reads)
         self.assertEqual(b["last_silent_us"], ACK_US + 1_400_000)
-        self.assertEqual(b["first_answer_us"], ACK_US + 1_700_000 + 26_000)
-        self.assertEqual(b["end_after_ack_ms"], [1400.0, 1726.0])
-        self.assertEqual(b["duration_ms"], [1170.0, 1726.0])
+        self.assertEqual(b["first_answer_us"], ACK_US + 1_700_000 + 8_000)
+        self.assertEqual(b["end_after_ack_ms"], [1400.0, 1708.0])
+        self.assertEqual(b["duration_ms"], [1170.0, 1708.0])
         edges = [{"at_us": ACK_US - 5, "active": False}, {"at_us": ACK_US + 1_080_000, "active": False}]
         self.assertEqual(alarms.edge_in(edges, False, b["ack_us"], b["first_answer_us"])["at_us"], ACK_US + 1_080_000)
         self.assertIsNone(alarms.edge_in(edges, True, b["ack_us"], b["first_answer_us"]))

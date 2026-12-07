@@ -96,7 +96,7 @@ void readConfig(uint16_t subdivision = 1000, uint16_t originFunction = 0) {
 }
 void readState(uint16_t motion = 1, uint16_t inputs = 0) {
     command("@92 read state"); const auto id = app->latestOperationId;
-    exchange(words({0, motion})); exchange(words({inputs, 0})); exchange(words({0, 0, 0}));
+    exchange(words({0, motion, inputs, 0, 0, 0, 0}));
     command("@93 release " + std::to_string(id));
 }
 void readHome(uint16_t method, uint16_t search = 60, uint16_t returning = 30, uint16_t ramp = 100, uint16_t auxiliary = 7, uint16_t offsetLow = 0) {
@@ -422,7 +422,7 @@ void positionClearBindingAndRevocation() {
     fresh(); readConfig(); readState(); assert(installPositionClearQualification());
     command("@7 read state"); const auto read = app->latestOperationId;
     assert(revokePositionClearQualification());
-    exchange(words({0, 1})); exchange(words({0, 0})); exchange(words({0, 0, 0}));
+    exchange(words({0, 1, 0, 0, 0, 0, 0}));
     command("@8 release " + std::to_string(read));
     assert(!inspectPositionClearQualification(facts, valid));
     command("@9 position-clear"); saying("\"result\":\"qualification_required\""); noNewFrames();
@@ -454,7 +454,7 @@ void positionClearWaitsForNewReadEvidence() {
         const auto clear = app->latestOperationId;
         assert(findRecord(*app, clear)->kind == App::OperationKind::ACTION);
         assert(!app->owner.txAccepted(findRecord(*app, clear)->requestId));
-        exchange(configuration ? words({0, 2000}) : words({0, 4}));
+        exchange(configuration ? words({0, 2000}) : words({0, 4, 0, 0, 0, 0, 0}));
         Probe::ResultView result; assert(lookup(app, clear, result) && !result.pending);
         assert(result.actionContext->outcome == ActionOutcome::CANCELLED &&
             result.actionContext->execution == ActionExecution::NOT_TRANSMITTED);

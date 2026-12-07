@@ -35,16 +35,18 @@ void configWords(const RawConfig& c, uint16_t* w) {
     for (uint8_t i = 0; i < 4; ++i) w[9 + i] = c.inputFunctions[i];
     w[13] = c.algorithm; w[14] = c.encoderResolution;
 }
+// Checks one retained read step; compares its first `compared` words (all if 0).
 bool source(const ReadStepObservation& e, const ReadTarget& t, uint16_t first, uint16_t n,
-            const uint16_t* expected, uint64_t now, uint64_t age, uint64_t after, uint64_t& freshUntil) {
+            const uint16_t* expected, uint64_t now, uint64_t age, uint64_t after, uint64_t& freshUntil,
+            uint16_t compared = 0) {
     if (!e.qualified || !e.status || e.frameError != FrameError::NONE || e.event != ReadEventKind::FRAME ||
         e.first != first || e.count != n || e.length != e.receivedLength || e.length > READ_MAX_REPLY_BYTES ||
         e.txAccepted != READ_REQUEST_LEN || e.executionUnknown || e.attemptedUs < after ||
         e.attemptedUs > e.earliestUs || e.earliestUs > e.latestUs || e.latestUs > e.deliveredUs ||
         e.deliveredUs > now || !evidenceAgeValid(e.attemptedUs, now, age)) return false;
-    uint16_t words[5] = {}; std::size_t count = 0;
-    if (!parseRegisters(e.raw, e.length, t.address, n, words, 5, count)) return false;
-    for (uint16_t i = 0; i < n; ++i) if (words[i] != expected[i]) return false;
+    uint16_t words[7] = {}; std::size_t count = 0;
+    if (!parseRegisters(e.raw, e.length, t.address, n, words, 7, count)) return false;
+    for (uint16_t i = 0; i < (compared ? compared : n); ++i) if (words[i] != expected[i]) return false;
     const uint64_t end = evidenceAgeDeadline(e.attemptedUs, age);
     if (end < freshUntil) freshUntil = end;
     return true;
@@ -67,8 +69,9 @@ Status snapshots(const ReadTarget& t, const ActiveSerialTuple& serial,
             return invalid(PersistenceError::STALE_EVIDENCE, "configuration provenance invalid or stale");
         offset = static_cast<uint8_t>(offset + counts[i]);
     }
+    // The state read is one 0x0006/7 reply; alarm and motion are its first two words.
     const uint16_t motionWords[] = {stationary.rawAlarm, stationary.rawMotion};
-    if (!source(stationary.provenance, t, Registers::ERROR_CODE, 2, motionWords, now, age, after, freshUntil))
+    if (!source(stationary.provenance, t, Registers::ERROR_CODE, 7, motionWords, now, age, after, freshUntil, 2))
         return invalid(PersistenceError::STALE_EVIDENCE, "stationary provenance invalid or stale");
     if (stationary.rawAlarm || (stationary.rawMotion & ~uint16_t(0x0073)))
         return invalid(PersistenceError::STATIONARY_REQUIRED, "fresh known alarm-free stopped state required");

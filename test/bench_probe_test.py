@@ -244,9 +244,7 @@ def typed_terminal(request_id, kind):
     ) if kind == "velocity_parameters" else (
         ((0x30, 7), "0103003000070407", "01030E00070018003C001E00641234ABCDEE29"),
     ) if kind == "homing_parameters" else (
-        ((6, 2), "010300060002240A", "010304000080115BFF"),
-        ((8, 2), "01030008000245C9", "010304A5F5000388CC"),
-        ((10, 3), "0103000A000325C9", "01030612345678FFFF03E2"),
+        ((6, 7), "010300060007E409", "01030E00008011A5F5000312345678FFFF8106"),
     ) if kind == "state" else (
         ((0x10, 2), "010300100002C5CE", "01030400010640A9A3"),
         ((0x13, 3), "010300130003F40E", "010306002A00020003D972"),
@@ -321,13 +319,13 @@ def cached_state(request_id, command="health"):
     if command == "status": item["uptime_ms"] = 5
     item.update(communication_known=True, communication_target=1, communication_address=1, communication_generation=9,
                 communication_earliest_us=1000, communication_latest_us=4050, communication_age_us=4000)
+    # Every block comes from the same 0x0006/7 reply and shares its provenance.
     for index, block in enumerate(item["state_blocks"]):
         block.update(valid=True, current=True, fresh=True, source="checked_rtu_register", target=1, address=1, generation=9,
-            operation_id=102, attempt_known=True, last_attempt_ok=True, last_attempt_us=1000 + index * 1000,
+            operation_id=102, attempt_known=True, last_attempt_ok=True, last_attempt_us=1000,
             last_attempt_target=1, last_attempt_address=1, last_attempt_generation=9, last_attempt_operation_id=102,
-            last_success_us=2050 + index * 1000, observed_earliest_us=1000 + index * 1000,
-            observed_latest_us=2050 + index * 1000, delivered_us=2100 + index * 1000,
-            age_us=4000 - index * 1000, value=values[index])
+            last_success_us=2050, observed_earliest_us=1000, observed_latest_us=2050, delivered_us=2100,
+            age_us=4000, value=values[index])
     item["state_blocks"][2].update(current_config_operation_id=90, interpretation_current=True)
     return item
 
@@ -560,8 +558,8 @@ class MoveSerial:
             if args[0] == "state":
                 # Campaign cleanup must prove zero speed separately from the
                 # non-running flag; the generic raw-decoder vector is 0xFFFF.
-                prefix = bytes.fromhex(terminal["steps"][2]["rx"])[:7] + b"\0\0"
-                terminal["steps"][2]["rx"] = (prefix + bench.wire_crc(prefix).to_bytes(2, "little")).hex()
+                prefix = bytes.fromhex(terminal["steps"][0]["rx"])[:15] + b"\0\0"
+                terminal["steps"][0]["rx"] = (prefix + bench.wire_crc(prefix).to_bytes(2, "little")).hex()
                 terminal["state_blocks"][2]["raw_speed"] = 0
             self.retained[request_id + 100] = terminal
             return encoded(reply(request_id, "read-" + args[0], result="accepted", operation_id=request_id + 100, address=1, read_kind=args[0])) + encoded(terminal)
@@ -1246,8 +1244,8 @@ class Framing(unittest.TestCase):
                 if command == "read" and args[0] == "state":
                     accepted, terminal = map(json.loads, response.splitlines())
                     speed = next(samples)
-                    prefix = bytes.fromhex(terminal["steps"][2]["rx"])[:7] + speed.to_bytes(2, "big")
-                    terminal["steps"][2]["rx"] = (prefix + bench.wire_crc(prefix).to_bytes(2, "little")).hex()
+                    prefix = bytes.fromhex(terminal["steps"][0]["rx"])[:15] + speed.to_bytes(2, "big")
+                    terminal["steps"][0]["rx"] = (prefix + bench.wire_crc(prefix).to_bytes(2, "little")).hex()
                     terminal["state_blocks"][2]["raw_speed"] = speed
                     device.retained[terminal["operation_id"]] = terminal
                     response = encoded(accepted) + encoded(terminal)
@@ -4795,7 +4793,7 @@ class Framing(unittest.TestCase):
     def test_state_unknown_configuration_and_alarm_remain_raw(self):
         def mutate(r):
             first = r["steps"][0]
-            data = bytes.fromhex("01030400048011")
+            data = bytes.fromhex("01030E00048011A5F5000312345678FFFF")
             first["rx"] = (data + bench.wire_crc(data).to_bytes(2, "little")).hex()
             r["state_blocks"][0].update(raw_alarm=4, alarm_known=False)
             r["decode_config"].update(operation_id=0, word_order_known=False, word_order=0, algorithm_known=False, algorithm=1)
@@ -4808,17 +4806,19 @@ class Framing(unittest.TestCase):
         self.assertEqual(result["state_blocks"][0]["raw_alarm"], 4)
         self.assertFalse(result["state_blocks"][2]["pair_known"])
 
-    def test_state_partial_failure_preserves_only_successful_blocks(self):
-        def mutate(r):
-            r.update(ok=False, state="failed", outcome="transport_error", status="ILLEGAL_VALUE", detail=11, completed_steps=2)
-            step = r["steps"][2]
-            step.update(event=1, status="ILLEGAL_VALUE", detail=11, qualified=False, earliest_us=0, latest_us=0,
-                        rx="", received_length=0, execution_unknown=True)
-            r["state_blocks"] = r["state_blocks"][:2]
-        console = self.session(TypedSerial(mutate))
+    def test_state_failure_publishes_no_blocks(self):
+        def failed(r, blocks):
+            r.update(ok=False, state="failed", outcome="transport_error", status="ILLEGAL_VALUE", detail=11, completed_steps=0)
+            r["steps"][0].update(event=1, status="ILLEGAL_VALUE", detail=11, qualified=False, earliest_us=0, latest_us=0,
+                                 rx="", received_length=0, execution_unknown=True)
+            r["state_blocks"] = r["state_blocks"][:blocks]
+        console = self.session(TypedSerial(lambda r: failed(r, 0)))
         result = console.command("read-state", address=1, timeout_s=0.1)
         self.assertFalse(result["ok"])
-        self.assertEqual(len(result["state_blocks"]), 2)
+        self.assertEqual(result["state_blocks"], [])
+        console = self.session(TypedSerial(lambda r: failed(r, 2)))
+        with self.assertRaisesRegex(bench.BenchError, "only a complete read publishes blocks"):
+            console.command("read-state", address=1, timeout_s=0.1)
 
     def test_action_invalidation_retains_raw_but_invalidates_current_cache(self):
         item = cached_state(2)
@@ -4936,7 +4936,8 @@ class Framing(unittest.TestCase):
             if command in ("status", "health") and not args:
                 cached = cached_state(request_id, command)
                 if latest:
-                    for block, step in zip(cached["state_blocks"], latest["steps"]):
+                    step = latest["steps"][0]
+                    for block in cached["state_blocks"]:
                         block["operation_id"] = block["last_attempt_operation_id"] = latest["operation_id"]
                         block["observed_earliest_us"] = step["attempted_us"]
                         block["age_us"] = cached["now_us"] - step["attempted_us"]
@@ -4967,7 +4968,8 @@ class Framing(unittest.TestCase):
                         if latest:
                             if fault == "missing":
                                 return encoded(reply(request_id, command, uptime_ms=5, readiness="unknown"))
-                            for block, step in zip(cached["state_blocks"], latest["steps"]):
+                            step = latest["steps"][0]
+                            for block in cached["state_blocks"]:
                                 block["operation_id"] = latest["operation_id"] - (fault == "old")
                                 block["observed_earliest_us"] = step["attempted_us"]
                                 block["age_us"] = cached["now_us"] - step["attempted_us"]

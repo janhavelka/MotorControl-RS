@@ -509,15 +509,17 @@ A checked state read immediately before the trigger narrows this window but
 cannot close it. The route already decides on any newer checked sample, so an
 application that issues `read state` right before `position interrupt` gets the
 narrower window without new sequencing. The remaining race is then the time
-from the drive capturing that sample to the trigger frame reaching it. MOTION
-is the first of the three FC03 steps of `read state`, so the window holds the
-rest of that read (the IO and FEEDBACK transactions), the owner turnaround, the
-8-byte trigger frame (about 0.7 ms at 115200 baud) and the queue wait. On image
-N (`9147703`, 4 December 2026) a whole `read state` took 26.6-34.7 ms (median
-27.1 ms, 84 reads) and one 2-word FC03 owner transaction 6.1-6.3 ms, so the
-window is roughly 20-30 ms ([report](reports/2026-12-04_ess_core_gaps.md)).
-An earlier estimate here (19-byte reply plus trigger, about 2-3 ms) left out
-the two later steps. This is still far inside the 500 ms
+from the drive capturing that sample to the trigger frame reaching it. Since
+7 December 2026 `read state` is one FC03 `0x0006/7` request, so the window
+holds the rest of that one transaction (the 19-byte reply and its closure),
+the owner turnaround, the 8-byte trigger frame (about 0.7 ms at 115200 baud)
+and the queue wait. On image S a whole `read state` took 9.75-9.96 ms (18
+reads without raw debug), which bounds the part before the trigger
+([report](reports/2026-12-07_state_one_read.md)). Image N (`9147703`,
+4 December), with three requests per read, took 26.6-34.7 ms per read and
+gave a window of roughly 20-30 ms ([report](reports/2026-12-04_ess_core_gaps.md)).
+The 19-byte reply alone is about 1.7 ms at 115200; the rest of a read is
+owner and application time. This is still far inside the 500 ms
 replacement budget, against 83-184 ms since the last observer poll in the
 [standalone 03 runs](reports/2026-11-29_standalone_03_n05_evidence.md). The
 drive can still arrive inside it, and no sample can be newer than the last one

@@ -121,8 +121,7 @@ void checkedBaseline(int method = 35, bool oldHomed = false, uint16_t polarity =
     readReply(config,words({3,4000})); pump(64);
     assert(app->configuration.operationId == config && releaseOperation(config));
     command("@91 read state\n"); const uint32_t state = app->latestOperationId;
-    readReply(state,words({0,static_cast<uint16_t>(oldHomed ? 3 : 1)}));
-    readReply(state,words({inputs,0})); readReply(state,words({0,0,0})); pump(64);
+    readReply(state,words({0,static_cast<uint16_t>(oldHomed ? 3 : 1),inputs,0,0,0,0})); pump(64);
     assert(releaseOperation(state));
     uint32_t parameters = 0; assert(submitHomingParameterRead(parameters));
     readReply(parameters,words({7,static_cast<uint16_t>(method),60,30,100,0,0})); pump(64);
@@ -671,7 +670,7 @@ void qualificationLifecycleAndBindings() {
     auto expiring = installed(); expiring.qualificationMaximumAgeUs = 200000;
     assert(installHomeQualification(expiring));
     command("@92 read state\n"); const uint32_t state = app->latestOperationId;
-    readReply(state,words({0,1})); readReply(state,words({0,0})); readReply(state,words({0,0,0})); pump(64);
+    readReply(state,words({0,1,0,0,0,0,0})); pump(64);
     assert(releaseOperation(state));
     advanceHardware(expiring.qualifiedUs + 200000); serviceApplication();
     const auto reads = sentCount();
@@ -797,7 +796,7 @@ void queuedReadContradictionPreventsTrigger() {
         command("@55 read state\n"); const auto state = app->latestOperationId;
         assert(state != id && view(state).typedRead);
         reply(id);
-        readReply(state,words({0,flags})); pump(1);
+        readReply(state,words({0,flags,0,0,0,0,0})); pump(1);
         const auto result = copiedHome(id);
         assert(!view(id).pending && result.qualificationRevoked && result.outcome == ActionOutcome::CANCELLED);
         assert(result.stagingEvidence.txAccepted && result.setupExecution == ActionExecution::ACKNOWLEDGED);
@@ -844,7 +843,7 @@ void unknownMotionCannotEstablishReference() {
     for (const int method : {33,34,35}) {
         fresh(); qualify(false,method); const auto witness = installed();
         command("@92 read state\n"); const uint32_t state = app->latestOperationId;
-        readReply(state,words({0,0x8001})); readReply(state,words({0,0})); readReply(state,words({0,0,0}));
+        readReply(state,words({0,0x8001,0,0,0,0,0}));
         pump(64); assert(releaseOperation(state));
         const auto before = sentCount(); uint32_t unchanged = 77;
         assert(!installHomeQualification(witness) && !submitHome(request(method),unchanged) &&
@@ -1112,7 +1111,7 @@ void refreshState(uint16_t position) {
     uint32_t id = 0;
     assert(startTypedRead(app,88,1,ESS::ReadKind::STATE,id,false) == Probe::Action::OK);
     const std::vector<uint8_t> responses[] = {
-        words(0,3), words(0,0), crc({1,3,6,0,0,static_cast<uint8_t>(position >> 8),static_cast<uint8_t>(position),0,0})
+        crc({1,3,14,0,0,0,3,0,0,0,0,0,0,static_cast<uint8_t>(position >> 8),static_cast<uint8_t>(position),0,0}) // One 0x0006/7 reply.
     };
     for (const auto& response : responses) {
         const auto token = findRecord(*app,id)->read.step;
@@ -1433,7 +1432,7 @@ void serveRestore(uint32_t id, const std::vector<uint8_t>& response) {
 }
 void restoreState(uint16_t motion = 1, uint16_t speed = 0) {
     command("@91 read state\n"); const uint32_t state = app->latestOperationId;
-    readReply(state, words({0, motion})); readReply(state, words({0, 0})); readReply(state, words({0, 0, speed})); pump(64);
+    readReply(state, words({0, motion, 0, 0, 0, 0, speed})); pump(64);
     assert(releaseOperation(state));
 }
 const std::vector<uint8_t> HOME_RESTORE_WRITE = crc({1,16,0,0x31,0,6,12,0,24,0,120,0,60,0,100,0,1,0,2});
