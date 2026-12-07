@@ -701,17 +701,16 @@ functional evidence; independent shaft calibration remains absent.
 ## Transport, endurance and platform qualification
 
 - [ ] Other host tuples and the 5 December bus faults
-  ([owner session 2](reports/2026-12-05_owner_session_2.md)). The ESS
-  turnaround exception covers only 115200 8N1; at 38400 drive 2 answers about
-  1.3 ms after TX end, inside the 1750 µs reply gap, so the ordinary path
-  refuses every reply (`EARLY_REPLY`). A rule for another tuple needs measured
-  turnaround evidence and its own decision; do not widen the exception
-  silently. Unresolved: ordinary probes at 38400 saw one byte `E2` 0.5 ms after
-  TX end while the silent window saw a clean `02 ...` at 1.3 ms; a stream of
-  validly framed bytes with no host TX filled the capture for about 10 minutes
-  until a drive power cycle; one UART RX error in three of four drive 1 config
-  reads while drive 2 sat at 38400 (none after its route back). Missing: a bus
-  capture at 38400 and the stream's bytes and source.
+  ([owner session 2](reports/2026-12-05_owner_session_2.md),
+  [bus faults](reports/2026-12-07_bus_faults.md)). Cause found on
+  7 December: a mixed-speed bus. Drives at 115200 transmit when a 38400 frame
+  passes (the `E2` at +0.5 ms reproduced with every drive at 115200), and drive
+  2 at 38400 reacted to 115200 traffic (the drive 1 RX errors). Keep all drives
+  on one tuple. D17 adds the ESS 8N1 38400 first-reply gap (912 µs, measured
+  replies at 1.28-1.30 ms); 115200 8E1 and the other tuples keep t3.5 until
+  measured. Open: qualifying 38400 on each drive; the ten-minute stream of
+  validly framed bytes (fits two off-speed drives triggering each other, not
+  captured).
 
 - [ ] Resolve HW-12 and repeat overnight qualification on the shared USB-driver
   image. The 2-3 November run reached 9,212 cases but found one USB output stall;

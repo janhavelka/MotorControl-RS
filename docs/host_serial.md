@@ -103,10 +103,13 @@ FIFO visibility alone is not documented as final-stop completion. These are engi
 not independent electrical measurements.
 
 At or below 19200 baud, RTU t1.5/t3.5 use the selected character length.
-Above 19200 they use 750/1750 microseconds. Only **115200 8N1** retains the
-recorded **304-microsecond first-reply exception**; other tuples use their
-ordinary t3.5. Final frame closure still requires t3.5. The exception does not
-qualify another baud/format or another drive.
+Above 19200 they use 750/1750 microseconds. ESS at **115200 8N1** and
+**38400 8N1** has a **first-reply exception of 35 bit periods** (304 and 912
+microseconds). The drive answers about five characters after TX end
+(measured 0.43-0.48 ms at 115200 and 1.28-1.30 ms at 38400), inside the
+fixed 1750-microsecond t3.5 (wired bench D17). Other tuples and profiles use
+their ordinary t3.5. Admission and final frame closure still require t3.5. The
+exception does not qualify another baud/format or another drive family.
 
 The selected capture period remains 20 microseconds, below the smallest
 reviewed minimum character bound of 85 microseconds. Each tuple exposes its

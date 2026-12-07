@@ -38,8 +38,11 @@ struct HostTiming {
     uint32_t responseTimeoutUs = 200000, requestTimeoutUs = 500000, recoveryGuardUs = 500000;
 };
 /** Host policy using actual 10/11-bit length and a provisional 2% baud tolerance.
- * Output stays unchanged on rejection. Only the recorded default bench tuple
- * uses its 304-us first-reply exception; all other tuples use ordinary t3.5.
+ * Output stays unchanged on rejection. ESS 8N1 at 115200 and 38400 uses a
+ * first-reply gap of 35 bit periods rounded up (304 and 912 us): the drive
+ * answers about five characters after TX end, inside the fixed 1750-us t3.5
+ * (measured 0.43-0.48 ms and 1.28-1.30 ms; wired bench D17). All other tuples
+ * use ordinary t3.5; admission and final frame closure always use t3.5.
  * TX budget covers the application's 32-byte buffer plus capture/setup margin.
  */
 inline bool hostTiming(const HostTuple& tuple, HostTiming& output,
@@ -69,7 +72,9 @@ inline bool hostTiming(const HostTuple& tuple, HostTiming& output,
     value.runner.captureTimeoutUs = 10000;
     const uint32_t txBudget = 32 * value.characterMaxUs + 10000 + 40;
     value.runner.txTimeoutUs = txBudget > 20000 ? txBudget : 20000;
-    value.replyGapUs = profile == DriveProfile::ESS_RS && baud == 115200 && tuple.format == HostFormat::N8_1 ? 304 : value.runner.gap35Us;
+    const bool essTurnaround = profile == DriveProfile::ESS_RS && tuple.format == HostFormat::N8_1 &&
+        (baud == 115200 || baud == 38400);
+    value.replyGapUs = essTurnaround ? (35000000U + baud - 1) / baud : value.runner.gap35Us;
     output = value;
     return true;
 }

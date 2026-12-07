@@ -4,6 +4,14 @@
 
 ### Added
 
+- ESS 8N1 at 38400 has a first-reply gap of 912 µs (35 bit periods, wired
+  bench D17), like 304 µs at 115200. Drive 2 at 38400 answered 1.28-1.30 ms
+  after TX end and the fixed 1750 µs t3.5 refused it as `EARLY_REPLY`.
+  Admission and final frame closure keep t3.5.
+- The bench console can declare an operation an earlier session left running
+  (`Console.inherit`); its terminal line is matched and recorded instead of
+  failing the new session. The U1 USB-pull case uses it.
+
 - Added the fixture-only `unconfirmed ADDRESS probe|baud 115200|save` route
   (owner session 2): one checked-built unicast frame, sent once, then a 200 ms
   window whose bytes are kept unread as evidence. The runner now admits a

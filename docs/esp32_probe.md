@@ -297,7 +297,7 @@ Current application timing choices are:
 | Setting | Value and meaning |
 | --- | --- |
 | RTU inter-byte / inter-frame threshold | 750 / 1750 microseconds above 19200 baud |
-| Minimum first-reply gap | 304 microseconds, an explicit ESS bench override (35 bit periods at 115200 baud, rounded upward) |
+| Minimum first-reply gap | ESS 8N1 only: 304 microseconds at 115200 and 912 at 38400 (35 bit periods, rounded upward; D17); other tuples use t3.5 |
 | DE setup / hold | 20 / 20 microseconds; bench policy pending electrical measurement |
 | Bus admission deadline | 100 milliseconds |
 | TX deadline | 20 milliseconds |
@@ -332,7 +332,7 @@ The first-reply override is deliberately separate from the recommended 1750
 microsecond high-baud inter-frame threshold. Host bus admission and final frame
 closure still use 1750 microseconds. `config` exposes `reply_gap_us`, `gap15_us`
 and `gap35_us`; record the selected policy with every qualification run. This
-bench exception must not silently become the default for other devices or buses.
+ESS exception must not silently become the default for other devices or buses.
 The selected echo policy is `NONE`; the bench's actual transceiver/receiver
 behavior still needs verification. There is no request-identical echo stripping.
 The runner's [full contract](runner.md) separates transport framing from checked

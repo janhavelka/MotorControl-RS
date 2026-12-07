@@ -47,8 +47,8 @@ adapter-supported tuples, query budgets 1..5000 ms, overall budgets 1..60000 ms,
 including the terminator and 22-token limit including an optional `@ID`;
 omit default options to fit a command. Tuple formats are
 8N1/8N2/8E1/8O1 at 9600/19200/38400/115200 baud. Support means host setup
-capability; alternate motor tuples remain unqualified. Only the recorded
-115200 8N1 bench tuple has the 304 us first-response exception.
+capability; alternate motor tuples remain unqualified. Only ESS 8N1 at
+115200 and 38400 has a first-response exception (304 and 912 us; D17).
 
 Each admitted probe consumes one finding and one request. Identity refinement
 consumes another request and attaches evidence to that finding. All attempts,
