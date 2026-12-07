@@ -5281,6 +5281,64 @@ class Framing(unittest.TestCase):
         self.failed(lambda: console.drain_startup(0.01), "incomplete line")
         self.assertEqual(self.port.writes, [])
 
+    INHERITED = {"type": "move", "profile": "ess_rs", "id": 2, "command": "move-relative", "command_id": 2,
+                 "operation_id": 668, "ok": True, "state": "succeeded", "outcome": "success"}
+
+    def inherited_session(self, line, split):
+        """Wired bench 18 U1: an earlier session's move ends while this one runs;
+        its line starts after the first reply and ends before the second one
+        (the firmware writes whole lines, so replies never split it)."""
+        calls = iter((lambda normal: normal + line[:split], lambda normal: line[split:] + normal))
+
+        def handler(request_id, command, args):
+            return next(calls, lambda normal: normal)(Serial.normal(request_id, command, args))
+        return self.session(handler, identify=False)
+
+    def test_inherited_terminal_is_routed_across_replies(self):
+        line = encoded(self.INHERITED)
+        console = self.inherited_session(line, 40)
+        console.inherit(2, "move-relative", 668)
+        console.drain_startup(0.01)
+        console.identify(timeout_s=0.1)  # A partial line follows the version reply.
+        self.assertTrue(console.command("status", timeout_s=0.1)["ok"])
+        self.assertEqual(self.port.writes, [b"@1 version\n", b"@3 status\n"])  # ID 2 stays the earlier session's.
+        self.assertEqual(console.wait_inherited(668, timeout_s=0.01), self.INHERITED)
+        self.assertEqual([e["response"] for e in self.events if e["event"] == "inherited"], [self.INHERITED])
+        self.port.input.extend(line)
+        self.failed(lambda: console.command("health", timeout_s=0.1), "duplicate inherited terminal")
+
+    def test_partial_line_without_an_inherited_operation_still_fails(self):
+        console = self.inherited_session(encoded(self.INHERITED), 40)
+        self.failed(lambda: console.identify(timeout_s=0.1), "incomplete trailing")
+
+    def test_inherited_terminal_during_startup_and_absent(self):
+        console = self.session(identify=False)
+        console.inherit(2, "move-relative", 668)
+        console.inherit(5, "move-absolute", 670)
+        self.port.input.extend(encoded(self.INHERITED))
+        console.drain_startup(0.01)
+        console.identify(timeout_s=0.1)
+        self.assertEqual(console.wait_inherited(668, timeout_s=0.01)["operation_id"], 668)
+        self.assertIsNone(console.wait_inherited(670, timeout_s=0.05))
+        with self.assertRaisesRegex(bench.BenchError, "before the first command"):
+            console.inherit(7, "move-relative", 671)
+
+    def test_inherited_terminal_must_match_its_operation(self):
+        console = self.session(identify=False)
+        console.inherit(2, "move-relative", 668)
+        with self.assertRaises(ValueError):
+            console.inherit(2, "move-absolute", 669)  # Same request ID.
+        with self.assertRaises(ValueError):
+            console.inherit(3, "status", 669)  # Not an operation command.
+        self.port.input.extend(encoded(dict(self.INHERITED, type="read")))
+        self.failed(lambda: console.drain_startup(0.01), "does not match its operation")
+
+    def test_unrelated_line_is_not_taken_as_inherited(self):
+        console = self.session(identify=False)
+        console.inherit(2, "move-relative", 668)
+        self.port.input.extend(encoded(dict(self.INHERITED, operation_id=669)))
+        self.failed(lambda: console.drain_startup(0.01), "unexpected structured reply")
+
     def test_probe_requires_identified_firmware(self):
         console = self.session(identify=False)
         with self.assertRaises(bench.BenchError):

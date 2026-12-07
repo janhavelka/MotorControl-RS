@@ -429,8 +429,12 @@ def u1_verdicts(u1: dict, ending: tuple) -> dict:
     elif reset:
         out["controller-timestamped"] = ("FAIL", "%s; the board restarted while USB was out (USB-powered, not case A): "
                                          "continuation and result retention not claimed" % port)
+    elif not u1.get("inherited"):
+        out["controller-timestamped"] = ("FAIL", "%s; no restart, but the move's terminal line was not delivered "
+                                         "after the reconnect" % port)
     elif result.get("ok") and not result.get("pending"):
-        out["controller-timestamped"] = ("PASS", "%s; no restart (clock continuous); result %s intact: %s/%s" % (
+        out["controller-timestamped"] = ("PASS", "%s; no restart (clock continuous); result %s intact: %s/%s; "
+                                         "terminal line delivered after the reconnect" % (
             port, u1.get("operation_id"), result.get("outcome"), result.get("completion")))
     else:
         out["controller-timestamped"] = ("FAIL", "%s; no restart, result not intact: %s" % (port, result))
@@ -457,10 +461,12 @@ class Live(velocity.Live):
         return self.console.command("stats", timeout_s=self.timeout).get(FRAME_COUNTER)
 
 
-def session(folder: records.RunFolder, label: str, live: Live, work, *, after_snapshot=True, debug=None, stop=None):
+def session(folder: records.RunFolder, label: str, live: Live, work, *, after_snapshot=True, debug=None, stop=None,
+            inherit=()):
     """One console session of the case; ``work(console)`` runs inside it.
     The first session's files are the run folder's session files. ``stop``
-    (default ``prepared_stop``) runs once if the work raises."""
+    (default ``prepared_stop``) runs once if the work raises. ``inherit``
+    names operations an earlier session left running (run_recorded)."""
     first = label == "session"
     paths = dict(summary=folder / ("summary.json" if first else label + "_summary.json"),
                  jsonl=folder / ("session.jsonl" if first else label + ".jsonl"),
@@ -478,7 +484,7 @@ def session(folder: records.RunFolder, label: str, live: Live, work, *, after_sn
 
     return run_recorded(port=live.args.port, scenario="link-loss", inputs={"case": live.args.case, "session": label},
                         run=run, address=OWNER, timeout_s=live.timeout, firmware=live.args.firmware, refresh=False,
-                        debug=debug, paths=paths, after_snapshot=after_snapshot,
+                        debug=debug, paths=paths, after_snapshot=after_snapshot, inherit=inherit,
                         max_records=200000, max_bytes=64 * 1024 * 1024)
 
 
@@ -1475,7 +1481,8 @@ def case_u1(folder, live):
         records.use_drive(console, OWNER, timeout_s=live.timeout)
         velocity.headroom(live)
         handle, before = start_move(live, steps, rpm)
-        d.update(before=before, operation_id=handle.operation_id, start_host_s=round(time.time(), 3))
+        d.update(before=before, operation_id=handle.operation_id, request_id=handle.id, command=handle.command,
+                 start_host_s=round(time.time(), 3))
         if not wait_running(live, handle, (OWNER,), d.setdefault("reads", [])):
             raise probe.BenchError("drive 4 did not report RUNNING after the move start")
         d["clock_before"] = clock(live)
@@ -1510,6 +1517,10 @@ def case_u1(folder, live):
             d["late_stop"] = prepared_stop(live).get("outcome")
             probe.observe_stopped(console, address=OWNER, timeout_s=live.timeout)
         if d["reset"] is False:
+            # The move still runs when this session opens (20 s against about 10 s
+            # out); the firmware keeps its terminal line until a host reads it.
+            line = console.wait_inherited(d["operation_id"], timeout_s=live.timeout)
+            d["inherited"] = alarms.pick(line, ("type", "ok", "state", "outcome", "operation_id", "command_id")) if line else None
             result = console.command("result", operation_id=d["operation_id"], timeout_s=live.timeout)
             d["result"] = alarms.pick(result, ("ok", "pending", "state", "outcome", "execution", "completion",
                                                "operation_id", "result"))
@@ -1519,7 +1530,7 @@ def case_u1(folder, live):
 
     error = None
     try:
-        session(folder, "after", live, after)
+        session(folder, "after", live, after, inherit=[(d["request_id"], d["command"], d["operation_id"])])
     except BaseException as caught:
         error = caught
         raise

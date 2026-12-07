@@ -1181,6 +1181,20 @@ FAULT_TEXT = re.compile(
 )
 
 
+TERMINAL_TYPES = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read",
+                  "experiment-read": "experiment_read", "recover": "recovery", **dict.fromkeys(TYPED_READS, "read"),
+                  **dict.fromkeys(ACTION_COMMANDS, "action"), **dict.fromkeys(MOVE_COMMANDS, "move"),
+                  "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment",
+                  "control": "control", "tuning": "tuning", "home": "home",
+                  "motion-profile-start-speed": "motion-profile-start-speed", "home-auxiliary": "home-auxiliary",
+                  "motion-profile-stage": "profile_stage", **dict.fromkeys(GROUP_OPERATIONS, "group")}
+
+
+def terminal_type(command: str) -> str | None:
+    """Record type of an asynchronous command's terminal line; None for other commands."""
+    return TERMINAL_TYPES.get(command)
+
+
 def positive(value: float, label: str) -> float:
     if not math.isfinite(value) or value <= 0:
         raise ValueError(f"{label} must be finite and greater than zero")
@@ -1353,6 +1367,68 @@ class Console:
         self.discovery = None
         self.discovery_profile = None
         self.traffic_sequence = 0
+        # Operations an earlier session accepted, by operation ID: their
+        # terminal lines can arrive in this session (inherit()).
+        self.inherited: dict[int, dict] = {}
+
+    def inherit(self, request_id: int, command: str, operation_id: int) -> None:
+        """Expect the terminal line of an operation an earlier session accepted.
+
+        The firmware keeps unsent console output until a host reads it, so an
+        operation still running when its session closed reports its terminal
+        in whichever session reads next (wired bench 18 U1). Declare it before
+        the first command: the line is then matched on its original request ID,
+        command and operation ID, new request IDs skip that ID, and a partial
+        line is allowed while the terminal is outstanding. It is evidence only;
+        ``result`` stays the checked way to read the retained outcome.
+        """
+        if not self.synchronized or self.next_id != 1:
+            raise BenchError("inherited operations are declared before the first command")
+        if (type(request_id) is not int or not 1 <= request_id <= 0xFFFFFFFF
+                or not self._operation_id(operation_id) or terminal_type(command) is None):
+            raise ValueError("inherited operation needs a request ID, an operation command and an operation ID")
+        if operation_id in self.inherited or any(e["id"] == request_id for e in self.inherited.values()):
+            raise ValueError("operation is already inherited")
+        self.inherited[operation_id] = {"id": request_id, "command": command, "terminal": None}
+
+    def _inherited_outstanding(self) -> bool:
+        return any(entry["terminal"] is None for entry in self.inherited.values())
+
+    def _take_inherited(self, item: dict) -> bool:
+        """Route an inherited operation's terminal line; False for every other line."""
+        operation_id = item.get("operation_id")
+        entry = self.inherited.get(operation_id) if type(operation_id) is int else None
+        if (entry is None or item.get("id") != entry["id"] or item.get("command") != entry["command"]
+                or item.get("type") == "reply"):
+            return False
+        if (item.get("type") != terminal_type(entry["command"]) or item.get("profile") != "ess_rs"
+                or type(item.get("ok")) is not bool or type(item.get("command_id")) is not int
+                or item["command_id"] != entry["id"]):
+            raise BenchError("inherited terminal does not match its operation")
+        if entry["terminal"] is not None:
+            raise BenchError("duplicate inherited terminal")
+        entry["terminal"] = item
+        self.emit("inherited", response=item)
+        return True
+
+    def wait_inherited(self, operation_id: int, *, timeout_s: float) -> dict | None:
+        """Read until an inherited terminal arrives or ``timeout_s`` passes; None when absent."""
+        positive(timeout_s, "inherited terminal wait")
+        entry = self.inherited[operation_id]
+        if not self.synchronized:
+            raise BenchError("console framing failed; session cannot be reused")
+        deadline = self.clock() + timeout_s
+        try:
+            while entry["terminal"] is None and self.clock() < deadline:
+                self._check_deadlines()
+                data = self._read()
+                self._consume(data)
+                if not data:
+                    self.sleep(0.005)
+        except BaseException:
+            self.synchronized = False
+            raise
+        return entry["terminal"]
 
     def _lines(self, data: bytes) -> list[bytes]:
         self.buffer.extend(data)
@@ -1413,11 +1489,11 @@ class Console:
                     if item is not None:
                         if item.get("type") == "traffic":
                             self._check_traffic(item)
-                        else:
+                        elif not self._take_inherited(item):
                             raise BenchError("unexpected structured reply during startup")
                 if not data:
                     self.sleep(0.005)
-            if self.buffer and not self._diagnostic_line_pending():
+            if self.buffer and not self._diagnostic_line_pending() and not self._inherited_outstanding():
                 raise BenchError("startup ended with an incomplete line")
         except BaseException:
             self.synchronized = False
@@ -4271,6 +4347,8 @@ class Console:
         if item.get("type") == "traffic":
             self._check_traffic(item)
             return
+        if self._take_inherited(item):
+            return
         request_id = item.get("id")
         handle = self.pending.get(request_id) if type(request_id) is int else None
         allowed = {"ess_rs"}
@@ -4384,11 +4462,7 @@ class Console:
                 self.operations[operation_id] = handle
                 self.last_operation_id = operation_id
                 return
-            expected_type = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read", "experiment-read": "experiment_read", "recover": "recovery",
-                             **dict.fromkeys(TYPED_READS, "read"),
-                             **dict.fromkeys(ACTION_COMMANDS, "action"), **dict.fromkeys(MOVE_COMMANDS, "move"), "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment", "control": "control", "tuning": "tuning", "home": "home", "motion-profile-start-speed": "motion-profile-start-speed", "home-auxiliary": "home-auxiliary",
-                             "motion-profile-stage": "profile_stage", **dict.fromkeys(GROUP_OPERATIONS, "group")}[handle.command]
-            if item.get("type") != expected_type or not handle.accepted:
+            if item.get("type") != TERMINAL_TYPES[handle.command] or not handle.accepted:
                 raise BenchError(f"{handle.command} response sequence is invalid")
             if (not self._operation_id(item.get("operation_id"))
                     or item["operation_id"] != handle.operation_id
@@ -4462,7 +4536,8 @@ class Console:
                 raise BenchError("pending diagnostics exceed input limit")
             self._consume(data)
             if not data:
-                active = any(handle.terminal is None for handle in self.pending.values())
+                active = (any(handle.terminal is None for handle in self.pending.values())
+                          or self._inherited_outstanding())
                 if self._diagnostic_line_pending() and not active:
                     self.sleep(0.005)
                     continue
@@ -4617,6 +4692,8 @@ class Console:
         candidate_extra = int(command == "motion-profile-stage" or any(h.command == "motion-profile-stage" for h in self.pending.values()))
         if len(self.pending) >= MAX_COMMANDS + stop_extra + group_extra + candidate_extra:
             raise BenchError("outstanding command limit reached; wait for a retained handle")
+        while any(entry["id"] == self.next_id for entry in self.inherited.values()):
+            self.next_id += 1  # An inherited terminal keeps its earlier session's request ID.
         if self.next_id > 0xFFFFFFFF:
             raise BenchError("request IDs exhausted; start a new inspected session")
         if host_args is not None and len(f"@{self.next_id} {command} {' '.join(host_args)}") >= 128:
@@ -4724,7 +4801,8 @@ class Console:
             raise
 
     def _trailing(self) -> None:
-        active = any(handle.terminal is None for handle in self.pending.values())
+        active = (any(handle.terminal is None for handle in self.pending.values())
+                  or self._inherited_outstanding())
         if self.buffer and not active and not self._diagnostic_line_pending():
             raise BenchError("terminal response has an incomplete trailing line")
 

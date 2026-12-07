@@ -89,7 +89,7 @@ class _Transcript:
 
 def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=5,
                  debug=None, firmware=None, refresh=True, max_records=20000,
-                 max_bytes=16 * 1024 * 1024, port_opener=open_port, paths=None, after_snapshot=True):
+                 max_bytes=16 * 1024 * 1024, port_opener=open_port, paths=None, after_snapshot=True, inherit=()):
     """Reserve exclusive artifacts before opening one port; write summary on error.
 
     ``run(console, record)`` performs a finite named scenario and its preplanned
@@ -105,6 +105,10 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
     ``after_snapshot=False`` skips the after-values for a session whose
     scenario hands the board to a deliberate reset, flash or process kill
     right after this session closes (wired bench 18); the record says so.
+
+    ``inherit`` lists ``(request_id, command, operation_id)`` of operations an
+    earlier session left running; ``Console.inherit`` declares each before the
+    startup drain, so their terminal lines are expected here.
     """
     if paths is None:
         prefix = Path(out)
@@ -145,6 +149,8 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                 try:
                     console = Console(connection, on_event=emit)
                     console.evidence_budget = evidence  # Read-only headroom for long motion runs (wired bench 12).
+                    for request_id, command, operation_id in inherit:
+                        console.inherit(request_id, command, operation_id)
                     console.drain_startup(.5)
                     record['version'] = console.identify(timeout_s=timeout_s)
                     record['before'] = snapshot(console, address=address, refresh=refresh, timeout_s=timeout_s)

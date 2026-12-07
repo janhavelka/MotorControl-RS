@@ -295,9 +295,13 @@ class U1Tests(unittest.TestCase):
 
     def test_continuous_clock_and_intact_result_pass(self):
         u1 = {"missed": False, "reset": False, "outcome": self.completed, "operation_id": 12,
+              "inherited": {"type": "move", "ok": True, "state": "succeeded", "operation_id": 12},
               "result": {"ok": True, "pending": False, "outcome": "completed", "completion": "observed"}}
         out = link.u1_verdicts(u1, self.ending)
         self.assertEqual((out["drive-reported"][0], out["controller-timestamped"][0]), ("PASS", "PASS"))
+        # 7 December: the move's terminal line reaches the session after the reconnect.
+        self.assertIn("not delivered", link.u1_verdicts(dict(u1, inherited=None), self.ending)
+                      ["controller-timestamped"][1])
         self.assertEqual(link.u1_verdicts(dict(u1, result={"ok": True, "pending": True}), self.ending)
                          ["controller-timestamped"][0], "FAIL")
         self.assertEqual(link.u1_verdicts(dict(u1, outcome={"class": "stopped_short"}), self.ending)
