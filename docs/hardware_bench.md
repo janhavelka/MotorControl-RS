@@ -104,6 +104,13 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+One-request state read (7 December 2026, [report](reports/2026-12-07_state_one_read.md)):
+Arduino image S (`11b8ef3`, SHA-256 `A63E3E0B…081C`) is flashed: image R
+plus `read state` as one FC03 `0x0006/7` request. Reads, monitor polls,
+1 s velocity runs and tables only; no save. Ending state: all drives at
+115200 8N1; enabled, stopped and alarm-free; baseline-compare 573/573
+equal; bench outputs off; COM13 closed.
+
 Bus faults (7 December 2026, [report](reports/2026-12-07_bus_faults.md)):
 Arduino image R (`e57ea1e`, SHA-256 `A3EC3D63…251A`) is flashed: image Q
 plus the ESS 8N1 38400 first-reply gap (D17). All three drives ran at 38400,

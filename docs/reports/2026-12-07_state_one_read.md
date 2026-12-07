@@ -26,7 +26,7 @@ window, and their state samples share one timing window.
 
 ## Bench check
 
-Arduino image S: image R (`e57ea1e`) plus this change, SHA-256
+Arduino image S (`11b8ef3`): image R (`e57ea1e`) plus this change, SHA-256
 `A63E3E0B…081C`. Before flashing, the read-only check on image R passed with
 the previous tools; after flashing, the same check passed on image S with
 the updated tools.
@@ -39,7 +39,7 @@ the updated tools.
 | Duration of a whole `read state` | 9.75-9.96 ms without raw debug (18 reads); 10.55-11.12 ms with raw debug (15 reads) |
 | Finite +30 rpm 1 s velocity run on drives 1, 2, 4 | Stopped; velocity words restored and read back; position words high word first |
 | Full tables of drives 1, 2, 4 | Equal to S1 |
-| Final baseline compare | Pending |
+| Final baseline compare | 573/573 fields equal |
 
 On image N (4 December) a three-request `read state` took 26.6-34.7 ms
 ([ESS core gaps](2026-12-04_ess_core_gaps.md)). The window between a pre-trigger
