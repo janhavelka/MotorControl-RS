@@ -6,8 +6,10 @@ the owner-attended pulls of wired bench 18, and fix the 38400 first-reply
 rule. The owner was present (D16); no rewiring, no DIP change, no
 instruments. Drives 1, 2 and 4 on COM13 (ESS23-RS20, `0x4EEA`/`0x0029`),
 all at 115200 8N1 at the start. Image Q (`396128e`, SHA-256
-`0C51DAA9…7744`). Work files: `build/bench/2026-12-07_bus_faults/` and the
-`build/bench/2026-12-07_wb18_*` run folders (not committed).
+`0C51DAA9…7744`) for Phase A and the pulls; image R (`e57ea1e`, SHA-256
+`A3EC3D63…251A`, image Q plus D17) for the 38400 run. Work files:
+`build/bench/2026-12-07_bus_faults/`, `build/bench/2026-12-07_all38400/` and
+the `build/bench/2026-12-07_wb18_*` run folders (not committed).
 
 ## Hardware checks against the manual
 
@@ -70,8 +72,31 @@ speeds was silent, and same-speed traffic before and after was clean.
 ESS 8N1 at 38400 now uses a first-reply gap of 35 bit periods rounded up
 (912 µs), as 304 µs at 115200. Admission and final frame closure keep the
 1750 µs t3.5. Other tuples and the Lichuan profiles keep t3.5. Native tests
-cover a 1.29 ms reply (accepted) and a 0.5 ms reply (`EARLY_REPLY`). The
-per-drive qualification is the 38400 run below.
+cover a 1.29 ms reply (accepted) and a 0.5 ms reply (`EARLY_REPLY`).
+
+## All three drives at 38400 (image R)
+
+Every drive changed speed at the same power cycle, so the bus never held two
+speeds. Each change used the ordinary communication session (begin FC06 sent
+once, confirm before, save inside the session, confirm before again, finish),
+two saves per controller boot with an interlocked controller reset between.
+Restoration was prepared first: the same route back, and the `unconfirmed`
+route if 38400 did not answer.
+
+| Step | Result |
+| --- | --- |
+| PR: drive 4 profile words back from the U1 values (image R) | PASS (`0x0025` 20000 to 5000; drives 1 and 2 already equal) |
+| Stage 38400 on 1 and 2, controller reset, stage on 4 | PASS: 3 saves; each table = S1 + `config.baud` 1; compare before the reset 573 fields, only the two named differences |
+| Owner power cycle; host 38400 8N1 | First answer from 1, 2, 4 |
+| Probes, 5 per drive | 15/15 clean; first reply byte +1.24..1.30 ms after TX end; no RX error |
+| Full tables | PASS on 1, 2, 4 (S1 + `config.baud` 1) |
+| Idle 3 s | 0 bytes, 0 RX errors |
+| Velocity 30 rpm for 1 s on 1, 2, 4 (fast stop prepared; velocity words restored and read back) | Each stopped by its own end; 491-493 counts each; 162 transactions, 0 failed, 0 RX errors, 0 capture faults |
+| Route back: drive 1, plain controller reset, drives 2 and 4 | PASS: 3 saves; tables = S1 |
+| Owner power cycle; host 115200 8N1 | 15/15 clean probes, +437..478 µs; idle silent; baseline compare 573/573 equal |
+
+38400 8N1 works on drives 1, 2 and 4 when every drive uses it. This covers
+reads, finite velocity runs, staging and saves at 38400, not a long run.
 
 ## Link-loss pulls (wired bench 18)
 
@@ -93,10 +118,19 @@ refused the partial line. `Console.inherit` now declares such an operation
 before the first command. Its line is matched on the original request ID,
 command and operation ID, and recorded. `result` remains the checked read.
 U1's after session also skipped its restoration: drive 4's move profile words
-stayed in RAM. They must be restored before any save on drive 4.
+stayed in RAM. The PR case restored them before the 38400 saves.
+
+## Ending state
+
+Image R on the board. Drives 1, 2 and 4 at 115200 8N1 (stored and active),
+enabled, stopped and alarm-free; baseline compare 573/573 equal; bench
+outputs off; COM13 closed. The 38400 run used six saves and two owner power
+cycles.
 
 ## Open
 
-- 38400 on all three drives: pending at the time of this record.
-- The ten-minute stream: cause unproven (capture missing).
+- 38400 endurance (a long run or soak) and the other tuples (19200, 9600,
+  8E1, 8O1, 8N2): not measured; they keep t3.5.
+- The ten-minute stream: cause unproven (capture missing). It was not seen on
+  a single-speed bus today.
 - Termination and bias against the manual's recommendation (no instrument).

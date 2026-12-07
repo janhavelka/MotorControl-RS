@@ -708,7 +708,9 @@ functional evidence; independent shaft calibration remains absent.
   2 at 38400 reacted to 115200 traffic (the drive 1 RX errors). Keep all drives
   on one tuple. D17 adds the ESS 8N1 38400 first-reply gap (912 µs, measured
   replies at 1.28-1.30 ms); 115200 8E1 and the other tuples keep t3.5 until
-  measured. Open: qualifying 38400 on each drive; the ten-minute stream of
+  measured. 38400 8N1 with D17 passed on drives 1, 2 and 4 together (image R:
+  15/15 probes, tables, 1 s velocity runs, saves, route back; 0 RX errors).
+  Open: a long run at 38400; the other tuples; the ten-minute stream of
   validly framed bytes (fits two off-speed drives triggering each other, not
   captured).
 
