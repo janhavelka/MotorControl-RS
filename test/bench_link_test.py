@@ -141,6 +141,15 @@ class LinkBracketTests(unittest.TestCase):
         self.assertEqual(link.failure_rows({"failure_evidence": {"tx_accepted": False, "received_length": 0}}), [])
         self.assertEqual(link.failure_rows(None), [])
 
+    def test_no_reply_evidence_has_no_start_and_does_not_reorder_the_bracket(self):
+        # 7 December L2: the failed poll's evidence has earliest_us 0 (no reply). Ordered by
+        # that 0 it sorted before every read and the bracket came out [None, ...] / [0, ...].
+        terminal = {"failure_evidence": {"tx_accepted": True, "received_length": 0, "earliest_us": 0,
+                                         "latest_us": 0, "delivered_us": 700_000}}
+        rows = link.failure_rows(terminal)
+        self.assertEqual(rows[0]["start_us"], None)
+        self.assertEqual(link.link_bracket(self.rows + rows), link.link_bracket(self.rows))
+
 
 def failed_stop(**extra):
     """A stop record that bench_alarms.stop_eligible admits (explicit, failed, transmitted)."""

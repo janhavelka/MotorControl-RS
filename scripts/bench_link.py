@@ -301,12 +301,14 @@ def link_bracket(rows) -> dict:
 
 def failure_rows(terminal: dict | None, keys=("failure_evidence", "stop_failure_evidence")) -> list:
     """Unanswered request rows from an operation record: each named evidence
-    with TX accepted and no byte received."""
+    with TX accepted and no byte received. Evidence without a reply has
+    ``earliest_us`` 0: the start is unknown (None), so ``link_bracket`` skips
+    the row instead of ordering it before every timed read."""
     out = []
     for key in keys:
         e = (terminal or {}).get(key)
         if isinstance(e, dict) and e.get("tx_accepted") and e.get("received_length") == 0:
-            out.append({"ok": False, "start_us": e.get("attempted_us") or e.get("earliest_us"),
+            out.append({"ok": False, "start_us": e.get("attempted_us") or e.get("earliest_us") or None,
                         "end_us": e.get("delivered_us") or e.get("latest_us"), "source": key})
     return out
 
