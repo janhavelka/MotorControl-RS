@@ -6,8 +6,8 @@ in the [archive](../archive/README.md).
 
 | Set | Current state | Remaining work |
 | --- | --- | --- |
-| [ESS wired bench](ess_wired_bench/README.md) | Prompts 01-20 have run; several hold open cases (status in its README) | Open cases, owner decisions and the deferred-to-owner table. It owns the hardware work of the superseded standalone and multi-drive stages. |
-| [Standalone ESS](standalone/README.md) | 01-05 and 14-16 complete; 06, 07, 10 and 11 superseded; all twelve archived | 17, 09, 12, 08 and 13 |
+| [ESS wired bench](ess_wired_bench/README.md) | Prompts 01-20 have run; several hold open cases (status in its README). 21 added 8 December | 21 (signed stored PT targets and PV speeds, ready now), open cases, owner decisions and the deferred-to-owner table. It owns the hardware work of the superseded standalone and multi-drive stages. |
+| [Standalone ESS](standalone/README.md) | 01-05 and 14-16 complete; 06, 07, 10 and 11 superseded; all twelve archived. 18 and 19 added 8 December | 18 (application API, ready now), 17, 09, 12, 08, 13, then 19 (next release) |
 | [ESS multi-drive](ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded; all [archived](../archive/prompts/ess_multi_drive/README.md) | Broadcast only: 07 waits for its trial route; 03 is NOT APPLICABLE while broadcast is NO-GO |
 | [Lichuan shared integration](../archive/prompts/lichuan_shared/README.md) | Both stages complete; archived | None |
 | [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | 01-11 SOFTWARE COMPLETE; archived | 12A first contact needs a Lichuan fixture. The 12B software closeout can run now; its physical items need a fixture. |
@@ -26,7 +26,9 @@ set has taken it over with a recorded disposition.
 
 Delivered ESS behavior belongs in the [operation guides](../README.md#public-operations).
 Use the [backlog](../backlog.md), [roadmap](../roadmap.md) and
-[documentation index](../README.md) alongside the active sets.
+[documentation index](../README.md) alongside the active sets. The roadmap's
+[delivery blocks](../roadmap.md#next-delivery-blocks) map every active prompt
+to a block.
 
 RodTester integration already exists in FieldCore-node. Its selected board/
 backend and product qualification remain consumer work; see the

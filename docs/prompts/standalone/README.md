@@ -2,8 +2,8 @@
 
 Prepared 2026-10-23; status reviewed 2026-12-08. **Stages 01, 02, 03, 04, 05,
 14, 15 and 16 are COMPLETE; 06, 07, 10 and 11 are SUPERSEDED. All twelve are
-[archived](../../archive/README.md#archived-instructions). Stages 08, 09, 12, 13
-and 17 remain.** Every open item of the archived stages has a row in the
+[archived](../../archive/README.md#archived-instructions). Stages 08, 09, 12, 13,
+17, 18 and 19 remain.** Every open item of the archived stages has a row in the
 [backlog](../../backlog.md) or a case in the active
 [wired bench set](../ess_wired_bench/README.md).
 
@@ -31,18 +31,24 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 
 ## Next work
 
-1. [17: application cleanup](17_application_cleanup.md) can run now. It must
+1. [18: application API](18_application_api.md) can run now. It exports the
+   console-only operations so the console and upper firmware share one path,
+   and answers wired bench 08's open decision.
+2. [17: application cleanup](17_application_cleanup.md) runs after 18. It must
    preserve behavior; the Period A review's `Console::dispatch` split
    ([report](../../reports/2026-11-28_period_a_complexity_review.md)) already
-   covers part of M-02..M-04.
-2. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
+   covers part of M-02..M-04. The period B-D complexity reviews in the
+   [unattended queue](../unattended_queue.md) can run with it.
+3. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
    exception read route, the passive-capture investigation and adapter fixes.
    Its electrical claims need an analyzer.
-3. [12](12_platforms.md): the esptool 5.3.0 flash-read check (Q15) can run on
+4. [12](12_platforms.md): the esptool 5.3.0 flash-read check (Q15) can run on
    the bench S3; S2 claims need S2 hardware.
-4. [08](08_motion_measurement.md) needs an independent shaft instrument; without
+5. [08](08_motion_measurement.md) needs an independent shaft instrument; without
    one it needs a disposition report.
-5. [13](13_closeout.md) reconciles every disposition and runs last.
+6. [13](13_closeout.md) reconciles every disposition after 17 and 18.
+7. [19: next release](19_release.md) follows 13 and needs the owner's release
+   instruction before tagging.
 
 ## Stage status
 
@@ -64,7 +70,9 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 14 | [Delivered-software bench regression](../../archive/prompts/standalone/14_bench_regression.md) | Archived 2026-12-08 | COMPLETE: route matrix on [2 November](../../reports/2026-11-02_standalone_14_bench_regression.md) and [16 November](../../reports/2026-11-16_hil_regression.md), wired bench 01 and 20; HW-01 is a backlog item |
 | 15 | [Stop, recovery and result handling](../../reports/2026-11-15_standalone_15_stop_recovery.md) | Owner decision D1; original instructions [archived](../../archive/prompts/standalone/15_stop_recovery.md) | COMPLETE (software): 15a/15b/15c, 94 suites, package/Doxygen checks and exact-commit GCC/Clang/Arduino/IDF CI passed. New hardware checks NOT RUN. |
 | 16 | [Evidence and qualification corrections](../../reports/2026-11-15_standalone_16_evidence_qualification.md) | Independent audit verdicts; original instructions [archived](../../archive/prompts/standalone/16_evidence_qualification.md) | COMPLETE (software): 16a/16b/16c, fresh 94-suite verification and exact-commit GCC/Clang/Arduino/IDF CI pass. Hardware NOT RUN. |
-| 17 | [Measured application cleanup](17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete | NOT STARTED |
+| 17 | [Measured application cleanup](17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | NOT STARTED |
+| 18 | [Application API for console-only operations](18_application_api.md) | None; added 8 December 2026. Block 5 (input start) unless the owner declines it | NOT STARTED |
+| 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | NOT STARTED |
 
 This table is the single status record. Statuses are NOT STARTED, PARTIAL,
 BLOCKED(input) and COMPLETE.

@@ -373,6 +373,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   the sign. W0b did not run (D15: no drive-side stop on a free terminal), so
   negative targets, drive 2's negative table and P11 wait for a free terminal
   or a deliberate function-12 start path beyond an enabled soft limit.
+  [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) frees
+  X3 with a two-selector PT layout and owns this item.
 - [x] Admit soft-limit enable (`0x0018` = 1) in production (prompt 11).
   Implementation: done in [wired bench 11](reports/2026-11-19_wired_bench_11_limits.md): enable route from
   the application's own home 35 (`soft-limits`, `reference` facts), a checked
@@ -401,9 +403,10 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   no deliberate asymmetric order witness for `0x0024/25`; no dedicated pair
   restore route or application failed-restore test; at order 1 the standalone
   stage refuses `invalid` instead of `unsupported`.
-- [ ] W0b stored-target sign witness (owner; needs a drive-side stop on a free
-  terminal). Negative stored PT targets stay refused until then. Not run in
-  the 5 December owner session (fixture change).
+- [ ] W0b stored-target sign witness. Negative stored PT targets stay refused
+  until then. Not run in the 5 December owner session (fixture change). No
+  owner step is needed now: [wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md)
+  gives X3 to a dead-man stop with the `pt2-deadman` layout (RAM assignments).
 - [x] Method 18's conflicting captions: implementation and bench evidence
   [standalone 05](reports/2026-12-01_standalone_05_homing.md) (1 December 2026). The firmware samples
   the positive limit; method 18 is implemented with function 2, no index.
@@ -468,6 +471,7 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   application API block. Stage 15 delivers independent stop and qualified
   release only. Reuse current console admission and retain each operation's
   effects; exporting a core builder alone does not close these application gaps.
+  [Standalone 18](prompts/standalone/18_application_api.md) owns this item.
 - [x] Extend per-function readiness in
   [multi-drive 04](archive/prompts/ess_multi_drive/04_input_programming.md).
   Selected axes and group members share the checked policy; verification is in its
@@ -1082,7 +1086,7 @@ more drives (now addresses 1, 2 and 4, star wiring).
   JOG- kept their direction for both signs, the speed input followed the sign,
   PV records 1-8 ran at their own speeds, edge PV ran until a stop, and the
   dead-man layouts ended serial, JOG and edge-PV runs. Open: negative PV words
-  (experiment route not built), a PIN change during a held run (PV2), the p29
+  (PV4, now in [wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md)), a PIN change during a held run (PV2), the p29
   mixed method (PV5), group PV (PV6), JOG precedence (J4), PV3's second edge
   after `disarm` (an unarmed function 13 pulse has no named start member in the
   interlock) and the unreproduced first R5 no-start. Home (12) staging still
@@ -1096,7 +1100,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
   defined; the Period A review removed them (`637d759`,
   [report](reports/2026-11-28_period_a_complexity_review.md)) and declared the
   console `arm`/`disarm` route the delivered interface. Awaiting the owner's
-  acceptance; not decided here.
+  acceptance; not decided here. [Standalone 18](prompts/standalone/18_application_api.md)
+  block 5 exports the C++ route unless the owner declines it first.
 - [ ] Wired bench 09 minor items, not run
   ([report](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)):
   A11, the fixed length of p29 method 1 (the drive switched to the staged
@@ -1136,6 +1141,7 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [ ] Keep release publication tied to its exact scope and green
   source/package/firmware CI; the existing `v1.0.0` source tag is not a request
   to retag maintenance work. [Release workflow](verification.md).
+  [Standalone 19](prompts/standalone/19_release.md) is the next release procedure.
   Repository rename is complete in this
   checkout; it is no longer an integration blocker.
 - [ ] Select concrete targets and reviewed source/firmware before implementing
