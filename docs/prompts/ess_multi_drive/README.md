@@ -1,9 +1,10 @@
 # ESS multi-drive start, broadcast and input programming
 
-Status reviewed 16 November 2026. Finished stages 01, 02, 04, 08 and 09 are
-[archived](../../archive/prompts/ess_multi_drive/README.md). Broadcast acceptance
-ended NO-GO. Group requests, retained enable waits and I/O programming are
-delivered. The [04/09 audit](../../reports/2026-11-16_multi_drive_04_09_audit.md)
+Status reviewed 8 December 2026. Stages 01, 02, 04, 05, 06, 08 and 09 are
+[archived](../../archive/prompts/ess_multi_drive/README.md); 05 and 06 were
+superseded by the wired bench set. Broadcast acceptance ended NO-GO. Group
+requests, retained enable waits, I/O programming and input-started motion are
+delivered. Only the broadcast stages 03 and 07 remain. The [04/09 audit](../../reports/2026-11-16_multi_drive_04_09_audit.md)
 records the latest fixes, checks and bounded bench evidence.
 
 The [15 November revalidation](../../reports/2026-11-15_ess_multi_drive_promptset_audit.md)
@@ -16,7 +17,8 @@ retains the source/finding review. Current limits are:
 - The standalone application supports up to 15 group members and checked staged
   starts, with recorded physical evidence for three drives.
 - Per-terminal commissioning admits inputs 0-17 and outputs 0-5/9-10 with
-  explicit facts. Wired effects and input-start observation remain open.
+  explicit facts. Wired effects were measured on the wired fixture (wired bench
+  05-07, 11-14); input-started motion was delivered in wired bench 08 and 09.
 
 Follow the [standalone execution contract](../standalone/execution_contract.md)
 and its owner decisions D1-D5 with every stage, on the existing branch. Its
@@ -26,22 +28,17 @@ verification, report and delivery rules apply here. Name reports
 library, the standalone owner and application, the Arduino and native-IDF
 examples and their host tools. FieldCore-node stays read-only.
 
-Since 18 November 2026 the bench is wired and the remaining hardware work moved
-to the [wired bench set](../ess_wired_bench/README.md#superseded-hardware-work):
-05 to its 08 and 09, 06 to 09 and 19, 07 to 19. Do not dispatch those parts
-from this set; the items below keep their software history.
+Since 18 November 2026 the bench is wired and the hardware work moved to the
+[wired bench set](../ess_wired_bench/README.md#superseded-hardware-work):
+05 to its 08 and 09, 06 to 09 and 19, 07 to 19.
 
 ## Next work
 
-1. Implement [05 input-triggered start](05_input_triggered_start.md). Function 7
-   can use the delivered staging path; PT segments still depend on standalone
-   04/06. Software work can proceed before a wired trigger is available.
-2. Continue [06 qualification](06_two_drive_qualification.md) from the recorded
-   results. It now owns 04's remaining wired-I/O and restart checks, plus wider
-   bus and timing qualification. Run only cases with their required fixture.
-3. Run [07 broadcast investigation](07_broadcast_misses.md) when the owner can
-   isolate drive power. [03 production broadcast](03_broadcast_operations.md)
-   stays NOT APPLICABLE until new acceptance evidence changes NO-GO to GO.
+1. Run [07 broadcast investigation](07_broadcast_misses.md) when its trial route
+   exists and the owner can isolate drive power. The route is not built (wired
+   bench 19 items 5-6); B1-B3 were not run in the 5 December session.
+2. [03 production broadcast](03_broadcast_operations.md) stays NOT APPLICABLE
+   until new acceptance evidence changes NO-GO to GO.
 
 ## Finding map
 
@@ -49,9 +46,9 @@ from this set; the items below keep their software history.
 | --- | --- | --- |
 | M01 | Valid source gap; old implementation description superseded. Hardware p11 reserves address 0; function p69 leaves custom-node 0/248-255 unexplained. Core codecs remain unicast. The runner and five-frame fixture now support transmit-only trials; the three-drive outcome is NO-GO. Collided recordings do not identify every responder. | 01 complete; 03 not applicable; 07 investigation |
 | M02 | Resolved by 08/09: retained per-target enable waits, copied member intents, independent conversion/reference facts and inert console plans. Exact-commit CI and short three-drive/reselection checks pass. Identity admission remains limited to recorded model/firmware words `0x4EEA/0x0029`; wider physical qualification stays in 06. | 02, 08 and 09 complete |
-| M03 | Software complete: per-terminal facts, intermediate-write checks, confirmed connected writes and shared move rules. Unconnected register round trips and finite motion pass. Wired effects and status/polarity mapping remain unqualified. PIN selectors need inhibition; edge-triggered PV remains velocity. | 04 archived; physical checks in 06 |
-| M04 | Valid missing input-start observation/arming route. Prepared finite staging is delivered; separate archive import is not required for it. PT target writes and shared-start semantics still depend on standalone 04/06. Function 7's held-level behavior is unqualified; `0x0050` selects input position mode. Negative PV encoding is unresolved; nonnegative stored settings already exist. Ordinary serial stops exist, but their interaction with an active external trigger is unqualified. | 05 |
-| M05 | Since 12 November the bench has three drives (1, 2, 4) on short star wiring, with power and RS485 only. There is no trigger wire or wired input. | 06; physical gates of 01-05 |
+| M03 | Software complete: per-terminal facts, intermediate-write checks, confirmed connected writes and shared move rules. Wired effects and status/polarity mapping were measured in wired bench 05 and 06. PIN selectors need inhibition; edge-triggered PV remains velocity. | 04 archived; wired bench 05-07 |
+| M04 | The arming route was delivered in wired bench 08; serial and input starts, held level and stops were measured in 09; stored PT targets (non-negative) in 13; speed, JOG and PV inputs in 14. Negative PV encoding and the home arm remain open. | Wired bench 08, 09, 13, 14; backlog |
+| M05 | Three drives (1, 2, 4) on short star wiring. Since 18 November a relay/MOSFET fixture drives inputs X0-X3 and reads drive 4's Y0 ([bench I/O](../../bench_io.md)). | Wired bench set |
 | M06 | Valid unresolved questions; sending/answering them is not established here. Hardware p9 describes unspecified startup input state; function pp73-74 give assignment defaults 1,2,3,0. These may describe different things, so a register contradiction is not proven. Saved persistence, held-trigger behavior and edge-to-motion delay need specific evidence. The [review](../../reports/2026-11-12_broadcast_and_sync_review.md#questions-for-the-vendor) retains vendor questions. | Owner; 05, 06, 07 |
 
 ## Owner decisions
@@ -71,22 +68,20 @@ drives ([report](../../reports/2026-11-12_multi_drive_write_motion_stress.md)).
 
 ## Stages
 
-Wired bench 20 (26 November 2026): the superseded multi-drive prompts 05-07 are not moved; their open bench work is in the active [wired bench set](../ess_wired_bench/README.md), which stays active while owner-deferred items are open.
-
 | Stage | Deliverable | Starting gate | Status |
 | --- | --- | --- | --- |
 | 01 | [Broadcast acceptance test](../../archive/prompts/ess_multi_drive/01_broadcast_acceptance.md) | D6 approved; three-drive link clean at addresses 1, 2 and 4 | COMPLETE: NO-GO ([report](../../reports/2026-11-13_multi_drive_01_broadcast_acceptance.md)) |
-| 02 | [Drive group in the standalone application](../../archive/prompts/ess_multi_drive/02_drive_group.md) | Original subset extended by 08/09 | COMPLETE: member-specific requests and retained waits verified; wider qualification remains in 06 |
+| 02 | [Drive group in the standalone application](../../archive/prompts/ess_multi_drive/02_drive_group.md) | Original subset extended by 08/09 | COMPLETE: member-specific requests and retained waits verified; wider qualification was dispositioned in wired bench 19 |
 | 03 | [Broadcast start and stop](03_broadcast_operations.md) | Reopened 01 with GO, D7, checked staging and qualified command words | NOT APPLICABLE: 01 is NO-GO |
-| 04 | [Input and output programming (archived)](../../archive/prompts/ess_multi_drive/04_input_programming.md) | Remaining physical checks belong to 06 | SOFTWARE COMPLETE: independent audit fixes, 97 suites, firmware CI and unconnected register/motion checks pass; wired effects and restart persistence NOT RUN ([audit](../../reports/2026-11-16_multi_drive_04_09_audit.md)) |
-| 05 | [Input-triggered start](05_input_triggered_start.md) | 04 delivered; existing checked staging for function 7; standalone 04/06 for PT segments; wired trigger for physical claims | NOT STARTED; superseded by wired bench 08 and 09 |
-| 06 | [Multi-drive qualification and closeout](06_two_drive_qualification.md) | Recorded three-drive fixture; wired I/O and restart control for their cases | PARTIAL: on 16 November ([report](../../reports/2026-11-16_hil_regression.md)) addressing, 50 group moves, group stops, enable waits, per-drive regressions and unconnected I/O on all three drives pass; wired effects, persistence, trigger starts and physical timing remain open; superseded by wired bench 09 and 19. Case disposition: [wired bench 19](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md#multi-drive-06-disposition) (addressing and regression PASS, per-member absolute plans PASS, enable timing NOT RUN, broadcast deferred) |
-| 07 | [Why some broadcast starts and stops were ignored](07_broadcast_misses.md) | Owner powers the drives one at a time; bias fitted for the last row | BLOCKED(input); superseded by wired bench 19, where B1-B4 are deferred to the owner (D15) and the trial route is not yet built |
+| 04 | [Input and output programming (archived)](../../archive/prompts/ess_multi_drive/04_input_programming.md) | Physical checks moved to the wired bench set | SOFTWARE COMPLETE: independent audit fixes, 97 suites, firmware CI and unconnected register/motion checks pass; wired effects and restart persistence NOT RUN ([audit](../../reports/2026-11-16_multi_drive_04_09_audit.md)) |
+| 05 | [Input-triggered start](../../archive/prompts/ess_multi_drive/05_input_triggered_start.md) | Archived 2026-12-08 | SUPERSEDED: delivered and bench-tested by wired bench 08, 09, 13 and 14; open cases (negative PV encoding, P4/P6/P7, PV2/PV5/PV6, J4, H10) are in wired bench 12-14 and the backlog |
+| 06 | [Multi-drive qualification and closeout](../../archive/prompts/ess_multi_drive/06_two_drive_qualification.md) | Archived 2026-12-08 | SUPERSEDED: every case has a [wired bench 19 disposition](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md#multi-drive-06-disposition); HW-15 E1 and physical skew are backlog items |
+| 07 | [Why some broadcast starts and stops were ignored](07_broadcast_misses.md) | Owner powers the drives one at a time; bias fitted for the last row | BLOCKED(input): trial route not built (wired bench 19 items 5-6); B1-B3 not run on 5 December |
 | 08 | [Enable-wait lifetime](../../archive/prompts/ess_multi_drive/08_enable_wait_lifetime.md) | No software fixture gate | COMPLETE: software checks and later enable/reselection bench regression pass; HW-15 remains open ([report](../../reports/2026-11-15_multi_drive_08_enable_wait_lifetime.md)) |
 | 09 | [Independent member motion requests](../../archive/prompts/ess_multi_drive/09_member_motion_requests.md) | 08 corrected; existing group/stage API | COMPLETE: independent audit fixes, 97 suites, all four exact-commit CI jobs and short three-drive regression pass; post-candidate relation guard remains ([audit](../../reports/2026-11-16_multi_drive_04_09_audit.md)) |
 
 This table is the single status record. Statuses are NOT STARTED, PARTIAL,
-BLOCKED(input), SOFTWARE COMPLETE, COMPLETE and NOT APPLICABLE. Software stages may proceed before
+BLOCKED(input), SOFTWARE COMPLETE, COMPLETE, SUPERSEDED and NOT APPLICABLE. Software stages may proceed before
 their physical gates open. Missing physical evidence stays explicit. Preserve
 the delivered subset when later review finds unmet original requirements.
 

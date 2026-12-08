@@ -1,7 +1,7 @@
 # 02 — Implement checked LC57BK-R codecs
 
-Execute this stage under [the execution contract](execution_contract.md), after
-01's reviewed policy. Status: SOFTWARE COMPLETE. See the [stage handoff](progress.md#stage-02-handoff).
+Execute this stage under [the execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md), after
+01's reviewed policy. Status: SOFTWARE COMPLETE. See the [stage handoff](../../../prompts/lichuan_lc57bk_rs485/progress.md#stage-02-handoff).
 
 ## Work
 
@@ -25,7 +25,7 @@ Execute this stage under [the execution contract](execution_contract.md), after
 5. Keep model/firmware/profile claims out of a valid-frame result. Builders only
    build bytes; raw writing does not establish readiness, safe values or persistence.
 
-Use the reviewed [wire policy](../../reference/13_lichuan_lc57bk_rs485.md#reviewed-wire-policy)
+Use the reviewed [wire policy](../../../reference/13_lichuan_lc57bk_rs485.md#reviewed-wire-policy)
 and generated private `Access.h`; policy changes require a source/ledger update.
 Scope `check_ess_operations.py` to common and ESS headers before adding the new
 header tree, with a regression that an unclassified ESS declaration still fails.

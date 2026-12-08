@@ -1,8 +1,8 @@
 # 01 — Freeze TL57 evidence and implementation policy
 
-Status: SOFTWARE COMPLETE. See the [handoff](progress.md#stage-01-handoff).
+Status: SOFTWARE COMPLETE. See the [handoff](../../../prompts/lichuan_tl57_rs485/progress.md#stage-01-handoff).
 
-Follow the [execution contract](execution_contract.md). Inspect the actual source,
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Inspect the actual source,
 tests and FieldCore boundary; do not implement motor behavior in this stage.
 
 1. Verify the four source snapshots, 203 register rows, 53 published frames and six
@@ -16,7 +16,7 @@ tests and FieldCore boundary; do not implement motor behavior in this stage.
 3. Resolve what the sources establish for TL-D01..15. Preserve issues requiring
    manufacturer or exact-firmware evidence. Do not contact anyone automatically.
    Do not block independent codec/read work on unavailable hardware.
-4. Adopt and test the [wire policy](../../reference/14_lichuan_tl57_rs485.md#wire-policy):
+4. Adopt and test the [wire policy](../../../reference/14_lichuan_tl57_rs485.md#wire-policy):
    1..247 unicast, maximum reviewed contiguous FC03 run 48 words, complete-pair
    FC10 and documented single-word FC06. Record host policy separately from
    vendor limits. Keep raw half-pair reads separate from typed observations.

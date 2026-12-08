@@ -22,7 +22,7 @@ persistence sessions:
    startup input state against the manual wording; discovery afterwards.
 
 Absorbs the persistence and communication parts of
-[standalone 10](../standalone/10_faults_and_persistence.md) (Q11 durability,
+[standalone 10](../../archive/prompts/standalone/10_faults_and_persistence.md) (Q11 durability,
 candidate tuples, confirmation slots, DIP facts, p26 stopped-state rule, V-01
 startup reads, no reuse of pre-restart qualification). Its wire-fault part
 moves to prompt 18. Its "no restart control" entry gate is replaced by D1 and

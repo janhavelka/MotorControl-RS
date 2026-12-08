@@ -269,7 +269,7 @@ atomicity, home-offset interpretation or other window is proved. No sweep of
 unknown addresses/counts is justified.
 
 Owner decision D4 of the standalone set authorized one fixture-only experiment under
-[standalone stage 04](prompts/standalone/04_paired_values.md): FC10 start
+[standalone stage 04](archive/prompts/standalone/04_paired_values.md): FC10 start
 `0x0060`, count 2. Wired bench decision D4
 ([decisions](prompts/ess_wired_bench/README.md#decisions)) replaced it with
 bench experiments on the paired values, and wired bench 10 ran them on

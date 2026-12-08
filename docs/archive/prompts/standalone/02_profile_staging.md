@@ -3,7 +3,7 @@
 Completed software instructions, archived 15 November 2026. Do not dispatch
 again. See the [verification report](../../../reports/2026-11-15_standalone_02_profile_staging.md).
 The short board regression remains pending under
-[stage 14](../../../prompts/standalone/14_bench_regression.md) until the drive responds.
+[stage 14](14_bench_regression.md) until the drive responds.
 
 Read [README](../../../prompts/standalone/README.md),
 [execution contract](../../../prompts/standalone/execution_contract.md) and the

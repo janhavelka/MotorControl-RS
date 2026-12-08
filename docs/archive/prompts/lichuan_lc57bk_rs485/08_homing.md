@@ -1,8 +1,8 @@
 # 08 — Homing and explicit coordinate changes
 
-Execute this stage under [the execution contract](execution_contract.md), after
+Execute this stage under [the execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md), after
 03-05 and 07. Status: SOFTWARE COMPLETE. Hardware NOT RUN.
-See the [stage 08 handoff](progress.md#stage-08-handoff).
+See the [stage 08 handoff](../../../prompts/lichuan_lc57bk_rs485/progress.md#stage-08-handoff).
 
 ## Work
 

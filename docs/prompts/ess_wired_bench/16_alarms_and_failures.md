@@ -24,7 +24,7 @@ Deliver, on drives 1, 2 and 4:
    (reset-like loss of volatile settings), with bounded diagnostics that
    separate drive reset, communication loss, host reset and still-running motion.
 
-Absorbs [standalone 07](../standalone/07_drive_failures.md) (Q04, Q05, the typed
+Absorbs [standalone 07](../../archive/prompts/standalone/07_drive_failures.md) (Q04, Q05, the typed
 limits route, the vendor bundle, correlated diagnostics) and the NOT RUN
 "release after a genuinely failed stop" of the
 [HIL regression](../../reports/2026-11-16_hil_regression.md). Standalone 07's

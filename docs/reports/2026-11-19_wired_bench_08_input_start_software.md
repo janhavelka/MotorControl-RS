@@ -15,7 +15,7 @@ removal kept as separate results. Function 7 (position start) is delivered;
 functions 11, 12 and 13 have their core effects now and refuse their staging
 before any traffic until prompts 12, 13 and 14. Console, programmatic API and
 Python harness call one route. Absorbed from
-[multi-drive 05](../prompts/ess_multi_drive/05_input_triggered_start.md): work
+[multi-drive 05](../archive/prompts/ess_multi_drive/05_input_triggered_start.md): work
 items 1, 2 and 5 and its native acceptance list; its PT and PV parts stay with
 13 and 14, its bench acceptance with 09. Non-goals kept: no physical claim, no
 PT selector levels or PV execution, no broadcast, no universal trigger

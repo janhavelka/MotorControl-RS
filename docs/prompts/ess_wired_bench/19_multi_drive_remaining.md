@@ -9,7 +9,7 @@ Close the multi-drive work that prompts 05-17 leave open:
 1. Discovery that continues past a silent address, only in a defined context
    where a late reply cannot be mistaken for a new one, shown on the bench with
    responders 1, 2, 4 and silent 3.
-2. A case-by-case disposition of [multi-drive 06](../ess_multi_drive/06_two_drive_qualification.md):
+2. A case-by-case disposition of [multi-drive 06](../../archive/prompts/ess_multi_drive/06_two_drive_qualification.md):
    each case mapped to the prompt whose report closes it, or run here.
 3. Group moves with per-member absolute targets on hardware.
 4. HW-15 enable settling on drives 2 and 4 and for an enable sent to an

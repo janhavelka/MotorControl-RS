@@ -2,8 +2,9 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Stage 01 evidence and host policy reviewed. TL57-R implementation and hardware
-testing remain open.** Physical PDF page numbers below start at 1, not at
+**Stages 01-06 are software complete (codecs, probe, reads, actions, finite
+positioning, finite JOG and velocity); stages 07-12 are not started. Hardware
+testing remains open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The

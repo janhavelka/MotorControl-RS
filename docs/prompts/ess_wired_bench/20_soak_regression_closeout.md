@@ -19,9 +19,9 @@ Close the set on one frozen final image:
    tool by a reviewer that authored none of the code, its findings dispositioned.
 6. Four CI jobs green on the final commit.
 
-Absorbs [standalone 14](../standalone/14_bench_regression.md) (route matrix,
+Absorbs [standalone 14](../../archive/prompts/standalone/14_bench_regression.md) (route matrix,
 memory after each route, settings-before-homing order, NOT RUN with reason,
-inventory updated only from evidence), [standalone 11](../standalone/11_usb_and_overnight.md)
+inventory updated only from evidence), [standalone 11](../../archive/prompts/standalone/11_usb_and_overnight.md)
 items 3-4 (bounded overnight campaign, live evidence, accumulated hours kept
 separate) and the closeout duties of [standalone 13](../standalone/13_closeout.md)
 for this set's scope (recount, trace each finding, archive only completed

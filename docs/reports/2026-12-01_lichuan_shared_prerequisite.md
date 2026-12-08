@@ -1,6 +1,6 @@
 # Shared Lichuan prerequisite, 1 December 2026
 
-The [shared prerequisite](../prompts/lichuan_shared/01_existing_code_and_tooling.md)
+The [shared prerequisite](../archive/prompts/lichuan_shared/01_existing_code_and_tooling.md)
 review used MotorControl-RS `d94a638`. Both Lichuan families are at the
 reference stage. This review exercised existing ESS software on the host.
 No motor traffic or new hardware qualification took place.
@@ -84,7 +84,7 @@ The current application uses `ProbeApp.cpp`, per-axis reservations, urgent
 owner admission and explicit result release. ESS operations use the checked
 `copyActionEvidence` helper. A second implemented caller can establish which
 target, event, arithmetic and serial tuple rules to share during the
-[profile integration stage](../prompts/lichuan_shared/02_profile_integration_contract.md).
+[profile integration stage](../archive/prompts/lichuan_shared/02_profile_integration_contract.md).
 The remaining ESS maintenance is tracked in [standalone 17](../prompts/standalone/17_application_cleanup.md).
 
 Neither family has an installed public header or named operation ledger yet.

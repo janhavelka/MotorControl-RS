@@ -44,7 +44,7 @@ scripts/bench_session.py; docs/runner.md, docs/bus_owner.md, docs/traffic.md,
 docs/hardware_bench.md. The five-frame route now exists in ProbeApp.cpp under
 `MOTORCONTROLRS_LOAD_FIXTURE`, with runner, owner and application tests. The
 separate D4 paired-write route in
-[standalone 04](../../../prompts/standalone/04_paired_values.md) does not authorize broadcast.
+[standalone 04](../standalone/04_paired_values.md) does not authorize broadcast.
 
 ## Delivered requirements and acceptance plan
 

@@ -25,7 +25,7 @@ Non-goals: mechanical switch qualification, several drives homing from one
 emulated switch (a window follows one drive's position), independent index or
 shaft measurement, electrical timing. Emulated-switch results say so.
 
-Absorbs all of [standalone 05](../standalone/05_homing.md) except the limit
+Absorbs all of [standalone 05](../../archive/prompts/standalone/05_homing.md) except the limit
 reaction (prompt 11): N06 offset, N08 method 18 and collision, Q07 branches,
 search/return/index behavior, bounded travel, stop and origin evidence, the
 HW-11 rule (ARRIVED not required), the H-02 rechecks (RUNNING during a moving

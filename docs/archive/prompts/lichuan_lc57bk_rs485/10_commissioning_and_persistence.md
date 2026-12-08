@@ -1,8 +1,8 @@
 # 10 — Communication settings and persistence
 
-Execute this stage under [the execution contract](execution_contract.md), after
+Execute this stage under [the execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md), after
 03-04, 07 and applicable 09 blocks. Status: SOFTWARE COMPLETE for the scoped
-address change and acknowledged persistence commands. See the [handoff](progress.md#stage-10-handoff).
+address change and acknowledged persistence commands. See the [handoff](../../../prompts/lichuan_lc57bk_rs485/progress.md#stage-10-handoff).
 LC-D06/D12/D14 remain open.
 
 ## Work

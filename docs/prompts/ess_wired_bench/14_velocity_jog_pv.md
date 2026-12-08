@@ -30,7 +30,7 @@ link loss during velocity (prompt 18), acceleration-unit ramp requests (the
 `ACCELERATION` policy stays UNSUPPORTED unless the measured mapping is exact
 and repeatable; the report decides).
 
-Absorbs [multi-drive 05](../ess_multi_drive/05_input_triggered_start.md) work
+Absorbs [multi-drive 05](../../archive/prompts/ess_multi_drive/05_input_triggered_start.md) work
 item 4 (nonnegative PV setters separate from execution and from negative
 support; p76's malformed `-3000 -3000` range; both `0x0051` modes distinct)
 and the backlog rows on ramp mapping and the missing velocity rate ceiling.

@@ -83,7 +83,7 @@ CLI reachability for what is advertised, so this is a sequencing and estimate pr
    (`ProbeConsole.cpp:739,747`) before the first TL57 frame.
 3. Move `prepareProbe`/`checkProbe` from S03 item 2 into this stage and implement
    `tl57 probe` as a real route, not a placeholder. Follow
-   [LC57BK audit](../lichuan_lc57bk_rs485/audit.md) B1 for per-profile record storage
+   [LC57BK audit](../../archive/prompts/lichuan_lc57bk_rs485/audit.md) B1 for per-profile record storage
    and serial tuples. Whichever family lands first owns the seam.
 
 Then amend S03..S10 to require, per stage, "an owner-backed app route, a CLI family
@@ -369,7 +369,7 @@ stop follows the rules explicit stops already follow since `6ff2374`: one bounde
 sent once, under a deadline fixed at admission, and a failed recovery ends it
 `not_transmitted`. It is a first transmission, so it does not breach no-replay. A stop already
 on the wire stays UNKNOWN and is never resent, and a lost start echo stays UNKNOWN. This is the
-same decision as C14 in the [LC57BK audit](../lichuan_lc57bk_rs485/audit.md).
+same decision as C14 in the [LC57BK audit](../../archive/prompts/lichuan_lc57bk_rs485/audit.md).
 
 Required with it:
 

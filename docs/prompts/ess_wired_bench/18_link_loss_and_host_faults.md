@@ -18,10 +18,10 @@ path sends nothing twice:
 5. HW-12 (USB output stall under load) reproduction attempts with retained
    register captures, and Q13 incoming USB saturation with counted loss.
 
-Absorbs the wire-fault part of [standalone 10](../standalone/10_faults_and_persistence.md)
+Absorbs the wire-fault part of [standalone 10](../../archive/prompts/standalone/10_faults_and_persistence.md)
 (controlled disconnects, lost acknowledgement, late replies, reconnect, stale
 work never resuming, a later stop never overwriting the original outcome) and
-[standalone 11](../standalone/11_usb_and_overnight.md) items 1-2 (HWCDC race,
+[standalone 11](../../archive/prompts/standalone/11_usb_and_overnight.md) items 1-2 (HWCDC race,
 no-dump stall and HW-12 kept distinct; saturation, disconnect and slow-reader
 cases; a refused or uncertain USB-recovery stop ends a run). Standalone 11's
 overnight rerun (items 3-4) moves to prompt 20. Standalone 10's "keep link-loss

@@ -1,6 +1,6 @@
 # 03 — Add typed observations and non-changing probes
 
-Follow the [execution contract](execution_contract.md). Depends on stage 02b.
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stage 02b.
 Inspect current reads, discovery inventory, cached console paths and tests.
 
 1. Add caller-owned bounded reads for raw version words 0x0001/2, status 0x0004,

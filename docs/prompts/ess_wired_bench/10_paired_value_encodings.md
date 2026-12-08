@@ -22,7 +22,7 @@ access (D4), storage (write acknowledged and read back exactly), and semantics
 | PT targets | P2, P3, P4 | Prompt 13 (W0 witness) | None: storage and the documented p75 order recorded; prompt 13 promotes by Implement 3's procedure |
 | Home offset | E1 | E1, E2 | Nonzero offset with method 35 for the auxiliary choices E1/E2 confirm |
 
-Absorbed from [standalone 04](../standalone/04_paired_values.md) (Q01, N06):
+Absorbed from [standalone 04](../../archive/prompts/standalone/04_paired_values.md) (Q01, N06):
 recheck all 20 writable pairs and 18 guarded setters; keep the offset's
 containing window distinct from a standalone pair write; extend only the single
 ledger/generator and the typed settings path, for proven forms; keep reserved

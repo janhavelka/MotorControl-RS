@@ -6,7 +6,7 @@ and small tooling fixes were applied in `4f0576b` and `42f5b4b`; larger changes
 are assigned to the revised stages and shared prerequisites. Processed does not
 mean those implementation stages or hardware qualification are complete.
 Use the updated prompts as instructions; the audit below is historical evidence.
-Its proposed first-contact procedures are narrowed in [12A](12a_first_contact.md).
+Its proposed first-contact procedures are narrowed in [12A](../../../prompts/lichuan_lc57bk_rs485/12a_first_contact.md).
 
 Audited 2 November 2026 at `363255a`. Every finding was then re-verified individually
 at `513251d` against page images and current code, by reviewers told to disprove it.
@@ -19,7 +19,7 @@ into the reference. Part 4 is the first-contact plan for a real motor. Part 5 li
 ESS defects to fix and not to copy. Part 6 records what must not be reopened, and
 Part 7 lists tooling fixes.
 
-Read the sibling [TL57 audit](../lichuan_tl57_rs485/audit.md) alongside this one.
+Read the sibling [TL57 audit](../../../prompts/lichuan_tl57_rs485/audit.md) alongside this one.
 Both find the same missing seam and the same ESS defects. Where it already decided
 something, this audit reuses that decision so the two profiles do not diverge.
 
@@ -42,16 +42,16 @@ something, this audit reuses that decision so the two profiles do not diverge.
 - **ESS code has open defects, and one decides the next physical test.** A finite
   velocity run can fail to send its own stop (C1, C14). Defects that would have broken a
   first switch-homing test once a home could be admitted (C2, C6) are fixed. No such test
-  has run. See Part 5. The [ESS final audit](../../reports/2026-11-02_ess_final_audit.md)
+  has run. See Part 5. The [ESS final audit](../../../reports/2026-11-02_ess_final_audit.md)
   found no "confirmed in-scope runtime, API, host validation or package defect", and the
   reruns in Part 5 show defects existed at the commit audited here.
 - **The prompts specify wire behaviour and prohibitions in detail but rarely name files,
   types or test suites**, which invites parallel ledgers and hand-typed tables.
 
-Abbreviations: **R13** = [engineering review](../../reference/13_lichuan_lc57bk_rs485.md);
-**S01..S12** = numbered stages in this folder; **EC** = [execution contract](execution_contract.md);
-**REG / VEC** = [register](../../reference/lichuan_lc57bk_rs485_registers.json) and
-[frame](../../reference/lichuan_lc57bk_rs485_vectors.json) ledgers; **LC-USER / LC-OP** =
+Abbreviations: **R13** = [engineering review](../../../reference/13_lichuan_lc57bk_rs485.md);
+**S01..S12** = numbered stages in this folder; **EC** = [execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md);
+**REG / VEC** = [register](../../../reference/lichuan_lc57bk_rs485_registers.json) and
+[frame](../../../reference/lichuan_lc57bk_rs485_vectors.json) ledgers; **LC-USER / LC-OP** =
 user and operation manuals. Page numbers are physical PDF pages. **Use addresses, not PA
 labels:** narrative PA numbers run one below the table (E24). Severity: **Major** produces
 wrong behaviour or substantial rework; **Minor** is a precision fix. B1..B3 are the three
@@ -417,15 +417,15 @@ other than 1, recompute every derived CRC.
 ## Part 5: existing ESS code
 
 Part of the audit brief, and relevant because LC57BK stages copy these patterns. This
-audit changed no code. Record each item in the [backlog](../../backlog.md) when fixed.
-The [stage 14 bench regression](../../reports/2026-11-02_standalone_14_bench_regression.md)
+audit changed no code. Record each item in the [backlog](../../../backlog.md) when fixed.
+The [stage 14 bench regression](../../../reports/2026-11-02_standalone_14_bench_regression.md)
 ran the image built from `c21bd18` on the ESS23-RS20, and C2, C7 and C8 below include its
 results. `velocity` motion and switch homing were NOT RUN there, so C1 and C14 remain
 unexercised on hardware. "Run" below means a host program with a fake UART; its
 rates show the mechanism and rough size, not a hardware rate.
 
 **H-02** and its later **HW-11** correction in the
-[standalone audit](../../reports/2026-11-02_standalone_promptset_audit.md)
+[standalone audit](../../../reports/2026-11-02_standalone_promptset_audit.md)
 govern C7 and C8. HW-11 removed the IN_POSITION requirement after a bench failure.
 It did not remove the HOMED-low witness or the zero check. Retain the raw
 words at every poll. Home polls read only `0x0006/3` and keep

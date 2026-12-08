@@ -1,8 +1,9 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-Prepared 23 October 2026. **Stages 01, 02, 02b, 03, 04, 05 and 06 are software complete. The checked codec,
-ordinary responder probe, typed observations, explicit actions, finite signed moves and finite JOG are available. Stages 07–12 are NOT STARTED.
-Hardware is NOT TESTED and no TL57 fixture has been identified.**
+**Stages 01, 02, 02b, 03, 04, 05 and 06 are software complete and archived.** The checked
+codec, ordinary responder probe, typed observations, explicit actions, finite
+signed moves and finite JOG are available. Stages 07–12 are NOT STARTED.
+Hardware is NOT TESTED and no TL57 fixture has been identified.
 See the [stage handoff](progress.md).
 
 Add a distinct TL57-R profile to the existing **MotorControl-RS** package.
@@ -14,23 +15,23 @@ Pulse, CANopen, EtherCAT and other frame sizes/families are excluded.
 This needs its own promptset: TL57-R has different control/status registers,
 signed high-word-first targets, auxiliary actions and externally triggered paths.
 It must not be added as an LC57BK alias. The
-[LC57BK set](../lichuan_lc57bk_rs485/README.md) remains independent. Its landed
-probe and owner are available for the TL57 integration stage.
+[LC57BK set](../lichuan_lc57bk_rs485/README.md) remains independent; TL57 stage
+02b extended the shared probe and owner route that LC57BK landed.
 
 For each stage, provide the [execution contract](execution_contract.md),
 [engineering review](../../reference/14_lichuan_tl57_rs485.md), selected numbered
 prompt and the previous stage's handoff. Run one bounded stage at a time on the
-existing branch. This preparation does not dispatch implementation or hardware.
+existing branch.
 
 | Stage | Deliverable | Dependency / principal gate |
 | --- | --- | --- |
-| 01 | [Evidence and coverage policy](01_evidence_and_coverage.md) | Original PDFs and TL-D01..15 reviewed |
-| 02 | [Checked TL57 codecs](02_codec.md) | 01 reviewed windows/types; preserve malformed examples |
-| 02b | [Profile and console integration](02b_profile_integration.md) | 02 and applicable shared integration/tooling blocks; real minimal probe before further APIs |
-| 03 | [Typed reads and discovery](03_reads_and_discovery.md) | 02b; version labels and feedback interpretation explicit |
-| 04 | [Actions and stopping](04_actions_and_stop.md) | 03; stop/enable/fault distinctions |
-| 05 | [Finite signed positioning](05_finite_position.md) | 04; reference/scale and fresh completion evidence |
-| 06 | [JOG and velocity contract](06_jog_and_velocity.md) | 04; native JOG bit, stop semantics and service policy |
+| 01 | [Evidence and coverage policy](../../archive/prompts/lichuan_tl57_rs485/01_evidence_and_coverage.md) | Original PDFs and TL-D01..15 reviewed |
+| 02 | [Checked TL57 codecs](../../archive/prompts/lichuan_tl57_rs485/02_codec.md) | 01 reviewed windows/types; preserve malformed examples |
+| 02b | [Profile and console integration](../../archive/prompts/lichuan_tl57_rs485/02b_profile_integration.md) | 02 and applicable shared integration/tooling blocks; real minimal probe before further APIs |
+| 03 | [Typed reads and discovery](../../archive/prompts/lichuan_tl57_rs485/03_reads_and_discovery.md) | 02b; version labels and feedback interpretation explicit |
+| 04 | [Actions and stopping](../../archive/prompts/lichuan_tl57_rs485/04_actions_and_stop.md) | 03; stop/enable/fault distinctions |
+| 05 | [Finite signed positioning](../../archive/prompts/lichuan_tl57_rs485/05_finite_position.md) | 04; reference/scale and fresh completion evidence |
+| 06 | [JOG and velocity contract](../../archive/prompts/lichuan_tl57_rs485/06_jog_and_velocity.md) | 04; native JOG bit, stop semantics and service policy |
 | 07 | [Stored position/speed paths](07_segments.md) | 02b/03; shared settings context, 16 slots and explicit trigger restrictions |
 | 08 | [Homing and limits](08_homing_and_limits.md) | 04/05/07; method-specific prerequisites and origin effects |
 | 09 | [I/O and native settings](09_io_and_settings.md) | 03/07; reviewed exact values; unresolved tuning stays guarded |
@@ -46,17 +47,17 @@ for source-checked corrections made before implementation.
 The [2 November audit](audit.md) is retained as reviewed input. The
 [15 November dispositions](audit_application.md) record corrections applied here,
 including narrowed completion/qualification claims. The
-[shared prerequisites](../lichuan_shared/README.md) own cross-family source and
-tooling work; perform that work once, then each family extends it.
+[shared prerequisites](../../archive/prompts/lichuan_shared/README.md) own cross-family source and
+tooling work; both stages are complete.
 
-## Prepared artifacts
+## Reference data
 
 - [Three original PDFs and product snapshot](../../vendor/lichuan_tl57_rs485/README.md): 56 PDF pages with SHA-256 provenance.
 - [203-word register transcription](../../reference/lichuan_tl57_rs485_registers.json), including all 16 position/speed slots and undocumented gaps.
 - [53 published-frame checks](../../reference/lichuan_tl57_rs485_vectors.json): three bad CRCs retained; two also malformed.
 - [Six-model matrix](../../reference/lichuan_tl57_rs485_models.json) and [15 evidence issues](../../reference/14_lichuan_tl57_rs485.md).
 
-Preparation checks:
+Reference checks:
 
 ```sh
 python scripts/prepare_lichuan_tl57_references.py --check
@@ -65,6 +66,5 @@ python scripts/check_repository.py
 ```
 
 These verify source/data integrity and repository documentation, not firmware or
-motor operation. No firmware build, remote CI qualification or hardware test is
-claimed for this documentation-only preparation. Implementation stages carry
-their own local and exact-commit CI obligations in the execution contract.
+motor operation. Implementation stages carry their own local and exact-commit CI
+obligations in the execution contract.

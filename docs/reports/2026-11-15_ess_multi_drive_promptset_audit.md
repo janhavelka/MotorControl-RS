@@ -187,7 +187,7 @@ held-level behavior stays unresolved. `0x0050` selects relative/absolute input
 positioning. Repeating an absolute target limits the endpoint but does not
 prove that a second start did not occur.
 
-[05](../prompts/ess_multi_drive/05_input_triggered_start.md) now inhibits the
+[05](../archive/prompts/ess_multi_drive/05_input_triggered_start.md) now inhibits the
 source before staging, distinguishes host arming from physical inhibition,
 handles motion completed between polls, and retains separate trigger/stop/
 assignment-removal evidence. Current I/O writes require standstill, so function
@@ -205,7 +205,7 @@ subset must state its scope and velocity fixture requirements explicitly.
 
 **The missing-second-drive blocker is superseded; qualification remains partial.**
 The bench has recorded drives 1, 2 and 4, including staged/sequential group moves
-and stops. [06](../prompts/ess_multi_drive/06_two_drive_qualification.md) now maps
+and stops. [06](../archive/prompts/ess_multi_drive/06_two_drive_qualification.md) now maps
 existing exact-image evidence to its cases before requesting new trials.
 Trigger wiring, external effects, independent shaft/electrical timing and
 unmatched cases remain open. Fifteen-member native tests do not establish

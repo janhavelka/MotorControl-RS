@@ -1,9 +1,13 @@
 # Implementation and qualification backlog
 
 Standalone status reviewed on 15 November 2026; multi-drive records are dated separately.
-This page lists remaining work. The [standalone prompts](prompts/standalone/README.md)
-and the [multi-drive prompts](prompts/ess_multi_drive/README.md) define the active ESS tasks;
-the [changelog](../CHANGELOG.md) and [reports](reports/README.md) record delivery.
+This page lists remaining work and owns every open item that a prompt handed on
+without running it. The active ESS prompts are standalone 08, 09, 12, 13 and 17
+([standalone prompts](prompts/standalone/README.md)), multi-drive 03 and 07
+([multi-drive prompts](prompts/ess_multi_drive/README.md)) and the
+[wired bench set](prompts/ess_wired_bench/README.md); the other standalone and
+multi-drive prompts are archived. The [changelog](../CHANGELOG.md) and
+[reports](reports/README.md) record delivery.
 The [release scope](releases/1.0.0.md) and [operation inventory](ess_api_cli_coverage.md)
 separate implementation from native and hardware evidence.
 
@@ -375,19 +379,31 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   order-0 pair read and the `0x4EEA`/`0x0029` ledger record; soft-limit state
   known disabled / bound / unknown for moves, velocity, homes, arms and group
   members; host endpoint check while bound. Hardware: S1-S4, S6, S7 PASS on
-  drive 4. Open: a drive-decided start away from a set flag (S5) and from a
-  held hardware limit (L5b), not run; away starts stay refused.
-- [ ] Establish whether `0x0019` = 1 takes effect after a save and restart
-  (prompt 17). Within one power cycle it changed no position, target or offset
-  interpretation (wired bench 10 P3, P3D, E1). Every typed pair write (moves,
-  native commands, profile builder, home offset, limits, stored targets)
-  refuses order 1 before TX in the library since standalone 04 c1. Pair reads
-  decoded at order 1 are not witnessed either.
+  drive 4. Open: S5 and L5b, own row below.
+- [ ] Wired bench 11 S5 and L5b: a drive-decided start away from a set
+  soft-limit flag (S5) and from a held hardware limit (L5b). Not run: it needs
+  a second bench ON while a relay is held, which the D14 interlock refuses, or
+  an owner switch; wired bench 12's host-driven switches gave no cheaper path
+  ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)). Away starts
+  stay refused by host admission. Owner: this backlog.
+- [ ] Decide whether to support `0x0019` = 1. Measured: within one power cycle
+  it changed no position, target or offset interpretation (wired bench 10 P3,
+  P3D, E1); after a save and restart drive 1 reported its position words low
+  word first ([owner session 2](reports/2026-12-05_owner_session_2.md), 5
+  December 2026). Every typed pair write (moves, native commands, profile
+  builder, home offset, limits, stored targets) refuses order 1 before TX
+  since standalone 04 c1. Writes and target interpretation at order 1 after a
+  restart are not witnessed.
 - [ ] FC10 pair atomicity and partial-failure semantics (vendor question;
   standalone 04). Not documented and not measured for any window; the library
   treats an unconfirmed pair write as unknown and never replays it.
+- [ ] Minor pair items from [standalone 04](reports/2026-11-30_standalone_04_paired_values.md#open-items):
+  no deliberate asymmetric order witness for `0x0024/25`; no dedicated pair
+  restore route or application failed-restore test; at order 1 the standalone
+  stage refuses `invalid` instead of `unsupported`.
 - [ ] W0b stored-target sign witness (owner; needs a drive-side stop on a free
-  terminal). Negative stored PT targets stay refused until then.
+  terminal). Negative stored PT targets stay refused until then. Not run in
+  the 5 December owner session (fixture change).
 - [x] Method 18's conflicting captions: implementation and bench evidence
   [standalone 05](reports/2026-12-01_standalone_05_homing.md) (1 December 2026). The firmware samples
   the positive limit; method 18 is implemented with function 2, no index.
@@ -432,7 +448,7 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   velocity poll deadlines, unsent-stop recovery, two-address escalation,
   public stop/copied results, qualified release and host accounting. All 94
   suites and exact-commit GCC/Clang/Arduino/IDF checks pass.
-- [x] Run the stage 15/16 image through [standalone 14](prompts/standalone/14_bench_regression.md).
+- [x] Run the stage 15/16 image through [standalone 14](archive/prompts/standalone/14_bench_regression.md).
   16 November: the full route matrix passes on drive 1, including stop
   escalation and a refused failed-stop release for a confirmed stop
   ([HIL regression](reports/2026-11-16_hil_regression.md)). Native faults still do not qualify real stop timing;
@@ -486,7 +502,7 @@ positioning, normal/fast stops, selected settings and discovery have recorded
 functional evidence; independent shaft calibration remains absent.
 
 - [x] Run the short regression of delivered ESS software on the bench:
-  [standalone stage 14](prompts/standalone/14_bench_regression.md), finding Q16.
+  [standalone stage 14](archive/prompts/standalone/14_bench_regression.md), finding Q16.
   [Result](reports/2026-11-02_standalone_14_bench_regression.md): routes pass; one failure below stays open.
   The recorded USB device returned on 2 November. The latest image and ending
   state are in the [bench guide](hardware_bench.md#latest-recorded-image-and-settings).
@@ -542,7 +558,7 @@ functional evidence; independent shaft calibration remains absent.
   pass on the record image; all 573 baseline fields equal at the end. Output
   status mapping stays with 06; the 10 ms rule needs a latched input function
   (07, 09); filter persistence 17.
-- [ ] Measure drive 4's Y0 output functions and deliver the homing/JOG
+- [x] Measure drive 4's Y0 output functions and deliver the homing/JOG
   restore routes ([wired bench 06](prompts/ess_wired_bench/06_outputs.md)).
   Implementation: done.
   - An UNKNOWN-mapping output polarity change is admitted only for an
@@ -559,11 +575,27 @@ functional evidence; independent shaft calibration remains absent.
   of functions 1-5 are in [ESS I/O](ess_io.md#measured-output-behavior-wired-bench-06).
   With brake function 5 the drive reports RELEASED 1.33-1.34 s after a
   release. Both restore routes made one round trip on drive 4.
-  Open: drive 4's homing words 35/60/30 (baseline 24/120/60, RAM) need an
-  owner power cycle, then `baseline-compare`.
-  Handed on: `home 35` completion from a homed state is unobservable (12); the
-  alarm-5 no-reply interval and the brake report delay (16). Y1 and the outputs
-  of drives 1/2 are not measured.
+  Drive 4's homing words 35/60/30 left in RAM were reloaded by the owner's
+  power cycle on 19 November (`baseline-compare` 573/573 equal,
+  [bench guide](hardware_bench.md)).
+  Handed on: the alarm-5 no-reply interval (measured in 16); `home 35`
+  completion from a homed state (12, then 20) and the brake report delay (16),
+  neither run, own rows below. Y1 and the outputs of drives 1/2 are not
+  measured (wired input row below).
+- [ ] Find the setting behind the brake function 5 delays on drive 4
+  (`0x4EEA`/`0x0029`). With Y0 = 5 the drive reports RELEASED 1.33-1.34 s
+  after an acknowledged release, against the first poll without it (wired
+  bench 06 O8), and acts on a release input only after about 1.3 s held: a
+  200 ms pulse switched the brake output off and left the motor enabled (wired
+  bench 07 R2a FAIL, [report](reports/2026-11-19_wired_bench_07_stop_release_inputs.md)).
+  Wired bench 15 T7 found that the brake edge does not track the lock time
+  `0x0107`. Handed to wired bench 16, which did not run it; no later session
+  did. Owner: this backlog.
+- [ ] Observe `home 35` completion from an already-homed state. The drive
+  clears HOMED for about 13 ms only (Y0 function 3 showed a 12.7 ms off
+  pulse), so serial sampling cannot see the new completion (wired bench 06
+  O7, [report](reports/2026-11-19_wired_bench_06_outputs.md)). Handed from 06
+  and 10 to 12, then to 20; none ran it. Owner: this backlog.
 - [x] Declare the fixture wiring at boot ([wired bench 02](prompts/ess_wired_bench/02_fixture_wiring_declarations.md)).
   Implementation: done. A validated board table (`BoardPins.h`, menuconfig)
   applies at boot, after `useaddr` and to new group members, with visible
@@ -572,7 +604,15 @@ functional evidence; independent shaft calibration remains absent.
   ([report](reports/2026-11-18_wired_bench_02_fixture_wiring.md)), W01-W09 PASS
   on the Arduino image and the table parity check on the native IDF image, both
   built from the uncommitted prompt 02 tree on `5dbcaa1`. Named refusal reasons
-  for connected-terminal setters followed in wired bench 03.
+  for connected-terminal setters followed in wired bench 03 (settings routes
+  only; `io set`, own row below).
+- [ ] Name the refusal reason of `io set` on a connected terminal (wired bench
+  02 W05). The core returns `IO_EFFECTS_REQUIRED`, but the console reply
+  carries only `invalid`: `io` is not in the named-reason list of
+  `Console::action` (`examples/probe_cli/ProbeConsole.cpp`), and wired bench
+  03 named reasons for the settings routes only
+  ([wired bench 02](reports/2026-11-18_wired_bench_02_fixture_wiring.md)).
+  Owner: this backlog.
 - [ ] Distinguish supply transients from internal firmware failure in the
   reproduced reset-like loss of volatile settings (Q04). Wired bench 16 R3 was
   deferred (owner away, D15 item 3; it needs a power cycle and ideally a supply
@@ -612,6 +652,12 @@ functional evidence; independent shaft calibration remains absent.
   ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)); the position
   ceiling stays 50,000 (its late-stop matrix was not rerun). Raising the ceiling needs a fix or a rerun of the
   late-stop matrix on the new firmware.
+- [ ] Wired bench 16 F3: end the HW-14 creep (a drive still moving after a
+  failed stop, with no pending operation) by an input stop, X3 = 6, then F1
+  again. Not run: the shared-output interlock has no row for a drive that moves
+  with no pending operation; it needs a named member keyed on the failed stop
+  ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)).
+  Owner: this backlog.
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
 - [ ] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop.
@@ -633,6 +679,12 @@ functional evidence; independent shaft calibration remains absent.
   acknowledgement (3 of 3) and acted on from 0.91 s; accepted alarm-clear bytes
   now start the same 1 s wait (implementation and hardware done for that case). The 1 s
   window is a margin over that one measurement ([console](console.md)).
+  Wired bench 19 E1 (drive timing of input-started moves) is NOT RUN: the arm
+  and trigger routes keep the 1 s post-enable wait. Resuming it needs a
+  boot-time post-enable wait option (`ApplicationOptions`), a second image and
+  per-drive sweeps of 0.2-1.0 s on drives 2 and 4
+  ([report](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
+  Owner: this backlog.
 - [ ] Establish algorithm 3, feedback sign/source/scale, arrival precision and
   actual speed/ramp behavior using correlated independent shaft measurements.
   Two requested 100-increment moves reported raw delta 99; do not change scale
@@ -652,8 +704,9 @@ functional evidence; independent shaft calibration remains absent.
   [wired bench 07](reports/2026-11-19_wired_bench_07_stop_release_inputs.md)
   on drive 4 (and drives 1, 2, 4 for group moves): function 5 stops with the
   configured deceleration, 6 directly, 4 releases and outranks a serial enable.
-  Open from it: a home whose own polls miss a short stop input polls to its
-  deadline (not exercised; prompt 12), and the switch methods stay with 12.
+  Open from it, owned by this backlog: a home whose own polls miss a short stop
+  input polls to its deadline. Not exercised: 07 handed it to 12 and 12 to 20;
+  neither ran it (12's H7 used a serial stop). The switch methods ran in 12.
   Limit inputs 2/3 were measured in [wired bench 11](reports/2026-11-19_wired_bench_11_limits.md) on drive 4
   (V-01 answered: the power-up X1/X2 functions act with no I/O write since a
   power cycle) and group members 1, 2: a limit stops motion toward it, motion
@@ -664,6 +717,13 @@ functional evidence; independent shaft calibration remains absent.
   (emulated edges with a bounded position error; no real sensor) and L8. Open
   from it: the dead-man stop (D0) and the home start input (H10) were not run;
   physical switch qualification stays open.
+- [ ] Wired bench 11 on drives 1 and 2: V-01 (do the stored power-up X1/X2
+  functions act with no I/O write since a power cycle) and bench step 1's
+  repeats of L1, L3 and S4 with polls only. Neither ran: the single-drive cases
+  used drive 4, and drives 1 and 2 had I/O writes since their last power cycle
+  ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)). The 4, 5
+  and 7 December owner sessions did not run them. V-01 needs the case right
+  after a power cycle, before any I/O write. Owner: this backlog.
 - [ ] Qualify position start-speed scaling, activation timing and persistence.
   Write/readback, restoration and the relation latch passed on 2 November.
 - [x] Qualify the homing behavior of auxiliary choices other than 0, 6 and 7
@@ -770,9 +830,11 @@ functional evidence; independent shaft calibration remains absent.
   exclude collisions. [Discovery contract](ess_discovery.md). Wired bench 18
   (20 November, drive 4, `0x4EEA`/`0x0029`): serial velocity kept running
   through 10.7, 30.7 and 60.7 s of bus silence after controller resets, so no
-  drive-side watchdog acted within 60 s there; drives 1 and 2, longer windows
-  and pulled cables are untested
+  drive-side watchdog acted within 60 s there; drives 1 and 2 and longer
+  windows are untested
   ([report](reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md)).
+  Pulled trunk, 7 December (L2): drive 4 kept turning at 60 rpm while the link
+  was out ([bus faults](reports/2026-12-07_bus_faults.md)).
 - [ ] Qualify incoming USB saturation. The pinned SDK does not report USB RX
   ring overflow; console discard counters cannot prove loss-free transport.
   Wired bench 18 Q1 (two runs of 10,000 `version` lines): idle 0 uncounted,
@@ -787,10 +849,13 @@ functional evidence; independent shaft calibration remains absent.
   reflash during a move left every result intact and sent no stop twice; a
   controller reset loses the conflict bit and refuses motion until fresh reads;
   a same-context delayed reply needs the owner interlock or a recovery boundary
-  before reuse (native test). The cable pulls (L1-L4) and the USB unplug (U1)
-  wait for the owner. 5 December: not run; each pull must land inside a 5-12 s
-  motion, and the owner skipped timed pulls. A longer motion window would make
-  them owner-paced.
+  before reuse (native test). Cable pulls and USB unplug, 7 December
+  ([bus faults](reports/2026-12-07_bus_faults.md), runners `aa2b162`): L2
+  (trunk pulled at the controller during velocity), L4 (during a group move)
+  and U1 (USB unplugged during a move) PASS; L2 and U1 by the offline verdict
+  after harness fixes (`7bcc10f`, `1bc6f39`). L1, L3 (an RS485 break at one
+  drive) and wired bench 16 F4 are not possible on this fixture: each drive's
+  power and RS485 share one plug.
 - [ ] Wired bench 18 audit follow-ups (aud-20261120-041436-4bd24b), left open:
   F2, pin the late-poll recovery test to the deadline boundary for both stop
   policies; F3, compare the old read's retained evidence in
@@ -806,27 +871,39 @@ functional evidence; independent shaft calibration remains absent.
   Wired bench 17 (19 November): the stated-facts routes, the custom node route
   back and the native handoff test done; the restart marker and fact withdrawn
   after the audit (the marker needs prompt 14's JOG setter inside the lease, so
-  restarts are proven host-side); S0 live snapshots PASS on drives 1, 2, 4. Every hardware case (P0,
-  S1, S2, P2-P5, F1, F2, C1, C2, D1, D2, S3) is deferred to the owner's return
-  (D15) with the [run plan](reports/2026-11-19_wired_bench_17_communication_and_persistence.md#owner-return-run-plan).
+  restarts are proven host-side); S0 live snapshots PASS on drives 1, 2, 4. The
+  hardware cases went to the owner with the [run plan](reports/2026-11-19_wired_bench_17_communication_and_persistence.md#owner-return-run-plan).
   Owner session (4 December, [report](reports/2026-12-04_owner_session.md)):
   S1 and S2 PASS (two saves on drive 4, stored images of 1, 2, 4 equal S1 at
   the end), P2 revert for `0x0107`/`0x0108`, P3 for `0x0107`; restarts proven
   by the host-side JOG witness on every drive. Post-save silence (5 December,
   [report](reports/2026-12-05_post_save_silence.md)): the drive answers nothing
   for 1.03-1.13 s after the save echo on 1, 2 and 4; the application now holds
-  the verification read for `SAVE_QUIET_US` (2 s), checked on image O. Open: the restricted recommissioning after a factory restore (item 6) is
-  specified, not implemented, so factory restore stays refused before TX;
-  C1, C2, D1, D2, P4a-c, P2's X3 = 5, S3 and the inherited saves wait for the
-  owner; C1 needs a harness runner. Owner session 2 (5 December, [owner session 2](reports/2026-12-05_owner_session_2.md)):
+  the verification read for `SAVE_QUIET_US` (2 s), checked on image O.
+  Owner session 2 (5 December, [owner session 2](reports/2026-12-05_owner_session_2.md)):
   C1 reverted (a baud write takes effect only at a restart); P2 X3 = 5, P3,
   P4a, P5 PASS; drive 1 `0x0019` = 1 and `0x0017` = 1 survive a restart, and
   order 1 swaps the position words only after it. P4b/P4c: the host refused
   the move before TX; the drive's reaction to a held input stays unresolved.
-  C2 38400 FAIL: drive 2 answers about 1.3 ms after TX end, inside the 1750 µs
-  reply gap, so no checked exchange is possible outside 115200 8N1; drive 2 was
-  routed back with the fixture-only `unconfirmed` route (image Q). C2 8E1, D1,
-  D2, S3, 11's `0x0018` and 13's `0x0050` NOT RUN.
+  C2 38400 failed there (drive 2 answers about 1.3 ms after TX end, inside the
+  1750 µs reply gap); drive 2 was routed back with the fixture-only
+  `unconfirmed` route (image Q). 7 December ([bus faults](reports/2026-12-07_bus_faults.md)):
+  with D17, C2's 38400 8N1 step PASS on drives 1, 2 and 4 together, and
+  ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 passed; all routed back.
+  Open, owned by this backlog: the restricted recommissioning after a factory
+  restore (item 6) is specified, not implemented, so factory restore stays
+  refused before TX and F1/F2 cannot run; C2 8E1, 8O1 and 8N2; 11's `0x0018`
+  persistence; 13's `0x0050` = 1 after a restart (needs an experiment route:
+  `arm segment ... absolute` is refused `pt_absolute_unresolved`); the drive's
+  reaction in P4b/P4c; the DIP rows below. P0 (drive 2 power-cycled
+  alone while 1 and 4 answer) is not run. All three drives share one supply
+  ([owner session](reports/2026-12-04_owner_session.md)), so drive 2 restarts
+  alone only by pulling its own plug, which also removes it from the bus.
+- [ ] Inspect drive 2's DIP switches and record the `0x0003` mapping (wired
+  bench 17), then D1 (custom address 20 with SW2-SW5 OFF), D2 (back to DIP 2
+  and custom node 0) and S3 (discovery at 1, 2, 4, 20 and the C2 tuples). Not
+  run: DIP changes were not approved in the 5 December session, and no later
+  session changed a DIP. Owner step; owner of the item: this backlog.
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is
@@ -871,8 +948,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
   moved to address 4 the link was clean over 12,000 transactions, but the cause
   is unresolved. Measure the controller board's fail-safe bias. Keep addresses
   3, 6 and 16 free on this bus until then.
-- [ ] Let discovery scan past a silent address. Today a `NO_RESPONSE` interlocks
-  the scan, so a sparse bus needs one scan per address.
+- [x] Let discovery scan past a silent address: delivered as `past-silent` in
+  wired bench 19 (row in the exact-drive section above).
 
 - [ ] Send the [vendor questions](reports/2026-11-12_broadcast_and_sync_review.md#questions-for-the-vendor):
   address 0 and broadcast, function 7 from standstill, edge-to-motion delay, and
@@ -887,8 +964,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
   Shared-bus evidence does not identify every responder; production stays unicast.
 - [ ] Find why four of 113 per-drive start/stop effects were missed (drives 1 and 4)
   ([multi-drive 07](prompts/ess_multi_drive/07_broadcast_misses.md)). Planned;
-  waits for the owner to power the drives one at a time. Not urgent: broadcast
-  stays unused.
+  waits for the owner to power the drives one at a time (wired bench 19
+  B1-B3). Not run on 5 December: one shared supply
+  ([owner session 2](reports/2026-12-05_owner_session_2.md)). Not urgent:
+  broadcast stays unused.
 - [x] Add a drive group to the standalone application: declaration, per-member
   facts and post-enable wait, sequential start with measured spread, explicit
   failure policy, group stop and status ([multi-drive 02](archive/prompts/ess_multi_drive/02_drive_group.md),
@@ -941,9 +1020,12 @@ more drives (now addresses 1, 2 and 4, star wiring).
   and persistence remain. Input functions 2-6 effects are measured on drive 4
   (wired bench 07 and 11); other functions and persistence remain. Whether a
   stored stop or limit assignment acts right after power-up (hardware p9 calls
-  the inputs unspecified and invalid at power-on) is wired bench 17 P4a-P4c,
-  deferred to the owner.
-  These physical checks moved from [multi-drive 06](prompts/ess_multi_drive/06_two_drive_qualification.md)
+  the inputs unspecified and invalid at power-on) is wired bench 17 P4a-P4c:
+  on 5 December P4a PASS (a stored X3 = 5 stopped a move), and in P4b/P4c the
+  host refused the move before TX, so the drive's reaction to an input held
+  across a power-up stays unresolved
+  ([owner session 2](reports/2026-12-05_owner_session_2.md)).
+  These physical checks moved from [multi-drive 06](archive/prompts/ess_multi_drive/06_two_drive_qualification.md)
   to the [wired bench set](prompts/ess_wired_bench/README.md) (05, 06, 17).
 - [x] Wire the [bench I/O fixture](bench_io.md): X inputs of drives 1, 2 and 4 in
   parallel, drive 4 Y0 sinking to the board input. Input map and Y0 switching
@@ -967,7 +1049,7 @@ more drives (now addresses 1, 2 and 4, star wiring).
   and absolute PT after a restart remain.
 - [ ] Start motion from a shared input edge: function 7 with a staged profile
   first (absolute mode preferred), then PT segments with PIN selection, the
-  negative PV speed encoding, and observation and stop of input-started motion ([multi-drive 05](prompts/ess_multi_drive/05_input_triggered_start.md)).
+  negative PV speed encoding, and observation and stop of input-started motion ([multi-drive 05](archive/prompts/ess_multi_drive/05_input_triggered_start.md)).
   Prepared staging is delivered. Software (wired bench 08, 19 November 2026):
   the arm/trigger/observe/disarm route for function 7 is implemented and
   natively tested on the selected axis and group members in both `0x0050`
@@ -989,8 +1071,11 @@ more drives (now addresses 1, 2 and 4, star wiring).
   1, 2, 4 with one shared selector state and edge (P9); records 9-16 never ran;
   a 2000 ms trigger started one run; `stop normal`, `stop fast` and `group stop
   fast` ended runs with no further start; with `0x0050` = 1 records still ran
-  as displacements (P2 FAIL, absolute refused; a save-and-restart check is
-  deferred to the owner's return). Open: negative targets (W0b), P4, P6, P7.
+  as displacements (P2 FAIL, absolute refused). The save-and-restart check was
+  NOT RUN on 4 and 5 December: `arm segment ... absolute` is refused
+  `pt_absolute_unresolved`, so it needs an experiment route first
+  ([owner session](reports/2026-12-04_owner_session.md)). Open: negative
+  targets (W0b), P4, P6, P7.
   Speed/JOG and PV part (wired bench 14,
   [report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)): `arm velocity
   xN` (8-10) and `arm pv xN RECORD LAYOUT` (13) on the selected axis; JOG+ and
@@ -998,10 +1083,27 @@ more drives (now addresses 1, 2 and 4, star wiring).
   PV records 1-8 ran at their own speeds, edge PV ran until a stop, and the
   dead-man layouts ended serial, JOG and edge-PV runs. Open: negative PV words
   (experiment route not built), a PIN change during a held run (PV2), the p29
-  mixed method (PV5), group PV (PV6), JOG precedence (J4) and the unreproduced
-  first R5 no-start. Home (12) staging still refuses. Function 7
+  mixed method (PV5), group PV (PV6), JOG precedence (J4), PV3's second edge
+  after `disarm` (an unarmed function 13 pulse has no named start member in the
+  interlock) and the unreproduced first R5 no-start. Home (12) staging still
+  refuses. Function 7
   does not need standalone 02's separate archive-import route. Source inhibition,
   intermediate writes and stop/disarm evidence stay explicit.
+- [ ] Owner decision: accept the console route as wired bench 08's delivered
+  interface. The prompt asked for console, programmatic API and harness on one
+  route. The C++ declarations (`armInputStart`, `triggerInputStart`,
+  `copyInputStart`, `disarmInputStart`, `copyInputStartRefusal`) were never
+  defined; the Period A review removed them (`637d759`,
+  [report](reports/2026-11-28_period_a_complexity_review.md)) and declared the
+  console `arm`/`disarm` route the delivered interface. Awaiting the owner's
+  acceptance; not decided here.
+- [ ] Wired bench 09 minor items, not run
+  ([report](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)):
+  A11, the fixed length of p29 method 1 (the drive switched to the staged
+  positioning speed, but the velocity route's timed stop came first; it needs a
+  pulse earlier than that stop or a longer run under prompt 14's limits);
+  `poll-ms 20` with three armed members; trigger widths between 5 and 10 ms
+  (10 ms started 3/3, 5 ms 0/3). Owner: this backlog.
 - [ ] Wired bench 14 audit (aud-20261119-171053-5db43c) items left open
   ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md#after-the-audit)):
   report the promoted table in `caps`/`settings` (F8); tighten the JOG setter's
@@ -1020,7 +1122,7 @@ more drives (now addresses 1, 2 and 4, star wiring).
   or settling evidence; the lost record-write ACK test asserts the refusal but
   not which write evidence caused it. Hardware: none needed for the first two.
 - [ ] Finish shared-bus qualification
-  ([multi-drive 06](prompts/ess_multi_drive/06_two_drive_qualification.md)).
+  ([multi-drive 06](archive/prompts/ess_multi_drive/06_two_drive_qualification.md)).
   Three-drive unicast group evidence already exists; map exact cases/images
   before running missing cases. Wired triggers and independent physical timing
   remain open; broadcast cases are not applicable. No second-drive blocker remains.
@@ -1111,9 +1213,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   and reference verification. Implementation and hardware milestones remain open.
 - [x] Check both 2 November Lichuan audits against current code and original
   sources and apply valid prompt/evidence corrections. The
-  [LC57BK](prompts/lichuan_lc57bk_rs485/audit_application.md),
+  [LC57BK](archive/prompts/lichuan_lc57bk_rs485/audit_application.md),
   [TL57](prompts/lichuan_tl57_rs485/audit_application.md) and
-  [shared](prompts/lichuan_shared/audit_application.md) records retain each
+  [shared](archive/prompts/lichuan_shared/audit_application.md) records retain each
   disposition, including rejected or narrowed audit proposals.
 - [x] Verify both preserved Lichuan bundles during quick/full verification.
   The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)

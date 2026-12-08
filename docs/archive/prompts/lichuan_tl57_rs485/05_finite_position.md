@@ -1,6 +1,6 @@
 # 05 — Implement finite signed position moves
 
-Follow the [execution contract](execution_contract.md). Depends on stages 03/04
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stages 03/04
 and reviewed stop, target/reference and feedback contracts.
 
 1. Prepare relative/absolute targets through common checked units, coordinate

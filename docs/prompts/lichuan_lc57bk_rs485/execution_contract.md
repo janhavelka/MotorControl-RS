@@ -49,12 +49,12 @@ operation remains evidence-gated. Explicit native acknowledged-command APIs
 may coexist with qualified completion paths; their limits must be visible.
 Unresolved device units cannot become established facts through a boolean.
 
-Stage [02b](02b_profile_integration.md) delivers the shared application seam,
+Stage [02b](../../archive/prompts/lichuan_lc57bk_rs485/02b_profile_integration.md) delivers the shared application seam,
 validator and `lc57` command family. Stages 03..10 each deliver their callable
 API, owner-backed route, command/help and API/CLI parity tests together. Use the
 real profile sequence, real owner, fake port and LC57BK validator in those tests.
-The first Lichuan family implements the [shared integration contract](../lichuan_shared/02_profile_integration_contract.md);
-the second extends it. Check [shared code/tooling findings](../lichuan_shared/01_existing_code_and_tooling.md)
+The first Lichuan family implements the [shared integration contract](../../archive/prompts/lichuan_shared/02_profile_integration_contract.md);
+the second extends it. Check [shared code/tooling findings](../../archive/prompts/lichuan_shared/01_existing_code_and_tooling.md)
 before copying ESS helpers or adding verifier registrations.
 
 No universal identity register is established. A responding endpoint is not

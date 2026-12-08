@@ -20,7 +20,7 @@ Deliver:
 4. The wiring map and drive 4's Y0 map rerun through `bench`.
 5. Stale document repair (Documentation section).
 
-Absorbs [standalone 14](../standalone/14_bench_regression.md): its entry gate
+Absorbs [standalone 14](../../archive/prompts/standalone/14_bench_regression.md): its entry gate
 (USB identity), image hash and `memory` after each new route, items 1 and 2
 (probe, typed reads, `moveby`, `stop normal`, `stop fast`, `velocity read`,
 `home read` compared with the manual's defaults) and the equal-archive

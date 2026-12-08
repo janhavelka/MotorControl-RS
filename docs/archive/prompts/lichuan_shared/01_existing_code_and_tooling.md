@@ -1,7 +1,7 @@
 # Shared prerequisite: current sequence defects and reference checks
 
 Shared 01 was executed on 1 December 2026. See the [implementation and
-verification record](../../reports/2026-12-01_lichuan_shared_prerequisite.md).
+verification record](../../../reports/2026-12-01_lichuan_shared_prerequisite.md).
 Review the landed source before each dependent family stage.
 The [audit application](audit_application.md) records the 15 November review;
 it is evidence, not a claim that the work below is implemented.
@@ -13,7 +13,7 @@ Do not change FieldCore. Keep both family protocols separate above the owner.
 
 ## 1. Consume the ESS stop and velocity corrections
 
-[Standalone 15](../../reports/2026-11-15_standalone_15_stop_recovery.md) delivered
+[Standalone 15](../../../reports/2026-11-15_standalone_15_stop_recovery.md) delivered
 the bounded ESS C1/C11/C12/C14 corrections.
 Do not implement a second copy of that work here. Before either Lichuan JOG
 sequence or its application motion route is delivered, require its relevant
@@ -42,7 +42,7 @@ from the standing finite-position bench authorization.
 
 ## 2. Consume homing evidence corrections without copying ESS semantics
 
-[Standalone 16c](../../reports/2026-11-15_standalone_16_evidence_qualification.md)
+[Standalone 16c](../../../reports/2026-11-15_standalone_16_evidence_qualification.md)
 delivered ESS C9's bounded observation path. Use that contract where applicable:
 observed home state retains UNKNOWN trigger execution, a failed result and no
 reference. Uncertain staging must not lead to another motion trigger.
@@ -58,14 +58,14 @@ Neither Lichuan family inherits ESS zero semantics or a fixed 64-poll budget.
 
 ## 3. Consume input qualification and application maintenance
 
-[ESS I/O qualification](../../ess_io.md) implements per-function input admission
+[ESS I/O qualification](../../../ess_io.md) implements per-function input admission
 and the C13 input-fact route. Before sharing that
 application path, review the actual landed generation/invalidation rules.
 A wiring declaration does not silently disable inputs, qualify every motion
 or grant a generic bypass. Family stages must retain their own documented
 function assignments and operation-specific prerequisites.
 
-[Standalone 17](../standalone/17_application_cleanup.md) owns confirmed ESS
+[Standalone 17](../../../prompts/standalone/17_application_cleanup.md) owns confirmed ESS
 application cleanup. Reuse its delivered request/correlation/result helpers
 where contracts match. Keep protocol fields and enum values compatible unless
 an explicit tested change updates consumers. The legacy published

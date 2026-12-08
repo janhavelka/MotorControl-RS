@@ -549,8 +549,9 @@ either point. Keep active setup
 writes, changed stored candidates and reference-dependent replacement rejected
 until exact source or firmware evidence supports them. Then extend the existing
 core/owner path and its transport tests. Do not add a second scheduler or infer
-completion from ACK. [Standalone 03](prompts/standalone/03_position_interrupt.md)
-owns this evidence work.
+completion from ACK. The [backlog N05 item](backlog.md#native-ess-coverage)
+owns this evidence work; [standalone 03](archive/prompts/standalone/03_position_interrupt.md)
+records the finished evidence stage.
 
 ### Application admission and retained results
 

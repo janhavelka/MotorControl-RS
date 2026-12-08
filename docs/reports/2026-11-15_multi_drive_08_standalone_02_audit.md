@@ -111,7 +111,7 @@ implementation verification applies to the correction commit above.
 No board was flashed and no motor command was sent during this audit. The last
 recorded preflight reached the authorized COM13 board but the drive returned
 NO_RESPONSE after explicit host recovery. New-image physical checks remain
-NOT RUN. [Standalone 14](../prompts/standalone/14_bench_regression.md) retains
+NOT RUN. [Standalone 14](../archive/prompts/standalone/14_bench_regression.md) retains
 candidate/export/restore checks; multi-drive 08 retains enable/reselection checks.
 HW-15's drive-timing investigation is still open. Software tests do not close
 electrical timing, switch fixtures, loaded motion or other promptset work.

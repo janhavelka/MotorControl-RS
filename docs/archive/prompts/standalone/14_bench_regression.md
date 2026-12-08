@@ -1,23 +1,23 @@
 # 14 - Regress delivered software on the bench
 
-Read [README](README.md), [execution contract](execution_contract.md) and the
-[audit finding map](audit.md) together with this prompt.
+Read [README](../../../prompts/standalone/README.md), [execution contract](../../../prompts/standalone/execution_contract.md) and the
+[audit finding map](../../../prompts/standalone/audit.md) together with this prompt.
 
 Finding: **Q16**.
 
 ## Entry gate
 
 Confirm the recorded USB device before a run: Espressif `303A:1001`, serial
-`3C:0F:02:CD:6B:98` ([bench guide](../../hardware_bench.md)). Record enumeration
+`3C:0F:02:CD:6B:98` ([bench guide](../../../hardware_bench.md)). Record enumeration
 and never open or flash a different device. No analyzer is required.
 
-Status is PARTIAL. The [2 November run](../../reports/2026-11-02_standalone_14_bench_regression.md)
+Status is PARTIAL. The [2 November run](../../../reports/2026-11-02_standalone_14_bench_regression.md)
 exercised the routes below. HW-01 persistent RUNNING remains unresolved; later
 passing runs do not close it. Use that report and the
-[November follow-up](../../reports/2026-11-02_standalone_promptset_audit.md)
+[November follow-up](../../../reports/2026-11-02_standalone_promptset_audit.md)
 to select remaining checks rather than repeating the whole first-run plan.
-Later [three-drive tests](../../reports/2026-11-15_multi_drive_09_member_motion_requests.md)
-and the [04/09 audit](../../reports/2026-11-16_multi_drive_04_09_audit.md) passed
+Later [three-drive tests](../../../reports/2026-11-15_multi_drive_09_member_motion_requests.md)
+and the [04/09 audit](../../../reports/2026-11-16_multi_drive_04_09_audit.md) passed
 changed-candidate staging/restoration and bounded motion/stop subsets. Reuse
 that exact-image evidence. Equal-archive no-write behavior and the full matrix
 below are not established by those subsets.
@@ -63,7 +63,7 @@ earlier minima do not qualify a changed image.
    route: record them as drive RAM changes until a motor power cycle, and do not
    claim restoration. Switch methods need a real fixture and are outside this
    stage.
-5. Candidate profiles from [standalone 02](../../reports/2026-11-15_standalone_02_profile_staging.md):
+5. Candidate profiles from [standalone 02](../../../reports/2026-11-15_standalone_02_profile_staging.md):
    export the current six-word profile through the ordinary host route. Stage
    the equal archive and verify `unchanged` with no write. Then stage one bounded
    changed candidate, retain its result, check five-word readback and unchanged

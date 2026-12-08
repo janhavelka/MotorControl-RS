@@ -11,7 +11,12 @@ remain separately indexed.
 
 | Record | Disposition |
 | --- | --- |
-| [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 are archived. Remaining input-trigger work, wired I/O, persistence and broadcast investigation stay in the active set. |
+| [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded by the wired bench set. The broadcast stages 03 and 07 stay in the active set. |
+| Standalone 03, 04, 05 and 14 | Complete: [03 position replacement evidence](prompts/standalone/03_position_interrupt.md), [04 paired values](prompts/standalone/04_paired_values.md), [05 homing](prompts/standalone/05_homing.md), [14 bench regression](prompts/standalone/14_bench_regression.md). Their open items are backlog rows. |
+| Standalone 06, 07, 10 and 11 | Superseded by the wired bench set: [06 I/O and tuning](prompts/standalone/06_io_and_tuning.md), [07 drive failures](prompts/standalone/07_drive_failures.md), [10 faults and persistence](prompts/standalone/10_faults_and_persistence.md), [11 USB and overnight](prompts/standalone/11_usb_and_overnight.md). |
+| [Lichuan shared prerequisites](prompts/lichuan_shared/README.md) | Both stages complete; LC57BK and TL57 stage 02b landed and extended the shared route. |
+| [LC57BK stages 01-11](prompts/lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | Software complete; handoffs in the active set's [progress](../prompts/lichuan_lc57bk_rs485/progress.md). The 2 November [audit](prompts/lichuan_lc57bk_rs485/audit.md) and its [dispositions](prompts/lichuan_lc57bk_rs485/audit_application.md) are archived with them. 12A and 12B stay active. |
+| [TL57 stages 01-06](prompts/lichuan_tl57_rs485/01_evidence_and_coverage.md) | Software complete; handoffs in the active set's [progress](../prompts/lichuan_tl57_rs485/progress.md). 07-12 stay active. |
 | [Standalone 02 candidate/archive staging](prompts/standalone/02_profile_staging.md) | Completed software instructions. [Implementation](../reports/2026-11-15_standalone_02_profile_staging.md) and [later audit/bench evidence](../reports/2026-11-16_multi_drive_04_09_audit.md); the full standalone 14 regression remains separate. |
 | [Standalone 16 evidence/qualification](prompts/standalone/16_evidence_qualification.md) | Completed software instructions. [Implementation, retained failures and exact-commit verification](../reports/2026-11-15_standalone_16_evidence_qualification.md); physical/source limits remain separate. |
 | [Standalone 15 stop/recovery](prompts/standalone/15_stop_recovery.md) | Completed software instructions. [Implementation and exact-commit verification](../reports/2026-11-15_standalone_15_stop_recovery.md); new bench checks remain separate. |
@@ -55,8 +60,12 @@ clones. Current source navigation lives in the [source map](../source_map.md).
   `docs/prompts/maintenance/` to `docs/archive/prompts/` under the same names.
   The completed `maintainability/` sequence now follows the same rule.
 - Completed multi-drive 01/02/04/08/09 instructions moved on 16 November.
-  Stage 04's remaining physical checks now live in active multi-drive 06.
-  Conditional broadcast stage 03 and unfinished stages 05-07 remain active.
+- On 8 December 2026 standalone 03-07, 10, 11 and 14, multi-drive 05 and 06,
+  the Lichuan shared set, LC57BK 01-11 with its two audits and TL57 01-06
+  moved here under the same set names. Each open item they held is a
+  [backlog](../backlog.md) row or a case in the active
+  [wired bench set](../prompts/ess_wired_bench/README.md). Remaining active
+  prompts are listed in the [prompt index](../prompts/README.md).
 - The finished ESS software prompts and duplicate planning files were removed
   on 4 November. The [final audit](../reports/2026-11-02_ess_final_audit.md), dated
   reports and maintained guides retain useful evidence and contracts. Git commit

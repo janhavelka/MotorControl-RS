@@ -1,7 +1,7 @@
 # Shared Lichuan audit application, 15 November 2026
 
 Reviewed the shared C findings and tooling T findings from the
-[TL57 audit](../lichuan_tl57_rs485/audit.md) and
+[TL57 audit](../../../prompts/lichuan_tl57_rs485/audit.md) and
 [LC57BK audit](../lichuan_lc57bk_rs485/audit.md) against the current source at
 `13cf955` plus concurrent uncommitted group work. The historical audits are
 preserved. Their line numbers, benchmark rates and scratch-fix results are not

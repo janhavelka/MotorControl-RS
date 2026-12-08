@@ -1,14 +1,14 @@
 # 02 — Implement checked TL57 RS485 codecs
 
-Follow the [execution contract](execution_contract.md) and the frozen
-[Stage 01 policy and handoff](progress.md#stage-01-handoff).
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md) and the frozen
+[Stage 01 policy and handoff](../../../prompts/lichuan_tl57_rs485/progress.md#stage-01-handoff).
 Read the existing ESS codec, private RTU helpers and actual codec tests first.
 
 1. Add bounded FC03/06/10 builders, request validators and expectation-bound reply
    parsers under the TL57 profile. Share demonstrated private byte/CRC and neutral envelope/echo validation; map
    neutral results to existing ESS errors without API or behavior changes.
    Preserve ESS policy, APIs and installed-package independence.
-2. Implement the canonical [wire policy](../../reference/14_lichuan_tl57_rs485.md#wire-policy).
+2. Implement the canonical [wire policy](../../../reference/14_lichuan_tl57_rs485.md#wire-policy).
    Reject holes, DI5/6, `0x000B`, isolated pair writes and excluded FC10 windows.
    Raw pair-half reads carry no typed pair semantics. V50/V51 remain valid wire
    fixtures for a non-pair request that the initial profile policy rejects.

@@ -1,6 +1,6 @@
 # Standalone 05: homing semantics, 1 December 2026
 
-[Prompt 05](../prompts/standalone/05_homing.md) under the standalone
+[Prompt 05](../archive/prompts/standalone/05_homing.md) under the standalone
 [execution contract](../prompts/standalone/execution_contract.md), findings N06,
 N08 and Q07, run as unattended queue prompt 6. The method 18 experiment is
 [wired bench 12](../prompts/ess_wired_bench/12_switch_homing.md) item 4 (H11).

@@ -1,8 +1,8 @@
 # Multi-drive 05 - Start motion from a shared input edge
 
-Read the [set README](README.md), the
-[standalone execution contract](../standalone/execution_contract.md) and the
-[broadcast review](../../reports/2026-11-12_broadcast_and_sync_review.md#three-ways-to-start-several-drives)
+Read the [set README](../../../prompts/ess_multi_drive/README.md), the
+[standalone execution contract](../../../prompts/standalone/execution_contract.md) and the
+[broadcast review](../../../reports/2026-11-12_broadcast_and_sync_review.md#three-ways-to-start-several-drives)
 together with this prompt.
 
 Finding: **M04**, including the negative PV speed encoding.
@@ -11,7 +11,7 @@ Finding: **M04**, including the negative PV speed encoding.
 
 - Multi-drive 04 delivered.
 - Function 7 needs the checked profile write without a start from
-  [standalone 02](../../reports/2026-11-15_standalone_02_profile_staging.md). The application already
+  [standalone 02](../../../reports/2026-11-15_standalone_02_profile_staging.md). The application already
   provides `stagePositionMove` and `copyPositionStage`; use that production
   path. Its separate console/archive-import work is not an entry gate here.
 - PT segments (function 12) also need stored-target writes from

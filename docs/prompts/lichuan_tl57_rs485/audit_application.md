@@ -95,7 +95,7 @@ supplies the missing 53rd distinct frame.
 | 6 | Existing confirmed addressing/width evidence remains unchanged; this review did not re-transcribe every unaffected numeric table cell. No new hardware coverage is inferred. |
 
 Shared C/T findings and maintainability work are tracked in the
-[shared prerequisite](../lichuan_shared/01_existing_code_and_tooling.md).
+[shared prerequisite](../../archive/prompts/lichuan_shared/01_existing_code_and_tooling.md).
 Current source, rather than old C1 reproduction percentages or old line numbers,
 determines whether an ESS issue remains open. This record claims no ESS code fix.
 

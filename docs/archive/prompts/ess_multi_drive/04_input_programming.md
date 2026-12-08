@@ -3,14 +3,14 @@
 Archived 16 November 2026. Do not dispatch this completed prompt again.
 Use the [active set](../../../prompts/ess_multi_drive/README.md) for current work.
 Software is complete. Remaining wired-I/O and restart checks belong to
-[multi-drive 06](../../../prompts/ess_multi_drive/06_two_drive_qualification.md).
+[multi-drive 06](06_two_drive_qualification.md).
 
 Read the [set README](../../../prompts/ess_multi_drive/README.md) and the
 [standalone execution contract](../../../prompts/standalone/execution_contract.md) together
 with this prompt.
 
 Findings: **M03, M06**. Output function 11, cross-mapped custom outputs and the
-shared-start mismatch stay with [standalone 06](../../../prompts/standalone/06_io_and_tuning.md).
+shared-start mismatch stay with [standalone 06](../standalone/06_io_and_tuning.md).
 
 ## Entry gate
 

@@ -34,9 +34,9 @@ Non-goals: PV records and mixed PT/PV (prompt 14), negative shared start speed
 unsupported), records 9-16 execution, inter-drive skew below the controller's
 clocks, loaded mechanics.
 
-Absorbs [multi-drive 05](../ess_multi_drive/05_input_triggered_start.md) work
+Absorbs [multi-drive 05](../../archive/prompts/ess_multi_drive/05_input_triggered_start.md) work
 item 3 and its PIN-mapping, second-run, completion-between-polls and
-output-on-error tests; [standalone 06](../standalone/06_io_and_tuning.md) item 1
+output-on-error tests; [standalone 06](../../archive/prompts/standalone/06_io_and_tuning.md) item 1
 (record 1's FAIL is kept, never retried until it matches) and item 2's rule
 that a serial assignment is not a physical edge or a record-trigger API;
 [bench I/O](../../bench_io.md#test-plan-once-wired) steps 7 and 10. Standalone

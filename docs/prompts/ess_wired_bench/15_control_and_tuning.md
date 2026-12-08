@@ -30,7 +30,7 @@ Non-goals: current above the checked baseline, deliberate instability or broad
 gain sweeps, the input filter (prompt 05), output function 11 (prompt 06),
 save and persistence (prompt 17), collision homing.
 
-Absorbs [standalone 06](../standalone/06_io_and_tuning.md) items 3-5 and its
+Absorbs [standalone 06](../../archive/prompts/standalone/06_io_and_tuning.md) items 3-5 and its
 acceptance: `0x003B/0x003C` stay unresolved until evidence and are never
 aliased to `0x0122/0x0123`; the percent denominator names the undefined
 register `2042h` and `0x0102` is not stated equivalent; tests of validators,

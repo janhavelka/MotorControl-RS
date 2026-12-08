@@ -149,19 +149,21 @@ acknowledgements. PA_049, durability and restart evidence remain open.
 [Stage 11](prompts/lichuan_lc57bk_rs485/progress.md#stage-11-handoff) adds
 bounded LC57BK discovery and verifies mixed-family scheduling, priority stop
 and retained results. The [stages 01–11 audit](prompts/lichuan_lc57bk_rs485/progress.md#independent-audit-of-stages-01-through-11)
-records the software corrections. Fixture-specific first contact is the next milestone.
+records the software corrections. Fixture-specific first contact (12A) is the
+next milestone; the 12B software closeout can run before a fixture exists.
 
 The separate [TLO57R / TLC57R promptset](prompts/lichuan_tl57_rs485/README.md)
-now covers the requested L-type RS485 family with three preserved manuals,
-register/frame/model extraction and revised stages. It is a distinct profile from
-LC57BK, not a model alias or a CANopen/EtherCAT extension. Its research preparation
-is complete; implementation, unresolved firmware semantics and physical
-qualification remain independent milestones. Either Lichuan family may be
-implemented first after reviewing actual landed common changes.
+covers the requested L-type RS485 family with three preserved manuals and
+register/frame/model extraction. It is a distinct profile from LC57BK, not a
+model alias or a CANopen/EtherCAT extension. Stages 01-06 are software complete:
+codecs, probe, typed reads, actions, finite signed positioning and finite JOG
+and velocity, with host tests only. Stages 07-12 (stored paths, homing, I/O and
+settings, persistence, console integration, qualification) are not started, and
+no TL57 fixture exists.
 
 Both sets received the [October source/code audit](reports/2026-10-23_lichuan_promptset_audit.md)
 and independent November audits. The 15 November application records for
-[LC57BK](prompts/lichuan_lc57bk_rs485/audit_application.md) and
+[LC57BK](archive/prompts/lichuan_lc57bk_rs485/audit_application.md) and
 [TL57](prompts/lichuan_tl57_rs485/audit_application.md) check every finding against
 current evidence. Quick and full verification check both research bundles.
 The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)

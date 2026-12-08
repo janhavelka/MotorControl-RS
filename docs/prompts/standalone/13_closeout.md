@@ -7,7 +7,7 @@ Findings: **All N/Q rows and the FieldCore correction**.
 
 ## Entry gate
 
-Every other stage, including [14](14_bench_regression.md) and the
+Every other stage, including [14](../../archive/prompts/standalone/14_bench_regression.md) and the
 [15-17 audit follow-ups](README.md#stage-status), has a factual completion,
 partial, blocked or deferred disposition. Require explicit rows for the N05 remainder
 and the bench regression. The stage is reachable, because blocked and deferred

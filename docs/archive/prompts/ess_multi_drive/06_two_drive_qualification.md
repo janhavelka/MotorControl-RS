@@ -1,7 +1,7 @@
 # Multi-drive 06 - Qualify the shared bus and close the set
 
-Read the [set README](README.md) and the
-[standalone execution contract](../standalone/execution_contract.md) together
+Read the [set README](../../../prompts/ess_multi_drive/README.md) and the
+[standalone execution contract](../../../prompts/standalone/execution_contract.md) together
 with this prompt.
 
 Findings: **M05** and the remaining physical gates of multi-drive 01-05.
@@ -10,13 +10,13 @@ This prompt owns the wired-I/O and restart checks left after 04's software deliv
 ## Current disposition
 
 PARTIAL. Three drives at addresses 1, 2 and 4 already have addressing and
-unicast group-motion/stop evidence in the [bus check](../../reports/2026-11-12_multi_drive_bus_check.md)
-and [group report](../../reports/2026-11-13_multi_drive_02_drive_group.md).
+unicast group-motion/stop evidence in the [bus check](../../../reports/2026-11-12_multi_drive_bus_check.md)
+and [group report](../../../reports/2026-11-13_multi_drive_02_drive_group.md).
 Map those exact-image results to the cases below before scheduling more tests.
 Do not erase that evidence or require another drive just to repeat it. Trigger
 wiring, independent physical timing and the unmatched cases remain open.
-The [15 November group report](../../reports/2026-11-15_multi_drive_09_member_motion_requests.md)
-and [16 November audit](../../reports/2026-11-16_multi_drive_04_09_audit.md) add
+The [15 November group report](../../../reports/2026-11-15_multi_drive_09_member_motion_requests.md)
+and [16 November audit](../../../reports/2026-11-16_multi_drive_04_09_audit.md) add
 member-specific moves, enable/reselection, unconnected I/O updates and exact
 restoration. They do not qualify wired effects, restart persistence or physical skew.
 
@@ -51,8 +51,8 @@ restoration. They do not qualify wired effects, restart persistence or physical 
 
 ## Inspect before editing
 
-The delivered stages and reports linked by the [set README](README.md),
-[I/O contract](../../ess_io.md), original function/hardware PDF pages and host tools;
+The delivered stages and reports linked by the [set README](../../../prompts/ess_multi_drive/README.md),
+[I/O contract](../../../ess_io.md), original function/hardware PDF pages and host tools;
 docs/hardware_bench.md, docs/bench_scenarios.md, scripts/bench_probe.py,
 scripts/bench_stress.py.
 

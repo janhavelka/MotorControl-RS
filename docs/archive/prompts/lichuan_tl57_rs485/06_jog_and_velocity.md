@@ -1,6 +1,6 @@
 # 06 — Implement native JOG and map supported velocity behavior
 
-Follow the [execution contract](execution_contract.md). Depends on stage 04.
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stage 04.
 Inspect TL-USER pp. 10, 17-19 and the polarity-trigger examples in TL-OP p. 9.
 
 1. Define typed signed JOG speed at 0x0030 and ramps 0x0031/32, with explicit start

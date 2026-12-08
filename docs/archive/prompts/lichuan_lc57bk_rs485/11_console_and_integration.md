@@ -1,8 +1,8 @@
 # 11 — Shared console and mixed-profile ownership
 
-Execute this stage under [the execution contract](execution_contract.md), after
+Execute this stage under [the execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md), after
 the independently implemented subsets of 02-10. Status: SOFTWARE COMPLETE.
-See the [handoff](progress.md#stage-11-handoff).
+See the [handoff](../../../prompts/lichuan_lc57bk_rs485/progress.md#stage-11-handoff).
 
 ## Work
 

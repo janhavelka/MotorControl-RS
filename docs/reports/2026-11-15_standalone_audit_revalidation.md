@@ -12,7 +12,7 @@ findings below retain the state inspected during this audit.
 Baseline: `13cf955` on `main`. This review checks the findings in the
 [2 November independent audit](2026-11-02_standalone_promptset_audit.md)
 against current code and its callers/tests. It also checks the shared ESS C
-findings in the [LC57BK audit](../prompts/lichuan_lc57bk_rs485/audit.md) and
+findings in the [LC57BK audit](../archive/prompts/lichuan_lc57bk_rs485/audit.md) and
 [TL57 audit](../prompts/lichuan_tl57_rs485/audit.md). It does not dispatch either
 Lichuan implementation set.
 
@@ -68,7 +68,7 @@ required implementation.
 [15 stop/recovery](../archive/prompts/standalone/15_stop_recovery.md) and
 [16 evidence/qualification](../archive/prompts/standalone/16_evidence_qualification.md)
 are completed software. The later stage 02 delivery is linked above; next is
-the [14 bench regression](../prompts/standalone/14_bench_regression.md).
+the [14 bench regression](../archive/prompts/standalone/14_bench_regression.md).
 [17 cleanup](../prompts/standalone/17_application_cleanup.md) is optional at
 tested boundaries. Existing stages keep their source/physical work.
 

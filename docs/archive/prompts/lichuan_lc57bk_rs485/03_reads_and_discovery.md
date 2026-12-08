@@ -1,7 +1,7 @@
 # 03 — Typed reads, capabilities and non-changing discovery
 
-Execute this stage under [the execution contract](execution_contract.md), after
-02b. Status: SOFTWARE COMPLETE. See the [handoff](progress.md#stage-03-handoff).
+Execute this stage under [the execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md), after
+02b. Status: SOFTWARE COMPLETE. See the [handoff](../../../prompts/lichuan_lc57bk_rs485/progress.md#stage-03-handoff).
 LC-D01/D02/D06/D08/D09/D15/D16/D17 gate individual interpretations.
 
 ## Work

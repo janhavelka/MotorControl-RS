@@ -59,7 +59,7 @@ claim readiness, physical completion or complete native command coverage.
 | [ProbeApp.cpp](../examples/probe_cli/ProbeApp.cpp) and its operation helpers | Application-owned concrete contexts/caches, private record-kind dispatch, independent lifecycle/ownership facts, operation admission, sequence driving and results |
 | [ProbeConsole.cpp](../examples/probe_cli/ProbeConsole.cpp), [ConsoleText.cpp](../examples/probe_cli/ConsoleText.cpp) | One command inventory, strict parsing, human/JSON rendering and bounded output |
 | [TL57 discovery](../include/MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h), [Tl57RtuValidator.cpp](../examples/common/Tl57RtuValidator.cpp) | Checked TL57 probe and original-request validation |
-| [Tl57App.h](../examples/probe_cli/Tl57App.h), [Tl57Console.cpp](../examples/probe_cli/Tl57Console.cpp) | TL57 probe admission, delivery and console command on the shared owner |
+| [Tl57App.h](../examples/probe_cli/Tl57App.h), [Tl57Console.cpp](../examples/probe_cli/Tl57Console.cpp) | TL57 probe, reads, actions, finite moves and JOG on the shared owner, and the `tl57` grammar |
 | [Lc57App.h](../examples/probe_cli/Lc57App.h), [Lc57Console.cpp](../examples/probe_cli/Lc57Console.cpp) | Bounded probe records, endpoint admission, delivery and the `lc57` grammar |
 | [Lc57RtuValidator.cpp](../examples/common/Lc57RtuValidator.cpp), [ConsoleTraffic.cpp](../examples/probe_cli/ConsoleTraffic.cpp) | Original-request validation, family exception classification and passive profile-associated decoding |
 | [HomeConsoleParser.cpp](../examples/probe_cli/HomeConsoleParser.cpp), [HomeConsoleFormat.cpp](../examples/probe_cli/HomeConsoleFormat.cpp) | Private HOME grammar and bounded formatting; Console retains admission, correlation and emission |

@@ -11,7 +11,7 @@ now and is built so that functions 11 (home start), 12 (PT trigger) and 13 (PV
 trigger) plug in later (prompts 12, 13, 14) without a second sequencer. Console,
 programmatic API and Python harness call the same route. No bench traffic.
 
-Absorbed from [multi-drive 05](../ess_multi_drive/05_input_triggered_start.md):
+Absorbed from [multi-drive 05](../../archive/prompts/ess_multi_drive/05_input_triggered_start.md):
 work item 1 (before configuration, mode, arm, observe, stop, disarm, held-level
 question), work item 2 (trigger source with fixed maximum width, recorded edge
 times, quiescing on cancel/timeout/stop, no automatic retrigger), work item 5

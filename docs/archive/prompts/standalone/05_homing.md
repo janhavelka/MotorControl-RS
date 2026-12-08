@@ -1,14 +1,14 @@
 # 05 - Unresolved homing semantics and physical qualification
 
-Read [README](README.md), [execution contract](execution_contract.md) and the
-[original audit](audit.md).
+Read [README](../../../prompts/standalone/README.md), [execution contract](../../../prompts/standalone/execution_contract.md) and the
+[original audit](../../../prompts/standalone/audit.md).
 
 Homing reads, the auxiliary setter, qualification/admission and 27 switch methods
-are [implemented](../../ess_homing.md). This stage
+are [implemented](../../../ess_homing.md). This stage
 retains N06 nonzero offset beyond `0x0019` = 0 (order 1;
-[standalone 04](../../reports/2026-11-30_standalone_04_paired_values.md)), unresolved N08 collision semantics and Q07
+[standalone 04](../../../reports/2026-11-30_standalone_04_paired_values.md)), unresolved N08 collision semantics and Q07
 physical qualification. Method 18 and switch-method offsets were settled in
-[queue prompt 6](../../reports/2026-12-01_standalone_05_homing.md).
+[queue prompt 6](../../../reports/2026-12-01_standalone_05_homing.md).
 
 ## Entry and inspection
 

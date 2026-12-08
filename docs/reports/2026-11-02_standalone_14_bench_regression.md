@@ -1,6 +1,6 @@
 # Delivered-software bench regression - 2 November 2026
 
-Standalone [stage 14](../prompts/standalone/14_bench_regression.md), finding Q16. First hardware run of
+Standalone [stage 14](../archive/prompts/standalone/14_bench_regression.md), finding Q16. First hardware run of
 the ESS software delivery and the [audit](2026-11-02_standalone_promptset_audit.md) fixes.
 [Raw evidence](2026-11-02_standalone_14_bench_regression_evidence.zip) holds the JSONL traffic and scenario summaries.
 

@@ -22,12 +22,12 @@ disagree. If they disagree, add one inverted run each for 3, 4 and 5.
 
 Absorbed work:
 
-- [Standalone 06](../standalone/06_io_and_tuning.md) item 2 (function 11 and
+- [Standalone 06](../../archive/prompts/standalone/06_io_and_tuning.md) item 2 (function 11 and
   cross-mapped actuation) and its acceptance rules: actual validators,
   unknown/reserved values, whole candidates, readback mismatch, lost ACK;
   register/setter coverage kept separate from physical output behavior; each
   operation/choice row updated on its own. Its items 1 and 3-5 belong to 13, 15.
-- [Multi-drive 06](../ess_multi_drive/06_two_drive_qualification.md) item 6,
+- [Multi-drive 06](../../archive/prompts/ess_multi_drive/06_two_drive_qualification.md) item 6,
   output part: connected loads, canonical custom outputs, every intermediate
   FC06 state.
 - [Bench I/O test plan](../../bench_io.md#test-plan-once-wired) steps 2 and 8 on

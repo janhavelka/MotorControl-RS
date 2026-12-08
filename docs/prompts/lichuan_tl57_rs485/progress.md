@@ -297,6 +297,15 @@ the configuration read, position-zero pre-read, write and post-read, including
 an in-flight write losing its acknowledgement before the stop could dispatch.
 Both retained operation IDs link the interruption to its independently settled stop.
 
+### Stage 04 verification
+
+Recorded on 8 December 2026 from the CI history. The core commit `e525d6d`
+([CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46920574202))
+and the owner and console commit `1146c68`
+([CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46921292594))
+passed GCC, Clang, Arduino and ESP-IDF. No local quick-verification log was
+kept for this stage.
+
 ## Stage 05 handoff
 
 The installed core at `17c6247` prepares signed finite targets with the
@@ -351,6 +360,15 @@ fixture, established scale/limits, small travel and prepared stop/restoration
 remain prerequisites for first motion checks. Stage 06 adds its finite JOG
 duration, stop-dispatch and observation rules.
 
+### Stage 05 verification
+
+Recorded on 8 December 2026 from the CI history. The core commit `17c6247`
+([CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46934547198))
+and the owner and console commit `280021d`
+([CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46934926502))
+passed GCC, Clang, Arduino and ESP-IDF. No local quick-verification log was
+kept for this stage.
+
 ## Stage 06 handoff
 
 The core at `a6959cd` adds `prepareJog` and the common `prepareVelocity`
@@ -397,3 +415,13 @@ work needs an identified, authorized TL57 fixture, a finite speed/duration
 envelope, retained stop and restoration evidence, and separate direction and
 stopping observations. Stage 07 covers stored position/speed slots and their
 external trigger boundaries.
+
+### Stage 06 verification
+
+Recorded on 8 December 2026 from the CI history. CI failed on the core commit
+`a6959cd` ([run](https://github.com/janhavelka/MotorControl-RS/actions/runs/46939535555)):
+a ledger-count assertion still expected 17 implemented and 25 unstarted
+operations instead of 19 and 23. The owner and console commit `1aebb59`
+corrected it and passed GCC, Clang, Arduino and ESP-IDF
+([CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46942535365)).
+No local quick-verification log was kept for this stage.

@@ -55,7 +55,7 @@ owner remain application choices; no FieldCore edit is authorized here.
 
 ## Source and evidence findings
 
-R13 denotes the [updated engineering review](../../reference/13_lichuan_lc57bk_rs485.md).
+R13 denotes the [updated engineering review](../../../reference/13_lichuan_lc57bk_rs485.md).
 
 | ID | Disposition | Independent check and application |
 | --- | --- | --- |

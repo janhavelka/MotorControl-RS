@@ -1,7 +1,7 @@
 # Standalone 03: N05 evidence (queue prompt 4)
 
 Date: 29 November 2026. Scope: the remaining position replacement evidence of
-[standalone 03](../prompts/standalone/03_position_interrupt.md). The work had three
+[standalone 03](../archive/prompts/standalone/03_position_interrupt.md). The work had three
 parts: (1) refuse an interrupt once a newer checked sample shows the original ended
 (wired bench 09 I3 at 1.05 s); (2) staging isolation while moving; (3) a completion
 witness. Bench: drive 4 (`0x4EEA`/`0x0029`) on COM13, under the owner-absence rules (D15).

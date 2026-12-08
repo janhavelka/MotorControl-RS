@@ -21,11 +21,11 @@ so polarity changes on connected terminals become admissible with stated
 facts; the input-filter characterization; and an input-filter setter widened
 to the measured values only (D3).
 
-Absorbs from [standalone 06](../standalone/06_io_and_tuning.md): the filter
+Absorbs from [standalone 06](../../archive/prompts/standalone/06_io_and_tuning.md): the filter
 part of work item 4 (exact filter semantics) and its acceptance list
 (validators, reserved values, whole candidates, neighbouring-field
 preservation, readback mismatch, lost ACK, no accidental physical trigger).
-From [multi-drive 06](../ess_multi_drive/06_two_drive_qualification.md) item 6:
+From [multi-drive 06](../../archive/prompts/ess_multi_drive/06_two_drive_qualification.md) item 6:
 the `0x0008`/`0x0040` ordering question and the intermediate-FC06 checks for
 polarity and function changes. Output 11, cross-mapped custom outputs, output
 status mapping (06), `0x003B`/`0x003C`, current base and gains (15) stay with

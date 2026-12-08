@@ -1,6 +1,13 @@
 # Unattended queue
 
-This queue drives the hourly Claude Code loop while the owner is away (see the
+The hourly loop has been disabled since 2 December 2026. This queue is the
+record of the unattended plan; the set READMEs own current status. On
+8 December 2026 the rows below were reconciled with the prompt audit: finished
+and superseded prompts are archived, and the open rows are the remaining
+active prompts. The LC57BK 12B software closeout can run without a fixture but
+has no row here.
+
+The queue drove the hourly Claude Code loop while the owner was away (see the
 [unattended plan](README.md#unattended-plan-20-november-to-about-6-december-2026)).
 Each row is one queue prompt. The loop works on the number named first under
 "Next work" in its handoff in one continuous session per queue prompt, which
@@ -23,51 +30,51 @@ agreed changes; (b) the changes in small tested blocks; (c) an independent
 review of the diff; (d) native tests, both firmware builds, a short bench
 regression where firmware changed, and the report.
 
-States: Pending, In progress, COMPLETE, Blocked.
+States: Pending, In progress, COMPLETE, SUPERSEDED, Blocked.
 
 | Queue prompt | Period | Notes | State |
 | --- | --- | --- | --- |
 | [1 Wired bench 19: remaining multi-drive and discovery work](ess_wired_bench/19_multi_drive_remaining.md) | A | Done 2026-11-24 (44e7f4f, audit fixes 9b34e00, regression on image B); G3 cause open, broadcast cases deferred | COMPLETE |
 | [2 Wired bench 20: soak, regression and closeout](ess_wired_bench/20_soak_regression_closeout.md) | A | Done 2026-11-26: K1 8.53 h on image H, review fixes in final image I; owner-deferred cases open | COMPLETE |
 | [3 Period A complexity review](README.md#unattended-plan-20-november-to-about-6-december-2026) | A | Done 2026-11-28: arm preflight reuse, shared arm checks, dispatch split (frame 2,464 to 160 B), selected-address helper; image J regression PASS; audit aud-20261128-015055-4fa37e, no fix round | COMPLETE |
-| [4 Standalone 03: position replacement evidence](standalone/03_position_interrupt.md) | B | Done 2026-11-29: `original_stopped` refusal (RUNNING clear after the start ACK), image K anomaly fixed, image L I3 rerun PASS (drive-reported); staging isolation NOT RUN, ACK-only kept; audit aud-20261129-065614-d68c46 fixed; standalone row 03 stays PARTIAL | COMPLETE |
-| [5 Standalone 04: paired-value encodings](standalone/04_paired_values.md) | B | Done 2026-11-30: per-pair disposition of 20 writable pairs, pair-reply failure tests, order 1 refused before TX for typed moves and home offset; audit aud-20261130-114100-a54ed7 fixed; no bench (D15); standalone row 04 stays PARTIAL | COMPLETE |
-| [6 Standalone 05: homing semantics](standalone/05_homing.md) | B | Done 2026-12-01: method 18 experiment (wired bench 12 H11) supported the positive limit; method 18 implemented and run through the ordinary route; N06 switch offsets settled; audit aud-20261201-142154-ed27fc fixed; CI 46668423919 green on 69dca29; standalone row 05 stays PARTIAL (collision methods, Q07) | COMPLETE |
-| [7 Standalone 06: stored records, I/O and tuning](standalone/06_io_and_tuning.md) | B | Hardware moved to wired bench 05-07, 13 and 15 | Pending |
-| [8 Standalone 07: reset-like and stop failures](standalone/07_drive_failures.md) | B | Hardware moved to wired bench 16 | Pending |
+| [4 Standalone 03: position replacement evidence](../archive/prompts/standalone/03_position_interrupt.md) | B | Done 2026-11-29: `original_stopped` refusal (RUNNING clear after the start ACK), image K anomaly fixed, image L I3 rerun PASS (drive-reported); staging isolation NOT RUN, ACK-only kept; audit aud-20261129-065614-d68c46 fixed; standalone row 03 stays PARTIAL; archived 2026-12-08 | COMPLETE |
+| [5 Standalone 04: paired-value encodings](../archive/prompts/standalone/04_paired_values.md) | B | Done 2026-11-30: per-pair disposition of 20 writable pairs, pair-reply failure tests, order 1 refused before TX for typed moves and home offset; audit aud-20261130-114100-a54ed7 fixed; no bench (D15); standalone row 04 stays PARTIAL; archived 2026-12-08 | COMPLETE |
+| [6 Standalone 05: homing semantics](../archive/prompts/standalone/05_homing.md) | B | Done 2026-12-01: method 18 experiment (wired bench 12 H11) supported the positive limit; method 18 implemented and run through the ordinary route; N06 switch offsets settled; audit aud-20261201-142154-ed27fc fixed; CI 46668423919 green on 69dca29; standalone row 05 stays PARTIAL (collision methods, Q07); archived 2026-12-08 | COMPLETE |
+| [7 Standalone 06: stored records, I/O and tuning](../archive/prompts/standalone/06_io_and_tuning.md) | B | Superseded by wired bench 05, 06, 13 and 15; archived 2026-12-08 | SUPERSEDED |
+| [8 Standalone 07: reset-like and stop failures](../archive/prompts/standalone/07_drive_failures.md) | B | Superseded by wired bench 16; archived 2026-12-08 | SUPERSEDED |
 | [9 Standalone 08: shaft and mechanism measurement](standalone/08_motion_measurement.md) | B | Needs an independent instrument: software and disposition only | Pending |
 | [10 Standalone 09: electrical timing and frame shapes](standalone/09_transport_timing.md) | B | Needs an analyzer: software and disposition only | Pending |
-| [11 Standalone 10: wire faults and restart durability](standalone/10_faults_and_persistence.md) | B | Restart cases deferred (wired bench 17 run plan) | Pending |
-| [12 Standalone 11: USB saturation and overnight work](standalone/11_usb_and_overnight.md) | B | Wired bench 18 covered Q1/S1; overnight runs split into segments | Pending |
+| [11 Standalone 10: wire faults and restart durability](../archive/prompts/standalone/10_faults_and_persistence.md) | B | Superseded by wired bench 17 and 18 (owner sessions 4, 5 and 7 December); archived 2026-12-08 | SUPERSEDED |
+| [12 Standalone 11: USB saturation and overnight work](../archive/prompts/standalone/11_usb_and_overnight.md) | B | Superseded by wired bench 18 and 20 (K1 8.53 h); archived 2026-12-08 | SUPERSEDED |
 | [13 Standalone 12: platforms and bootloader reads](standalone/12_platforms.md) | B | No ESP32-S2 hardware: S2 claims NOT RUN | Pending |
-| [14 Standalone 14: delivered-software bench regression](standalone/14_bench_regression.md) | B | | Pending |
+| [14 Standalone 14: delivered-software bench regression](../archive/prompts/standalone/14_bench_regression.md) | B | Complete through the 2 and 16 November route matrices and wired bench 01 and 20; archived 2026-12-08 | COMPLETE |
 | [15 Standalone 17: application cleanup](standalone/17_application_cleanup.md) | B | | Pending |
-| [16 Multi-drive 05: input-triggered start](ess_multi_drive/05_input_triggered_start.md) | B | Mostly delivered by wired bench 08 and 09 | Pending |
-| [17 Multi-drive 06: shared-bus qualification and closeout](ess_multi_drive/06_two_drive_qualification.md) | B | | Pending |
+| [16 Multi-drive 05: input-triggered start](../archive/prompts/ess_multi_drive/05_input_triggered_start.md) | B | Superseded: delivered and bench-tested by wired bench 08, 09, 13 and 14; archived 2026-12-08 | SUPERSEDED |
+| [17 Multi-drive 06: shared-bus qualification and closeout](../archive/prompts/ess_multi_drive/06_two_drive_qualification.md) | B | Superseded: every case has a wired bench 19 disposition; archived 2026-12-08 | SUPERSEDED |
 | [18 Multi-drive 07: ignored broadcast starts and stops](ess_multi_drive/07_broadcast_misses.md) | B | Needs drives powered one at a time: deferred | Pending |
 | [19 Standalone 13: coverage and release-scope closeout](standalone/13_closeout.md) | B | After every other standalone row | Pending |
 | [20 Period B complexity review](README.md#unattended-plan-20-november-to-about-6-december-2026) | B | | Pending |
-| [21 Lichuan shared 01: existing code and tooling](lichuan_shared/01_existing_code_and_tooling.md) | C | Done 2026-12-01. Both offline bundles and ESS prerequisite regressions passed. Family codec and 02b gates are in the [handoff](../reports/2026-12-01_lichuan_shared_prerequisite.md). | COMPLETE |
-| [22 LC57BK 01: source policy and native coverage](lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | C | [Reviewed access policy and stage 02 handoff](lichuan_lc57bk_rs485/progress.md). Hardware NOT RUN. | COMPLETE |
-| [23 LC57BK 02: checked codecs](lichuan_lc57bk_rs485/02_codec.md) | C | [Codec and package verification](lichuan_lc57bk_rs485/progress.md#stage-02-handoff). Hardware NOT RUN. | COMPLETE |
-| [24 Lichuan shared 02 with LC57BK 02b: profile integration](lichuan_shared/02_profile_integration_contract.md) | C | [Owner-backed probe, integration checks and memory measurements](lichuan_lc57bk_rs485/progress.md#stage-02b-handoff). LC hardware NOT RUN. | COMPLETE |
-| [25 LC57BK 03: typed reads and discovery](lichuan_lc57bk_rs485/03_reads_and_discovery.md) | C | [Typed reads and fixture-bound declarations](lichuan_lc57bk_rs485/progress.md#stage-03-handoff). Hardware NOT RUN. | COMPLETE |
-| [26 LC57BK 04: actions and stop](lichuan_lc57bk_rs485/04_actions_and_stop.md) | C | [Acknowledged actions and priority stop](lichuan_lc57bk_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. | COMPLETE |
-| [27 LC57BK 05: finite positioning](lichuan_lc57bk_rs485/05_finite_position.md) | C | [Single-segment moves and qualified target evidence](lichuan_lc57bk_rs485/progress.md#stage-05-handoff). Hardware NOT RUN. | COMPLETE |
-| [28 LC57BK 06: jog, velocity and pause](lichuan_lc57bk_rs485/06_velocity_and_pause.md) | C | [Bounded JOG and explicit pause](lichuan_lc57bk_rs485/progress.md#stage-06-handoff). Hardware NOT RUN. | COMPLETE |
-| [29 LC57BK 07: segments](lichuan_lc57bk_rs485/07_segments.md) | C | | Pending |
-| [30 LC57BK 08: homing](lichuan_lc57bk_rs485/08_homing.md) | C | | Pending |
-| [31 LC57BK 09: I/O and settings](lichuan_lc57bk_rs485/09_io_and_settings.md) | C | | Pending |
-| [32 LC57BK 10: communication and persistence](lichuan_lc57bk_rs485/10_commissioning_and_persistence.md) | C | | Pending |
-| [33 LC57BK 11: console and integration](lichuan_lc57bk_rs485/11_console_and_integration.md) | C | | Pending |
+| [21 Lichuan shared 01: existing code and tooling](../archive/prompts/lichuan_shared/01_existing_code_and_tooling.md) | C | Done 2026-12-01. Both offline bundles and ESS prerequisite regressions passed. Family codec and 02b gates are in the [handoff](../reports/2026-12-01_lichuan_shared_prerequisite.md). Archived 2026-12-08. | COMPLETE |
+| [22 LC57BK 01: source policy and native coverage](../archive/prompts/lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | C | [Reviewed access policy and stage 02 handoff](lichuan_lc57bk_rs485/progress.md). Hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [23 LC57BK 02: checked codecs](../archive/prompts/lichuan_lc57bk_rs485/02_codec.md) | C | [Codec and package verification](lichuan_lc57bk_rs485/progress.md#stage-02-handoff). Hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [24 Lichuan shared 02 with LC57BK 02b: profile integration](../archive/prompts/lichuan_shared/02_profile_integration_contract.md) | C | [Owner-backed probe, integration checks and memory measurements](lichuan_lc57bk_rs485/progress.md#stage-02b-handoff). LC hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [25 LC57BK 03: typed reads and discovery](../archive/prompts/lichuan_lc57bk_rs485/03_reads_and_discovery.md) | C | [Typed reads and fixture-bound declarations](lichuan_lc57bk_rs485/progress.md#stage-03-handoff). Hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [26 LC57BK 04: actions and stop](../archive/prompts/lichuan_lc57bk_rs485/04_actions_and_stop.md) | C | [Acknowledged actions and priority stop](lichuan_lc57bk_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [27 LC57BK 05: finite positioning](../archive/prompts/lichuan_lc57bk_rs485/05_finite_position.md) | C | [Single-segment moves and qualified target evidence](lichuan_lc57bk_rs485/progress.md#stage-05-handoff). Hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [28 LC57BK 06: jog, velocity and pause](../archive/prompts/lichuan_lc57bk_rs485/06_velocity_and_pause.md) | C | [Bounded JOG and explicit pause](lichuan_lc57bk_rs485/progress.md#stage-06-handoff). Hardware NOT RUN. Archived 2026-12-08. | COMPLETE |
+| [29 LC57BK 07: segments](../archive/prompts/lichuan_lc57bk_rs485/07_segments.md) | C | Done 2026-12-02: [stage 07 handoff](lichuan_lc57bk_rs485/progress.md#stage-07-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [30 LC57BK 08: homing](../archive/prompts/lichuan_lc57bk_rs485/08_homing.md) | C | Done 2026-12-02: [stage 08 handoff](lichuan_lc57bk_rs485/progress.md#stage-08-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [31 LC57BK 09: I/O and settings](../archive/prompts/lichuan_lc57bk_rs485/09_io_and_settings.md) | C | Done 2026-12-02: [stage 09 handoff](lichuan_lc57bk_rs485/progress.md#stage-09a-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [32 LC57BK 10: communication and persistence](../archive/prompts/lichuan_lc57bk_rs485/10_commissioning_and_persistence.md) | C | Done 2026-12-02: [stage 10 handoff](lichuan_lc57bk_rs485/progress.md#stage-10-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [33 LC57BK 11: console and integration](../archive/prompts/lichuan_lc57bk_rs485/11_console_and_integration.md) | C | Done 2026-12-02: [stage 11 handoff](lichuan_lc57bk_rs485/progress.md#stage-11-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
 | [34 Period C complexity review](README.md#unattended-plan-20-november-to-about-6-december-2026) | C | | Pending |
-| [35 TL57 01: evidence and implementation policy](lichuan_tl57_rs485/01_evidence_and_coverage.md) | D | | Pending |
-| [36 TL57 02: checked codecs](lichuan_tl57_rs485/02_codec.md) | D | | Pending |
-| [37 TL57 02b: profile integration](lichuan_tl57_rs485/02b_profile_integration.md) | D | | Pending |
-| [38 TL57 03: observations and probes](lichuan_tl57_rs485/03_reads_and_discovery.md) | D | | Pending |
-| [39 TL57 04: actions and stop](lichuan_tl57_rs485/04_actions_and_stop.md) | D | | Pending |
-| [40 TL57 05: finite position moves](lichuan_tl57_rs485/05_finite_position.md) | D | | Pending |
-| [41 TL57 06: JOG and velocity](lichuan_tl57_rs485/06_jog_and_velocity.md) | D | | Pending |
+| [35 TL57 01: evidence and implementation policy](../archive/prompts/lichuan_tl57_rs485/01_evidence_and_coverage.md) | D | Done: [stage 01 handoff](lichuan_tl57_rs485/progress.md#stage-01-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [36 TL57 02: checked codecs](../archive/prompts/lichuan_tl57_rs485/02_codec.md) | D | Done: [stage 02 handoff](lichuan_tl57_rs485/progress.md#stage-02-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [37 TL57 02b: profile integration](../archive/prompts/lichuan_tl57_rs485/02b_profile_integration.md) | D | Done: [stage 02b handoff](lichuan_tl57_rs485/progress.md#stage-02b-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [38 TL57 03: observations and probes](../archive/prompts/lichuan_tl57_rs485/03_reads_and_discovery.md) | D | Done: [stage 03 handoff](lichuan_tl57_rs485/progress.md#stage-03-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [39 TL57 04: actions and stop](../archive/prompts/lichuan_tl57_rs485/04_actions_and_stop.md) | D | Done: [stage 04 handoff](lichuan_tl57_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [40 TL57 05: finite position moves](../archive/prompts/lichuan_tl57_rs485/05_finite_position.md) | D | Done: [stage 05 handoff](lichuan_tl57_rs485/progress.md#stage-05-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
+| [41 TL57 06: JOG and velocity](../archive/prompts/lichuan_tl57_rs485/06_jog_and_velocity.md) | D | Done: [stage 06 handoff](lichuan_tl57_rs485/progress.md#stage-06-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
 | [42 TL57 07: stored paths](lichuan_tl57_rs485/07_segments.md) | D | | Pending |
 | [43 TL57 08: homing and soft limits](lichuan_tl57_rs485/08_homing_and_limits.md) | D | | Pending |
 | [44 TL57 09: I/O and settings](lichuan_tl57_rs485/09_io_and_settings.md) | D | | Pending |

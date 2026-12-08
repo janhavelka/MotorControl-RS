@@ -283,7 +283,7 @@ PT/PV selection drops to two segments.
    (`0x0051` = 1) ends only with a stop. Run them in an explicit case with a
    prepared serial stop. Under D1 (owner, 18 November) they run unattended;
    the older "attended only" rule of
-   [multi-drive 05](prompts/ess_multi_drive/05_input_triggered_start.md) is
+   [multi-drive 05](archive/prompts/ess_multi_drive/05_input_triggered_start.md) is
    superseded. A dead-man stop (X3 = 5, input polarity 1, held inactive by
    `mosfet2` on a renewed hold) ended serial velocity, JOG+ and an edge PV run
    when its hold lapsed ([wired bench 14](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)).
@@ -488,8 +488,8 @@ this fixture unlocks.
     prepared stop.
 
 This covers the open backlog items for wired input effects, output loads and
-status mapping ([multi-drive 06](prompts/ess_multi_drive/06_two_drive_qualification.md)),
-the shared-edge start ([multi-drive 05](prompts/ess_multi_drive/05_input_triggered_start.md)),
+status mapping ([multi-drive 06](archive/prompts/ess_multi_drive/06_two_drive_qualification.md)),
+the shared-edge start ([multi-drive 05](archive/prompts/ess_multi_drive/05_input_triggered_start.md)),
 switch homing, stop-input latency and stored-segment execution.
 
 Still not covered by this fixture: real switches and loads, shaft position

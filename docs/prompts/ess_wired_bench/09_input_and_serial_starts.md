@@ -15,14 +15,14 @@ of a running move and decide whether the existing route may be extended.
 
 Absorbed work:
 
-- [Multi-drive 05](../ess_multi_drive/05_input_triggered_start.md) bench
+- [Multi-drive 05](../../archive/prompts/ess_multi_drive/05_input_triggered_start.md) bench
   acceptance: 20 absolute function 7 starts, the edge-to-RUNNING bound, the
   held-level check, the stop test, the short regression.
-- [Multi-drive 06](../ess_multi_drive/06_two_drive_qualification.md) item 4: 50
+- [Multi-drive 06](../../archive/prompts/ess_multi_drive/06_two_drive_qualification.md) item 4: 50
   starts from one edge in absolute mode with `0x0050` read fresh on each drive,
   the spread as a distribution, a stop of all drives during edge-started moves.
   Sampling bounds the spread; it is not a physical skew measurement.
-- [Standalone 03](../standalone/03_position_interrupt.md) (N05): write
+- [Standalone 03](../../archive/prompts/standalone/03_position_interrupt.md) (N05): write
   consumption and completion evidence; extend the route only on evidence; keep
   unsupported cases rejected. Its per-write confirmation is replaced by D1.
 

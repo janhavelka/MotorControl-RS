@@ -1,7 +1,7 @@
 # 01 — Resolve source policy and native coverage
 
-Execute this stage under [the execution contract](execution_contract.md).
-Status: SOFTWARE COMPLETE. See the [stage handoff](progress.md). Research
+Execute this stage under [the execution contract](../../../prompts/lichuan_lc57bk_rs485/execution_contract.md).
+Status: SOFTWARE COMPLETE. See the [stage handoff](../../../prompts/lichuan_lc57bk_rs485/progress.md). Research
 inputs already exist; do not redownload unchanged manuals or confuse
 transcription with an implemented profile.
 

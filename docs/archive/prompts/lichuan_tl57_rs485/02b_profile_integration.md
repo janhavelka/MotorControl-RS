@@ -1,6 +1,6 @@
 # 02b — Register TL57 and its ordinary firmware route
 
-Follow the [execution contract](execution_contract.md), stage 02 and the
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md), stage 02 and the
 [shared integration contract](../lichuan_shared/02_profile_integration_contract.md).
 Implement the shared seam once; extend it if LC57BK already supplied it. This
 stage is implementation work, not an enum-only placeholder or profile selector.

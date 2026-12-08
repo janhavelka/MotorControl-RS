@@ -30,7 +30,7 @@ and are not part of this prompt.
 Non-goals: limit-based homing methods (prompt 12), stop inputs 4-6 (prompt
 07), real switches, loaded mechanics, electrical timing.
 
-Absorbed from [standalone 05](../standalone/05_homing.md), work item 4: the
+Absorbed from [standalone 05](../../archive/prompts/standalone/05_homing.md), work item 4: the
 `0x0017` reaction (p70, default free parking, unstated for homing), the meaning
 of bits 5 and 6, INPUT_STATUS polarity, the X0-X3 power-up conflict V-01 and the
 >10 ms input rule. Changed by D1: the relays drive real 24 V input levels; no

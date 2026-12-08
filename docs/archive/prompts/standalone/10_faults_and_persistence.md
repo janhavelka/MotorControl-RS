@@ -1,7 +1,7 @@
 # 10 - Qualify wire faults and restart durability
 
-Read [README](README.md), [execution contract](execution_contract.md) and the
-[audit finding map](audit.md) together with this prompt.
+Read [README](../../../prompts/standalone/README.md), [execution contract](../../../prompts/standalone/execution_contract.md) and the
+[audit finding map](../../../prompts/standalone/audit.md) together with this prompt.
 
 Findings: **Q10, Q11**.
 

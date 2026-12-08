@@ -1,6 +1,6 @@
 # 04 — Implement explicit actions and stop contracts
 
-Follow the [execution contract](execution_contract.md). Depends on stage 03.
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stage 03.
 Review TL-USER pp. 10-11, 19, 23 and existing action/urgent-stop owner behavior.
 
 1. Add explicit native actions for enable 0x0500 and release 0x0600 at 0x004F,

@@ -13,7 +13,7 @@ drives 1, 2 and 4, rerun a short regression of delivered behavior with the
 connected terminals declared as connected, rerun the wiring map and drive 4's
 Y0 map, and repair the documents that still described the unwired bench. No
 functional code changed. Absorbs the entry gate, items 1 and 2 and the
-equal-archive part of item 5 of [standalone 14](../prompts/standalone/14_bench_regression.md).
+equal-archive part of item 5 of [standalone 14](../archive/prompts/standalone/14_bench_regression.md).
 
 ## Prerequisites, sources and audit findings
 

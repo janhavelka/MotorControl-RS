@@ -20,7 +20,7 @@ Absorbed work: [bench I/O test plan](../../bench_io.md#test-plan-once-wired)
 step 3 and the shared-stop half of step 9; the stop-latency and
 external-precedence part of the backlog row "Qualify switch homing on actual
 fixtures, dynamic stop latency and external input/output activation/precedence";
-the input-effect part of [multi-drive 06](../ess_multi_drive/06_two_drive_qualification.md)
+the input-effect part of [multi-drive 06](../../archive/prompts/ess_multi_drive/06_two_drive_qualification.md)
 item 6 for functions 4-6; the shortest effective stop pulse that prompt 05
 leaves to this prompt.
 
