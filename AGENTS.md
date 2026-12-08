@@ -148,17 +148,17 @@ that later tests depend on. Remote power control still does not exist; ask the
 owner to power-cycle when a test needs a restart. The wired I/O fixture is in
 [bench I/O](docs/bench_io.md).
 
-Owner absence, 20 November to about 6 December 2026: nobody can touch the
-bench. Bench work continues unattended under the rules in the wired-bench
-[COMMON contract](docs/prompts/ess_wired_bench/COMMON.md#owner-absence-20-november-to-about-6-december-2026):
-no save, factory restore or communication-setting write, no fault that only a
-restart clears, and owner steps deferred instead of asked for.
-
-Owner present, 4 December 2026 (D16): the owner is at the bench and lifted
-these absence rules while present. Saves, communication-setting writes,
-restart-only faults and owner steps (power cycles, plug pulls of a drive's
-power or RS485 connector) are allowed with the owner doing the physical step.
-The wiring stays as found. The absence rules apply again when the owner leaves.
+Owner back, 8 December 2026 (D19): the absence rules of 20 November to
+6 December (D15) and the attended-session exception (D16) have ended.
+Unattended bench runs follow the 18 November authorization above without the
+absence limits: saves, factory restore, communication-setting writes and
+faults that only a restart clears are allowed with nobody at the bench.
+Hands-on steps (power cycle, plug pull, rewiring, DIP switch) are asked for
+once with the exact action and not waited on. Record before-values and the
+route back before a persistent or communication write; end each run with every
+drive at its baseline address, serial setting and values, or name the owner
+step it needs. The wiring stays as found. Details are in the wired-bench
+[COMMON contract](docs/prompts/ess_wired_bench/COMMON.md#unattended-runs-after-the-owners-return-8-december-2026).
 
 Latest user direction: supported motor behavior belongs in the regular library
 API and ordinary firmware. A coherent runtime debug mode observes and exercises

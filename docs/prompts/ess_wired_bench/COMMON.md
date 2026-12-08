@@ -196,7 +196,38 @@ wait for the owner; the prompt continues with its other cases meanwhile and
 stays Partial until they run. A conditional step that becomes necessary makes
 the prompt Partial the same way.
 
+## Unattended runs after the owner's return, 8 December 2026
+
+Decision D19. The owner is back. D15 and the D16 exception have ended, and
+unattended runs follow the authorization above without the absence limits:
+
+1. **Allowed with nobody at the bench:** saves, factory restore,
+   communication-setting writes (`0x0013`-`0x0015` and any other setting that
+   changes how a drive answers) and faults that only a restart clears.
+2. **Hands-on steps** (power cycle, plug pull, rewiring, DIP switch,
+   observation) are asked for once in the session with the exact action and the
+   cases they unlock. The run does not wait; it continues with the other cases,
+   and the prompt stays Partial until the step is done. Wiring stays as found
+   unless the owner changes it.
+3. **Persistent and communication writes:** before the write, record the
+   before-values and the route back. At the end, every drive answers at its
+   baseline address and the shared serial setting (115200 8N1 unless the prompt
+   says otherwise) with the baseline values, or the report and the session name
+   the drive and the owner step it needs.
+4. **Kept from D15:** snapshot discipline (rule 4), the before-flash check
+   without the owner (rule 5), relay wear accounting (rule 6) and 12's rule
+   that X3 = 11 is never left assigned between H10 runs.
+
+The other prompt-specific safeguards below are lifted. Script guards that
+enforce them (`bench_velocity.py` phase C address, `bench_tuning.py` T3/T9 and
+`bench_alarms.py` addresses, `bench_link.py` L1-L4/U1 refusals, `deferred:
+owner away` records) stay until the prompt that runs those cases removes them
+with its tests.
+
 ## Owner absence, 20 November to about 6 December 2026
+
+Record. The rules in this section applied until 8 December 2026; D19 above
+replaces them, except the items it keeps.
 
 **4 December 2026, D16:** the owner is present and these rules are lifted
 while the owner is at the bench (owner steps by the owner, no rewiring). They

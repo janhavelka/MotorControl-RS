@@ -58,8 +58,8 @@ Bench (G2, drive 4 unless a case needs another drive): through the console,
 which now calls the exports, run enable, a 30 rpm velocity run of 1 s with
 `stop normal`, `alarm-clear` with no alarm present, a qualified position
 clear, `read state`, `recover`, a fact install and revoke, and one input-start
-arm, trigger and disarm of a function 7 record if block 5 ran. No save on the
-bench unless the owner is present (wired bench COMMON D15/D16). End with
+arm, trigger and disarm of a function 7 record if block 5 ran. A save follows
+wired bench COMMON D19 (before-values recorded and restored). End with
 `baseline-compare` 573/573 equal and wired bench 01's short regression.
 
 ## Acceptance

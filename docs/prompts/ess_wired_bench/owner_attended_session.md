@@ -11,7 +11,7 @@ for physical steps (power cycles, plug pulls, confirmations). Follow
 AGENTS.md; this prompt adds the session plan.
 
 Read first: AGENTS.md; docs/hardware_bench.md ("Latest recorded image and
-settings"); docs/prompts/ess_wired_bench/COMMON.md (D15, D16) and README.md
+settings"); docs/prompts/ess_wired_bench/COMMON.md (D19) and README.md
 ("Deferred to owner return"); docs/reports/2026-12-04_owner_session.md;
 docs/reports/2026-12-05_post_save_silence.md; the prompt 17 owner-return run
 plan in docs/reports/2026-11-19_wired_bench_17_communication_and_persistence.md;
@@ -21,9 +21,9 @@ working examples of the save gate, JOG restart witness, save and interlocked
 reset (they are not committed; copy what you need into a new dated folder).
 
 Rules for this session
-- D16 applies while I am present: saves, communication-setting writes,
-  restart-only faults and owner steps are allowed with me doing the physical
-  step. When I say I am leaving, D15 applies again; stop owner cases.
+- D19 applies: saves, communication-setting writes and restart-only faults
+  are allowed; I do the physical steps while I am present. When I say I am
+  leaving, stop the cases that need my hands and continue the rest under D19.
 - No logic analyzer, scope or meter. Record instrument-dependent items (supply
   data in R1/R3, electrical timing) as NOT RUN or unresolved; do not plan
   around instruments.

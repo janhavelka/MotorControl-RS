@@ -91,8 +91,9 @@ ran attended sessions under D16 on 4, 5 and 7 December
 ([4 December](../../reports/2026-12-04_owner_session.md),
 [5 December](../../reports/2026-12-05_owner_session_2.md),
 [7 December](../../reports/2026-12-07_bus_faults.md)). Each row states what
-those sessions closed and what remains. While the owner is away, executors add
-a row for each step that needs the owner and do not wait. The
+those sessions closed and what remains. The owner is back since 8 December
+(D19): executors ask for a hands-on step once, add a row for it here if it is
+not done in the session, and do not wait. The
 [owner-attended session prompt](owner_attended_session.md) orders the
 remaining rows for one session with the owner at the bench.
 
@@ -196,6 +197,7 @@ the shared capture can show a corrupt reply without identifying the sender.
 | D16 | The owner present at the bench lifts D15 while present (first on 4 December 2026; attended sessions on 4, 5 and 7 December): saves, communication-setting writes, restart-only faults and owner steps (power cycles; plug pulls of a drive's power or RS485 connector) are allowed with the owner doing the physical step. No rewiring; D2 stands. D15 applies again when the owner leaves | Owner, 4 December |
 | D17 | ESS 8N1 at 38400 gets the same first-reply rule as 115200: 35 bit periods, rounded up (912 µs; 304 µs at 115200). Drive 2 at 38400 answered 1.28-1.30 ms after TX end, inside the fixed 1750 µs t3.5 that refused it as `EARLY_REPLY`. Admission and final frame closure keep t3.5; other tuples and families keep t3.5 until measured. The all-drive run at 38400 qualifies it per drive | Owner, 7 December ([bus faults](../../reports/2026-12-07_bus_faults.md)) |
 | D18 | The sign of stored PT targets and PV speed words is measured on a candidate image that already carries the promoted admission (prompt 21). The candidate stays uncommitted, with its patch and hash kept in the evidence; it is committed only for a kind that passes on drives 1, 2 and 4 and reverted otherwise. Committed code refuses negative values until then; no experiment flag, builder or raw escape hatch is added (D10, D13) | Lead, under D1, 8 December 2026 |
+| D19 | The owner is back (8 December 2026); D15 and D16 end. Unattended runs may save, factory-restore, write communication settings and provoke restart-only faults with nobody at the bench. Hands-on steps are asked for once and not waited on. Persistent and communication writes record their before-values and route back, and each run ends with every drive at its baseline address, serial setting and values or names the owner step needed. D15 rules 4-6 and 12's X3 = 11 rule stay ([COMMON](COMMON.md#unattended-runs-after-the-owners-return-8-december-2026)) | Owner, 8 December 2026 |
 
 ## Superseded hardware work
 

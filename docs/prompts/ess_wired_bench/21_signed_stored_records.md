@@ -14,8 +14,7 @@ Why this can run now: COMMON's safeguard for 13 needs a drive-side stop on a
 free terminal. A two-selector PT layout frees X3 for a stop input (function 5,
 polarity 1, held by `mosfet2`), as `pv2-deadman` does for PV; 14 R4-R6 credit
 that dead-man. The wiring stays as found (D2); only RAM function assignments
-change. No owner step, save or communication-setting write is needed, so the
-prompt runs under D15 as well as D16.
+change. No owner step, save or communication-setting write is needed.
 
 Phases, in this order:
 
@@ -34,7 +33,7 @@ updates and records 5-8 under the dead-man (two selectors reach records 1-4).
 
 ## Read and audit
 
-- [COMMON](COMMON.md): the D15/D16 state, the safeguards for 13 and 14, the
+- [COMMON](COMMON.md): D19, the safeguards for 13 and 14, the
   before-flash check, relay budget and evidence layout.
 - [README](README.md) decisions D2, D7, D10, D11, D13, D14 and D18, and rows 13
   and 14 of the status table.
@@ -116,7 +115,7 @@ updates and records 5-8 under the dead-man (two selectors reach records 1-4).
 Setup:
 
 - Run COMMON's before-flash check, then `baseline-compare` against wired bench
-  01. D15 applies unless the owner's presence is recorded (D16).
+  01. D19 applies.
 - Snapshot through each field's own restore route before changing it:
   `0x0041`-`0x0044` functions, input polarity, `0x0050`, `0x0051`, and every
   record touched. Prepare `stop fast` and the restoration list (D7).
@@ -194,15 +193,15 @@ scope line changed together (D10); or a FAIL with raw evidence and the kind
 still refused. P11, P9s, P3s and PV3n PASS for the promoted kinds. Final
 `baseline-compare` 573/573 equal and the short regression PASS.
 
-**Blockers.** A drive unreachable or ending in a restart-only state (D15
-rule 3). A missing or failed B1. Candidate source that differs from the
+**Blockers.** A drive unreachable or in a state only a restart clears, until
+the owner's power cycle (D19 item 2). A missing or failed B1. Candidate source that differs from the
 promoted commit. If W0b fails, PT stays non-negative only and the report names
 the measured Δ and the competing decodes.
 
 ## Documentation
 
 - Report with per-case evidence folders, the candidate patch hash, image
-  hashes, relay counts and the D15/D16 state.
+  hashes and relay counts.
 - [Segments](../../ess_segments.md), [input start](../../ess_input_start.md),
   [pair writes](../../ess_pair_writes.md),
   [API/CLI coverage](../../ess_api_cli_coverage.md),
