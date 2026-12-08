@@ -1,9 +1,11 @@
 # MotorControl-RS documentation
 
-Start with [getting started](getting_started.md) and the [1.0.0 release scope](releases/1.0.0.md). Version 1.0.0 provides a
-framework-independent C++11 core and shared Arduino/native ESP-IDF examples.
-ESS-RS is the implemented profile. Register catalogue coverage, callable
-operations and physical qualification are separate; see the
+Start with [getting started](getting_started.md) and the [1.0.0 release scope](releases/1.0.0.md). Release 1.0.0 provides a
+framework-independent C++11 core, the ESS-RS profile and shared Arduino/native
+ESP-IDF examples. The current branch adds unreleased ESS features and two
+Lichuan profiles, LC57BK and TL57, that have not run on hardware; see the
+[changelog](../CHANGELOG.md). Register catalogue coverage, callable operations
+and physical qualification are separate; see the
 [API/CLI coverage inventory](ess_api_cli_coverage.md).
 
 ## Use the library or console
@@ -19,9 +21,13 @@ operations and physical qualification are separate; see the
 - [API documentation](verification.md#api-documentation): generate Doxygen from public headers.
 - [Tool index](../scripts/README.md): verification, generators, reference preparation and finite bench utilities.
 - [Python scenarios](bench_scenarios.md): finite checks, retained evidence and cleanup.
+- [Short unattended motion checks](functional_bench.md): bench image, finite moves, stop and restoration.
 - [Traffic diagnostics](traffic.md): passive raw/decoded observation through the normal owner.
 
 ## Public operations
+
+These guides cover the ESS-RS profile. Lichuan commands are in the
+[CLI contract](cli_contract.md#tl57-responder-probe-reads-and-actions).
 
 | Topic | Guide |
 | --- | --- |
@@ -68,7 +74,8 @@ avoids a [stop normal defect](reports/2026-11-04_stop_normal_rate_ceiling.md). I
 on one free-shaft ESS23-RS20, raw firmware `0x0029`; it is not a universal motor
 rating or a guarantee of absolute reliability.
 
-- [Group and I/O audit](reports/2026-11-16_multi_drive_04_09_audit.md): 97 software suites, exact-commit firmware CI, 64 unconnected I/O updates, different-member moves, urgent stop and restoration. Wired effects and physical start timing remain open.
+- [Wired bench 20 closeout](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): 8.53 h soak, 2,132 cases and the coverage matrix of wired bench 01-20.
+- Owner sessions on [4 December](reports/2026-12-04_owner_session.md), [5 December](reports/2026-12-05_owner_session_2.md) and [7 December](reports/2026-12-07_bus_faults.md): saves across power cycles, link-loss pulls, the 38400 first-reply gap and ten-minute soaks at 115200, 38400, 19200 and 9600 8N1.
 - [Default-limit boundary tests](reports/2026-10-07_position_limits.md): 408 motion/stop cases and rejection checks.
 - [November bench regression](reports/2026-11-02_standalone_14_bench_regression.md): reads, setters, homing 33/34/35 and ACK-only interruption; persistent RUNNING remains open.
 - [Evidence and qualification corrections](reports/2026-11-15_standalone_16_evidence_qualification.md): software verified on GCC, Clang, Arduino and ESP-IDF; new hardware checks remain open.
@@ -77,7 +84,7 @@ rating or a guarantee of absolute reliability.
 - [Four-hour rate experiment](reports/2026-10-07_rate_boundary.md): tested envelope and retained failures outside it.
 - [High-subdivision source review](reference/12_ess_rs_motion_web_review.md): manuals, vendor information and unresolved drive behavior.
 - [Hardware bench](hardware_bench.md): actual wiring, image and fixture limits.
-- [Bench I/O fixture](bench_io.md): planned relay/MOSFET/input wiring to the drive terminals, checks and test plan.
+- [Bench I/O fixture](bench_io.md): relay/MOSFET/input wiring to the drive terminals, wired and checked since 18 November 2026.
 - [Roadmap](roadmap.md) and [backlog](backlog.md): implementation and qualification gaps.
 - [Current evidence and open investigations](reports/README.md): operating limits,
   unresolved failures and their retained artifacts.
@@ -111,20 +118,23 @@ The subdirectories have distinct purposes:
   [native operation ledger](reference/lichuan_lc57bk_rs485_operations.json) and
   [stage handoff](prompts/lichuan_lc57bk_rs485/progress.md).
   Stages 01–11 cover the codecs, reads, motion, settings, commissioning and
-  shared discovery in host tests. Physical LC qualification remains open.
+  shared discovery in host tests. Stage 12A needs a Lichuan fixture; the 12B
+  software closeout can run now. Physical LC qualification remains open.
 - [Lichuan TLO57R / TLC57R evidence](reference/14_lichuan_tl57_rs485.md),
   [original manuals](vendor/lichuan_tl57_rs485/README.md) and
   [separate promptset](prompts/lichuan_tl57_rs485/README.md):
-  the L-type RS485 family has independent protocol policy; research preparation
-  is complete, implementation and physical qualification remain unstarted.
+  the L-type RS485 family has independent protocol policy. Stages 01-06 cover
+  the codecs, probe, reads, actions, finite positioning and finite JOG and
+  velocity in host tests. Stages 07-12 and physical qualification are not
+  started.
 - [Development archive](archive/README.md): completed prompts, superseded drafts,
   implementation/audit reports, candidate artifacts and the historical bench ledger.
 
 ESS reads, setters, stored-profile interruption and the 28 switch homing methods
 are covered by the operation guides above. Their
 [final audit](reports/2026-11-02_ess_final_audit.md) and dated reports retain delivery
-evidence. The [standalone prompts](prompts/standalone/README.md) cover remaining
-application, source and physical work. Broader replacement needs the
+evidence. The [prompt index](prompts/README.md) lists the remaining stages.
+Broader replacement needs the
 [N05 evidence](ess_position.md#remaining-replacement-work).
 
 Archived reports preserve the versions, failed attempts and evidence from their

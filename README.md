@@ -13,17 +13,10 @@ Start with [getting started](docs/getting_started.md), the
 [interactive console](docs/console.md) or the [C++ move example](docs/move_example.md).
 See [all documentation](docs/README.md), [changelog](CHANGELOG.md) and
 [1.0.0 scope and evidence](docs/releases/1.0.0.md).
-The 1.0.0 tag fixes that release's source; the current branch may contain later
-maintenance documented in the changelog.
-
-The current branch provides checked FC03, FC06 and FC10 codecs for
-Lichuan LC57BK-R / RC. The owner-backed `lc57` commands offer a responder
-probe, typed reads and settings, explicit actions, single-segment positioning,
-host-bounded JOG and stored speed, and native homing. The shared console also
-supports bounded discovery, address commissioning and explicit save or factory
-restore on a caller-declared 9600, 19200 or 38400 baud 8N1 bus. Identity,
-durability after restart and physical qualification remain open.
-See the [LC57BK commands](docs/cli_contract.md#lc57bk-reads-and-fixture-facts).
+The `v1.0.0` tag (7 October 2026) is the release source and contains only the
+ESS-RS profile. The current branch adds unreleased features, fixes and two
+Lichuan profiles (software only); see the changelog. Its metadata still
+reports 1.0.0 until the next release.
 
 ## Supported scope
 
@@ -31,29 +24,50 @@ See the [LC57BK commands](docs/cli_contract.md#lc57bk-reads-and-fixture-facts).
 | --- | --- |
 | Core | Exact units/coordinates, quantization, limits, profiles and caller-owned sequences |
 | ESS wire protocol | Checked FC03/FC06/FC10 builders and parsers; raw exceptions and explicit pair order |
-| Operations | Typed reads/settings, position, velocity, actions/stop, selected homing, commissioning and discovery |
+| Operations | Typed reads/settings, position, velocity, actions/stop, selected homing, input-started motion, soft limits and limit inputs, commissioning and discovery |
 | Standalone firmware | Shared Arduino/native ESP-IDF S3 console, per-terminal qualification and unicast groups of up to 15 drives |
+| Lichuan profiles | LC57BK and TL57 codecs and owner-backed console routes; software only (see below) |
 | Packages | CMake source/install consumers and PlatformIO; C++11, plus C++17 with RTTI disabled |
 
 Typed native coverage is partial. The [API/CLI inventory](docs/ess_api_cli_coverage.md)
 lists four named gaps; no paired setter remains guarded, and stored PT targets
 accept non-negative values only (sign unmeasured). Current settings do not
 provide torque/current motion; stored segments require external triggers.
-The Lichuan candidate has its own coverage ledger. CANopen remains outside
+Each Lichuan profile has its own coverage ledger. CANopen remains outside
 this package.
 
-The current branch adds native velocity/homing reads, start-speed and homing-auxiliary
-setters, stored-profile interruption and 28 switch homing methods. The console
-also stages validated position-profile archives without starting motion; see
-[candidate staging](docs/ess_position.md#candidate-profile-staging). The console
-can install explicit homing, velocity, position-clear and per-terminal I/O facts;
-installation itself sends no motor command. See the [console guide](docs/console.md).
-I/O commissioning covers inputs 0-17, outputs 0-5/9-10 and canonical custom
-outputs. It checks polarity, intermediate writes, declared loads and trigger
-inhibition. Wired effects and restart behavior need separate evidence; see
-[I/O policy](docs/ess_io.md).
+Since 1.0.0 the branch also adds:
+
+- Drive groups of up to 15 drives and independent member requests.
+- Per-terminal I/O qualification (inputs 0-17, outputs 0-5/9-10) and
+  board-declared wiring; see [I/O policy](docs/ess_io.md).
+- Input-started motion: function 7 starts, stored PT records, speed/JOG and PV
+  inputs; see [input-started motion](docs/ess_input_start.md).
+- Limit inputs and soft limits.
+- Switch homing methods 1-14 and 17-30 and native velocity/homing reads.
+- Named position and velocity limits.
+- Stated communication and persistence facts, and explicit saves.
+- `read state` as one FC03 `0x0006/7` request.
+
+The console can install explicit homing, velocity, position-clear and
+per-terminal I/O facts; installation itself sends no motor command. See the
+[console guide](docs/console.md) and the [changelog](CHANGELOG.md).
 The [prompt index](docs/prompts/README.md) lists open work. Finished instructions
 and their evidence are indexed in the [archive](docs/archive/README.md).
+
+## Lichuan profiles (software only)
+
+The branch adds two independent Lichuan RS485 profiles. Neither has run on
+hardware, and no Lichuan fixture has been identified.
+
+| Profile | JSON / console | Implemented | Not implemented |
+| --- | --- | --- | --- |
+| LC57BK-R / RC | `lichuan_lc57bk_rs485` / `lc57` | FC03/FC06/FC10 codecs, probe, typed reads, emergency stop, alarm reset, position zero, finite segment positioning, bounded JOG and pause, stored segments, native homing, native settings, address commissioning, explicit save and factory restore, bounded discovery; 9600/19200/38400 8N1 | Identity, durability after restart, physical qualification (stages 12A/12B) |
+| TLO57R / TLC57R | `lichuan_tl57_rs485` / `tl57` | FC03/FC06/FC10 codecs, probe, typed reads, enable/release, alarm and position clear, normal and emergency stop, finite signed positioning, finite JOG and velocity; 9600-115200 with 8N1/8N2/8E1/8O1 | Stored segments, homing, I/O and settings, commissioning, persistence, discovery (stages 07-12) |
+
+The top-level `probe`, motion verbs and plain `discover` still address ESS.
+See the [TL57](docs/cli_contract.md#tl57-responder-probe-reads-and-actions) and
+[LC57BK](docs/cli_contract.md#lc57bk-reads-and-fixture-facts) commands.
 
 Drive groups accept up to 15 independent relative or absolute requests through
 the ordinary application API and an inert console plan. Every member keeps its
@@ -62,13 +76,22 @@ See [member requests](docs/console.md#different-member-targets).
 Groups reject wrapped requests and revoked start-speed relations. A qualified
 selected-axis route remains available after relation revocation.
 
-The recorded bench has three ESS23-RS20 drives, raw model `0x4EEA`, firmware word
-`0x0029`, at addresses 1, 2 and 4 / 115200 8N1 with free shafts. These raw words are not a
-resolved universal model/version mapping. S3 has recorded hardware evidence;
-S2 has core/portable compile checks only, with no supported S2 UART adapter.
-The [latest group/I/O audit](docs/reports/2026-11-16_multi_drive_04_09_audit.md)
-records software checks, bounded three-drive tests and exact restoration.
-Wired I/O effects, restart persistence and independent start timing remain open.
+The recorded bench has three ESS23-RS20 drives (raw model `0x4EEA`, firmware
+word `0x0029`; not a resolved model/version mapping) at addresses 1, 2 and 4,
+normally at 115200 8N1, with free shafts. A relay/MOSFET fixture is wired to
+inputs X0-X3 and to drive 4's Y0 ([bench I/O](docs/bench_io.md)). Wired bench
+01-20 and the 4-7 December owner sessions tested wired inputs and outputs,
+input-started motion, limits, switch homing with host-driven switches, PT
+records, velocity/JOG/PV, link loss, saves across power cycles, and ten-minute
+soaks at 115200, 38400, 19200 and 9600 8N1 ([report index](docs/reports/README.md)).
+Keep all drives on one bus at the same serial settings. Real switches and
+loads, electrical timing and calibrated shaft measurements remain open. S3 has
+hardware evidence; S2 has core/portable compile checks only, with no supported
+S2 UART adapter.
+
+ESS replies at 115200 and 38400 8N1 arrive about five characters after TX end.
+The runner admits a 35-bit first-reply gap (304/912 µs) on those two settings
+only ([host serial](docs/host_serial.md)).
 
 ## Build and use the core
 
@@ -164,10 +187,17 @@ unresolved. [Four-hour testing](docs/reports/2026-10-07_rate_boundary.md),
 the documented envelope. Actual shaft speed, calibrated travel and electrical
 timing were not independently measured.
 
+Serial velocity defaults to |rpm| <= 60 and ramps of 1..1000 ms unless an
+explicit `velocity limits` call admits more ([velocity](docs/ess_velocity.md)).
+`position limits set` installs named RAM-only host limits for the selected axis
+([position](docs/ess_position.md#named-position-limits-in-the-standalone-application-wired-bench-16)).
+
 Observation age expiry defaults to off (`maxAgeUs`/`maximumAgeUs=0`). Missing
 evidence, generation changes, transaction deadlines and new-event completion
 checks still apply. Applications needing time-based expiry must configure it.
-No communication-loss stop or industrial certification is claimed.
+No communication-loss stop or industrial certification is claimed. A serial
+velocity run kept running through 60 s of bus silence
+([wired bench 18](docs/reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md)).
 
 ## Firmware and verification
 
@@ -186,7 +216,9 @@ python scripts/verify.py --mode full
 ```
 
 Full mode requires the pinned PlatformIO and ESP-IDF toolchains described in
-the verification guide. Hosted CI builds/tests software; it does not run COM13.
+the verification guide. Hosted CI runs quick mode with GCC and Clang, and full
+mode for Arduino (PlatformIO 6.1.19) and native ESP-IDF (`espressif/idf:v5.5.5`).
+It does not run hardware.
 
 ## License and repository
 
