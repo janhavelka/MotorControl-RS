@@ -31,10 +31,15 @@ timing. No pair write, gain sweep or settings initialization is implied.
 The earlier `COLLISION_THRESHOLD_003B` and `COLLISION_CURRENT_003C` rows have no
 access marker. Their stated ranges are 50–4000 and 20–100 respectively; the
 threshold lower bound differs from the later row. Their relationship and model
-applicability are unresolved. They remain separate ledger records. The codec
-refuses reads and writes to those words; neither a read window nor a setter
-bypasses that policy. The undocumented gap between LA and the later collision
-fields is also excluded from requests.
+applicability are unresolved. They remain separate ledger records. Ordinary
+reads, read windows and every write refuse those words. The one exception is
+the D8 experiment read of exactly `0x003B/2` (`buildExperimentRead`, console
+`experiment-read`, [probe guide](esp32_probe.md)). On 4 December 2026 it read
+200 and 50, the printed defaults, on drives 1, 2 and 4 with no exception
+([ESS core gaps](reports/2026-12-04_ess_core_gaps.md), T14). That is read
+access evidence for this model and firmware only; the words' meaning, write
+access and relation to `0x0122`/`0x0123` stay open. The undocumented gap
+between LA and the later collision fields is also excluded from requests.
 
 Native arrival-time codes have no established millisecond conversion. Position-deviation and arrival
 codes are not automatically encoder counts or command subdivisions. LA speed
@@ -295,8 +300,11 @@ effect of a short pulse on an input function needs a latched function
 (prompts 07 and 09). The filter is one coefficient for X0-X3, so it delays
 limit and stop inputs the same way. Relay and MOSFET edges gave the same
 bounds at filter 2 (off: relay2 2.0..15.4 ms, mosfet1 -1.1..11.5 ms); the
-3 ms relay operate time is below this resolution. Persistence of the value is
-not measured (prompt 17).
+3 ms relay operate time is below this resolution. Persistence (wired bench
+17, owner present): on drive 1 an unsaved 5 reverted to 2 at the next power
+cycle (P2, 4 December 2026); on drive 4 a saved 5 read back after two power
+cycles (P3, 5 December 2026) ([owner session](reports/2026-12-04_owner_session.md),
+[owner session 2](reports/2026-12-05_owner_session_2.md)).
 
 Register readback is the baseline. An experiment must name a small candidate,
 why it is appropriate for the actual stopped fixture, its finite duration and

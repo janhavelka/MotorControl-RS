@@ -335,10 +335,23 @@ stored defaults 1/2/3/0, also read after power-up on the
 its 19 November power cycle (`[0,1,2,3,0,0,0,0,0]`). These may describe
 different effective and stored states. This is an ambiguity, not a demonstrated
 register contradiction. Neither source proves saved-assignment persistence or
-startup activation; whether a stored stop or limit assignment acts right after
-power-up is unknown (wired bench 17 P4a-P4c, deferred to the owner,
-[report](reports/2026-11-19_wired_bench_17_communication_and_persistence.md)). Require fresh assignments, polarity and state after
-any restart.
+startup activation.
+
+Bench, 5 December 2026, drive 4 (`0x4EEA`/`0x0029`,
+[owner session 2](reports/2026-12-05_owner_session_2.md), wired bench 17):
+
+- P2: an unsaved X3 = 5 (stop) reverted to 0 at the power cycle, twice.
+- P3: a saved X3 = 5 and input filter 5 read back after two power cycles.
+- P4a: after power-up with that stored state and no write first, a 200 ms
+  `mosfet2` pulse during a +3000 move stopped it (input-stopped). The stored
+  stop assignment acts after a restart.
+- P4b, P4c: with the stop input (`mosfet2`) or the +limit input (`relay2`)
+  held across power-up, the host refused the move before TX
+  (`stop_input_active`, `limit_input_active`). The drive's own reaction to an
+  input held at power-up is unresolved.
+- P5: the S1 values were saved back.
+
+Require fresh assignments, polarity and state after any restart.
 
 For known unconnected inputs, serial-only operations do not acquire a blanket
 home/limit/trigger wiring requirement. They still need their own documented

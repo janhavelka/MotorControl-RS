@@ -3,9 +3,10 @@
 Host serial configuration changes the standalone application's UART settings.
 It does not change ESS registers, save drive parameters or change a selected
 endpoint. A drive's own tuple changes only through the
-[communication session](ess_communication.md) with stated facts; whether such a
-change needs a save before the power cycle is unresolved (wired bench 17 C1,
-deferred to the owner). The implementation remains application support under
+[communication session](ess_communication.md) with stated facts. A baud change
+needs a save before the power cycle: an unsaved 38400 was lost at the restart
+(wired bench 17 C1, 5 December 2026). The save requirement for a format change
+is untested. The implementation remains application support under
 `examples/common/`, outside the installed `MotorControlRS` core.
 
 The reviewed intersection is four ESS baud rates, **9600, 19200, 38400 and
@@ -179,7 +180,17 @@ also uses the same owner and restores its starting host tuple before releasing
 the scan session.
 
 Native adapter/application/fake-console tests establish software behavior.
-This document makes no new hardware qualification claim. Alternate tuple
-communication, electrical TX/RX/DE and sampling bounds, echo exclusion and
-load/soak evidence require separately recorded checks against the actual
-image, motor settings and instruments.
+
+**Bench record, 7 December 2026** ([bus faults](reports/2026-12-07_bus_faults.md),
+image R, drives 1, 2 and 4, ESS23-RS20 `0x4EEA`/`0x0029`): with all three
+drives at the same rate, ten-minute soaks at 115200, 38400, 19200 and 9600 8N1
+had no failed frame and no RX error. First reply after TX end: 435-478 µs
+(two of 36 probes at 570 and 597 µs), 1.24-1.34 ms, 2.48-2.68 ms and
+4.94-5.04 ms (polling bounds, not wire times).
+At 19200 and 9600 that is later than t3.5, so the ordinary rule accepts it.
+Keep every drive on one bus at the same tuple: an off-speed drive sometimes
+transmits on a frame it cannot decode ([ESS communication](ess_communication.md)).
+
+Not measured: the 8N2, 8E1 and 8O1 formats, runs longer than ten minutes,
+electrical TX/RX/DE and sampling bounds, echo exclusion, and termination or
+bias against the manual's recommendation.

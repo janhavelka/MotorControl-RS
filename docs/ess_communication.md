@@ -15,8 +15,8 @@ stopped-state save-all command, implemented separately by the
 | Field | Register and source values | Pending effect / qualification |
 | --- | --- | --- |
 | Custom address | `0x0013`, source 0–255; this API accepts usable unicast 1–247 | Address switches SW2–SW5 must be OFF. Hardware instructions require setting and saving. Activation instant and acknowledgement address are unspecified. |
-| Baud | `0x0014`: 0=115200, 1=38400, 2=19200, 3=9600 | Power-on again is explicitly required. Whether saving is additionally necessary remains unresolved (wired bench 17 C1, deferred to the owner). |
-| Format | `0x0015`: 0=8N1, 1=8N2, 2=8E1, 3=8O1 | Power-on again is explicitly required. Whether saving is additionally necessary remains unresolved (C1). |
+| Baud | `0x0014`: 0=115200, 1=38400, 2=19200, 3=9600 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029`: a save is also needed. An unsaved 38400 was lost at the power cycle (wired bench 17 C1, 5 December 2026); saved values took effect at the next power cycle. |
+| Format | `0x0015`: 0=8N1, 1=8N2, 2=8E1, 3=8O1 | Power-on again is explicitly required. Whether saving is additionally necessary is unresolved: no format change has run. |
 
 All address switches ON mean factory restore, not address 15. Raw DIP/default
 readback does not establish the exact physical switch/model applicability:
@@ -155,10 +155,32 @@ retained session evidence remain for inspection.
 
 Without a statement the bench application refuses begin before TX (measured
 on image T, 19 November: `unavailable`, runner frame count unchanged). Native
-tests state the facts through the same API as the console. Physical
-address/baud/format change, restart, readback and restoration are **NOT RUN**:
-they need the owner's power cycles and DIP switches, deferred during the
-owner's absence (D15, [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md)).
+tests state the facts through the same API as the console.
+
+**Baud changes on the bench** (ESS23-RS20, `0x4EEA`/`0x0029`, owner present):
+
+- 5 December 2026 ([owner session 2](reports/2026-12-05_owner_session_2.md)):
+  drive 2 alone at a saved 38400 failed its confirmation. Its replies start
+  about 1.3 ms after TX end, inside the 1750 µs t3.5, so the host refused them
+  as `EARLY_REPLY`. Drive 2 was routed back with the fixture-only
+  `unconfirmed` route.
+- 7 December 2026 ([bus faults](reports/2026-12-07_bus_faults.md), image R
+  with the D17 first-reply gap, `e57ea1e`): drives 1, 2 and 4 changed to
+  38400 8N1 at the same power cycle through this session (begin sent once,
+  confirm before, save inside the session, confirm before, finish). After the
+  power cycle all three answered at 38400; probes, tables and 1 s velocity
+  runs passed with no RX error, and the same route brought them back to
+  115200. Ten-minute soaks with all three drives at 115200, 38400, 19200
+  and 9600 8N1 then passed with no failed frame or RX error.
+
+**Keep one serial tuple per physical bus.** A drive at another speed reads a
+frame as garbage and sometimes transmits. On 5 December this mixed-speed bus
+(drive 2 at 38400, drives 1 and 4 at 115200) caused stray bytes and RX errors.
+A ten-minute stream of bytes with no host TX fits the same cause but is
+unproven (no capture). Change every drive on the bus at the same power cycle.
+
+Not run: address changes and their DIP steps (D1, D2), the 8N2, 8E1 and 8O1
+formats, and runs longer than ten minutes at any rate.
 The [persistence API](ess_persistence.md) can save a
 pending custom address through this same token-based commissioning lease.
 Candidate confirmation precedes its bounded snapshot; save and post-save reads

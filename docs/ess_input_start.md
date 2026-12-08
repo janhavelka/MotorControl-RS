@@ -14,8 +14,8 @@ Wired bench 13 added stored PT records started by function 12: see
 | Part | Where | State |
 | --- | --- | --- |
 | Attribution core | `include/MotorControlRS/profiles/ess_rs/InputStart.h` | Implemented: effects DISPLACEMENT, ENDPOINT, HOME_COMPLETION, VELOCITY_RUN; `InputStartResult::lastRequestUs`/`lastReplyEndUs` bracket the latest sample (wired bench 13) |
-| Application route | `examples/probe_cli/InputStartApp.h`, API in `ProbeApp.h` | Function 7 (position start) and function 12 (PT record, relative only) on the selected axis or every declared group member |
-| Console | `arm`, `disarm` (protocol 3) | Same functions as the API |
+| Application route | `examples/probe_cli/InputStartApp.h`, `InputStartRoute.h`; reached only through the console (no C++ arm API, below) | Function 7 (position start) and function 12 (PT record, relative only) on the selected axis or every declared group member |
+| Console | `arm`, `disarm` (protocol 3) | The delivered interface for every function above |
 | Harness | `scripts/bench_probe.py` `arm-position`, `arm-segment`, `arm-trigger`, `arm-inspect`, `disarm`; `scripts/bench_scenarios.py --scenario input-start`, `pt-segments` | Reply validators; scenarios on run folders |
 | Speed input and JOG (8, 9, 10) | `arm velocity xN` | Stored JOG words from a fresh `velocity read`, speed within the input velocity limit; the level lasts the trigger width (wired bench 14) |
 | PV records (13) | `arm pv xN RECORD pin3\|pv2-deadman\|pv-pt-mix` | A named selector layout, a fresh `segment speed N read` and `0x0051`; level mode ends with the trigger, edge mode only with a stop (wired bench 14) |

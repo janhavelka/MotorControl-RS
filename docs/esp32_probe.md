@@ -124,6 +124,8 @@ python scripts/bench_probe.py --port COM13 --log build/bench/long_load.jsonl loa
 `experiment-read [address]` is the D8 read of `0x003B/2` (wired bench 15 T14):
 one FC03 through the same owner, reported with raw TX/RX and `words` or
 `exception_code`. It does not admit these words for ordinary reads or writes.
+On 4 December 2026 it read 200, 50 with no exception on drives 1, 2 and 4
+(image N, [ESS core gaps](reports/2026-12-04_ess_core_gaps.md)).
 
 ```powershell
 python scripts/bench_probe.py --port COM13 --address 4 --log build/bench/t14_4.jsonl experiment-read
@@ -287,6 +289,16 @@ Measured USB behavior (wired bench 18, image X, Windows 11 `usbser.sys`
   nor counted). A `stop fast` placed among them was accepted and observed.
   The IDF RX ring (256 bytes) does not report overflow, so the uncounted lines
   are not attributed; zero uncounted loss is not proof of none.
+- **USB cable pulled** (U1, image Q, 7 December 2026,
+  [bus faults](reports/2026-12-07_bus_faults.md)): the owner pulled the
+  controller's USB cable at the board during a 20 s +20000 move on drive 4.
+  The controller did not restart (continuous clock). After reconnecting,
+  `result` showed the move succeeded and observed (42 polls); drive 4 stood
+  at its target, no alarm. Unsent console output is kept until a host reads
+  it, so the move's terminal line arrived in the new session right after
+  `health`. The harness refused that line, so the recorded verdict is FAIL
+  and the offline verdict PASS; `Console.inherit` (`1bc6f39`) now declares
+  such an operation and matches its line.
 
 Polling capture can fail when formatting or scheduler gaps lose timing evidence.
 Timer capture is the measured loaded reference; external electrical timing

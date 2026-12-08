@@ -654,14 +654,18 @@ after 1 s of silence, then `stop fast`, `alarm-clear` and a reconciling stop.
 | T7, T8 | Lock time 1000/3000 and lock current 50 % with Y0 = 5 on after one release/enable cycle |
 | T9 | Closed-loop maximum 50/25/10 % at 600 rpm, restore proven before each |
 | T11, T13 | Algorithm 1/2 refused with no frame; collision 200/50 and the exact restore of 0/0 |
-| T10, T12, T14 | NOT RUN with their reasons |
+| T12 | Only with `--owner-present` (D16), else NOT RUN with no frame: encoder resolution 2000 in RAM, one +200 move at 30 rpm read every 50 ms for at most 3 s, runaway handling, restore and a check move. Since its 5 December 2026 FAIL the admission check refuses the write (`encoder_change_refused`) |
+| T10, T14 | NOT RUN with their reasons; T14 ran outside this scenario through the console `experiment-read` route |
 
-Results: [wired bench 15](reports/2026-11-19_wired_bench_15_control_tuning.md).
+Results: [wired bench 15](reports/2026-11-19_wired_bench_15_control_tuning.md);
+T12 in [owner session 2](reports/2026-12-05_owner_session_2.md), T14 in
+[ESS core gaps](reports/2026-12-04_ess_core_gaps.md).
 
 ## Alarms and failed stops (wired bench 16)
 
 `--scenario alarms-failures --cases ID... --address A --image-level 16`
-(`scripts/bench_alarms.py`; alarm cases only with `--address 2` or `4`, D15;
+(`scripts/bench_alarms.py`; alarm cases only with `--address 2` or `4`, D15,
+and also drive 1 with `--owner-present`, D16;
 `--repetitions` sets the A1/A2 trials, 1..5; `--delays` the A3 starts after
 the clear's acknowledgement, at most six within 0..2 s). Use
 `--evidence-mib 48` or more: the run records raw traffic (`debug raw`) for the
@@ -678,9 +682,12 @@ profile stage`) and, for A5, the JOG words; the host limits are dropped with
 | A5 | Velocity at the baseline JOG speed (a D6 cell above 60 rpm) under threshold 1; its end stop counted in the raw traffic |
 | F1, F2 | Subdivision 4000, ramps 500, `position limits set 2000 133334 100 case hw14`, +40000 at 2000 rpm, `stop normal` at a random delay targeting 0.362-0.392 s after the start frame, at most 30 tries; a failed stop gets two fresh reads and step 5; eligible and moving runs F2 (release after stop, refused enable and alarm clear, `stop fast`, enable, +200) |
 | R2 | Subdivision 51200, ramps 100, `position limits set 2000 1706667 100 case q05`: +12800 at 900 rpm x3 with Y0 = 2 and x3 with Y0 = 4, 2000 rpm x3; read state every 50 ms for 3 s, `stop fast` on persistent RUNNING |
-| F3, F4, R1, R3, N1 | NOT RUN with their reasons |
+| R1, R3 | Only with `--owner-present` (D16) on drive 4, else NOT RUN: R1 the HW-01 interrupted move (+3000 at 60 rpm, `position interrupt` at about 1.75 s, `stop normal`), at most 20 tries; R3 the Q04 move (+20000 at 2700 rpm, Y0 = 9 with custom bit 0 as a RAM canary), at most 3 tries and the 500/500 control. Each stops at the first reproduction |
+| F3, F4, N1 | NOT RUN with their reasons; F4 is recorded by wired bench 18 L1 |
 
-Results: [wired bench 16](reports/2026-11-19_wired_bench_16_alarms_and_failures.md).
+Results: [wired bench 16](reports/2026-11-19_wired_bench_16_alarms_and_failures.md);
+A2 on drive 1 in [owner session](reports/2026-12-04_owner_session.md), R1 and
+R3 (not reproduced) in [owner session 2](reports/2026-12-05_owner_session_2.md).
 
 ## Communication changes and persistence (wired bench 17)
 
@@ -700,7 +707,19 @@ host-side restart witness through prompt 14's JOG setter after `persistence
 finish`) and
 `factory_guard` (a second factory command in one run log is refused).
 
-Results: [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md).
+The scenario itself still runs only S0. The owner-present cases ran outside
+it, through the console `persistence` and `communication` routes with the
+save gate and a host-side restart witness: S1, S2, P2 and P3 on 4 December
+2026; C1, P2-P5 and C2 at 38400 on drive 2 alone (FAIL, routed back) on
+5 December; on 7 December a 38400 8N1 change of all three drives with the
+D17 reply gap, then ten-minute soaks with all three drives at 115200,
+38400, 19200 and 9600 8N1. F1, F2, D1, D2, S3 and the 8N2, 8E1 and 8O1
+formats are not run.
+
+Results: [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md),
+[owner session](reports/2026-12-04_owner_session.md),
+[owner session 2](reports/2026-12-05_owner_session_2.md) and
+[bus faults](reports/2026-12-07_bus_faults.md).
 
 ## Link loss, controller reset and USB faults (wired bench 18)
 
@@ -716,8 +735,14 @@ later sessions open with no motor traffic until the case's first request.
 Every reset or reflash follows `before_flash_check` in the same session; the
 drive under test then starts its motion, the deliberate D11 deviation. Cases:
 R0 (image regression), RV (`recover` during velocity), H1, H2, W1, W2, W3, G1,
-G2, PR (profile words of 1, 2, 4 back to the baseline after stress runs);
-L1-L4 and U1 are recorded NOT RUN with no traffic while the owner is away.
+G2, PR (profile words of 1, 2, 4 back to the baseline after stress runs).
+L1-L4 and U1 run only with `--owner-present` (D16); without it they are NOT
+RUN with no traffic. The harness starts the motion, waits for RUNNING, prints
+one `PULL NOW: ...` line and brackets the loss and return from host reads;
+L1 also records 16 F4. L2, L4 and U1 ran on 7 December 2026
+([bus faults](reports/2026-12-07_bus_faults.md)). L1 and L3 need an RS485
+break at one drive, which this fixture lacks: each drive's power and RS485
+share one plug.
 W1 binds soft limits at +-150000 after `home 35 120 60 100` (only `0x0031`
 differs from the baseline) and restores the homing words at the end with
 `home 24 120 60 100`, whose staging writes the baseline words; its search is

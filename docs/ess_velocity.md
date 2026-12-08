@@ -199,8 +199,15 @@ on drive 4 (`0x4EEA`/`0x0029`, 20 November 2026, image X): a serial run at
 RTS controller resets with no bus traffic for 10.7, 30.7 and 60.7 s (travel
 22055, 62024 and 121985 increments, RUNNING set) until the rebooted
 controller's `stop fast`. So no drive-side watchdog stopped serial velocity
-within 60 s of silence on this drive and firmware; longer windows, drives 1
-and 2 and a pulled cable (L1-L4) are untested. The case's drive-side end was a
+within 60 s of silence on this drive and firmware. A pulled cable agrees
+(7 December 2026, image Q, [bus faults](reports/2026-12-07_bus_faults.md)):
+with the controller-side RS485 connector out during a 60 rpm run on drive 4
+(L2), the drive kept turning while the link was silent (1.8-4.8 s). The run's
+timed end stop failed during the loss and was not resent; after the return one
+fast stop was observed and the drive stood still. With the same pull during a
+group +20000 move (L4), each member completed alone. Longer windows, drives 1
+and 2 under velocity, and a break at one drive (L1, L3: power and RS485 share
+each drive's plug) are untested. The case's drive-side end was a
 bound soft limit at +150000 (prompt 11's route after `home 35`). A run whose
 harness process was killed mid-run (H2) ended at the controller's own timed
 stop, sent once and observed. Loss of the controller or link is therefore not

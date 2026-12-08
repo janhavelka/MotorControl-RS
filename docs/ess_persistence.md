@@ -117,10 +117,10 @@ controller reset the session is gone: the harness run log is the witness and
 refuses a second factory command in that run (`factory_guard`).
 
 Inspect/plan are passive. Snapshot acquires the existing exclusive commissioning
-lease and executes identity, five configuration windows and three state windows:
-nine FC03 requests within one three-second deadline. Every capture uses the same
-token; ordinary/urgent producers, monitoring and ordinary host changes are
-excluded. The original host tuple is retained even if capture fails. Explicit
+lease and executes identity, five configuration windows and one state window
+(`0x0006/7`): seven FC03 requests within one three-second deadline. Every
+capture uses the same token; ordinary/urgent producers, monitoring and ordinary
+host changes are excluded. The original host tuple is retained even if capture fails. Explicit
 `host before` can repair failed UART setup without abandoning the lease.
 
 **Quiet time after a save.** The echo is sent before the drive's internal
@@ -140,7 +140,7 @@ drive during the hold. Other applications hold traffic themselves; see the
 
 There are two nonvolatile invocation attempts per firmware boot, one retained
 persistence result, and at most two verification captures per invocation,
-including failed attempts. Each capture is bounded to nine reads. The next
+including failed attempts. Each capture is bounded to seven reads. The next
 explicit begin may replace a finished retained result; inspect never consumes
 it. Command IDs correlate console replies separately from operation IDs.
 Diagnostics report invocation/verification counts, snapshot failure, lease role,
@@ -162,8 +162,10 @@ and save through the **same commissioning token**. Persistence finish retains
 the parent lease. Communication finish requires its own new candidate
 confirmation after save or recovery; restoring the UART alone cannot release
 it. Custom address activation requires the documented saved setting and DIP
-address switches OFF. Baud/format require motor power-on again; their save
-requirement remains unresolved. No motor restart or route is manufactured here.
+address switches OFF. Baud/format require motor power-on again. A baud change
+also needs a save: an unsaved 38400 was lost at the restart (wired bench 17
+C1, 5 December 2026). The format save requirement is untested. No motor
+restart or route is manufactured here.
 
 The Python `persistence` command validates strict correlated records.
 `persistence-check save|factory-restore` defaults to planning; explicit
@@ -174,6 +176,25 @@ there is no automatic replay or cleanup persistence write.
 Implementation tests and bench dispositions are in the
 [persistence report](archive/reports/ess_release_21_2026-10-04.md) and
 [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md).
-Physical save, restart survival and factory restoration remain NOT RUN: every
-save, power cycle and factory restore waits for the owner (D15). Factory
-defaults are not measured. Register readback does not close those proof gaps.
+
+**Bench record** (ESS23-RS20, `0x4EEA`/`0x0029`, owner present for the power
+cycles; each restart witnessed host-side by an unsaved JOG speed marker or by a
+stored baud taking effect):
+
+- 4 December 2026 ([owner session](reports/2026-12-04_owner_session.md)):
+  drive 4's saved lock delay `0x0107` 300 survived the power cycle and its
+  saved return to 200 too; drive 1's unsaved `0x0107` and `0x0108` changes
+  reverted.
+- 5 December 2026 ([owner session 2](reports/2026-12-05_owner_session_2.md)):
+  saves A-D, including two-word stored changes (word order and over-limit on
+  drive 1; input filter and X3 on drive 4), read back after the following
+  power cycles and were routed back to S1; save E (drive 2 baud 38400) took
+  effect at the next power cycle. Unsaved baud and X3 writes reverted.
+- 5 December 2026 ([post-save silence](reports/2026-12-05_post_save_silence.md)):
+  the quiet time above; six saves with an immediate `verify` passed on image O.
+- 7 December 2026 ([bus faults](reports/2026-12-07_bus_faults.md)): eighteen
+  baud saves on drives 1, 2 and 4 took effect at the next power cycle.
+
+Factory restore remains NOT RUN (F1, F2) and factory defaults are not
+measured. `verify` still cannot report `VERIFIED_FIELDS` (no restart fact,
+above): these restart results are host-only, from the witness and fresh tables.

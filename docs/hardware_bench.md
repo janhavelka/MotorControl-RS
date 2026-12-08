@@ -52,7 +52,7 @@ regression remains NOT RUN; see the
 | Motor | User-confirmed ESS23-RS20; raw model `0x4EEA`, firmware word `0x0029` |
 | Drives since 12 November | Three drives at DIP addresses 1, 2 and 4, all `0x4EEA` / `0x0029` and owner-confirmed ESS23-RS20 (drives 2 and 4 on 13 November). Custom node `0x0013` is 0 on all three. The owner describes them as powered, on RS485 and with free shafts. Until 18 November their terminals were declared unconnected; since then X0-X3 of all three and drive 4's Y0 are wired and declared connected (below). Short star wiring, one 120 Ω terminator on the controller board, SW1 off on the drives, no fail-safe bias. Keep addresses 3, 6 and 16 free; see the [bus check](reports/2026-11-12_multi_drive_bus_check.md). Address-0 trials produced replies and RX errors consistent with collisions; individual responders were not isolated. Production broadcast remains NO-GO on this setup ([multi-drive 01](reports/2026-11-13_multi_drive_01_broadcast_acceptance.md)) |
 | Mounting | Bolted securely to the table; free, uncoupled shaft |
-| Connections | Power, RS485 and, since 18 November, the bench board's wired I/O: X0-X3 of drives 1, 2 and 4 in parallel, drive 4's Y0 to `aux1` ([bench I/O](bench_io.md)); no real switches, output loads or driven mechanics |
+| Connections | Power, RS485 and, since 18 November, the bench board's wired I/O: X0-X3 of drives 1, 2 and 4 in parallel, drive 4's Y0 to `aux1` ([bench I/O](bench_io.md)); no real switches, output loads or driven mechanics. Each drive's power and RS485 share one 6-pin plug (1 B-, 2 A+, 3 RGND, 4 NC, 5 GND, 6 +DC), so no drive-only RS485 break exists. One shared 24 V supply: every power cycle restarts all three drives ([owner session 2](reports/2026-12-05_owner_session_2.md), [bus faults](reports/2026-12-07_bus_faults.md)) |
 | Board | ESP32-S3, 16 MB flash / 8 MB PSRAM; historical board identity E2 revision 2.0.0 |
 | UART / pins | UART2; TX GPIO47, RX GPIO48, combined DE/RE GPIO21, high for transmit |
 | Motor serial link | Address 1, 115200 baud, 8N1 in the recorded campaigns |
@@ -115,10 +115,13 @@ Bus faults (7 December 2026, [report](reports/2026-12-07_bus_faults.md)):
 Arduino image R (`e57ea1e`, SHA-256 `A3EC3D63…251A`) is flashed: image Q
 plus the ESS 8N1 38400 first-reply gap (D17). All three drives ran at 38400,
 then ten-minute soaks at 115200, 38400, 19200 and 9600, and were routed back
-(eighteen saves, six owner power cycles). Ending state: all
+(eighteen saves, six owner power cycles). Wired bench 18 pulls on image Q:
+L2 (velocity, controller-side RS485 pulled) offline PASS, L4 (group move,
+same pull) PASS, U1 (controller USB pulled) offline PASS; L1, L3 and 16 F4
+NOT RUN, because no drive-only RS485 break exists. Ending state: all
 drives at 115200 8N1; enabled, stopped and alarm-free; baseline-compare
 573/573 equal; bench outputs off; COM13 closed. Keep every drive on one
-tuple: drives at another speed transmit when a frame passes.
+tuple: a drive at another speed sometimes transmits when a frame passes.
 
 Owner session 2 (5 December 2026, [report](reports/2026-12-05_owner_session_2.md)):
 Arduino image Q (`396128e`, SHA-256 `0C51DAA9…7744`) is flashed: image P
@@ -126,8 +129,9 @@ plus the fixture-only `unconfirmed` unicast route. Eight owner power cycles
 and six saves; the stored images of 1, 2 and 4 are back at S1 (drive 2 was
 routed back from 38400 with `unconfirmed`). Ending state: all drives at
 115200 8N1; enabled, stopped and alarm-free; baseline-compare 573/573 equal;
-bench outputs off; COM13 closed. A drive saved at another tuple cannot be
-checked by the ordinary path (the 1750 µs reply gap refuses its replies).
+bench outputs off; COM13 closed. A drive saved at another tuple could not be
+checked by the ordinary path (the 1750 µs reply gap refused its replies; fixed
+for 38400 8N1 by D17 on 7 December).
 
 Post-save silence (5 December 2026, [report](reports/2026-12-05_post_save_silence.md)):
 image O (`ba36fa3`, SHA-256 `AA7F4972…7DBF`) is flashed; it holds the

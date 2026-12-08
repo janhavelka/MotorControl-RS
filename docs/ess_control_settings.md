@@ -130,7 +130,7 @@ before:
 | Field | Row | Reason | Bench effect |
 | --- | --- | --- | --- |
 | `algorithm` | refused | No current tuple is qualified for algorithm 1 or 2: the percent base and the effective-current ceiling are unresolved and open loop drives its set current continuously | T10, T11 NOT RUN; `control set algorithm 1` and `2` refuse with no frame |
-| `encoder-resolution` | refused | A feedback-scale change waits for the owner's supervision (D15) | T12 deferred |
+| `encoder-resolution` | refused (`encoder_change_refused`) | T12 (5 December 2026): 2000 in RAM made drive 4 hunt and `stop fast` did not end it, so encoder changes are refused again (`44f7417`) | T12 FAIL |
 | `maximum-effective-current`, `closed-base-current`, `open-maximum-current` | refused | Effective-current ceiling and percent base unresolved; open loop only applies under algorithm 1 | Current needs an instrument (standalone 08) |
 | `closed-maximum-current` | listed: 50, 25, 10 % of the pinned word, alone, pin and prior read at algorithm 3 | Core `listedCurrent*` qualification (A2-F12): one field, one value, bound to the prior read and the algorithm word; no lower-current claim | T9 |
 | `lock-current` | listed: 50 % of the pinned word, as above | As above | T8 |
@@ -170,7 +170,7 @@ board input `aux1` (read inverted), reference move M (+2000 native steps at
 | `lock-current` | 20 (50 % of 40), listed row | Stored word only: M completed as at 40 (in-position sample 1136-1144 ms after the move request); holding torque needs an instrument |
 | `closed-maximum-current` | 50, 25, 10 (of 100), listed rows, restore proven before each | M at 600 rpm, ramp 100: every move reached +2000 with no alarm on drives 4 and 2, so 10 is the lowest word tried and it passed. Drive 4's running output lasted 489 ms at 100 and 500, 324 and 378 ms at 50, 25 and 10 (spread under 3 ms each); this is not a current measurement and the cause is not established |
 | `algorithm` | 1, 2 | Refused before any frame (T11); the open-loop maximum (T10) and the `0x000A` meaning per mode were not exercised |
-| `encoder-resolution` | 2000 | Deferred: owner away (T12) |
+| `encoder-resolution` | 2000 | Not run on 19 November (owner away). **FAIL on 5 December 2026** (T12, owner present, image P from `50470bc`, 4000 stored): a +200 move changed the feedback by 240, then the motor hunted by about ±12 increments with loud vibration and reported RUNNING. `stop fast` did not end it; a controller reset and `motor-release 4` released the motor. The word stayed 2000 until the next power cycle reloaded 4000 ([owner session 2](reports/2026-12-05_owner_session_2.md)) |
 
 None of these is a current or torque measurement; the percent base stays
 unresolved.
@@ -222,8 +222,9 @@ peak-current conversion.
 
 Algorithm, encoder and current candidates fail before traffic through nine
 application gates. Their effects are not exercised merely to credit coverage;
-physical mode switching, feedback changes, current increases, lock transition
-timing and torque effects remain NOT RUN. The ending control baseline exactly
+physical mode switching, current increases, lock transition timing and torque
+effects remain NOT RUN. The one feedback change tried later (T12, above)
+failed. The ending control baseline exactly
 matches the original, with no motion or automatic replay. Detailed named-image
 latency, errors, owner/capture gaps, resources and cleanup are in the report.
 

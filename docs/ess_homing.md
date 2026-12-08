@@ -90,7 +90,7 @@ the home ends `cancelled` with `QUALIFICATION_REVOKED` at once; that is how all
 six bench trials ended, because the harness read state throughout. A home's
 own poll that sees the input ends it `INPUT_REQUIRED`. Without either, an
 input-stopped search would poll to its deadline: not exercised on the bench
-and handed to prompt 12.
+(12 and 20 did not run it); open in the [backlog](backlog.md).
 
 Wired bench 11: a home also needs the soft limits known disabled (`0x0018` read
 0 in a current configuration read); while bound or unknown it refuses before TX
@@ -328,7 +328,8 @@ and 10), so polls can miss the transition and a method 35 home started with
 HOMED set can end without observed completion. A motor release clears HOMED
 (wired bench 10); a position clear (`0x002D`) does not. Starting method 35 from
 HOMED low (motor release, then enable) lets the fresh admission baseline
-supply the low state. Completion from a homed state is handed to prompt 12.
+supply the low state. Completion from a homed state is not measured (12 and
+20 did not run it); open in the [backlog](backlog.md).
 
 Only MOTION bits 0..6 have documented meanings (function manual physical p68).
 Unknown bits reject admission or fail a checked poll with `READINESS`; raw
