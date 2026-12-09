@@ -309,7 +309,7 @@ Current application timing choices are:
 | Setting | Value and meaning |
 | --- | --- |
 | RTU inter-byte / inter-frame threshold | 750 / 1750 microseconds above 19200 baud |
-| Minimum first-reply gap | ESS 8N1 only: 304 microseconds at 115200 and 912 at 38400 (35 bit periods, rounded upward; D17); other tuples use t3.5 |
+| Minimum first-reply gap | ESS: 304 microseconds at 115200 in every reviewed format and 912 at 38400 8N1 (35 bit periods, rounded upward; D17, D20); other tuples use t3.5 |
 | DE setup / hold | 20 / 20 microseconds; bench policy pending electrical measurement |
 | Bus admission deadline | 100 milliseconds |
 | TX deadline | 20 milliseconds |

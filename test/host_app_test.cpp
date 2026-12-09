@@ -292,6 +292,38 @@ void testEss38400TurnaroundFromMeasurement() {
     }
 }
 
+// 9 December: drives 1, 2 and 4 at 115200 8E1 answered 0.42-0.58 ms after TX
+// end (120 probes), inside the fixed 1750-us t3.5 that refused every reply as
+// EARLY_REPLY. D20 gives every ESS format at 115200 the 35-bit gap.
+void testEss115200TurnaroundEveryFormat() {
+    for (const auto format : {HostFormat::N8_2, HostFormat::E8_1, HostFormat::O8_1}) {
+        fresh(); hardware.configDelayUs = 5000;
+        Probe::HostSnapshot state;
+        assert(change(request(115200, format), state) == Probe::Action::OK);
+        assert(state.timing.replyGapUs == 304 && state.timing.runner.gap35Us == 1750);
+        const uint32_t character = 96;
+        hardware.txCharacterUs = character;
+        for (const uint32_t turnaround : {460U, 150U}) {
+            const unsigned writes = hardware.writes;
+            const uint32_t operation = probeNow();
+            for (unsigned i = 0; i < 10000 && hardware.writes == writes; ++i) step();
+            assert(hardware.writes == writes + 1);
+            scheduleReply(hardware.writeStarted + 8 * character + turnaround, {1, 3, 2, 0, 0x3C, 0xB8, 0x55}, character);
+            for (unsigned i = 0; i < 25000 && view(operation).pending; ++i) step();
+            if (turnaround == 460) {
+                assert(view(operation).probe.outcome == Rtu::Outcome::SUCCESS);
+            } else {
+                assert(view(operation).probe.outcome != Rtu::Outcome::SUCCESS);
+                assert(app->runner.result().reason == Rtu::Reason::EARLY_REPLY);
+            }
+        }
+    }
+    fresh(); hardware.configDelayUs = 5000;
+    Probe::HostSnapshot state;
+    assert(change(request(38400, HostFormat::E8_1), state) == Probe::Action::OK);
+    assert(state.timing.replyGapUs == 1750);
+}
+
 void testCompleteRepliesAtEverySupportedTuple() {
     for (const uint32_t baud : {9600U, 19200U, 38400U, 115200U}) {
         for (const auto format : {HostFormat::N8_1, HostFormat::N8_2, HostFormat::E8_1, HostFormat::O8_1}) {
@@ -376,6 +408,7 @@ int main() {
     testFailedChangeRestorationAndExplicitRepair(); testConsoleHostRoutes();
     testSetupDelayPreservesClockEpoch();
     testEss38400TurnaroundFromMeasurement();
+    testEss115200TurnaroundEveryFormat();
     testCompleteRepliesAtEverySupportedTuple();
     testRefusedAdapterWithSettledStrayTrafficCanRepair();
     testOwnerRejectsInvalidTimingAndRetainsResults();

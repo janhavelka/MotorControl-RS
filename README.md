@@ -89,9 +89,9 @@ loads, electrical timing and calibrated shaft measurements remain open. S3 has
 hardware evidence; S2 has core/portable compile checks only, with no supported
 S2 UART adapter.
 
-ESS replies at 115200 and 38400 8N1 arrive about five characters after TX end.
-The runner admits a 35-bit first-reply gap (304/912 µs) on those two settings
-only ([host serial](docs/host_serial.md)).
+ESS replies arrive about five characters after TX end. The runner admits a
+35-bit first-reply gap at 115200 in every format (304 µs) and at 38400 8N1
+(912 µs) only ([host serial](docs/host_serial.md)).
 
 ## Build and use the core
 

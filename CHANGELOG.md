@@ -236,6 +236,9 @@
 
 ### Fixed
 
+- ESS replies at 115200 8E1 were refused as `EARLY_REPLY` (measured 0.42-0.58
+  ms after TX end). Every format at 115200 now uses the 35-bit first-reply gap
+  (304 µs), as 8N1 did; 38400 keeps it for 8N1 only (D20).
 - ESS replies at 38400 8N1 were refused as `EARLY_REPLY`. The first-reply gap
   there is now 35 bit periods (912 µs), as at 115200 (304 µs); admission and
   frame closure keep t3.5.

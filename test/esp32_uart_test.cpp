@@ -586,8 +586,8 @@ void testHostTupleMatrix() {
                 assert(timing.runner.gap15Us == (bits * 1500000U + baud - 1) / baud);
                 assert(timing.runner.gap35Us == (bits * 3500000U + baud - 1) / baud);
             } else assert(timing.runner.gap15Us == 750 && timing.runner.gap35Us == 1750);
-            assert(timing.replyGapUs == (format != HostFormat::N8_1 ? timing.runner.gap35Us
-                : baud == 115200 ? 304 : baud == 38400 ? 912 : timing.runner.gap35Us));
+            assert(timing.replyGapUs == (baud == 115200 ? 304 : baud == 38400 && format == HostFormat::N8_1
+                ? 912 : timing.runner.gap35Us));
             assert(timing.runner.txTimeoutUs >= 32 * timing.characterMaxUs + 10000 + 40);
             assert(timing.responseTimeoutUs > 37 * timing.characterMaxUs + timing.runner.gap35Us);
             // Duration bounds must follow the actual selected character length.

@@ -100,8 +100,8 @@ int main() {
         send(console, std::string("host set ") + std::to_string(baud) + " " + Example::formatName(fmt));
         assert(has(fake, "\"ok\":true"));
         assert(fake.serial.active.baud == baud && fake.serial.active.format == fmt);
-        assert(fake.serial.timing.replyGapUs == (format != 0 ? fake.serial.timing.runner.gap35Us
-            : baud == 115200 ? 304 : baud == 38400 ? 912 : fake.serial.timing.runner.gap35Us));
+        assert(fake.serial.timing.replyGapUs == (baud == 115200 ? 304 : baud == 38400 && format == 0
+            ? 912 : fake.serial.timing.runner.gap35Us));
     }
     send(console, "host restore"); assert(Example::sameTuple(fake.serial.active, fake.serial.original));
     const auto generation = fake.serial.generation, changes = fake.changes;
