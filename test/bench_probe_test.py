@@ -6405,7 +6405,8 @@ class HostSerialTests(unittest.TestCase):
                 self.assertEqual(item["timing"], bench.host_timing(baud, fmt))
                 bits = 2 if fmt == "8N2" else 1
                 self.assertEqual(item["timing"]["stop_guard_us"], (bits * 100000000 + baud * 98 - 1) // (baud * 98) + 2)
-                self.assertEqual(item["timing"]["reply_gap_us"], {(115200, "8N1"): 304, (38400, "8N1"): 912}.get((baud, fmt), item["timing"]["gap35_us"]))
+                self.assertEqual(item["timing"]["reply_gap_us"], 304 if baud == 115200 else
+                                 912 if (baud, fmt) == (38400, "8N1") else item["timing"]["gap35_us"])
         before = len(self.port.writes)
         for tokens in (("baud", "57600"), ("fmt", "7E1"), ("set", "9600", "8E2"), ("set", "9600", "8N1", "again"), ("baud", "9600\nprobe")):
             with self.assertRaises(ValueError): c.command("host", host_args=tokens)

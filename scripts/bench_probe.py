@@ -962,7 +962,7 @@ def host_timing(baud: int, fmt: str) -> dict:
     return dict(character_min_us=bits * 100000000 // (baud * 102), character_max_us=maximum,
                 stop_guard_us=ceil((2 if fmt == "8N2" else 1) * 100000000, baud * 98) + 2, capture_period_us=20,
                 gap15_us=gap15, gap35_us=gap35,
-                reply_gap_us={(115200, "8N1"): 304, (38400, "8N1"): 912}.get((baud, fmt), gap35),
+                reply_gap_us=304 if baud == 115200 else 912 if (baud, fmt) == (38400, "8N1") else gap35,  # D17, D20.
                 response_timeout_us=200000, request_timeout_us=500000,
                 recovery_guard_us=500000, tx_timeout_us=max(20000, 32 * maximum + 10040))
 ACTION_COMMANDS = ("enable", "motor-release", "alarm-clear", "stop", "position-clear")
