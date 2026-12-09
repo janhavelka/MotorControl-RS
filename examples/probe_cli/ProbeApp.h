@@ -328,6 +328,29 @@ MotorControlRS::Status installPersistenceFacts(const Probe::PersistenceFactsComm
 bool inspectPersistenceFacts(Probe::PersistenceFactsView& output);
 /** Clear the stated persistence facts. Local. */
 MotorControlRS::Status revokePersistenceFacts();
+/** Communication-setting session (wired bench 17, docs/ess_communication.md),
+ * the console `communication` routes, which call this function. A null command
+ * inspects; PREVIEW changes nothing. BEGIN takes the stated facts
+ * (installCommunicationFacts) before any check, then reads, writes the one
+ * setting and confirms it; SELECT_*, CONFIRM_* and FINISH follow that session.
+ * output always holds the current session view, also on refusal; its context
+ * pointer is valid until the next serviceApplication turn or session call.
+ * Rejection detail is the Probe::Action. Call from the service task. A confirmed
+ * setting is register evidence of the responding drive, not a saved value. */
+MotorControlRS::Status communicationSession(const Probe::CommunicationCommand* command,
+                                            Probe::CommunicationView& output);
+/** Persistence session (wired bench 17, docs/ess_persistence.md), the console
+ * `persistence` routes, which call this function; this is the explicit save. A
+ * null command inspects. SNAPSHOT reads the drive's before-values; BEGIN of SAVE
+ * takes the stated facts (installPersistenceFacts) and sends the save command;
+ * VERIFY reads the values back; FINISH ends the session. At most two save admissions per
+ * controller boot. BEGIN of FACTORY_RESTORE is refused before TX. output holds
+ * the current view, also on refusal; its pointers are valid until the next
+ * serviceApplication turn or session call. Rejection detail is the
+ * Probe::Action. Call from the service task. Verification is register evidence,
+ * not proof that nonvolatile saving completed. Nothing is resent. */
+MotorControlRS::Status persistenceSession(const Probe::PersistenceCommand* command,
+                                          Probe::PersistenceView& output);
 /** The custom node route back of wired bench 17 (`persistence node ...`, D7).
  * RECORD (local) retains target, `0x0013` word and source read ID of the
  * current checked session snapshot, normally S1. RESTORE writes exactly that
@@ -391,6 +414,22 @@ MotorControlRS::Status submitStop(uint8_t address, const MotorControlRS::StopPol
  * acknowledgement is not completion; OBSERVED completion is the drive's state
  * report, not a measured shaft state. No retry, replay or automatic stop. */
 MotorControlRS::Status submitAction(uint8_t address, const MotorControlRS::ActionRequest&, uint32_t& operationId);
+/** Host transport recovery, the console `recover` command, which calls this
+ * function. Never a motor command: it settles the bus owner and UART and bumps
+ * the binding generation, so every checked fact, cache, group member and probe
+ * result expires. Unsent sequenced work is cancelled; a never-transmitted held
+ * stop takes this recovery as its one attempt. BUSY while a serial velocity run
+ * owes its stop; RESULTS_FULL while an earlier recovery runs or its result is
+ * not yet delivered. Rejection preserves operationId; the status detail is the
+ * Probe::Action. Call from the service task. Copy with copyRecoveryResult; a
+ * terminal copy marks delivery and releaseOperation frees it. RECOVERED is
+ * host transport evidence, not drive state or a stop. No retry. */
+MotorControlRS::Status submitRecovery(uint32_t& operationId);
+/** Copy a submitRecovery result. pending stays true, with output unchanged,
+ * until the recovery ends; a terminal copy marks delivery. A result displaced
+ * by a held stop's recovery is still copied. Console results and wrong IDs
+ * preserve both outputs. No traffic. */
+bool copyRecoveryResult(uint32_t operationId, Rtu::RecoveryResult& output, bool& pending);
 /** Copied application action evidence. Recovery and the zero-byte attempt before
  * recovery remain separate from the action's eventual write and observation. */
 struct ActionResult {

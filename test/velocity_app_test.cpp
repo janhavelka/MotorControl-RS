@@ -658,6 +658,8 @@ void recoverRefusedWhileRunOwesStop() {
     const auto writes = hardware.writes, generation = app->bindingGeneration;
     uint32_t recovery = 777;
     assert(recover(app, 99, recovery) == Probe::Action::BUSY && recovery == 777);
+    const auto refused = submitRecovery(recovery);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::BUSY) && recovery == 777);
     command("@95 recover\n");
     assert(Serial.output.find("\"command\":\"recover\",\"ok\":false,\"result\":\"busy\"") != std::string::npos);
     assert(hardware.writes == writes && app->bindingGeneration == generation && !app->recovery.operationId);

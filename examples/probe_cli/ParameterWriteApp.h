@@ -255,9 +255,18 @@ void serviceParameterWrite(App& a, uint64_t now) {
 }
 Probe::Action parameterWriteCommand(void* context, const Probe::ParameterWriteRequest* request,
                                     Probe::ParameterWriteView& out) {
+    // The console restore and JOG routes call the same exports as firmware.
     App& a = *static_cast<App*>(context);
     Probe::Action result = Probe::Action::OK;
-    if (request) { uint32_t id = 0; result = startParameterWrite(a, *request, id); }
+    uint32_t id = 0;
+    if (!request) {}
+    else if (request->kind == Probe::ParameterWriteKind::HOME_RESTORE)
+        result = consoleResult(restoreHomingParameters(request->snapshotId, id));
+    else if (request->kind == Probe::ParameterWriteKind::VELOCITY_RESTORE)
+        result = consoleResult(restoreVelocityParameters(request->snapshotId, id));
+    else if (request->kind == Probe::ParameterWriteKind::VELOCITY_SET)
+        result = consoleResult(setJogParameters(static_cast<int16_t>(request->words[0]), request->words[1], request->words[2], id));
+    else result = startParameterWrite(a, *request, id); // NONE: refused there.
     out = a.parameterWrite.view;
     return result;
 }

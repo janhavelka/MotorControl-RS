@@ -289,6 +289,7 @@ struct App {
         uint64_t id = 0, deadlineUs = 0;
         bool delivered = false, prepared = false;
         bool automatic = false; ///< Started by a held stop; no command correlation or report.
+        bool programmatic = false; ///< submitRecovery: copied by copyRecoveryResult, never reported.
         Rtu::RecoveryResult retained; ///< Copied when an automatic recovery displaces this result.
     } recovery, recoveryDisplaced;
     struct Line { char text[Probe::OUTPUT_CAPACITY + 1]; std::size_t size = 0, offset = 0; } output[OUTPUT_LINES];
@@ -1423,10 +1424,14 @@ Probe::Action startTypedRead(void* context, uint32_t commandId, uint8_t address,
     if (!monitored) a.latestOperationId = operationId;
     return Probe::Action::OK;
 }
+// A console route maps the export's refusal detail back to its Probe::Action.
+Probe::Action consoleResult(const MotorControlRS::Status& admitted) {
+    return admitted ? Probe::Action::OK : admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+}
 // The console read commands call submitRead, then own the result.
 Probe::Action typedRead(void* context, uint32_t commandId, uint8_t address, ESS::ReadKind kind, uint32_t& operationId) {
     const auto admitted = submitRead(address, kind, operationId);
-    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    if (!admitted) return consoleResult(admitted);
     auto* record = findRecord(*static_cast<App*>(context), operationId);
     record->commandId = commandId; record->programmaticRead = false;
     return Probe::Action::OK;
@@ -1769,7 +1774,7 @@ Probe::Action startActionIn(App& a, uint32_t commandId, uint8_t address,
 // it reports and recycles it instead of copyActionResult.
 Probe::Action consoleAction(void* context, const MotorControlRS::Status& admitted,
                             uint32_t commandId, uint32_t operationId) {
-    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    if (!admitted) return consoleResult(admitted);
     auto* record = findRecord(*static_cast<App*>(context), operationId);
     record->commandId = commandId; record->programmaticAction = false;
     return Probe::Action::OK;
@@ -2103,7 +2108,7 @@ Probe::Action startVelocityIn(App& a, uint8_t address,
 Probe::Action startVelocity(void* context, uint32_t commandId, uint8_t address,
                             const MotorControlRS::VelocityRequest& supplied, uint32_t& operationId) {
     const auto admitted = submitVelocity(address, supplied, operationId);
-    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    if (!admitted) return consoleResult(admitted);
     auto* record = findRecord(*static_cast<App*>(context), operationId);
     record->commandId = commandId; record->programmaticVelocity = false;
     return Probe::Action::OK;
@@ -4009,10 +4014,13 @@ bool velocityOwesStop(const App& a) {
     }
     return false;
 }
+// The console `recover` command calls submitRecovery, then owns the result.
 Probe::Action recover(void* context, uint32_t commandId, uint32_t& operationId) {
-    App& a = *static_cast<App*>(context);
-    if (velocityOwesStop(a)) return Probe::Action::BUSY;
-    return startRecovery(a, commandId, false, operationId);
+    const auto admitted = submitRecovery(operationId);
+    if (!admitted) return consoleResult(admitted);
+    auto& a = *static_cast<App*>(context);
+    a.recovery.commandId = commandId; a.recovery.programmatic = false;
+    return Probe::Action::OK;
 }
 #include "SimpleMotionApp.h"
 #include "PositionStageApp.h"
@@ -4596,6 +4604,13 @@ Probe::Action debugCommand(void* context, const Probe::DebugMode* requested,
     return static_cast<App*>(context)->debug.command(requested, out);
 }
 #include "QualificationApp.h"
+// The console `communication` and `persistence` routes call the exports.
+Probe::Action communicationRoute(void*, const Probe::CommunicationCommand* command, Probe::CommunicationView& out) {
+    return consoleResult(communicationSession(command, out));
+}
+Probe::Action persistenceRoute(void*, const Probe::PersistenceCommand* command, Probe::PersistenceView& out) {
+    return consoleResult(persistenceSession(command, out));
+}
 Probe::Host host(App* a) {
     Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot;
     h.startProbe = probe; h.startCaptureRead = captureRead; h.startExperimentRead = experimentRead; h.recover = recover; h.resetStats = reset;
@@ -4634,7 +4649,7 @@ Probe::Host host(App* a) {
     h.ioQualification = ioQualificationCommand;
     h.wiring = wiring;
     if (a->options.benchIo) h.benchIo = benchIoCommand;
-    h.communication = communication; h.persistence = persistence;
+    h.communication = communicationRoute; h.persistence = persistenceRoute;
     h.communicationFacts = communicationFactsCommand; h.persistenceFacts = persistenceFactsCommand;
     h.persistenceNode = persistenceNodeCommand;
     h.discovery = discoveryCommand;
@@ -4880,13 +4895,13 @@ void deliver(App& a) {
         record.delivered = true; record.deliveredUs = view.probe.deliveredUs;
         if (a.modelKnown && record.operationId == a.modelOperationId) a.deliveredUs = record.deliveredUs;
     }
-    if (a.recovery.operationId && !a.recovery.delivered) {
+    if (a.recovery.operationId && !a.recovery.delivered && !a.recovery.programmatic) {
         const auto* result = a.owner.recoveryResult(a.recovery.id);
         if (result && a.console.reportRecovery(a.recovery.commandId, a.recovery.operationId, *result, &a.recovery.serialTuple, a.recovery.serialGeneration)) {
             a.recovery.delivered = true;
         }
     }
-    if (a.recoveryDisplaced.operationId && !a.recoveryDisplaced.delivered &&
+    if (a.recoveryDisplaced.operationId && !a.recoveryDisplaced.delivered && !a.recoveryDisplaced.programmatic &&
         a.console.reportRecovery(a.recoveryDisplaced.commandId, a.recoveryDisplaced.operationId, a.recoveryDisplaced.retained,
             &a.recoveryDisplaced.serialTuple, a.recoveryDisplaced.serialGeneration))
         a.recoveryDisplaced.delivered = true;
@@ -5365,6 +5380,41 @@ bool copyVelocityResult(uint32_t operationId, VelocityResult& output) {
     output.velocity = record->velocity; output.pending = resultPending(*app, *record);
     output.interruptedByStop = record->interruptedByStop; return true;
 }
+MotorControlRS::Status submitRecovery(uint32_t& operationId) {
+    using namespace MotorControlRS;
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    if (velocityOwesStop(*app)) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::BUSY), "a velocity run owes its stop");
+    uint32_t id = 0;
+    const auto admitted = startRecovery(*app, 0, false, id);
+    if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "recovery not admitted");
+    app->recovery.programmatic = true; operationId = id;
+    return Ok();
+}
+bool copyRecoveryResult(uint32_t operationId, Rtu::RecoveryResult& output, bool& pending) {
+    if (!app || !operationId) return false;
+    auto& a = *app;
+    if (operationId == a.recovery.operationId && a.recovery.programmatic) {
+        const auto* result = a.owner.recoveryResult(a.recovery.id);
+        pending = !result;
+        if (result) { output = *result; a.recovery.delivered = true; }
+        return true;
+    }
+    if (operationId != a.recoveryDisplaced.operationId || !a.recoveryDisplaced.programmatic) return false;
+    pending = false; output = a.recoveryDisplaced.retained; a.recoveryDisplaced.delivered = true;
+    return true;
+}
+MotorControlRS::Status communicationSession(const Probe::CommunicationCommand* command, Probe::CommunicationView& output) {
+    using namespace MotorControlRS;
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    const auto result = communication(app, command, output);
+    return result == Probe::Action::OK ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(result), "communication step refused");
+}
+MotorControlRS::Status persistenceSession(const Probe::PersistenceCommand* command, Probe::PersistenceView& output) {
+    using namespace MotorControlRS;
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    const auto result = persistence(app, command, output);
+    return result == Probe::Action::OK ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(result), "persistence step refused");
+}
 bool copyReadResult(uint32_t operationId, MotorControlRS::ESS_RS::ReadContext& output) {
     if (!app || !operationId) return false;
     const auto* record = findRecord(*app, operationId);
@@ -5654,6 +5704,8 @@ MotorControlRS::Status submitReleaseAfterStop(uint32_t stopId, const ReleaseAfte
 }
 bool releaseOperation(uint32_t operationId) {
     if (app && operationId && (lc57Record(*app, operationId) || tl57Record(*app, operationId))) return release(app, operationId) == Probe::Action::OK;
+    if (app && operationId && (operationId == app->recovery.operationId || operationId == app->recoveryDisplaced.operationId))
+        return release(app, operationId) == Probe::Action::OK;
     if (app && operationId && app->inputStart.view.operationId == operationId) return releaseInputStart(*app);
     if (app && operationId && app->profileCandidate.view.operationId == operationId)
         return release(app, operationId) == Probe::Action::OK;

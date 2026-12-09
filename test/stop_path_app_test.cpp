@@ -676,6 +676,53 @@ void automaticRecoveryDisplacesUndeliveredResult() {
     assert(app->recoveryDisplaced.delivered);
     assert(said("\"operation_id\":" + std::to_string(explicitRecovery)));
 }
+// Standalone 18: the console `recover` command calls submitRecovery. The API
+// result is copied, never reported, and holds the next recovery until copied.
+void recoveryApiMatchesConsole() {
+    fresh(); known();
+    command("@1 recover\n"); const auto consoleId = latest();
+    runRecovery(consoleId);
+    assert(app->recovery.delivered && said("\"operation_id\":" + std::to_string(consoleId)));
+    Rtu::RecoveryResult output; bool pending = true;
+    assert(!copyRecoveryResult(consoleId, output, pending) && pending);
+    fresh(); known(); Serial.output.clear();
+    uint32_t id = 0; assert(submitRecovery(id) && id);
+    assert(copyRecoveryResult(id, output, pending) && pending && !releaseOperation(id));
+    uint32_t unchanged = 777;
+    auto refused = submitRecovery(unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::RESULTS_FULL) && unchanged == 777);
+    runRecovery(id);
+    assert(!app->recovery.delivered && Serial.output.find("\"operation_id\"") == std::string::npos);
+    refused = submitRecovery(unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::RESULTS_FULL) && unchanged == 777);
+    command("@2 recover\n"); assert(said("\"result\":\"results_full\""));
+    assert(copyRecoveryResult(id, output, pending) && !pending && output.outcome == Rtu::RecoveryOutcome::RECOVERED);
+    assert(app->recovery.delivered && releaseOperation(id) && !app->recovery.operationId);
+    output.id = 99;
+    assert(!copyRecoveryResult(id, output, pending) && output.id == 99 && !pending);
+    assert(wire.empty());
+    auto* started = app; app = nullptr;
+    refused = submitRecovery(unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 777);
+    app = started;
+}
+// A held stop's recovery displaces an uncopied API result; it stays off the console.
+void displacedApiRecoveryStaysCopied() {
+    fresh(); known();
+    uint32_t id = 0; assert(submitRecovery(id));
+    runRecovery(id); assert(!app->recovery.delivered);
+    hardware.rx.push_back(1); hardware.rx.push_back(3); pump(5);
+    assert(uart.needsRecovery());
+    const auto stop = apiStop();
+    untilWire(FAST_STOP);
+    assert(app->recovery.automatic && app->recoveryDisplaced.operationId == id);
+    Serial.output.clear(); pump(8000);
+    assert(!app->recoveryDisplaced.delivered && Serial.output.find("\"operation_id\":" + std::to_string(id)) == std::string::npos);
+    Rtu::RecoveryResult output; bool pending = true;
+    assert(copyRecoveryResult(id, output, pending) && !pending && output.outcome == Rtu::RecoveryOutcome::RECOVERED);
+    assert(app->recoveryDisplaced.delivered && releaseOperation(id) && !app->recoveryDisplaced.operationId);
+    (void)stop;
+}
 // ProbeConsole:1800: a stop arriving while a stop reply is pending gets its own reply.
 void everyStopGetsAnExplicitReply() {
     fresh(); known();
@@ -1230,6 +1277,8 @@ int main(int argc, char** argv) {
         {"actionApiMatchesConsole", actionApiMatchesConsole},
         {"actionApiRefusalsMatchConsole", actionApiRefusalsMatchConsole},
         {"readApiMatchesConsole", readApiMatchesConsole},
+        {"recoveryApiMatchesConsole", recoveryApiMatchesConsole},
+        {"displacedApiRecoveryStaysCopied", displacedApiRecoveryStaysCopied},
         {"escalationCapacityAcrossAddresses", escalationCapacityAcrossAddresses},
         {"stopObservationFaultKeepsAcknowledgement", stopObservationFaultKeepsAcknowledgement},
         {"heldStopKeepsFirstRecoveryIdentity", heldStopKeepsFirstRecoveryIdentity},

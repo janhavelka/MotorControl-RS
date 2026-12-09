@@ -144,6 +144,16 @@ void recoverHost() {
 void admissionGuards() {
     fresh(); const auto count = hardware.writes;
     assert(command(Kind::BEGIN) != Probe::Action::OK && hardware.writes == count && !inspect().owned);
+    // Standalone 18: the console route is persistenceSession; same refusal and view.
+    Probe::PersistenceCommand direct; direct.kind = Kind::BEGIN; direct.request = Persistence::SAVE;
+    Probe::PersistenceView viewed;
+    auto refused = persistenceSession(&direct, viewed);
+    assert(!refused && refused.detail == static_cast<int32_t>(command(Kind::BEGIN)) && hardware.writes == count);
+    assert(persistenceSession(nullptr, viewed) && !viewed.owned);
+    auto* started = app; app = nullptr;
+    refused = persistenceSession(nullptr, viewed);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE));
+    app = started;
     baseline(); assert(qualify().result == Probe::Action::OK); const auto before = hardware.writes;
     auto& motion = app->stateCache.blocks[0]; const auto saved = motion;
     motion.value.running = true; motion.value.rawMotion |= static_cast<uint16_t>(ESS::MotionStatusBit::RUNNING);

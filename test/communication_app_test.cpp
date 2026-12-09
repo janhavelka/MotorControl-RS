@@ -104,6 +104,16 @@ void changeCharacter() {
 void prerequisitesAndExclusiveAdmission() {
     fresh(); configuration(); const auto initial = hardware.writes;
     assert(command(Kind::BEGIN) == Probe::Action::UNAVAILABLE && hardware.writes == initial);
+    // Standalone 18: the console route is communicationSession; same refusal and view.
+    Probe::CommunicationCommand direct; direct.kind = Kind::BEGIN; direct.request = baudRequest();
+    Probe::CommunicationView viewed;
+    auto refused = communicationSession(&direct, viewed);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && hardware.writes == initial);
+    assert(communicationSession(nullptr, viewed) && !app->owner.commissioningOwned());
+    auto* started = app; app = nullptr;
+    refused = communicationSession(nullptr, viewed);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE));
+    app = started;
     qualify(baudRequest());
     auto invalid = baudRequest(); invalid.baud = static_cast<ESS::BaudRateCode>(99);
     // A request other than the stated one is refused and consumes the statement.
