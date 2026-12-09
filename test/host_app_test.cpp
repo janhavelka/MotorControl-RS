@@ -247,6 +247,42 @@ void testConsoleHostRoutes() {
     command("@7 host baud 9600 extra\n"); contains("\"ok\":false");
     assert(hardware.configCalls == calls && !hardware.writes);
 }
+// Standalone 18: the console host, useaddr, axis and cancel routes call these
+// exports; the API calls write nothing to the console.
+void testHostApiMatchesConsole() {
+    fresh(); pump(); Serial.output.clear(); // Past the boot banner.
+    Probe::HostSnapshot state;
+    assert(hostSerialSetting(nullptr, state) && state.active.baud == 115200);
+    const unsigned calls = hardware.configCalls;
+    auto odd = request(1234);
+    auto refused = hostSerialSetting(&odd, state);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNSUPPORTED) && hardware.configCalls == calls);
+    auto slow = request(9600);
+    assert(hostSerialSetting(&slow, state) && state.active.baud == 9600 && query().active.baud == 9600);
+    Probe::HostRequest back; back.restore = true;
+    assert(hostSerialSetting(&back, state) && state.active.baud == 115200);
+    const uint8_t address = app->axis.target.address; const uint32_t generation = app->axis.generation;
+    refused = selectAxis(0);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::INVALID) && app->axis.generation == generation);
+    assert(selectAxis(address == 2 ? 3 : 2) && app->axis.generation == generation + 1);
+    Probe::AxisCommand ask; Probe::AxisView axis;
+    assert(hostAxis(ask, axis) && axis.configuration.target.address == app->axis.target.address);
+    // A typed read waits unsent behind the cancel; nothing reaches the wire.
+    uint32_t id = 0; assert(submitRead(app->axis.target.address, ESS::ReadKind::IDENTITY, id) && id);
+    refused = selectAxis(address);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::BUSY));
+    assert(cancelOperation(id)); pump();
+    assert(!hardware.writes && Serial.output.empty());
+    refused = cancelOperation(id + 100);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::INVALID));
+    assert(releaseOperation(id) && selectAxis(address));
+    command("@8 useaddr 1\n"); contains("\"ok\":true"); assert(app->axis.target.address == 1);
+    auto* started = app; app = nullptr;
+    refused = selectAxis(2);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE));
+    assert(!hostAxis(ask, axis) && !cancelOperation(1) && !hostSerialSetting(nullptr, state));
+    app = started;
+}
 
 void testSetupDelayPreservesClockEpoch() {
     fresh(); hardware.configDelayUs = 5000;
@@ -406,6 +442,7 @@ int main() {
     testStaleUnharvestedResultCannotRestoreConfidence();
     testStaleIdentityCannotRepopulateSelectedCache();
     testFailedChangeRestorationAndExplicitRepair(); testConsoleHostRoutes();
+    testHostApiMatchesConsole();
     testSetupDelayPreservesClockEpoch();
     testEss38400TurnaroundFromMeasurement();
     testEss115200TurnaroundEveryFormat();

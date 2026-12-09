@@ -58,7 +58,10 @@ void testHostTupleWaitsForProfileHarvest() {
     resetHardware(); fixtureSetup(); hardware.txCharacterUs=87;
     assert(uart.startCapture(20,timing().holdUs)); refresh();
     Probe::MotionProfileView view;
-    assert(motionProfileCommand(app,Probe::MotionProfileCommand::SNAPSHOT,view)==Probe::Action::OK);
+    // Standalone 18: the console route is motionProfileSession.
+    assert(motionProfileSession(Probe::MotionProfileCommand::SNAPSHOT,view));
+    auto refused=motionProfileSession(Probe::MotionProfileCommand::FORGET,view);
+    assert(!refused && refused.detail==static_cast<int32_t>(Probe::Action::BUSY) && view.pending);
     // Service the real owner to a terminal result, leaving application harvest
     // explicitly pending. A cooperative caller must not depend on loop order.
     const auto request=app->motionProfile.request;
@@ -78,6 +81,7 @@ void testHostTupleWaitsForProfileHarvest() {
     assert(hardware.configCalls==calls && app->serial.generation==generation && app->motionProfile.request.owner);
     serviceMotionProfile(*app,hardware.time);
     assert(!app->motionProfile.view.pending && app->motionProfile.view.ok);
+    assert(motionProfileSession(Probe::MotionProfileCommand::INSPECT,view) && view.ok && view.saved && view.original[3]==30);
     assert(hostSerial(app,&changed,serial)==Probe::Action::OK && serial.active.baud==9600);
     Probe::HostRequest restore; restore.restore=true;
     assert(hostSerial(app,&restore,serial)==Probe::Action::OK && serial.active.baud==115200);

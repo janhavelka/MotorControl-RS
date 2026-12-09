@@ -700,6 +700,42 @@ bool releaseOperation(uint32_t operationId);
 MotorControlRS::Status inputStartSession(const Probe::InputStartCommand& command, Probe::InputStartReply& reply,
                                          Probe::InputStartView* output = nullptr);
 
+/* Host selection, host configuration and local cancellation: the console
+ * `useaddr`, `axis`/`prepare`, `cancel`, `host` and `motion-profile` routes call
+ * these functions. Call from the serviceApplication task. Rejection detail is
+ * the Probe::Action, except hostAxis, which returns the axis check's own status. */
+/** Select the unicast drive address (1..247) that selected-axis functions
+ * use. Idle only: BUSY while any bus work, monitor, session or group sequence
+ * is active. A new address starts a new axis and binding generation with no
+ * command scale, origin, qualification, stated facts or limits; the board
+ * wiring table applies again. Sends nothing; proves nothing about the drive. */
+MotorControlRS::Status selectAxis(uint8_t address);
+/** Host axis configuration of the selected axis (AxisConsole.h): QUERY copies
+ * it, CONFIGURE sets one scale, unit or limit field, ORIGIN fixes the host
+ * origin at the given native position from fresh checked feedback, and PREPARE
+ * converts a position request without sending it. Refused while a bus session
+ * or a simple move owns the axis. Read output only after success. Host data
+ * only: no drive setting is written or read. */
+MotorControlRS::Status hostAxis(const Probe::AxisCommand& command, Probe::AxisView& output);
+/** Cancel unsent work of one operation (0: the active discovery, else the
+ * latest operation, as the console verb). A transaction already on the wire
+ * settles first. Local cancellation is not a motor stop: use submitStop.
+ * ALREADY_TERMINAL for settled work; UNSUPPORTED when a run may already move. */
+MotorControlRS::Status cancelOperation(uint32_t operationId);
+/** Host UART tuple (ProbeConsole.h HostRequest): null request copies the
+ * current snapshot; a tuple or restore reconfigures the host adapter once
+ * idle. Never a drive write: a drive's own setting changes only through
+ * communicationSession. UNSUPPORTED for a tuple the adapter cannot time;
+ * output holds the snapshot on success. A failed restore leaves motor traffic
+ * blocked until a successful one. */
+MotorControlRS::Status hostSerialSetting(const Probe::HostRequest* request, Probe::HostSnapshot& output);
+/** Stored position-profile snapshot of the selected axis: SNAPSHOT reads
+ * 0x0020/6, RESTORE writes the snapshot's 0x0021/5 words back and reads them
+ * again, FORGET drops it locally, INSPECT copies the view. output holds the
+ * current view, also on refusal. A restore acknowledgement is not proof of stored
+ * values until its readback matches; nothing is resent. */
+MotorControlRS::Status motionProfileSession(Probe::MotionProfileCommand command, Probe::MotionProfileView& output);
+
 /** Drive group: the same application functions as the console
  * `group` routes. Call from the serviceApplication task; rejection preserves
  * operationId. A group is a host selection of up to Probe::GROUP_CAPACITY

@@ -4618,6 +4618,19 @@ Probe::Action inputStartRoute(void* context, const Probe::InputStartCommand& com
     out = &static_cast<App*>(context)->inputStart.view;
     return result;
 }
+// The console `useaddr`, `axis`/`prepare`, `cancel`, `host` and `motion-profile`
+// routes call the exports.
+Probe::Action selectRoute(void*, uint8_t address) { return consoleResult(selectAxis(address)); }
+MotorControlRS::Status axisRoute(void*, const Probe::AxisCommand& command, Probe::AxisView& view) {
+    return hostAxis(command, view);
+}
+Probe::Action cancelRoute(void*, uint32_t operationId) { return consoleResult(cancelOperation(operationId)); }
+Probe::Action hostSerialRoute(void*, const Probe::HostRequest* requested, Probe::HostSnapshot& out) {
+    return consoleResult(hostSerialSetting(requested, out));
+}
+Probe::Action motionProfileRoute(void*, Probe::MotionProfileCommand command, Probe::MotionProfileView& out) {
+    return consoleResult(motionProfileSession(command, out));
+}
 Probe::Host host(App* a) {
     Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot;
     h.startProbe = probe; h.startCaptureRead = captureRead; h.startExperimentRead = experimentRead; h.recover = recover; h.resetStats = reset;
@@ -4639,11 +4652,8 @@ Probe::Host host(App* a) {
     h.startAction = startAction; h.startReleaseAfterStop = startReleaseAfterStop;
     h.startMove = startMove; h.startVelocity = startVelocity; h.startDriver = driverCommand; h.startHome = startHome;
     h.settingsRefusal = settingsRefusalCommand;
-    h.inspectHomeQualification = [](void* context, ESS::HomePrerequisites& output, bool& valid) {
-        const auto& a = *static_cast<App*>(context);
-        if (!a.homePrerequisites.target.id) return false;
-        auto checked = a.homePrerequisites;
-        valid = homeReadiness(a, checked, nowUs()); output = a.homePrerequisites; return true;
+    h.inspectHomeQualification = [](void*, ESS::HomePrerequisites& output, bool& valid) {
+        return inspectHomeQualification(output, valid);
     };
     h.inspectPositionClearQualification = [](void*, PositionClearQualification& output, bool& valid) {
         return inspectPositionClearQualification(output, valid);
@@ -4651,8 +4661,8 @@ Probe::Host host(App* a) {
     h.qualification = qualificationCommand;
     h.startPositionInterrupt = startPositionInterrupt;
     h.simpleMotion = simpleMotion;
-    h.monitor = monitor; h.motionProfile = motionProfileCommand; h.parameterWrite = parameterWriteCommand; h.velocityLimits = velocityLimitsCommand; h.positionLimits = positionLimitsCommand; h.positionLimitsCase = positionLimitsCaseOf; h.candidates = candidatesCommand; h.inputStart = inputStartRoute; h.stageProfile = startProfileCandidate; h.debug = debugCommand;
-    h.axis = axisCommand; h.hostSerial = hostSerial; h.selectTarget = selectTarget;
+    h.monitor = monitor; h.motionProfile = motionProfileRoute; h.parameterWrite = parameterWriteCommand; h.velocityLimits = velocityLimitsCommand; h.positionLimits = positionLimitsCommand; h.positionLimitsCase = positionLimitsCaseOf; h.candidates = candidatesCommand; h.inputStart = inputStartRoute; h.stageProfile = startProfileCandidate; h.debug = debugCommand;
+    h.axis = axisRoute; h.hostSerial = hostSerialRoute; h.selectTarget = selectRoute;
     h.ioQualification = ioQualificationCommand;
     h.wiring = wiring;
     if (a->options.benchIo) h.benchIo = benchIoCommand;
@@ -4661,7 +4671,7 @@ Probe::Host host(App* a) {
     h.persistenceNode = persistenceNodeCommand;
     h.discovery = discoveryCommand;
     h.group = groupCommand;
-    h.result = lookup; h.cancel = cancel; h.release = release;
+    h.result = lookup; h.cancel = cancelRoute; h.release = release;
 #if MOTORCONTROLRS_LOAD_FIXTURE
     h.load = load;
     h.broadcast = broadcast;
@@ -5432,6 +5442,30 @@ MotorControlRS::Status inputStartSession(const Probe::InputStartCommand& command
     const auto result = inputStartIn(*app, command, reply);
     if (output) *output = app->inputStart.view;
     return result == Probe::Action::OK ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(result), reply.reason);
+}
+static MotorControlRS::Status routeStatus(Probe::Action result, const char* message) {
+    return result == Probe::Action::OK ? MotorControlRS::Ok()
+        : MotorControlRS::Status(MotorControlRS::Err::INVALID_CONFIG, static_cast<int32_t>(result), message);
+}
+MotorControlRS::Status selectAxis(uint8_t address) {
+    if (!app) return routeStatus(Probe::Action::UNAVAILABLE, "application is not started");
+    return routeStatus(selectTarget(app, address), "axis selection refused");
+}
+MotorControlRS::Status hostAxis(const Probe::AxisCommand& command, Probe::AxisView& output) {
+    if (!app) return routeStatus(Probe::Action::UNAVAILABLE, "application is not started");
+    return axisCommand(app, command, output);
+}
+MotorControlRS::Status cancelOperation(uint32_t operationId) {
+    if (!app) return routeStatus(Probe::Action::UNAVAILABLE, "application is not started");
+    return routeStatus(cancel(app, operationId), "cancel refused");
+}
+MotorControlRS::Status hostSerialSetting(const Probe::HostRequest* request, Probe::HostSnapshot& output) {
+    if (!app) return routeStatus(Probe::Action::UNAVAILABLE, "application is not started");
+    return routeStatus(hostSerial(app, request, output), "host serial change refused");
+}
+MotorControlRS::Status motionProfileSession(Probe::MotionProfileCommand command, Probe::MotionProfileView& output) {
+    if (!app) return routeStatus(Probe::Action::UNAVAILABLE, "application is not started");
+    return routeStatus(motionProfileCommand(app, command, output), "motion profile step refused");
 }
 bool copyReadResult(uint32_t operationId, MotorControlRS::ESS_RS::ReadContext& output) {
     if (!app || !operationId) return false;
