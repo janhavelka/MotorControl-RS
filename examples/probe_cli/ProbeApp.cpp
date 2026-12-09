@@ -264,6 +264,7 @@ struct App {
         MoveRelation moveRelation;
         bool interruptWaiting = false; ///< Reserved result, no bus request until old work settles.
         ESS::VelocityContext velocity;
+        bool programmaticVelocity = false;
         uint32_t memberGeneration = 0; ///< A group member's axis generation when this read was admitted (review F6).
         uint32_t driverEffects = 0;
         ESS::DriverContext driver;
@@ -1422,8 +1423,13 @@ Probe::Action startTypedRead(void* context, uint32_t commandId, uint8_t address,
     if (!monitored) a.latestOperationId = operationId;
     return Probe::Action::OK;
 }
+// The console read commands call submitRead, then own the result.
 Probe::Action typedRead(void* context, uint32_t commandId, uint8_t address, ESS::ReadKind kind, uint32_t& operationId) {
-    return startTypedRead(context, commandId, address, kind, operationId, false);
+    const auto admitted = submitRead(address, kind, operationId);
+    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    auto* record = findRecord(*static_cast<App*>(context), operationId);
+    record->commandId = commandId; record->programmaticRead = false;
+    return Probe::Action::OK;
 }
 MotorControlRS::ActionEvent actionEvent(const App::Record& record, ReadEventKind kind) {
     MotorControlRS::ActionEvent event;
@@ -1759,9 +1765,19 @@ Probe::Action startActionIn(App& a, uint32_t commandId, uint8_t address,
     }
     return Probe::Action::OK;
 }
+// The console admits through the exported function, then takes the result:
+// it reports and recycles it instead of copyActionResult.
+Probe::Action consoleAction(void* context, const MotorControlRS::Status& admitted,
+                            uint32_t commandId, uint32_t operationId) {
+    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    auto* record = findRecord(*static_cast<App*>(context), operationId);
+    record->commandId = commandId; record->programmaticAction = false;
+    return Probe::Action::OK;
+}
 Probe::Action startAction(void* context, uint32_t commandId, uint8_t address,
                           const MotorControlRS::ActionRequest& request, uint32_t& operationId) {
-    return startActionIn(*static_cast<App*>(context), commandId, address, request, operationId, false);
+    const auto admitted = submitAction(address, request, operationId);
+    return consoleAction(context, admitted, commandId, operationId);
 }
 Probe::Action inspectRelease(App& a, uint32_t stopId, ReleaseAfterStopPrerequisites& output) {
     if (!failedTransmittedStop(a, stopId)) return Probe::Action::INVALID;
@@ -1776,14 +1792,12 @@ Probe::Action inspectRelease(App& a, uint32_t stopId, ReleaseAfterStopPrerequisi
     return Probe::Action::OK;
 }
 Probe::Action startReleaseAfterStop(void* context, uint32_t commandId, uint32_t stopId, uint32_t& operationId) {
-    auto& a = *static_cast<App*>(context);
     ReleaseAfterStopPrerequisites facts;
-    const auto inspected = inspectRelease(a, stopId, facts);
-    if (inspected != Probe::Action::OK) return inspected;
+    auto admitted = inspectReleaseAfterStop(stopId, facts);
     // The console grammar explicitly supplies these two fixture facts.
     facts.mechanicsPermitRelease = facts.externalTriggersInhibited = true;
-    MotorControlRS::ActionRequest request; request.kind = MotorControlRS::ActionKind::RELEASE;
-    return startActionIn(a, commandId, facts.target.address, request, operationId, false, stopId, &facts);
+    if (admitted) admitted = submitReleaseAfterStop(stopId, facts, operationId);
+    return consoleAction(context, admitted, commandId, operationId);
 }
 Probe::Action admissionResult(Rtu::BusAdmission result) {
     switch (result) {
@@ -1984,10 +1998,9 @@ bool velocityQualificationPresent(const App& a) {
         p.configurationGeneration == a.axis.generation && p.nativeRpmVerified && p.configuredRampVerified &&
         p.serialInputsPermit && p.readinessQualified;
 }
-Probe::Action startVelocity(void* context, uint32_t commandId, uint8_t address,
-                            const MotorControlRS::VelocityRequest& supplied, uint32_t& operationId) {
+Probe::Action startVelocityIn(App& a, uint8_t address,
+                              const MotorControlRS::VelocityRequest& supplied, uint32_t& operationId) {
     using namespace MotorControlRS;
-    App& a = *static_cast<App*>(context);
     a.settingsRefusal = Probe::SettingsRefusal();
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
@@ -2079,12 +2092,21 @@ Probe::Action startVelocity(void* context, uint32_t commandId, uint8_t address,
     const auto admitted = admitVelocityStep(a, *record, work, now);
     if (admitted != Probe::Action::OK) { clearRecord(*record); return admitted; }
     record->serialTuple = a.serial.active; record->serialGeneration = a.serial.generation;
-    record->operationId = a.nextOperationId++; record->commandId = commandId;
+    record->operationId = a.nextOperationId++;
     record->bind(record->velocity.target, a.axis.generation, a.axis.generation);
     record->deadlineUs = deadline; record->kind = App::OperationKind::VELOCITY; record->axisReserved = true;
     record->ioQualificationMask = moveIoMask(a.ioQualifications); // Review F5: a revoke cancels the unsent start.
     if (admission == Probe::VelocityAdmission::CELL) consumeVelocityCell(a, record->operationId);
     operationId = a.latestOperationId = record->operationId; return Probe::Action::OK;
+}
+// The console velocity command calls submitVelocity, then owns the result.
+Probe::Action startVelocity(void* context, uint32_t commandId, uint8_t address,
+                            const MotorControlRS::VelocityRequest& supplied, uint32_t& operationId) {
+    const auto admitted = submitVelocity(address, supplied, operationId);
+    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    auto* record = findRecord(*static_cast<App*>(context), operationId);
+    record->commandId = commandId; record->programmaticVelocity = false;
+    return Probe::Action::OK;
 }
 Probe::Action admitHomeStep(App& a, App::Record& record, const ESS::PreparedHome& work, uint64_t now) {
     Rtu::BusRequest request;
@@ -4670,6 +4692,7 @@ void recycleInteractiveResults(void* context) {
             continue;
         }
         if (!r.interactive || !r.delivered || r.simpleChild || r.programmaticRead || r.programmaticSettings || r.programmaticHome ||
+            r.programmaticVelocity ||
             r.moveRelation.originalOperationId || r.axisReserved || r.motionUnresolved) continue;
         bool success = false;
         switch (r.kind) {
@@ -4752,6 +4775,7 @@ void deliver(App& a) {
             record.delivered = true; record.deliveredUs = nowUs(); continue;
         }
         case App::OperationKind::VELOCITY: {
+            if (record.programmaticVelocity) { record.delivered = true; record.deliveredUs = nowUs(); continue; }
             if (!a.console.reportVelocity(record.commandId, record.operationId, record.velocity, record.interruptedByStop, &record.serialTuple, record.serialGeneration)) continue;
             record.delivered = true; record.deliveredUs = nowUs(); continue;
         }
@@ -5310,23 +5334,36 @@ bool copyMoveResult(uint32_t operationId, ESS::MoveContext& output, MoveRelation
     if (!record || record->kind != App::OperationKind::MOVE || !record->programmaticMove) return false;
     output = record->move; relation = record->moveRelation; return true;
 }
-MotorControlRS::Status submitVelocityParameterRead(uint32_t& operationId) {
+MotorControlRS::Status submitRead(uint8_t address, ESS::ReadKind kind, uint32_t& operationId) {
     using namespace MotorControlRS;
-    if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
-    const auto admitted = typedRead(app, 0, app->axis.target.address, ESS::ReadKind::VELOCITY_PARAMETERS, operationId);
-    if (admitted != Probe::Action::OK)
-        return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "velocity parameter read not admitted");
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    const auto admitted = startTypedRead(app, 0, address, kind, operationId, false);
+    if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "read not admitted");
     findRecord(*app, operationId)->programmaticRead = true;
     return Ok();
 }
+MotorControlRS::Status submitVelocityParameterRead(uint32_t& operationId) {
+    if (!app) return submitRead(0, ESS::ReadKind::VELOCITY_PARAMETERS, operationId);
+    return submitRead(app->axis.target.address, ESS::ReadKind::VELOCITY_PARAMETERS, operationId);
+}
 MotorControlRS::Status submitHomingParameterRead(uint32_t& operationId) {
+    if (!app) return submitRead(0, ESS::ReadKind::HOMING_PARAMETERS, operationId);
+    return submitRead(app->axis.target.address, ESS::ReadKind::HOMING_PARAMETERS, operationId);
+}
+MotorControlRS::Status submitVelocity(uint8_t address, const MotorControlRS::VelocityRequest& request, uint32_t& operationId) {
     using namespace MotorControlRS;
-    if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
-    const auto admitted = typedRead(app, 0, app->axis.target.address, ESS::ReadKind::HOMING_PARAMETERS, operationId);
-    if (admitted != Probe::Action::OK)
-        return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "homing parameter read not admitted");
-    findRecord(*app, operationId)->programmaticRead = true;
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    const auto admitted = startVelocityIn(*app, address, request, operationId);
+    if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "velocity not admitted");
+    findRecord(*app, operationId)->programmaticVelocity = true;
     return Ok();
+}
+bool copyVelocityResult(uint32_t operationId, VelocityResult& output) {
+    if (!app || !operationId) return false;
+    const auto* record = findRecord(*app, operationId);
+    if (!record || record->kind != App::OperationKind::VELOCITY || !record->programmaticVelocity) return false;
+    output.velocity = record->velocity; output.pending = resultPending(*app, *record);
+    output.interruptedByStop = record->interruptedByStop; return true;
 }
 bool copyReadResult(uint32_t operationId, MotorControlRS::ESS_RS::ReadContext& output) {
     if (!app || !operationId) return false;
@@ -5575,14 +5612,17 @@ bool copyHomeResult(uint32_t operationId, ESS::HomeContext& output) {
     if (!record || record->kind != App::OperationKind::HOME || !record->programmaticHome) return false;
     output = record->home; return true;
 }
-MotorControlRS::Status submitStop(uint8_t address, const MotorControlRS::StopPolicy& policy, uint32_t& operationId) {
+MotorControlRS::Status submitAction(uint8_t address, const MotorControlRS::ActionRequest& request, uint32_t& operationId) {
     using namespace MotorControlRS;
-    if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
-    ActionRequest request; request.kind = ActionKind::STOP; request.stop = policy;
-    const auto admitted = startAction(app, 0, address, request, operationId);
-    if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "stop not admitted");
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    const auto admitted = startActionIn(*app, 0, address, request, operationId, false);
+    if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "action not admitted");
     findRecord(*app, operationId)->programmaticAction = true;
     return Ok();
+}
+MotorControlRS::Status submitStop(uint8_t address, const MotorControlRS::StopPolicy& policy, uint32_t& operationId) {
+    MotorControlRS::ActionRequest request; request.kind = MotorControlRS::ActionKind::STOP; request.stop = policy;
+    return submitAction(address, request, operationId);
 }
 bool copyActionResult(uint32_t operationId, ActionResult& output) {
     if (!app || !operationId) return false;
@@ -5599,13 +5639,13 @@ bool copyActionResult(uint32_t operationId, ActionResult& output) {
 }
 MotorControlRS::Status inspectReleaseAfterStop(uint32_t stopId, ReleaseAfterStopPrerequisites& output) {
     using namespace MotorControlRS;
-    if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
     const auto inspected = inspectRelease(*app, stopId, output);
     return inspected == Probe::Action::OK ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(inspected), "release facts unavailable");
 }
 MotorControlRS::Status submitReleaseAfterStop(uint32_t stopId, const ReleaseAfterStopPrerequisites& facts, uint32_t& operationId) {
     using namespace MotorControlRS;
-    if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
     ActionRequest request; request.kind = ActionKind::RELEASE;
     const auto admitted = startActionIn(*app, 0, facts.target.address, request, operationId, false, stopId, &facts);
     if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "release not admitted");

@@ -368,6 +368,29 @@ bool copySettingsRefusal(Probe::SettingsRefusal& output);
  * from ordinary work. A never-transmitted stop may use one bounded recovery;
  * a transmitted stop is never replayed. Call from the service task. */
 MotorControlRS::Status submitStop(uint8_t address, const MotorControlRS::StopPolicy&, uint32_t& operationId);
+/** One drive action on a checked address (1..247), through the admission and
+ * owner path of the console `enable`, `motor-release`, `alarm-clear`,
+ * `position-clear` and `stop` commands, which call this function. STOP is
+ * submitStop. Call from the service task. Rejection preserves operationId; the
+ * status detail is the Probe::Action, for example UNAVAILABLE (address not
+ * checked, or for ENABLE a fresh input status with an assigned release input
+ * active: copySettingsRefusal names it), AXIS_CONFLICT (work on that address),
+ * BUSY (discovery, commissioning or a group sequence), RECOVERY_REQUIRED,
+ * RESULTS_FULL or QUEUE_FULL.
+ * - ENABLE and CLEAR_ALARM: transmitted bytes start the 1 s enable settling
+ *   wait for motion on that address. Alarm clear is admitted against a stuck
+ *   historical conflict only in the witnessed wired bench 15 state.
+ * - RELEASE: ordinary winding release. Observation lasts up to the configured
+ *   stop window (brake output, wired bench 06). After a failed transmitted stop
+ *   use submitReleaseAfterStop.
+ * - CLEAR_POSITION: devicePosition must be 0 (else UNSUPPORTED). Requires
+ *   installPositionClearQualification (QUALIFICATION_REQUIRED) and fresh
+ *   stopped, enabled, alarm-free state (UNAVAILABLE). Expires the host origin.
+ * Copy evidence with copyActionResult; a terminal copy marks delivery and
+ * releaseOperation frees it. The result is never recycled before that. An
+ * acknowledgement is not completion; OBSERVED completion is the drive's state
+ * report, not a measured shaft state. No retry, replay or automatic stop. */
+MotorControlRS::Status submitAction(uint8_t address, const MotorControlRS::ActionRequest&, uint32_t& operationId);
 /** Copied application action evidence. Recovery and the zero-byte attempt before
  * recovery remain separate from the action's eventual write and observation. */
 struct ActionResult {
@@ -378,7 +401,8 @@ struct ActionResult {
     Rtu::Completion beforeRecovery;
     Rtu::RecoveryResult recovery;
 };
-/** Copy a programmatic stop or qualified-release result. A terminal copy marks
+/** Copy a submitAction, submitStop or submitReleaseAfterStop result; console
+ * results are not copied. A terminal copy marks
  * delivery, allowing explicit releaseOperation or documented stop-slot reuse.
  * Pending includes attached recovery, even after the action ends. Pending copies
  * do not acknowledge delivery or release storage. Wrong IDs/kinds preserve output. */
@@ -469,6 +493,42 @@ MotorControlRS::Status submitPositionInterrupt(uint32_t originalOperationId,
  * or consumption. Missing/released/wrong-kind/console-owned IDs preserve both
  * outputs. Explicit release is blocked while the related peer remains active. */
 bool copyMoveResult(uint32_t operationId, MotorControlRS::ESS_RS::MoveContext&, MoveRelation&);
+/** One non-changing typed read on a checked address, through the admission
+ * path of the console `read identity|config|state`, `velocity-read` and
+ * `home-read` commands, which call this function. STATE is one FC03 0x0006/7.
+ * VELOCITY_PARAMETERS and HOMING_PARAMETERS need the selected address (else
+ * INVALID). Call from the service task. Rejection preserves operationId; the
+ * status detail is the Probe::Action: BUSY (discovery, commissioning, a group
+ * sequence or a profile candidate), RECOVERY_REQUIRED, AXIS_CONFLICT (a Lichuan
+ * owner holds the address), RESULTS_FULL or QUEUE_FULL. A completed read updates
+ * the same application caches as a console read. Copy with copyReadResult; the
+ * result stays until releaseOperation. A read reports the words at that time
+ * only: it does not qualify motion, stage parameters or set an origin. */
+MotorControlRS::Status submitRead(uint8_t address, MotorControlRS::ESS_RS::ReadKind, uint32_t& operationId);
+/** Serial velocity run on the selected axis, through the admission path of the
+ * console `velocity` command, which calls this function. The request's
+ * configurationGeneration must equal the current axis generation
+ * (positionConfiguration); ramp VERIFIED_CONFIGURED only; durationUs is
+ * 1 ms..Probe::VELOCITY_MAX_DURATION_MS. Needs installVelocityQualification, a
+ * checked configuration read of the selected axis, fresh I/O with no active
+ * stop, release or limit input, and a known soft-limit state; copySettingsRefusal
+ * names an input cause. The run must fit the active velocity limits
+ * (velocityLimits), else INVALID. BUSY while other bus work is active or within
+ * the 1 s enable settling window. The run writes the speed, starts, observes and
+ * sends request.stop when the duration ends. Rejection preserves operationId;
+ * the status detail is the Probe::Action. Call from the service task. Copy with
+ * copyVelocityResult and release with releaseOperation once it ends. SUCCEEDED is
+ * the drive's report of the run and its stop, not a measured shaft speed. No
+ * retry or replay; local cancellation is not a stop. */
+MotorControlRS::Status submitVelocity(uint8_t address, const MotorControlRS::VelocityRequest&, uint32_t& operationId);
+struct VelocityResult {
+    MotorControlRS::ESS_RS::VelocityContext velocity;
+    bool pending = false, interruptedByStop = false;
+};
+/** Copy pending or terminal evidence of a submitVelocity run. Console runs and
+ * missing, released or wrong-kind IDs preserve output. No traffic; a copy does
+ * not release the result. */
+bool copyVelocityResult(uint32_t operationId, VelocityResult& output);
 /** Submit one non-changing velocity-parameter read for the selected axis through
  * the normal owner. Call from the service task; rejection preserves operationId.
  * No console is needed. Result storage remains reserved until explicit release;

@@ -811,6 +811,93 @@ void wrongActionCopyPreservesOutput() {
     assert(!copyActionResult(consoleStop, output));
     assert(output.action.operationId == stop && output.recoveryOperationId == 789);
 }
+// Standalone 18: the console action commands call submitAction. Both routes
+// send the same frames and end with the same evidence; the API result is
+// never reported to the console and stays until copied and released.
+void actionApiMatchesConsole() {
+    const struct { const char* line; ActionKind kind; uint16_t motion; } cases[] = {
+        {"@7 enable", ActionKind::ENABLE, 0}, {"@7 motor-release", ActionKind::RELEASE, 16},
+        {"@7 alarm-clear", ActionKind::CLEAR_ALARM, 0}};
+    for (const auto& c : cases) {
+        fresh(); known();
+        const auto consoleId = accepted(c.line);
+        reply(consoleId); reply(consoleId, words({0, c.motion})); pump(200);
+        const auto consoleFrames = wire;
+        const auto consoleResult = actionOf(consoleId);
+        assert(consoleResult.state == ActionState::SUCCEEDED && consoleResult.completion == ActionCompletion::OBSERVED);
+        assert(said("\"operation_id\":" + std::to_string(consoleId)));
+        ActionResult none; assert(!copyActionResult(consoleId, none));
+        fresh(); known(); Serial.output.clear();
+        ActionRequest request; request.kind = c.kind;
+        uint32_t id = 0; assert(submitAction(1, request, id) && id);
+        ActionResult early = copiedAction(id);
+        assert(early.pending && !findRecord(*app, id)->delivered && !releaseOperation(id));
+        reply(id); reply(id, words({0, c.motion})); pump(20000);
+        assert(wire == consoleFrames && Serial.output.find("\"operation_id\"") == std::string::npos);
+        assert(findRecord(*app, id) && !findRecord(*app, id)->delivered);
+        const auto copied = copiedAction(id);
+        assert(!copied.pending && copied.action.state == consoleResult.state &&
+            copied.action.execution == consoleResult.execution && copied.action.completion == consoleResult.completion &&
+            copied.action.outcome == consoleResult.outcome && copied.action.request.kind == c.kind);
+        assert(findRecord(*app, id)->delivered && releaseOperation(id) && !findRecord(*app, id));
+        noMoreFrames(3000);
+    }
+}
+void actionApiRefusalsMatchConsole() {
+    ActionRequest enable; enable.kind = ActionKind::ENABLE;
+    fresh();
+    command("@8 enable\n"); assert(said("\"result\":\"unavailable\"") && wire.empty());
+    uint32_t unchanged = 777;
+    auto refused = submitAction(1, enable, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 777);
+    known();
+    uint32_t first = 0; assert(submitAction(1, enable, first));
+    ActionRequest clear; clear.kind = ActionKind::CLEAR_ALARM;
+    refused = submitAction(1, clear, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::AXIS_CONFLICT) && unchanged == 777);
+    command("@9 alarm-clear\n"); assert(said("\"result\":\"axis_conflict\""));
+    ActionRequest position; position.kind = ActionKind::CLEAR_POSITION; position.devicePosition = 3;
+    refused = submitAction(2, position, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNSUPPORTED) && unchanged == 777);
+    // The first enable alone reached the wire; refusals sent nothing.
+    reply(first); reply(first, words({0, 0})); pump(200);
+    assert(wire.size() == 2 && !copiedAction(first).pending && releaseOperation(first));
+    auto* started = app; app = nullptr;
+    refused = submitAction(1, enable, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 777);
+    app = started;
+}
+// Standalone 18: the console read commands call submitRead. `read state` stays
+// one FC03 0x0006/7; the API result fills the same cache and stays off the console.
+void readApiMatchesConsole() {
+    fresh(); known();
+    command("@20 read state\n"); const auto consoleId = latest();
+    readReply(consoleId, words({0, 1, 0, 0, 0, 0, 0})); pump(200);
+    const auto consoleFrames = wire; const auto consoleRead = *view(consoleId).typedRead;
+    assert(consoleRead.state == ReadState::SUCCEEDED && said("\"operation_id\":" + std::to_string(consoleId)));
+    assert(consoleFrames.size() == 1 && consoleFrames[0] == crc({1, 3, 0, 6, 0, 7}));
+    ESS::ReadContext copied; assert(!copyReadResult(0, copied));
+    fresh(); known(); Serial.output.clear();
+    uint32_t id = 0; assert(submitRead(1, ESS::ReadKind::STATE, id) && id);
+    assert(copyReadResult(id, copied) && copied.state == ReadState::ACTIVE && !releaseOperation(id));
+    readReply(id, words({0, 1, 0, 0, 0, 0, 0})); pump(200);
+    assert(wire == consoleFrames && Serial.output.find("\"operation_id\"") == std::string::npos);
+    assert(copyReadResult(id, copied) && copied.state == consoleRead.state && copied.kind == ESS::ReadKind::STATE);
+    const auto& motion = app->stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
+    assert(motion.valid && motion.value.target.address == 1 && motion.value.rawMotion == 1);
+    assert(releaseOperation(id) && !findRecord(*app, id));
+    assert(!copyReadResult(id, copied) && copied.operationId == id);
+    uint32_t unchanged = 777;
+    auto refused = submitRead(2, ESS::ReadKind::VELOCITY_PARAMETERS, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::INVALID) && unchanged == 777);
+    auto* started = app; app = nullptr;
+    refused = submitRead(1, ESS::ReadKind::STATE, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 777);
+    refused = submitVelocityParameterRead(unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 777);
+    app = started;
+    assert(wire.size() == 1);
+}
 // Two distinct normal stops must each retain a fast escalation under pressure.
 void escalationCapacityAcrossAddresses() {
     fresh(); known(); app->knownTargets[0] |= 4;
@@ -1140,6 +1227,9 @@ int main(int argc, char** argv) {
         {"cancelledStopWaitsForRecoveryEvidence", cancelledStopWaitsForRecoveryEvidence},
         {"heldEscalationPreservesPendingRecoveryResults", heldEscalationPreservesPendingRecoveryResults},
         {"wrongActionCopyPreservesOutput", wrongActionCopyPreservesOutput},
+        {"actionApiMatchesConsole", actionApiMatchesConsole},
+        {"actionApiRefusalsMatchConsole", actionApiRefusalsMatchConsole},
+        {"readApiMatchesConsole", readApiMatchesConsole},
         {"escalationCapacityAcrossAddresses", escalationCapacityAcrossAddresses},
         {"stopObservationFaultKeepsAcknowledgement", stopObservationFaultKeepsAcknowledgement},
         {"heldStopKeepsFirstRecoveryIdentity", heldStopKeepsFirstRecoveryIdentity},

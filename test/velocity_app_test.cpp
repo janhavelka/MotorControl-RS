@@ -151,6 +151,56 @@ void alarmClearWaitHoldsVelocity() {
     run = admitVelocity(62);
     waitTx(run); assert(hardware.writes == writes + 1);
 }
+// Standalone 18: the console velocity command calls submitVelocity. Both send
+// the same frames; the API result stays off the console until released.
+std::vector<std::vector<uint8_t>> runVelocity(uint32_t id) {
+    std::vector<std::vector<uint8_t>> sent;
+    velocityStep(id); sent.push_back(hardware.tx);
+    velocityStep(id); sent.push_back(hardware.tx);
+    velocityStep(id, registers(1, {0, 4})); sent.push_back(hardware.tx);
+    advanceHardware(view(id).velocityContext->stopDueUs); serviceApplication();
+    velocityStep(id); sent.push_back(hardware.tx);
+    velocityStep(id, registers(1, {0, 1})); sent.push_back(hardware.tx);
+    pump(200); return sent;
+}
+void velocityApiMatchesConsole() {
+    fresh(); qualify();
+    command("@1 velocity 30 rpm native 200 configured normal\n");
+    assert(Serial.output.find("\"result\":\"accepted\"") != std::string::npos);
+    const auto consoleId = view(0).operationId;
+    const auto consoleFrames = runVelocity(consoleId);
+    const auto consoleRun = *view(consoleId).velocityContext;
+    assert(consoleRun.state == ActionState::SUCCEEDED && consoleFrames.size() == 5);
+    assert(Serial.output.find("\"operation_id\":" + std::to_string(consoleId)) != std::string::npos);
+    VelocityResult copied; assert(!copyVelocityResult(consoleId, copied));
+    fresh(); qualify(); Serial.output.clear();
+    uint32_t id = 0; assert(submitVelocity(1, request(), id) && id);
+    assert(copyVelocityResult(id, copied) && copied.pending && !releaseOperation(id));
+    assert(runVelocity(id) == consoleFrames && Serial.output.find("\"operation_id\"") == std::string::npos);
+    assert(copyVelocityResult(id, copied) && !copied.pending && !copied.interruptedByStop);
+    assert(copied.velocity.state == consoleRun.state && copied.velocity.completion == consoleRun.completion &&
+        copied.velocity.outcome == consoleRun.outcome && copied.velocity.prepared.nativeRpm == 30);
+    assert(findRecord(*app, id) && releaseOperation(id) && !findRecord(*app, id));
+    assert(!copyVelocityResult(id, copied) && copied.velocity.operationId == id);
+    // Refusals preserve the ID and send nothing, with the console's reasons.
+    qualify(); const auto writes = hardware.writes; uint32_t unchanged = 77;
+    auto stale = request(); stale.configurationGeneration += 1;
+    auto refused = submitVelocity(1, stale, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::INVALID) && unchanged == 77);
+    auto ramp = request(); ramp.ramp = VelocityRamp::ACCELERATION;
+    refused = submitVelocity(1, ramp, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNSUPPORTED) && unchanged == 77);
+    assert(revokeVelocityQualification());
+    refused = submitVelocity(1, request(), unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::QUALIFICATION_REQUIRED) && unchanged == 77);
+    command("@2 velocity 30 rpm native 200 configured normal\n");
+    assert(Serial.output.find("\"result\":\"qualification_required\"") != std::string::npos);
+    pump(200); assert(hardware.writes == writes);
+    const auto later = request(); auto* started = app; app = nullptr;
+    refused = submitVelocity(1, later, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 77);
+    app = started;
+}
 void gatesAndParity() {
     fresh(); uint32_t untouched = 77;
     assert(host(app).startVelocity(app, 1, 1, request(), untouched) != Probe::Action::OK);
@@ -1345,6 +1395,7 @@ int main(int argc, char** argv) {
     parameterReadConsoleAndCapacity();
     parameterReadHumanTerminal();
     gatesAndParity();
+    velocityApiMatchesConsole();
     externalStopAndLocalCancel();
     pressureAndPhysicalCancellation();
     delayedEvidenceAndRecovery();

@@ -896,6 +896,19 @@ void testPositionClearApiCliAndUncertainInvalidation() {
             assert(!axisReserved(*app, 1)); // Zero readback establishes neither host origin nor mapping.
         }
     }
+    // Standalone 18: submitAction sends the console's clear frame and keeps the
+    // result out of console output until copied and released.
+    fresh(); qualify(); coordinates(); assert(installPositionClearQualification());
+    ActionRequest clear; clear.kind = ActionKind::CLEAR_POSITION;
+    uint32_t operation = 0; Serial.output.clear();
+    assert(submitAction(1, clear, operation) && operation);
+    waitTx(operation); step();
+    assert(hardware.tx[3] == 0x2D && hardware.tx[5] == 0x31 && !app->axis.originKnown);
+    actionStep(operation); actionStep(operation, registers(1, {0, 0}));
+    ActionResult copied; assert(copyActionResult(operation, copied) && !copied.pending);
+    assert(copied.action.completion == ActionCompletion::OBSERVED && copied.action.request.positionClearQualified);
+    assert(Serial.output.find("\"operation_id\"") == std::string::npos && releaseOperation(operation));
+    assert(!app->axis.originKnown && hardware.writes == 2);
 }
 void testExternalFeedbackInvalidatesOnlyCurrentTarget() {
     for (bool sameTarget : {false, true}) {
