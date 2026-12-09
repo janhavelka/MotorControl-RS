@@ -104,6 +104,17 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Owner session 3 (9 December 2026, [report](reports/2026-12-09_owner_session_3.md)):
+Arduino image T (`ec30d01`, SHA-256 `797A4507…68BE`) is flashed: image S plus
+the 35-bit ESS first-reply gap at 115200 in every format (D20). **The bench is
+not at its baseline.** Drives 1, 2 and 4 are active at 115200 8E1 with 8O1
+stored (saved for the C2 check), at addresses 1, 2 and 4, stopped and
+alarm-free; bench outputs off; COM13 closed. After any power cycle they come
+up at 8O1. Harness runs default to 8N1 and will not reach them. The route
+back (8O1 check, 8N2, 8N1, then D1/D2/S3 and baseline-compare) is in the
+report and needs the owner's power cycles. DIP switches (owner photos): SW1
+termination OFF on all three; address switches SW2 = 1, SW3 = 2, SW4 = 4.
+
 One-request state read (7 December 2026, [report](reports/2026-12-07_state_one_read.md)):
 Arduino image S (`11b8ef3`, SHA-256 `A63E3E0B…081C`) is flashed: image R
 plus `read state` as one FC03 `0x0006/7` request. Reads, monitor polls,

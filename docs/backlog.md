@@ -721,13 +721,18 @@ functional evidence; independent shaft calibration remains absent.
   (emulated edges with a bounded position error; no real sensor) and L8. Open
   from it: the dead-man stop (D0) and the home start input (H10) were not run;
   physical switch qualification stays open.
-- [ ] Wired bench 11 on drives 1 and 2: V-01 (do the stored power-up X1/X2
-  functions act with no I/O write since a power cycle) and bench step 1's
-  repeats of L1, L3 and S4 with polls only. Neither ran: the single-drive cases
-  used drive 4, and drives 1 and 2 had I/O writes since their last power cycle
-  ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)). The 4, 5
-  and 7 December owner sessions did not run them. V-01 needs the case right
-  after a power cycle, before any I/O write. Owner: this backlog.
+- [ ] Wired bench 11 on drives 1 and 2: bench step 1's repeats of L1, L3 and
+  S4 with polls only ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)).
+  V-01 PASS on 9 December ([owner session 3](reports/2026-12-09_owner_session_3.md)):
+  after a power cycle with no I/O write, X1's stored positive-limit function
+  stopped +4000-step moves at 1600 and 1610 with `LIMIT_INPUT`. Owner: this
+  backlog.
+- [ ] The shared-output interlock (`bench_records.interlock`) computes missing
+  declaration and input-agreement reads at ON time. During an accepted move
+  those reads are refused `busy`, so the relay stays off while the move runs on
+  (9 December `v01_r3`, [owner session 3](reports/2026-12-09_owner_session_3.md)).
+  Callers that pulse during a move must compute both first, as `v01.py` does;
+  make the interlock refuse clearly instead. Minor, harness only.
 - [ ] Qualify position start-speed scaling, activation timing and persistence.
   Write/readback, restoration and the relation latch passed on 2 November.
 - [x] Qualify the homing behavior of auxiliary choices other than 0, 6 and 7
@@ -784,13 +789,16 @@ functional evidence; independent shaft calibration remains absent.
   passes (the `E2` at +0.5 ms reproduced with every drive at 115200), and drive
   2 at 38400 reacted to 115200 traffic (the drive 1 RX errors). Keep all drives
   on one tuple. D17 adds the ESS 8N1 38400 first-reply gap (912 µs, measured
-  replies at 1.28-1.30 ms); 115200 8E1 and the other tuples keep t3.5 until
-  measured. 38400 8N1 with D17 passed on drives 1, 2 and 4 together (image R:
+  replies at 1.28-1.30 ms). D20 (9 December) gives every format at 115200 the
+  304 µs gap: at 8E1 the drives answered 420-595 µs after TX end, and t3.5
+  refused every reply ([owner session 3](reports/2026-12-09_owner_session_3.md)).
+  115200 8E1 PASS on drives 1, 2 and 4 (probes, tables, idle). Other tuples
+  keep t3.5 until measured. 38400 8N1 with D17 passed on drives 1, 2 and 4 together (image R:
   15/15 probes, tables, 1 s velocity runs, saves, route back; 0 RX errors).
   Ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 (all drives on one
   rate) passed with 0 failed frames and 0 RX errors; replies come about five
   characters after the request, so 19200 and 9600 pass with t3.5.
-  Open: longer runs; 8E1, 8O1 and 8N2; the ten-minute stream of
+  Open: longer runs; 8O1 (saved, check pending) and 8N2; the ten-minute stream of
   validly framed bytes (fits two off-speed drives triggering each other, not
   captured).
 
@@ -896,18 +904,20 @@ functional evidence; independent shaft calibration remains absent.
   ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 passed; all routed back.
   Open, owned by this backlog: the restricted recommissioning after a factory
   restore (item 6) is specified, not implemented, so factory restore stays
-  refused before TX and F1/F2 cannot run; C2 8E1, 8O1 and 8N2; 11's `0x0018`
-  persistence; 13's `0x0050` = 1 after a restart (needs an experiment route:
-  `arm segment ... absolute` is refused `pt_absolute_unresolved`); the drive's
-  reaction in P4b/P4c; the DIP rows below. P0 (drive 2 power-cycled
-  alone while 1 and 4 answer) is not run. All three drives share one supply
-  ([owner session](reports/2026-12-04_owner_session.md)), so drive 2 restarts
-  alone only by pulling its own plug, which also removes it from the bus.
-- [ ] Inspect drive 2's DIP switches and record the `0x0003` mapping (wired
-  bench 17), then D1 (custom address 20 with SW2-SW5 OFF), D2 (back to DIP 2
-  and custom node 0) and S3 (discovery at 1, 2, 4, 20 and the C2 tuples). Not
-  run: DIP changes were not approved in the 5 December session, and no later
-  session changed a DIP. Owner step; owner of the item: this backlog.
+  refused before TX and F1/F2 cannot run; C2 8O1 (saved on all three drives,
+  active 8E1: the bench is off baseline until the owner's power cycle and the
+  route back) and 8N2; 11's `0x0018` persistence; 13's `0x0050` = 1 after a
+  restart (needs an experiment route: `arm segment ... absolute` is refused
+  `pt_absolute_unresolved`); the drive's reaction in P4b/P4c; the DIP rows
+  below. P0 PASS on 9 December by pulling drive 2's plug
+  ([owner session 3](reports/2026-12-09_owner_session_3.md)).
+- [ ] D1 (drive 2 to custom address 20 with SW2-SW5 OFF), D2 (back to DIP 2
+  and custom node 0) and S3 (discovery at 1, 2, 4, 20 and the C2 tuples), wired
+  bench 17. The owner approved DIP changes on 9 December; the DIP photos show
+  SW1 termination OFF on all three drives and address switches SW2 = 1,
+  SW3 = 2, SW4 = 4 ([owner session 3](reports/2026-12-09_owner_session_3.md)).
+  Not run yet: the session paused during C2. Owner step; owner of the item:
+  this backlog.
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is

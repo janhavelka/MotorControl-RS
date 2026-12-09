@@ -75,7 +75,7 @@ on one free-shaft ESS23-RS20, raw firmware `0x0029`; it is not a universal motor
 rating or a guarantee of absolute reliability.
 
 - [Wired bench 20 closeout](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): 8.53 h soak, 2,132 cases and the coverage matrix of wired bench 01-20.
-- Owner sessions on [4 December](reports/2026-12-04_owner_session.md), [5 December](reports/2026-12-05_owner_session_2.md) and [7 December](reports/2026-12-07_bus_faults.md): saves across power cycles, link-loss pulls, the 38400 first-reply gap and ten-minute soaks at 115200, 38400, 19200 and 9600 8N1.
+- Owner sessions on [4 December](reports/2026-12-04_owner_session.md), [5 December](reports/2026-12-05_owner_session_2.md) and [7 December](reports/2026-12-07_bus_faults.md) and [9 December](reports/2026-12-09_owner_session_3.md): saves across power cycles, link-loss pulls, the 38400 and 115200 8E1 first-reply gaps, ten-minute soaks at 115200, 38400, 19200 and 9600 8N1, drive 2's plug pull (P0) and V-01.
 - [Default-limit boundary tests](reports/2026-10-07_position_limits.md): 408 motion/stop cases and rejection checks.
 - [November bench regression](reports/2026-11-02_standalone_14_bench_regression.md): reads, setters, homing 33/34/35 and ACK-only interruption; persistent RUNNING remains open.
 - [Evidence and qualification corrections](reports/2026-11-15_standalone_16_evidence_qualification.md): software verified on GCC, Clang, Arduino and ESP-IDF; new hardware checks remain open.
