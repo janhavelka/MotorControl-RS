@@ -2149,7 +2149,7 @@ class Console:
         if self.serial is not None and host["serial_generation"] != self.serial["serial_generation"]:
             self.serial = None
         regs = (16,17,19,20,21,23,24,25,64,65,66,67,68,256,257)
-        windows = ((16,2),(19,3),(23,3),(64,5),(256,2),(0,4),(6,2))
+        windows = ((16,2),(19,3),(23,3),(64,5),(256,2),(0,4),(6,7))  # State: one 0x0006/7 read (image S, 11b8ef3).
         def snapshot(value, *, stationary=False):
             require(isinstance(value, dict), "missing partial snapshot")
             endpoint = value.get("endpoint")
@@ -2178,7 +2178,8 @@ class Console:
                         wire_crc(raw[:-2]) == int.from_bytes(raw[-2:],"little"), "invalid checked read")
                 decoded=[int.from_bytes(raw[offset:offset+2],"big") for offset in range(3,3+2*count,2)]
                 if index < 5: words.extend(decoded)
-                else: require(decoded == value["identity_words" if index == 5 else "motion_words"], "snapshot differs from raw read")
+                elif index == 5: require(decoded == value["identity_words"], "snapshot differs from raw read")
+                else: require(decoded[:2] == value["motion_words"], "snapshot differs from raw read")  # Alarm, motion.
             require(words == value["config_words"], "config differs from raw reads")
             return value
         baseline=item.get("baseline")
