@@ -204,6 +204,12 @@ when execution is unknown.
 - `stop normal` and `stop fast` request their distinct documented stop policies.
 - `motor-release` explicitly requests winding release; `enable` requests enable.
 
+These verbs call the exported application functions in `ProbeApp.h`
+(`submitAction`, `submitStop`, `submitRecovery`, `cancelOperation` and the
+others listed in the [CLI contract](cli_contract.md#api-and-application-boundary)),
+so firmware gets the same admission, frames and refusals. A result that
+firmware submits is copied with its `copy*` function and is not shown here.
+
 `stop fast` is the ESS emergency-stop command over RS485: it bypasses the
 configured deceleration ramp. `stop normal` uses that ramp. Both use the existing
 priority stop path after the in-flight bus transaction settles. A serial stop
@@ -492,7 +498,8 @@ drive (add `group` for every declared group member; `absolute TARGET` or
 shows the session. `arm trigger ID mosfet2 200` pulses the owned output once
 after the line-isolation reads; `arm inspect ID` reports the attribution;
 `disarm ID` closes observation and turns the output off without stopping the
-drive. `release ID` frees a finished session. Prerequisites and outcomes are in
+drive. `release ID` frees a finished session. Firmware calls the same route
+through `inputStartSession`. Prerequisites and outcomes are in
 [input-started motion](ess_input_start.md).
 
 A stored PT record (wired bench 13) needs X0 = 12 and X1-X3 = PIN0-PIN2 (14,

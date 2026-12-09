@@ -516,6 +516,20 @@ their actual driver/snapshot callbacks; `caps.qualification_routes` reports the
 typed qualification routes the same way; delivered setters are not reported in
 the unimplemented list.
 
+Each ESS route that sends a frame or changes application state calls an
+exported function in [`ProbeApp.h`](../examples/probe_cli/ProbeApp.h)
+(standalone 18): for example `enable` calls `submitAction`, `read state`
+`submitRead`, `velocity` `submitVelocity`, `recover` `submitRecovery`,
+`communication`/`persistence` `communicationSession`/`persistenceSession`,
+`arm`/`disarm` `inputStartSession`, `useaddr` `selectAxis` and `host`
+`hostSerialSetting`. The console callback takes the result for console
+delivery; an API result is copied by its `copy*` function and is never
+reported on the console. Diagnostic and fixture routes (`probe`,
+`capture-read`, `experiment-read`, `monitor`, `debug`, `bench`, `stats
+reset`, `broadcast`, `load`) and the simple-motion shorthands stay
+console-only; the [report](reports/2026-12-09_standalone_18_application_api.md)
+records the reason for each.
+
 Input/output use fixed capacities and bounded service work. Reject truncated
 input, excess tokens, trailing junk, numeric overflow, unsupported units and
 unresolved conversions before writes. Exact numbers retain rational or integer

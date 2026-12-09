@@ -466,12 +466,13 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   retain deadline and recovery evidence, defer incomplete result delivery,
   enforce exact qualification expiry and check host execution/readback claims.
   Fresh 94-suite verification and all four exact-commit CI jobs pass.
-- [ ] Add standalone headless submission/results for velocity start, enable,
-  ordinary release, alarm clear, position clear and host recovery in a separate
-  application API block. Stage 15 delivers independent stop and qualified
-  release only. Reuse current console admission and retain each operation's
-  effects; exporting a core builder alone does not close these application gaps.
-  [Standalone 18](prompts/standalone/18_application_api.md) owns this item.
+- [x] Add standalone headless submission/results for velocity start, enable,
+  ordinary release, alarm clear, position clear and host recovery.
+  [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) exports
+  them with the typed reads, communication and persistence sessions, restore
+  and JOG routes, input start, axis selection, host axis, cancel, host serial
+  and motion profile; the console routes call the exports. 168/168 native
+  suites and both firmware builds pass. Bench G2 is not run yet.
 - [x] Extend per-function readiness in
   [multi-drive 04](archive/prompts/ess_multi_drive/04_input_programming.md).
   Selected axes and group members share the checked policy; verification is in its
@@ -1103,15 +1104,13 @@ more drives (now addresses 1, 2 and 4, star wiring).
   refuses. Function 7
   does not need standalone 02's separate archive-import route. Source inhibition,
   intermediate writes and stop/disarm evidence stay explicit.
-- [ ] Owner decision: accept the console route as wired bench 08's delivered
-  interface. The prompt asked for console, programmatic API and harness on one
-  route. The C++ declarations (`armInputStart`, `triggerInputStart`,
-  `copyInputStart`, `disarmInputStart`, `copyInputStartRefusal`) were never
-  defined; the Period A review removed them (`637d759`,
-  [report](reports/2026-11-28_period_a_complexity_review.md)) and declared the
-  console `arm`/`disarm` route the delivered interface. Awaiting the owner's
-  acceptance; not decided here. [Standalone 18](prompts/standalone/18_application_api.md)
-  block 5 exports the C++ route unless the owner declines it first.
+- [x] Wired bench 08's programmatic route: the owner did not decline it, so
+  [standalone 18](reports/2026-12-09_standalone_18_application_api.md) block 5
+  exports `inputStartSession` over the `InputStartRoute.h` command and reply
+  types. The console `arm`, `arm trigger`, `arm inspect` and `disarm` routes
+  and the harness call it; one admission path. The earlier declarations
+  (`armInputStart` and four more) were never defined and stay removed
+  (`637d759`). Bench G2 arm/trigger/disarm through the export is not run yet.
 - [ ] Wired bench 09 minor items, not run
   ([report](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)):
   A11, the fixed length of p29 method 1 (the drive switched to the staged

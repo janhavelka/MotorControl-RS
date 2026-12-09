@@ -14,7 +14,7 @@ Wired bench 13 added stored PT records started by function 12: see
 | Part | Where | State |
 | --- | --- | --- |
 | Attribution core | `include/MotorControlRS/profiles/ess_rs/InputStart.h` | Implemented: effects DISPLACEMENT, ENDPOINT, HOME_COMPLETION, VELOCITY_RUN; `InputStartResult::lastRequestUs`/`lastReplyEndUs` bracket the latest sample (wired bench 13) |
-| Application route | `examples/probe_cli/InputStartApp.h`, `InputStartRoute.h`; reached only through the console (no C++ arm API, below) | Function 7 (position start) and function 12 (PT record, relative only) on the selected axis or every declared group member |
+| Application route | `examples/probe_cli/InputStartApp.h`, `InputStartRoute.h`; the `inputStartSession` export in `ProbeApp.h`, which the console and harness call | Function 7 (position start) and function 12 (PT record, relative only) on the selected axis or every declared group member |
 | Console | `arm`, `disarm` (protocol 3) | The delivered interface for every function above |
 | Harness | `scripts/bench_probe.py` `arm-position`, `arm-segment`, `arm-trigger`, `arm-inspect`, `disarm`; `scripts/bench_scenarios.py --scenario input-start`, `pt-segments` | Reply validators; scenarios on run folders |
 | Speed input and JOG (8, 9, 10) | `arm velocity xN` | Stored JOG words from a fresh `velocity read`, speed within the input velocity limit; the level lasts the trigger width (wired bench 14) |
@@ -42,9 +42,10 @@ and samples. It never yields a write, a retrigger or a retry.
 `arm position xN absolute TARGET RPM ...` (selected axis only) and
 `arm position xN absolute-by STEPS RPM [group] ...` (each armed drive's target
 is its fresh position plus `STEPS`). The console builds one `MoveRequest` per
-member, the type `submitGroupMoves` takes. There is no separate C++ arm API: the
-`armInputStart` family that `ProbeApp.h` declared was never defined, and the
-declarations were removed on 2026-11-28 (period A complexity review).
+member, the type `submitGroupMoves` takes. Firmware calls the same route through
+`inputStartSession` (standalone 18) with an `InputStartCommand`; the console
+is one caller of it. The older `armInputStart` declarations were never defined
+and were removed on 2026-11-28 (period A complexity review).
 
 Before any frame, for the selected axis or every declared group member:
 

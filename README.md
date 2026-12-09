@@ -154,8 +154,10 @@ See [position](docs/ess_position.md), [actions/stop](docs/ess_actions.md),
 [observations](docs/ess_reads.md), [units/coordinates](docs/axis_preparation.md)
 and [ownership](docs/architecture.md).
 
-The standalone application exports `submitStop` and copied action results in
-`ProbeApp.h`. Stop escalation has reserved capacity, and a never-transmitted
+The standalone application exports every ESS console operation that sends a
+frame or changes state in `ProbeApp.h` (actions, stop, reads, moves, velocity,
+homing, settings, recovery, communication and persistence sessions, input
+start, groups and discovery); the console calls those functions. Stop escalation has reserved capacity, and a never-transmitted
 stop may use one bounded recovery. Transmitted writes are never replayed.
 Position-clear qualification is bound to the exact target and configuration;
 inspect it with `position-clear qualification`. The application also checks

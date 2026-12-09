@@ -151,6 +151,16 @@
 - `drv` reports `usb_stall` (count, nudges, longest stall, USB registers); a
   stalled console output gets one IN-packet nudge after 1 s.
 - Local Doxygen configuration (`docs/Doxyfile`). CI does not run it.
+- Application API for the console-only operations (standalone 18):
+  `submitAction` (enable, ordinary release, alarm clear, position clear),
+  `submitRead` (identity, configuration, state), `submitVelocity` and
+  `copyVelocityResult`, `submitRecovery` and `copyRecoveryResult`,
+  `communicationSession`, `persistenceSession` (explicit save),
+  `inputStartSession` (arm, trigger, inspect, disarm; wired bench 08's
+  programmatic route), `selectAxis`, `hostAxis`, `cancelOperation`,
+  `hostSerialSetting` and `motionProfileSession`. The console verbs call these
+  functions, so frames, refusals and fields are unchanged; API results are
+  copied and never reported on the console. Bench G2 NOT RUN.
 
 **Bench and verification tools**
 

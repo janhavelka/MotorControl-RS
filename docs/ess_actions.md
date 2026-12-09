@@ -425,12 +425,15 @@ rule. After it the drive read motion word 0 and alarm 0; the conflict and any
 failed-stop result stay until a following `stop fast` observes completion and
 reconciles them. Other actions still refuse while the conflict is held.
 
-Application API inventory: independent stop and qualified release now have public
-submission and copied results. Ordinary velocity start, enable, unqualified
-release, alarm clear, position clear and host recovery still use internal console
-Host callbacks. Their core APIs exist, but that is not a standalone headless API.
-Keep these exports as follow-up application work; this stage does not add wrappers
-without their admission/result contracts.
+Application API (standalone 18): `submitAction` covers enable, ordinary
+release, alarm clear and position clear with the console's admission;
+`submitStop` and `submitReleaseAfterStop` stay as before. `copyActionResult`
+copies the result and marks a terminal result delivered; `releaseOperation`
+releases it. An API action is never reported on the console, and a console
+action is never copied. `submitVelocity`/`copyVelocityResult` start the serial
+velocity run under the named limits, and `submitRecovery`/`copyRecoveryResult`
+run host recovery, which is never a motor command. The console verbs call these
+functions, so frames, refusals and protocol-3 fields are the same.
 
 The Python harness offers explicit one-attempt action commands and strict
 terminal validation. It does not add actions to read/load campaigns or retry

@@ -71,7 +71,7 @@ bench without the owner.
 | Block | Prompts | State |
 | --- | --- | --- |
 | 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Ready: a two-selector PT layout gives X3 to a dead-man stop, which COMMON's W0b safeguard needs |
-| 2. One application API for console and firmware | [Standalone 18](prompts/standalone/18_application_api.md) | Ready; its input-start block answers wired bench 08's open decision |
+| 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Software complete; bench G2 waits for the bench to return to baseline after the owner's attended session |
 | 3. Cleanup and complexity reviews | [Standalone 17](prompts/standalone/17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | After block 2 |
 | 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |
 | 5. Transport timing, platforms, shaft measurement | [Standalone 09](prompts/standalone/09_transport_timing.md), [12](prompts/standalone/12_platforms.md), [08](prompts/standalone/08_motion_measurement.md) | 09's software items and 12's S3 flash-read check are ready; the rest needs an analyzer, S2 hardware or a shaft instrument |
@@ -81,9 +81,9 @@ bench without the owner.
 | 9. Lichuan TLO57R / TLC57R | [Stages 07-12](prompts/lichuan_tl57_rs485/README.md) | Software stages are ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
-Blocks 1 and 2 are the next work on the current setup. Block 1 removes the
-"non-negative stored PT targets" limit if every drive passes; block 2 closes
-the gap between console routes and the exported application API.
+Block 1 is the next work on the current setup. It removes the "non-negative
+stored PT targets" limit if every drive passes. Block 2's software is done;
+its bench G2 run follows the owner's attended session.
 
 ### Lichuan profiles
 
