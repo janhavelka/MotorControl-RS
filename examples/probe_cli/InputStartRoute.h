@@ -8,7 +8,7 @@ namespace MotorControlRSExample { namespace Probe {
 
 /** Input-start route (wired bench 08): arm a host observation session, pulse one
  * owned bench output once, observe and attribute, disarm. Console `arm`/`disarm`
- * and the Python harness call one route; ProbeApp.h exports no C++ arm function.
+ * and the Python harness call one route, the inputStartSession export (ProbeApp.h).
  * Function 7 (position start), 12 (PT record, wired bench 13), 8-10 (speed input
  * and JOG) and 13 (PV record, wired bench 14) are delivered; home (11) staging
  * refuses before any traffic. PT, velocity and PV arms write nothing: the record

@@ -1474,11 +1474,10 @@ bool releaseInputStart(App& a) {
     s.~InputStartSession(); new (&s) App::InputStartSession();
     return true;
 }
-// Console form: builds the per-member requests (absolute-by from fresh feedback).
-Probe::Action inputStartCommand(void* context, const Probe::InputStartCommand& c, const Probe::InputStartView*& out,
-                                Probe::InputStartReply& reply) {
+// One input-start call (inputStartSession, ProbeApp.h): builds the per-member
+// requests (absolute-by from fresh feedback).
+Probe::Action inputStartIn(App& a, const Probe::InputStartCommand& c, Probe::InputStartReply& reply) {
     using namespace MotorControlRS;
-    App& a = *static_cast<App*>(context);
     Probe::Action result = Probe::Action::OK;
     uint32_t id = 0;
     a.inputStartRefusal = Probe::InputStartReply();
@@ -1542,8 +1541,7 @@ Probe::Action inputStartCommand(void* context, const Probe::InputStartCommand& c
         break;
     }
     }
-    out = &a.inputStart.view;
     reply = result == Probe::Action::OK ? Probe::InputStartReply() : a.inputStartRefusal;
-    if (result == Probe::Action::OK) reply.operationId = id ? id : out->operationId;
+    if (result == Probe::Action::OK) reply.operationId = id ? id : a.inputStart.view.operationId;
     return result;
 }

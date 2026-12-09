@@ -682,10 +682,23 @@ bool copyHomeResult(uint32_t operationId, MotorControlRS::ESS_RS::HomeContext& o
 /// Release any terminal ordinary, group or input-start operation after service has retained its result; no motor stop.
 bool releaseOperation(uint32_t operationId);
 
-/* Input-start route (wired bench 08, docs/ess_input_start.md): the console
- * `arm` and `disarm` commands only. No C++ arm, trigger or disarm function is
- * exported; the five declarations listed before 2026-11-28 had no definition.
- * releaseOperation above releases a done session. */
+/** Input-start session (wired bench 08, docs/ess_input_start.md): the console
+ * `arm`, `trigger`, `disarm` and inspect routes, which call this function.
+ * ARM stages the selected axis or the declared group for an input-started
+ * position (native steps; absolute-by adds the fresh feedback position),
+ * PT segment, velocity or PV run; TRIGGER pulses one owned bench output for
+ * widthMs (INPUT_START_MIN_WIDTH_MS..INPUT_START_MAX_WIDTH_MS) after the
+ * line-isolation reads; DISARM ends the session; INSPECT refreshes the view.
+ * One session at a time. reply holds the session operation ID on success, or
+ * the refusal reason and deciding address; rejection detail is the
+ * Probe::Action and the session is unchanged. A non-null output receives a
+ * copy of the current view, also on refusal (about 1.5 KB: keep it in caller
+ * storage, not a small task stack). Call from the service task.
+ * releaseOperation releases a done session. An attributed result is drive
+ * feedback after a controller GPIO write: it is not an electrical timing
+ * measurement and does not prove the input wiring by itself. */
+MotorControlRS::Status inputStartSession(const Probe::InputStartCommand& command, Probe::InputStartReply& reply,
+                                         Probe::InputStartView* output = nullptr);
 
 /** Drive group: the same application functions as the console
  * `group` routes. Call from the serviceApplication task; rejection preserves

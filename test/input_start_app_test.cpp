@@ -409,6 +409,52 @@ void testSelectedRelativeStartIsAttributed() {
         static_cast<unsigned>(sizeof(App::InputStartSession)), static_cast<unsigned>(sizeof(App)),
         static_cast<unsigned>(Probe::INPUT_START_MEMBERS), static_cast<unsigned>(sizeof(ESS::InputStartContext)));
 }
+// Standalone 18: inputStartSession is the console route. The same arm sends the
+// same frames; the API call writes nothing to the console.
+void testApiSessionMatchesConsole() {
+    fresh(); selectedFacts(1);
+    auto before = frames.size();
+    const auto consoleId = arm("x3 relative 1000 60");
+    const std::vector<std::vector<uint8_t>> consoleFrames(frames.begin() + before, frames.end());
+    command("@22 disarm " + std::to_string(consoleId) + "\n"); contains("\"ok\":true");
+    runUntil([] { return session().phase == Phase::DONE; }); pump(); assert(releaseOperation(consoleId));
+
+    fresh(); selectedFacts(1); before = frames.size();
+    Probe::InputStartCommand armCommand;
+    armCommand.kind = Probe::InputStartCommandKind::ARM; armCommand.armKind = Probe::InputStartKind::POSITION;
+    armCommand.form = Probe::InputStartArmForm::RELATIVE; armCommand.terminal = 3;
+    armCommand.value = 1000; armCommand.speedRpm = 60;
+    Probe::InputStartReply reply; Probe::InputStartView copied;
+    Serial.output.clear();
+    assert(inputStartSession(armCommand, reply, &copied) && Serial.output.empty());
+    const auto id = reply.operationId;
+    assert(id && id == session().operationId && copied.operationId == id && copied.phase == Phase::STAGING);
+    runUntil([] { return session().phase != Phase::STAGING; });
+    assert(session().phase == Phase::ARMED);
+    assert(std::vector<std::vector<uint8_t>>(frames.begin() + before, frames.end()) == consoleFrames);
+    // A second arm is refused; the session and the copied view stay as they are.
+    auto refused = inputStartSession(armCommand, reply, &copied);
+    assert(!refused && refused.detail != 0 && std::strcmp(reply.reason, "none") && session().operationId == id);
+    assert(copied.operationId == id && copied.phase == Phase::ARMED);
+    Probe::InputStartCommand fire; fire.kind = Probe::InputStartCommandKind::TRIGGER;
+    fire.operationId = id; fire.output = 3; fire.widthMs = 200; // mosfet2
+    assert(inputStartSession(fire, reply) && reply.operationId == id);
+    runUntil([] { return session().phase != Phase::TRIGGERING; }); done();
+    assert(result().outcome == Outcome::ATTRIBUTED && bench.onCalls == 1 && !count(isStart));
+    refused = inputStartSession(fire, reply);
+    assert(!refused && bench.onCalls == 1);
+    Probe::InputStartCommand look; look.operationId = id + 1;
+    refused = inputStartSession(look, reply);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::INVALID) && !std::strcmp(reply.reason, "unknown_session"));
+    look.operationId = id;
+    assert(inputStartSession(look, reply, &copied) && copied.phase == Phase::DONE);
+    assert(releaseOperation(id) && !session().operationId);
+    auto* started = app; app = nullptr;
+    refused = inputStartSession(look, reply);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && !std::strcmp(reply.reason, "not_started"));
+    app = started;
+    std::printf("input_start_app: copied view %u bytes\n", static_cast<unsigned>(sizeof(Probe::InputStartView)));
+}
 void testArmRefusalsBeforeTx() {
     fresh();
     refusedBeforeTx("@1 arm home x3\n", "home_staging_prompt_12");
@@ -1351,6 +1397,7 @@ int main() {
     testStaleMemberModeReadIsNotPublished();
     testChangedParticipantRefusesTheOn();
     testSelectedRelativeStartIsAttributed();
+    testApiSessionMatchesConsole();
     testAlarmClearWaitHoldsArmAndTrigger();
     testArmRefusalsBeforeTx();
     testArmPreflightRefusals();

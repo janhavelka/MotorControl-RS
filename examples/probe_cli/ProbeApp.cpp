@@ -4611,6 +4611,13 @@ Probe::Action communicationRoute(void*, const Probe::CommunicationCommand* comma
 Probe::Action persistenceRoute(void*, const Probe::PersistenceCommand* command, Probe::PersistenceView& out) {
     return consoleResult(persistenceSession(command, out));
 }
+// The console `arm`, `trigger`, `disarm` and inspect routes call inputStartSession.
+Probe::Action inputStartRoute(void* context, const Probe::InputStartCommand& command, const Probe::InputStartView*& out,
+                              Probe::InputStartReply& reply) {
+    const auto result = consoleResult(inputStartSession(command, reply, nullptr));
+    out = &static_cast<App*>(context)->inputStart.view;
+    return result;
+}
 Probe::Host host(App* a) {
     Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot;
     h.startProbe = probe; h.startCaptureRead = captureRead; h.startExperimentRead = experimentRead; h.recover = recover; h.resetStats = reset;
@@ -4644,7 +4651,7 @@ Probe::Host host(App* a) {
     h.qualification = qualificationCommand;
     h.startPositionInterrupt = startPositionInterrupt;
     h.simpleMotion = simpleMotion;
-    h.monitor = monitor; h.motionProfile = motionProfileCommand; h.parameterWrite = parameterWriteCommand; h.velocityLimits = velocityLimitsCommand; h.positionLimits = positionLimitsCommand; h.positionLimitsCase = positionLimitsCaseOf; h.candidates = candidatesCommand; h.inputStart = inputStartCommand; h.stageProfile = startProfileCandidate; h.debug = debugCommand;
+    h.monitor = monitor; h.motionProfile = motionProfileCommand; h.parameterWrite = parameterWriteCommand; h.velocityLimits = velocityLimitsCommand; h.positionLimits = positionLimitsCommand; h.positionLimitsCase = positionLimitsCaseOf; h.candidates = candidatesCommand; h.inputStart = inputStartRoute; h.stageProfile = startProfileCandidate; h.debug = debugCommand;
     h.axis = axisCommand; h.hostSerial = hostSerial; h.selectTarget = selectTarget;
     h.ioQualification = ioQualificationCommand;
     h.wiring = wiring;
@@ -5414,6 +5421,17 @@ MotorControlRS::Status persistenceSession(const Probe::PersistenceCommand* comma
     if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
     const auto result = persistence(app, command, output);
     return result == Probe::Action::OK ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(result), "persistence step refused");
+}
+MotorControlRS::Status inputStartSession(const Probe::InputStartCommand& command, Probe::InputStartReply& reply,
+                                         Probe::InputStartView* output) {
+    using namespace MotorControlRS;
+    if (!app) {
+        reply = Probe::InputStartReply(); reply.reason = "not_started";
+        return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    }
+    const auto result = inputStartIn(*app, command, reply);
+    if (output) *output = app->inputStart.view;
+    return result == Probe::Action::OK ? Ok() : Status(Err::INVALID_CONFIG, static_cast<int32_t>(result), reply.reason);
 }
 bool copyReadResult(uint32_t operationId, MotorControlRS::ESS_RS::ReadContext& output) {
     if (!app || !operationId) return false;
