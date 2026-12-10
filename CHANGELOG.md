@@ -127,7 +127,8 @@
   is still refused `SEGMENT_SIGN_UNRESOLVED`. `caps` reports
   `segment_pulse_claim` `order_0_signed`, `negative_pv_speed` `twos_complement`
   and `negative_segment_speed_encoding` `start_speed_unresolved`. Measured by
-  wired bench 21 W0b/W0c and PV4 on three ESS23-RS20 drives.
+  wired bench 21 W0b/W0c and PV4 on three ESS23-RS20 drives; P11, P9s, P3s
+  and PV3n passed on the promoted image.
 - Standalone moves, velocity, group members and arms are refused before TX
   while an assigned limit, stop, emergency-stop or release input reads active;
   `enable` is refused while a release input is active. Stops are never refused

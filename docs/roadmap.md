@@ -70,7 +70,7 @@ bench without the owner.
 
 | Block | Prompts | State |
 | --- | --- | --- |
-| 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Promoted (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; the signed cases of 13 and 14 (P11, P9s, P3s, PV3n) follow on the promoted image |
+| 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Done (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; promoted; on the promoted image P11, P9s, P3s and PV3n PASS |
 | 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Software complete; bench G2 waits for the bench to return to baseline after the owner's attended session |
 | 3. Cleanup and complexity reviews | [Standalone 17](prompts/standalone/17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | After block 2 |
 | 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |

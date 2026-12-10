@@ -104,6 +104,15 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Wired bench 21 (10 December 2026, [report](reports/2026-12-10_wired_bench_21_signed_records.md)):
+Arduino image P (`ceeecab`, SHA-256 `0354396D…E451`) is flashed: signed
+stored PT targets and PV record speeds. No save or communication write.
+Ending state: baseline. Drives 1, 2 and 4 at addresses 1, 2 and 4, 115200 8N1;
+enabled, stopped and alarm-free; baseline-compare 573/573 equal; bench outputs
+off; COM13 closed. The last restoration revoked the start-speed relations, so
+a group move needs a controller restart first. DIP switches as in owner
+session 4.
+
 Standalone 18 G2 (10 December 2026, [report](reports/2026-12-09_standalone_18_application_api.md#bench-g2)):
 Arduino image U (`3b4fb17`, SHA-256 `EC3B9095…FB48`) is flashed: the
 standalone 18 application exports plus the wiring fix after an address move.

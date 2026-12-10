@@ -376,8 +376,9 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   (-70000) -70002, -70001 and -70001 on drives 1, 2 and 4, so the target is
   two's complement. Implementation: -`0x0FFFFFFF`..`0x0FFFFFFF` admitted,
   outside refused `invalid` before TX, the arm and execution checks take the
-  sign. Open: P11 (negative tables) and the signed regressions in phase D of
-  that prompt.
+  sign. Phase D on the promoted image: P11 (drive 1 records -400·N) moved
+  -399..-3201 8/8, P9s (drive 2 at -400·N in a group of 1, 2, 4) 24/24, no
+  -1500/+1500 sentinel ran (P3s), `absolute` still refused (P2r).
 - [x] Admit soft-limit enable (`0x0018` = 1) in production (prompt 11).
   Implementation: done in [wired bench 11](reports/2026-11-19_wired_bench_11_limits.md): enable route from
   the application's own home 35 (`soft-limits`, `reference` facts), a checked
@@ -1128,7 +1129,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   JOG- kept their direction for both signs, the speed input followed the sign,
   PV records 1-8 ran at their own speeds, edge PV ran until a stop, and the
   dead-man layouts ended serial, JOG and edge-PV runs. Negative PV words ran in
-  reverse at their speed (PV4, [wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)). Open: a PIN change during a held run (PV2), the p29
+  reverse at their speed (PV4, [wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)); an edge
+  PV run of a -30 rpm record ended at the dead-man lapse on drives 1, 2 and 4
+  (PV3n). Open: a PIN change during a held run (PV2), the p29
   mixed method (PV5), group PV (PV6), JOG precedence (J4), PV3's second edge
   after `disarm` (an unarmed function 13 pulse has no named start member in the
   interlock) and the unreproduced first R5 no-start. Home (12) staging still
