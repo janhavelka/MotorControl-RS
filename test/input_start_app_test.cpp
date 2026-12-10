@@ -983,6 +983,27 @@ void testPtRecordsSelectedByPins() {
     refusedBeforeTx("@20 arm segment x0 absolute 4\n", "pt_absolute_unresolved");
     std::printf("input_start_app: PT arm session %u bytes\n", static_cast<unsigned>(sizeof(App::InputStartSession)));
 }
+// Wired bench 21 W0b/W0c: a negative stored target (order 0, two's complement)
+// arms relative with a signed expected displacement; absolute stays refused.
+void testPtNegativeRecords() {
+    fresh(); auto& d = drives[1]; ptLayout(d);
+    setRecord(d, 1, -200); setRecord(d, 2, -70000, 300);
+    for (const auto& c : {std::pair<uint8_t, int32_t>{1, -200}, std::pair<uint8_t, int32_t>{2, -70000}}) {
+        selectPins(c.first); ptFacts(1, c.first);
+        const auto id = armPt("x0 relative " + std::to_string(c.first));
+        const auto& mv = session().members[0];
+        assert(mv.recordTarget == c.second && mv.expectedDisplacement == c.second &&
+               mv.expectedEndpoint == mv.baselinePosition + c.second);
+        trigger(id, "mosfet1", 50);
+        assert(session().admitted);
+        done();
+        const auto& r = result();
+        assert(r.outcome == Outcome::ATTRIBUTED && r.positionChange == c.second && r.expectedChange == c.second && r.positionMatches);
+        assert(releaseOperation(id));
+    }
+    setRecord(d, 3, -300); selectPins(3); ptFacts(1, 3, 1);
+    refusedBeforeTx("@20 arm segment x0 absolute 3\n", "pt_absolute_unresolved");
+}
 void testPtArmRefusalsBeforeTx() {
     const auto setup = [](uint8_t record, uint16_t mode) {
         fresh(); auto& d = drives[1]; ptLayout(d);
@@ -1022,11 +1043,9 @@ void testPtArmRefusalsBeforeTx() {
     refusedBeforeTx("@8 arm segment x0 relative 1\n", "record_rate_ceiling");
     fresh(); ptLayout(drives[1]); setRecord(drives[1], 1, 100, 0); ptFacts(1, 1);
     refusedBeforeTx("@8 arm segment x0 relative 1\n", "record_speed_zero");
-    // Endpoint beyond the native range, and a negative target outside the promoted claim.
+    // Endpoint beyond the native range.
     fresh(); ptLayout(drives[1]); setRecord(drives[1], 1, 0x0FFFFFFF); ptFacts(1, 1);
     refusedBeforeTx("@8 arm segment x0 relative 1\n", "endpoint_outside_limits");
-    fresh(); ptLayout(drives[1]); setRecord(drives[1], 1, -200); ptFacts(1, 1);
-    refusedBeforeTx("@8 arm segment x0 relative 1\n", "record_sign_unqualified");
     // Word order 1 and an unknown soft-limit state refuse.
     fresh(); ptLayout(drives[1]); drives[1].regs[0x0019] = 1; setRecord(drives[1], 1, 100); ptFacts(1, 1);
     refusedBeforeTx("@8 arm segment x0 relative 1\n", "word_order_unqualified");
@@ -1135,16 +1154,29 @@ void testPtStopAndRecordWrites() {
         command("@6 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
             " 0 finite-move unknown triggers-inhibited\n");
     refusedBeforeTx("@62 arm segment x0 relative 2\n", "record_stale");
-    // The promoted target setter (wired bench 13 W0a): one FC10 of the pair and a
-    // two-word readback at order 0; a negative target is outside the claim, zero TX.
+    // The promoted target setter (wired bench 13 W0a, 21 W0b/W0c): one FC10 of the
+    // pair and a two-word readback at order 0, two's complement; a target outside
+    // +-0x0FFFFFFF is refused with zero TX.
     for (uint8_t t = 0; t < 4; ++t)
         command("@63 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
             " 0 segment unknown triggers-inhibited\n");
     command("@64 segment position 2 read\n"); finish(latest());
     auto mark = frames.size();
-    command("@65 segment position 2 set target -200\n"); contains("\"ok\":false"); pump(200);
+    command("@65 segment position 2 set target -268435456\n"); contains("\"ok\":false"); pump(200);
     assert(count(isWrite, mark) == 0);
     command("@66 segment position 2 read\n"); finish(latest());
+    for (uint8_t t = 0; t < 4; ++t)
+        command("@67 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
+            " 0 segment unknown triggers-inhibited\n");
+    mark = frames.size();
+    command("@65 segment position 2 set target -200\n"); contains("\"ok\":true");
+    finish(latest());
+    assert(count([](const std::vector<uint8_t>& f) {
+        return f[1] == 16 && word(f, 2) == 0x0066 && word(f, 4) == 2 && word(f, 7) == 0xFFFF && word(f, 9) == 0xFF38; }, mark) == 1);
+    assert(pair(d, 0x0066) == -200 && count(isWrite, mark) == 1);
+    for (const char* line : {"@69 read config\n", "@69 driver read\n", "@69 read state\n", "@66 segment position 2 read\n"}) {
+        command(line); finish(latest());
+    }
     for (uint8_t t = 0; t < 4; ++t)
         command("@67 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
             " 0 segment unknown triggers-inhibited\n");
@@ -1376,10 +1408,22 @@ void testPvArms() {
     refusedBeforeTx("@8 arm pv x0 2 pv2-deadman\n", "selector_layout");
     command("@9 segment speed 3 read\n"); finish(latest());
     refusedBeforeTx("@8 arm pv x0 2 pin3\n", "record_stale");
+    // A negative PV word runs in reverse (wired bench 21 PV4): function 13 follows the sign (p18-19).
     setPv(d, 2, -30); velocityFacts(1, "@4 segment speed 2 read\n");
-    refusedBeforeTx("@8 arm pv x0 2 pin3\n", "record_sign_unqualified");
-    setPv(d, 2, 61); velocityFacts(1, "@4 segment speed 2 read\n");
-    refusedBeforeTx("@8 arm pv x0 2 pin3\n", "outside_velocity_limits");
+    {
+        const auto id = armVelocity("pv x0 2 pin3");
+        const auto& mv = session().members[0];
+        assert(mv.storedRpm == -30 && mv.expectedDirection == -1);
+        trigger(id, "mosfet1", 300);
+        assert(session().admitted);
+        done();
+        assert(result().outcome == Outcome::ATTRIBUTED && result().positionChange < 0 && d.lastRecord == 2);
+        assert(releaseOperation(id));
+    }
+    for (int16_t rpm : {int16_t(61), int16_t(-61)}) {
+        setPv(d, 2, rpm); velocityFacts(1, "@4 segment speed 2 read\n");
+        refusedBeforeTx("@8 arm pv x0 2 pin3\n", "outside_velocity_limits");
+    }
     for (const char* bad : {"@8 arm pv x0 2\n", "@8 arm pv x0 0 pin3\n", "@8 arm pv x0 2 pin4\n", "@8 arm pv x0 2 pin3 group\n"}) {
         command(bad); contains("invalid_arguments");
     }
@@ -1487,6 +1531,7 @@ int main() {
     testGroupMembers();
     testAux1RingWrapIsNotLostEvidence();
     testPtRecordsSelectedByPins();
+    testPtNegativeRecords();
     testPtArmRefusalsBeforeTx();
     testPtTriggerChecks();
     testPtStopAndRecordWrites();

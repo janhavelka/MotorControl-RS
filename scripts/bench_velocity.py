@@ -99,9 +99,11 @@ CASES = {
                 assertion="PIN change during a held run"),
     "PV3": dict(kind="pv-edge", levels=["drive-reported"], uses=[("x0", "pv"), ("x1", "pin0"), ("x2", "pin1"), ("x3", "deadman")],
                 layout="pv2-deadman", assertion="edge mode: width 50 then the prepared stop after 1 s; width 3000; what ends a run"),
-    "PV4": dict(kind="not-run", levels=["drive-reported"], uses=[], layout="baseline",
-                reason="the negative PV experiment needs an exact-target write route for 0xFFE2 (none since prompt 13); "
-                       "negative PV stays unsupported", assertion="record 2 at -30 reverses"),
+    # PV4 (wired bench 21, signed candidate image): the negative PV word through the ordinary setter.
+    "PV4": dict(kind="pv-signed", levels=["drive-reported"], uses=[("x0", "pv"), ("x1", "pin0"), ("x2", "pin1"),
+                                                                    ("x3", "deadman")], layout="pv2-deadman",
+                assertion="pv2-deadman, 0x0051 = 0, dead-man held: record 2 = -30 rpm (0xFFE2) for a 1000 ms level runs "
+                          "at -30 rpm within 5 %; then +30 as a control, the magnitudes within 5 %"),
     "PV5": dict(kind="not-run", levels=["drive-reported"], uses=[], layout="baseline",
                 reason="the second ON (mosfet2, X3 = 12) during an edge PV run needs an interlock row for a running member",
                 assertion="PV edge, then a PT trigger switches to fixed length"),
@@ -123,6 +125,7 @@ CASES = {
     "C4": dict(kind="stop-budget", levels=["drive-reported"], uses=[], layout="baseline",
                assertion="highest passing C1 speed with deceleration 2000: the stop inside its budget"),
 }
+PV4_SPEEDS = (-30, 30)   # The signed record first, then the positive control.
 C1_SPEEDS = (120, 300, 600, 1200, 2000, 3000)
 C1_RAMPS = (100, 500)
 C1_TRIALS = 3
@@ -907,6 +910,52 @@ def case_pv1(live):
     return {"trials": trials}
 
 
+def case_pv4(live):
+    """PV4: record 2 at -30 rpm (raw word 0xFFE2) then +30, each one 1000 ms level
+    run in pv2-deadman with 0x0051 = 0 and the dead-man held; record 2 is
+    restored by the run's restoration plan."""
+    if read_interruption(live) != 0:
+        write_field(live, "drive.interruption", 0)
+    set_layout(live, "pv2-deadman")
+    trials = []
+    try:
+        live.record["selection"] = {"outputs": [*PIN_OUTPUTS[:2], DEADMAN_OUTPUT], "trigger": "mosfet1"}
+        for rpm in PV4_SPEEDS:
+            deadman_on(live)
+            set_pv_record(live, 2, rpm & 0xFFFF)
+            select_pins(live, 2, 2)
+            pv_reads(live, 2, "recorded")
+            trial = arm_trial(live, ("pv", "x0", "2", "pv2-deadman"), "mosfet1", 1000, deadman=True)
+            trial.update(record=2, rpm=rpm, slope=timeline_slope(trial))
+            trials.append(trial)
+    finally:
+        live.call("bench", host_args=("off",))
+        restore_layout(live)
+    return {"trials": trials}
+
+
+def pv4_verdict(trials) -> tuple:
+    """Each run at its signed rate within 5 % (attributed, its direction, the
+    dead-man not seen, standstill after), and the two magnitudes within 5 %."""
+    notes, slopes, bad = [], {}, False
+    for t in trials:
+        r = t.get("result") or {}
+        s, want = t.get("slope"), rate(t["rpm"]) * (1 if t["rpm"] > 0 else -1)
+        ok = (not t.get("refused") and r.get("outcome") == "attributed" and s is not None and
+              abs(s - want) <= SLOPE_TOLERANCE_B * abs(want) and (r.get("position_change") or 0) * want > 0 and
+              not r.get("stop_input_observed") and not (t.get("settle") or {}).get("moving"))
+        bad = bad or not ok
+        slopes[t["rpm"]] = s
+        notes.append("%+d rpm: %s slope %s/%.0f change %s" % (t["rpm"], t.get("refused") or r.get("outcome"),
+                                                             None if s is None else round(s), want, r.get("position_change")))
+    pair = [slopes.get(rpm) for rpm in PV4_SPEEDS]
+    if len(trials) != len(PV4_SPEEDS) or None in pair:
+        return "FAIL", "; ".join(notes + ["not both runs"])
+    agree = abs(abs(pair[0]) - abs(pair[1])) <= SLOPE_TOLERANCE_B * abs(pair[1])
+    notes.append("magnitudes %.0f/%.0f %s" % (abs(pair[0]), abs(pair[1]), "agree" if agree else "differ"))
+    return ("PASS" if not bad and agree else "FAIL"), "; ".join(notes)
+
+
 def pv_speed(n: int) -> int:
     """PV1 record speeds: 12, 18, ..., 54 rpm (distinct, inside the 60 rpm input limit)."""
     return 6 * (n + 1)
@@ -1161,6 +1210,8 @@ def run_cases(live, args, cases):
                 detail["cases"][cid] = case_pv1(live)
             elif kind == "pv-edge":
                 detail["cases"][cid] = case_pv3(live)
+            elif kind == "pv-signed":
+                detail["cases"][cid] = case_pv4(live)
             elif kind == "cells":
                 case_c1(live, detail["cases"].setdefault(cid, {}), parse_rows(args.c1_rows))
             elif kind == "duration":
@@ -1305,6 +1356,10 @@ def case_verdicts(run, cid, detail, error):
                                                                  None if s is None else round(s), want))
         run.verdict(cid, "drive-reported", "PASS" if not bad and len(out["trials"]) == 8 else "FAIL", "; ".join(notes), ev)
         return
+    if kind == "pv-signed":
+        verdict, note = pv4_verdict(out["trials"])
+        run.verdict(cid, "drive-reported", verdict, note, ev)
+        return
     if kind == "pv-edge":
         notes, bad = [], 0
         for t in out["trials"]:
@@ -1391,7 +1446,7 @@ def plan(args, baseline, facts_):
         write_list.append({"drive": address, "key": "io.input-polarity", "index": None, "candidate": 8})
     for key in ("jog.speed", "jog.acceleration", "jog.deceleration"):
         write_list.append({"drive": address, "key": key, "index": None, "candidate": 30})
-    if {"R6", "PV1", "PV3", "G2"} & set(args.cases):
+    if {"R6", "PV1", "PV3", "G2", "PV4"} & set(args.cases):
         write_list.append({"drive": address, "key": "drive.interruption", "index": None, "candidate": 1})
         for n in range(1, 9):
             write_list.append({"drive": address, "key": "records.speed.speed", "index": n, "candidate": pv_speed(n)})
@@ -1415,6 +1470,9 @@ def plan(args, baseline, facts_):
                 "J/R5: velocity jog set +-60|30; io qualification install finite-move; arm velocity xN; arm trigger ID OUT W",
                 "PV: segment speed N set speed V; driver set interruption 0|1; PIN outputs through the interlock; "
                 "arm pv x0 N pin3|pv2-deadman; arm trigger ID mosfet1 W; prepared stop fast",
+                "PV4 (signed candidate image, base commit and patch hash in the commit field): segment speed 2 set speed "
+                "-30 (FC06 0xFFE2), read back; arm pv x0 2 pv2-deadman; arm trigger ID mosfet1 1000 with the dead-man "
+                "renewed; then +30",
                 "C: per run velocity limits qualify RPM R R SUB MS normal; velocity RPM rpm native MS configured normal; "
                 "read state sampling; alarm-clear after alarm 5 (drive 2 only)",
                 "restoration: layout back (trigger first, X3 with mosfet2 on, polarity last), then the plan"]

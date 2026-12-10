@@ -30,8 +30,9 @@ reports 1.0.0 until the next release.
 | Packages | CMake source/install consumers and PlatformIO; C++11, plus C++17 with RTTI disabled |
 
 Typed native coverage is partial. The [API/CLI inventory](docs/ess_api_cli_coverage.md)
-lists four named gaps; no paired setter remains guarded, and stored PT targets
-accept non-negative values only (sign unmeasured). Current settings do not
+lists four named gaps; no paired setter remains guarded. Stored PT targets and
+PV record speeds are signed (wired bench 21); stored PT records run relative
+only. Current settings do not
 provide torque/current motion; stored segments require external triggers.
 Each Lichuan profile has its own coverage ledger. CANopen remains outside
 this package.

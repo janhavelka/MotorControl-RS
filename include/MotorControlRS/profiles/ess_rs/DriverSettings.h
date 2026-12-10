@@ -62,9 +62,12 @@ enum class DriverError : int32_t {
  * 0x0019 known 0 and 0x0018 known 0 in the prior DRIVE read (wired bench 10).
  * SEGMENT_PULSE_TARGET (POSITION_SEGMENT group) is one FC10 of the record's
  * two pulse words (0x0060 + 6(n-1)) then a two-word readback, alone, at 0x0019
- * known 0 (DriverPrerequisites::wordOrder), within 0..DRIVER_LIMIT_MAGNITUDE:
- * the claim wired bench 13's W0a witness promoted (order 0, non-negative; the
- * sign witness did not run, so a negative target is UNSUPPORTED before TX).
+ * known 0 (DriverPrerequisites::wordOrder), within +-DRIVER_LIMIT_MAGNITUDE as
+ * two's complement: wired bench 13's W0a witness promoted order 0 and wired
+ * bench 21's W0b/W0c witnesses the sign. Word order 1 is UNSUPPORTED before TX.
+ * SPEED_SEGMENT speeds are signed (-3000..3000, 16-bit two's complement, wired
+ * bench 21 PV4); POSITION_SEGMENT speeds are non-negative; a negative segment
+ * start speed stays SEGMENT_SIGN_UNRESOLVED.
  * interruption selects the external PV trigger level/edge, not serial bit 3. */
 struct DriverRequest {
     DriverGroup group = DriverGroup::DRIVE;

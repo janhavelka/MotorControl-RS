@@ -9,7 +9,9 @@ The ``pt2-deadman`` layout (wired bench 21) keeps X0 = 12, X1 = 14 and X2 =
 15 (records 1-4) and makes X3 a dead-man: function 5 with input polarity 1,
 held inactive by ``mosfet2`` on a renewed hold, set up and restored through
 ``bench_velocity``'s dead-man route (prompt 14). When renewals stop, the drive
-stops itself (``STOP_INPUT``).
+stops itself (``STOP_INPUT``). B1 lets it lapse; the signed witnesses W0b
+(record 1 = -200) and W0c (-70000) hold it for the whole run, under the signed
+path guard.
 
 Every trial: the selection-consequence check over all sixteen stored records
 (no trigger while any endpoint the drive could start lies outside the travel
@@ -70,8 +72,12 @@ POST_S = 2.5             # After the trigger OFF the context watches 2 s for a f
 CASES = {
     "W0a": dict(kind="w0a", levels=["drive-reported"],
                 assertion="record 1 [0x0001,0x0000] started by its trigger moves +65536 (word order 0) or +1 (swapped)"),
-    "W0b": dict(kind="not-run", levels=["drive-reported"],
-                assertion="record 1 [0xFFFF,0xFF38] moves -200 (two's complement)"),
+    "W0b": dict(kind="signed", record1=(-200, 60), levels=["drive-reported"],
+                assertion="pt2-deadman, dead-man held, selectors off: record 1 [0xFFFF,0xFF38] at 60 rpm moves -200 +-2 "
+                          "once to standstill; a guard stop, a dead-man lapse or a positive excursion above +2 fails"),
+    "W0c": dict(kind="signed", record1=(-70000, 300), levels=["drive-reported"],
+                assertion="after W0b: record 1 [0xFFFE,0xEE90] at 300 rpm moves -70000 +-2 (a 16-bit decode would give "
+                          "-4464)"),
     "B1": dict(kind="deadman", record=1, levels=["drive-reported"],
                assertion="pt2-deadman, record 1 = +4000 at 60 rpm: the trigger starts it and the dead-man lapse at 0.5 s "
                          "stops it (STOP_INPUT) at standstill before the target, with no further start"),
@@ -99,8 +105,8 @@ CASES = {
                assertion="record 2 runs +800 once; a trigger whose PIN0 hold ends before the 3000 ms pulse plus 50 ms "
                          "refuses before the ON"),
 }
-# Tables on the D10 path (bench step 3), only the non-negative claim: drive 2
-# gets +200*N (its -400*N table needs the signed claim; NOT RUN).
+# Tables on the D10 path (bench step 3), non-negative: drive 2 gets +200*N
+# (its -400*N table, P9s, runs only on the promoted signed image).
 TABLES = {1: {"step": 400, "rpm": 60}, 2: {"step": 200, "rpm": 90}, 4: {"step": 300, "rpm": 120}}
 
 
@@ -200,11 +206,12 @@ def rate(rpm: int) -> float:
 
 def path_band(t_low_s: float, t_high_s: float, displacement: int, rpm: int, guard: int = W0_GUARD) -> tuple:
     """(low, high) position change allowed for a sample bracketed [t_low_s, t_high_s]
-    after the trigger ON, for a positive finite run of ``displacement`` at ``rpm``."""
-    v = rate(rpm)
-    high = min(displacement, v * max(0.0, t_high_s)) + guard
-    low = min(displacement, v * max(0.0, t_low_s - PATH_LAG_S)) - guard
-    return low, high
+    after the trigger ON, for a finite run of ``displacement`` (either sign) at
+    ``rpm``: the positive band, mirrored for a negative displacement."""
+    v, size = rate(abs(rpm)), abs(displacement)
+    far = min(size, v * max(0.0, t_high_s)) + guard
+    near = min(size, v * max(0.0, t_low_s - PATH_LAG_S)) - guard
+    return (near, far) if displacement >= 0 else (-far, -near)
 
 
 def guard_problem(change: int, t_low_s: float, t_high_s: float, displacement: int, rpm: int, guard: int = W0_GUARD):
@@ -212,6 +219,48 @@ def guard_problem(change: int, t_low_s: float, t_high_s: float, displacement: in
     if change < low or change > high:
         return "position change %d outside the path band [%d, %d] at %.3f..%.3f s" % (change, low, high, t_low_s, t_high_s)
     return None
+
+
+def signed_bounds(target: int) -> dict:
+    """W0b/W0c selection consequences: record 1 within its signed path, the
+    others (records 2-4 reachable, 5-16 checked anyway) within the table bound."""
+    out = table_bounds(0)
+    out[1] = (min(target, 0) - W0_GUARD, max(target, 0) + W0_GUARD)
+    return out
+
+
+def signed_verdict(trial, address, target) -> tuple:
+    """W0b/W0c: one run of ``target`` +-2 to standstill with the dead-man held:
+    no guard stop, no stop input, no excursion against the sign above +-2."""
+    if trial.get("refused"):
+        return "FAIL", "refused: %s" % trial["refused"]
+    r = (trial.get("results") or {}).get(address) or {}
+    change, expected = r.get("position_change"), (trial.get("expected") or {}).get(address)
+    problems = []
+    if expected != target:
+        problems.append("armed expected change %s is not %d" % (expected, target))
+    if r.get("outcome") != "attributed" or not r.get("running_observed"):
+        problems.append("outcome %s running %s" % (r.get("outcome"), r.get("running_observed")))
+    if r.get("stop_input_observed"):
+        problems.append("stop input seen at %s (dead-man lapse)" % r.get("stop_input_us"))
+    if r.get("further") == "seen":
+        problems.append("further start seen")
+    sign = 1 if target >= 0 else -1
+    against = [e["change"] for e in trial.get("timeline", [])
+               if e.get("address") == address and e.get("change") is not None and -sign * e["change"] > ENDPOINT_TOLERANCE]
+    if against:
+        problems.append("excursion against the sign: %s" % (max(against) if sign < 0 else min(against)))
+    for key in ("guard_stop", "continued_motion", "exception_stop"):
+        if trial.get(key):
+            problems.append("%s %s" % (key, trial[key]))
+    if change is None or abs(change - target) > ENDPOINT_TOLERANCE:
+        low16 = target & 0xFFFF
+        sixteen = low16 - 0x10000 if low16 & 0x8000 else low16
+        hint = " (the 16-bit decode %d)" % sixteen if change is not None and abs(change - sixteen) <= ENDPOINT_TOLERANCE else ""
+        problems.append("change %s, expected %d%s" % (change, target, hint))
+    if problems:
+        return "FAIL", "; ".join(problems)
+    return "PASS", "change %d of %d" % (change, target)
 
 
 def w0a_verdict(delta) -> tuple:
@@ -480,6 +529,30 @@ def arm_reads(live, address, record, group=False, layout="pin3"):
     return list(words), stops.position(s) if s else None
 
 
+# Wired bench 21 (2026-12-10_wb21_w0bc2): W0b on drives 1, 2 and 4 in one
+# session exhausted the 20000-record session evidence while restoring the third
+# table. Measured: writing a 16-record table took about 4500 records and its
+# restoration up to 240 records per field; B1 used 10323 records on one drive
+# and 18648 on two. The B1/W0b/W0c drive loop runs only when it fits.
+DRIVE_TABLE_RECORDS = 12000  # One drive's table write and restoration.
+DRIVE_TRIAL_RECORDS = 1500   # One trial, the layout restore and the return.
+RECORD_BYTES = 700           # About 600 bytes per session record were measured.
+
+
+def evidence_problem(args) -> str | None:
+    """Why the session evidence limits cannot hold the B1/W0b/W0c drive loop, or None."""
+    loop = [c for c in args.cases if CASES[c]["kind"] in ("deadman", "signed")]
+    if not loop:
+        return None
+    drives = len(set(args.drives or [args.address]))
+    need = drives * (DRIVE_TABLE_RECORDS + len(loop) * DRIVE_TRIAL_RECORDS)
+    if need > args.evidence_records or need * RECORD_BYTES > args.evidence_mib * 1024 * 1024:
+        return ("%s on %d drive(s) needs about %d evidence records (%.1f MiB); the limits are %d records and %d MiB: "
+                "run fewer drives per session or raise --evidence-records/--evidence-mib" %
+                ("/".join(loop), drives, need, need * RECORD_BYTES / 1048576, args.evidence_records, args.evidence_mib))
+    return None
+
+
 def headroom(live):
     """Wired bench 12 lesson: a trial starts only with evidence headroom left."""
     problem = bench_switch.headroom_problem(live.console)
@@ -706,11 +779,34 @@ def run_deadman(live, address, out):
     record 1 = +4000 at 60 rpm, pt2-deadman, one trigger with the dead-man lapse
     at 0.5 s, the layout restored (the stop released), return to the start."""
     out["address"] = address
+    headroom(live)  # Before the table, so a table is not written for a trial that cannot run.
     setup_table(live, address, 0, layout="pt2-deadman", record1=(B1_TARGET, B1_RPM))
     try:
         trial = pt_trial(live, 1, 0, [address], layout="pt2-deadman", lapse_at_s=B1_LAPSE_S)
         out["trial"] = trial
         out["verdict"] = deadman_verdict(trial, address)
+    finally:
+        restore_layout(live, address)
+    start = (out.get("trial") or {}).get("start", {}).get(address)
+    if start is not None and not out["trial"].get("refused"):
+        out["return"] = return_to(live, address, start)
+    return out
+
+
+def run_signed(live, address, out, target, rpm):
+    """W0b/W0c on one drive into ``out`` (kept if a later step raises): the table
+    with record 1 = ``target`` at ``rpm``, pt2-deadman with the dead-man held for
+    the whole run under the signed path guard, the layout restored, return to
+    the start."""
+    out.update(address=address, target=target, rpm=rpm)
+    headroom(live)  # Before the table, so a table is not written for a trial that cannot run.
+    setup_table(live, address, 0, layout="pt2-deadman", record1=(target, rpm))
+    window_ms = min(30000, int(abs(target) / rate(rpm) * 1000) + 10000)
+    try:
+        trial = pt_trial(live, 1, 0, [address], layout="pt2-deadman", bounds=signed_bounds(target), guard=(target, rpm),
+                         window_ms=window_ms)
+        out["trial"] = trial
+        out["verdict"] = signed_verdict(trial, address, target)
     finally:
         restore_layout(live, address)
     start = (out.get("trial") or {}).get("start", {}).get(address)
@@ -973,6 +1069,15 @@ def run_cases(live, args, cases):
                 trial = {}
                 out["trials"].append(trial)
                 run_deadman(live, address, trial)
+        elif kind == "signed":
+            for address in (args.drives or [args.address]):
+                trial = {}
+                out["trials"].append(trial)
+                prior = [t for t in (detail["cases"].get("W0b") or {}).get("trials", []) if t.get("address") == address]
+                if cid == "W0c" and prior and (prior[0].get("verdict") or ("FAIL",))[0] != "PASS":
+                    trial.update(address=address, skipped="W0b did not pass on this drive")
+                    continue
+                run_signed(live, address, trial, *case["record1"])
         elif kind == "regression":
             setup_table(live, args.address, 0)
             try:
@@ -1009,6 +1114,14 @@ def case_verdicts(run, cid, detail, error):
             "FAIL" if "FAIL" in values else "indeterminate"
         run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s delta %s order %s" % (
             t.get("address"), t.get("delta"), t.get("order")) for t in trials), ["pt.json"])
+        return
+    if kind == "signed":
+        values = [("NOT RUN", t["skipped"]) if t.get("skipped") else
+                  t.get("verdict") or ("FAIL", "not finished: %s" % (error or "no verdict")) for t in trials]
+        verdict = "PASS" if all(v[0] == "PASS" for v in values) else \
+            "FAIL" if any(v[0] == "FAIL" for v in values) else "NOT RUN"
+        run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s: %s" % (t.get("address"), v[1])
+                                                              for t, v in zip(trials, values)), ["pt.json"])
         return
     if kind == "deadman":
         values = [t.get("verdict") or ("FAIL", "not finished: %s" % (error or "no verdict")) for t in trials]
@@ -1080,7 +1193,7 @@ def plan(args, baseline, facts):
     for address in drives:
         for terminal in records.TERMINALS:
             write_list.append({"drive": address, "key": "io." + terminal, "index": None, "candidate": LAYOUT[terminal]})
-        if "B1" in args.cases:
+        if {"B1", "W0b", "W0c"} & set(args.cases):
             write_list.append({"drive": address, "key": "io.input-polarity", "index": None,
                                "candidate": POLARITY["pt2-deadman"]})
         write_list.append({"drive": address, "key": "drive.position-mode", "index": None, "candidate": 1})
@@ -1109,12 +1222,17 @@ def plan(args, baseline, facts):
                 "B1 pt2-deadman: io set input-polarity 8 (X3 = 0), interlocked bench on mosfet2, io set x3 5 (recorded "
                 "mapping), x1 14, x2 15, x0 12; arm segment x0 relative 1 pt2-deadman; renewals until 0.5 s, then the "
                 "lapse asserts the stop; restore X3 with mosfet2 on, polarity last",
+                "W0b/W0c pt2-deadman (signed candidate image, base commit and patch hash in the commit field): record 1 "
+                "= -200 at 60 rpm, then -70000 at 300 rpm, segment position 1 set target V (FC10 [0xFFFF,0xFF38], "
+                "[0xFFFE,0xEE90]); the dead-man renewed for the whole run; the signed path guard -> stop fast",
                 "relative runs: serial absolute move back to the trial start (300 rpm)",
                 "restoration: layout back (x0 first), then the plan: records, position mode, profile words"]
     bounds = {"subdivision": SUBDIVISION, "record_rpm_max": MAX_RPM, "relative_bound": REL_BOUND, "absolute_bound": ABS_BOUND,
               "w0_guard": W0_GUARD, "w0_path_lag_s": PATH_LAG_S, "settle_s": SETTLE_S, "trigger_width_ms": TRIGGER_WIDTH_MS,
               "b1": {"target": B1_TARGET, "rpm": B1_RPM, "lapse_s": B1_LAPSE_S, "deadman_hold_ms": velocity.DEADMAN_HOLD_MS,
                      "exposure": "the dead-man stops the drive when renewals stop (harness, link or controller failure)"},
+              "signed": {c: {"target": CASES[c]["record1"][0], "rpm": CASES[c]["record1"][1], "guard": W0_GUARD,
+                             "bounds_record1": list(signed_bounds(CASES[c]["record1"][0])[1])} for c in ("W0b", "W0c")},
               "exposure": "the path guard and every stop run in the harness: if the harness, link or controller fails, a "
                           "W0a run continues to its own end (+65536 at 300 rpm, about 13.2 s; or the swapped +1) and a "
                           "table run to its record's end (at most 3200 increments); D11"}

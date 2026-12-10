@@ -131,8 +131,9 @@ these points:
   record's bits. Records 1-8 only; 9-16 refuse `record_unreachable`. With
   `pt2-deadman` (wired bench 21) X1/X2 are PIN0/PIN1 (records 1-4) and X3 is
   a dead-man stop (5, polarity 1) held inactive by `mosfet2`.
-- **Execution checks.** The record's target is decoded at word order 0 and
-  must be non-negative; its speed must be nonzero and inside the position
+- **Execution checks.** The record's target is decoded at word order 0 as
+  two's complement (wired bench 21) and the expected displacement takes its
+  sign; its speed must be nonzero and inside the position
   speed limit (`record_rate_ceiling`); the endpoint (fresh position plus
   target) must be inside the native and bound soft limits.
 - **Relative only.** `absolute` refuses `pt_absolute_unresolved`: on

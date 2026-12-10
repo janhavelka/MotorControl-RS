@@ -8,14 +8,20 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from bench_probe import BenchError, Console, MAX_LINE, segment_arguments
 from bench_probe_test import check_fixture_routes
 rows=subprocess.check_output([sys.argv[1],"--segment-fixtures"],text=True,timeout=10).splitlines()
-assert len(rows)==18
+assert len(rows)==19  # 18 plus the signed PV speed update (wired bench 21 PV4).
 for row in rows:
     fixture=json.loads(row); r=fixture["record"]
     Console._check_driver(r,1,None,"segment")
     check_fixture_routes(r)
     assert len(row)<MAX_LINE
     kind={"position_segment":"position","speed_segment":"speed","segment_start_speed":"start"}[r["driver_group"]]
-    args=(kind,str(r["segment_index"]),"read") if r["driver_kind"]=="read" else (kind,str(r["segment_index"]),"set","value","60") if kind=="start" else (kind,str(r["segment_index"]),"set","speed","60","acceleration","90","deceleration","80")
+    speed="-30" if fixture["case"]=="signed_update" else "60"
+    args=(kind,str(r["segment_index"]),"read") if r["driver_kind"]=="read" else (kind,str(r["segment_index"]),"set","value","60") if kind=="start" else (kind,str(r["segment_index"]),"set","speed",speed,"acceleration","90","deceleration","80")
+    if fixture["case"]=="signed_update":
+        assert r["progress"][0][3]==0xFFE2 and r["progress"][0][6]==0xFFE2 and r["evidence"][0][5].startswith("010600C0FFE2")
+        try: Console._check_driver(r,1,(*args[:4],"30",*args[5:]),"segment")
+        except BenchError: pass
+        else: raise AssertionError("signed speed matched the positive command")
     Console._check_driver(r,1,args,"segment")
     for mutate in (lambda b:b.update(segment_index=0),lambda b:b.update(segment_index=17),lambda b:b.update(active_settings_known=True),lambda b:b.update(driver_group="io"),lambda b:b.update(execution_path="serial"),lambda b:b.update(echo_readback_policy=False) if b["driver_kind"]=="update" else b["observation"].update(raw=[0]*5)):
         broken=copy.deepcopy(r); mutate(broken)
@@ -30,7 +36,7 @@ for args in (("position","0","read"),("speed","17","read"),("start","1","set","v
     try: segment_arguments(args)
     except ValueError: pass
     else: raise AssertionError("invalid grammar")
-print("PASS: 18 actual segment core/console terminals and mutated correlation/evidence")
+print("PASS: 19 actual segment core/console terminals and mutated correlation/evidence")
 
 # Run the actual accepted/terminal/inspect/release transport, then check the
 # campaign's diagnostic mode without weakening the record correlation checks.

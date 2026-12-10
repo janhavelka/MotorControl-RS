@@ -2343,6 +2343,12 @@ void segmentFixtures() {
             while(c.state==ReadState::ACTIVE) consume(c,0);
             emit("stored_update",c);
             assert(Ess::prepareDriverSettings(c,target,101,r,p,200,10000)); consume(c,0); consume(c,1); emit("cancelled_readback",c);
+            if (group == Ess::DriverGroup::SPEED_SEGMENT && index == 1) { // Two's complement PV speed (wired bench 21 PV4).
+                r.segmentSpeed = -30; p.qualifiedSegment = r;
+                assert(Ess::prepareDriverSettings(c,target,101,r,p,200,10000));
+                while(c.state==ReadState::ACTIVE) consume(c,0);
+                emit("signed_update",c);
+            }
         }
     }
 }

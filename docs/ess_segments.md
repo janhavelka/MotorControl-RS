@@ -29,15 +29,16 @@ starting-speed read includes one word. No grouped write may span a reserved
 word, and no missing address is invented.
 
 The position target preserves both raw words and an unsigned assembled value
-only when the retained word order is established. Signed meaning and physical
-command scale remain separate qualifications. Each stored target pair has
+only when the retained word order is established; at order 0 the pair is two's
+complement ([wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)). Physical command scale remains a separate
+qualification. Each stored target pair has
 its own reviewed FC10 window `0x0060 + 6(n-1)/2`, promoted under D10 after
 wired bench 13 W0a (see [pair policy](ess_pair_writes.md)). The typed setter
 `segment position N set target VALUE` writes the target alone: one FC10 of
 the two words high word first, then a two-word FC03 readback, for
-0..`0x0FFFFFFF` at `0x0019` known 0 from a configuration read of the same
-target. A negative target is refused `unresolved` before TX (the sign witness
-W0b did not run); order 1 or an unknown order is refused `unsupported`; a
+-`0x0FFFFFFF`..`0x0FFFFFFF` (two's complement) at `0x0019` known 0 from a
+configuration read of the same target. A value outside that range is refused
+`invalid` before TX; order 1 or an unknown order is refused `unsupported`; a
 target combined with scalar fields is `invalid`. A five-word subset or whole
 record has no window, and two FC06 writes are not a substitute.
 
@@ -52,16 +53,24 @@ when it executes a segment, and the p75 example is not a measurement. Wired
 bench 13 W0a (19 November 2026) then measured the word order: record 1 =
 [`0x0001`,`0x0000`] started through its PT trigger moved +65538, +65536 and
 +65536 on drives 1, 2 and 4 (swapped words would have moved +1). Both runs
-wrote through the wired bench 10 experiment route, since removed; caps report
-`segment_pulse_writes` true and `segment_pulse_claim` `order_0_non_negative`.
+wrote through the wired bench 10 experiment route, since removed. Wired bench
+21 W0b and W0c (10 December 2026) measured the sign on drives 1, 2 and 4:
+record 1 = [`0xFFFF`,`0xFF38`] moved -201, -200 and -200, and
+[`0xFFFE`,`0xEE90`] moved -70002, -70001 and -70001 (a 16-bit decode would
+give -4464). Caps report `segment_pulse_writes` true and `segment_pulse_claim`
+`order_0_signed`.
 
 PT positioning speed is documented as 0–3000 r/min and native ramp words as
-0–2000 ms. The PV page describes signed speed, while its appendix range is
-printed ambiguously as `-3000 -3000`. Shared starting speed is documented as
--180–180 rpm. Negative wire encoding is not established by these prose
-ranges. Retain raw negative/unknown observations; do not infer two's complement
-or use a contradictory default as an acceleration conversion. Native time
-parameters remain distinct from physical acceleration.
+0–2000 ms; the setter refuses a negative PT speed. The PV page describes signed
+speed, while its appendix range is printed ambiguously as `-3000 -3000`. A PV
+speed is 16-bit two's complement within -3000..3000 (wired bench 21 PV4: record
+2 at -30 rpm, word `0xFFE2`, ran in reverse at the +30 rpm magnitude within
+5 % on drives 1, 2 and 4); caps report `negative_pv_speed` `twos_complement`.
+Shared starting speed is documented as -180–180 rpm; its negative encoding is
+not measured and negative values stay `SEGMENT_SIGN_UNRESOLVED`
+(`negative_segment_speed_encoding` `start_speed_unresolved`). Do not use a
+contradictory default as an acceleration conversion. Native time parameters
+remain distinct from physical acceleration.
 
 ## Configuration and uncertainty
 
@@ -203,7 +212,7 @@ reason ([CLI contract](cli_contract.md#pt-records-wired-bench-13)): the
 trigger terminal holds 12 and the other three terminals hold PIN0–PIN2 (14, 15,
 16) once each, with no PIN3; polarity 0 on the selectors; a fresh `0x0050` that
 matches the request; the fresh input status shows the record's PIN bits; a
-fresh checked read of that record at word order 0 with a non-negative target;
+fresh checked read of that record at word order 0 (a signed target);
 the speed inside the execution rate ceiling; the endpoint inside
 ±`0x0FFFFFFF`, the axis native limits and bound soft limits; the same stop,
 limit, alarm, release, motion and FINITE_MOVE input-record checks as a
@@ -265,8 +274,9 @@ at +1500 and +1445 with no further start; the selector outputs went off with
 `motor_stop`. P9: drives 1, 2 and 4 with one selector state and one edge per
 record each reached their own table (+400·N, +200·N, +300·N), 8 × 3 within ±1.
 P10: `group stop fast` 0.6 s into record 8 stopped all three (+936, +1416,
-+1909), no further start, outputs off. Not run: W0b (sign), P4, P6 (second
-edge during a run), P7, P11 (negative targets) and drive 2's negative table.
++1909), no further start, outputs off. Not run there: W0b (sign, run in
+wired bench 21), P4, P6 (second edge during a run), P7, P11 (negative targets)
+and drive 2's negative table (both moved to wired bench 21 phase D).
 These results are for this fixture and firmware, free shafts and the recorded
 images only.
 
@@ -289,8 +299,8 @@ writes nothing; it needs a fresh `driver read` (`0x0051`), a fresh
 FINITE_MOVE record with triggers inhibited on every terminal holding 7-17, the
 soft limits known disabled and no stop or limit input active. The record's
 speed must be nonzero and within the input velocity limit (60 rpm, also while
-raised); a negative word refuses `record_sign_unqualified` (negative PV stays
-unsupported: the experiment route of prompt 14 item 6 was not built). The
+raised); a negative word runs in reverse, function 13 following the sign
+(p18-19, wired bench 21 PV4). The
 group form is not delivered. With `0x0051` = 0 the run lasts the trigger
 width; with `0x0051` = 1 it lasts until a stop, so an edge-mode arm is admitted
 only in `pv2-deadman` (`pv_edge_needs_deadman` otherwise). `pv-pt-mix` needs
@@ -305,8 +315,8 @@ within 1 %). In edge mode a 50 ms and a 3000 ms trigger each started a run
 that went on until the prepared stop (1.16 s and 4.17 s, PV3), and in the
 `pv2-deadman` layout the dead-man lapse at 0.5 s ended a run of record 2 at
 30 rpm 0.92 s after the ON, before the prepared stop at 2.08 s (R6). Not run:
-a PIN change during a held run (PV2), negative PV words (PV4), the p29 mixed
-PV/PT method (PV5) and a shared three-drive run (PV6).
+a PIN change during a held run (PV2), the p29 mixed PV/PT method (PV5) and a
+shared three-drive run (PV6). Negative PV words (PV4) passed in wired bench 21.
 
 The current [bench evidence](archive/reports/ess_release_16_2026-10-04.json) reads
 position, speed and shared starting-speed records 1 and 16, preserving raw

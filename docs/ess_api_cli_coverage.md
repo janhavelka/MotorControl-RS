@@ -43,7 +43,7 @@ The checked inventory retains 221 records/242 words, 135 choices, 55 producing
 operation rows and four named gaps. It accounts for 201 implemented reads and
 zero missing readable-record implementations; 190 implemented writes, zero missing writes, three partial
 write registers and no guarded pair write (wired bench 10 promoted the two soft-limit pairs and
-wired bench 13 W0a the sixteen stored PT targets, non-negative only). Sixteen reserved records and two
+wired bench 13 W0a the sixteen stored PT targets, signed by wired bench 21). Sixteen reserved records and two
 unspecified-access records remain visible. Choice totals are 121 implemented
 (including twelve decoders), 12 unimplemented/unresolved, one unsupported and
 one no-operation value. These counts are implementation accounting, not full

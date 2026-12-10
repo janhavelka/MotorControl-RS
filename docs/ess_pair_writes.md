@@ -10,8 +10,9 @@ and, under decision D10, promoted the two soft-limit pairs to reviewed FC10
 windows and admitted a nonzero home offset for method 35 with auxiliary 6.
 Wired bench 13 (19 November 2026) measured the stored-target word order with
 its W0a witness and, under D10, promoted the sixteen stored target pairs for
-non-negative targets at `0x0019=0`. No guarded pair setter remains; negative
-stored targets stay refused (sign unmeasured). Source facts remain in
+targets at `0x0019=0`; wired bench 21 (10 December 2026) measured the sign
+with W0b and W0c, so the setter takes signed targets. No guarded pair setter
+remains. Source facts remain in
 [the register ledger](reference/ess_rs_registers.json); operational availability
 remains in [the operation inventory](reference/ess_rs_operations.json).
 
@@ -29,7 +30,7 @@ visually checked for this review. DM-PR pages 80 onward supply no ESS aliases.
 | `0x0031/6` | Homing method, two speeds, ramp and offset pair | p20 |
 | `0x0037/2` | Positive software limit pair | p73; measured at `0x0019=0` (wired bench 10 P1, P4, E3, decision D10) |
 | `0x0039/2` | Negative software limit pair | p73; measured at `0x0019=0` (wired bench 10 P1, P4, E3, decision D10) |
-| `0x0060 + 6(n-1)/2`, n = 1..16 | Stored position target pair of record n | p22, p30, p75; storage measured on wired bench 10 (P2, P4), order 0 on wired bench 13 W0a (decision D10); non-negative targets only |
+| `0x0060 + 6(n-1)/2`, n = 1..16 | Stored position target pair of record n | p22, p30, p75; storage measured on wired bench 10 (P2, P4), order 0 on wired bench 13 W0a (decision D10); two's complement on wired bench 21 W0b/W0c |
 
 These are exact reviewed transactions, not a device-wide maximum or permission
 for their subsets. In particular `0x0035/2`, a combined four-word limit span
@@ -118,8 +119,17 @@ Wired bench 13 W0a (19 November 2026, model `0x4EEA`, firmware `0x0029`, X0
 assigned function 12) wrote record 1 = [`0x0001`,`0x0000`] and started it
 through its PT trigger on drives 1, 2 and 4: the drives moved +65538, +65536
 and +65536 position increments. Swapped words would have moved +1. So the
-stored target's high word is at the lower address at `0x0019=0`. The sign
-witness W0b did not run; a negative stored target is unmeasured and refused.
+stored target's high word is at the lower address at `0x0019=0`.
+
+### Measured on wired bench 21
+
+Wired bench 21 W0b and W0c (10 December 2026, same model and firmware, the
+`pt2-deadman` layout with a dead-man stop on X3) wrote record 1 =
+[`0xFFFF`,`0xFF38`] (-200) and then [`0xFFFE`,`0xEE90`] (-70000) and started
+each through its PT trigger on drives 1, 2 and 4: -201, -200 and -200, then
+-70002, -70001 and -70001 increments. A 16-bit low-word decode would have
+moved -4464 for the second. So the stored target is two's complement at
+`0x0019=0` ([report](reports/2026-12-10_wired_bench_21_signed_records.md)).
 
 Atomicity, rollback and partial-failure behavior of every FC10 window remain
 undocumented and unmeasured.
@@ -139,10 +149,10 @@ configurable word order with the p75 worked example at `0x0019=0`. The p75
 example (100000 = `0x0001`/`0x86A0`) documents order 0 but is not a
 measurement. Wired bench 10 measured storage of every pair (P2-P4) and wired
 bench 13 W0a the drive's word order (above). Each pair has its own reviewed
-FC10 window, promoted under D10 for non-negative targets at `0x0019=0`; the
-typed setter is `segment position N set target VALUE`
-([segments](ess_segments.md)). Order 1, an unknown order and negative targets
-are refused before TX. A five-word parameter subset or six-word record still
+FC10 window, promoted under D10 at `0x0019=0` and signed by wired bench 21
+(-`0x0FFFFFFF`..`0x0FFFFFFF`); the typed setter is
+`segment position N set target VALUE` ([segments](ess_segments.md)). Order 1,
+an unknown order and values outside that range are refused before TX. A five-word parameter subset or six-word record still
 cannot be inferred from its readable/writable catalogue entries.
 
 | Segment | Target pair | Reserved record word | Appendix evidence |
@@ -241,7 +251,7 @@ offsets +500 and -500 to the offset, and saw `driver experiment` refused
 `unsupported` before TX. Wired bench 11 admitted soft-limit enable, wired
 bench 12 the auxiliary choices of the moving methods and wired bench 13 W0a
 the stored-target word order. Still open: order 1 after a save and restart
-(prompt 17) and negative stored targets (W0b did not run). An analyzer is not an admission
+(prompt 17). Negative stored targets were measured in wired bench 21. An analyzer is not an admission
 requirement. A separate parameter-only experiment may examine the already
 reviewed `0x0024/2` parameter on the
 identified firmware, with exclusive bus ownership, checked software TX/RX/DE timing

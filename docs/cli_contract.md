@@ -671,7 +671,7 @@ Typed settings validate the complete candidate before writes and retain ACK,
 readback, partial progress and uncertain effects separately. Matching stored
 readback does not manufacture a missing acknowledgement or establish physical
 activation. The soft-limit pairs (wired bench 10) and the stored PT targets
-(wired bench 13, non-negative only) have typed pair setters; no guarded pair
+(wired bench 13, signed since wired bench 21) have typed pair setters; no guarded pair
 setter remains. I/O `none` means documented
 function zero; unconnected wiring never implicitly disables an input, limit or
 stop. Settings do not invent torque/current modes or external triggers.
@@ -1230,7 +1230,6 @@ from one check, with `refused_address` the deciding drive:
 | `pin_levels` | The fresh input status does not show the record's PIN bits |
 | `record_stale` | No fresh checked read of that record (`segment position N read [ADDRESS]`; a group member uses its own per-member read) |
 | `word_order_unqualified` | `0x0019` is not known 0 |
-| `record_sign_unqualified` | The stored target is negative (sign not measured) |
 | `record_speed_zero` | The record's speed is 0 |
 | `record_rate_ceiling` | The speed exceeds the position speed limit min(2000, 3,000,000 / subdivision) rpm; storage still admits 0..3000 |
 | `endpoint_outside_limits` | The endpoint (position plus target) leaves ±`0x0FFFFFFF` or the axis native limits |
@@ -1341,7 +1340,7 @@ words come from a fresh `velocity read`, a PV record from a fresh
 `function_not_8_9_10`, `function_not_13`, `selector_layout`,
 `selector_polarity`, `pv_trigger_mode_unknown`, `record_unreachable`,
 `pin_levels`, `velocity_read_stale`, `record_stale`,
-`record_sign_unqualified` (a negative PV word), `speed_zero`,
+`speed_zero`,
 `ramp_out_of_range`, `outside_velocity_limits` (above 60 rpm, also while
 raised), `pv_edge_needs_deadman` (`0x0051` = 1 outside the `pv2-deadman`
 layout: an edge-started run ends only with a stop), `pv_pt_mix_needs_edge_mode`
@@ -1354,7 +1353,7 @@ selectors, a held dead-man) under the PT rules. Members add `layout`,
 `0x001D/3` words (velocity) and `record_words` the record's speed and ramps
 (PV). `caps` adds `velocity_limits` (route, source, envelope, legacy values,
 `cell_max_duration_ms`, promoted count), `jog_setter`, `pv_layouts`,
-`negative_pv_speed` `unsupported`, `input_start_kinds`
+`negative_pv_speed` `twos_complement` (wired bench 21 PV4), `input_start_kinds`
 `["position","segment","velocity","pv"]` and functions `[7,8,9,10,12,13]`;
 `external_jog` left `velocity_unsupported`.
 
@@ -1488,14 +1487,18 @@ home METHOD SEARCH RETURN RAMP zero|OFFSET [address]
   `home_offset` `order_0_method_35_auxiliary_6_moving_any_auxiliary`. Since
   wired bench 13 it reports `segment_pulse_writes` true, `segment_pulse_claim`
   `order_0_non_negative` and `segment_arm` `pt_records_1_8_three_selectors`.
+  Since wired bench 21 `segment_pulse_claim` is `order_0_signed` and
+  `negative_segment_speed_encoding` is `start_speed_unresolved`; a negative
+  stored target or PV speed is no longer refused.
 - `driver experiment` (command `driver-experiment`), the wired bench 10
   stored-target experiment route of `MOTORCONTROLRS_WB10_EXPERIMENT` images,
   was removed when wired bench 13 promoted the stored targets
   ([experiment windows](ess_pair_writes.md#experiment-windows-removed)). Every
   image refuses each form `unsupported` before TX. Stored targets use
   `segment position N set target VALUE` ([segments](ess_segments.md)): the
-  target alone, one FC10 and a two-word FC03, 0..`0x0FFFFFFF` at `0x0019`
-  known 0; negative `unresolved`, order 1 `unsupported`, combined `invalid`.
+  target alone, one FC10 and a two-word FC03, -`0x0FFFFFFF`..`0x0FFFFFFF`
+  (two's complement, wired bench 21) at `0x0019` known 0; outside that range
+  `invalid`, order 1 `unsupported`, combined `invalid`.
 
 ### Limit inputs and soft limits (wired bench 11)
 

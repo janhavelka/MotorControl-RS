@@ -12,7 +12,7 @@ retain successful and failed experiments.
 | Area | Current implementation | Evidence boundary |
 | --- | --- | --- |
 | Portable core | Exact units/coordinates, typed targets and checked ESS and LC57BK FC03/06/10 codecs | No framework, transport, clock, heap or retry ownership |
-| Bounded operations | Typed reads/settings, actions, relative/absolute/wrapped position, finite velocity, homing 1-14/17-30/33-35, discovery and explicit communication/persistence sequences | Unsupported and unresolved operations fail explicitly; four native-family gaps remain; stored PT targets accept non-negative values only |
+| Bounded operations | Typed reads/settings, actions, relative/absolute/wrapped position, finite velocity, homing 1-14/17-30/33-35, discovery and explicit communication/persistence sequences | Unsupported and unresolved operations fail explicitly; four native-family gaps remain; stored PT records run relative only |
 | Application reference | Cooperative owner, retained results, immutable deadlines, urgent stop, runner/capture, ordinary API/console and passive traffic observation | Software timing observations do not establish exact wire timing; no uncertain write replay |
 | Groups and terminal commissioning | Up to 15 independent member requests, checked staging, per-terminal I/O facts and shared finite-move rules | Three-drive unicast evidence with wired inputs and outputs (wired bench 05-09, 13, 19); independent start timing remains unmeasured |
 | Consumers and tooling | Shared Arduino/native ESP-IDF S3 application, S2 compile-only fixtures, strict host tools, source/install packages and CI | S3 functional evidence belongs to the exact tested image, motor and fixture; S2 hardware is unqualified |
@@ -48,7 +48,7 @@ relay/MOSFET fixture on inputs X0-X3 and drive 4's Y0 ([bench I/O](bench_io.md))
 - **Wired bench 01-20** (18-26 November, unattended under D15): wired inputs
   and outputs, stop and release inputs, input-started motion on one and three
   drives, limit inputs and soft limits, switch homing with host-driven
-  switches, PT records (word order 0, non-negative targets), velocity, JOG and
+  switches, PT records (word order 0, signed targets), velocity, JOG and
   PV, control and tuning, alarms, link loss, and the K1 soak of 8.53 h with no
   anomaly. Status per prompt is in the [set README](prompts/ess_wired_bench/README.md#status).
 - **Owner sessions** on [4](reports/2026-12-04_owner_session.md),
@@ -70,7 +70,7 @@ bench without the owner.
 
 | Block | Prompts | State |
 | --- | --- | --- |
-| 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Ready: a two-selector PT layout gives X3 to a dead-man stop, which COMMON's W0b safeguard needs |
+| 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Promoted (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; the signed cases of 13 and 14 (P11, P9s, P3s, PV3n) follow on the promoted image |
 | 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Software complete; bench G2 waits for the bench to return to baseline after the owner's attended session |
 | 3. Cleanup and complexity reviews | [Standalone 17](prompts/standalone/17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | After block 2 |
 | 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |
@@ -81,8 +81,8 @@ bench without the owner.
 | 9. Lichuan TLO57R / TLC57R | [Stages 07-12](prompts/lichuan_tl57_rs485/README.md) | Software stages are ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
-Block 1 is the next work on the current setup. It removes the "non-negative
-stored PT targets" limit if every drive passes. Block 2's software is done;
+Block 1 removed the "non-negative stored PT targets" limit on 10 December
+2026; its promoted-image cases finish it. Block 2's software is done;
 its bench G2 run follows the owner's attended session.
 
 ### Lichuan profiles

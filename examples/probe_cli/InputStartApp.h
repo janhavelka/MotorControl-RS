@@ -12,7 +12,7 @@
 //   trigger terminal holds 12 and the other three hold PIN0..PIN2 (14-16); the
 //   fresh input status shows the PIN levels of RECORD (held by their own bench
 //   outputs, set before the arm); a fresh read of that record (speed, ramps,
-//   target pair decoded at word order 0, the promoted non-negative claim), its
+//   target pair decoded at word order 0 as two's complement, wired bench 21), its
 //   speed inside the position rate ceiling, the endpoint inside the native and
 //   bound soft limits, and the same stop/limit/soft-limit rules as a move. The
 //   contexts arm at once (DISPLACEMENT, 0x0050 = 0 read fresh). At the trigger
@@ -356,7 +356,6 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
     if (!ESS::decodeInt32(f.words + 3, 2, ESS::WordOrder::HIGH_WORD_FIRST, f.target)) {
         reason = "record_stale"; return Probe::Action::UNAVAILABLE;
     }
-    if (f.target < 0 && !Probe::INPUT_START_PT_SIGNED_TARGETS) { reason = "record_sign_unqualified"; return Probe::Action::UNSUPPORTED; }
     // Execution rate policy: a PT record is a drive positioning, so the serial
     // position ceiling applies (HW-14, docs/ess_position.md). Storage keeps 0..3000.
     const uint16_t speed = f.words[0];
@@ -613,9 +612,8 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
         reason = pv ? "record_stale" : "velocity_read_stale"; return Probe::Action::UNAVAILABLE;
     }
     f.rpm = static_cast<int16_t>(f.words[0]);
-    // Negative PV words are an unpromoted experiment (prompt 14 item 6); 0x001D
-    // is measured as two's complement (16 November 2026, drives 1, 2, 4).
-    if (pv && f.rpm < 0) { reason = "record_sign_unqualified"; return Probe::Action::UNSUPPORTED; }
+    // PV record speeds are 16-bit two's complement (wired bench 21 PV4), as
+    // 0x001D (16 November 2026, drives 1, 2, 4).
     if (!f.rpm) { reason = "speed_zero"; return Probe::Action::UNAVAILABLE; }
     if (f.words[1] > Probe::VELOCITY_MAX_RAMP_WORD || f.words[2] > Probe::VELOCITY_MAX_RAMP_WORD) {
         reason = "ramp_out_of_range"; return Probe::Action::UNAVAILABLE;

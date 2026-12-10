@@ -64,10 +64,10 @@ Use stop-then-move when the application can accept the pause. See the
 
 PT records are moves stored in the drive and chosen by an input. For example, a
 machine wants one record to move back 400 increments and another to go to
-coordinate +400 regardless of its current position. On the tested firmware,
-the bench has yet to observe which direction the drive moves for a
-negative target. The tested absolute setting still moved by the requested
-amount from its starting point during that power cycle.
+coordinate +400 regardless of its current position. On the tested firmware a
+negative stored target moves in reverse by its amount ([wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md), 10 December 2026),
+so reverse records are implemented. The tested absolute setting still moved by
+the requested amount from its starting point during that power cycle.
 
 - **Use the current nonnegative PT subset and ordinary serial moves for the
   reverse or absolute cases.** This uses the existing typed routes. It gives up
@@ -231,7 +231,7 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
 
 The inventory still has **four named native-family gaps**. No paired setter
 stays guarded: wired bench 10 promoted the two soft limits and wired bench 13
-W0a the sixteen stored PT targets (non-negative only). Their exact membership and source restrictions are maintained in
+W0a the sixteen stored PT targets (signed by wired bench 21). Their exact membership and source restrictions are maintained in
 [API coverage](ess_api_cli_coverage.md) and [paired writes](ess_pair_writes.md);
 the register catalogue alone is not semantic command coverage.
 
@@ -361,7 +361,7 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   Handed on: soft-limit enable (11); auxiliary 3 and other choices, switch
   methods with an offset, method 35 completion from a homed state (12); PT
   target promotion through W0 (13); order 1 after a save and restart (17).
-- [ ] Promote the sixteen stored PT target pairs. Storage is measured (wired
+- [x] Promote the sixteen stored PT target pairs. Storage is measured (wired
   bench 10 P2-P4). Implementation (wired bench 13): the sixteen windows are
   reviewed FC10 windows; `segment position N set target VALUE` writes the
   target alone at `0x0019` known 0, 0..`0x0FFFFFFF`; negative targets refused
@@ -370,11 +370,14 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   wrote the P1/P9 tables and the [0,5000] restoration on the production images
   and the records moved their written targets
   ([wired bench 13](reports/2026-11-19_wired_bench_13_pt_segments.md)). Open:
-  the sign. W0b did not run (D15: no drive-side stop on a free terminal), so
-  negative targets, drive 2's negative table and P11 wait for a free terminal
-  or a deliberate function-12 start path beyond an enabled soft limit.
-  [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) frees
-  X3 with a two-selector PT layout and owns this item.
+  the sign. W0b did not run in wired bench 13 (D15: no drive-side stop on a
+  free terminal). Signed ([wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md), 10 December 2026): the `pt2-deadman` layout
+  freed X3 for a dead-man stop; W0b (-200) moved -201, -200 and -200 and W0c
+  (-70000) -70002, -70001 and -70001 on drives 1, 2 and 4, so the target is
+  two's complement. Implementation: -`0x0FFFFFFF`..`0x0FFFFFFF` admitted,
+  outside refused `invalid` before TX, the arm and execution checks take the
+  sign. Open: P11 (negative tables) and the signed regressions in phase D of
+  that prompt.
 - [x] Admit soft-limit enable (`0x0018` = 1) in production (prompt 11).
   Implementation: done in [wired bench 11](reports/2026-11-19_wired_bench_11_limits.md): enable route from
   the application's own home 35 (`soft-limits`, `reference` facts), a checked
@@ -403,12 +406,12 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   no deliberate asymmetric order witness for `0x0024/25`; no dedicated pair
   restore route or application failed-restore test; at order 1 the standalone
   stage refuses `invalid` instead of `unsupported`.
-- [ ] W0b stored-target sign witness. Negative stored PT targets stay refused
-  until then. Not run in the 5 December owner session (fixture change). No
-  owner step is needed now: [wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md)
-  gives X3 to a dead-man stop with the `pt2-deadman` layout (RAM assignments).
+- [x] W0b stored-target sign witness. Not run in the 5 December owner session
+  (fixture change). [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md)
+  gave X3 to a dead-man stop with the `pt2-deadman` layout (RAM assignments).
   Implementation of the layout: done (10 December 2026, native and harness
-  tests). Hardware: B1 dead-man credit NOT RUN yet.
+  tests). Hardware ([wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)): B1 dead-man credit PASS; W0b and W0c PASS on drives
+  1, 2 and 4.
 - [x] Method 18's conflicting captions: implementation and bench evidence
   [standalone 05](reports/2026-12-01_standalone_05_homing.md) (1 December 2026). The firmware samples
   the positive limit; method 18 is implemented with function 2, no index.
@@ -1118,14 +1121,14 @@ more drives (now addresses 1, 2 and 4, star wiring).
   NOT RUN on 4 and 5 December: `arm segment ... absolute` is refused
   `pt_absolute_unresolved`, so it needs an experiment route first
   ([owner session](reports/2026-12-04_owner_session.md)). Open: negative
-  targets (W0b), P4, P6, P7.
+  targets (W0b, measured in wired bench 21), P4, P6, P7.
   Speed/JOG and PV part (wired bench 14,
   [report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)): `arm velocity
   xN` (8-10) and `arm pv xN RECORD LAYOUT` (13) on the selected axis; JOG+ and
   JOG- kept their direction for both signs, the speed input followed the sign,
   PV records 1-8 ran at their own speeds, edge PV ran until a stop, and the
-  dead-man layouts ended serial, JOG and edge-PV runs. Open: negative PV words
-  (PV4, now in [wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md)), a PIN change during a held run (PV2), the p29
+  dead-man layouts ended serial, JOG and edge-PV runs. Negative PV words ran in
+  reverse at their speed (PV4, [wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)). Open: a PIN change during a held run (PV2), the p29
   mixed method (PV5), group PV (PV6), JOG precedence (J4), PV3's second edge
   after `disarm` (an unarmed function 13 pulse has no named start member in the
   interlock) and the unreproduced first R5 no-start. Home (12) staging still

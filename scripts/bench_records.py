@@ -1756,6 +1756,9 @@ def write_call(field: dict, value, address: int, profile_words=None) -> tuple[st
             target = pair_value(value)
             return "segment", {"driver_args": ("position", index, "set", "target", str(target)), "address": address}, \
                 "segment position %s set target %d %d" % (index, target, address)
+        if parts == ["speed", "speed"] and type(value) is int and 0x8000 <= value <= 0xFFFF:
+            # A PV speed word is 16-bit two's complement (wired bench 21 PV4); the setter takes the signed rpm.
+            value = value - 0x10000
         if parts == ["start"]:
             return "segment", {"driver_args": ("start", index, "set", "value", str(value)), "address": address}, \
                 "segment start %s set value %s %d" % (index, value, address)
@@ -1889,7 +1892,10 @@ PAIR_ROUTES = {key: {"command": "driver set %s VALUE A" % key.split(".")[1],
                for key in ("drive.positive-limit", "drive.negative-limit")}
 # Wired bench 13 (W0a, D10): stored PT targets are promoted non-negative at word
 # order 0 through the typed setter (one FC10 of 0x0060 + 6(n-1), two words,
-# then a two-word readback). The 01 baseline [0, 5000] is non-negative.
+# then a two-word readback). The 01 baseline [0, 5000] is non-negative. From
+# image level 21 (the signed candidate, wired bench 21) a negative target takes
+# the same route; an image without the signed claim refuses it before TX.
+SIGNED_TARGET_IMAGE_LEVEL = 21
 PT_TARGET_ROUTE = {"command": "segment position N set target VALUE A",
                    "facts": "SEGMENT facts on X0-X3, fresh reads, stopped, 0x0019 known 0 (wired bench 13)",
                    "readback": "segment position N read", "order": None, "requires": "13"}
@@ -1936,7 +1942,8 @@ def plan_entry(baseline: dict, entry: dict, image_level: str, facts: dict, *, re
             "candidate": entry["candidate"], "target": new}
     route = field.get("restore") or (PAIR_ROUTES.get(field["key"]) if int(image_level) >= 10 else None) or \
         (PT_TARGET_ROUTE if field["key"] == "records.position.target" and int(image_level) >= 13 and
-         isinstance(new, list) and len(new) == 2 and pair_value(new) >= 0 else None) or \
+         isinstance(new, list) and len(new) == 2 and
+         (pair_value(new) >= 0 or int(image_level) >= SIGNED_TARGET_IMAGE_LEVEL) else None) or \
         (candidate_route(field["key"]) if int(image_level) >= int(CANDIDATE_IMAGE_LEVEL) else None)
     snapshot = snapshot_route(field["key"]) if route is None else None
     if route is None and snapshot and restore and (context or {}).get("snapshots") is not None:

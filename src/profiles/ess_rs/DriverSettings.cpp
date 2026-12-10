@@ -276,7 +276,9 @@ Status decode(const DriverEvidence* evidence, const ReadTarget& target, DriverGr
         for (uint8_t i = 0; i < values; ++i) {
             out.raw[i] = data[0][i + (group == DriverGroup::POSITION_SEGMENT ? 2 : 0)];
             const uint16_t maximum = group == DriverGroup::SEGMENT_START_SPEED ? 180 : i == 0 ? 3000 : 2000;
-            if (out.raw[i] <= maximum) out.knownFields |= bit(i, group);
+            // A PV speed is 16-bit two's complement (wired bench 21 PV4).
+            const bool signedSpeed = group == DriverGroup::SPEED_SEGMENT && i == 0 && static_cast<int16_t>(out.raw[i]) >= -3000;
+            if (out.raw[i] <= maximum || signedSpeed) out.knownFields |= bit(i, group);
         }
         if (group == DriverGroup::POSITION_SEGMENT) { out.raw[3] = data[0][0]; out.raw[4] = data[0][1]; }
         return Ok();
@@ -693,17 +695,14 @@ Status prepareDriverSettings(DriverContext& output, const ReadTarget& target, ui
     if (single && requested(request, 0) > (request.group == DriverGroup::POSITION_START_SPEED ? 3000 : 11))
         return invalid(DriverError::INVALID_CANDIDATE, "invalid native position start speed or homing auxiliary choice");
     if (segment && (!request.segmentIndex || request.segmentIndex > 16)) return invalid(DriverError::SEGMENT_INDEX, "segment index must be 1..16");
-    // Stored PT target (wired bench 13 W0a, D10): alone, one FC10 of its pair at
-    // word order 0, non-negative (the sign witness did not run).
+    // Stored PT target (wired bench 13 W0a, 21 W0b/W0c, D10): alone, one FC10 of
+    // its pair at word order 0, two's complement within +-0x0FFFFFFF.
     const bool ptTarget = segment && (request.fields & (1u << 22));
     if (ptTarget) {
         if (request.group != DriverGroup::POSITION_SEGMENT || request.fields != (1u << 22))
             return invalid(DriverError::INVALID_CANDIDATE, "a stored PT target is written alone");
-        if (request.segmentPulseTarget < 0)
-            return Status(Err::UNSUPPORTED, static_cast<int32_t>(DriverError::SEGMENT_SIGN_UNRESOLVED),
-                "negative PT targets are not promoted (sign witness not run)");
-        if (request.segmentPulseTarget > DRIVER_LIMIT_MAGNITUDE)
-            return invalid(DriverError::INVALID_CANDIDATE, "PT target outside 0..0x0FFFFFFF");
+        if (request.segmentPulseTarget < -DRIVER_LIMIT_MAGNITUDE || request.segmentPulseTarget > DRIVER_LIMIT_MAGNITUDE)
+            return invalid(DriverError::INVALID_CANDIDATE, "PT target outside -0x0FFFFFFF..0x0FFFFFFF");
         const RegisterDescriptor* pulses = positionSegmentRegister(request.segmentIndex, PositionSegmentField::PULSES);
         if (!pulses) return invalid(DriverError::SEGMENT_INDEX, "segment index must be 1..16");
         uint16_t words[2] = {};
@@ -716,11 +715,14 @@ Status prepareDriverSettings(DriverContext& output, const ReadTarget& target, ui
     if (segment) {
         const int32_t speed = request.group == DriverGroup::SEGMENT_START_SPEED ? request.segmentStartSpeed : request.segmentSpeed;
         const uint32_t speedBit = request.group == DriverGroup::SEGMENT_START_SPEED ? 1u << 21 : 1u << 18;
+        // PV speeds are 16-bit two's complement (wired bench 21 PV4); the PT speed
+        // is a magnitude and the start-speed sign is not measured.
         if ((request.fields & speedBit) && speed < 0) {
             if (request.group == DriverGroup::POSITION_SEGMENT) return invalid(DriverError::INVALID_CANDIDATE, "PT speed is nonnegative");
-            return Status(Err::UNSUPPORTED, static_cast<int32_t>(DriverError::SEGMENT_SIGN_UNRESOLVED), "negative segment speed encoding unresolved");
+            if (request.group == DriverGroup::SEGMENT_START_SPEED)
+                return Status(Err::UNSUPPORTED, static_cast<int32_t>(DriverError::SEGMENT_SIGN_UNRESOLVED), "negative segment start speed encoding unresolved");
         }
-        if (((request.fields & speedBit) && speed > (request.group == DriverGroup::SEGMENT_START_SPEED ? 180 : 3000)) ||
+        if (((request.fields & speedBit) && (speed > (request.group == DriverGroup::SEGMENT_START_SPEED ? 180 : 3000) || speed < -3000)) ||
             ((request.fields & (1u << 19)) && request.segmentAcceleration > 2000) ||
             ((request.fields & (1u << 20)) && request.segmentDeceleration > 2000))
             return invalid(DriverError::INVALID_CANDIDATE, "segment native value out of range");

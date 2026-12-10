@@ -33,10 +33,6 @@ constexpr uint8_t INPUT_START_PT_SELECTORS = 3; ///< PIN0..PIN2, functions 14..1
  * the trigger) plus the input delay up to 32.4 ms at filter 2 (wired bench 05)
  * and relay bounce, rounded up as the harness settle (prompt 13 Implement 5). */
 constexpr uint32_t INPUT_START_PT_PIN_HOLD_MARGIN_MS = 50;
-/** Stored PT target claim promoted by wired bench 13's W0 witness: word order 0
- * (0x0019 = 0, high word at the lower address) and non-negative targets. A
- * negative target (W0b sign witness not run) refuses the arm. */
-constexpr bool INPUT_START_PT_SIGNED_TARGETS = false;
 
 /** VELOCITY: functions 8, 9, 10 on the trigger terminal (stored 0x001D/3 words);
  * PV: function 13 with a named selector layout (stored speed record). */

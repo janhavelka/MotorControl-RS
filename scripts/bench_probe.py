@@ -983,7 +983,7 @@ def position_interrupt_arguments(tokens: tuple[str, ...]) -> int:
 DRIVER_FIELDS = ("direction", "subdivision", "word-order", "soft-limit", "over-limit", "interruption", "position-mode", "positive-limit", "negative-limit")
 DRIVER_REGISTERS = (0x10, 0x11, 0x19, 0x18, 0x17, 0x51, 0x50)
 PAIR_FIELDS = (128, 256)  # Soft-limit pairs 0x0037/2 and 0x0039/2 (wired bench 10, D10).
-PT_TARGET_FIELD = 1 << 22  # Stored PT target pair 0x0060 + 6(n-1)/2 (wired bench 13 W0a, D10): alone, order 0, >= 0.
+PT_TARGET_FIELD = 1 << 22  # Stored PT target pair 0x0060 + 6(n-1)/2 (wired bench 13 W0a, 21 W0b/W0c, D10): alone, order 0, signed.
 IO_FIELDS = ("input-polarity", "x0", "x1", "x2", "x3", "output-polarity", "y0", "y1", "custom")
 IO_REGISTERS = (0x40, 0x41, 0x42, 0x43, 0x44, 0x4B, 0x4C, 0x4D, 0x4F)
 CONTROL_FIELDS = ("algorithm", "encoder-resolution", "maximum-effective-current", "closed-maximum-current", "closed-base-current", "open-maximum-current", "lock-current", "lock-delay")
@@ -1633,7 +1633,9 @@ class Console:
             name = by_field[field][0]
             if restore_source: return True  # The pinned word, whatever its documented range.
             if single: return value <= single_maximum
-            if segment and name == "target": return True  # The high word of a non-negative target (checked below).
+            if segment and name == "target": return True  # The high word of the signed pair (checked below).
+            if group == "speed_segment" and name == "speed":  # 16-bit two's complement (wired bench 21 PV4).
+                return value <= 3000 or 0x10000 - 3000 <= value <= 0xFFFF
             if segment: return value <= (180 if name == "value" else 3000 if name == "speed" else 2000)
             if tuning:
                 minimum, maximum = TUNING_RANGES[group][names.index(name)]
@@ -1699,7 +1701,9 @@ class Console:
                     p["active_known"] is False and p["execution"] in ("not_transmitted", "acknowledged", "rejected", "unknown"), "progress values are invalid")
             require(legal(field, p["requested"]), "candidate is outside reviewed range")
             if parsed is not None and field not in pair_fields:
-                require(p["requested"] == parsed[by_field[field][0]], "requested value changed")
+                value = parsed[by_field[field][0]]
+                signed_speed = group == "speed_segment" and by_field[field][0] == "speed" and -3000 <= value < 0
+                require(p["requested"] == (value & 0xFFFF if signed_speed else value), "requested value changed")
             fields[field] = p
         require(sum(fields) == item["fields"], "selected field progress is missing")
         # Soft-limit pairs: both words per selected pair (wired bench 10).
@@ -1708,9 +1712,11 @@ class Console:
                                                     for r in pair_rows), "pair words are invalid")
         pairs = {r[0]: {"previous": r[1:3], "requested": r[3:5], "readback": r[5:7]} for r in pair_rows}
         require(set(pairs) == {f for f in fields if f in pair_fields}, "pair rows differ from the selected pairs")
-        if PT_TARGET_FIELD in fields:
-            require(set(fields) == {PT_TARGET_FIELD} and pairs[PT_TARGET_FIELD]["requested"][0] <= 0x0FFF,
-                    "a PT target is not alone or outside 0..0x0FFFFFFF")
+        if PT_TARGET_FIELD in fields:  # Two's complement at order 0 (wired bench 13 W0a, 21 W0b/W0c).
+            high, low = pairs[PT_TARGET_FIELD]["requested"]
+            target = (high << 16 | low) - (1 << 32 if high & 0x8000 else 0)
+            require(set(fields) == {PT_TARGET_FIELD} and -0x0FFFFFFF <= target <= 0x0FFFFFFF,
+                    "a PT target is not alone or outside -0x0FFFFFFF..0x0FFFFFFF")
         for field, words in pairs.items():
             p = fields[field]
             require(words["requested"][0] == p["requested"] and words["previous"][0] == p["previous"] and

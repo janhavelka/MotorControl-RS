@@ -190,6 +190,95 @@ class DeadmanTest(unittest.TestCase):
         self.assertTrue(all(e["candidate"] == 8 for e in entries))
 
 
+class SignedTest(unittest.TestCase):
+    """Wired bench 21 item 2: the signed path band, W0b/W0c verdicts and the signed route."""
+
+    def test_band_mirrors(self):
+        low, high = pt.path_band(1.0, 1.05, 65536, 300)
+        self.assertEqual(pt.path_band(1.0, 1.05, -65536, 300), (-high, -low))
+        self.assertEqual(pt.path_band(20, 20.1, -70000, 300), (-70000 - 400, -70000 + 400))
+        self.assertIsNone(pt.guard_problem(-4500, 1.0, 1.05, -70000, 300))
+        self.assertIsNotNone(pt.guard_problem(4500, 1.0, 1.05, -70000, 300))   # The wrong sign leaves the band.
+        self.assertIsNotNone(pt.guard_problem(-70500, 20, 20.1, -70000, 300))  # Overrun.
+        self.assertIsNone(pt.guard_problem(-200, 2.0, 2.05, -200, 60))
+
+    def test_bounds(self):
+        b = pt.signed_bounds(-70000)
+        self.assertEqual(b[1], (-70400, 400))
+        self.assertEqual(b[2], (-pt.REL_BOUND, pt.REL_BOUND))
+        self.assertIsNone(pt.selection_problem({**targets(), 1: -70000}, 0, 0, b))
+        self.assertIsNotNone(pt.selection_problem({**targets(), 1: -70000}, 0, 0, pt.signed_bounds(-200)))
+
+    def trial(self, target=-200, timeline=None, **result):
+        r = {"outcome": "attributed", "running_observed": True, "position_change": target, "further": "none_seen",
+             "stop_input_observed": False}
+        r.update(result)
+        return {"results": {1: r}, "expected": {1: target},
+                "timeline": timeline if timeline is not None else [{"address": 1, "change": 0}, {"address": 1, "change": -150}]}
+
+    def test_w0b(self):
+        self.assertEqual(pt.signed_verdict(self.trial(), 1, -200)[0], "PASS")
+        self.assertEqual(pt.signed_verdict(self.trial(position_change=-202), 1, -200)[0], "PASS")
+        for bad in (self.trial(position_change=-197), self.trial(stop_input_observed=True, stop_input_us=5),
+                    self.trial(further="seen"), self.trial(outcome="indeterminate"),
+                    self.trial(timeline=[{"address": 1, "change": 3}]), dict(self.trial(), guard_stop={"problem": "x"}),
+                    dict(self.trial(), continued_motion=[1]), dict(self.trial(), expected={1: 65336}),
+                    {"refused": "arm record_sign_unqualified"}):
+            self.assertEqual(pt.signed_verdict(bad, 1, -200)[0], "FAIL", bad)
+        self.assertEqual(pt.signed_verdict(self.trial(timeline=[{"address": 2, "change": 50}]), 1, -200)[0], "PASS")
+
+    def test_w0c_sixteen_bit_decode(self):
+        self.assertEqual(pt.signed_verdict(self.trial(-70000), 1, -70000)[0], "PASS")
+        verdict, note = pt.signed_verdict(self.trial(-70000, position_change=-4464), 1, -70000)
+        self.assertEqual(verdict, "FAIL")
+        self.assertIn("16-bit decode -4464", note)
+
+    def test_signed_target_route(self):
+        baseline = {"drives": {"1": {"fields": [{"key": "records.position.target", "index": 1, "register": 0x60,
+                                                 "read": "segment.position.1", "value": [0, 5000]}]}}}
+        entry = {"drive": 1, "key": "records.position.target", "index": 1, "candidate": [0xFFFF, 0xFF38]}
+        facts = {"1": {records.route_purpose("records.position.target"): {}}}
+        steps, refusal = records.plan_entry(baseline, entry, "21", facts, restore=False)
+        self.assertIsNone(refusal)
+        self.assertEqual(steps[0]["write"]["text"], "segment position 1 set target -200 1")
+        _, refusal = records.plan_entry(baseline, entry, "13", facts, restore=False)
+        self.assertIn("no ordinary setter", refusal["reason"])
+        self.assertEqual(records.write_call({"key": "records.position.target", "index": 1}, [0xFFFF, 0xFF38], 1)[2],
+                         "segment position 1 set target -200 1")
+        self.assertEqual(records.write_call({"key": "records.position.target", "index": 1}, [0xFFFE, 0xEE90], 1)[2],
+                         "segment position 1 set target -70000 1")
+        self.assertEqual(records.write_call({"key": "records.speed.speed", "index": 2}, 0xFFE2, 1)[2],
+                         "segment speed 2 set speed -30 1")
+        self.assertEqual(records.write_call({"key": "records.speed.speed", "index": 2}, 30, 1)[2],
+                         "segment speed 2 set speed 30 1")
+
+    def test_evidence_estimate(self):
+        class Args:
+            address, drives, cases, evidence_records, evidence_mib = 1, [1, 2, 4], ["W0b", "W0c"], 20000, 16
+        self.assertIn("raise --evidence-records", pt.evidence_problem(Args))  # The 2026-12-10_wb21_w0bc2 run.
+        Args.drives = [2]
+        self.assertIsNone(pt.evidence_problem(Args))
+        Args.drives, Args.cases = [2, 4], ["B1"]
+        self.assertIsNotNone(pt.evidence_problem(Args))  # B1 used 18648 of 20000 records on two drives.
+        Args.evidence_records, Args.evidence_mib = 40000, 32
+        self.assertIsNone(pt.evidence_problem(Args))
+        Args.cases = ["P1"]
+        Args.evidence_records = 2
+        self.assertIsNone(pt.evidence_problem(Args))  # Only the per-drive B1/W0b/W0c loop is estimated.
+
+    def test_cases(self):
+        self.assertEqual(pt.CASES["W0b"]["record1"], (-200, 60))
+        self.assertEqual(pt.CASES["W0c"]["record1"], (-70000, 300))
+        self.assertEqual([(t >> 16) & 0xFFFF for t in (-200, -70000)], [0xFFFF, 0xFFFE])
+        self.assertEqual([t & 0xFFFF for t in (-200, -70000)], [0xFF38, 0xEE90])
+
+    def test_plan_names_the_polarity(self):
+        class Args:
+            address, drives, cases, image_level = 1, [1, 2, 4], ["W0b", "W0c"], 21
+        entries = [e for e in plan_entries(Args) if e["key"] == "io.input-polarity"]
+        self.assertEqual(sorted(e["drive"] for e in entries), [1, 2, 4])
+
+
 def plan_entries(args):
     """plan()'s write list without a baseline (restoration_plan stubbed)."""
     saved = records.restoration_plan

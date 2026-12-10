@@ -58,8 +58,8 @@
   write, retrigger or retry.
 - Paired-value writes: the soft-limit pairs `0x0037/2` and `0x0039/2` (`driver
   set positive-limit|negative-limit`) and the sixteen stored PT target pairs
-  `0x0060 + 6(n-1)/2` (`segment position N set target VALUE`, non-negative only)
-  are reviewed FC10 windows. Each pair is written alone at word order 0 and read
+  `0x0060 + 6(n-1)/2` (`segment position N set target VALUE`, signed within
+  +-`0x0FFFFFFF` since wired bench 21) are reviewed FC10 windows. Each pair is written alone at word order 0 and read
   back. Measured high word first on three ESS23-RS20 drives. `driver experiment
   ...` is refused `unsupported` before TX.
 - Move and velocity observers read the inputs (`0x0008`) and end `STOP_INPUT`,
@@ -119,7 +119,15 @@
   `stop_input_observed`, `stop_input_us`) when a stop input of the arm's stop
   check reads active after the ON, and refuses an arm whose baseline shows it
   active. The trigger refuses L4 when a member's stop input reads active.
-  Bench B1 pending ([wired bench 21](docs/prompts/ess_wired_bench/21_signed_stored_records.md)).
+  Bench B1 passed ([wired bench 21](docs/reports/2026-12-10_wired_bench_21_signed_records.md)).
+- Signed stored records: stored PT targets take -`0x0FFFFFFF`..`0x0FFFFFFF`
+  (two's complement, outside refused `invalid`) and PV record speeds
+  -3000..3000. The arm and execution checks decode the sign; the
+  `record_sign_unqualified` refusals are removed. A negative START (start speed)
+  is still refused `SEGMENT_SIGN_UNRESOLVED`. `caps` reports
+  `segment_pulse_claim` `order_0_signed`, `negative_pv_speed` `twos_complement`
+  and `negative_segment_speed_encoding` `start_speed_unresolved`. Measured by
+  wired bench 21 W0b/W0c and PV4 on three ESS23-RS20 drives.
 - Standalone moves, velocity, group members and arms are refused before TX
   while an assigned limit, stop, emergency-stop or release input reads active;
   `enable` is refused while a release input is active. Stops are never refused

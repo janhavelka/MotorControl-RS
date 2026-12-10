@@ -122,8 +122,10 @@ void rangesAndPolicies() {
             }
             r.segmentSpeed=r.segmentStartSpeed=maximum+1; reject(r,prerequisites(r));
             r.segmentSpeed=r.segmentStartSpeed=2147483647; reject(r,prerequisites(r));
-            r.segmentSpeed=r.segmentStartSpeed=(-2147483647-1); reject(r,prerequisites(r),group==E::DriverGroup::POSITION_SEGMENT?Err::INVALID_CONFIG:Err::UNSUPPORTED);
-            r.segmentSpeed=r.segmentStartSpeed=-1; reject(r,prerequisites(r),group==E::DriverGroup::POSITION_SEGMENT?Err::INVALID_CONFIG:Err::UNSUPPORTED);
+            r.segmentSpeed=r.segmentStartSpeed=(-2147483647-1); reject(r,prerequisites(r),group==E::DriverGroup::SEGMENT_START_SPEED?Err::UNSUPPORTED:Err::INVALID_CONFIG);
+            r.segmentSpeed=r.segmentStartSpeed=-1;
+            if (group==E::DriverGroup::SPEED_SEGMENT) { auto c=update(r); assert(work(c).value==0xFFFF); }
+            else reject(r,prerequisites(r),group==E::DriverGroup::POSITION_SEGMENT?Err::INVALID_CONFIG:Err::UNSUPPORTED);
             r=request(group,index); auto p=prerequisites(r);
             p.externalTriggerInhibitedQualified=false; reject(r,p);
             p=prerequisites(r); p.triggerTarget.generation++; reject(r,p);
@@ -199,6 +201,32 @@ void progressAndFailure() {
     c=update(request(),false,230); ack(c); e=frame(c,rb,225);
     assert(E::advanceDriver(c,e,1000)&&c.state==ReadState::SUCCEEDED&&c.deadlineUs==230);
 }
+// Wired bench 21 PV4: a PV speed is one FC06 of a 16-bit two's complement word
+// within -3000..3000; the PT speed stays non-negative and a negative start
+// speed stays SEGMENT_SIGN_UNRESOLVED.
+void signedSpeeds() {
+    auto r = request(E::DriverGroup::SPEED_SEGMENT, 2);
+    for (int32_t value : {int32_t(-30), int32_t(-3000), int32_t(3000)}) {
+        r.segmentSpeed = value; auto c = update(r); const auto w = work(c);
+        // Record 2 speed: 01 06 RR RR VV VV + CRC.
+        std::vector<uint8_t> bytes = {1, 6, uint8_t(w.reg >> 8), uint8_t(w.reg), uint8_t(uint16_t(value) >> 8), uint8_t(uint16_t(value))};
+        crc(bytes); assert(w.write && w.function == 6 && std::vector<uint8_t>(w.bytes, w.bytes + w.length) == bytes);
+        ack(c); supply(c, reply({uint16_t(value)})); assert(c.state == ReadState::SUCCEEDED);
+    }
+    const auto refused = [](const E::DriverRequest& q, Err code, E::DriverError detail, const char* message) {
+        E::DriverContext c; c.operationId = 999; Saved<E::DriverContext> saved(c);
+        const auto status = E::prepareSegmentSettings(c, target(), 12, q, prerequisites(q), 200, 9000);
+        assert(!status && status.code == code && status.detail == static_cast<int32_t>(detail) && !std::strcmp(status.msg, message));
+        saved.check(c);
+    };
+    for (int32_t value : {int32_t(-3001), int32_t(3001)}) {
+        r.segmentSpeed = value; refused(r, Err::INVALID_CONFIG, E::DriverError::INVALID_CANDIDATE, "segment native value out of range");
+    }
+    auto pt = request(E::DriverGroup::POSITION_SEGMENT, 2); pt.segmentSpeed = -1;
+    refused(pt, Err::INVALID_CONFIG, E::DriverError::INVALID_CANDIDATE, "PT speed is nonnegative");
+    auto start = request(E::DriverGroup::SEGMENT_START_SPEED, 2); start.segmentStartSpeed = -1;
+    refused(start, Err::UNSUPPORTED, E::DriverError::SEGMENT_SIGN_UNRESOLVED, "negative segment start speed encoding unresolved");
+}
 void admissionPrecedence() {
     auto r = request(); auto p = prerequisites(r);
     auto c = update(r); const Saved<E::DriverContext> retained(c);
@@ -221,8 +249,9 @@ void admissionPrecedence() {
     p.externalTriggerInhibitedQualified = true;
     refuse(Err::INVALID_CONFIG, E::DriverError::TRIGGER_POLICY_REQUIRED, "qualified segment values differ from candidate");
 }
-// Wired bench 13 W0a (D10): the stored PT target is one FC10 of its pair at word
-// order 0 then a two-word readback; only non-negative targets (no sign witness).
+// Wired bench 13 W0a and 21 W0b/W0c (D10): the stored PT target is one FC10 of
+// its pair at word order 0 then a two-word readback, two's complement within
+// +-0x0FFFFFFF.
 E::DriverRequest targetRequest(int64_t value, uint8_t index = 3) {
     E::DriverRequest r; r.group = E::DriverGroup::POSITION_SEGMENT; r.segmentIndex = index; r.configurationGeneration = 17;
     r.fields = field(E::DriverField::SEGMENT_PULSE_TARGET); r.segmentPulseTarget = value; return r;
@@ -247,21 +276,32 @@ void ptTargets() {
     c = update(r, true); e = frame(c, ackFrame, c.servicedUs + 2); e.transport.txAccepted = 13;
     assert(E::advanceDriver(c, e, c.servicedUs + 4)); supply(c, reply({0x86A0, 0x0001}));
     assert(c.outcome == E::DriverOutcome::READBACK_MISMATCH && c.uncertain);
-    // Bounds of the promoted claim: 0 and 0x0FFFFFFF admitted, above refused, negative unsupported.
-    for (int64_t value : {int64_t(0), int64_t(E::DRIVER_LIMIT_MAGNITUDE)}) { auto ok = update(targetRequest(value, 16)); (void)ok; }
-    { // Range refusal from the exact out-of-range request, so no binding mismatch can decide it.
-        const auto above = targetRequest(int64_t(E::DRIVER_LIMIT_MAGNITUDE) + 1);
+    // Bounds of the promoted claim: +-0x0FFFFFFF admitted as two's complement words.
+    struct Words { int64_t value; uint16_t high, low; };
+    for (const Words t : {Words{0, 0, 0}, Words{E::DRIVER_LIMIT_MAGNITUDE, 0x0FFF, 0xFFFF}, Words{-200, 0xFFFF, 0xFF38},
+                          Words{-70000, 0xFFFE, 0xEE90}, Words{-int64_t(E::DRIVER_LIMIT_MAGNITUDE), 0xF000, 0x0001}}) {
+        // Record 1 = 0x0060: 01 10 00 60 00 02 04 HH HH LL LL + CRC.
+        auto ok = update(targetRequest(t.value, 1)); const auto x = work(ok);
+        std::vector<uint8_t> bytes = {1, 0x10, 0x00, 0x60, 0x00, 0x02, 0x04, uint8_t(t.high >> 8), uint8_t(t.high), uint8_t(t.low >> 8), uint8_t(t.low)};
+        crc(bytes); assert(x.write && std::vector<uint8_t>(x.bytes, x.bytes + x.length) == bytes);
+    }
+    // Outside +-0x0FFFFFFF: refused before TX from the exact request, outputs unchanged.
+    for (int64_t value : {int64_t(-2147483647 - 1), -int64_t(0x10000000), int64_t(0x10000000)}) {
+        const auto outside = targetRequest(value);
         E::DriverContext c; c.operationId = 999; Saved<E::DriverContext> saved(c);
-        const auto status = E::prepareSegmentSettings(c, target(), 12, above, prerequisites(above), 200, 9000);
+        const auto status = E::prepareSegmentSettings(c, target(), 12, outside, prerequisites(outside), 200, 9000);
         assert(!status && status.code == Err::INVALID_CONFIG &&
                status.detail == static_cast<int32_t>(E::DriverError::INVALID_CANDIDATE) &&
-               !std::strcmp(status.msg, "PT target outside 0..0x0FFFFFFF"));
+               !std::strcmp(status.msg, "PT target outside -0x0FFFFFFF..0x0FFFFFFF"));
         saved.check(c);
+        E::PreparedDriver none; assert(!E::nextDriver(c, 200, none)); // Nothing to transmit.
     }
-    reject(targetRequest(-200), prerequisites(targetRequest(-200)), Err::UNSUPPORTED);
-    // Word order 1 or unknown: refused before TX; order 1 is never promoted.
-    auto p = prerequisites(r); p.wordOrder = E::WordOrder::LOW_WORD_FIRST; reject(r, p, Err::UNSUPPORTED);
-    p = prerequisites(r); p.wordOrderKnown = false; reject(r, p, Err::UNSUPPORTED);
+    // Word order 1 or unknown: refused before TX for either sign; order 1 is never promoted.
+    for (const auto& candidate : {r, targetRequest(-200)}) {
+        auto p = prerequisites(candidate); p.wordOrder = E::WordOrder::LOW_WORD_FIRST; reject(candidate, p, Err::UNSUPPORTED);
+        p = prerequisites(candidate); p.wordOrderKnown = false; reject(candidate, p, Err::UNSUPPORTED);
+    }
+    auto p = prerequisites(r);
     // Still the segment trigger policy: no inhibition, no write.
     p = prerequisites(r); p.externalTriggerInhibitedQualified = false; reject(r, p);
     // The qualified candidate must be this target: qualifying A never admits B.
@@ -312,8 +352,14 @@ void readFailuresAndLifetime() {
         if(failure==4) { bad[1]=4; bad.resize(bad.size()-2); crc(bad); }
         supply(c,bad); assert(c.state==ReadState::FAILED&&!E::getSegment(c,out)); saved.check(out);
     }
-    c=read(E::SegmentKind::SPEED); supply(c,reply({0xFFFF,2001,0})); assert(E::getSegment(c,out)&&out.speed==0xFFFF&&out.acceleration==2001);
+    c=read(E::SegmentKind::SPEED); supply(c,reply({0xF447,2001,0})); assert(E::getSegment(c,out)&&out.speed==0xF447&&out.acceleration==2001);
     assert(!(out.knownFields&field(E::DriverField::SEGMENT_SPEED))&&!(out.knownFields&field(E::DriverField::SEGMENT_ACCELERATION)));
+    // A PV speed is int16 within -3000..3000 (wired bench 21 PV4): -1 and -3000 are known, -3001 is not.
+    for (uint16_t word:{uint16_t(0xFFFF),uint16_t(0xF448)}) {
+        c=read(E::SegmentKind::SPEED); supply(c,reply({word,0,0})); assert(E::getSegment(c,out)&&out.speed==word&&(out.knownFields&field(E::DriverField::SEGMENT_SPEED)));
+    }
+    // The PT speed and the start speed stay non-negative words.
+    c=read(E::SegmentKind::START_SPEED); supply(c,reply({0xFFFF})); assert(E::getSegment(c,out)&&!out.knownFields);
 }
 }
 static void testOptionalAgePolicy() {
@@ -328,5 +374,5 @@ static void testOptionalAgePolicy() {
     assert(!E::prepareSegmentSettings(c, target(), 12, r, p, 100000, 110000)); saved.check(c);
 }
 int main() {
-    ptTargets(); ptTargetReplyFailures();
+    ptTargets(); ptTargetReplyFailures(); signedSpeeds();
     testOptionalAgePolicy(); admissionPrecedence(); layouts(); rangesAndPolicies(); progressAndFailure(); readFailuresAndLifetime(); }

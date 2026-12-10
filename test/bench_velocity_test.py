@@ -131,6 +131,26 @@ class VerdictTest(unittest.TestCase):
                        {"ramp": 500, "sign": 1, "cells": [{"rpm": 600, "verdict": "PASS"}]}]}
         self.assertEqual(vel.highest_passing(c1), 120)
 
+    def test_pv4_verdict(self):
+        def run(rpm, slope=None, **result):
+            r = {"outcome": "attributed", "position_change": 800 if rpm > 0 else -800, "stop_input_observed": False}
+            r.update(result)
+            return {"rpm": rpm, "record": 2, "slope": vel.rate(rpm) * (1 if rpm > 0 else -1) if slope is None else slope,
+                    "result": r, "settle": {}}
+        self.assertEqual(vel.pv4_verdict([run(-30), run(30)])[0], "PASS")
+        self.assertEqual(vel.pv4_verdict([run(-30, slope=-0.97 * vel.rate(30)), run(30)])[0], "PASS")
+        for bad in ([run(-30, slope=vel.rate(30)), run(30)],            # The negative record ran forward.
+                    [run(-30, position_change=800), run(30)],
+                    [run(-30, slope=-0.9 * vel.rate(30)), run(30)],
+                    [run(-30, stop_input_observed=True), run(30)],
+                    [run(-30, outcome="indeterminate"), run(30)],
+                    [dict(run(-30), settle={"moving": True}), run(30)],
+                    [{"rpm": -30, "refused": "arm record_sign_unqualified"}, run(30)],
+                    [run(-30)]):
+            self.assertEqual(vel.pv4_verdict(bad)[0], "FAIL", bad)
+        self.assertEqual(vel.PV4_SPEEDS, (-30, 30))
+        self.assertEqual(-30 & 0xFFFF, 0xFFE2)
+
     def test_abort_rules(self):
         self.assertIn("alarm", vel.abort_problem({"alarm": 5}))
         self.assertIn("slope", vel.abort_problem({"verdict": ("FAIL", "slope 10 /s")}))

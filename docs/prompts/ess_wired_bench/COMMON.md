@@ -271,9 +271,9 @@ Prompt-specific safeguards:
 - **12:** collision methods stay unresolved; X3 = 11 is never left assigned
   between H10 runs.
 - **13:** W0b runs only if a drive-side stop besides the harness path guard is
-  available on a free terminal; otherwise W0b is NOT RUN and PT stays
-  non-negative only. Prompt 21's `pt2-deadman` layout (X3 = 5, polarity 1)
-  provides that stop on a drive once its B1 case passes.
+  available on a free terminal. Prompt 21's `pt2-deadman` layout (X3 = 5,
+  polarity 1) provided that stop after its B1 case passed, and W0b ran there
+  on 10 December 2026.
 - **14:** phase C runs on drive 2, not drive 1.
 - **15:** T3 and T9 repeats on drives 2 and 4 only; T5/T6 on one drive,
   decreases first, and tuning stops at any alarm that `alarm-clear` does not

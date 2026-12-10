@@ -641,6 +641,8 @@ def _folder_arguments(parser, args):
             parser.error('pt-segments needs --image-level 12 (W0 experimental image) or 13 (promoted targets)')
         if args.case is not None:
             parser.error('pt-segments names its cases with --cases')
+        if bench_pt.evidence_problem(args):
+            parser.error(bench_pt.evidence_problem(args))
         if args.address not in records.FIXTURE['input_drives'] or any(a not in records.FIXTURE['input_drives'] for a in args.drives or ()):
             parser.error('pt-segments runs on drives 1, 2 and 4')
         if set(args.cases) - {'W0a', 'W0b'} and int(args.image_level) < 13:

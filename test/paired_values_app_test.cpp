@@ -177,8 +177,9 @@ std::size_t fc10Frames(std::size_t from) {
 
 // Production stored PT target setter (wired bench 13 W0a promotion): one FC10
 // of the record's pulse pair and one two-word FC03 at 0x0019 known 0, SEGMENT
-// records for the connected terminals. A negative target (sign unresolved),
-// word order 1 and the removed pair experiment route refuse before TX.
+// records for the connected terminals. A negative target is two's complement
+// at order 0 (wired bench 21 W0b/W0c); a value outside +-0x0FFFFFFF, word
+// order 1 and the removed pair experiment route refuse before TX.
 void ptReady(unsigned record) {
     selectAndRead(4); installConfigure(4, "segment unknown triggers-inhibited");
     consoleRead("@139 segment position " + std::to_string(record) + " read\n");
@@ -195,7 +196,19 @@ void testPtTargetSetter() {
         sawRead = sawRead || frames[i] == crc({4, 3, 0, 0x60, 0, 2});
     }
     assert(sawWrite && sawRead && drives[4].regs[0x62] == 120); // The record's speed is unchanged.
-    ptReady(16); refused("segment position 16 set target -500", "unresolved"); // Sign witness not run.
+    const uint16_t high16 = drives[4].regs[0xBA], low16 = drives[4].regs[0xBB];
+    ptReady(16); before = frames.size();
+    command("@142 segment position 16 set target -500\n"); contains("\"ok\":true"); settle();
+    assert(fc10Frames(before) == 1 && drives[4].regs[0xBA] == 0xFFFF && drives[4].regs[0xBB] == 0xFE0C);
+    sawWrite = false;
+    for (std::size_t i = before; i < frames.size(); ++i)
+        sawWrite = sawWrite || frames[i] == crc({4, 0x10, 0, 0xBA, 0, 2, 4, 0xFF, 0xFF, 0xFE, 0x0C});
+    assert(sawWrite);
+    ptReady(16); refused("segment position 16 set target -268435456", "invalid"); // Outside -0x0FFFFFFF.
+    ptReady(16); before = frames.size();
+    command("@143 segment position 16 set target " + std::to_string((uint32_t(high16) << 16) | low16) + "\n");
+    contains("\"ok\":true"); settle();
+    assert(fc10Frames(before) == 1 && drives[4].regs[0xBA] == high16 && drives[4].regs[0xBB] == low16);
     ptReady(16); refused("segment position 16 set target 5000 speed 60", "invalid"); // Written alone.
     drives[4].regs[0x19] = 1; ptReady(1); refused("segment position 1 set target 5000", "unsupported");
     drives[4].regs[0x19] = 0; ptReady(1);

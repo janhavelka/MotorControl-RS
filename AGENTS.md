@@ -45,8 +45,9 @@ The first release is 1.0.0. Implemented code includes exact units/targets,
 checked ESS codecs, typed reads/settings and bounded motion/action/discovery
 sequences. Arduino and native ESP-IDF share the standalone owner and console.
 Scope and qualification are in `docs/releases/1.0.0.md`; four named native-family
-gaps remain, and stored PT targets are written for non-negative values only
-(wired bench 13). Do not infer full native coverage
+gaps remain. Stored PT targets are signed at word order 0 within
++-0x0FFFFFFF (wired bench 21) and PV record speeds signed within +-3000;
+`absolute` PT stays refused. Do not infer full native coverage
 or physical qualification from the register catalogue or a successful build.
 New implementation remains authorized in small tested blocks, without placeholder
 APIs. Keep the core framework-independent and ESS-first; Leadshine and CANopen
@@ -292,7 +293,7 @@ native coverage, all motion modes or electrical timing qualification.
   0x001D/3 and 0x0031/6, the soft-limit pairs 0x0037/2 and 0x0039/2 promoted
   by wired bench 10, and the sixteen stored PT target pairs 0x0060 + 6(n-1)/2
   (n = 1..16) promoted by wired bench 13 W0a (D10, measured order 0 on
-  0x4EEA/0x0029; non-negative targets only); not a claimed device-wide
+  0x4EEA/0x0029) and signed by wired bench 21 W0b/W0c; not a claimed device-wide
   maximum. Probe reads model register 0x0000/one word. No experiment window
   remains; a new one needs a new D4/D10 decision. Generate compact codec access
   policy from the same register ledger; basic codec use must not require

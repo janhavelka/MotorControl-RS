@@ -7706,6 +7706,35 @@ class ConnectedSettingsTests(unittest.TestCase):
                 bench.Console._check_driver(terminal, 1, None, "position_start_speed")
 
 
+# The actual image C reply to `segment position 1 set target -200 1` on drive 1
+# (wired bench 21, 10 December 2026): previous [0, 5000], readback -200 at order 0.
+W0B_TARGET_REPLY = '{"type":"segment","profile":"ess_rs","id":115,"command":"segment","command_id":115,"operation_id":50,"driver":true,"driver_kind":"update","ok":true,"state":"succeeded","outcome":"success","status":"OK","detail":0,"target":1,"address":1,"generation":7,"configuration_generation":7,"started_us":15913416,"deadline_us":18913416,"stationary_valid_until_us":18913416,"serviced_us":15934580,"completed_steps":2,"fields":4194304,"effects":4194304,"uncertain":false,"atomic":false,"active_settings_known":false,"progress_columns":["field","register","previous","requested","acknowledged","readback_known","readback","active_known","active","execution"],"progress":[[4194304,96,0,65535,true,true,65535,false,0,"acknowledged"]],"pair_words":[[4194304,0,5000,65535,65336,65535,65336]],"evidence_columns":["step","register","count","write","event","raw_hex","received_length","tx_accepted","tx_complete","response_confirmed","qualified","execution_unknown","earliest_us","latest_us","delivered_us","transport_detail","status","detail","frame_error","attempted_us"],"evidence":[[0,96,2,true,0,"01100060000241D6",8,13,true,true,true,false,15924249,15924285,15925485,1,"OK",0,0,15913416],[1,96,2,false,0,"010304FFFFFF38BA35",9,8,true,true,true,false,15934099,15934135,15934580,1,"OK",0,0,15925485]],"observation":null,"driver_group":"position_segment","echo_readback_policy":true,"settlement":"stored_readback","segment_index":1,"execution_path":"external_input","storage_capacity":16,"maximum_input_selections":8,"host_serial":{"known":true,"baud":115200,"format":"8N1","generation":1}}'
+
+
+class SignedPtTargetReplyTests(unittest.TestCase):
+    """Wired bench 21: the checker refused this correct reply (high word > 0x0FFF)
+    after the write was sent, which aborted the first W0b session."""
+
+    def test_recorded_reply(self):
+        reply = json.loads(W0B_TARGET_REPLY)
+        bench.Console._check_driver(reply, 1, ("position", "1", "set", "target", "-200"), "segment")
+        self.assertEqual(reply["pair_words"][0][5:7], [0xFFFF, 0xFF38])
+        with self.assertRaises(bench.BenchError):  # The pair must equal the command.
+            bench.Console._check_driver(reply, 1, ("position", "1", "set", "target", "200"), "segment")
+
+    def test_range(self):
+        for high, low, ok in ((0xF000, 0x0001, True), (0x0FFF, 0xFFFF, True), (0xF000, 0x0000, False), (0x1000, 0x0000, False)):
+            reply = json.loads(W0B_TARGET_REPLY)
+            reply["pair_words"][0][3:5] = [high, low]
+            reply["progress"][0][3] = high
+            try:
+                bench.Console._check_driver(reply, 1, None, "segment")
+                accepted = True
+            except bench.BenchError as error:
+                accepted = "outside -0x0FFFFFFF..0x0FFFFFFF" not in str(error)
+            self.assertEqual(accepted, ok, (hex(high), hex(low)))
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--position-interrupt-fixtures":
         if (len(sys.argv) not in (4,9,12,15) or (len(sys.argv)>=9 and sys.argv[4]!="--stop-recovery-fixtures") or
