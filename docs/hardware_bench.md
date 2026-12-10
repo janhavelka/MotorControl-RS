@@ -104,6 +104,15 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Standalone 17 (10 December 2026, [report](reports/2026-12-10_standalone_17_application_cleanup.md)):
+Arduino image Q (`e64313c`, SHA-256 `75FB652C…6AD2`) is flashed: the
+application cleanup, no behavior change. No save or communication write.
+Ending state: baseline. Drives 1, 2 and 4 at addresses 1, 2 and 4, 115200 8N1;
+enabled, stopped and alarm-free; baseline-compare 573/573 equal; bench outputs
+off; group cleared; COM13 closed. The soak's final restore revoked the
+start-speed relation on 1, 2 and 4 (read back), so a group move needs an
+interlocked controller restart first. DIP switches as in owner session 4.
+
 Wired bench 21 (10 December 2026, [report](reports/2026-12-10_wired_bench_21_signed_records.md)):
 Arduino image P (`ceeecab`, SHA-256 `0354396D…E451`) is flashed: signed
 stored PT targets and PV record speeds. No save or communication write.

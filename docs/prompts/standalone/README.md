@@ -1,9 +1,9 @@
 # Standalone ESS completion and qualification
 
-Prepared 2026-10-23; status reviewed 2026-12-08. **Stages 01, 02, 03, 04, 05,
+Prepared 2026-10-23; status reviewed 2026-12-10. **Stages 01, 02, 03, 04, 05,
 14, 15 and 16 are COMPLETE; 06, 07, 10 and 11 are SUPERSEDED. All twelve are
-[archived](../../archive/README.md#archived-instructions). Stages 08, 09, 12, 13,
-17, 18 and 19 remain.** Every open item of the archived stages has a row in the
+[archived](../../archive/README.md#archived-instructions). 17 and 18 are COMPLETE.
+Stages 08, 09, 12, 13 and 19 remain.** Every open item of the archived stages has a row in the
 [backlog](../../backlog.md) or a case in the active
 [wired bench set](../ess_wired_bench/README.md).
 
@@ -31,11 +31,10 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 
 ## Next work
 
-1. [17: application cleanup](17_application_cleanup.md) can run now (18 is
-   complete). It must preserve behavior; the Period A review's `Console::dispatch` split
-   ([report](../../reports/2026-11-28_period_a_complexity_review.md)) already
-   covers part of M-02..M-04. The period B-D complexity reviews in the
-   [unattended queue](../unattended_queue.md) can run with it.
+1. 17 is complete ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)).
+   Its five R-13 diagnostic findings and the skipped cleanups are backlog items.
+   The period B-D complexity reviews in the [unattended queue](../unattended_queue.md)
+   remain.
 2. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
    exception read route, the passive-capture investigation and adapter fixes.
    Its electrical claims need an analyzer.
@@ -67,7 +66,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 14 | [Delivered-software bench regression](../../archive/prompts/standalone/14_bench_regression.md) | Archived 2026-12-08 | COMPLETE: route matrix on [2 November](../../reports/2026-11-02_standalone_14_bench_regression.md) and [16 November](../../reports/2026-11-16_hil_regression.md), wired bench 01 and 20; HW-01 is a backlog item |
 | 15 | [Stop, recovery and result handling](../../reports/2026-11-15_standalone_15_stop_recovery.md) | Owner decision D1; original instructions [archived](../../archive/prompts/standalone/15_stop_recovery.md) | COMPLETE (software): 15a/15b/15c, 94 suites, package/Doxygen checks and exact-commit GCC/Clang/Arduino/IDF CI passed. New hardware checks NOT RUN. |
 | 16 | [Evidence and qualification corrections](../../reports/2026-11-15_standalone_16_evidence_qualification.md) | Independent audit verdicts; original instructions [archived](../../archive/prompts/standalone/16_evidence_qualification.md) | COMPLETE (software): 16a/16b/16c, fresh 94-suite verification and exact-commit GCC/Clang/Arduino/IDF CI pass. Hardware NOT RUN. |
-| 17 | [Measured application cleanup](17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | NOT STARTED |
+| 17 | [Measured application cleanup](17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | COMPLETE: blocks 1-6 with recorded skips, 168/168 native suites, exact-commit CI per code commit; bench regression on image Q (`e64313c`) PASS, 573/573 ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)). Five R-13 diagnostic findings are backlog items |
 | 18 | [Application API for console-only operations](18_application_api.md) | None; added 8 December 2026 | COMPLETE: blocks 1-5 and the extra exports, 168/168 native suites, both firmware builds and exact-commit CI pass; bench G2 PASS on image U (`3b4fb17`, 10 December) ([report](../../reports/2026-12-09_standalone_18_application_api.md)) |
 | 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | NOT STARTED |
 

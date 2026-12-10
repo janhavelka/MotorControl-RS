@@ -184,35 +184,36 @@ review. These are future refactors, not unfinished prompts from the completed se
 Minor items from the [period A complexity review](reports/2026-11-28_period_a_complexity_review.md) (review list
 of 2026-11-27, section C, and what the implementation left). None changes behavior.
 
-- [ ] Optional item 5, skipped for pacing: `bench_scenarios.py` `folder_plan`
-  repeats the `records.plan_entry` loop seven times and the `left = [...]` block
-  three times; one helper with a per-scenario waiver predicate, same plan dictionary.
-- [ ] `InputStartApp.h`: the session commit block and the prerequisite fill each
-  appear three times (`armSegmentIn`, `armVelocityIn`, `armInputStartIn`).
-- [ ] `ProbeApp.cpp` `startDriverFor`: the same passive unconnected-input evidence
-  is computed twice.
-- [ ] `ProbeConsole.cpp` `armRoute`: the `poll-ms`/`window-ms` option loop appears
-  three times; `motionProfileRoute` and `homeRoute` repeat the driver start and reply.
-- [ ] `MotionReadinessApp.h`: the stop and the limit terminal loops are the same loop.
+- [x] `bench_scenarios.py` `folder_plan`: `_staged`, `_forward` and `_left_profile`
+  replace the seven `plan_entry` loops and three `left` blocks; 17 plans identical
+  ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)).
+- [x] `InputStartApp.h`: `commitSession` is the one session commit block of the
+  three arm forms. The prerequisite fill stays per form (the group form copies
+  the stop-input mask from its checks).
+- [x] `ProbeApp.cpp` `startDriverFor`: `passiveInputEvidence` computes the
+  unconnected-input evidence once.
+- [x] `ProbeConsole.cpp` `armRoute`: one `timing` lambda for `poll-ms`/`window-ms`.
+- [ ] `motionProfileRoute` and `homeRoute` repeat the driver start and reply; their
+  guard and reply order differ, so standalone 17 left them.
+- [x] `MotionReadinessApp.h`: the stop and limit terminal loops use one
+  `inputActive` template.
 - [ ] `test/input_start_app_test.cpp` `testArmPreflightRefusals` (audit F1): the
   `bus_busy` and `session_active` cases reject added writes and output ON but not
   added reads. Hold the fake-bus reply until the intended read has gone out, then
   require no added request or frame beyond the session's own samples.
-- [ ] `ProbeConsole.cpp` `parameterRead` (line 1262) copies a whole snapshot only
-  for its address (frame 736 bytes); `selectedAddress` would do.
-- [ ] Other large console frames: `reportTraffic` 1,264, `genericRoute` 1,296,
-  `debugRoute` 992, `stopRecoveryEvidence` 832 bytes (application
-  `communication()` 1,024). A return to a 12 KiB task stack stays deferred
-  (configuration change; 8,736 bytes of 16 KiB were free after K1).
-- [ ] Unreferenced Python names (about 25 lines; check the docs before removing):
-  `bench_input_starts.py` `member_result`, `bench_limits.py` `case_drives` and
-  `SOFT_CASES`, `bench_outputs.py` `_poll_until` and `_io_reads`,
-  `bench_persistence.py` `C2_CHAIN`, `bench_probe.py` `NODE_REQUESTS`, `bench_pt.py`
-  `POST_S`, `bench_stop_inputs.py` `STIMULI`.
-- [ ] Harness duplication: `headroom` in `bench_pt.py`, `bench_tuning.py` and
-  `bench_velocity.py`; `checked` in `bench_outputs.py`, `bench_pairs.py` and
-  `bench_stop_inputs.py`; the session wrappers of `bench_link.py`, `bench_multi.py`
-  and `bench_soak_wired.py` share one `run()` closure.
+- [x] `ProbeConsole.cpp` `parameterRead` uses `selectedAddress()`; frame 768 to 80
+  bytes ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)).
+- [ ] Other large console frames: `reportTraffic` 1,264, `debugRoute` 992,
+  `stopRecoveryEvidence` 832 bytes (application `communication()` 1,024);
+  `genericRoute` is 1,008 after standalone 17 (was 1,344). A return to a 12 KiB
+  task stack stays deferred (configuration change; image Q had 8,452 bytes of
+  16 KiB free after a soak smoke and PV3n).
+- [x] Unreferenced Python names removed (`fc22ba1`).
+- [x] `headroom`: one `bench_switch.require_headroom` (`fc22ba1`).
+- [ ] `checked` in `bench_outputs.py`, `bench_pairs.py` and `bench_stop_inputs.py`:
+  equal, but each is a method of its own `Live` class; sharing needs a base class
+  for about eight lines. The `run()` closures of `bench_link.py`, `bench_multi.py`
+  and `bench_soak_wired.py` differ in their stop rule after a failure; left as is.
 - [x] Wired soak: a session that ends with a profile restore revokes the
   start-speed relation, so the next group session is refused `start_speed_relation`
   until an interlocked controller restart (period A bench, incident_01). The driver
@@ -490,10 +491,25 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   kept (2026-12-04); a one-increment-short missed-RUNNING move stays unconfirmed
   with its last report visible (native test). Missing: an independent shaft
   measurement to support a tolerance.
-- [ ] Apply the bounded cleanup in [standalone 17](prompts/standalone/17_application_cleanup.md)
-  after correctness work. The
-  [current revalidation](reports/2026-11-15_standalone_audit_revalidation.md)
-  distinguishes defects, already fixed items, deliberate policy and physical limits.
+- [x] Apply the bounded cleanup in [standalone 17](prompts/standalone/17_application_cleanup.md).
+  Done 10 December 2026 ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)): blocks 1-6, no behavior change, bench regression
+  on image Q PASS. Open items it left:
+  - [ ] R-13 `homeFirstRead` diagnostics differ from `homeReadiness` (pinned by
+    `homeInstallRowsWithoutNamedReads`): an active release/stop input or a
+    non-required limit gives `qualification_rejected` without a named read;
+    unknown motion bits (0x80, 0x100) and input bit 0x10 give
+    `qualification_rejected` while ALARM/RUNNING give `drive_not_ready` with
+    "read state"; word order 2 with a stored auxiliary other than 7 keeps naming
+    "read config" though a re-read returns the same value; `unknownPolarityBits`
+    is not checked; minor: no attempted <= earliest <= latest check. A fix changes
+    console diagnostics and needs its own decision.
+  - [ ] Production-CRC expectations remain in host_app, the probe_app inline
+    sites, probe_app_monitor_control, capture_service, traffic, runner,
+    probe_console, discovery_console, discovery_test, control_settings,
+    input_start_test, debug_session and the lc57/tl57 core suites; independent
+    copies remain in bus_scheduling, discovery_test, reads_test and probe_console.
+    Move them to `test/TestCrc.h` when those suites are touched.
+  - [ ] The `BusRequest` fill sites and the rest of M-12.
 
 - [ ] Resolve the [2 November persistent RUNNING failure](reports/2026-11-02_standalone_14_bench_regression.md#the-failure): once in four
   interrupted moves at 1,000 increments/s, far below earlier cases, clearing only with a power cycle. Capture supply voltage and continuous status on a rerun.

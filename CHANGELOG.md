@@ -192,6 +192,13 @@
 
 ### Changed
 
+- Standalone 17 cleanup, no behavior change: equal console and application
+  setup code is shared, long console and service functions are split at
+  operation boundaries, shared refusal bits and poll intervals are named, test
+  frames use one independent CRC (`test/TestCrc.h`) instead of the production
+  CRC, and CMake lists the console app suites and host-tool tests once.
+  `verify.py` now also requires the IDF builds of `fixture_wiring_app` and
+  `connected_setters_app`.
 - `prepareState` reads the state in one FC03 `0x0006/7` request (19-byte reply)
   instead of three. Only a complete read publishes the three `StateBlock`s; a
   failed read keeps all previous console values. A `read state` or monitor poll
@@ -265,6 +272,9 @@
 
 ### Fixed
 
+- The wired soak driver stopped before opening the port: the PT run read a
+  drive address the soak arguments lack (since `2b5f62a`). Found in the
+  standalone 17 bench regression.
 - After `communication finish` moved the selected drive to another address,
   `wiring` kept the old address's board sources but showed no board row. The
   moved drive now starts from its new address's board entry, or UNKNOWN
