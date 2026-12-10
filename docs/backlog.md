@@ -976,9 +976,13 @@ functional evidence; independent shaft calibration remains absent.
 - [ ] Qualify ESP32-S2 hardware/UART and other SDKs. S2 core and portable
   application builds are compile-only; S3 Arduino/native-IDF functional parity
   does not qualify another adapter. [Platform evidence](archive/reports/ess_release_26_2026-10-05.md).
-- [ ] Resolve esptool 5.3.0 bootloader flash-read truncation at 188,416 bytes:
-  compare ROM/stub reads and capture USB at the failing packet. Firmware is
-  not running during this failure. [Investigation](archive/reports/2026-10-03_platform_scope_audit.md).
+- [x] esptool 5.3.0 bootloader flash-read truncation at 188,416 bytes: not
+  reproduced on 10 December. Stub reads at 460800 and 921600 (x3) and a ROM
+  read at 921600 completed with matching hashes; the cause of the October
+  failure stays unknown. If it recurs, keep the `--trace` log, repeat with
+  `--no-stub` and capture USB at the failing packet.
+  [Original investigation](archive/reports/2026-10-03_platform_scope_audit.md),
+  [10 December check](reports/2026-12-10_standalone_12_flash_read.md).
 
 ## Multi-drive, broadcast and input-triggered motion
 

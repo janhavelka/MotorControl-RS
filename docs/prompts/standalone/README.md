@@ -38,8 +38,9 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 2. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
    exception read route, the passive-capture investigation and adapter fixes.
    Its electrical claims need an analyzer.
-3. [12](12_platforms.md): the esptool 5.3.0 flash-read check (Q15) can run on
-   the bench S3; S2 claims need S2 hardware.
+3. [12](12_platforms.md): Q15 was not reproduced on 10 December
+   ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 S2
+   claims need S2 hardware.
 4. [08](08_motion_measurement.md) needs an independent shaft instrument; without
    one it needs a disposition report.
 5. [13](13_closeout.md) reconciles every disposition after 17 and 18.
@@ -61,7 +62,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 09 | [Physical transport timing and frame coverage](09_transport_timing.md) | Exact supported adapter/image; analyzer for electrical claims only | NOT STARTED |
 | 10 | [Wire faults, communication and persistence](../../archive/prompts/standalone/10_faults_and_persistence.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 17 and 18 (owner sessions 4, 5 and 7 December) |
 | 11 | [USB saturation and renewed overnight qualification](../../archive/prompts/standalone/11_usb_and_overnight.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 18 and 20 (K1 8.53 h); HW-12 and Q13 are backlog items |
-| 12 | [S2/SDK and flash-read qualification](12_platforms.md) | Actual S2 hardware for UART claims; bench S3 in bootloader mode with esptool 5.3.0 | NOT STARTED |
+| 12 | [S2/SDK and flash-read qualification](12_platforms.md) | Actual S2 hardware for UART claims; bench S3 in bootloader mode with esptool 5.3.0 | PARTIAL: Q15 flash read not reproduced on the bench S3 ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 needs S2 hardware |
 | 13 | [Coverage and release-scope reconciliation](13_closeout.md) | Every other stage has an explicit disposition, with rows for the N05 remainder and stage 14 | NOT STARTED |
 | 14 | [Delivered-software bench regression](../../archive/prompts/standalone/14_bench_regression.md) | Archived 2026-12-08 | COMPLETE: route matrix on [2 November](../../reports/2026-11-02_standalone_14_bench_regression.md) and [16 November](../../reports/2026-11-16_hil_regression.md), wired bench 01 and 20; HW-01 is a backlog item |
 | 15 | [Stop, recovery and result handling](../../reports/2026-11-15_standalone_15_stop_recovery.md) | Owner decision D1; original instructions [archived](../../archive/prompts/standalone/15_stop_recovery.md) | COMPLETE (software): 15a/15b/15c, 94 suites, package/Doxygen checks and exact-commit GCC/Clang/Arduino/IDF CI passed. New hardware checks NOT RUN. |

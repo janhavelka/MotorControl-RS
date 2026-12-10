@@ -104,6 +104,11 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Standalone 12 Q15 (10 December 2026, [report](reports/2026-12-10_standalone_12_flash_read.md)):
+image Q is unchanged. esptool flash reads only; their RTS resets restarted the
+controller and restored the start-speed relation (read false on 1, 2 and 4,
+group cleared). No drive write. Ending state: baseline as below; COM13 closed.
+
 Standalone 17 (10 December 2026, [report](reports/2026-12-10_standalone_17_application_cleanup.md)):
 Arduino image Q (`e64313c`, SHA-256 `75FB652C…6AD2`) is flashed: the
 application cleanup, no behavior change. No save or communication write.
