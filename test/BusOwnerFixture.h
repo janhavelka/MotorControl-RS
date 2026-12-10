@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "../examples/common/RtuBusOwner.h"
+#include "TestCrc.h"
 #include <algorithm>
 #include <cassert>
 #include <limits>
@@ -96,18 +97,8 @@ struct Rig {
         service(start); service(start + 350); service(start + 360);
     }
 };
-// Independent bit-wise reflected CRC for reply fixtures; builders are production.
-inline void crc(std::vector<uint8_t>& frame) {
-    uint16_t sum = 0xFFFF;
-    for (uint8_t value : frame) {
-        sum ^= value;
-        for (unsigned bit = 0; bit < 8; ++bit)
-            sum = static_cast<uint16_t>((sum >> 1) ^ ((sum & 1) ? 0xA001 : 0));
-    }
-    frame.reserve(frame.size() + 2);
-    frame.push_back(static_cast<uint8_t>(sum));
-    frame.push_back(static_cast<uint8_t>(sum >> 8));
-}
+// Independent CRC for reply fixtures; builders are production.
+using TestCrc::appendCrc;
 inline RequestId admit(Rig& rig, const BusRequest& request, uint64_t at = 1000) {
     RequestId id; assert(rig.owner.admit(request, at, id) == BusAdmission::ACCEPTED); return id;
 }

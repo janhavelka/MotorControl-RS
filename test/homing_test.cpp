@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Homing.h>
 #include "ActionEvidenceChecks.h"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -13,14 +14,7 @@ template<class T> struct Saved {
     explicit Saved(const T& c) { std::memcpy(bytes, &c, sizeof(T)); }
     void check(const T& c) const { assert(std::memcmp(bytes, &c, sizeof(T)) == 0); }
 };
-void crc(std::vector<uint8_t>& b) {
-    uint16_t value = 0xFFFF;
-    for (auto byte : b) {
-        value ^= byte;
-        for (unsigned n = 0; n < 8; ++n) value = (value & 1) ? (value >> 1) ^ 0xA001 : value >> 1;
-    }
-    b.push_back(static_cast<uint8_t>(value)); b.push_back(static_cast<uint8_t>(value >> 8));
-}
+using TestCrc::appendCrc;
 AxisConfig axis() { AxisConfig a; a.target.id = 3; a.target.address = 1; a.target.generation = 4; a.generation = 7; return a; }
 Ess::HomeRequest request(Ess::HomingMethod method = Ess::HomingMethod::METHOD_35) {
     Ess::HomeRequest r; r.configurationGeneration = 7; r.method = method; return r;
@@ -58,7 +52,7 @@ std::vector<uint8_t> reply(const Ess::HomeContext& c, uint16_t flags = 1, uint16
     if (c.step >= 2 && c.phase != Ess::HomePhase::ZERO_CHECK && c.prerequisites.observeInputs) {
         b[2] = 6; b.push_back(0); b.push_back(0);
     }
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 void consume(Ess::HomeContext& c, uint16_t flags = 1, uint16_t alarm = 0) {
     const auto b = reply(c, flags, alarm); const auto at = c.eligibleUs + 20;
@@ -308,7 +302,7 @@ void testFailuresAndEnvelopes() {
     }
     c = home(); trigger(c); consume(c, 3, 0x8000); assert(c.rawAlarm == 0x8000 && c.uncertain); done(c);
     c = home(); trigger(c); consume(c, 3);
-    auto nonzero = reply(c); nonzero.resize(7); nonzero[6] = 1; crc(nonzero);
+    auto nonzero = reply(c); nonzero.resize(7); nonzero[6] = 1; appendCrc(nonzero);
     e = frame(c, nonzero, c.eligibleUs + 20);
     assert(Ess::advanceHome(c, e, c.eligibleUs + 40));
     assert(c.status.detail == static_cast<int32_t>(Ess::HomeError::ZERO_NOT_OBSERVED) && c.completion == ActionCompletion::NOT_OBSERVED); done(c);
@@ -570,7 +564,7 @@ void consumeInputs(Ess::HomeContext& c, uint16_t flags, uint16_t inputs) {
     auto bytes = reply(c, flags); bytes.resize(bytes.size() - 2);
     assert(bytes.size() == 9 && bytes[2] == 6);
     bytes[7] = static_cast<uint8_t>(inputs >> 8); bytes[8] = static_cast<uint8_t>(inputs);
-    crc(bytes); const auto at = c.eligibleUs + 20;
+    appendCrc(bytes); const auto at = c.eligibleUs + 20;
     assert(Ess::advanceHome(c, frame(c, bytes, at), at + 20));
 }
 void testLimitBranchesAndVectors() {
@@ -952,7 +946,7 @@ template<size_t N> void testSwitchIncompleteAndFailedEvidence(const SwitchCase (
             if (fault == 2) bytes[2] = 4;
             if (fault == 3) bytes.pop_back();
             if (fault == 4) bytes.push_back(0);
-            crc(bytes); if (fault == 5) bytes.back() ^= 1;
+            appendCrc(bytes); if (fault == 5) bytes.back() ^= 1;
             const auto at = c.eligibleUs + 20;
             assert(Ess::advanceHome(c, frame(c, bytes, at), at + 20));
             assert(c.outcome == ActionOutcome::REPLY_ERROR && !c.runningObserved && !c.homedLowObserved);
@@ -974,7 +968,7 @@ template<size_t N> void testSwitchIncompleteAndFailedEvidence(const SwitchCase (
         trigger(c); consumeInputs(c, 4, uint16_t(1u << unexpectedSlot));
         assert(c.status.detail == static_cast<int32_t>(Ess::HomeError::INPUT_REQUIRED)); done(c);
         c = switchHome(source); trigger(c); consumeInputs(c, 4, 0); consumeInputs(c, 3, 0);
-        auto bytes = reply(c); bytes.resize(bytes.size() - 2); bytes[6] = 1; crc(bytes);
+        auto bytes = reply(c); bytes.resize(bytes.size() - 2); bytes[6] = 1; appendCrc(bytes);
         auto at = c.eligibleUs + 20;
         assert(Ess::advanceHome(c, frame(c, bytes, at), at + 20));
         assert(c.status.detail == static_cast<int32_t>(Ess::HomeError::ZERO_NOT_OBSERVED)); done(c);
@@ -1131,7 +1125,7 @@ static void testNonHomingInputFunctions() {
 }
 // H-03: published words come only from a frame the zero decision could use.
 static void testZeroWordsPublishOnlyQualifiedFrames() {
-    std::vector<uint8_t> nonzero = {1, 3, 4, 0x12, 0x34, 0x56, 0x78}; crc(nonzero);
+    std::vector<uint8_t> nonzero = {1, 3, 4, 0x12, 0x34, 0x56, 0x78}; appendCrc(nonzero);
     for (unsigned fault = 0; fault < 3; ++fault) {
         auto c = home(); trigger(c); consume(c, 3); assert(c.phase == Ess::HomePhase::ZERO_CHECK);
         const auto at = c.eligibleUs + 20; auto e = frame(c, nonzero, at); uint64_t now = at + 20;
@@ -1154,10 +1148,10 @@ static void testZeroWordsPublishOnlyQualifiedFrames() {
 static void testWriteReplyClassification() {
     for (uint8_t code : {1, 2, 3, 4, 5, 6, 7, 8, 0x7F}) {
         const auto expected = code <= 7 && code != 5 ? ActionExecution::REJECTED : ActionExecution::UNKNOWN;
-        auto staged = home(); std::vector<uint8_t> b = {1, 0x90, code}; crc(b); auto at = staged.eligibleUs + 20;
+        auto staged = home(); std::vector<uint8_t> b = {1, 0x90, code}; appendCrc(b); auto at = staged.eligibleUs + 20;
         assert(Ess::advanceHome(staged, frame(staged, b, at), at + 20));
         assert(staged.setupExecution == expected && staged.outcome == ActionOutcome::REPLY_ERROR && !staged.stagingApplied);
-        auto started = home(); consume(started); b = {1, 0x86, code}; crc(b); at = started.eligibleUs + 20;
+        auto started = home(); consume(started); b = {1, 0x86, code}; appendCrc(b); at = started.eligibleUs + 20;
         assert(Ess::advanceHome(started, frame(started, b, at), at + 20));
         assert(started.execution == expected && started.outcome == ActionOutcome::REPLY_ERROR && started.uncertain);
     }
@@ -1223,7 +1217,7 @@ static void testUnconfirmedTriggerObservation() {
             consume(c, 3); assert(c.phase == Ess::HomePhase::ZERO_CHECK);
             if (failure == 2) assert(Ess::revokeHome(c));
             auto bytes = reply(c);
-            if (failure == 3) { bytes.resize(7); bytes[6] = 1; crc(bytes); }
+            if (failure == 3) { bytes.resize(7); bytes[6] = 1; appendCrc(bytes); }
             auto e = frame(c, bytes, c.eligibleUs + 20);
             if (failure == 4) e.responseConfirmed = false;
             assert(Ess::advanceHome(c, e, c.eligibleUs + 40));
@@ -1276,7 +1270,7 @@ static void testWriteClosureBoundaries() {
         Ess::PreparedHome work; assert(Ess::nextHome(c, c.servicedUs, work));
         const uint64_t closure = work.deadlineUs + offset;
         auto bytes = reply(c);
-        if (code) { bytes = {1, static_cast<uint8_t>(triggering ? 0x86 : 0x90), code}; crc(bytes); }
+        if (code) { bytes = {1, static_cast<uint8_t>(triggering ? 0x86 : 0x90), code}; appendCrc(bytes); }
         auto e = frame(c, bytes, closure - 10);
         const uint64_t delivered = work.deadlineUs + 50;
         assert(Ess::advanceHome(c, e, delivered));
@@ -1298,7 +1292,7 @@ static void testWriteClosureBoundaries() {
 static std::vector<uint8_t> positionReply(uint16_t first, uint16_t second) {
     std::vector<uint8_t> b = {1, 3, 4, static_cast<uint8_t>(first >> 8), static_cast<uint8_t>(first),
                               static_cast<uint8_t>(second >> 8), static_cast<uint8_t>(second)};
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 static Ess::HomePrerequisites offsetPrerequisites(Ess::WordOrder order) {
     auto p = prerequisites(); p.auxiliary = Ess::HomingAuxiliary::KEEP_POSITION_SET_OFFSET; p.offsetQualified = true;

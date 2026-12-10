@@ -11,6 +11,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -27,10 +28,7 @@ std::vector<std::vector<uint8_t>> frames;
 uint16_t word(const std::vector<uint8_t>& bytes, std::size_t offset) {
     return static_cast<uint16_t>((bytes[offset] << 8) | bytes[offset + 1]);
 }
-void crc(std::vector<uint8_t>& bytes) {
-    const uint16_t value = ESS::calcCrc16(bytes.data(),bytes.size());
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-}
+using TestCrc::appendCrc;
 void serve() {
     if (served == hardware.writes) return;
     served = hardware.writes;
@@ -46,7 +44,7 @@ void serve() {
             if (first+i == 7 && runningReads[address]) { --runningReads[address]; value = 4; }
             response.push_back(static_cast<uint8_t>(value >> 8)); response.push_back(static_cast<uint8_t>(value));
         }
-        crc(response);
+        appendCrc(response);
     } else if (frame[1] == 6) {
         registers[address][first] = word(frame,4);
         if (first == 0x27 && (word(frame,4) & 1)) runningReads[address] = 1;
@@ -55,7 +53,7 @@ void serve() {
     } else {
         assert(frame[1] == 16);
         for (uint16_t i = 0; i < word(frame,4); ++i) registers[address][first+i] = word(frame,7+2*i);
-        response.assign(frame.begin(),frame.begin()+6); crc(response);
+        response.assign(frame.begin(),frame.begin()+6); appendCrc(response);
     }
     scheduleReply(std::max(hardware.writeStarted + frame.size()*87 + 1000,hardware.time+1000),response);
 }

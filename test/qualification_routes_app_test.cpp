@@ -6,6 +6,7 @@
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -33,10 +34,7 @@ void fresh() {
     writeResponseConfirmed = true; // Simulated topology with no local echo.
     wire.clear(); answered = 0; seenWrites = 0; assert(app && !hardware.writes);
 }
-Bytes crc(Bytes v) {
-    const uint16_t c = ESS::calcCrc16(v.data(), v.size());
-    v.push_back(static_cast<uint8_t>(c)); v.push_back(static_cast<uint8_t>(c >> 8)); return v;
-}
+using TestCrc::crc;
 Bytes words(std::initializer_list<uint16_t> values) {
     Bytes result = {1, 3, static_cast<uint8_t>(values.size() * 2)};
     for (const auto value : values) { result.push_back(static_cast<uint8_t>(value >> 8)); result.push_back(static_cast<uint8_t>(value)); }

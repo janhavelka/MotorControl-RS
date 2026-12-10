@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Position.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -12,11 +13,7 @@ E::PositionCommand motor() {
     m.subdivision = 1000; m.speedRpm = 60; m.accelerationTime = m.decelerationTime = 100;
     return m;
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const auto c = E::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(c)); bytes.push_back(static_cast<uint8_t>(c >> 8));
-    return bytes;
-}
+using TestCrc::crc;
 void reply(E::MoveContext& c, uint16_t flags = 4, bool wrongStage = false,
            bool confirmed = true, uint64_t closure = 0, uint64_t delivered = 0) {
     std::vector<uint8_t> b;

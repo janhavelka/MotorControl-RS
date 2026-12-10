@@ -33,6 +33,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -49,11 +50,7 @@ std::map<uint8_t, Drive> drives;
 std::vector<std::vector<uint8_t>> frames;
 unsigned servedWrites = 0;
 
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const uint16_t value = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-    return bytes;
-}
+using TestCrc::crc;
 uint16_t word(const std::vector<uint8_t>& frame, std::size_t at) { return static_cast<uint16_t>(frame[at] << 8 | frame[at + 1]); }
 // The bench drive at power-up (wired bench 01 baseline), with word order 0.
 void addDrive(uint8_t address) {

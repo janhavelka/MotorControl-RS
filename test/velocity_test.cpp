@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Velocity.h>
 #include "ActionEvidenceChecks.h"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <cmath>
@@ -14,14 +15,7 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(std::memcmp(bytes, &value, sizeof(value)) == 0); }
 };
-void crc(std::vector<uint8_t>& b) {
-    uint16_t value = 0xffff;
-    for (uint8_t byte : b) {
-        value ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) value = value & 1 ? (value >> 1) ^ 0xa001 : value >> 1;
-    }
-    b.push_back(static_cast<uint8_t>(value)); b.push_back(static_cast<uint8_t>(value >> 8));
-}
+using TestCrc::appendCrc;
 AxisConfig axis() {
     AxisConfig a; a.target.id = 3; a.target.address = 1; a.target.generation = 4; a.generation = 7; return a;
 }
@@ -54,7 +48,7 @@ std::vector<uint8_t> reply(const Ess::VelocityContext& c, uint16_t flags = 4, ui
         b = {1, 6, 0, 0x27, static_cast<uint8_t>(c.stop.value >> 8), static_cast<uint8_t>(c.stop.value)};
     else b = {1, 3, 4, static_cast<uint8_t>(alarm >> 8), static_cast<uint8_t>(alarm),
         static_cast<uint8_t>(flags >> 8), static_cast<uint8_t>(flags)};
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 ActionEvent frame(const Ess::VelocityContext& c, const std::vector<uint8_t>& bytes, uint64_t at) {
     auto e = local(c, ReadEventKind::FRAME); e.transport.frame = bytes.data(); e.transport.length = bytes.size();
@@ -238,8 +232,8 @@ void testCheckedRepliesAndEnvelopePreservation() {
             auto b = reply(c); const uint64_t at = c.eligibleUs + 20;
             auto e = frame(c, b, at);
             if (bad == 0) b.back() ^= 1;
-            else if (bad == 1) { b[0] = 2; b.resize(b.size()-2); crc(b); }
-            else if (bad == 2) { b[phase == 2 ? 2 : 5] ^= 1; b.resize(b.size()-2); crc(b); }
+            else if (bad == 1) { b[0] = 2; b.resize(b.size()-2); appendCrc(b); }
+            else if (bad == 2) { b[phase == 2 ? 2 : 5] ^= 1; b.resize(b.size()-2); appendCrc(b); }
             else if (bad == 3) e.responseConfirmed = false;
             else { e.transport.qualified = false; e.transport.earliestUs = e.transport.latestUs = 0; }
             e.transport.frame = b.data(); e.transport.length = b.size();
@@ -268,7 +262,7 @@ void testCheckedRepliesAndEnvelopePreservation() {
     b[0] = 99; retained.check(c.stagingEvidence);
     assert(c.stagingEvidence.raw[0] == 1); // transient frame copied
     // A documented checked trigger exception rejects start and does not request stop.
-    b = {1,0x86,2}; crc(b); e = frame(c, b, 160);
+    b = {1,0x86,2}; appendCrc(b); e = frame(c, b, 160);
     assert(Ess::advanceVelocity(c, e, 180));
     assert(c.execution == ActionExecution::REJECTED && !c.needsStop && c.uncertain); noWork(c);
 }
@@ -509,7 +503,7 @@ static void testWriteReplyClassification() {
     for (uint8_t code : {1, 2, 3, 4, 5, 6, 7, 8, 0x7F}) {
         const bool rejected = code <= 7 && code != 5;
         auto c = velocity(); consume(c);
-        std::vector<uint8_t> b = {1, 0x86, code}; crc(b);
+        std::vector<uint8_t> b = {1, 0x86, code}; appendCrc(b);
         const uint64_t at = c.eligibleUs + 20;
         assert(Ess::advanceVelocity(c, frame(c, b, at), at + 20));
         assert(c.execution == (rejected ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
@@ -521,7 +515,7 @@ static void testWriteReplyClassification() {
             Ess::PreparedVelocity stop; assert(Ess::nextVelocity(c, c.eligibleUs, stop));
             assert(stop.write && stop.urgent && stop.reg == 0x27 && stop.value == 0x100);
         }
-        auto staged = velocity(); b = {1, 0x90, code}; crc(b);
+        auto staged = velocity(); b = {1, 0x90, code}; appendCrc(b);
         const uint64_t stagedAt = staged.eligibleUs + 20;
         assert(Ess::advanceVelocity(staged, frame(staged, b, stagedAt), stagedAt + 20));
         assert(staged.setupExecution == (rejected ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
@@ -701,7 +695,7 @@ static void testWriteClosureBoundaries() {
         Ess::PreparedVelocity work; assert(Ess::nextVelocity(c, c.servicedUs, work));
         const uint64_t closure = work.deadlineUs + offset;
         auto bytes = reply(c);
-        if (code) { bytes = {1, static_cast<uint8_t>(triggering ? 0x86 : 0x90), code}; crc(bytes); }
+        if (code) { bytes = {1, static_cast<uint8_t>(triggering ? 0x86 : 0x90), code}; appendCrc(bytes); }
         auto e = frame(c, bytes, closure - 10);
         const uint64_t delivered = work.deadlineUs + 50;
         assert(Ess::advanceVelocity(c, e, delivered));
@@ -765,7 +759,7 @@ static void observeRun(Ess::VelocityContext& c, uint16_t flags, uint16_t inputs 
     assert(work.kind == Ess::ActionWork::TRANSACTION && !work.write && work.reg == 6 && work.count == (three ? 3 : 2));
     std::vector<uint8_t> b = {1, 3, uint8_t(three ? 6 : 4), uint8_t(alarm >> 8), uint8_t(alarm), uint8_t(flags >> 8), uint8_t(flags)};
     if (three) { b.push_back(uint8_t(inputs >> 8)); b.push_back(uint8_t(inputs)); }
-    crc(b); const uint64_t at = c.eligibleUs + 20;
+    appendCrc(b); const uint64_t at = c.eligibleUs + 20;
     assert(Ess::advanceVelocity(c, frame(c, b, at), at + 20));
 }
 // Runs to the end with the given reports; returns the stop writes yielded.

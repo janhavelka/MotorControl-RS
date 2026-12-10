@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Position.h>
 #include "ActionEvidenceChecks.h"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -14,14 +15,7 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(std::memcmp(bytes, &value, sizeof(value)) == 0); }
 };
-void crc(std::vector<uint8_t>& b) {
-    uint16_t value = 0xFFFF;
-    for (uint8_t byte : b) {
-        value ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) value = (value & 1) ? (value >> 1) ^ 0xA001 : value >> 1;
-    }
-    b.push_back(static_cast<uint8_t>(value)); b.push_back(static_cast<uint8_t>(value >> 8));
-}
+using TestCrc::appendCrc;
 AxisConfig axis() {
     AxisConfig a; a.target.id = 3; a.target.address = 1; a.target.generation = 4;
     a.generation = 7; a.supportedRelativeBases = 1;
@@ -64,7 +58,7 @@ std::vector<uint8_t> reply(const Ess::MoveContext& c, uint16_t flags = 1, uint16
     else if (c.step == 1) b = {1, 6, 0, 0x27, 0, static_cast<uint8_t>(c.request.position.relative ? 1 : 5)};
     else b = {1, 3, 4, static_cast<uint8_t>(alarm >> 8), static_cast<uint8_t>(alarm),
         static_cast<uint8_t>(flags >> 8), static_cast<uint8_t>(flags)};
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 void consume(Ess::MoveContext& c, uint16_t flags = 1, uint16_t alarm = 0) {
     const auto bytes = reply(c, flags, alarm);
@@ -177,8 +171,8 @@ void testTriggerPreservesFailures() {
         auto c = move(1000); consume(c);
         auto bytes = reply(c);
         if (fault == 0) bytes.back() ^= 1;
-        if (fault == 1) { bytes = {1, 6, 0, 0x27, 0, 5}; crc(bytes); }
-        if (fault == 2) { bytes = {1, 0x86, 2}; crc(bytes); }
+        if (fault == 1) { bytes = {1, 6, 0, 0x27, 0, 5}; appendCrc(bytes); }
+        if (fault == 2) { bytes = {1, 0x86, 2}; appendCrc(bytes); }
         auto e = frame(c, bytes, fault == 4 ? 995 : 200); e.responseConfirmed = false;
         const uint64_t now = fault == 4 ? 1020 : 220;
         if (fault == 3) { e.transport.qualified = false; e.transport.earliestUs = e.transport.latestUs = 0; }
@@ -327,11 +321,11 @@ void testBadRepliesAndNoAutomaticReplay() {
             auto c = move(); for (unsigned i = 0; i < phase; ++i) consume(c);
             auto bytes = reply(c);
             if (fault == 0) bytes.back() ^= 1;
-            else if (fault == 1) { bytes[0] = 2; bytes.resize(bytes.size() - 2); crc(bytes); }
-            else if (fault == 2) { bytes[1] = 4; bytes.resize(bytes.size() - 2); crc(bytes); }
-            else if (fault == 3) { bytes[3] ^= 1; bytes.resize(bytes.size() - 2); crc(bytes); }
-            else if (fault == 4) { bytes = {1, static_cast<uint8_t>(phase == 0 ? 0x90 : phase == 1 ? 0x86 : 0x83), 3}; crc(bytes); }
-            else if (fault == 5) { bytes = {1, static_cast<uint8_t>(phase == 0 ? 0x90 : phase == 1 ? 0x86 : 0x83), 0xE7}; crc(bytes); }
+            else if (fault == 1) { bytes[0] = 2; bytes.resize(bytes.size() - 2); appendCrc(bytes); }
+            else if (fault == 2) { bytes[1] = 4; bytes.resize(bytes.size() - 2); appendCrc(bytes); }
+            else if (fault == 3) { bytes[3] ^= 1; bytes.resize(bytes.size() - 2); appendCrc(bytes); }
+            else if (fault == 4) { bytes = {1, static_cast<uint8_t>(phase == 0 ? 0x90 : phase == 1 ? 0x86 : 0x83), 3}; appendCrc(bytes); }
+            else if (fault == 5) { bytes = {1, static_cast<uint8_t>(phase == 0 ? 0x90 : phase == 1 ? 0x86 : 0x83), 0xE7}; appendCrc(bytes); }
             else bytes.resize(40, 0x55);
             const uint64_t at = c.eligibleUs + 20;
             auto e = frame(c, bytes, at);
@@ -643,7 +637,7 @@ void testAbsoluteAndAngleReuseSequenceAndRetainReference() {
     assert(c.prepared.effectiveNative == 1000 && c.prepared.displacementNative == 10);
     consume(c); assert(Ess::nextMove(c, c.servicedUs, work) && work.value == 5);
     // A response echoing relative start cannot authorize an absolute start.
-    std::vector<uint8_t> echo = {1, 6, 0, 0x27, 0, 1}; crc(echo);
+    std::vector<uint8_t> echo = {1, 6, 0, 0x27, 0, 1}; appendCrc(echo);
     assert(Ess::advanceMove(c, frame(c, echo, c.eligibleUs + 20), c.eligibleUs + 40));
     assert(c.state == ActionState::FAILED && c.execution == ActionExecution::UNKNOWN && c.uncertain);
     noMoreWork(c);
@@ -682,7 +676,7 @@ void testTypedPositionProfile() {
         }
         uint16_t target[2]; assert(Ess::encodeUint32(profile.targetBits,order,target,2));
         std::vector<uint8_t> bytes={1,3,12,0,30,0,100,0,200,0,60,
-            uint8_t(target[0]>>8),uint8_t(target[0]),uint8_t(target[1]>>8),uint8_t(target[1])}; crc(bytes);
+            uint8_t(target[0]>>8),uint8_t(target[0]),uint8_t(target[1]>>8),uint8_t(target[1])}; appendCrc(bytes);
         Ess::PositionProfile parsed; assert(Ess::parsePositionProfile(bytes.data(),bytes.size(),1,order,parsed));
         assert(parsed.startSpeed==30 && parsed.accelerationTime==100 && parsed.decelerationTime==200 &&
             parsed.speed==60 && parsed.targetBits==profile.targetBits);
@@ -799,7 +793,7 @@ static void observeEndpointMove(Ess::MoveContext& c, int32_t position, uint16_t 
     uint16_t pair[2]; assert(Ess::encodeInt32(position, c.prerequisites.wordOrder, pair, 2));
     std::vector<uint8_t> b = {1, 3, 14, 0, 0, uint8_t(flags >> 8), uint8_t(flags), uint8_t(inputs >> 8), uint8_t(inputs), 0, 0,
         uint8_t(pair[0] >> 8), uint8_t(pair[0]), uint8_t(pair[1] >> 8), uint8_t(pair[1]), uint8_t(speed >> 8), uint8_t(speed)};
-    crc(b); if (corrupt) b.back() ^= 1;
+    appendCrc(b); if (corrupt) b.back() ^= 1;
     const auto at = c.eligibleUs + 20;
     assert(Ess::advanceMove(c, frame(c, b, at), at + 20));
 }
@@ -869,11 +863,11 @@ static void testRunningCompletionReportsEndpointMismatch() {
 static void testWriteReplyClassification() {
     for (uint8_t code : {1, 2, 3, 4, 5, 6, 7, 8, 0x7F}) {
         const auto expected = code <= 7 && code != 5 ? ActionExecution::REJECTED : ActionExecution::UNKNOWN;
-        auto staged = move(); std::vector<uint8_t> b = {1, 0x90, code}; crc(b); uint64_t at = staged.eligibleUs + 20;
+        auto staged = move(); std::vector<uint8_t> b = {1, 0x90, code}; appendCrc(b); uint64_t at = staged.eligibleUs + 20;
         assert(Ess::advanceMove(staged, frame(staged, b, at), at + 20));
         assert(staged.setupExecution == expected && staged.outcome == ActionOutcome::REPLY_ERROR && !staged.stagingApplied);
         noMoreWork(staged);
-        auto started = move(); consume(started); b = {1, 0x86, code}; crc(b); at = started.eligibleUs + 20;
+        auto started = move(); consume(started); b = {1, 0x86, code}; appendCrc(b); at = started.eligibleUs + 20;
         assert(Ess::advanceMove(started, frame(started, b, at), at + 20));
         assert(started.execution == expected && started.outcome == ActionOutcome::REPLY_ERROR && started.uncertain);
         noMoreWork(started);
@@ -944,7 +938,7 @@ static void testWriteClosureBoundaries() {
         Ess::PreparedMove work; assert(Ess::nextMove(c, c.servicedUs, work));
         const uint64_t closure = work.deadlineUs + offset;
         auto bytes = reply(c);
-        if (code) { bytes = {1, static_cast<uint8_t>(triggering ? 0x86 : 0x90), code}; crc(bytes); }
+        if (code) { bytes = {1, static_cast<uint8_t>(triggering ? 0x86 : 0x90), code}; appendCrc(bytes); }
         auto e = frame(c, bytes, closure - 10);
         const uint64_t delivered = work.deadlineUs + 50;
         assert(Ess::advanceMove(c, e, delivered));
@@ -1008,7 +1002,7 @@ static void observeInputs(Ess::MoveContext& c, uint16_t flags, uint16_t inputs) 
     Ess::PreparedMove work; assert(Ess::nextMove(c, c.eligibleUs, work));
     assert(work.reg == 6 && work.count == 3 && !work.write);
     std::vector<uint8_t> b = {1, 3, 6, 0, 0, uint8_t(flags >> 8), uint8_t(flags), uint8_t(inputs >> 8), uint8_t(inputs)};
-    crc(b); const auto at = c.eligibleUs + 20;
+    appendCrc(b); const auto at = c.eligibleUs + 20;
     assert(Ess::advanceMove(c, frame(c, b, at), at + 20));
 }
 static void checkLimitStop(const Ess::MoveContext& c) {

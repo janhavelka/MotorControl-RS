@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Persistence.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -18,15 +19,11 @@ ActiveSerialTuple serial() {
     ActiveSerialTuple t; t.known = true; t.baud = 115200; t.dataBits = 8;
     t.parity = SerialParity::NONE; t.stopBits = 1; return t;
 }
-void crc(std::vector<uint8_t>& bytes) {
-    uint16_t n = 0xFFFF;
-    for (uint8_t b : bytes) { n ^= b; for (int i = 0; i < 8; ++i) n = (n & 1) ? (n >> 1) ^ 0xA001 : n >> 1; }
-    bytes.push_back(static_cast<uint8_t>(n)); bytes.push_back(static_cast<uint8_t>(n >> 8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> reply(uint8_t address, const uint16_t* words, std::size_t count) {
     std::vector<uint8_t> b = {address, 3, static_cast<uint8_t>(2 * count)};
     for (std::size_t i = 0; i < count; ++i) { b.push_back(static_cast<uint8_t>(words[i] >> 8)); b.push_back(static_cast<uint8_t>(words[i])); }
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 void readStep(Ess::ReadContext& c, const uint16_t* words, uint64_t& now) {
     Ess::PreparedRead work; assert(Ess::nextRead(c, now, work));
@@ -153,7 +150,7 @@ void acknowledgementsAndLostReplies() {
     assert(Ess::advancePersistence(c, frame(c, work.bytes, work.length, 2001), 2020));
     assert(c.outcome == Ess::PersistenceOutcome::DEADLINE && c.uncertain);
     for (uint8_t code : {uint8_t(3), uint8_t(5), uint8_t(0x80)}) {
-        c = operation(); std::vector<uint8_t> b = {1, 0x86, code}; crc(b);
+        c = operation(); std::vector<uint8_t> b = {1, 0x86, code}; appendCrc(b);
         assert(Ess::advancePersistence(c, frame(c, b.data(), b.size()), 1120));
         assert(c.execution == (code == 3 ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
         assert(c.effects && c.persistence == Ess::PersistenceKnowledge::UNVERIFIED);
@@ -176,7 +173,7 @@ void invalidEnvelopes() {
     assert(!Ess::advancePersistence(c, e, 1100)); saved.check(c);
     e = event(c, ReadEventKind::CANCEL); e.responseConfirmed = true;
     assert(!Ess::advancePersistence(c, e, 1100)); saved.check(c);
-    std::vector<uint8_t> wrong(w.bytes, w.bytes + 6); wrong[5] = 0x41; crc(wrong);
+    std::vector<uint8_t> wrong(w.bytes, w.bytes + 6); wrong[5] = 0x41; appendCrc(wrong);
     assert(Ess::advancePersistence(c, frame(c, wrong.data(), wrong.size()), 1120));
     assert(c.uncertain && c.outcome == Ess::PersistenceOutcome::REPLY_ERROR);
 }
@@ -259,7 +256,7 @@ static void testWriteClosureBoundaries() {
         auto c = operation(); Ess::PreparedPersistence work;
         assert(Ess::nextPersistence(c, c.startedUs, work));
         std::vector<uint8_t> bytes(work.bytes, work.bytes + work.length);
-        if (code) { bytes = {1, 0x86, code}; crc(bytes); }
+        if (code) { bytes = {1, 0x86, code}; appendCrc(bytes); }
         const auto e = frame(c, bytes.data(), bytes.size(), c.deadlineUs - 10 + offset);
         assert(Ess::advancePersistence(c, e, c.deadlineUs + 50));
         const auto expected = offset > 0 || code == 5 ? ActionExecution::UNKNOWN :

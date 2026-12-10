@@ -10,6 +10,7 @@
 #include "../../../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../../../examples/probe_cli/main.cpp"
 #endif
+#include "../../TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -52,12 +53,8 @@ inline Lc57ProbeTarget target(uint8_t address) {
     return t;
 }
 
-inline std::vector<uint8_t> frame(std::vector<uint8_t> bytes) {
-    const uint16_t crc = LC57::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc));
-    bytes.push_back(static_cast<uint8_t>(crc >> 8));
-    return bytes;
-}
+// LC57 and TL57 frames use the same CRC-16/Modbus as ESS.
+inline std::vector<uint8_t> frame(std::vector<uint8_t> bytes) { return TestCrc::crc(bytes); }
 
 inline void waitReadTx(unsigned previous) {
     for (unsigned i = 0; i < 8000 && hardware.writes == previous; ++i) step();

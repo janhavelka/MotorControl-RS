@@ -6,6 +6,7 @@
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
@@ -28,14 +29,7 @@ void fresh() {
     hardware.txCharacterUs = 87; assert(uart.startCapture(20, timing().holdUs));
     writeResponseConfirmed = true; // Supplied fake topology, never a bench observation.
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    uint16_t value = 0xFFFF;
-    for (const uint8_t byte : bytes) {
-        value ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) value = value & 1 ? (value >> 1) ^ 0xA001 : value >> 1;
-    }
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8)); return bytes;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> values) {
     std::vector<uint8_t> bytes = {1,3,static_cast<uint8_t>(values.size()*2)};
     for (const uint16_t value : values) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }

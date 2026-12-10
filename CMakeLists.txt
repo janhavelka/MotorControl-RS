@@ -128,38 +128,31 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             target_sources(${suite}_test PRIVATE examples/common/RtuRunner.cpp
                 examples/common/RtuBusOwner.cpp examples/common/EssRtuValidator.cpp)
         endforeach()
-        foreach(suite tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication discovery_app persistence_app communication_app)
-            target_sources(${suite}_test PRIVATE ${PROBE_CONSOLE_SOURCES}
-                examples/probe_cli/HomeConsoleParser.cpp examples/probe_cli/HomeConsoleFormat.cpp
-                examples/probe_cli/ConsoleText.cpp examples/common/RtuBusOwner.cpp
-                examples/common/EssRtuValidator.cpp)
-        endforeach()
-        foreach(suite tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication discovery_app persistence_app motion_profile_app position_start_speed_app homing_auxiliary_app communication_app esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app driver_app home_app stop_path_app qualification_routes_app io_app io_qualification_app control_app tuning_app host_app capture_service fixture_wiring_app connected_setters_app input_start_app paired_values_app)
-            target_sources(${suite}_test PRIVATE examples/common/Esp32S3Uart.cpp examples/common/RtuRunner.cpp
-                test/fakes/esp32_uart/FakeEsp.cpp)
-            target_include_directories(${suite}_test PRIVATE test/fakes/esp32_uart)
-            target_compile_definitions(${suite}_test PRIVATE CONFIG_IDF_TARGET_ESP32S3=1)
-        endforeach()
-        foreach(suite tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication discovery_app persistence_app motion_profile_app position_start_speed_app homing_auxiliary_app communication_app probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app driver_app home_app stop_path_app qualification_routes_app io_app io_qualification_app control_app tuning_app host_app fixture_wiring_app connected_setters_app input_start_app paired_values_app)
-            target_sources(${suite}_test PRIVATE test/fakes/esp32_uart/FakeUsb.cpp
-                examples/probe_cli/DebugSession.cpp)
-        endforeach()
-        foreach(suite probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app
-                      motion_profile_app position_start_speed_app homing_auxiliary_app velocity_app driver_app control_app
-                      host_app tuning_app io_app io_qualification_app home_app stop_path_app qualification_routes_app fixture_wiring_app connected_setters_app input_start_app paired_values_app)
-            target_sources(${suite}_test PRIVATE ${PROBE_CONSOLE_SOURCES}
-                examples/probe_cli/HomeConsoleParser.cpp examples/probe_cli/HomeConsoleFormat.cpp
-                examples/probe_cli/ConsoleText.cpp examples/common/RtuBusOwner.cpp
-                examples/common/EssRtuValidator.cpp)
-        endforeach()
-        add_executable(probe_app_load_test test/probe_app_test.cpp
-            examples/probe_cli/DebugSession.cpp
-            ${PROBE_CONSOLE_SOURCES} examples/probe_cli/ConsoleText.cpp examples/probe_cli/Esp32Load.cpp
+        # The console application on the fake ESP32-S3 UART and USB console.
+        set(APP_SUITES tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings
+            lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication discovery_app persistence_app
+            motion_profile_app position_start_speed_app homing_auxiliary_app communication_app probe_app
+            probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app
+            velocity_app driver_app home_app stop_path_app qualification_routes_app io_app io_qualification_app
+            control_app tuning_app host_app fixture_wiring_app connected_setters_app input_start_app paired_values_app)
+        set(APP_SOURCES examples/probe_cli/DebugSession.cpp
+            ${PROBE_CONSOLE_SOURCES} examples/probe_cli/ConsoleText.cpp
             examples/probe_cli/HomeConsoleParser.cpp examples/probe_cli/HomeConsoleFormat.cpp
             examples/common/RtuRunner.cpp examples/common/RtuBusOwner.cpp
             examples/common/EssRtuValidator.cpp examples/common/Esp32S3Uart.cpp
-            test/fakes/esp32_uart/FakeEsp.cpp)
-        target_sources(probe_app_load_test PRIVATE test/fakes/esp32_uart/FakeUsb.cpp)
+            test/fakes/esp32_uart/FakeEsp.cpp test/fakes/esp32_uart/FakeUsb.cpp)
+        foreach(suite ${APP_SUITES})
+            target_sources(${suite}_test PRIVATE ${APP_SOURCES})
+        endforeach()
+        foreach(suite esp32_uart capture_service)
+            target_sources(${suite}_test PRIVATE examples/common/Esp32S3Uart.cpp examples/common/RtuRunner.cpp
+                test/fakes/esp32_uart/FakeEsp.cpp)
+        endforeach()
+        foreach(suite ${APP_SUITES} esp32_uart capture_service)
+            target_include_directories(${suite}_test PRIVATE test/fakes/esp32_uart)
+            target_compile_definitions(${suite}_test PRIVATE CONFIG_IDF_TARGET_ESP32S3=1)
+        endforeach()
+        add_executable(probe_app_load_test test/probe_app_test.cpp ${APP_SOURCES} examples/probe_cli/Esp32Load.cpp)
         target_link_libraries(probe_app_load_test PRIVATE MotorControlRS)
         set_target_properties(probe_app_load_test PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS OFF)
         target_include_directories(probe_app_load_test PRIVATE test/fakes/esp32_uart)
@@ -171,13 +164,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             target_compile_options(probe_app_load_test PRIVATE -UNDEBUG -Wall -Wextra -Wpedantic)
         endif()
         add_test(NAME probe_app_load COMMAND probe_app_load_test)
-        add_executable(idf_app_test test/idf_app_test.cpp
-            examples/probe_cli/DebugSession.cpp
-            ${PROBE_CONSOLE_SOURCES} examples/probe_cli/ConsoleText.cpp examples/probe_cli/Esp32Load.cpp
-            examples/probe_cli/HomeConsoleParser.cpp examples/probe_cli/HomeConsoleFormat.cpp
-            examples/common/RtuRunner.cpp examples/common/RtuBusOwner.cpp
-            examples/common/EssRtuValidator.cpp examples/common/Esp32S3Uart.cpp
-            test/fakes/esp32_uart/FakeEsp.cpp test/fakes/esp32_uart/FakeUsb.cpp)
+        add_executable(idf_app_test test/idf_app_test.cpp ${APP_SOURCES} examples/probe_cli/Esp32Load.cpp)
         target_link_libraries(idf_app_test PRIVATE MotorControlRS)
         target_include_directories(idf_app_test PRIVATE test/fakes/esp32_uart examples/probe_cli)
         target_compile_definitions(idf_app_test PRIVATE CONFIG_IDF_TARGET_ESP32S3=1
@@ -191,13 +178,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_test(NAME idf_app COMMAND idf_app_test)
         # Reuse identical operation/failure assertions with both framework startup adapters.
         foreach(suite tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication move_app group_app position_interrupt_app simple_motion_app control_app velocity_app home_app motion_profile_app position_start_speed_app homing_auxiliary_app stop_path_app io_qualification_app fixture_wiring_app connected_setters_app input_start_app)
-            add_executable(idf_${suite}_test test/${suite}_test.cpp
-                examples/probe_cli/DebugSession.cpp
-                ${PROBE_CONSOLE_SOURCES} examples/probe_cli/ConsoleText.cpp
-                examples/probe_cli/HomeConsoleParser.cpp examples/probe_cli/HomeConsoleFormat.cpp
-                examples/common/RtuRunner.cpp examples/common/RtuBusOwner.cpp
-                examples/common/EssRtuValidator.cpp examples/common/Esp32S3Uart.cpp
-                test/fakes/esp32_uart/FakeEsp.cpp test/fakes/esp32_uart/FakeUsb.cpp)
+            add_executable(idf_${suite}_test test/${suite}_test.cpp ${APP_SOURCES})
             target_link_libraries(idf_${suite}_test PRIVATE MotorControlRS)
             target_include_directories(idf_${suite}_test PRIVATE test/fakes/esp32_uart examples/probe_cli)
             target_compile_definitions(idf_${suite}_test PRIVATE CONFIG_IDF_TARGET_ESP32S3=1 MOTORCONTROLRS_TEST_IDF=1)
@@ -221,22 +202,12 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             add_test(NAME idf_config COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/idf_config_test.py
                 ${CMAKE_CXX_COMPILER} ${CMAKE_CXX_COMPILER_ID})
-            add_test(NAME bench_scenarios COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_scenarios_test.py)
-            add_test(NAME bench_switch COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_switch_test.py)
-            add_test(NAME bench_pt COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_pt_test.py)
-            add_test(NAME bench_velocity COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_velocity_test.py)
-            add_test(NAME bench_tuning COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_tuning_test.py)
-            add_test(NAME bench_alarms COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_alarms_test.py)
-            add_test(NAME bench_persistence COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_persistence_test.py)
-            add_test(NAME bench_records COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_records_test.py)
-            add_test(NAME bench_outputs COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_outputs_test.py)
-            add_test(NAME bench_stress COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_stress_test.py)
-            add_test(NAME coverage_matrix COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/coverage_matrix_test.py)
-            add_test(NAME bench_soak_wired COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_soak_wired_test.py)
-            add_test(NAME bench_link COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_link_test.py)
-            add_test(NAME bench_multi COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/bench_multi_test.py)
-            add_test(NAME motion_campaign COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/motion_campaign_test.py)
-            add_test(NAME communication_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/communication_harness_test.py)
+            # Argument-free host-tool tests, named after test/<name>_test.py.
+            foreach(name bench_scenarios bench_switch bench_pt bench_velocity bench_tuning bench_alarms
+                         bench_persistence bench_records bench_outputs bench_stress coverage_matrix bench_soak_wired
+                         bench_link bench_multi motion_campaign communication_harness)
+                add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/${name}_test.py)
+            endforeach()
             add_test(NAME discovery_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/discovery_harness_test.py $<TARGET_FILE:discovery_console_test>)
             add_test(NAME persistence_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/persistence_harness_test.py)
             add_test(NAME version_generated COMMAND ${Python3_EXECUTABLE}

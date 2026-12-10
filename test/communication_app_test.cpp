@@ -4,6 +4,7 @@
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <string>
@@ -30,10 +31,7 @@ void fresh(bool boardTable = false) {
 }
 void step(uint32_t us = 10) { advanceHardware(hardware.time + us); loop(); }
 void pump(unsigned count = 200) { for (unsigned i = 0; i < count; ++i) step(); }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const uint16_t value = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8)); return bytes;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> values, uint8_t address = 1) {
     std::vector<uint8_t> bytes = {address, 3, static_cast<uint8_t>(values.size() * 2)};
     for (auto value : values) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }

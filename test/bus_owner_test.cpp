@@ -15,7 +15,7 @@ using namespace BusOwnerFixture;
 std::vector<uint8_t> reply(uint8_t address = 1, unsigned count = 1) {
     std::vector<uint8_t> result = {address, 3, static_cast<uint8_t>(count * 2)};
     for (unsigned i = 0; i < count; ++i) { result.push_back(0); result.push_back(static_cast<uint8_t>(60 + i)); }
-    crc(result); return result;
+    appendCrc(result); return result;
 }
 BusRequest request(uint8_t* bytes, uint64_t deadline = 20000, unsigned count = 1, uint8_t address = 1) {
     BusRequest b;
@@ -122,7 +122,7 @@ void testWriteShapes() {
         b.expected.address = 1; b.expected.function = 0x10; b.expected.first = window.first; b.expected.count = window.count;
         b.validator = essValidator(); assert(b.wire.length == 9u + 2u * window.count);
         RequestId id = admit(rig, b); rig.send();
-        std::vector<uint8_t> response(bytes, bytes + 6); crc(response);
+        std::vector<uint8_t> response(bytes, bytes + 6); appendCrc(response);
         rig.fake.bytes(response, rig.fake.txEnd + 350); rig.service(rig.fake.txEnd + 1500);
         const Completion& result = done(rig, id);
         assert(result.outcome == Outcome::SUCCESS && result.txLength == b.wire.length);
@@ -185,7 +185,7 @@ void testInvalidRequestsAndStorage() {
         write.validator = essValidator(); RequestId writeId;
         assert(longest.owner.admit(write, 1000, writeId) == (capacity == 20 ? BusAdmission::INVALID : BusAdmission::ACCEPTED));
         if (capacity == 21) {
-            longest.send(); std::vector<uint8_t> response(bytes, bytes + 6); crc(response);
+            longest.send(); std::vector<uint8_t> response(bytes, bytes + 6); appendCrc(response);
             longest.fake.bytes(response, longest.fake.txEnd + 350); longest.service(longest.fake.txEnd + 1500);
             assert(done(longest, writeId).outcome == Outcome::SUCCESS);
         } else assert(longest.fake.writes == 0);
@@ -212,7 +212,7 @@ void testClassificationAndRecovery() {
         rig.send(); std::vector<uint8_t> response;
         if (failure == 0) response = reply(2); // Valid CRC, foreign address.
         if (failure == 1) { response = reply(); response.back() ^= 1; }
-        if (failure >= 2) { response = {1, 0x83, static_cast<uint8_t>(failure == 2 ? 2 : 0xF7)}; crc(response); }
+        if (failure >= 2) { response = {1, 0x83, static_cast<uint8_t>(failure == 2 ? 2 : 0xF7)}; appendCrc(response); }
         rig.fake.bytes(response, 2510); rig.service(4000);
         const Completion& result = done(rig, a);
         assert(result.transport.reason == Reason::FRAME);
@@ -248,7 +248,7 @@ void testWriteEchoAndOverflow() {
     b.expected.address = 1; b.expected.function = 6; b.expected.first = 0x0023; b.expected.count = 1; b.expected.value = 60;
     b.validator = essValidator();
     RequestId id = admit(rig, b); rig.send();
-    std::vector<uint8_t> wrong(bytes, bytes + 6); wrong[5] = 61; crc(wrong);
+    std::vector<uint8_t> wrong(bytes, bytes + 6); wrong[5] = 61; appendCrc(wrong);
     rig.fake.bytes(wrong, 2510); rig.service(4000);
     assert(done(rig, id).outcome == Outcome::INVALID_REPLY && done(rig, id).executionUnknown);
     assert(done(rig, id).validation.code == MotorControlRS::Err::FRAME_ERROR && rig.owner.needsRecovery());
@@ -332,7 +332,7 @@ void testClassificationBarrierAndLateBudget() {
     b.validator.checkRequest = largeEchoRequest; b.validator.checkReply = essValidator().checkReply;
     RequestId id = admit(rig, b); rig.send();
     rig.fake.bytes(std::vector<uint8_t>(bytes, bytes + sizeof(bytes)), 1360);
-    std::vector<uint8_t> exception = {1, 0x83, 2}; crc(exception);
+    std::vector<uint8_t> exception = {1, 0x83, 2}; appendCrc(exception);
     rig.fake.bytes(exception, rig.fake.txEnd + 350);
     for (unsigned pass = 0; pass < 4; ++pass) {
         unsigned before = rig.fake.reads; rig.service(40000);

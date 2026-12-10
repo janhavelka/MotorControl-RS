@@ -4,6 +4,7 @@
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -27,8 +28,7 @@ Probe::ResultView view(uint32_t id) {
 std::vector<uint8_t> words(const std::vector<uint16_t>& values, uint8_t address = 1) {
     std::vector<uint8_t> bytes = {address, 3, static_cast<uint8_t>(values.size() * 2)};
     for (auto value : values) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }
-    const uint16_t crc = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8)); return bytes;
+    TestCrc::appendCrc(bytes); return bytes;
 }
 void waitTx(uint32_t id) {
     for (unsigned i = 0; i < 25000 && !app->owner.txAccepted(findRecord(*app, id)->requestId); ++i) step();

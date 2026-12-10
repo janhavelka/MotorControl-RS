@@ -12,6 +12,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -43,11 +44,7 @@ void command(const std::string& text) {
     for (unsigned i = 0; i < 500 && !Serial.input.empty(); ++i) step();
     assert(Serial.input.empty()); pump();
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const uint16_t value = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-    return bytes;
-}
+using TestCrc::crc;
 std::vector<uint8_t> registers(uint8_t address, std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> bytes = {address, 3, static_cast<uint8_t>(words.size() * 2)};
     for (const auto word : words) { bytes.push_back(static_cast<uint8_t>(word >> 8)); bytes.push_back(static_cast<uint8_t>(word)); }

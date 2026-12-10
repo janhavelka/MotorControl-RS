@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Tuning.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -17,10 +18,7 @@ template<class T> struct Saved {
 E::TuningParameterInfo info(E::DriverGroup group,uint8_t slot) {
     E::TuningParameterInfo value; assert(E::tuningParameterInfo(E::tuningParameter(group,slot),value)); return value;
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const uint16_t c=E::calcCrc16(bytes.data(),bytes.size());
-    bytes.push_back(static_cast<uint8_t>(c)); bytes.push_back(static_cast<uint8_t>(c>>8)); return bytes;
-}
+using TestCrc::crc;
 std::vector<uint8_t> reply(const std::vector<uint16_t>& words) {
     std::vector<uint8_t> bytes={1,3,static_cast<uint8_t>(words.size()*2)};
     for(auto w:words) { bytes.push_back(static_cast<uint8_t>(w>>8)); bytes.push_back(static_cast<uint8_t>(w)); }

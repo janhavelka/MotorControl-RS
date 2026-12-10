@@ -11,6 +11,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -35,10 +36,7 @@ void fresh(const ApplicationOptions& options = ApplicationOptions()) {
     wire.clear(); seenWrites = 0; assert(app && !hardware.writes);
 }
 Probe::ResultView view(uint32_t id) { Probe::ResultView v; assert(host(app).result(app, id, v)); return v; }
-std::vector<uint8_t> crc(std::vector<uint8_t> v) {
-    const uint16_t c = ESS::calcCrc16(v.data(), v.size());
-    v.push_back(static_cast<uint8_t>(c)); v.push_back(static_cast<uint8_t>(c >> 8)); return v;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> values, uint8_t address = 1) {
     std::vector<uint8_t> result = {address, 3, static_cast<uint8_t>(values.size() * 2)};
     for (const auto value : values) { result.push_back(static_cast<uint8_t>(value >> 8)); result.push_back(static_cast<uint8_t>(value)); }

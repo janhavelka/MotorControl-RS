@@ -5,6 +5,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #include "../examples/probe_cli/StateCache.h"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -446,10 +447,6 @@ void testCaptureReadRejectsMalformedRepliesAndArguments() {
 }
 // D8 experiment read (wired bench 15 T14): exact 0x003B/2 request through the
 // ordinary owner, checked words or a retained exception, and no model refresh.
-std::vector<uint8_t> sealed(std::vector<uint8_t> bytes) {
-    const uint16_t crc = MotorControlRS::ESS_RS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8)); return bytes;
-}
 void testExperimentReadUsesOwnerAndKeepsEvidence() {
     for (unsigned variant = 0; variant < 3; ++variant) {
         fresh(); timerCapture();
@@ -462,13 +459,13 @@ void testExperimentReadUsesOwnerAndKeepsEvidence() {
         assert(view(operation).experimentRead && !view(operation).captureRead && view(operation).pending);
         command(("@4 result " + std::to_string(operation) + "\n").c_str());
         contains("\"result\":\"pending\""); contains("\"experiment_read\":true");
-        const std::vector<uint8_t> words = sealed({1, 3, 4, 0, 200, 0, 50});
-        const std::vector<uint8_t> exception = sealed({1, 0x83, 2});
-        const std::vector<uint8_t> wrongCount = sealed({1, 3, 2, 0, 200});
+        const std::vector<uint8_t> words = TestCrc::crc({1, 3, 4, 0, 200, 0, 50});
+        const std::vector<uint8_t> exception = TestCrc::crc({1, 0x83, 2});
+        const std::vector<uint8_t> wrongCount = TestCrc::crc({1, 3, 2, 0, 200});
         reply(operation, 1, variant == 0 ? words : variant == 1 ? exception : wrongCount);
-        const uint8_t expected[8] = {1, 3, 0, 0x3B, 0, 2, 0, 0};
+        const std::vector<uint8_t> expected = TestCrc::crc({1, 3, 0, 0x3B, 0, 2});
         uint8_t built[8]; assert(MotorControlRS::ESS_RS::buildExperimentRead(1, 0x3B, 2, built, 8) == 8);
-        assert(std::memcmp(hardware.tx.data(), built, 8) == 0 && std::memcmp(hardware.tx.data(), expected, 6) == 0);
+        assert(std::memcmp(hardware.tx.data(), built, 8) == 0 && std::memcmp(hardware.tx.data(), expected.data(), 8) == 0);
         const auto result = view(operation); const auto& p = result.probe;
         assert(p.experimentRead && !p.captureRead && hardware.writes == 2);
         if (variant == 0) {

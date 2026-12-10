@@ -11,6 +11,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -40,14 +41,7 @@ void fresh(uint32_t maximumAgeMs = 0) {
     // supply physical timing or active auxiliary-policy qualification for the bench.
     writeResponseConfirmed = true;
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    uint16_t value = 0xFFFF;
-    for (const auto byte : bytes) {
-        value ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) value = value & 1 ? (value >> 1) ^ 0xA001 : value >> 1;
-    }
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8)); return bytes;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> values) {
     std::vector<uint8_t> bytes = {1, 3, static_cast<uint8_t>(values.size() * 2)};
     for (const auto value : values) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }

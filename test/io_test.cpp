@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/DriverSettings.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -14,15 +15,11 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(!std::memcmp(bytes, &value, sizeof(value))); }
 };
-void crc(std::vector<uint8_t>& b) {
-    uint16_t c = 0xFFFF;
-    for (uint8_t v : b) { c ^= v; for (unsigned i = 0; i < 8; ++i) c = c & 1 ? (c >> 1) ^ 0xA001 : c >> 1; }
-    b.push_back(static_cast<uint8_t>(c)); b.push_back(static_cast<uint8_t>(c >> 8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> b = {1, 3, static_cast<uint8_t>(words.size() * 2)};
     for (auto v : words) { b.push_back(static_cast<uint8_t>(v >> 8)); b.push_back(static_cast<uint8_t>(v)); }
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 ActionEvent local(const E::DriverContext& c, ReadEventKind kind) {
     ActionEvent e; e.transport.target = c.target; e.transport.operationId = c.operationId;
@@ -238,7 +235,7 @@ void testEchoReadbackAndFaults() {
     c = update(noop, true); ack(c, false); supply(c, reply({1})); assert(c.state == ReadState::SUCCEEDED && c.progress[8].execution == ActionExecution::UNKNOWN);
     c = update(request(), true); ack(c, false); supply(c, reply({1})); assert(c.uncertain && c.outcome == E::DriverOutcome::READBACK_MISMATCH);
     c = update(request(), true); ack(c, false); supply(c, reply({0}), false); assert(c.uncertain && c.outcome == E::DriverOutcome::UNCONFIRMED_RESPONSE);
-    c = update(request(), true); std::vector<uint8_t> exception = {1, 0x86, 3}; crc(exception); supply(c, exception, false);
+    c = update(request(), true); std::vector<uint8_t> exception = {1, 0x86, 3}; appendCrc(exception); supply(c, exception, false);
     assert(c.uncertain && c.outcome == E::DriverOutcome::REPLY_ERROR && c.step == 0);
     c = update(request(), true); const auto w = work(c); auto bad = std::vector<uint8_t>(w.bytes, w.bytes + 8); bad.back() ^= 1;
     supply(c, bad, false); assert(c.uncertain && c.step == 0 && c.status.code == Err::CRC_ERROR);

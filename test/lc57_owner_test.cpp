@@ -57,7 +57,7 @@ void copiedMultipleWrite() {
     // Overwrite the caller's payload before dispatch. The owner and reply parser use its copy.
     std::memset(tx, 0xFF, sizeof(tx));
     rig.send(); assert(rig.fake.sent.size() == 1 && rig.fake.sent.front() == original);
-    std::vector<uint8_t> ack(original.begin(), original.begin() + 6); crc(ack);
+    std::vector<uint8_t> ack(original.begin(), original.begin() + 6); appendCrc(ack);
     rig.fake.bytes(ack, rig.fake.txEnd + 350); rig.service(rig.fake.txEnd + 1500);
     assert(done(rig, id).outcome == Rtu::Outcome::SUCCESS && !done(rig, id).executionUnknown);
     assert(rig.owner.result(id) && rig.owner.release(id) && !rig.owner.result(id));
@@ -95,7 +95,7 @@ void checkedExceptions() {
     const auto b = request(probe.bytes, probe.length, 3, 0x10, 1);
     for (unsigned code : {2, 3, 4, 5, 255}) {
         Rig rig; const auto id = admit(rig, b); rig.send();
-        std::vector<uint8_t> reply = {1, 0x83, uint8_t(code)}; crc(reply);
+        std::vector<uint8_t> reply = {1, 0x83, uint8_t(code)}; appendCrc(reply);
         rig.fake.bytes(reply, rig.fake.txEnd + 350); rig.service(4000);
         const auto& c = done(rig, id);
         assert(c.validation.code == MotorControlRS::Err::EXCEPTION && c.validation.detail == int(code));

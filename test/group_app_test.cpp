@@ -13,6 +13,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -42,11 +43,7 @@ std::function<bool(const std::vector<uint8_t>&)> loseAcknowledgement; // Apply w
 std::function<uint32_t(const std::vector<uint8_t>&)> replyDelay; // Extra reply latency per request (us).
 unsigned servedWrites = 0;
 
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const uint16_t value = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-    return bytes;
-}
+using TestCrc::crc;
 uint16_t word(const std::vector<uint8_t>& frame, std::size_t at) {
     return static_cast<uint16_t>(frame[at] << 8 | frame[at + 1]);
 }

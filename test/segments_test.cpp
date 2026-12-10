@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Segments.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -14,15 +15,11 @@ template<class T> struct Saved {
     explicit Saved(const T& v) { std::memcpy(bytes, &v, sizeof(v)); }
     void check(const T& v) const { assert(!std::memcmp(bytes, &v, sizeof(v))); }
 };
-void crc(std::vector<uint8_t>& bytes) {
-    uint16_t v=0xFFFF;
-    for (auto b:bytes) { v ^= b; for (unsigned i=0;i<8;++i) v=(v&1)?(v>>1)^0xA001:v>>1; }
-    bytes.push_back(static_cast<uint8_t>(v)); bytes.push_back(static_cast<uint8_t>(v>>8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> b={1,3,static_cast<uint8_t>(words.size()*2)};
     for (auto w:words) { b.push_back(static_cast<uint8_t>(w>>8)); b.push_back(static_cast<uint8_t>(w)); }
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 ActionEvent event(const E::DriverContext& c, ReadEventKind kind) {
     ActionEvent e; e.transport.target=c.target; e.transport.operationId=c.operationId;
@@ -184,7 +181,7 @@ void progressAndFailure() {
     c=update(request(),true); ack(c,false); supply(c,reply({121}),false); assert(c.outcome==E::DriverOutcome::UNCONFIRMED_RESPONSE&&c.uncertain);
     c=update(request(),true); w=work(c); auto malformed=std::vector<uint8_t>(w.bytes,w.bytes+8); malformed[4]^=1;
     supply(c,malformed,false); assert(c.outcome==E::DriverOutcome::REPLY_ERROR&&c.completedSteps==0);
-    c=update(request(),true); auto exception=std::vector<uint8_t>{1,0x86,2}; crc(exception); supply(c,exception,false);
+    c=update(request(),true); auto exception=std::vector<uint8_t>{1,0x86,2}; appendCrc(exception); supply(c,exception,false);
     assert(c.outcome==E::DriverOutcome::REPLY_ERROR&&c.progress[0].execution==ActionExecution::UNKNOWN);
     c=update(request()); supply(c,exception); assert(c.progress[0].execution==ActionExecution::REJECTED&&!c.uncertain);
     c=update(request()); w=work(c); auto bytes=std::vector<uint8_t>(w.bytes,w.bytes+8); auto e=frame(c,bytes,210);
@@ -195,7 +192,7 @@ void progressAndFailure() {
     assert(work(timed).deadlineUs==220); assert(!E::nextDriver(timed,220,w));
     auto deadline=event(timed,ReadEventKind::DEADLINE); assert(E::advanceDriver(timed,deadline,220)&&timed.outcome==E::DriverOutcome::DEADLINE);
     c=update(request()); w=work(c); auto foreignEcho=std::vector<uint8_t>(w.bytes,w.bytes+6);
-    foreignEcho[5]++; crc(foreignEcho); supply(c,foreignEcho); assert(c.outcome==E::DriverOutcome::REPLY_ERROR&&c.uncertain);
+    foreignEcho[5]++; appendCrc(foreignEcho); supply(c,foreignEcho); assert(c.outcome==E::DriverOutcome::REPLY_ERROR&&c.uncertain);
     c=update(request(),false,230); ack(c); auto rb=reply({121}); e=frame(c,rb,230);
     assert(E::advanceDriver(c,e,232)&&c.outcome==E::DriverOutcome::DEADLINE&&c.uncertain);
     c=update(request(),false,230); ack(c); e=frame(c,rb,225);
@@ -210,7 +207,7 @@ void signedSpeeds() {
         r.segmentSpeed = value; auto c = update(r); const auto w = work(c);
         // Record 2 speed: 01 06 RR RR VV VV + CRC.
         std::vector<uint8_t> bytes = {1, 6, uint8_t(w.reg >> 8), uint8_t(w.reg), uint8_t(uint16_t(value) >> 8), uint8_t(uint16_t(value))};
-        crc(bytes); assert(w.write && w.function == 6 && std::vector<uint8_t>(w.bytes, w.bytes + w.length) == bytes);
+        appendCrc(bytes); assert(w.write && w.function == 6 && std::vector<uint8_t>(w.bytes, w.bytes + w.length) == bytes);
         ack(c); supply(c, reply({uint16_t(value)})); assert(c.state == ReadState::SUCCEEDED);
     }
     const auto refused = [](const E::DriverRequest& q, Err code, E::DriverError detail, const char* message) {
@@ -262,9 +259,9 @@ void ptTargets() {
     auto c = update(r, true);
     auto w = work(c);
     assert(w.write && w.function == 16 && w.reg == 0x006C && w.count == 2 && w.length == 13);
-    std::vector<uint8_t> expected = {1, 0x10, 0x00, 0x6C, 0x00, 0x02, 0x04, 0x00, 0x01, 0x86, 0xA0}; crc(expected);
+    std::vector<uint8_t> expected = {1, 0x10, 0x00, 0x6C, 0x00, 0x02, 0x04, 0x00, 0x01, 0x86, 0xA0}; appendCrc(expected);
     assert(std::vector<uint8_t>(w.bytes, w.bytes + w.length) == expected);
-    std::vector<uint8_t> ackFrame = {1, 0x10, 0x00, 0x6C, 0x00, 0x02}; crc(ackFrame);
+    std::vector<uint8_t> ackFrame = {1, 0x10, 0x00, 0x6C, 0x00, 0x02}; appendCrc(ackFrame);
     auto e = frame(c, ackFrame, c.servicedUs + 2); e.transport.txAccepted = 13;
     assert(E::advanceDriver(c, e, c.servicedUs + 4) && c.state == ReadState::ACTIVE);
     w = work(c); assert(!w.write && w.reg == 0x006C && w.count == 2);
@@ -283,7 +280,7 @@ void ptTargets() {
         // Record 1 = 0x0060: 01 10 00 60 00 02 04 HH HH LL LL + CRC.
         auto ok = update(targetRequest(t.value, 1)); const auto x = work(ok);
         std::vector<uint8_t> bytes = {1, 0x10, 0x00, 0x60, 0x00, 0x02, 0x04, uint8_t(t.high >> 8), uint8_t(t.high), uint8_t(t.low >> 8), uint8_t(t.low)};
-        crc(bytes); assert(x.write && std::vector<uint8_t>(x.bytes, x.bytes + x.length) == bytes);
+        appendCrc(bytes); assert(x.write && std::vector<uint8_t>(x.bytes, x.bytes + x.length) == bytes);
     }
     // Outside +-0x0FFFFFFF: refused before TX from the exact request, outputs unchanged.
     for (int64_t value : {int64_t(-2147483647 - 1), -int64_t(0x10000000), int64_t(0x10000000)}) {
@@ -320,10 +317,10 @@ void ptTargets() {
 // ends the sequence with REPLY_ERROR and publishes no readback words.
 void ptTargetReplyFailures() {
     const auto r = targetRequest(100000);
-    std::vector<uint8_t> exception = {1, 0x90, 2}; crc(exception);
-    std::vector<uint8_t> wrongEcho = {1, 0x10, 0x00, 0x6D, 0x00, 0x02}; crc(wrongEcho);
-    std::vector<uint8_t> wrongCount = {1, 0x10, 0x00, 0x6C, 0x00, 0x01}; crc(wrongCount);
-    std::vector<uint8_t> shortAck = {1, 0x10, 0x00, 0x6C, 0x00, 0x02}; crc(shortAck); shortAck.pop_back();
+    std::vector<uint8_t> exception = {1, 0x90, 2}; appendCrc(exception);
+    std::vector<uint8_t> wrongEcho = {1, 0x10, 0x00, 0x6D, 0x00, 0x02}; appendCrc(wrongEcho);
+    std::vector<uint8_t> wrongCount = {1, 0x10, 0x00, 0x6C, 0x00, 0x01}; appendCrc(wrongCount);
+    std::vector<uint8_t> shortAck = {1, 0x10, 0x00, 0x6C, 0x00, 0x02}; appendCrc(shortAck); shortAck.pop_back();
     for (const auto* bytes : {&exception, &wrongEcho, &wrongCount, &shortAck}) {
         auto c = update(r);
         auto& out = c.progress[3]; // Prefilled, so "unchanged" differs from "zeroed".
@@ -346,10 +343,10 @@ void readFailuresAndLifetime() {
     for (unsigned failure=0;failure<5;++failure) {
         c=read(); auto bad=reply({0,0,120,50,50});
         if(failure==0) bad.back()^=1;
-        if(failure==1) { bad[0]=2; bad.resize(bad.size()-2); crc(bad); }
+        if(failure==1) { bad[0]=2; bad.resize(bad.size()-2); appendCrc(bad); }
         if(failure==2) bad=reply({0,120,50,50});
-        if(failure==3) { bad={1,0x83,2}; crc(bad); }
-        if(failure==4) { bad[1]=4; bad.resize(bad.size()-2); crc(bad); }
+        if(failure==3) { bad={1,0x83,2}; appendCrc(bad); }
+        if(failure==4) { bad[1]=4; bad.resize(bad.size()-2); appendCrc(bad); }
         supply(c,bad); assert(c.state==ReadState::FAILED&&!E::getSegment(c,out)); saved.check(out);
     }
     c=read(E::SegmentKind::SPEED); supply(c,reply({0xF447,2001,0})); assert(E::getSegment(c,out)&&out.speed==0xF447&&out.acceleration==2001);

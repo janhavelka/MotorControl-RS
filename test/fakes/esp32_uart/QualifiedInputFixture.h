@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include "../../TestCrc.h"
 #include <cassert>
 #include <vector>
 
@@ -18,8 +19,7 @@ inline void read(MotorControlRS::ESS_RS::ReadKind kind,
         assert(app->owner.txAccepted(record->requestId));
         std::vector<uint8_t> bytes = {1, 3, static_cast<uint8_t>(values.size() * 2)};
         for (uint16_t value : values) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }
-        const uint16_t crc = ESS::calcCrc16(bytes.data(), bytes.size());
-        bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
+        TestCrc::appendCrc(bytes);
         scheduleReply(std::max(hardware.writeStarted + 8 * 87 + 1000, hardware.time + 1000), bytes);
         for (unsigned i = 0; i < 25000 && record->read.step == step && record->read.state == MotorControlRS::ReadState::ACTIVE; ++i) service();
         assert(record->read.step != step || record->read.state != MotorControlRS::ReadState::ACTIVE);

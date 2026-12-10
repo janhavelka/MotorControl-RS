@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Actions.h>
 #include "ActionEvidenceChecks.h"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -20,18 +21,11 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(std::memcmp(bytes, &value, sizeof(value)) == 0); }
 };
-void crc(std::vector<uint8_t>& bytes) {
-    uint16_t value = 0xFFFF;
-    for (uint8_t byte : bytes) {
-        value ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) value = (value & 1) ? (value >> 1) ^ 0xA001 : value >> 1;
-    }
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> motion(uint16_t alarm, uint16_t flags) {
     std::vector<uint8_t> b = {1, 3, 4, static_cast<uint8_t>(alarm >> 8), static_cast<uint8_t>(alarm),
         static_cast<uint8_t>(flags >> 8), static_cast<uint8_t>(flags)};
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 Ess::ActionContext action(ActionKind kind = ActionKind::STOP, uint64_t deadline = 10000) {
     Ess::ActionContext c; ActionRequest request; request.kind = kind;
@@ -165,7 +159,7 @@ void testObservationPreservesWriteFailures() {
         std::vector<uint8_t> bytes(NORMAL, NORMAL + sizeof(NORMAL));
         if (fault == 0) bytes.back() ^= 1;
         if (fault == 1) bytes.assign(ENABLE, ENABLE + sizeof(ENABLE));
-        if (fault == 2) { bytes = {1, 0x86, 2}; crc(bytes); }
+        if (fault == 2) { bytes = {1, 0x86, 2}; appendCrc(bytes); }
         auto e = frame(c, bytes.data(), bytes.size(), fault == 4 ? 995 : 200);
         e.responseConfirmed = false;
         uint64_t now = fault == 4 ? 1020 : 220;
@@ -258,7 +252,7 @@ void testBadRepliesAndExceptionPreserveEvidence() {
         if (fault == 0) bad[7] ^= 1;
         else if (fault == 1) bad.assign(ENABLE, ENABLE + sizeof(ENABLE));
         else if (fault == 2) bad.resize(40, 0xA5);
-        else { bad = {1, 0x86, 7}; crc(bad); }
+        else { bad = {1, 0x86, 7}; appendCrc(bad); }
         auto received = frame(c, bad.data(), bad.size(), 200);
         // The owner can identify a drive frame while its bad CRC/echo leaves
         // command execution unknown. This is a correlated failure to consume.
@@ -299,7 +293,7 @@ void testBadRepliesAndExceptionPreserveEvidence() {
 void testExceptionExecutionUsesOnlyDocumentedRejections() {
     for (uint8_t code : {0, 1, 2, 3, 4, 5, 6, 7, 8, 0xE7, 0xFF}) {
         auto c = action();
-        std::vector<uint8_t> bytes = {1, 0x86, code}; crc(bytes);
+        std::vector<uint8_t> bytes = {1, 0x86, code}; appendCrc(bytes);
         assert(Ess::advanceAction(c, frame(c, bytes.data(), bytes.size(), 200), 220));
         assert(c.state == ActionState::FAILED && c.outcome == ActionOutcome::REPLY_ERROR);
         assert(c.status.code == Err::EXCEPTION && c.status.detail == code);
@@ -387,7 +381,7 @@ void testZeroOnlyDeviceClearNeedsQualifiedFreshReadback() {
     assert(MotorControlRS::prepareSetDevicePosition(c, target(), 12, 0, true, 100, 10000, options));
     Ess::PreparedAction work; assert(Ess::nextAction(c, 100, work));
     // The manual's auxiliary value is decimal49, not a position-register write.
-    std::vector<uint8_t> expected = {1, 6, 0, 0x2D, 0, 0x31}; crc(expected);
+    std::vector<uint8_t> expected = {1, 6, 0, 0x2D, 0, 0x31}; appendCrc(expected);
     assert(work.reg == 0x2D && work.value == 49 && work.length == expected.size());
     assert(std::memcmp(work.bytes, expected.data(), expected.size()) == 0);
     acknowledge(c); assert(!c.observationKnown && c.completion == ActionCompletion::NOT_OBSERVED);
@@ -423,7 +417,7 @@ static void testWriteClosureBoundaries() {
     for (int offset : {-1, 0, 1}) for (uint8_t code : {0, 3, 5}) {
         auto c = action(ActionKind::STOP, 400);
         std::vector<uint8_t> bytes(NORMAL, NORMAL + sizeof(NORMAL));
-        if (code) { bytes = {1, 0x86, code}; crc(bytes); }
+        if (code) { bytes = {1, 0x86, code}; appendCrc(bytes); }
         auto e = frame(c, bytes.data(), bytes.size(), 390 + offset);
         assert(Ess::advanceAction(c, e, 450));
         const auto expected = offset > 0 || code == 5 ? ActionExecution::UNKNOWN :

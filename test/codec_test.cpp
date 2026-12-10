@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/ess_rs/Codec.h"
+#include "TestCrc.h"
 
 #include <cassert>
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <vector>
 
 using MotorControlRS::Err;
 using MotorControlRS::Status;
@@ -54,6 +56,15 @@ void seal(uint8_t* frame, std::size_t length) {
     const uint16_t crc = fixtureCrc(frame, length - 2);
     frame[length - 2] = static_cast<uint8_t>(crc);
     frame[length - 1] = static_cast<uint8_t>(crc >> 8);
+}
+
+// The shared test CRC (TestCrc.h) builds expected frames in other suites.
+// Pin it to the published CRC-16/MODBUS check value and a manual frame.
+void testSharedTestCrc() {
+    const uint8_t check[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    assert(TestCrc::modbus(check, sizeof(check)) == 0x4B37);
+    assert(TestCrc::crc({1, 3, 0, 0x23, 0, 1}) ==
+           std::vector<uint8_t>(READ_REQUEST, READ_REQUEST + sizeof(READ_REQUEST)));
 }
 
 template<typename T, std::size_t N>
@@ -772,6 +783,7 @@ int main() {
     testExperimentRead();
     testPromotedPairWindows();
     testCrcAndSizes();
+    testSharedTestCrc();
     testRequestPolicy();
     testWritePolicyBoundaries();
     testBuilders();

@@ -4,6 +4,7 @@
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -40,11 +41,7 @@ const Probe::DiscoveryScan& scan() {
     assert(host(app).discovery(app, nullptr, view) == Probe::Action::OK && view.scan);
     return *view.scan;
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> bytes) {
-    const uint16_t value = ESS::calcCrc16(bytes.data(), bytes.size());
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-    return bytes;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(uint8_t address, std::initializer_list<uint16_t> values) {
     std::vector<uint8_t> bytes = {address, 3, static_cast<uint8_t>(2 * values.size())};
     for (auto value : values) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }
@@ -57,7 +54,7 @@ void waitTx(unsigned before) {
 void reviewedFrame(uint8_t address, uint16_t count) {
     assert(hardware.tx[0] == address && hardware.tx[1] == 3 && hardware.tx[2] == 0 && hardware.tx[3] == 0);
     assert(hardware.tx[4] == 0 && hardware.tx[5] == count);
-    assert(ESS::calcCrc16(hardware.tx.data(), hardware.tx.size()) == 0);
+    assert(TestCrc::modbus(hardware.tx.data(), hardware.tx.size()) == 0);
 }
 void reply(unsigned before, const std::vector<uint8_t>& bytes) {
     waitTx(before);

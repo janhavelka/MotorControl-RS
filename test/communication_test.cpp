@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/Communication.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -13,14 +14,10 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(std::memcmp(bytes, &value, sizeof(value)) == 0); }
 };
-void crc(std::vector<uint8_t>& bytes) {
-    uint16_t n = 0xFFFF;
-    for (uint8_t b : bytes) { n ^= b; for (int i = 0; i < 8; ++i) n = (n & 1) ? (n >> 1) ^ 0xA001 : n >> 1; }
-    bytes.push_back(static_cast<uint8_t>(n)); bytes.push_back(static_cast<uint8_t>(n >> 8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> reply(uint8_t address, uint16_t word) {
     std::vector<uint8_t> b = {address, 3, 2, static_cast<uint8_t>(word >> 8), static_cast<uint8_t>(word)};
-    crc(b); return b;
+    appendCrc(b); return b;
 }
 ReadTarget target() { ReadTarget t; t.id = 4; t.address = 1; t.generation = 7; return t; }
 ActiveSerialTuple serial() {
@@ -35,7 +32,7 @@ Ess::CommunicationPrerequisites prerequisites(const Ess::CommunicationRequest& r
     p.beforeSerial = p.previous.activeSerial = serial(); p.maxAgeUs = 10000;
     p.stationaryQualified = p.effectsQualified = p.routeBackQualified = p.addressDipOffQualified = true;
     p.qualifiedRequest = r;
-    std::vector<uint8_t> b = {1, 3, 6, 0, 0, 0, 0, 0, 0}; crc(b);
+    std::vector<uint8_t> b = {1, 3, 6, 0, 0, 0, 0, 0, 0}; appendCrc(b);
     auto& e = p.previous.provenance[1]; e.first = Ess::Registers::CUSTOM_NODE; e.count = 3;
     e.length = e.receivedLength = b.size(); e.txAccepted = 8;
     e.qualified = true; e.attemptedUs = 10; e.earliestUs = 20; e.latestUs = 30; e.deliveredUs = 40;
@@ -98,7 +95,7 @@ void preparation() {
     for (unsigned pending : {1u, 2u}) {
         p = prerequisites(r);
         std::vector<uint8_t> baseline = {1, 3, 6, 0, 0, 0, 0, 0, 0};
-        baseline[pending == 1 ? 6 : 8] = 1; crc(baseline);
+        baseline[pending == 1 ? 6 : 8] = 1; appendCrc(baseline);
         std::memcpy(p.previous.provenance[1].raw, baseline.data(), baseline.size());
         if (pending == 1) p.previous.raw.baud = 1; else p.previous.raw.format = 1;
         const Status status = Ess::prepareCommunication(c, target(), 10, r, p, 100, 1000);
@@ -134,7 +131,7 @@ void oldAndNewContexts() {
     assert(c.writeEvidence.wire.status && c.writeEvidence.target.address == 1);
     c = operation(Ess::CommunicationField::ADDRESS);
     Ess::PreparedCommunication work; assert(Ess::nextCommunication(c, 100, work));
-    std::vector<uint8_t> b(work.bytes, work.bytes + 6); b[0] = 2; crc(b);
+    std::vector<uint8_t> b(work.bytes, work.bytes + 6); b[0] = 2; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size()), 220));
     assert(c.outcome == Ess::CommunicationOutcome::REPLY_ERROR && c.execution == ActionExecution::UNKNOWN);
     assert(!c.observedActiveKnown && c.effects && c.uncertain);
@@ -167,19 +164,19 @@ void lostAndDelayed() {
     assert(Ess::advanceCommunication(c, frame(c, work.bytes, work.length, 1001), 1020));
     assert(c.outcome == Ess::CommunicationOutcome::DEADLINE && c.effects);
     assert(c.execution == ActionExecution::UNKNOWN);
-    c = operation(); b = {1, 0x86, 3}; crc(b);
+    c = operation(); b = {1, 0x86, 3}; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size(), 1001), 1020));
     assert(c.outcome == Ess::CommunicationOutcome::DEADLINE && c.effects && c.uncertain);
     assert(c.execution == ActionExecution::UNKNOWN);
 }
 void rejectionAndUncertainty() {
-    auto c = operation(); std::vector<uint8_t> b = {1, 0x86, 3}; crc(b);
+    auto c = operation(); std::vector<uint8_t> b = {1, 0x86, 3}; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size()), 220));
     assert(c.execution == ActionExecution::REJECTED && c.effects && !c.uncertain);
-    c = operation(); b = {1, 0x86, 0x80}; crc(b);
+    c = operation(); b = {1, 0x86, 0x80}; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size()), 220));
     assert(c.execution == ActionExecution::UNKNOWN && c.effects && c.uncertain);
-    c = operation(); b = {1, 0x86, 5}; crc(b);
+    c = operation(); b = {1, 0x86, 5}; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size()), 220));
     assert(c.execution == ActionExecution::UNKNOWN && c.uncertain); // Read-count error cannot confirm FC06 rejection.
     c = operation(); Ess::PreparedCommunication work; assert(Ess::nextCommunication(c, 100, work));
@@ -203,7 +200,7 @@ void rejectionAndUncertainty() {
     b = reply(1, 0);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size(), 1500), 1520));
     assert(c.outcome == Ess::CommunicationOutcome::READBACK_MISMATCH && c.uncertain && c.effects);
-    c = operation(); b = {1, 0x86, 3}; crc(b);
+    c = operation(); b = {1, 0x86, 3}; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size()), 220));
     assert(c.execution == ActionExecution::REJECTED && !c.uncertain);
     const Saved<Ess::CommunicationEvidence> rejected(c.writeEvidence);
@@ -215,7 +212,7 @@ void rejectionAndUncertainty() {
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size(), 1500), 1520));
     assert(c.outcome == Ess::CommunicationOutcome::READBACK_MISMATCH && c.uncertain && c.effects);
     rejected.check(c.writeEvidence);
-    c = operation(); b = {1, 0x86, 3}; crc(b);
+    c = operation(); b = {1, 0x86, 3}; appendCrc(b);
     assert(Ess::advanceCommunication(c, frame(c, b.data(), b.size()), 220));
     confirm(c, false, 1);
     assert(!c.uncertain && c.execution == ActionExecution::REJECTED);
@@ -277,7 +274,7 @@ static void testWriteClosureBoundaries() {
         auto c = operation(); Ess::PreparedCommunication work;
         assert(Ess::nextCommunication(c, c.startedUs, work));
         std::vector<uint8_t> bytes(work.bytes, work.bytes + work.length);
-        if (code) { bytes = {1, 0x86, code}; crc(bytes); }
+        if (code) { bytes = {1, 0x86, code}; appendCrc(bytes); }
         auto e = frame(c, bytes.data(), bytes.size(), c.deadlineUs - 10 + offset);
         assert(Ess::advanceCommunication(c, e, c.deadlineUs + 50));
         const auto expected = offset > 0 || code == 5 ? ActionExecution::UNKNOWN :

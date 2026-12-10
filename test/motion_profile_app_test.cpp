@@ -9,6 +9,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -27,9 +28,7 @@ void fixtureSetup() {
     assert(beginApplication({Board::kRs485TxPin,Board::kRs485RxPin,Board::kRs485DeRePin,
         Board::kRs485DeReActiveHigh},Board::kRs485ReceiverDisabledDuringTransmit));
 }
-std::vector<uint8_t> crc(std::vector<uint8_t> v) {
-    const auto c=ESS::calcCrc16(v.data(),v.size()); v.push_back(c); v.push_back(c>>8); return v;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> w) {
     std::vector<uint8_t> v={1,3,static_cast<uint8_t>(2*w.size())};
     for (auto x:w) { v.push_back(x>>8); v.push_back(x); } return crc(v);

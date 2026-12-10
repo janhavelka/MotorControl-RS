@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <MotorControlRS/profiles/ess_rs/DriverSettings.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
+#include "TestCrc.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -17,18 +18,11 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(std::memcmp(bytes, &value, sizeof(value)) == 0); }
 };
-void crc(std::vector<uint8_t>& bytes) {
-    uint16_t value = 0xFFFF;
-    for (uint8_t b : bytes) {
-        value ^= b;
-        for (unsigned i = 0; i < 8; ++i) value = (value & 1) ? (value >> 1) ^ 0xA001 : value >> 1;
-    }
-    bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-}
+using TestCrc::appendCrc;
 std::vector<uint8_t> reply(std::initializer_list<uint16_t> words) {
     std::vector<uint8_t> bytes = {1, 3, static_cast<uint8_t>(words.size() * 2)};
     for (uint16_t value : words) { bytes.push_back(static_cast<uint8_t>(value >> 8)); bytes.push_back(static_cast<uint8_t>(value)); }
-    crc(bytes); return bytes;
+    appendCrc(bytes); return bytes;
 }
 ActionEvent local(const Ess::DriverContext& c, ReadEventKind kind) {
     ActionEvent e; e.transport.target = c.target; e.transport.operationId = c.operationId;
@@ -234,7 +228,7 @@ void testLimitDependencies() {
 // Wired bench 10 (D10): soft-limit pairs as one FC10 of two words each and a
 // two-word FC03 readback, at 0x0019 known 0 and 0x0018 known 0; order 1, an
 // enabled limit, other fields, out-of-range values and split forms refused.
-std::vector<uint8_t> pairAck(uint16_t reg) { std::vector<uint8_t> b = {1, 0x10, 0, static_cast<uint8_t>(reg), 0, 2}; crc(b); return b; }
+std::vector<uint8_t> pairAck(uint16_t reg) { std::vector<uint8_t> b = {1, 0x10, 0, static_cast<uint8_t>(reg), 0, 2}; appendCrc(b); return b; }
 ActionEvent pairFrame(const Ess::DriverContext& c, const std::vector<uint8_t>& bytes, uint64_t at) {
     ActionEvent e = frame(c, bytes.data(), bytes.size(), at);
     if (c.step % 2 == 0) e.transport.txAccepted = 13;
@@ -255,12 +249,12 @@ void testSoftLimitPairs() {
     assert(c.fieldCount == 2 && c.progress[7].pair && c.progress[8].pair);
     assert(c.progress[8].requestedWords[0] == 0xFFFF && c.progress[8].requestedWords[1] == 0xFE0C);
     auto w = work(c);
-    std::vector<uint8_t> expected = {1, 0x10, 0, 0x37, 0, 2, 4, 0, 1, 0, 2}; crc(expected);
+    std::vector<uint8_t> expected = {1, 0x10, 0, 0x37, 0, 2, 4, 0, 1, 0, 2}; appendCrc(expected);
     assert(w.write && w.function == 16 && w.count == 2 && w.length == 13 && std::equal(expected.begin(), expected.end(), w.bytes));
     supplyPair(c, pairAck(0x37));
     w = work(c); assert(!w.write && w.function == 3 && w.reg == 0x37 && w.count == 2);
     supplyPair(c, reply({1, 2}));
-    w = work(c); expected = {1, 0x10, 0, 0x39, 0, 2, 4, 0xFF, 0xFF, 0xFE, 0x0C}; crc(expected);
+    w = work(c); expected = {1, 0x10, 0, 0x39, 0, 2, 4, 0xFF, 0xFF, 0xFE, 0x0C}; appendCrc(expected);
     assert(w.write && std::equal(expected.begin(), expected.end(), w.bytes));
     supplyPair(c, pairAck(0x39)); supplyPair(c, reply({0xFFFF, 0xFE0C}));
     assert(c.state == ReadState::SUCCEEDED && !c.uncertain && c.progress[8].readbackWords[1] == 0xFE0C &&
@@ -312,9 +306,9 @@ static bool prefilled(const Ess::DriverProgress& progress) {
 void testSoftLimitPairReplyFailures() {
     auto r = request(128 | 256); r.positiveLimit = 0x00010002; r.negativeLimit = -500;
     const auto p = prerequisites();
-    std::vector<uint8_t> exception = {1, 0x90, 2}; crc(exception);
-    std::vector<uint8_t> wrongStart = {1, 0x10, 0, 0x39, 0, 2}; crc(wrongStart);
-    std::vector<uint8_t> wrongCount = {1, 0x10, 0, 0x37, 0, 1}; crc(wrongCount);
+    std::vector<uint8_t> exception = {1, 0x90, 2}; appendCrc(exception);
+    std::vector<uint8_t> wrongStart = {1, 0x10, 0, 0x39, 0, 2}; appendCrc(wrongStart);
+    std::vector<uint8_t> wrongCount = {1, 0x10, 0, 0x37, 0, 1}; appendCrc(wrongCount);
     std::vector<uint8_t> shortAck = pairAck(0x37); shortAck.pop_back();
     for (const auto* bytes : {&exception, &wrongStart, &wrongCount, &shortAck}) {
         Ess::DriverContext c; assert(Ess::prepareDriverSettings(c, target(), 12, r, p, 200, 9000));
@@ -357,13 +351,13 @@ void testProgressNoRollbackAndCopiedStorage() {
     assert(partial.prerequisites.previous.raw[1] == 1600 && partial.request.subdivision == 3200);
     assert(work(partial).kind == Ess::ActionWork::DONE);
     auto rejected = update(3); ack(rejected); supply(rejected, reply({1}));
-    std::vector<uint8_t> exception = {1, 0x86, 3}; crc(exception); supply(rejected, exception);
+    std::vector<uint8_t> exception = {1, 0x86, 3}; appendCrc(exception); supply(rejected, exception);
     assert(rejected.outcome == Ess::DriverOutcome::REPLY_ERROR && rejected.progress[1].execution == ActionExecution::REJECTED);
     assert(rejected.effects == 3 && !rejected.uncertain && rejected.progress[0].readbackKnown);
-    auto unknownException = update(); exception = {1, 0x86, 0x7F}; crc(exception); supply(unknownException, exception);
+    auto unknownException = update(); exception = {1, 0x86, 0x7F}; appendCrc(exception); supply(unknownException, exception);
     assert(unknownException.uncertain && unknownException.progress[0].execution == ActionExecution::UNKNOWN);
     // K-02: 05 is a read-range error, so it cannot establish that this write was refused.
-    auto readRange = update(); exception = {1, 0x86, 5}; crc(exception); supply(readRange, exception);
+    auto readRange = update(); exception = {1, 0x86, 5}; appendCrc(exception); supply(readRange, exception);
     assert(readRange.uncertain && readRange.progress[0].execution == ActionExecution::UNKNOWN && !readRange.progress[0].acknowledged);
 }
 void testFaultsCancellationAndExpiry() {
@@ -387,13 +381,13 @@ void testFaultsCancellationAndExpiry() {
     timeout.transport.txAccepted = 8; timeout.txComplete = true;
     assert(Ess::advanceDriver(lost, timeout, 300)); assert(lost.uncertain && lost.effects == 1);
     auto wrong = update(); const auto w = work(wrong); auto bytes = std::vector<uint8_t>(w.bytes, w.bytes + w.length);
-    bytes[5] ^= 1; bytes.resize(6); crc(bytes); supply(wrong, bytes);
+    bytes[5] ^= 1; bytes.resize(6); appendCrc(bytes); supply(wrong, bytes);
     assert(wrong.outcome == Ess::DriverOutcome::REPLY_ERROR && wrong.uncertain);
     auto echo = update(); const auto ew = work(echo); auto e = frame(echo, ew.bytes, 8, 220); e.responseConfirmed = false;
     assert(Ess::advanceDriver(echo, e, 222) && echo.outcome == Ess::DriverOutcome::UNCONFIRMED_RESPONSE && echo.uncertain);
     auto crcBad = update(); const auto cw = work(crcBad); bytes.assign(cw.bytes, cw.bytes + 8); bytes[7] ^= 1;
     supply(crcBad, bytes); assert(crcBad.status.code == Err::CRC_ERROR && crcBad.uncertain);
-    auto foreign = update(); bytes.assign(cw.bytes, cw.bytes + 6); bytes[0] = 2; crc(bytes);
+    auto foreign = update(); bytes.assign(cw.bytes, cw.bytes + 6); bytes[0] = 2; appendCrc(bytes);
     supply(foreign, bytes); assert(foreign.status.code == Err::FRAME_ERROR && foreign.uncertain);
     auto invalid = update(); const Saved<Ess::DriverContext> saved(invalid);
     e = local(invalid, ReadEventKind::CANCEL); e.transport.target.generation++;
@@ -581,14 +575,14 @@ void testPositionStartSpeedEvidenceAndErrors() {
     for (unsigned fault = 0; fault < 8; ++fault) {
         auto failed = positionStartUpdate(); auto bytes = std::vector<uint8_t>(write, write + 6);
         switch (fault) {
-        case 0: bytes[0] = 2; crc(bytes); break;
-        case 1: bytes[1] = 16; crc(bytes); break;
-        case 2: bytes[3] = 0x21; crc(bytes); break;
-        case 3: bytes[5]++; crc(bytes); break;
-        case 4: crc(bytes); bytes.pop_back(); break;
-        case 5: crc(bytes); bytes.push_back(0); break;
-        case 6: crc(bytes); bytes.back() ^= 1; break;
-        default: bytes = {1, 0x86, 3}; crc(bytes); break;
+        case 0: bytes[0] = 2; appendCrc(bytes); break;
+        case 1: bytes[1] = 16; appendCrc(bytes); break;
+        case 2: bytes[3] = 0x21; appendCrc(bytes); break;
+        case 3: bytes[5]++; appendCrc(bytes); break;
+        case 4: appendCrc(bytes); bytes.pop_back(); break;
+        case 5: appendCrc(bytes); bytes.push_back(0); break;
+        case 6: appendCrc(bytes); bytes.back() ^= 1; break;
+        default: bytes = {1, 0x86, 3}; appendCrc(bytes); break;
         }
         supply(failed, bytes);
         assert(failed.state == ReadState::FAILED && failed.outcome == Ess::DriverOutcome::REPLY_ERROR);
@@ -600,13 +594,13 @@ void testPositionStartSpeedEvidenceAndErrors() {
         auto failed = positionStartUpdate(); supply(failed, std::vector<uint8_t>(write, write + sizeof(write)));
         auto bytes = std::vector<uint8_t>{1, 3, 2, 0x0B, 0xB8};
         switch (fault) {
-        case 0: bytes[0] = 2; crc(bytes); break;
-        case 1: bytes[1] = 4; crc(bytes); break;
-        case 2: bytes[2] = 4; crc(bytes); break;
-        case 3: crc(bytes); bytes.pop_back(); break;
-        case 4: crc(bytes); bytes.push_back(0); break;
-        case 5: crc(bytes); bytes.back() ^= 1; break;
-        case 6: bytes = {1, 0x83, 3}; crc(bytes); break;
+        case 0: bytes[0] = 2; appendCrc(bytes); break;
+        case 1: bytes[1] = 4; appendCrc(bytes); break;
+        case 2: bytes[2] = 4; appendCrc(bytes); break;
+        case 3: appendCrc(bytes); bytes.pop_back(); break;
+        case 4: appendCrc(bytes); bytes.push_back(0); break;
+        case 5: appendCrc(bytes); bytes.back() ^= 1; break;
+        case 6: bytes = {1, 0x83, 3}; appendCrc(bytes); break;
         default: bytes = reply({2999}); break;
         }
         supply(failed, bytes);
@@ -711,7 +705,7 @@ void testHomingAuxiliaryChoicesAndAdmission() {
         assert(static_cast<unsigned>(choices[i]) == i && Ess::prepareHomingAuxiliary(r, choices[i]));
         assert(r.group == Ess::DriverGroup::HOMING_AUXILIARY && r.fields == 1 && r.homingAuxiliary == choices[i] && r.configurationGeneration == 17);
         auto c = auxiliaryUpdate(static_cast<uint16_t>(i)); const auto pending = work(c);
-        auto expected = std::vector<uint8_t>{1, 6, 0, 0x30, 0, static_cast<uint8_t>(i)}; crc(expected);
+        auto expected = std::vector<uint8_t>{1, 6, 0, 0x30, 0, static_cast<uint8_t>(i)}; appendCrc(expected);
         assert(pending.length == 8 && pending.write && pending.count == 1 && pending.reg == 0x0030);
         assert(!std::memcmp(pending.bytes, expected.data(), expected.size()));
         supply(c, expected); assert(c.progress[0].previous == 0xFFFF && c.progress[0].requested == i && c.progress[0].acknowledged);
@@ -755,15 +749,15 @@ void testHomingAuxiliaryErrorsAndTiming() {
     for (unsigned fault = 0; fault < 9; ++fault) {
         auto c = auxiliaryUpdate(); auto response = std::vector<uint8_t>(write, write + 6);
         switch (fault) {
-        case 0: response[0] = 2; crc(response); break;
-        case 1: response[1] = 16; crc(response); break;
-        case 2: response[3] = 0x31; crc(response); break;
-        case 3: response[5] = 6; crc(response); break;
-        case 4: crc(response); response.pop_back(); break;
-        case 5: crc(response); response.push_back(0); break;
-        case 6: crc(response); response.back() ^= 1; break;
-        case 7: response = {1, 0x86, 3}; crc(response); break;
-        default: crc(response); break;
+        case 0: response[0] = 2; appendCrc(response); break;
+        case 1: response[1] = 16; appendCrc(response); break;
+        case 2: response[3] = 0x31; appendCrc(response); break;
+        case 3: response[5] = 6; appendCrc(response); break;
+        case 4: appendCrc(response); response.pop_back(); break;
+        case 5: appendCrc(response); response.push_back(0); break;
+        case 6: appendCrc(response); response.back() ^= 1; break;
+        case 7: response = {1, 0x86, 3}; appendCrc(response); break;
+        default: appendCrc(response); break;
         }
         auto e = frame(c, response.data(), response.size(), 220); if (fault == 8) e.responseConfirmed = false;
         assert(Ess::advanceDriver(c, e, 222));
@@ -775,13 +769,13 @@ void testHomingAuxiliaryErrorsAndTiming() {
         auto c = auxiliaryUpdate(); supply(c, std::vector<uint8_t>(write, write + sizeof(write)));
         auto response = std::vector<uint8_t>{1, 3, 2, 0, 7};
         switch (fault) {
-        case 0: response[0] = 2; crc(response); break;
-        case 1: response[1] = 4; crc(response); break;
-        case 2: response[2] = 4; crc(response); break;
-        case 3: crc(response); response.pop_back(); break;
-        case 4: crc(response); response.push_back(0); break;
-        case 5: crc(response); response.back() ^= 1; break;
-        case 6: response = {1, 0x83, 3}; crc(response); break;
+        case 0: response[0] = 2; appendCrc(response); break;
+        case 1: response[1] = 4; appendCrc(response); break;
+        case 2: response[2] = 4; appendCrc(response); break;
+        case 3: appendCrc(response); response.pop_back(); break;
+        case 4: appendCrc(response); response.push_back(0); break;
+        case 5: appendCrc(response); response.back() ^= 1; break;
+        case 6: response = {1, 0x83, 3}; appendCrc(response); break;
         default: response = reply({6}); break;
         }
         supply(c, response);
@@ -845,7 +839,7 @@ static void testWriteClosureBoundaries() {
     for (int offset : {-1, 0, 1}) for (uint8_t code : {0, 1, 2, 3, 4, 5, 6, 7}) {
         auto c = update(1, 300); const auto w = work(c);
         std::vector<uint8_t> bytes(w.bytes, w.bytes + w.length);
-        if (code) { bytes = {1, 0x86, code}; crc(bytes); }
+        if (code) { bytes = {1, 0x86, code}; appendCrc(bytes); }
         const auto e = frame(c, bytes.data(), bytes.size(), w.deadlineUs - 1 + offset);
         assert(Ess::advanceDriver(c, e, w.deadlineUs + 50));
         const auto expected = offset > 0 || code == 5 ? ActionExecution::UNKNOWN :

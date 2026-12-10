@@ -6,6 +6,7 @@
 static_assert(INTERRUPT == 226, "Public headers must preserve SDK macros");
 static_assert(static_cast<uint8_t>(MotorControlRS::ESS_RS::PositionInterruption::INTERRUPT_CURRENT) == 1,
               "Macro-safe intent preserves its value");
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -27,16 +28,7 @@ template<class T> struct Saved {
     explicit Saved(const T& value) { std::memcpy(bytes, &value, sizeof(value)); }
     void check(const T& value) const { assert(!std::memcmp(bytes, &value, sizeof(value))); }
 };
-std::vector<uint8_t> withCrc(std::vector<uint8_t> bytes) {
-    uint16_t crc = 0xFFFF;
-    for (uint8_t byte : bytes) {
-        crc ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit)
-            crc = (crc & 1) ? static_cast<uint16_t>((crc >> 1) ^ 0xA001) : crc >> 1;
-    }
-    bytes.push_back(static_cast<uint8_t>(crc)); bytes.push_back(static_cast<uint8_t>(crc >> 8));
-    return bytes;
-}
+using TestCrc::crc;
 E::PositionCommand command(bool relative = true, E::WordOrder order = E::WordOrder::HIGH_WORD_FIRST) {
     E::PositionCommand c;
     c.target.id = 7; c.target.address = 1; c.target.generation = 4;
@@ -229,15 +221,15 @@ void envelopesAndReplyEvidence() {
     for (unsigned fault = 0; fault < 10; ++fault) {
         auto c = prepare(); std::vector<uint8_t> bytes(relativeInterrupt, relativeInterrupt + 8);
         if (fault == 0) bytes.back() ^= 1;
-        if (fault == 1) bytes = withCrc({2, 6, 0, 0x27, 0, 9});
-        if (fault == 2) bytes = withCrc({1, 16, 0, 0x27, 0, 9});
-        if (fault == 3) bytes = withCrc({1, 6, 0, 0x26, 0, 9});
+        if (fault == 1) bytes = crc({2, 6, 0, 0x27, 0, 9});
+        if (fault == 2) bytes = crc({1, 16, 0, 0x27, 0, 9});
+        if (fault == 3) bytes = crc({1, 6, 0, 0x26, 0, 9});
         if (fault == 4) bytes.assign(relativeIgnore, relativeIgnore + 8);
         if (fault == 5) bytes.assign(absoluteInterrupt, absoluteInterrupt + 8);
         if (fault == 6) bytes.pop_back();
         if (fault == 7) bytes.push_back(0);
-        if (fault == 8) bytes = withCrc({1, 3, 4, 0, 0, 0x80, 5}); // Old HOMED/RUNNING/ARRIVED is no trigger ACK.
-        if (fault == 9) bytes = withCrc({1, 0x86, 3});
+        if (fault == 8) bytes = crc({1, 3, 4, 0, 0, 0x80, 5}); // Old HOMED/RUNNING/ARRIVED is no trigger ACK.
+        if (fault == 9) bytes = crc({1, 0x86, 3});
         assert(E::advanceMove(c, frame(c, bytes.data(), bytes.size()), 130));
         assert(c.outcome == ActionOutcome::REPLY_ERROR && c.uncertain == (fault != 9));
         assert(c.execution == (fault == 9 ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
@@ -291,7 +283,7 @@ void observedOriginalIsIndependent() {
     assert(E::advanceMove(original, stagingEvent, 130));
     assert(original.stagingApplied && original.setupExecution == ActionExecution::ACKNOWLEDGED);
     assert(E::advanceMove(original, frame(original, relativeIgnore, 8, 140, 150), 160));
-    const auto running = withCrc({1, 3, 4, 0, 0, 0x80, 5});
+    const auto running = crc({1, 3, 4, 0, 0, 0x80, 5});
     assert(E::advanceMove(original, frame(original, running.data(), running.size(), 10160, 10170), 10180));
     assert(original.runningObserved && original.state == ActionState::ACTIVE && original.execution == ActionExecution::ACKNOWLEDGED);
     const Saved<E::MoveContext> before(original);

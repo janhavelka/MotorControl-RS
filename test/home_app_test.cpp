@@ -11,6 +11,7 @@
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
 #endif
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
@@ -35,14 +36,7 @@ void fresh() {
 void step() { advanceHardware(hardware.time + 10); serviceApplication(); }
 void pump(unsigned n = 1000) { while (n--) step(); }
 Probe::ResultView view(uint32_t id) { Probe::ResultView v; assert(host(app).result(app, id, v)); return v; }
-std::vector<uint8_t> crc(std::vector<uint8_t> v) {
-    uint16_t c = 0xFFFF;
-    for (const uint8_t byte : v) {
-        c ^= byte;
-        for (unsigned bit = 0; bit < 8; ++bit) c = c & 1 ? (c >> 1) ^ 0xA001 : c >> 1;
-    }
-    v.push_back(static_cast<uint8_t>(c)); v.push_back(static_cast<uint8_t>(c >> 8)); return v;
-}
+using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> values) {
     std::vector<uint8_t> result = {1,3,static_cast<uint8_t>(values.size()*2)};
     for (const auto value : values) { result.push_back(static_cast<uint8_t>(value >> 8)); result.push_back(static_cast<uint8_t>(value)); }
