@@ -21,7 +21,7 @@ SHARED_NATIVE = ("codec_independent", "probe_app_load", *("idf_" + suite for sui
     "lc57_tuning", "lc57_io", "lc57_protection", "lc57_persistence", "lc57_communication", "move_app", "group_app",
     "position_interrupt_app", "simple_motion_app", "control_app", "velocity_app", "home_app", "motion_profile_app",
     "position_start_speed_app", "homing_auxiliary_app", "stop_path_app", "io_qualification_app", "fixture_wiring_app",
-    "connected_setters_app", "input_start_app")))
+    "connected_setters_app", "input_start_app", "exception_read_app")))
 
 OFFLINE_BUNDLES = (
     ("offline-contrasts", "prepare_serial_contrasts.py"),

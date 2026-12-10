@@ -104,6 +104,7 @@ Calculated wire durations help size a timeout but cannot finish that decision:
 | FC03 request, including minimal probe | 8 | 0.694 ms |
 | One-word FC03 response | 7 | 0.608 ms |
 | Sixteen-word FC03 response | 37 | 3.212 ms |
+| FC03 normal response to 32 words (p11 exception example `0x0020/32`, if answered normally) | 69 | 5.990 ms |
 | FC06 request or successful response | 8 | 0.694 ms |
 | FC10 request writing two words | 13 | 1.128 ms |
 | FC10 request writing three words | 15 | 1.302 ms |
@@ -118,6 +119,10 @@ host scheduling or cable delay included. A one-word probe cycle with both a
 already occupies about **4.802 ms**, before extra processing and scheduling.
 It is a calculation for those assumptions, not measured throughput or a
 recommended polling period.
+
+The 69-byte row exists only for the `read exception 5` example. The standalone
+application sizes its bus receive storage (72 bytes) to hold it. At 9600 baud
+with 11-bit characters it takes about 79 ms, inside the 200 ms response timeout.
 
 For the future adapter, define the timeout's start and end explicitly. If it
 starts when the UART finishes physical TX and ends on a complete response,

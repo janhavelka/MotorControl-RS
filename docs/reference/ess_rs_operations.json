@@ -3316,6 +3316,7 @@
     {
       "header": "include/MotorControlRS/profiles/ess_rs/Codec.h",
       "symbols": [
+        "buildExceptionRead",
         "buildExperimentRead",
         "buildProbe",
         "buildReadRegisters",
@@ -3326,11 +3327,14 @@
         "decodeUint32",
         "encodeInt32",
         "encodeUint32",
+        "exceptionReadWindow",
+        "expectedExceptionReadLen",
         "expectedReadRegistersLen",
         "expectedWriteMultipleRegistersLen",
         "expectedWriteSingleRegisterLen",
         "isReadRangeValid",
         "isValidAddress",
+        "parseExceptionRead",
         "parseProbe",
         "parseRegister",
         "parseRegisters",

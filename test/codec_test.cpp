@@ -777,9 +777,127 @@ void testExperimentRead() {
     }
 }
 
+// The three FC03 exception examples, function PDF physical page 11 (printed
+// page 9). Literal manual bytes; TestCrc rebuilds each one independently.
+void testExceptionReadExamples() {
+    const struct { ExceptionRead read; uint8_t request[8]; uint8_t reply[5]; uint16_t start, count; } examples[] = {
+        {ExceptionRead::EMPTY_ADDRESS, {1, 3, 0, 0x1C, 0, 1, 0x45, 0xCC}, {1, 0x83, 3, 0x01, 0x31}, 0x001C, 1},
+        {ExceptionRead::READ_COUNT, {1, 3, 0, 0x20, 0, 0x20, 0x45, 0xD8}, {1, 0x83, 5, 0x81, 0x33}, 0x0020, 32},
+        {ExceptionRead::WRITE_ONLY, {1, 3, 0, 0x27, 0, 1, 0x34, 0x01}, {1, 0x83, 6, 0xC1, 0x32}, 0x0027, 1}};
+    for (const auto& e : examples) {
+        assert(TestCrc::crc({e.request[0], e.request[1], e.request[2], e.request[3], e.request[4], e.request[5]}) ==
+               std::vector<uint8_t>(e.request, e.request + 8));
+        assert(TestCrc::crc({e.reply[0], e.reply[1], e.reply[2]}) == std::vector<uint8_t>(e.reply, e.reply + 5));
+        const ExceptionReadWindow window = exceptionReadWindow(e.read);
+        assert(window.start == e.start && window.count == e.count);
+        assert(expectedExceptionReadLen(e.read) == 5u + 2u * e.count);
+        uint8_t frame[8] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+        assert(buildExceptionRead(1, e.read, frame, sizeof(frame)) == 8);
+        assert(std::memcmp(frame, e.request, 8) == 0);
+        // The ordinary FC03 policy still refuses every example.
+        assert(!validateReadRegistersRequest(1, e.start, e.count));
+        assert(buildReadRegisters(1, e.start, e.count, frame, sizeof(frame)) == 0);
+        ExceptionReadReply reply; FrameError error = FrameError::CRC;
+        assert(parseExceptionRead(e.reply, 5, 1, e.read, reply, &error).isOk() && error == FrameError::NONE);
+        assert(reply.outcome == ExceptionReadOutcome::EXCEPTION && reply.code == static_cast<uint8_t>(e.read));
+        assert(reply.documented && reply.byteCount == 0);
+        // The same code answering a different example is kept but not documented.
+        for (const auto& other : examples) {
+            if (other.read == e.read) continue;
+            ExceptionReadReply mismatch;
+            assert(parseExceptionRead(e.reply, 5, 1, other.read, mismatch, &error).isOk());
+            assert(mismatch.outcome == ExceptionReadOutcome::EXCEPTION && mismatch.code == e.reply[2] && !mismatch.documented);
+        }
+    }
+    assert(expectedExceptionReadLen(ExceptionRead::READ_COUNT) == 69 && EXCEPTION_READ_MAX_REPLY_LEN == 69);
+    // Other addresses, an undocumented code and normal replies.
+    uint8_t frame[8] = {};
+    assert(buildExceptionRead(247, ExceptionRead::WRITE_ONLY, frame, sizeof(frame)) == 8);
+    assert(std::vector<uint8_t>(frame, frame + 8) == TestCrc::crc({247, 3, 0, 0x27, 0, 1}));
+    const std::vector<uint8_t> undocumented = TestCrc::crc({9, 0x83, 0x0B});
+    ExceptionReadReply reply;
+    assert(parseExceptionRead(undocumented.data(), undocumented.size(), 9, ExceptionRead::EMPTY_ADDRESS, reply).isOk());
+    assert(reply.outcome == ExceptionReadOutcome::EXCEPTION && reply.code == 0x0B && !reply.documented);
+    const std::vector<uint8_t> oneWord = TestCrc::crc({1, 3, 2, 0x12, 0x34});
+    assert(parseExceptionRead(oneWord.data(), oneWord.size(), 1, ExceptionRead::WRITE_ONLY, reply).isOk());
+    assert(reply.outcome == ExceptionReadOutcome::NORMAL_REPLY && reply.byteCount == 2 && reply.code == 0 && !reply.documented);
+    std::vector<uint8_t> words = {1, 3, 64};
+    for (unsigned i = 0; i < 64; ++i) words.push_back(static_cast<uint8_t>(i));
+    words = TestCrc::crc(words);
+    assert(words.size() == 69);
+    assert(parseExceptionRead(words.data(), words.size(), 1, ExceptionRead::READ_COUNT, reply).isOk());
+    assert(reply.outcome == ExceptionReadOutcome::NORMAL_REPLY && reply.byteCount == 64);
+    // Refused requests leave the output unchanged.
+    for (uint8_t address : {uint8_t(0), uint8_t(248), uint8_t(255)}) {
+        uint8_t untouched[8] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+        assert(buildExceptionRead(address, ExceptionRead::EMPTY_ADDRESS, untouched, sizeof(untouched)) == 0);
+        filled(untouched, uint8_t(0xEE));
+    }
+    for (uint8_t raw : {uint8_t(0), uint8_t(1), uint8_t(4), uint8_t(7), uint8_t(0xFF)}) {
+        uint8_t untouched[8] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+        const ExceptionRead unknown = static_cast<ExceptionRead>(raw);
+        assert(buildExceptionRead(1, unknown, untouched, sizeof(untouched)) == 0);
+        filled(untouched, uint8_t(0xEE));
+        assert(exceptionReadWindow(unknown).count == 0 && expectedExceptionReadLen(unknown) == 0);
+    }
+    uint8_t small[7] = {0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE};
+    assert(buildExceptionRead(1, ExceptionRead::EMPTY_ADDRESS, small, sizeof(small)) == 0);
+    assert(buildExceptionRead(1, ExceptionRead::EMPTY_ADDRESS, nullptr, 8) == 0);
+    filled(small, uint8_t(0xEE));
+}
+
+// Every other reply is an error with the output unchanged.
+void testExceptionReadRejectsOtherReplies() {
+    const std::vector<uint8_t> documented = TestCrc::crc({1, 0x83, 3});
+    std::vector<uint8_t> badCrc = documented; badCrc[4] ^= 1;
+    const std::vector<uint8_t> wrongFunction = TestCrc::crc({1, 0x86, 3});
+    const std::vector<uint8_t> fc06 = TestCrc::crc({1, 6, 0, 0x1C, 0, 1});
+    const std::vector<uint8_t> shortWords = TestCrc::crc({1, 3, 2, 0, 1});      // 7 bytes for 32 words
+    const std::vector<uint8_t> wrongCount = TestCrc::crc({1, 3, 4, 0, 1});      // byte count 4 in 7 bytes
+    const std::vector<uint8_t> longException = TestCrc::crc({1, 0x83, 3, 0});   // six bytes
+    std::vector<uint8_t> manyWords = {1, 3, 64};                                 // 32-word reply
+    manyWords.resize(67, 0);
+    manyWords = TestCrc::crc(manyWords);
+    const struct { const std::vector<uint8_t>* frame; std::size_t length; uint8_t address; ExceptionRead read;
+                   Err code; FrameError error; } cases[] = {
+        {&documented, 5, 2, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::ADDRESS},
+        {&wrongFunction, 5, 1, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::FUNCTION},
+        {&fc06, 8, 1, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::LENGTH},
+        {&fc06, 7, 1, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::FUNCTION},
+        {&badCrc, 5, 1, ExceptionRead::EMPTY_ADDRESS, Err::CRC_ERROR, FrameError::CRC},
+        {&documented, 4, 1, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::LENGTH},
+        {&longException, 6, 1, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::LENGTH},
+        {&shortWords, 7, 1, ExceptionRead::READ_COUNT, Err::FRAME_ERROR, FrameError::LENGTH},
+        {&wrongCount, 7, 1, ExceptionRead::WRITE_ONLY, Err::FRAME_ERROR, FrameError::BYTE_COUNT},
+        {&manyWords, 69, 1, ExceptionRead::EMPTY_ADDRESS, Err::FRAME_ERROR, FrameError::LENGTH},
+        {&documented, 5, 0, ExceptionRead::EMPTY_ADDRESS, Err::INVALID_CONFIG, FrameError::ARGUMENT},
+        {&documented, 5, 248, ExceptionRead::EMPTY_ADDRESS, Err::INVALID_CONFIG, FrameError::ARGUMENT},
+        {&documented, 5, 1, static_cast<ExceptionRead>(4), Err::INVALID_CONFIG, FrameError::ARGUMENT}};
+    for (const auto& c : cases) {
+        ExceptionReadReply reply; reply.outcome = ExceptionReadOutcome::NORMAL_REPLY; reply.code = 0xA5;
+        reply.documented = true; reply.byteCount = 0x5A;
+        FrameError error = FrameError::NONE;
+        const Status status = parseExceptionRead(c.frame->data(), c.length, c.address, c.read, reply, &error);
+        assert(status.code == c.code && error == c.error);
+        assert(reply.outcome == ExceptionReadOutcome::NORMAL_REPLY && reply.code == 0xA5 && reply.documented && reply.byteCount == 0x5A);
+    }
+    ExceptionReadReply reply; FrameError error = FrameError::NONE;
+    assert(parseExceptionRead(nullptr, 5, 1, ExceptionRead::EMPTY_ADDRESS, reply, &error).code == Err::INVALID_CONFIG);
+    assert(error == FrameError::ARGUMENT && reply.outcome == ExceptionReadOutcome::NONE);
+    // The output may not overlap the reply.
+    uint8_t storage[16] = {};
+    const std::vector<uint8_t> frame = TestCrc::crc({1, 0x83, 3});
+    std::memcpy(storage, frame.data(), frame.size());
+    ExceptionReadReply* inside = reinterpret_cast<ExceptionReadReply*>(storage);
+    assert(parseExceptionRead(storage, 5, 1, ExceptionRead::EMPTY_ADDRESS, *inside, &error).code == Err::INVALID_CONFIG);
+    assert(error == FrameError::OVERLAP && std::memcmp(storage, frame.data(), 5) == 0);
+}
+
 } // namespace
 
 int main() {
+    testExceptionReadExamples();
+    testExceptionReadRejectsOtherReplies();
     testExperimentRead();
     testPromotedPairWindows();
     testCrcAndSizes();

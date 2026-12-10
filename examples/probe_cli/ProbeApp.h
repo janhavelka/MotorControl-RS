@@ -581,6 +581,31 @@ MotorControlRS::Status submitHomingParameterRead(uint32_t& operationId);
  * Historical target/configuration generations remain those admitted. Missing,
  * released or wrong-kind IDs preserve output. No traffic or result consumption. */
 bool copyReadResult(uint32_t operationId, MotorControlRS::ESS_RS::ReadContext& output);
+/** Send one documented FC03 exception example (function manual p11) once to a
+ * unicast address and keep what the drive answers. The console `read exception
+ * 3|5|6` command calls this function. Non-changing; same admission and result
+ * ownership as submitRead: rejection preserves operationId and the status detail
+ * is the Probe::Action (INVALID for address 0 or above 247 or an unknown example,
+ * before any traffic). The result stays until releaseOperation. A classified
+ * exception completes as DEVICE_REJECTED and a classified normal reply as
+ * SUCCESS; any other reply interlocks the bus until recover. No model refresh,
+ * retry or write. One run is evidence for that drive and firmware only. */
+MotorControlRS::Status submitExceptionRead(uint8_t address, MotorControlRS::ESS_RS::ExceptionRead,
+                                           uint32_t& operationId);
+struct ExceptionReadResult {
+    uint8_t address = 0;
+    MotorControlRS::ESS_RS::ExceptionRead request = MotorControlRS::ESS_RS::ExceptionRead::EMPTY_ADDRESS;
+    bool pending = false;
+    Rtu::Completion completion; ///< Owner outcome, transport timing and raw reply; valid once not pending.
+    /** Checked reply; outcome NONE unless the transport closed a FRAME that
+     * parseExceptionRead classified. */
+    MotorControlRS::ESS_RS::ExceptionReadReply reply;
+    MotorControlRS::ESS_RS::FrameError frameError = MotorControlRS::ESS_RS::FrameError::NONE;
+};
+/** Copy pending or terminal evidence of an exception example, console or
+ * programmatic. Missing, released or wrong-kind IDs preserve output. No traffic;
+ * a copy does not release the result. */
+bool copyExceptionReadResult(uint32_t operationId, ExceptionReadResult& output);
 /** Explicit selected-axis native start-speed setting (0..3000). Requires checked
  * configuration, stopped state, feedback and an input policy before any traffic:
  * the passive one (every input function 0, or <= 3 on an UNCONNECTED terminal,

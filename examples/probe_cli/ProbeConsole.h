@@ -54,7 +54,9 @@ constexpr std::size_t OUTSTANDING_SLOTS = TL57_STOP_FIRST + TL57_STOP_OPERATIONS
 constexpr std::size_t STOP_REPLY_CAPACITY = 7;
 constexpr std::size_t STOP_REPLY_STORAGE = STOP_REPLY_CAPACITY + LC57_STOP_OPERATIONS + TL57_STOP_OPERATIONS;
 constexpr std::size_t PROBE_TX_CAPACITY = 8;
-constexpr std::size_t PROBE_RX_CAPACITY = 64;
+// Holds the 69-byte normal reply to the 0x0020/32 exception example unshortened.
+constexpr std::size_t PROBE_RX_CAPACITY = 72;
+static_assert(PROBE_RX_CAPACITY >= MotorControlRS::ESS_RS::EXCEPTION_READ_MAX_REPLY_LEN, "exception example rx_hex");
 // Fixed non-consuming FC03 timing fixture; function manual physical p77.
 constexpr uint16_t CAPTURE_FIRST = 0x0130, CAPTURE_WORDS = 16;
 // D8 read-only experiment window (wired bench 15 T14); function manual physical p73.
@@ -324,6 +326,12 @@ struct ProbeResult {
      * words are published only for FRAME plus a successful checked parser. */
     bool experimentRead = false, wordsKnown = false;
     uint16_t words[EXPERIMENT_WORDS] = {};
+    /** Documented FC03 exception example (MotorControlRS::ESS_RS::ExceptionRead
+     * value), or 0. exceptionReply is published only for FRAME plus a successful
+     * parseExceptionRead; a normal reply's register values are never kept. */
+    uint8_t exceptionRead = 0;
+    bool exceptionReplyKnown = false;
+    MotorControlRS::ESS_RS::ExceptionReadReply exceptionReply;
     bool broadcast = false; ///< Transmit-only fixture frame; SENT is never a confirmation.
     BroadcastFrame broadcastFrame = BroadcastFrame::ACCEL_300;
     uint8_t broadcastAddress = 0; ///< 0 for a broadcast; the unicast address of an unread frame.
@@ -369,6 +377,7 @@ struct ResultView {
     uint32_t commandId = 0, operationId = 0;
     uint8_t address = 0;
     bool pending = false, recovery = false, captureRead = false, experimentRead = false;
+    uint8_t exceptionRead = 0; ///< ESS::ExceptionRead of a documented exception example; 0 otherwise.
     bool ordinaryStop = false, stopEscalation = false;
     uint32_t replacedOperationId = 0; ///< Delivered stop result replaced by this admission; zero means none.
     uint32_t stopRecoveryOperationId = 0;
@@ -442,6 +451,10 @@ struct Host {
     /** Optional D8 experiment read of EXPERIMENT_FIRST/EXPERIMENT_WORDS, the same
      * owner path as startCaptureRead; reports experimentRead=true. */
     Action (*startExperimentRead)(void*, uint32_t commandId, uint8_t address, uint32_t& operationId) = nullptr;
+    /** Optional documented FC03 exception example (function manual p11), the same
+     * owner path as startProbe; reports exceptionRead with the classified reply. */
+    Action (*startExceptionRead)(void*, uint32_t commandId, uint8_t address,
+                                 MotorControlRS::ESS_RS::ExceptionRead, uint32_t& operationId) = nullptr;
     Action (*startTypedRead)(void*, uint32_t commandId, uint8_t address,
                             MotorControlRS::ESS_RS::ReadKind, uint32_t& operationId) = nullptr;
     Action (*startAction)(void*, uint32_t commandId, uint8_t address,

@@ -240,6 +240,58 @@ Status parseProbe(const uint8_t* frame, std::size_t length, uint8_t address,
     return parseRegister(frame, length, address, model, error);
 }
 
+ExceptionReadWindow exceptionReadWindow(ExceptionRead read) noexcept {
+    // Function PDF physical page 11: 01 03 00 1C 00 01, 01 03 00 20 00 20 and
+    // 01 03 00 27 00 01. These bypass the access tables on purpose.
+    ExceptionReadWindow window;
+    switch (read) {
+    case ExceptionRead::EMPTY_ADDRESS: window.start = 0x001C; window.count = 1; break;
+    case ExceptionRead::READ_COUNT:    window.start = 0x0020; window.count = 32; break;
+    case ExceptionRead::WRITE_ONLY:    window.start = 0x0027; window.count = 1; break;
+    }
+    return window;
+}
+
+std::size_t expectedExceptionReadLen(ExceptionRead read) noexcept {
+    const ExceptionReadWindow window = exceptionReadWindow(read);
+    return window.count == 0 ? 0 : 5 + 2 * static_cast<std::size_t>(window.count);
+}
+
+std::size_t buildExceptionRead(uint8_t address, ExceptionRead read,
+                               uint8_t* output, std::size_t capacity) noexcept {
+    const ExceptionReadWindow window = exceptionReadWindow(read);
+    if (!isValidAddress(address) || window.count == 0 || !output || capacity < READ_REQUEST_LEN) return 0;
+    Rtu::writeHeader(output, address, READ, window.start, window.count);
+    return Rtu::finishFrame(output, 6);
+}
+
+Status parseExceptionRead(const uint8_t* frame, std::size_t length, uint8_t address,
+                          ExceptionRead read, ExceptionReadReply& output,
+                          FrameError* error) noexcept {
+    clearError(error);
+    if (!isValidAddress(address)) return argumentError(invalid(address, "expected unicast address 1..247"), error);
+    const std::size_t normalLength = expectedExceptionReadLen(read);
+    if (normalLength == 0) return argumentError(invalid(static_cast<int32_t>(read), "unknown exception example"), error);
+    const Status status = checkReply(frame, length, address, READ, normalLength, error);
+    if (!status && status.code != Err::EXCEPTION) return status;
+    if (Rtu::overlaps(frame, length, &output, sizeof(output))) {
+        if (error) *error = FrameError::OVERLAP;
+        return invalid(0, "reply and output overlap");
+    }
+    clearError(error);
+    ExceptionReadReply reply;
+    if (status.code == Err::EXCEPTION) {
+        reply.outcome = ExceptionReadOutcome::EXCEPTION;
+        reply.code = frame[2];
+        reply.documented = reply.code == static_cast<uint8_t>(read);
+    } else {
+        reply.outcome = ExceptionReadOutcome::NORMAL_REPLY;
+        reply.byteCount = frame[2];
+    }
+    output = reply;
+    return Ok();
+}
+
 Status encodeUint32(uint32_t value, WordOrder order, uint16_t* output, std::size_t capacity) noexcept {
     const Status status = checkWords(output, capacity, order);
     if (!status) return status;

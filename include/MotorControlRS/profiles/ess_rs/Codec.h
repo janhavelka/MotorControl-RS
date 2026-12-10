@@ -143,6 +143,62 @@ std::size_t buildProbe(uint8_t address, uint8_t* output, std::size_t capacity) n
 Status parseProbe(const uint8_t* frame, std::size_t length, uint8_t address,
                   uint16_t& model, FrameError* error = nullptr) noexcept;
 
+/** @name Documented FC03 exception examples
+ * The three FC03 requests the function manual uses to show exception replies
+ * (function PDF physical page 11, printed page 9). They are non-changing reads.
+ * This path admits exactly these three requests and nothing else: it is not a
+ * raw read escape hatch, and the ordinary FC03 policy (buildReadRegisters, at
+ * most 16 reviewed readable words) still refuses all three. The page 12 FC06
+ * example and any FC06/FC10 exception frame are deliberately not included.
+ * @{ */
+/** @brief One documented example. The value is the code the manual shows. */
+enum class ExceptionRead : uint8_t {
+    EMPTY_ADDRESS = 3, ///< 0x001C, one word: no register there, code 03.
+    READ_COUNT = 5,    ///< 0x0020, 32 words: above the 16-word limit, code 05.
+    WRITE_ONLY = 6     ///< 0x0027, one word: write-only register, code 06.
+};
+/** @brief Longest normal reply to an example: READ_COUNT, 5 + 2*32 bytes. */
+constexpr std::size_t EXCEPTION_READ_MAX_REPLY_LEN = 69;
+/** @brief Request window of one example. count is zero for an unknown value. */
+struct ExceptionReadWindow {
+    uint16_t start = 0;
+    uint16_t count = 0;
+};
+/** @brief Window of an example, or a zero window for a value outside the enum. */
+ExceptionReadWindow exceptionReadWindow(ExceptionRead read) noexcept;
+/** @brief Normal FC03 reply bytes for the example's count (5 + 2*count): 7 or 69.
+ * Zero for an unknown value. A bus owner must accept this length to classify a
+ * normal reply; an exception is EXCEPTION_RESPONSE_LEN bytes. */
+std::size_t expectedExceptionReadLen(ExceptionRead read) noexcept;
+/** @brief Build one example request (8 bytes) at unicast address 1..247.
+ * Zero with the output unchanged on any failure, as the raw builders. */
+std::size_t buildExceptionRead(uint8_t address, ExceptionRead read,
+                               uint8_t* output, std::size_t capacity) noexcept;
+
+/** @brief What a checked reply to an example was. */
+enum class ExceptionReadOutcome : uint8_t {
+    NONE,         ///< Not classified (output before a successful parse).
+    EXCEPTION,    ///< Five-byte FC03 exception with a raw code.
+    NORMAL_REPLY  ///< Normal FC03 reply with byte count 2*count; values are not kept.
+};
+/** @brief Classified reply. code is the raw exception code, kept for any value. */
+struct ExceptionReadReply {
+    ExceptionReadOutcome outcome = ExceptionReadOutcome::NONE;
+    uint8_t code = 0;        ///< Raw exception code; zero for a normal reply.
+    bool documented = false; ///< code equals the manual's code for this example.
+    uint8_t byteCount = 0;   ///< Normal reply byte count; zero for an exception.
+};
+/** @brief Check a reply against the expected address and example.
+ * A valid exception (address, 0x83, raw code, CRC) and a valid normal reply
+ * (address, 0x03, byte count exactly 2*count, CRC) both return Ok and publish
+ * output; a normal reply's register values are not published. Every other
+ * reply returns the error the checked parsers use (FRAME_ERROR, CRC_ERROR or
+ * INVALID_CONFIG) with output unchanged. error is NONE on Ok. No I/O. */
+Status parseExceptionRead(const uint8_t* frame, std::size_t length, uint8_t address,
+                          ExceptionRead read, ExceptionReadReply& output,
+                          FrameError* error = nullptr) noexcept;
+/** @} */
+
 /** @name Pure 32-bit word conversion
  * Operates on host uint16_t words in increasing register-address order. Explicit
  * order is required; invalid order, null/short buffers and overlap return an error

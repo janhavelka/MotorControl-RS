@@ -78,6 +78,14 @@
 - An experiment read of the collision words `0x003B/2` (`buildExperimentRead`,
   console `experiment-read [address]`). Ordinary reads and all writes of these
   words stay refused; a readback is access evidence only.
+- The three FC03 exception examples of function manual p11 (`ExceptionRead`,
+  `buildExceptionRead`, `parseExceptionRead`), console `read exception 3|5|6
+  [address]` and `submitExceptionRead`/`copyExceptionReadResult`. Each sends
+  one frame and reports the answer: an exception code and whether it is the
+  documented one, or a normal reply of the requested size. The ordinary read
+  policy still refuses these windows. Bus receive storage grows from 64 to 72
+  bytes so a 69-byte normal reply to `0x0020/32` arrives whole. Bench answers
+  NOT RUN.
 - `ESS_RS::SAVE_QUIET_US` (2 s) and `persistenceQuietUntilUs()`. The drive
   ignores requests for about 1.1 s after a save echo, so the persistence
   verification read is scheduled once after the quiet time, not retried.

@@ -95,7 +95,11 @@ constexpr std::size_t ENABLE_WAIT_SLOTS = 248; // Unicast 1..247; slot 0 is unus
 constexpr std::size_t REQUEST_CAPACITY = 8, ORDINARY_PENDING = 4, STOP_RECORDS = 2, OUTPUT_LINES = 8;
 constexpr std::size_t LC57_PRODUCER = 1, TL57_PRODUCER = 2;
 constexpr std::size_t PROFILE_PRODUCERS = 3, TL57_RECORDS = 2;
-constexpr std::size_t BUS_TX_BYTES = 32, BUS_RX_BYTES = 64;
+constexpr std::size_t BUS_TX_BYTES = 32, BUS_RX_BYTES = 72;
+// A normal 69-byte reply to the 0x0020/32 exception example must be received
+// and classified, not refused at admission or ended as an overflow.
+static_assert(BUS_RX_BYTES >= ESS::EXCEPTION_READ_MAX_REPLY_LEN &&
+              MotorControlRS::TRAFFIC_MAX_BYTES >= ESS::EXCEPTION_READ_MAX_REPLY_LEN, "exception example reply storage");
 static_assert(BUS_RX_BYTES >= TL57::READ_MAX_REPLY_BYTES &&
               MotorControlRS::TRAFFIC_MAX_BYTES >= TL57::READ_MAX_REPLY_BYTES, "TL57 Stage 03 reply storage");
 static_assert(BUS_TX_BYTES >= LC57::MAX_REQUEST_LEN && BUS_TX_BYTES >= LC57::SETTINGS_REQUEST_BYTES,
@@ -269,6 +273,7 @@ struct App {
         OperationKind kind = OperationKind::EMPTY;
         bool observed = false, captureRead = false, experimentRead = false, interactive = false;
         bool monitored = false, simpleChild = false, programmaticRead = false;
+        uint8_t exceptionRead = 0; ///< ESS::ExceptionRead of a documented exception example; 0 otherwise.
         bool cancelContinuation = false; ///< Cancel the operation after its current frame settles.
         uint8_t broadcastFrame = 0; ///< 1 + Probe::BroadcastFrame for a fixture broadcast; 0 otherwise.
         uint8_t unreadTx[8] = {}; ///< The built frame of an unread unicast fixture frame (address in `address`).
@@ -1199,9 +1204,38 @@ bool checkExperimentRequest(const Rtu::Expectation& e, const Rtu::Request& r) {
         MotorControlRS::ESS_RS::buildExperimentRead(e.address, e.first, e.count, built, sizeof(built)) == r.length &&
         r.replyLength == MotorControlRS::ESS_RS::expectedReadRegistersLen(e.count) && std::memcmp(built, r.bytes, r.length) == 0;
 }
-enum class FixedRead : uint8_t { PROBE, CAPTURE, EXPERIMENT };
-Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint32_t& operationId, FixedRead fixed) {
+// Documented FC03 exception examples (function manual p11): the ordinary ESS
+// request check refuses all three, so each is rebuilt with its own builder.
+bool exceptionExample(const Rtu::Expectation& e, ESS::ExceptionRead& output) {
+    for (const auto read : {ESS::ExceptionRead::EMPTY_ADDRESS, ESS::ExceptionRead::READ_COUNT, ESS::ExceptionRead::WRITE_ONLY}) {
+        const auto window = ESS::exceptionReadWindow(read);
+        if (e.first == window.start && e.count == window.count) { output = read; return true; }
+    }
+    return false;
+}
+bool checkExceptionRequest(const Rtu::Expectation& e, const Rtu::Request& r) {
+    ESS::ExceptionRead read = ESS::ExceptionRead::EMPTY_ADDRESS; uint8_t built[ESS::READ_REQUEST_LEN];
+    return e.profile == MotorControlRS::DriveProfile::ESS_RS && e.function == 3 && r.bytes && exceptionExample(e, read) &&
+        ESS::buildExceptionRead(e.address, read, built, sizeof(built)) == r.length &&
+        r.replyLength == ESS::expectedExceptionReadLen(read) && std::memcmp(built, r.bytes, r.length) == 0;
+}
+// A classified exception keeps the owner's DEVICE_REJECTED path and a classified
+// normal reply is SUCCESS; neither needs recovery. Anything else interlocks the bus.
+MotorControlRS::Status checkExceptionReply(const Rtu::Expectation& e, const uint8_t* bytes, std::size_t size) {
+    ESS::ExceptionRead read = ESS::ExceptionRead::EMPTY_ADDRESS; ESS::ExceptionReadReply reply;
+    if (!exceptionExample(e, read)) return MotorControlRS::Status(MotorControlRS::Err::INVALID_CONFIG, 0, "not an exception example");
+    const auto status = ESS::parseExceptionRead(bytes, size, e.address, read, reply);
+    if (!status) return status;
+    return reply.outcome == ESS::ExceptionReadOutcome::EXCEPTION ?
+        MotorControlRS::Status(MotorControlRS::Err::EXCEPTION, reply.code, "device exception (raw code)") : MotorControlRS::Ok();
+}
+enum class FixedRead : uint8_t { PROBE, CAPTURE, EXPERIMENT, EXCEPTION };
+Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint32_t& operationId, FixedRead fixed,
+                        ESS::ExceptionRead example = ESS::ExceptionRead::EMPTY_ADDRESS) {
     const bool captureRead = fixed == FixedRead::CAPTURE, experimentRead = fixed == FixedRead::EXPERIMENT;
+    const bool exceptionRead = fixed == FixedRead::EXCEPTION;
+    const auto window = ESS::exceptionReadWindow(example);
+    if (exceptionRead && (!ESS::isValidAddress(address) || !window.count)) return Probe::Action::INVALID;
     App& a = *static_cast<App*>(context);
     if (lichuanReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
     if (a.profileCandidate.view.pending) return Probe::Action::BUSY;
@@ -1214,19 +1248,24 @@ Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint
     App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     uint8_t bytes[8]; Rtu::BusRequest request;
-    const uint16_t first = captureRead ? Probe::CAPTURE_FIRST : experimentRead ? Probe::EXPERIMENT_FIRST : 0;
-    const uint16_t count = captureRead ? Probe::CAPTURE_WORDS : experimentRead ? Probe::EXPERIMENT_WORDS : 1;
+    const uint16_t first = captureRead ? Probe::CAPTURE_FIRST : experimentRead ? Probe::EXPERIMENT_FIRST :
+        exceptionRead ? window.start : 0;
+    const uint16_t count = captureRead ? Probe::CAPTURE_WORDS : experimentRead ? Probe::EXPERIMENT_WORDS :
+        exceptionRead ? window.count : 1;
     MotorControlRS::ReadTarget target; target.id = address; target.address = address; target.generation = a.bindingGeneration;
     request.wire.bytes = bytes;
     if (captureRead) request.wire.length = ESS::buildReadRegisters(address, first, count, bytes, sizeof(bytes));
     else if (experimentRead) request.wire.length = ESS::buildExperimentRead(address, first, count, bytes, sizeof(bytes));
+    else if (exceptionRead) request.wire.length = ESS::buildExceptionRead(address, example, bytes, sizeof(bytes));
     else {
         MotorControlRS::ESS_RS::PreparedProbe prepared;
         if (!MotorControlRS::prepareProbe(prepared, MotorControlRS::DriveProfile::ESS_RS, target,
                 a.nextOperationId, sampled, sampled + REQUEST_US, communicationTuple(a.serial.active))) return Probe::Action::INVALID;
         std::memcpy(bytes, prepared.bytes, prepared.length); request.wire.length = prepared.length;
     }
-    request.wire.replyLength = MotorControlRS::ESS_RS::expectedReadRegistersLen(count);
+    // The 0x0020/32 example's normal reply is 69 bytes; BUS_RX_BYTES admits it.
+    request.wire.replyLength = exceptionRead ? ESS::expectedExceptionReadLen(example) :
+        MotorControlRS::ESS_RS::expectedReadRegistersLen(count);
     request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs;
     request.wire.replyGapUs = a.serial.timing.replyGapUs; // Only the default bench tuple has a reviewed first-reply override.
     request.wire.deadlineUs = sampled + REQUEST_US;
@@ -1234,7 +1273,9 @@ Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint
     request.expected.target = address; request.expected.targetGeneration = a.bindingGeneration;
     request.validator = Rtu::essValidator();
     if (experimentRead) request.validator.checkRequest = checkExperimentRequest;
-    else if (!captureRead) request.validator.checkReply = checkProbe;
+    else if (exceptionRead) {
+        request.validator.checkRequest = checkExceptionRequest; request.validator.checkReply = checkExceptionReply;
+    } else if (!captureRead) request.validator.checkReply = checkProbe;
     Rtu::RequestId id;
     switch (a.owner.admit(request, sampled, id)) {
     case Rtu::BusAdmission::ACCEPTED: break;
@@ -1250,6 +1291,7 @@ Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint
     record->deadlineUs = request.wire.deadlineUs;
     record->kind = App::OperationKind::TRANSACTION; record->captureRead = captureRead;
     record->experimentRead = experimentRead;
+    record->exceptionRead = exceptionRead ? static_cast<uint8_t>(example) : 0;
     return Probe::Action::OK;
 }
 Probe::Action probe(void* context, uint32_t commandId, uint8_t address, uint32_t& operationId) {
@@ -1262,6 +1304,15 @@ Probe::Action captureRead(void* context, uint32_t commandId, uint8_t address, ui
 // ordinary owner. Access evidence only; no model refresh, retry or write.
 Probe::Action experimentRead(void* context, uint32_t commandId, uint8_t address, uint32_t& operationId) {
     return startRead(context, commandId, address, operationId, FixedRead::EXPERIMENT);
+}
+// The console `read exception` command calls submitExceptionRead, then owns the result.
+Probe::Action consoleExceptionRead(void* context, uint32_t commandId, uint8_t address, ESS::ExceptionRead example,
+                                   uint32_t& operationId) {
+    const auto admitted = submitExceptionRead(address, example, operationId);
+    if (!admitted) return admitted.detail ? static_cast<Probe::Action>(admitted.detail) : Probe::Action::FAILED;
+    auto* record = findRecord(*static_cast<App*>(context), operationId);
+    record->commandId = commandId; record->programmaticRead = false;
+    return Probe::Action::OK;
 }
 // Multi-drive 01 bench fixture: exactly these reviewed address-0 FC06 frames.
 // It is not a production API, a raw-frame command or a wider isValidAddress.
@@ -4164,6 +4215,7 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
     out.serialTuple = record->serialTuple; out.serialGeneration = record->serialGeneration;
     out.commandId = record->commandId; out.operationId = operationId; out.address = record->address;
     out.captureRead = record->captureRead; out.experimentRead = record->experimentRead;
+    out.exceptionRead = record->exceptionRead;
     out.stopRecoveryOperationId = record->stopRecoveryOperationId;
     if (record->stopRecoveryResult.id) out.stopRecovery = &record->stopRecoveryResult;
     if (record->stopBeforeRecoveryKnown) out.stopBeforeRecovery = &record->stopBeforeRecovery;
@@ -4200,6 +4252,7 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
     const auto* result = a.owner.result(record->requestId); out.pending = !result; if (!result) return true;
     Probe::ProbeResult& p = out.probe;
     p.captureRead = record->captureRead; p.experimentRead = record->experimentRead;
+    p.exceptionRead = record->exceptionRead;
     p.transport = result->transport; p.outcome = result->outcome; p.executionUnknown = result->executionUnknown;
     p.cancellation = result->cancellation; p.codecChecked = p.transport.reason == Rtu::Reason::FRAME;
     p.codec = result->validation; p.rx = result->raw; p.rxLength = p.transport.rxLength;
@@ -4216,10 +4269,15 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         Probe::CAPTURE_FIRST, Probe::CAPTURE_WORDS, a.viewTx, sizeof(a.viewTx)) :
         record->experimentRead ? MotorControlRS::ESS_RS::buildExperimentRead(record->address,
         Probe::EXPERIMENT_FIRST, Probe::EXPERIMENT_WORDS, a.viewTx, sizeof(a.viewTx)) :
+        record->exceptionRead ? ESS::buildExceptionRead(record->address,
+        static_cast<ESS::ExceptionRead>(record->exceptionRead), a.viewTx, sizeof(a.viewTx)) :
         MotorControlRS::ESS_RS::buildProbe(record->address, a.viewTx, sizeof(a.viewTx));
     p.tx = a.viewTx;
     if (p.codecChecked) {
-        if (record->captureRead) {
+        if (record->exceptionRead) {
+            p.exceptionReplyKnown = ESS::parseExceptionRead(p.rx, p.rxLength, record->address,
+                static_cast<ESS::ExceptionRead>(record->exceptionRead), p.exceptionReply, &p.frameError).isOk();
+        } else if (record->captureRead) {
             uint16_t words[Probe::CAPTURE_WORDS]; std::size_t count = 0;
             MotorControlRS::ESS_RS::parseRegisters(p.rx, p.rxLength, record->address,
                 Probe::CAPTURE_WORDS, words, Probe::CAPTURE_WORDS, count, &p.frameError);
@@ -4669,7 +4727,8 @@ Probe::Action motionProfileRoute(void*, Probe::MotionProfileCommand command, Pro
 }
 Probe::Host host(App* a) {
     Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot;
-    h.startProbe = probe; h.startCaptureRead = captureRead; h.startExperimentRead = experimentRead; h.recover = recover; h.resetStats = reset;
+    h.startProbe = probe; h.startCaptureRead = captureRead; h.startExperimentRead = experimentRead;
+    h.startExceptionRead = consoleExceptionRead; h.recover = recover; h.resetStats = reset;
     h.startTl57Probe = startTl57Probe;
     h.startTl57Read = startTl57Read;
     h.startTl57Action = startTl57Action;
@@ -4947,14 +5006,17 @@ void deliver(App& a) {
             record.observed = true;
             if (retained->transport.txAccepted) invalidateAfterBroadcast(a, nowUs());
         }
-        if (!record.observed && !record.captureRead && !record.experimentRead && record.serialGeneration == a.serial.generation &&
+        if (!record.observed && !record.captureRead && !record.experimentRead && !record.exceptionRead &&
+            record.serialGeneration == a.serial.generation &&
             retained && retained->expected.targetGeneration == a.bindingGeneration)
             absorbProbe(a, record, view);
         if (record.serialGeneration == a.serial.generation)
             if (const auto* completion = a.owner.result(record.requestId)) observeCommunication(a, *completion);
         view.probe.deliveredUs = nowUs();
         // Output pressure must not prevent harvesting later completed observations.
-        if (!a.console.reportProbe(record.commandId, record.address, record.operationId, view.probe, &record.serialTuple, record.serialGeneration)) continue;
+        // A programmatic exception example is copied by its caller, not reported.
+        if (!record.programmaticRead &&
+            !a.console.reportProbe(record.commandId, record.address, record.operationId, view.probe, &record.serialTuple, record.serialGeneration)) continue;
         record.delivered = true; record.deliveredUs = view.probe.deliveredUs;
         if (a.modelKnown && record.operationId == a.modelOperationId) a.deliveredUs = record.deliveredUs;
     }
@@ -5518,6 +5580,33 @@ bool copyReadResult(uint32_t operationId, MotorControlRS::ESS_RS::ReadContext& o
     const auto* record = findRecord(*app, operationId);
     if (!record || record->kind != App::OperationKind::TYPED_READ || record->monitored) return false;
     output = record->read; return true;
+}
+MotorControlRS::Status submitExceptionRead(uint8_t address, ESS::ExceptionRead example, uint32_t& operationId) {
+    using namespace MotorControlRS;
+    if (!app) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::UNAVAILABLE), "application is not started");
+    uint32_t admittedId = 0;
+    const auto admitted = startRead(app, 0, address, admittedId, FixedRead::EXCEPTION, example);
+    if (admitted != Probe::Action::OK) return Status(Err::INVALID_CONFIG, static_cast<int32_t>(admitted), "exception example not admitted");
+    findRecord(*app, admittedId)->programmaticRead = true;
+    operationId = admittedId;
+    return Ok();
+}
+bool copyExceptionReadResult(uint32_t operationId, ExceptionReadResult& output) {
+    if (!app || !operationId) return false;
+    const auto* record = findRecord(*app, operationId);
+    if (!record || record->kind != App::OperationKind::TRANSACTION || !record->exceptionRead) return false;
+    // Filled in place: a Completion keeps 256 raw bytes, too many for a stack temporary.
+    output.~ExceptionReadResult(); new (&output) ExceptionReadResult();
+    output.address = record->address; output.request = static_cast<ESS::ExceptionRead>(record->exceptionRead);
+    const auto* completion = app->owner.result(record->requestId);
+    output.pending = !completion;
+    if (completion) {
+        output.completion = *completion;
+        if (completion->transport.reason == Rtu::Reason::FRAME)
+            ESS::parseExceptionRead(completion->raw, completion->transport.rxLength, record->address,
+                output.request, output.reply, &output.frameError);
+    }
+    return true;
 }
 MotorControlRS::Status submitDriverRead(uint8_t address, ESS::DriverGroup group, uint32_t& operationId, uint8_t segmentIndex) {
     using namespace MotorControlRS;

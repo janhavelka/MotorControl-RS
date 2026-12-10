@@ -218,6 +218,7 @@ register-oriented helpers are not mandatory public operations for every drive.
 | Request validation | `validateReadRegistersRequest`, `validateWriteSingleRegisterRequest`, `validateWriteMultipleRegistersRequest`; return diagnostic `Status` |
 | Generic builders | `buildReadRegisters`, `buildWriteSingleRegister`, `buildWriteMultipleRegisters`; return frame length or zero |
 | D8 experiment read | `validateExperimentReadRequest`, `buildExperimentRead`: only the ledger's exact read-only windows (`0x003B/2`); the ordinary read map is unchanged |
+| Exception examples | `ExceptionRead`, `buildExceptionRead`, `parseExceptionRead`: only the three FC03 frames of function p11 (`0x001C/1`, `0x0020/32`, `0x0027/1`); the ordinary read policy still refuses them |
 | Full response validation | `validateReadResponseExpected` with expected address/count and structured failure reason |
 | Checked generic parsing | `parseRegister`, `parseRegisters`, `parseWriteSingleRegister`, `parseWriteMultipleRegisters` |
 | Pure conversions | `encodeUint32`, `decodeUint32`, `encodeInt32`, `decodeInt32`, explicit `WordOrder` for register pairs |

@@ -858,6 +858,10 @@ functional evidence; independent shaft calibration remains absent.
   writes are not a substitute. The later
   [0x0024/2 selective-update functional pass](archive/reports/2026-10-05_repeat_motion_timing.md)
   does not close independent electrical timing. [Frame-size matrix](archive/reports/ess_release_29_2026-10-05.md#frame-size-qualification-matrix).
+  Route exists, bench NOT RUN (stage 09): `read exception 3|5|6 [address]`
+  (`submitExceptionRead`) sends the three FC03 examples of function p11 once
+  each and keeps the raw answer and timing. A normal 69-byte reply to
+  `0x0020/32` is received whole. Firmware `0x0029` answers are unobserved.
 - [ ] Resolve malformed F9/E5 responses and UART errors at mismatched host
   tuples using the missing raw error bitmap and wire measurements. Diagnostic
   recovery/restoration passing does not turn strict no-response experiments

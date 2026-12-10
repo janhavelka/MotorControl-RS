@@ -117,6 +117,20 @@ with the raw byte, never a guessed standard label. The p10 no-reply/CRC-error
 contradiction remains unresolved. A remote CRC exception is distinct from a
 locally detected bad reply CRC.
 
+Function p11 (printed page 9) gives three FC03 exception examples:
+`01 03 00 1C 00 01` answered by code 03, `01 03 00 20 00 20` (32 words, above
+16) by code 05 and `01 03 00 27 00 01` (write-only) by code 06. The ordinary
+read policy refuses all three windows and stays unchanged. As a deliberate
+difference, `buildExceptionRead` and `parseExceptionRead` build and check only
+these three frames, selected by `ExceptionRead`; they are not a register
+escape hatch. The parser requires the address and the kind. A valid exception
+publishes its raw code and whether it is the documented one; a normal reply
+with byte count 2 x count publishes only that it was normal and its byte count;
+anything else is an error with the output unchanged. A normal reply to
+`0x0020/32` is 69 bytes. Firmware `0x0029` answers to these frames are not
+observed yet. The p12 FC06 example, FC10 exception frames and the FC02 example
+are not built.
+
 The complete register catalogue and typed enums are not a complete operational
 API. Negative position encoding/range, ramp scaling, motion/stop semantics and
 other existing uncertainties still require field-specific helpers and evidence.
