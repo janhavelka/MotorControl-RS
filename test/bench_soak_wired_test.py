@@ -429,5 +429,16 @@ class PreparedStopTests(unittest.TestCase):
         self.assertEqual(live.detail, {})
 
 
+class LiveConstructionTests(unittest.TestCase):
+    def test_pt_and_velocity_runs_build_from_the_soak_arguments(self):
+        # The soak crashed before any traffic when pt.Live read an address the soak arguments lack.
+        args = soak.arguments(["--run-dir", "build/bench/2026-12-10_wb20_x", "--firmware", "f.bin",
+                               "--commit", "c", "--relay-used", "relay1=0,relay2=0"])
+        vlive = soak.velocity.Live(None, None, None, soak.drive_args(args, soak.VELOCITY_DRIVES[0]), 1.0)
+        ptlive = soak.pt.Live(None, None, None, soak.drive_args(args, soak.PT_DRIVES[0]), 1.0)
+        self.assertEqual((vlive.address, ptlive.address), (soak.VELOCITY_DRIVES[0], soak.PT_DRIVES[0]))
+        self.assertFalse(hasattr(args, "address"))
+
+
 if __name__ == "__main__":
     unittest.main()

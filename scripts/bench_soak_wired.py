@@ -613,6 +613,11 @@ def arguments(argv=None):
     return args
 
 
+def drive_args(args, address):
+    """The soak arguments plus the first drive of a one-drive Live; each case selects its own drive."""
+    return argparse.Namespace(**vars(args), address=address)
+
+
 def main(argv=None):
     args = arguments(argv)
     folder = records.RunFolder.from_path(args.run_dir)
@@ -624,8 +629,8 @@ def main(argv=None):
     scenario = records.write_scenario(folder, **json.loads(json.dumps(scenario_record(args, image, baseline))))
     run = _Run(scenario, folder)
     live = multi.Live(run, baseline, args)
-    vlive = velocity.Live(None, run, baseline, argparse.Namespace(**vars(args), address=VELOCITY_DRIVES[0]), args.timeout)
-    ptlive = pt.Live(None, run, baseline, args, args.timeout)
+    vlive = velocity.Live(None, run, baseline, drive_args(args, VELOCITY_DRIVES[0]), args.timeout)
+    ptlive = pt.Live(None, run, baseline, drive_args(args, PT_DRIVES[0]), args.timeout)
     soak = Soak(live, vlive, args, folder.path, ptlive)
     problems = soak.plan_check()
     folder.write_json("plan_check.json", {"steps": plan_steps(soak.names), "problems": problems})
