@@ -1283,6 +1283,51 @@ void refusedMove(const MoveRequest& r, const char* reason, int8_t terminal = -1)
 }
 MoveRequest moveBy(int64_t steps) { auto r = request(); r.position.value = Rational(steps); return r; }
 MoveRequest moveTo(int64_t target) { auto r = moveBy(target); r.position.relative = false; return r; }
+// A FINITE_MOVE record for terminal i over the configuration's function and polarity.
+void inputRecord(uint8_t terminal, ESS::IoStatusMapping mapping, uint16_t reported) {
+    auto& q = app->ioQualifications[terminal]; q = IoQualification();
+    q.target = app->axis.target; q.configurationGeneration = app->axis.generation; q.terminal = terminal;
+    q.purpose = IoPurpose::FINITE_MOVE; q.wiring = InputWiring::CONNECTED;
+    q.function = q.previousFunction = app->configuration.raw.inputFunctions[terminal];
+    q.polarity = q.previousPolarity = (app->configuration.raw.inputPolarity >> terminal) & 1;
+    q.qualifiedUs = hardware.time; q.maximumAgeUs = 60000000; q.reportedInputs = reported;
+    q.input.supplied = true; q.input.statusMapping = mapping;
+    assert(ioFactsValid(q, nowUs()));
+}
+// Stop and limit terminals inverted (polarity 1) and recorded before inversion
+// are active when their bit reads 0. Stop terminals report that in their
+// active-low mask; limit terminals only when declared connected.
+void testInputActiveLowMasks() {
+    for (const bool x1Connected : {true, false}) {
+        fresh(); qualify();
+        app->configuration.raw.inputFunctions[3] = 5;
+        app->configuration.wiring[1] = x1Connected ? InputWiring::CONNECTED : InputWiring::UNCONNECTED;
+        app->configuration.wiring[2] = InputWiring::CONNECTED;
+        limitStatus(0xA, 0xE); // X1 and X3 read 1 (clear before inversion); X2 reads 0 (clear after it).
+        inputRecord(1, ESS::IoStatusMapping::BEFORE_INVERSION, 0xA);
+        inputRecord(2, ESS::IoStatusMapping::AFTER_INVERSION, 0xA);
+        inputRecord(3, ESS::IoStatusMapping::BEFORE_INVERSION, 0xA);
+        const auto id = admitMove();
+        const auto& p = view(id).moveContext->prerequisites;
+        assert(p.stopInputMask == 8 && p.stopInputActiveLow == 8);
+        assert(p.limitInputMask == (x1Connected ? 6 : 4) && p.limitInputActiveLow == (x1Connected ? 2 : 0));
+        assert(cancel(app, id) == Probe::Action::OK); pump();
+    }
+    // The same terminals reading active (all bits 0): the stop rule runs first.
+    fresh(); qualify();
+    app->configuration.raw.inputFunctions[3] = 5;
+    limitStatus(0x0, 0xE);
+    inputRecord(1, ESS::IoStatusMapping::BEFORE_INVERSION, 0xA);
+    inputRecord(2, ESS::IoStatusMapping::AFTER_INVERSION, 0xA);
+    inputRecord(3, ESS::IoStatusMapping::BEFORE_INVERSION, 0xA);
+    refusedMove(moveBy(20), "stop_input_active", 3);
+    app->ioQualifications[3] = IoQualification(); // X3 unrecorded: its inverted level is unknown.
+    refusedMove(moveBy(20), "input_mapping_unknown", 3);
+    app->configuration.raw.inputFunctions[3] = 0; app->configuration.raw.inputPolarity = 6;
+    refusedMove(moveBy(20), "limit_input_active", 1); // X1 is the first active limit terminal.
+    app->ioQualifications[1] = IoQualification();
+    refusedMove(moveBy(20), "input_mapping_unknown", 1);
+}
 void testLimitInputsAndSoftLimitState() {
     // A start toward an active limit refuses; a start away refuses too (L5b not run).
     for (const auto steps : {int64_t(20), int64_t(-20)}) {
@@ -1457,7 +1502,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--emit-stop-input-results") { emitStopInputResults(); return 0; }
     testAlarmClearWaitHoldsMove();
     testQueuedPositionClearInvalidation(); testMonitorReferenceRefusal();
-    testLimitInputsAndSoftLimitState(); testSoftLimitEnableRoute();
+    testLimitInputsAndSoftLimitState(); testInputActiveLowMasks(); testSoftLimitEnableRoute();
     testFailedPreparationAndCrossKindSlotReuse();
     testPositionLimitUsesDriveSubdivision();
     testVerificationReadDoesNotAdoptNewGeneration();

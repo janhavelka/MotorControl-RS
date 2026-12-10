@@ -307,10 +307,20 @@ void selectedFacts(uint8_t address, uint16_t mode = 0, const char* facts = "trig
     command("@6 io qualification install " + std::to_string(address) + " x3 7 0 finite-move unknown " + facts + "\n");
 }
 const Probe::InputStartView& session() { return app->inputStart.view; }
+// The session fields every arm kind sets when it commits, checked right after the arm.
+void committed(uint32_t id, uint32_t first) {
+    const auto& s = app->inputStart;
+    assert(s.view.operationId == id && latest() == id && s.firstOperationId == first);
+    assert(s.serialGeneration == app->serial.generation && s.bindingGeneration == app->bindingGeneration);
+    assert(s.declaration == app->group.declaration && s.ownedMask && !s.disarming && !s.participantCount && !s.step);
+    for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) assert(s.ownedOns[i] == bench.outputs[i].ons);
+    assert(s.aux1EdgesBase == bench.inputEdges && s.debugBase == debugOverwrites(*app));
+}
 uint32_t arm(const std::string& args) {
     command("@20 arm position " + args + "\n");
     if (!said("\"result\":\"accepted\"")) { std::fprintf(stderr, "arm refused: %s\n", Serial.output.c_str()); assert(false); }
     const auto id = session().operationId;
+    committed(id, session().members[0].stageOperationId); // The selected stage's id, or the session's for a group.
     runUntil([] { return session().phase != Phase::STAGING; });
     assert(session().phase == Phase::ARMED);
     return id;
@@ -950,6 +960,7 @@ uint32_t armPt(const std::string& args) {
     command("@20 arm segment " + args + "\n");
     if (!said("\"result\":\"accepted\"")) { std::fprintf(stderr, "PT arm refused: %s\n", Serial.output.c_str()); assert(false); }
     assert(session().phase == Phase::ARMED); // No staging: a PT arm writes nothing.
+    committed(session().operationId, session().operationId);
     return session().operationId;
 }
 void testPtRecordsSelectedByPins() {
@@ -1235,6 +1246,7 @@ uint32_t armVelocity(const std::string& args) {
     command("@20 arm " + args + "\n");
     if (!said("\"result\":\"accepted\"")) { std::fprintf(stderr, "velocity arm refused: %s\n", Serial.output.c_str()); assert(false); }
     assert(session().phase == Phase::ARMED); // No staging: the stored words are already there.
+    committed(session().operationId, session().operationId);
     return session().operationId;
 }
 void testVelocityInputArms() {

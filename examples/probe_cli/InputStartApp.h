@@ -389,6 +389,37 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
     }
     return Probe::Action::OK;
 }
+// The session fields every arm kind sets when it commits. bench gives the output
+// and aux1 counters the session counts from. The caller sets the phase, armedUs,
+// mode, group, count and firstOperationId, then its members.
+Probe::InputStartView& commitSession(App& a, const Probe::InputStartRequest& r, uint8_t owned,
+                                     const BenchIo::View& bench, uint64_t now, uint32_t& operationId) {
+    auto& s = a.inputStart;
+    s.view.~InputStartView();
+    auto& v = *new (&s.view) Probe::InputStartView();
+    v.operationId = a.nextOperationId++;
+    v.kind = r.kind;
+    v.terminal = r.terminal;
+    v.pollMs = r.pollMs;
+    v.windowMs = r.windowMs;
+    v.startedUs = now;
+    if (&s.request != &r) s.request = r;
+    s.next = 0;
+    s.stageBegun = false;
+    s.participantCount = 0;
+    s.step = 0;
+    s.triggerRequest = Rtu::RequestId();
+    s.disarming = false;
+    s.ownedMask = owned;
+    for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) s.ownedOns[i] = bench.outputs[i].ons;
+    s.debugBase = debugOverwrites(a);
+    s.aux1EdgesBase = bench.input.edges;
+    s.serialGeneration = a.serial.generation;
+    s.bindingGeneration = a.bindingGeneration;
+    s.declaration = a.group.declaration;
+    operationId = a.latestOperationId = v.operationId;
+    return v;
+}
 Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& operationId) {
     using namespace MotorControlRS;
     if (r.terminal > 3 || !r.count || r.count > Probe::INPUT_START_MEMBERS || r.mode > Probe::InputStartMode::ABSOLUTE ||
@@ -454,18 +485,13 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
         }
     }
     // Commit: nothing above changed the session view.
-    s.view.~InputStartView();
-    auto& v = *new (&s.view) Probe::InputStartView();
-    v.operationId = a.nextOperationId++; v.kind = r.kind; v.terminal = r.terminal; v.mode = r.mode; v.group = r.group;
-    v.phase = Probe::InputStartPhase::ARMED; v.pollMs = r.pollMs; v.windowMs = r.windowMs; v.startedUs = v.armedUs = now;
+    auto& v = commitSession(a, r, owned, benchView(a), now, operationId);
+    v.mode = r.mode;
+    v.group = r.group;
+    v.phase = Probe::InputStartPhase::ARMED;
+    v.armedUs = now;
     v.count = r.count;
-    if (&s.request != &r) s.request = r;
-    s.next = 0; s.stageBegun = false; s.firstOperationId = v.operationId;
-    s.participantCount = s.step = 0; s.triggerRequest = Rtu::RequestId(); s.disarming = false;
-    s.ownedMask = owned;
-    const auto& view = benchView(a);
-    for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) s.ownedOns[i] = view.outputs[i].ons;
-    s.debugBase = debugOverwrites(a); s.aux1EdgesBase = view.input.edges;
+    s.firstOperationId = v.operationId;
     for (uint8_t i = 0; i < r.count; ++i) {
         auto& member = s.members[i];
         const auto& f = facts[i];
@@ -484,8 +510,6 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
         mv.expectedEndpoint = static_cast<int32_t>(f.endpoint);
         mv.baselinePosition = f.baseline;
     }
-    s.serialGeneration = a.serial.generation; s.bindingGeneration = a.bindingGeneration; s.declaration = a.group.declaration;
-    operationId = a.latestOperationId = v.operationId;
     return Probe::Action::OK;
 }
 // ------------------------------------------- velocity and PV arms (wired bench 14)
@@ -680,18 +704,13 @@ Probe::Action armVelocityIn(App& a, const Probe::InputStartRequest& r, uint32_t&
             prepared.detail == static_cast<int32_t>(ESS::InputStartError::STALE_FACTS) ? "baseline_stale" : "context_refused",
             r.members[0].address);
     }
-    s.view.~InputStartView();
-    auto& v = *new (&s.view) Probe::InputStartView();
-    v.operationId = a.nextOperationId++; v.kind = r.kind; v.terminal = r.terminal; v.mode = Probe::InputStartMode::RELATIVE;
-    v.group = false; v.phase = Probe::InputStartPhase::ARMED; v.pollMs = r.pollMs; v.windowMs = r.windowMs;
-    v.startedUs = v.armedUs = now; v.count = 1;
-    if (&s.request != &r) s.request = r;
-    s.next = 0; s.stageBegun = false; s.firstOperationId = v.operationId;
-    s.participantCount = s.step = 0; s.triggerRequest = Rtu::RequestId(); s.disarming = false;
-    s.ownedMask = owned;
-    const auto& view = benchView(a);
-    for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) s.ownedOns[i] = view.outputs[i].ons;
-    s.debugBase = debugOverwrites(a); s.aux1EdgesBase = view.input.edges;
+    auto& v = commitSession(a, r, owned, benchView(a), now, operationId);
+    v.mode = Probe::InputStartMode::RELATIVE;
+    v.group = false;
+    v.phase = Probe::InputStartPhase::ARMED;
+    v.armedUs = now;
+    v.count = 1;
+    s.firstOperationId = v.operationId;
     member.address = r.members[0].address; member.sampleSequence = 0; member.seenStopId = 0; member.stopTxSeen = false;
     auto& mv = s.view.members[0];
     mv = Probe::InputStartMemberView();
@@ -704,8 +723,6 @@ Probe::Action armVelocityIn(App& a, const Probe::InputStartRequest& r, uint32_t&
         mv.record = r.record; std::memcpy(mv.recordWords, f.words, sizeof(f.words));
         mv.selectorCount = f.selectorCount; std::memcpy(mv.selectorTerminals, f.selectors, sizeof(mv.selectorTerminals));
     }
-    s.serialGeneration = a.serial.generation; s.bindingGeneration = a.bindingGeneration; s.declaration = a.group.declaration;
-    operationId = a.latestOperationId = v.operationId;
     return Probe::Action::OK;
 }
 // SEGMENT and PV trigger: every PIN the armed record needs on is driven by a bench
@@ -791,7 +808,9 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
     }
     auto& s = a.inputStart;
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
-    ActionOptions options; options.maxPolls = ESS::ACTION_MAX_POLLS; options.pollIntervalUs = 20000;
+    ActionOptions options;
+    options.maxPolls = ESS::ACTION_MAX_POLLS;
+    options.pollIntervalUs = ACTION_POLL_US;
     options.runningPollIntervalUs = RUNNING_POLL_US;
     // Members are prepared with the shared move rules into session scratch first;
     // a refusal here sends nothing. The selected axis prepares inside its stage.
@@ -817,17 +836,12 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
     }
     // Commit: nothing above changed the session view.
     const uint32_t first = stageId ? stageId : a.nextOperationId;
-    s.view.~InputStartView();
-    auto& v = *new (&s.view) Probe::InputStartView();
-    v.operationId = a.nextOperationId++; v.kind = r.kind; v.terminal = r.terminal; v.mode = r.mode; v.group = r.group;
-    v.phase = Probe::InputStartPhase::STAGING; v.pollMs = r.pollMs; v.windowMs = r.windowMs; v.startedUs = now;
+    auto& v = commitSession(a, r, owned, view, now, operationId);
+    v.mode = r.mode;
+    v.group = r.group;
+    v.phase = Probe::InputStartPhase::STAGING;
     v.count = r.count;
-    if (&s.request != &r) s.request = r;
-    s.next = 0; s.stageBegun = false; s.firstOperationId = first;
-    s.participantCount = s.step = 0; s.triggerRequest = Rtu::RequestId(); s.disarming = false;
-    s.ownedMask = owned;
-    for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) s.ownedOns[i] = view.outputs[i].ons;
-    s.debugBase = debugOverwrites(a); s.aux1EdgesBase = view.input.edges;
+    s.firstOperationId = first;
     for (uint8_t i = 0; i < r.count && i < Probe::INPUT_START_MEMBERS; ++i) {
         auto& member = s.members[i];
         const auto& d = drives[i];
@@ -855,8 +869,6 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
         int32_t baseline = 0; ESS::decodeInt32(p.baselineWords + 4, 2, p.wordOrder, baseline);
         mv.baselinePosition = baseline;
     }
-    s.serialGeneration = a.serial.generation; s.bindingGeneration = a.bindingGeneration; s.declaration = a.group.declaration;
-    operationId = a.latestOperationId = v.operationId;
     return Probe::Action::OK;
 }
 

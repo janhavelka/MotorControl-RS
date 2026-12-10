@@ -87,10 +87,10 @@ void feed(const std::string& text) {
     for (const char c : text) app->console.feed(c);
     app->console.feed(static_cast<char>(10)); pump(2);
 }
-void readConfig(uint16_t subdivision = 1000, uint16_t originFunction = 0) {
+void readConfig(uint16_t subdivision = 1000, uint16_t originFunction = 0, uint16_t wordOrder = 0, uint16_t x1Function = 0) {
     command("@90 read config"); const auto id = app->latestOperationId;
-    exchange(words({0, subdivision})); exchange(words({0, 0, 0})); exchange(words({0, 0, 0}));
-    exchange(words({0, originFunction, 0, 0, 0})); exchange(words({3, 4000}));
+    exchange(words({0, subdivision})); exchange(words({0, 0, 0})); exchange(words({0, 0, wordOrder}));
+    exchange(words({0, originFunction, x1Function, 0, 0})); exchange(words({3, 4000}));
     assert(app->configuration.operationId == id);
     command("@91 release " + std::to_string(id));
 }
@@ -253,6 +253,40 @@ void homeFactsAreNamed() {
     command(installHome(35, HOME_FACTS)); saying("\"result\":\"stored_auxiliary_differs\"");
     fresh(); readConfig(); readState(4); readHome(35);
     command(installHome(35, HOME_FACTS)); saying("\"result\":\"drive_not_ready\""); saying("\"read_first\":\"read state\"");
+}
+// R-13 characterization: rows homeReadiness refuses that the install route does
+// not name. These pin the current replies; they do not claim they are the best.
+void homeInstallRowsWithoutNamedReads() {
+    // An active release or stop input: rejected with no read named, although a
+    // state read after the input clears admits the install.
+    for (const uint16_t function : {4, 5}) {
+        fresh(); readConfig(1000, function); readState(1, 1); readHome(35);
+        command(installHome(35, HOME_FACTS)); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first")); noNewFrames();
+        readState(1, 0);
+        command(installHome(35, HOME_FACTS)); saying("\"result\":\"done\""); noNewFrames();
+    }
+    // An active limit the method does not require (positive limit on x1, method 33): the same.
+    fresh(); readConfig(1000, 0, 0, 2); readState(1, 2); readHome(33);
+    command(installHome(33, std::string(HOME_FACTS) + " index")); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first"));
+    readState(1, 0);
+    command(installHome(33, std::string(HOME_FACTS) + " index")); saying("\"result\":\"done\""); noNewFrames();
+    // Unknown motion or input bits: rejected with no read named; an alarm or
+    // RUNNING bit names "read state" (drive_not_ready, homeFactsAreNamed).
+    for (const uint16_t motion : {0x81, 0x101}) {
+        fresh(); readConfig(); readState(motion); readHome(35);
+        command(installHome(35, HOME_FACTS)); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first")); noNewFrames();
+    }
+    fresh(); readConfig(); readState(1, 0x10); readHome(35);
+    command(installHome(35, HOME_FACTS)); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first")); noNewFrames();
+    // Word order 2 is unknown. A stored auxiliary other than 7 needs the order,
+    // and the route names "read config" again after a config read returns 2.
+    fresh(); readConfig(1000, 0, 2); readState(); readHome(33, 60, 30, 100, 0);
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        command(installHome(33, std::string(HOME_FACTS) + " index"));
+        saying("\"result\":\"reads_required\""); saying("\"read_first\":\"read config\""); noNewFrames();
+        if (!repeat) { readConfig(1000, 0, 2); readState(); }
+    }
+    command("@12 home qualification"); saying("\"present\":false");
 }
 void longestHomeLineFits() {
     fresh(); readConfig(); readState(); readHome(33, 3000, 300, 2000);
@@ -601,6 +635,7 @@ int main() {
     homeFromFreshBootThroughConsole();
     homeFromFactoryWords();
     homeFactsAreNamed();
+    homeInstallRowsWithoutNamedReads();
     longestHomeLineFits();
     configurationChangeRevokes();
     tenSecondSearchSucceeds();

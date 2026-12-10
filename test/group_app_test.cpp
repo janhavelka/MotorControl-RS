@@ -347,6 +347,36 @@ void testFullCapacityDeclarationMoveStopAndOutputOnError() {
     command("@5 group move absolute 10 steps native 60 configured on-failure leave\n"); contains("unsupported");
     command("@6 group move relative 10 steps native 60 configured setup verify on-failure leave\n"); contains("invalid_arguments");
     command("@7 group move relative 10 steps native 60 configured start later on-failure leave\n"); contains("invalid_arguments");
+    // Address and move-word refusals of each group route, before any host call.
+    struct Refused { const char* line; const char* command; const char* result; };
+    const Refused parses[] = {
+        {"@10 group set 0\n", "group-set", "invalid_address"},
+        {"@11 group wiring 0 x1 connected\n", "group-wiring", "invalid_arguments"},
+        {"@12 group wiring 248 x1 connected\n", "group-wiring", "invalid_arguments"},
+        {"@13 group axis 0 origin 100\n", "group-axis", "invalid_arguments"},
+        {"@14 group reference 248 revoke\n", "group-reference", "invalid_arguments"},
+        {"@15 group plan add 0 relative 10 steps native 60 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@16 group plan add 248 relative 10 steps native 60 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@17 group plan add 4 sideways 10 steps native 60 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@18 group plan add 4 relative x steps native 60 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@19 group plan add 4 relative 10 parsecs native 60 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@20 group plan add 4 relative 10 steps sideways 60 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@21 group plan add 4 relative 10 steps native 0 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@22 group plan add 4 relative 10 steps native 60.5 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@23 group plan add 4 relative 10 steps native 65536 configured\n", "group-plan-add", "invalid_arguments"},
+        {"@24 group plan add 4 relative 10 steps native 60 stored\n", "group-plan-add", "invalid_arguments"},
+        {"@25 group move relative x steps native 60 configured on-failure leave\n", "group-move", "invalid_arguments"},
+        {"@26 group move relative 10 parsecs native 60 configured on-failure leave\n", "group-move", "invalid_arguments"},
+        {"@27 group move relative 10 steps sideways 60 configured on-failure leave\n", "group-move", "invalid_arguments"},
+        {"@28 group move relative 10 steps native -1 configured on-failure leave\n", "group-move", "invalid_arguments"},
+        {"@29 group move relative 10 steps native 65536 configured on-failure leave\n", "group-move", "invalid_arguments"},
+        {"@30 group move relative 10 steps native 60 stored on-failure leave\n", "group-move", "invalid_arguments"},
+    };
+    for (const auto& p : parses) {
+        command(p.line);
+        contains((std::string("\"command\":\"") + p.command + "\"").c_str());
+        contains((std::string("\"result\":\"") + p.result + "\"").c_str());
+    }
     // No group yet: move, read and stop are refused without traffic.
     assert(!submitGroupMove(groupMove(Policy::LEAVE), unchanged) && unchanged == 77);
     assert(!submitGroupStop(StopBehavior::DIRECT, unchanged) && !submitGroupStateRead(unchanged) && unchanged == 77);

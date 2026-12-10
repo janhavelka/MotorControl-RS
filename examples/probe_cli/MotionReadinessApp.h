@@ -64,14 +64,16 @@ const IoQualification* stopInputRecord(const MotionFacts& f, uint8_t i, uint64_t
         q->configurationGeneration == f.axis.generation && q->function == function && q->polarity == polarity &&
         ioFactsValid(*q, now) ? q : nullptr;
 }
-StopInputCheck stopInputs(const MotionFacts& f, uint64_t now) {
-    StopInputCheck check;
+// The terminal scan of the stop and limit input rules, over check.mask. Stale
+// input state leaves check.result STALE. The first terminal whose level is
+// unknown or active ends the scan and is named in check.terminal; for an active
+// one this returns true and the caller sets the result. Clear terminals in
+// lowMask that are active when their status bit reads 0 go to check.activeLow.
+template <typename Check> bool inputActive(const MotionFacts& f, uint64_t now, uint8_t lowMask, Check& check) {
+    typedef decltype(check.result) Result;
     const auto& raw = f.configuration.raw;
-    for (uint8_t i = 0; i < 4; ++i)
-        if (raw.inputFunctions[i] >= 4 && raw.inputFunctions[i] <= 6) check.mask |= static_cast<uint8_t>(1u << i);
-    if (!check.mask) { check.result = StopInputs::CLEAR; return check; }
     const auto& io = f.block(ESS::StateBlock::IO);
-    if (!Probe::fresh(io, f.axis.target, now, f.maximumAgeUs) || io.value.unknownInputBits) return check;
+    if (!Probe::fresh(io, f.axis.target, now, f.maximumAgeUs) || io.value.unknownInputBits) return false;
     for (uint8_t i = 0; i < 4; ++i) {
         if (!(check.mask & (1u << i))) continue;
         const uint16_t polarity = (raw.inputPolarity >> i) & 1;
@@ -80,16 +82,28 @@ StopInputCheck stopInputs(const MotionFacts& f, uint64_t now) {
         bool active = false;
         check.terminal = i;
         if (!effectiveInput(io.value.rawInputs, i, polarity, polarity, mapping, active)) {
-            check.result = StopInputs::MAPPING_UNKNOWN; return check;
+            check.result = Result::MAPPING_UNKNOWN;
+            return false;
         }
-        if (active) {
-            check.result = raw.inputFunctions[i] == 4 ? StopInputs::RELEASE_ACTIVE : StopInputs::STOP_ACTIVE;
-            return check;
-        }
-        if (mapping == ESS::IoStatusMapping::BEFORE_INVERSION && polarity) check.activeLow |= static_cast<uint8_t>(1u << i);
+        if (active) return true;
+        if (mapping == ESS::IoStatusMapping::BEFORE_INVERSION && polarity && (lowMask & (1u << i)))
+            check.activeLow |= static_cast<uint8_t>(1u << i);
     }
     check.terminal = 0;
-    check.result = StopInputs::CLEAR;
+    check.result = Result::CLEAR;
+    return false;
+}
+StopInputCheck stopInputs(const MotionFacts& f, uint64_t now) {
+    StopInputCheck check;
+    const auto& raw = f.configuration.raw;
+    for (uint8_t i = 0; i < 4; ++i)
+        if (raw.inputFunctions[i] >= 4 && raw.inputFunctions[i] <= 6) check.mask |= static_cast<uint8_t>(1u << i);
+    if (!check.mask) {
+        check.result = StopInputs::CLEAR;
+        return check;
+    }
+    if (inputActive(f, now, check.mask, check))
+        check.result = raw.inputFunctions[check.terminal] == 4 ? StopInputs::RELEASE_ACTIVE : StopInputs::STOP_ACTIVE;
     return check;
 }
 // Record the named cause of a motion refusal the stop/release rule decided,
@@ -129,25 +143,11 @@ LimitInputCheck limitInputs(const MotionFacts& f, uint64_t now) {
             check.mask |= static_cast<uint8_t>(1u << i);
             if (f.configuration.wiring[i] == MotorControlRS::InputWiring::CONNECTED) check.witness |= static_cast<uint8_t>(1u << i);
         }
-    if (!check.mask) { check.result = LimitInputs::CLEAR; return check; }
-    const auto& io = f.block(ESS::StateBlock::IO);
-    if (!Probe::fresh(io, f.axis.target, now, f.maximumAgeUs) || io.value.unknownInputBits) return check;
-    for (uint8_t i = 0; i < 4; ++i) {
-        if (!(check.mask & (1u << i))) continue;
-        const uint16_t polarity = (raw.inputPolarity >> i) & 1;
-        const auto* q = stopInputRecord(f, i, now);
-        const auto mapping = q ? q->input.statusMapping : ESS::IoStatusMapping::UNKNOWN;
-        bool active = false;
-        check.terminal = i;
-        if (!effectiveInput(io.value.rawInputs, i, polarity, polarity, mapping, active)) {
-            check.result = LimitInputs::MAPPING_UNKNOWN; return check;
-        }
-        if (active) { check.result = LimitInputs::ACTIVE; return check; }
-        if (mapping == ESS::IoStatusMapping::BEFORE_INVERSION && polarity && (check.witness & (1u << i)))
-            check.activeLow |= static_cast<uint8_t>(1u << i);
+    if (!check.mask) {
+        check.result = LimitInputs::CLEAR;
+        return check;
     }
-    check.terminal = 0;
-    check.result = LimitInputs::CLEAR;
+    if (inputActive(f, now, check.witness, check)) check.result = LimitInputs::ACTIVE;
     return check;
 }
 void noteLimitInputRefusal(App& a, const LimitInputCheck& check) {

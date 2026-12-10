@@ -68,7 +68,7 @@ Probe::QualificationReply installHomeFacts(const App& a, const Probe::Qualificat
     if ((c.offset || stored != ESS::HomingAuxiliary::KEEP_POSITION_SET_ZERO) && !a.configuration.wordOrderKnown)
         return needRead("read config");
     const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
-    if (motion.value.rawAlarm || (motion.value.rawMotion & 0x7C))
+    if (motion.value.rawAlarm || (motion.value.rawMotion & HOME_REFUSED_BITS))
         return refusal(Probe::Action::UNAVAILABLE, "drive_not_ready", "read state");
     ESS::HomePrerequisites p;
     p.target = a.axis.target; p.configurationGeneration = a.axis.generation;

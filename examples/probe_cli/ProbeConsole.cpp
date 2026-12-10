@@ -3163,6 +3163,56 @@ void Console::axisRoute(uint32_t id, char** tokens, std::size_t first, std::size
     } else if (!append(output_, sizeof(output_), used, ",\"bus_traffic\":false,\"motion_command\":false}")) { error(id, entry->name, "output_full"); return; }
     emit(); return;
 }
+namespace {
+// Whether the host supplies the hooks a command needs.
+bool commandCallable(Command c, const Host& host) {
+    switch (c) {
+    case Command::MOVE_BY: case Command::MOVE_TO: case Command::SPEED: case Command::ACCEL:
+    case Command::DECEL: case Command::MOTION: case Command::STEPS_PER_TURN: return host.simpleMotion != nullptr;
+    case Command::AXIS: case Command::PREPARE: return host.axis != nullptr;
+    case Command::MONITOR: return host.monitor != nullptr;
+    case Command::LOAD: return host.load != nullptr;
+    case Command::HOST: return host.hostSerial != nullptr;
+    case Command::USEADDR: return host.selectTarget != nullptr;
+    case Command::WIRING: return host.wiring != nullptr;
+    case Command::BENCH: return host.benchIo != nullptr;
+    case Command::ARM: case Command::DISARM: return host.inputStart != nullptr;
+    case Command::DEBUG: return host.debug && host.snapshot;
+    case Command::MOTION_PROFILE: return host.motionProfile || host.stageProfile || (host.startDriver && host.snapshot);
+    case Command::COMMUNICATION: return host.communication != nullptr;
+    case Command::PERSISTENCE: return host.persistence != nullptr;
+    case Command::DISCOVER: return host.discovery != nullptr;
+    case Command::CAPTURE_READ: return host.startCaptureRead != nullptr;
+    case Command::EXPERIMENT_READ: return host.startExperimentRead != nullptr;
+    case Command::BROADCAST: case Command::UNCONFIRMED: return host.broadcast != nullptr;
+    case Command::GROUP: return host.group != nullptr;
+    case Command::ENABLE: case Command::MOTOR_RELEASE: case Command::ALARM_CLEAR: case Command::STOP: case Command::POSITION_CLEAR: return host.startAction && host.snapshot;
+    case Command::SETTINGS: return host.simpleMotion != nullptr;
+    case Command::POSITION: return host.startPositionInterrupt && host.snapshot;
+    case Command::MOVE: return host.startMove && host.snapshot && host.axis;
+    case Command::VELOCITY: return host.snapshot && (host.startTypedRead || (host.startVelocity && host.axis));
+    case Command::SUBDIVISION: return host.simpleMotion != nullptr;
+    case Command::IO: return host.ioQualification || (host.startDriver && host.snapshot);
+    case Command::TUNING: case Command::CONTROL: case Command::SEGMENT: case Command::DRIVER: return host.startDriver && host.snapshot;
+    case Command::HOME: return true; // Method inventory is local; execution checks its own hooks.
+    case Command::PROFILE: return true; // Local inventory does not need a transport.
+    case Command::READ: case Command::READ_IDENTITY: case Command::READ_CONFIG: case Command::READ_STATE: return host.startTypedRead != nullptr;
+    case Command::RESULT: return host.result != nullptr;
+    case Command::CANCEL: return host.cancel != nullptr;
+    case Command::RELEASE: return host.release != nullptr;
+    case Command::TL57: return host.startTl57Probe || host.startTl57Read || host.startTl57Action || host.startTl57Move || host.startTl57Jog;
+    case Command::LC57: return host.startLc57Probe != nullptr;
+    case Command::PROBE: return host.startProbe != nullptr;
+    case Command::RECOVER: return host.recover != nullptr;
+    case Command::STATS: return host.snapshot || host.resetStats;
+    case Command::HEALTH: return host.snapshot != nullptr;
+    case Command::CONFIG: case Command::STATUS:
+    case Command::MEMORY: case Command::DRV: return host.snapshot != nullptr;
+    default: return true;
+    }
+}
+} // namespace
+
 void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
     const Entry* entry = find(tokens[first]);
     if (entry->command == Command::READ) {
@@ -3226,113 +3276,13 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     if ((loadCommand || (described && described->command == Command::LOAD)) && !host_.load) {
         error(id, entry->name, "unavailable"); return;
     }
-    const auto callable = [this](Command c) {
-        switch (c) {
-        case Command::MOVE_BY: case Command::MOVE_TO: case Command::SPEED: case Command::ACCEL:
-        case Command::DECEL: case Command::MOTION: case Command::STEPS_PER_TURN: return host_.simpleMotion != nullptr;
-        case Command::AXIS: case Command::PREPARE: return host_.axis != nullptr;
-        case Command::MONITOR: return host_.monitor != nullptr;
-        case Command::LOAD: return host_.load != nullptr;
-        case Command::HOST: return host_.hostSerial != nullptr;
-        case Command::USEADDR: return host_.selectTarget != nullptr;
-        case Command::WIRING: return host_.wiring != nullptr;
-        case Command::BENCH: return host_.benchIo != nullptr;
-        case Command::ARM: case Command::DISARM: return host_.inputStart != nullptr;
-        case Command::DEBUG: return host_.debug && host_.snapshot;
-        case Command::MOTION_PROFILE: return host_.motionProfile || host_.stageProfile || (host_.startDriver && host_.snapshot);
-        case Command::COMMUNICATION: return host_.communication != nullptr;
-        case Command::PERSISTENCE: return host_.persistence != nullptr;
-        case Command::DISCOVER: return host_.discovery != nullptr;
-        case Command::CAPTURE_READ: return host_.startCaptureRead != nullptr;
-        case Command::EXPERIMENT_READ: return host_.startExperimentRead != nullptr;
-        case Command::BROADCAST: case Command::UNCONFIRMED: return host_.broadcast != nullptr;
-        case Command::GROUP: return host_.group != nullptr;
-        case Command::ENABLE: case Command::MOTOR_RELEASE: case Command::ALARM_CLEAR: case Command::STOP: case Command::POSITION_CLEAR: return host_.startAction && host_.snapshot;
-        case Command::SETTINGS: return host_.simpleMotion != nullptr;
-        case Command::POSITION: return host_.startPositionInterrupt && host_.snapshot;
-        case Command::MOVE: return host_.startMove && host_.snapshot && host_.axis;
-        case Command::VELOCITY: return host_.snapshot && (host_.startTypedRead || (host_.startVelocity && host_.axis));
-        case Command::SUBDIVISION: return host_.simpleMotion != nullptr;
-        case Command::IO: return host_.ioQualification || (host_.startDriver && host_.snapshot);
-        case Command::TUNING: case Command::CONTROL: case Command::SEGMENT: case Command::DRIVER: return host_.startDriver && host_.snapshot;
-        case Command::HOME: return true; // Method inventory is local; execution checks its own hooks.
-        case Command::PROFILE: return true; // Local inventory does not need a transport.
-        case Command::READ: case Command::READ_IDENTITY: case Command::READ_CONFIG: case Command::READ_STATE: return host_.startTypedRead != nullptr;
-        case Command::RESULT: return host_.result != nullptr;
-        case Command::CANCEL: return host_.cancel != nullptr;
-        case Command::RELEASE: return host_.release != nullptr;
-        case Command::TL57: return host_.startTl57Probe || host_.startTl57Read || host_.startTl57Action || host_.startTl57Move || host_.startTl57Jog;
-        case Command::LC57: return host_.startLc57Probe != nullptr;
-        case Command::PROBE: return host_.startProbe != nullptr;
-        case Command::RECOVER: return host_.recover != nullptr;
-        case Command::STATS: return host_.snapshot || host_.resetStats;
-        case Command::HEALTH: return host_.snapshot != nullptr;
-        case Command::CONFIG: case Command::STATUS:
-        case Command::MEMORY: case Command::DRV: return host_.snapshot != nullptr;
-        default: return true;
-        }
-    };
+    const auto callable = [this](Command c) { return commandCallable(c, host_); };
     if (!callable(entry->command) ||
         (entry->command == Command::STATS && (arg ? !host_.resetStats : !host_.snapshot)) ||
         (described && !callable(described->command))) {
         error(id, entry->name, "unavailable"); return;
     }
-    if (entry->command == Command::HELP) {
-        const HelpText details = described ? helpText(*described, host_) : HelpText{nullptr, nullptr, nullptr, false};
-        if (outputFormat_ == Format::HUMAN) {
-            std::size_t used=0; bool fits=true;
-            if (described) {
-                fits=append(output_,sizeof(output_),used,"%s\nUsage: %s\n",described->name,details.syntax) &&
-                    append(output_,sizeof(output_),used,"%s",details.description);
-                if (described->command == Command::STOP)
-                    fits=fits && append(output_,sizeof(output_),used,
-                        "\nFast stop uses reserved priority after the current bus transaction settles.\nIt requires working RS485 communication; it is not a hardwired emergency-stop circuit.");
-                if (const char* example=helpExample(described->command, host_))
-                    fits=fits && append(output_,sizeof(output_),used,"\nExamples:\n  %s",example);
-                fits=fits && append(output_,sizeof(output_),used,"\nArguments in [brackets] are optional. Use @ID before the command for full JSON evidence.");
-            } else {
-                fits=append(output_,sizeof(output_),used,"MotorControl-RS: all commands\nOne menu for everyday control and diagnostics; no separate advanced list.\nUse help COMMAND for syntax and examples. Prefix @ID for JSON evidence.\n");
-                const char* groups[]={"Motor operations","Read and observe","Drive settings","Host and setup","Operation results","Diagnostics","Getting started"};
-                for (const char* group:groups) {
-                    bool heading=false;
-                    for (const Entry& item:COMMANDS) {
-                        if (!callable(item.command) || std::strcmp(helpGroup(item.command),group)) continue;
-                        if (!heading) { fits=fits && append(output_,sizeof(output_),used,"\n[%s]\n",group); heading=true; }
-                        fits=fits && append(output_,sizeof(output_),used,"  %-16s ",item.name) &&
-                            append(output_,sizeof(output_),used,"%s",helpText(item, host_).description) && append(output_,sizeof(output_),used,"\n");
-                    }
-                }
-                if (host_.simpleMotion)
-                    fits=fits && append(output_,sizeof(output_),used,
-                        "\nExample defaults: 60 rpm, 100 ms ramps, assumed 1000 command steps/turn. No automatic motion.\n");
-                fits=fits && append(output_,sizeof(output_),used,"\nAccepted operations finish asynchronously. Cancel is local; it does not stop the motor.");
-            }
-            if (!fits) { error(id,"help","output_full"); return; }
-            emit(0,true); return;
-        }
-        if (described) {
-            std::snprintf(output_, sizeof(output_),
-                "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"help\",\"ok\":true,\"syntax\":\"%s\",\"effect\":\"%s\",\"bus_traffic\":%s}",
-                static_cast<unsigned long>(id), details.syntax, details.effect, boolean(details.bus));
-        } else {
-            const int prefix = std::snprintf(output_, sizeof(output_),
-                "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"help\",\"ok\":true,\"commands\":[", static_cast<unsigned long>(id));
-            if (prefix < 0 || static_cast<std::size_t>(prefix) >= sizeof(output_)) { error(id, "help", "output_full"); return; }
-            std::size_t used = static_cast<std::size_t>(prefix);
-            bool firstName = true;
-            for (const Entry& item : COMMANDS) {
-                if (!callable(item.command)) continue;
-                const int written = std::snprintf(output_ + used, sizeof(output_) - used,
-                    "%s\"%s\"", firstName ? "" : ",", item.name);
-                if (written < 0 || static_cast<std::size_t>(written) >= sizeof(output_) - used) { error(id, "help", "output_full"); return; }
-                used += static_cast<std::size_t>(written);
-                firstName = false;
-            }
-            if (sizeof(output_) - used < 3) { error(id, "help", "output_full"); return; }
-            std::snprintf(output_ + used, sizeof(output_) - used, "]}");
-        }
-        emit(); return;
-    }
+    if (entry->command == Command::HELP) { helpRoute(id, tokens, first, count); return; }
     if (entry->command == Command::VERSION) {
         std::snprintf(output_, sizeof(output_),
             "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":true,\"product\":\"MotorControl-RS\",\"protocol\":3,\"version\":\"%s\",\"outstanding_capacity\":%u}",
@@ -3340,41 +3290,10 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         emit(); return;
     }
     if (entry->command == Command::CAPS) {
-        const auto caps = Ess::readCapabilities();
-        Snapshot snapshot; if (host_.snapshot) host_.snapshot(host_.context, snapshot);
-        std::snprintf(output_, sizeof(output_),
-            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"caps\",\"ok\":true,\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"velocity_parameters\":%s,\"homing_parameters\":%s,\"max_steps\":%u,\"max_reply_bytes\":%u,\"writes\":%s,\"motion\":%s,\"write_response_confirmed\":%s,\"axis_reserved\":%s,\"actions\":%s,\"device_queue_guarantee\":false,\"velocity\":%s,\"configured_ramp_policy\":true,\"acceleration_mapping\":false,\"velocity_unsupported\":[\"jerk\",\"blending\",\"live_updates\",\"torque\",\"current\"],\"driver_settings\":%s,\"limit_pair_writes\":true,\"limit_pair_word_order\":0,\"soft_limit_enable\":\"home_35_or_switch_auxiliary_7_soft_limits_fact\",\"limit_input_starts\":\"refused\",\"home_offset\":\"order_0_method_35_auxiliary_6_moving_any_auxiliary\",\"home\":%s,\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35],\"home_physical_qualified\":false,\"io_settings\":%s,\"input_terminals\":4,\"output_terminals\":2,\"no_function\":0,\"input_function_codes\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17],\"output_function_codes\":[0,1,2,3,4,5,9,10],\"output_function_11\":\"not_admitted\",\"cross_mapped_custom\":\"not_admitted\",\"output_status_mapping\":\"recorded_y0\",\"input_mask\":15,\"output_mask\":3,\"external_enable_precedence\":\"release_input\",\"electrical_output_state_known\":false,\"segment_storage\":16,\"maximum_input_selections\":8,\"segment_execution\":\"external_input\",\"segment_pulse_writes\":true,\"segment_pulse_claim\":\"order_0_signed\",\"segment_arm\":\"pt_records_1_8_three_selectors\",\"negative_segment_speed_encoding\":\"start_speed_unresolved\",\"control_settings\":%s,\"control_algorithm_codes\":[1,2],\"configured_encoder_is_identification\":false,\"current_percent_base\":\"unresolved\",\"effective_current_limit_from_peak\":false,\"tuning\":%s,\"tuning_groups\":[\"filters\",\"current-loop\",\"la\",\"collision\"],\"tuning_physical_scaling_known\":false,\"collision_003b_003c_access\":\"unresolved\",\"persistence\":%s,\"persistence_operations\":[\"save\",\"factory_restore\"],\"persistence_verified_all\":false,\"persistence_invocation_limit\":2}",
-            static_cast<unsigned long>(id), boolean(caps.probe && callable(Command::PROBE)), boolean(caps.identity && callable(Command::READ_IDENTITY)), boolean(caps.config && callable(Command::READ_CONFIG)), boolean(caps.state && callable(Command::READ_STATE)), boolean(caps.velocityParameters && host_.startTypedRead && host_.snapshot), boolean(caps.homingParameters && host_.startTypedRead && host_.snapshot), caps.maxSteps, caps.maxReplyBytes,
-            boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
-            boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
-        std::size_t used=std::strlen(output_);if(used) --used;
-        if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-            boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
-            boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
-            error(id,"caps","output_capacity");return;
-        }
-        used=std::strlen(output_); if(used) --used;
-        const bool routes = host_.qualification != nullptr;
-        if(!append(output_,sizeof(output_),used,",\"position_interrupt_stored\":%s,\"position_interrupt_completion\":\"not_observed\",\"position_interrupt_new_target\":false,\"qualification_routes\":{\"home\":%s,\"velocity\":%s,\"position_clear\":%s,\"start_speed_relation\":%s,\"io\":%s}}",
-            boolean(callable(Command::POSITION)), boolean(routes), boolean(routes), boolean(routes), boolean(routes), boolean(host_.ioQualification != nullptr))) { error(id,"caps","output_capacity"); return; }
-        used=std::strlen(output_); if(used) --used;
-        if(!append(output_,sizeof(output_),used,",\"input_start\":%s,\"input_start_kinds\":[\"position\",\"segment\",\"velocity\",\"pv\"],\"input_start_functions\":[7,8,9,10,12,13],\"input_start_refused_kinds\":{\"home\":\"staging_not_delivered\"},\"pv_layouts\":[\"pin3\",\"pv2-deadman\",\"pv-pt-mix\"],\"pt_layouts\":[\"pin3\",\"pt2-deadman\"],\"negative_pv_speed\":\"twos_complement\",\"input_start_modes\":[\"relative\",\"absolute\",\"absolute-by\"],\"input_start_trigger_outputs\":[\"mosfet1\",\"mosfet2\"],\"input_start_width_ms\":[%lu,%lu],\"input_start_poll_ms\":[%lu,%lu],\"input_start_window_ms\":[%lu,%lu],\"input_start_post_release_ms\":%lu,\"input_start_post_release_samples\":%u,\"input_start_max_read_age_ms\":%lu,\"input_start_members\":%u,\"input_start_retrigger\":false}",
-            boolean(host_.inputStart != nullptr), static_cast<unsigned long>(INPUT_START_MIN_WIDTH_MS), static_cast<unsigned long>(INPUT_START_MAX_WIDTH_MS),
-            static_cast<unsigned long>(INPUT_START_MIN_POLL_MS), static_cast<unsigned long>(INPUT_START_MAX_POLL_MS),
-            static_cast<unsigned long>(INPUT_START_MIN_WINDOW_MS), static_cast<unsigned long>(INPUT_START_MAX_WINDOW_MS),
-            static_cast<unsigned long>(Ess::INPUT_START_POST_RELEASE_US / 1000), static_cast<unsigned>(Ess::INPUT_START_POST_RELEASE_SAMPLES),
-            static_cast<unsigned long>(INPUT_START_MAX_READ_AGE_MS), static_cast<unsigned>(INPUT_START_MEMBERS))) { error(id,"caps","output_capacity"); return; }
-        // Wired bench 14: the active velocity limits of the selected axis (local, no traffic).
-        VelocityLimitsView limits;
-        if (host_.velocityLimits) host_.velocityLimits(host_.context, nullptr, limits);
-        used=std::strlen(output_); if(used) --used;
-        if(!append(output_,sizeof(output_),used,",\"velocity_limits\":{\"route\":%s,\"source\":\"%s\",\"max_rpm\":%u,\"max_duration_ms\":%lu,\"subdivision\":%u,\"max_rate\":%lu,\"legacy_max_rpm\":%u,\"legacy_max_duration_ms\":%lu,\"cell_max_duration_ms\":%lu,\"cell_armed\":%s,\"raised\":%s,\"promoted_count\":%u},\"jog_setter\":%s}",
-            boolean(host_.velocityLimits != nullptr), velocityLimitsSourceName(limits.source), limits.maximumRpm,
-            static_cast<unsigned long>(limits.maximumDurationMs), limits.subdivision, static_cast<unsigned long>(limits.maximumRate),
-            VELOCITY_LEGACY_MAX_RPM, static_cast<unsigned long>(VELOCITY_LEGACY_MAX_DURATION_MS),
-            static_cast<unsigned long>(VELOCITY_MAX_DURATION_MS), boolean(limits.cellArmed), boolean(limits.raised), limits.promotedCount,
-            boolean(host_.parameterWrite != nullptr))) { error(id,"caps","output_capacity"); return; }
-        emit(); return;
+        Snapshot snapshot;
+        if (host_.snapshot) host_.snapshot(host_.context, snapshot);
+        capsRoute(id, snapshot);
+        return;
     }
     if (entry->command == Command::STATS && arg) {
         host_.resetStats(host_.context); action(id, entry->name, Action::OK); return;
@@ -3397,121 +3316,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     if (entry->command == Command::RESULT) {
         ResultView view;
         if (!host_.result(host_.context, operationId, view)) { error(id, entry->name, "unavailable"); return; }
-        if (view.simpleMotion) { formatSimpleMotion(id, *view.simpleMotion, true); return; }
-        setReportSerial(&view.serialTuple, view.serialGeneration);
-        if (view.tl57Jog) {
-            if (!formatTl57Jog(id, view.commandId, view.address, view.operationId, *view.tl57Jog, true, view.pending))
-                error(id, "result", "output_full", TL57_PROFILE_ID);
-            return;
-        }
-        if (view.tl57Move) {
-            if (!formatTl57Move(id, view.commandId, view.address, view.operationId, *view.tl57Move, true, view.pending))
-                error(id, "result", "output_full", TL57_PROFILE_ID);
-            return;
-        }
-        if (view.tl57Action) {
-            if (!formatTl57Action(id, view.commandId, view.address, view.operationId, *view.tl57Action, true, view.pending))
-                error(id, "result", "output_full", TL57_PROFILE_ID);
-            return;
-        }
-        if (view.tl57Read) {
-            if (!formatTl57Read(id, view.commandId, view.address, view.operationId, *view.tl57Read, true, view.pending))
-                error(id, "result", "output_full", TL57_PROFILE_ID);
-            return;
-        }
-        if (view.tl57Probe) {
-            if (!formatTl57Probe(id, view.commandId, view.address, view.operationId, *view.tl57Probe, true, view.pending))
-                error(id, "result", "output_full", TL57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Probe) {
-            if (!formatLc57Probe(id, view.commandId, view.address, view.operationId, *view.lc57Probe, true, view.pending))
-                error(id, "result", "output_full", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Read) {
-            if (!formatLc57Read(id, view.commandId, view.address, view.operationId, *view.lc57Read, true, view.pending))
-                error(id, "result", "output_full", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Action) {
-            if (!formatLc57Action(id, view.commandId, view.address, view.operationId, *view.lc57Action, true, view.pending))
-                error(id, "result", "output_full", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Position) {
-            if (!formatLc57Position(id, view.commandId, view.address, view.operationId, *view.lc57Position, true, view.pending))
-                error(id, "result", "output_full", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Home) {
-            if (!formatLc57Home(id, view.commandId, view.address, view.operationId, *view.lc57Home, true, view.pending))
-                error(id, "result", "format_overflow", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Settings) {
-            if (!formatLc57Settings(id, view.commandId, view.address, view.operationId, *view.lc57Settings, true, view.pending))
-                error(id, "result", "format_overflow", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.lc57Velocity) {
-            if (!formatLc57Velocity(id, view.commandId, view.address, view.operationId, *view.lc57Velocity, true, view.pending))
-                error(id, "result", "output_full", LC57_PROFILE_ID);
-            return;
-        }
-        if (view.profileStage) {
-            if (!formatProfileStage(id, view.commandId, *view.profileStage, true)) error(id, "result", "output_full");
-            return;
-        }
-        if (view.group) {
-            if (!view.pending) { if (!formatGroup(id, view.commandId, view.operationId, *view.group, true)) error(id, "result", "output_full"); return; }
-            std::size_t used = 0;
-            if (!append(output_, sizeof(output_), used,
-                "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"result\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":true,\"result\":\"pending\",\"recovery\":false,\"group_kind\":\"%s\"}",
-                static_cast<unsigned long>(id), static_cast<unsigned long>(view.commandId), static_cast<unsigned long>(view.operationId),
-                groupKindName(view.group->kind)) || !appendReportSerial(used)) { error(id, "result", "output_full"); return; }
-            emit(); return;
-        }
-        if (view.pending) {
-            std::snprintf(output_, sizeof(output_),
-                "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"result\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":true,\"result\":\"pending\",\"recovery\":%s,\"capture_read\":%s,\"read_kind\":%s,\"action_kind\":%s,\"stop_policy\":%s,\"move_kind\":%s,\"velocity\":%s,\"driver\":%s,\"home\":%s}",
-                static_cast<unsigned long>(id), static_cast<unsigned long>(view.commandId),
-                static_cast<unsigned long>(view.operationId), boolean(view.recovery), boolean(view.captureRead),
-                !view.typedRead ? "null" : view.typedRead->kind == Ess::ReadKind::IDENTITY ? "\"identity\"" : view.typedRead->kind == Ess::ReadKind::CONFIG ? "\"config\"" : view.typedRead->kind == Ess::ReadKind::VELOCITY_PARAMETERS ? "\"velocity_parameters\"" : view.typedRead->kind == Ess::ReadKind::HOMING_PARAMETERS ? "\"homing_parameters\"" : "\"state\"",
-                !view.actionContext ? "null" : view.actionContext->request.kind == Core::ActionKind::ENABLE ? "\"enable\"" : view.actionContext->request.kind == Core::ActionKind::RELEASE ? "\"release\"" : view.actionContext->request.kind == Core::ActionKind::CLEAR_ALARM ? "\"clear_alarm\"" : view.actionContext->request.kind == Core::ActionKind::CLEAR_POSITION ? "\"clear_position\"" : "\"stop\"",
-                view.actionContext ? stopPolicy(view.actionContext->request) : "null", view.moveContext ? (view.moveContext->request.position.wrapped ? "\"angle\"" : view.moveContext->request.position.relative ? "\"relative\"" : "\"absolute\"") : "null", boolean(view.velocityContext != nullptr), boolean(view.driverContext != nullptr), boolean(view.homeContext != nullptr));
-            std::size_t used = std::strlen(output_);
-            if (view.experimentRead) {
-                --used;
-                if (!append(output_, sizeof(output_), used, ",\"experiment_read\":true}")) { error(id, "result", "output_full"); return; }
-            }
-            if (view.ordinaryStop) {
-                --used;
-                if (!append(output_, sizeof(output_), used, ",\"replaced_operation_id\":%lu,\"stop_escalation\":%s}",
-                    static_cast<unsigned long>(view.replacedOperationId), boolean(view.stopEscalation))) {
-                    error(id, "result", "output_full"); return;
-                }
-            }
-            if (view.moveContext) {
-                --used;
-                if (!append(output_, sizeof(output_), used, ",\"position_interrupt\":%s",
-                    boolean(view.moveContext->interruption == Ess::PositionInterruption::INTERRUPT_CURRENT)) ||
-                    (view.moveRelation.originalOperationId && !moveRelation(output_, sizeof(output_), used, view.moveRelation)) ||
-                    !append(output_, sizeof(output_), used, "}")) { error(id, "result", "output_full"); return; }
-            }
-            --used;
-            if (!stopRecoveryEvidence(output_, sizeof(output_), used, &view) ||
-                !append(output_, sizeof(output_), used, "}") ||
-                !appendReportSerial(used)) { error(id, "result", "output_full"); return; }
-            emit();
-        } else if (view.homeContext) formatHome(id, view.commandId, view.operationId, *view.homeContext, true, view.interruptedByStop);
-        else if (view.driverContext) formatDriver(id, view.commandId, view.operationId, *view.driverContext, true);
-        else if (view.velocityContext) formatVelocity(id, view.commandId, view.operationId, *view.velocityContext, true, view.interruptedByStop, &view);
-        else if (view.moveContext) formatMove(id, view.commandId, view.operationId, *view.moveContext, true, view.interruptedByStop, view.moveRelation);
-        else if (view.actionContext) formatAction(id, view.commandId, view.operationId, *view.actionContext, true, view.interruptedByStop, &view);
-        else if (view.typedRead) formatRead(id, view.commandId, view.operationId, *view.typedRead, true);
-        else if (view.recovery) formatRecovery(id, view.commandId, view.operationId, view.recoveryResult, true);
-        else formatProbe(id, view.commandId, view.address, view.operationId, view.probe, true);
+        resultRoute(id, view);
         return;
     }
     if (entry->command == Command::MONITOR) {
@@ -3570,6 +3375,229 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         action(id, entry->name, result, static_cast<uint8_t>(address), result == Action::OK ? operationId : 0);
         return;
     }
+    snapshotRoute(id, tokens, first, data);
+}
+// Prints all callable commands or one command's syntax; genericRoute checked the arguments.
+void Console::helpRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
+    const Entry* described = count - first > 1 ? find(tokens[first + 1]) : nullptr;
+    const auto callable = [this](Command c) { return commandCallable(c, host_); };
+    const HelpText details = described ? helpText(*described, host_) : HelpText{nullptr, nullptr, nullptr, false};
+    if (outputFormat_ == Format::HUMAN) {
+        std::size_t used=0; bool fits=true;
+        if (described) {
+            fits=append(output_,sizeof(output_),used,"%s\nUsage: %s\n",described->name,details.syntax) &&
+                append(output_,sizeof(output_),used,"%s",details.description);
+            if (described->command == Command::STOP)
+                fits=fits && append(output_,sizeof(output_),used,
+                    "\nFast stop uses reserved priority after the current bus transaction settles.\nIt requires working RS485 communication; it is not a hardwired emergency-stop circuit.");
+            if (const char* example=helpExample(described->command, host_))
+                fits=fits && append(output_,sizeof(output_),used,"\nExamples:\n  %s",example);
+            fits=fits && append(output_,sizeof(output_),used,"\nArguments in [brackets] are optional. Use @ID before the command for full JSON evidence.");
+        } else {
+            fits=append(output_,sizeof(output_),used,"MotorControl-RS: all commands\nOne menu for everyday control and diagnostics; no separate advanced list.\nUse help COMMAND for syntax and examples. Prefix @ID for JSON evidence.\n");
+            const char* groups[]={"Motor operations","Read and observe","Drive settings","Host and setup","Operation results","Diagnostics","Getting started"};
+            for (const char* group:groups) {
+                bool heading=false;
+                for (const Entry& item:COMMANDS) {
+                    if (!callable(item.command) || std::strcmp(helpGroup(item.command),group)) continue;
+                    if (!heading) { fits=fits && append(output_,sizeof(output_),used,"\n[%s]\n",group); heading=true; }
+                    fits=fits && append(output_,sizeof(output_),used,"  %-16s ",item.name) &&
+                        append(output_,sizeof(output_),used,"%s",helpText(item, host_).description) && append(output_,sizeof(output_),used,"\n");
+                }
+            }
+            if (host_.simpleMotion)
+                fits=fits && append(output_,sizeof(output_),used,
+                    "\nExample defaults: 60 rpm, 100 ms ramps, assumed 1000 command steps/turn. No automatic motion.\n");
+            fits=fits && append(output_,sizeof(output_),used,"\nAccepted operations finish asynchronously. Cancel is local; it does not stop the motor.");
+        }
+        if (!fits) { error(id,"help","output_full"); return; }
+        emit(0,true); return;
+    }
+    if (described) {
+        std::snprintf(output_, sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"help\",\"ok\":true,\"syntax\":\"%s\",\"effect\":\"%s\",\"bus_traffic\":%s}",
+            static_cast<unsigned long>(id), details.syntax, details.effect, boolean(details.bus));
+    } else {
+        const int prefix = std::snprintf(output_, sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"help\",\"ok\":true,\"commands\":[", static_cast<unsigned long>(id));
+        if (prefix < 0 || static_cast<std::size_t>(prefix) >= sizeof(output_)) { error(id, "help", "output_full"); return; }
+        std::size_t used = static_cast<std::size_t>(prefix);
+        bool firstName = true;
+        for (const Entry& item : COMMANDS) {
+            if (!callable(item.command)) continue;
+            const int written = std::snprintf(output_ + used, sizeof(output_) - used,
+                "%s\"%s\"", firstName ? "" : ",", item.name);
+            if (written < 0 || static_cast<std::size_t>(written) >= sizeof(output_) - used) { error(id, "help", "output_full"); return; }
+            used += static_cast<std::size_t>(written);
+            firstName = false;
+        }
+        if (sizeof(output_) - used < 3) { error(id, "help", "output_full"); return; }
+        std::snprintf(output_ + used, sizeof(output_) - used, "]}");
+    }
+    emit(); return;
+}
+// Reports the implemented routes and explicit capability gaps from the
+// snapshot genericRoute read. The caller owns it to keep one Snapshot frame.
+void Console::capsRoute(uint32_t id, const Snapshot& snapshot) noexcept {
+    const auto callable = [this](Command c) { return commandCallable(c, host_); };
+    const auto caps = Ess::readCapabilities();
+    std::snprintf(output_, sizeof(output_),
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"caps\",\"ok\":true,\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"velocity_parameters\":%s,\"homing_parameters\":%s,\"max_steps\":%u,\"max_reply_bytes\":%u,\"writes\":%s,\"motion\":%s,\"write_response_confirmed\":%s,\"axis_reserved\":%s,\"actions\":%s,\"device_queue_guarantee\":false,\"velocity\":%s,\"configured_ramp_policy\":true,\"acceleration_mapping\":false,\"velocity_unsupported\":[\"jerk\",\"blending\",\"live_updates\",\"torque\",\"current\"],\"driver_settings\":%s,\"limit_pair_writes\":true,\"limit_pair_word_order\":0,\"soft_limit_enable\":\"home_35_or_switch_auxiliary_7_soft_limits_fact\",\"limit_input_starts\":\"refused\",\"home_offset\":\"order_0_method_35_auxiliary_6_moving_any_auxiliary\",\"home\":%s,\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35],\"home_physical_qualified\":false,\"io_settings\":%s,\"input_terminals\":4,\"output_terminals\":2,\"no_function\":0,\"input_function_codes\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17],\"output_function_codes\":[0,1,2,3,4,5,9,10],\"output_function_11\":\"not_admitted\",\"cross_mapped_custom\":\"not_admitted\",\"output_status_mapping\":\"recorded_y0\",\"input_mask\":15,\"output_mask\":3,\"external_enable_precedence\":\"release_input\",\"electrical_output_state_known\":false,\"segment_storage\":16,\"maximum_input_selections\":8,\"segment_execution\":\"external_input\",\"segment_pulse_writes\":true,\"segment_pulse_claim\":\"order_0_signed\",\"segment_arm\":\"pt_records_1_8_three_selectors\",\"negative_segment_speed_encoding\":\"start_speed_unresolved\",\"control_settings\":%s,\"control_algorithm_codes\":[1,2],\"configured_encoder_is_identification\":false,\"current_percent_base\":\"unresolved\",\"effective_current_limit_from_peak\":false,\"tuning\":%s,\"tuning_groups\":[\"filters\",\"current-loop\",\"la\",\"collision\"],\"tuning_physical_scaling_known\":false,\"collision_003b_003c_access\":\"unresolved\",\"persistence\":%s,\"persistence_operations\":[\"save\",\"factory_restore\"],\"persistence_verified_all\":false,\"persistence_invocation_limit\":2}",
+        static_cast<unsigned long>(id), boolean(caps.probe && callable(Command::PROBE)), boolean(caps.identity && callable(Command::READ_IDENTITY)), boolean(caps.config && callable(Command::READ_CONFIG)), boolean(caps.state && callable(Command::READ_STATE)), boolean(caps.velocityParameters && host_.startTypedRead && host_.snapshot), boolean(caps.homingParameters && host_.startTypedRead && host_.snapshot), caps.maxSteps, caps.maxReplyBytes,
+        boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
+        boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
+    std::size_t used=std::strlen(output_);if(used) --used;
+    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
+        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+        boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
+        error(id,"caps","output_capacity");return;
+    }
+    used=std::strlen(output_); if(used) --used;
+    const bool routes = host_.qualification != nullptr;
+    if(!append(output_,sizeof(output_),used,",\"position_interrupt_stored\":%s,\"position_interrupt_completion\":\"not_observed\",\"position_interrupt_new_target\":false,\"qualification_routes\":{\"home\":%s,\"velocity\":%s,\"position_clear\":%s,\"start_speed_relation\":%s,\"io\":%s}}",
+        boolean(callable(Command::POSITION)), boolean(routes), boolean(routes), boolean(routes), boolean(routes), boolean(host_.ioQualification != nullptr))) { error(id,"caps","output_capacity"); return; }
+    used=std::strlen(output_); if(used) --used;
+    if(!append(output_,sizeof(output_),used,",\"input_start\":%s,\"input_start_kinds\":[\"position\",\"segment\",\"velocity\",\"pv\"],\"input_start_functions\":[7,8,9,10,12,13],\"input_start_refused_kinds\":{\"home\":\"staging_not_delivered\"},\"pv_layouts\":[\"pin3\",\"pv2-deadman\",\"pv-pt-mix\"],\"pt_layouts\":[\"pin3\",\"pt2-deadman\"],\"negative_pv_speed\":\"twos_complement\",\"input_start_modes\":[\"relative\",\"absolute\",\"absolute-by\"],\"input_start_trigger_outputs\":[\"mosfet1\",\"mosfet2\"],\"input_start_width_ms\":[%lu,%lu],\"input_start_poll_ms\":[%lu,%lu],\"input_start_window_ms\":[%lu,%lu],\"input_start_post_release_ms\":%lu,\"input_start_post_release_samples\":%u,\"input_start_max_read_age_ms\":%lu,\"input_start_members\":%u,\"input_start_retrigger\":false}",
+        boolean(host_.inputStart != nullptr), static_cast<unsigned long>(INPUT_START_MIN_WIDTH_MS), static_cast<unsigned long>(INPUT_START_MAX_WIDTH_MS),
+        static_cast<unsigned long>(INPUT_START_MIN_POLL_MS), static_cast<unsigned long>(INPUT_START_MAX_POLL_MS),
+        static_cast<unsigned long>(INPUT_START_MIN_WINDOW_MS), static_cast<unsigned long>(INPUT_START_MAX_WINDOW_MS),
+        static_cast<unsigned long>(Ess::INPUT_START_POST_RELEASE_US / 1000), static_cast<unsigned>(Ess::INPUT_START_POST_RELEASE_SAMPLES),
+        static_cast<unsigned long>(INPUT_START_MAX_READ_AGE_MS), static_cast<unsigned>(INPUT_START_MEMBERS))) { error(id,"caps","output_capacity"); return; }
+    // Wired bench 14: the active velocity limits of the selected axis (local, no traffic).
+    VelocityLimitsView limits;
+    if (host_.velocityLimits) host_.velocityLimits(host_.context, nullptr, limits);
+    used=std::strlen(output_); if(used) --used;
+    if(!append(output_,sizeof(output_),used,",\"velocity_limits\":{\"route\":%s,\"source\":\"%s\",\"max_rpm\":%u,\"max_duration_ms\":%lu,\"subdivision\":%u,\"max_rate\":%lu,\"legacy_max_rpm\":%u,\"legacy_max_duration_ms\":%lu,\"cell_max_duration_ms\":%lu,\"cell_armed\":%s,\"raised\":%s,\"promoted_count\":%u},\"jog_setter\":%s}",
+        boolean(host_.velocityLimits != nullptr), velocityLimitsSourceName(limits.source), limits.maximumRpm,
+        static_cast<unsigned long>(limits.maximumDurationMs), limits.subdivision, static_cast<unsigned long>(limits.maximumRate),
+        VELOCITY_LEGACY_MAX_RPM, static_cast<unsigned long>(VELOCITY_LEGACY_MAX_DURATION_MS),
+        static_cast<unsigned long>(VELOCITY_MAX_DURATION_MS), boolean(limits.cellArmed), boolean(limits.raised), limits.promotedCount,
+        boolean(host_.parameterWrite != nullptr))) { error(id,"caps","output_capacity"); return; }
+    emit(); return;
+}
+// Formats one retained result that genericRoute looked up without consuming it.
+void Console::resultRoute(uint32_t id, const ResultView& view) noexcept {
+    if (view.simpleMotion) { formatSimpleMotion(id, *view.simpleMotion, true); return; }
+    setReportSerial(&view.serialTuple, view.serialGeneration);
+    if (view.tl57Jog) {
+        if (!formatTl57Jog(id, view.commandId, view.address, view.operationId, *view.tl57Jog, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.tl57Move) {
+        if (!formatTl57Move(id, view.commandId, view.address, view.operationId, *view.tl57Move, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.tl57Action) {
+        if (!formatTl57Action(id, view.commandId, view.address, view.operationId, *view.tl57Action, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.tl57Read) {
+        if (!formatTl57Read(id, view.commandId, view.address, view.operationId, *view.tl57Read, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.tl57Probe) {
+        if (!formatTl57Probe(id, view.commandId, view.address, view.operationId, *view.tl57Probe, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Probe) {
+        if (!formatLc57Probe(id, view.commandId, view.address, view.operationId, *view.lc57Probe, true, view.pending))
+            error(id, "result", "output_full", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Read) {
+        if (!formatLc57Read(id, view.commandId, view.address, view.operationId, *view.lc57Read, true, view.pending))
+            error(id, "result", "output_full", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Action) {
+        if (!formatLc57Action(id, view.commandId, view.address, view.operationId, *view.lc57Action, true, view.pending))
+            error(id, "result", "output_full", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Position) {
+        if (!formatLc57Position(id, view.commandId, view.address, view.operationId, *view.lc57Position, true, view.pending))
+            error(id, "result", "output_full", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Home) {
+        if (!formatLc57Home(id, view.commandId, view.address, view.operationId, *view.lc57Home, true, view.pending))
+            error(id, "result", "format_overflow", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Settings) {
+        if (!formatLc57Settings(id, view.commandId, view.address, view.operationId, *view.lc57Settings, true, view.pending))
+            error(id, "result", "format_overflow", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.lc57Velocity) {
+        if (!formatLc57Velocity(id, view.commandId, view.address, view.operationId, *view.lc57Velocity, true, view.pending))
+            error(id, "result", "output_full", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.profileStage) {
+        if (!formatProfileStage(id, view.commandId, *view.profileStage, true)) error(id, "result", "output_full");
+        return;
+    }
+    if (view.group) {
+        if (!view.pending) { if (!formatGroup(id, view.commandId, view.operationId, *view.group, true)) error(id, "result", "output_full"); return; }
+        std::size_t used = 0;
+        if (!append(output_, sizeof(output_), used,
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"result\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":true,\"result\":\"pending\",\"recovery\":false,\"group_kind\":\"%s\"}",
+            static_cast<unsigned long>(id), static_cast<unsigned long>(view.commandId), static_cast<unsigned long>(view.operationId),
+            groupKindName(view.group->kind)) || !appendReportSerial(used)) { error(id, "result", "output_full"); return; }
+        emit(); return;
+    }
+    if (view.pending) {
+        std::snprintf(output_, sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"result\",\"command_id\":%lu,\"operation_id\":%lu,\"ok\":true,\"result\":\"pending\",\"recovery\":%s,\"capture_read\":%s,\"read_kind\":%s,\"action_kind\":%s,\"stop_policy\":%s,\"move_kind\":%s,\"velocity\":%s,\"driver\":%s,\"home\":%s}",
+            static_cast<unsigned long>(id), static_cast<unsigned long>(view.commandId),
+            static_cast<unsigned long>(view.operationId), boolean(view.recovery), boolean(view.captureRead),
+            !view.typedRead ? "null" : view.typedRead->kind == Ess::ReadKind::IDENTITY ? "\"identity\"" : view.typedRead->kind == Ess::ReadKind::CONFIG ? "\"config\"" : view.typedRead->kind == Ess::ReadKind::VELOCITY_PARAMETERS ? "\"velocity_parameters\"" : view.typedRead->kind == Ess::ReadKind::HOMING_PARAMETERS ? "\"homing_parameters\"" : "\"state\"",
+            !view.actionContext ? "null" : view.actionContext->request.kind == Core::ActionKind::ENABLE ? "\"enable\"" : view.actionContext->request.kind == Core::ActionKind::RELEASE ? "\"release\"" : view.actionContext->request.kind == Core::ActionKind::CLEAR_ALARM ? "\"clear_alarm\"" : view.actionContext->request.kind == Core::ActionKind::CLEAR_POSITION ? "\"clear_position\"" : "\"stop\"",
+            view.actionContext ? stopPolicy(view.actionContext->request) : "null", view.moveContext ? (view.moveContext->request.position.wrapped ? "\"angle\"" : view.moveContext->request.position.relative ? "\"relative\"" : "\"absolute\"") : "null", boolean(view.velocityContext != nullptr), boolean(view.driverContext != nullptr), boolean(view.homeContext != nullptr));
+        std::size_t used = std::strlen(output_);
+        if (view.experimentRead) {
+            --used;
+            if (!append(output_, sizeof(output_), used, ",\"experiment_read\":true}")) { error(id, "result", "output_full"); return; }
+        }
+        if (view.ordinaryStop) {
+            --used;
+            if (!append(output_, sizeof(output_), used, ",\"replaced_operation_id\":%lu,\"stop_escalation\":%s}",
+                static_cast<unsigned long>(view.replacedOperationId), boolean(view.stopEscalation))) {
+                error(id, "result", "output_full"); return;
+            }
+        }
+        if (view.moveContext) {
+            --used;
+            if (!append(output_, sizeof(output_), used, ",\"position_interrupt\":%s",
+                boolean(view.moveContext->interruption == Ess::PositionInterruption::INTERRUPT_CURRENT)) ||
+                (view.moveRelation.originalOperationId && !moveRelation(output_, sizeof(output_), used, view.moveRelation)) ||
+                !append(output_, sizeof(output_), used, "}")) { error(id, "result", "output_full"); return; }
+        }
+        --used;
+        if (!stopRecoveryEvidence(output_, sizeof(output_), used, &view) ||
+            !append(output_, sizeof(output_), used, "}") ||
+            !appendReportSerial(used)) { error(id, "result", "output_full"); return; }
+        emit();
+    } else if (view.homeContext) formatHome(id, view.commandId, view.operationId, *view.homeContext, true, view.interruptedByStop);
+    else if (view.driverContext) formatDriver(id, view.commandId, view.operationId, *view.driverContext, true);
+    else if (view.velocityContext) formatVelocity(id, view.commandId, view.operationId, *view.velocityContext, true, view.interruptedByStop, &view);
+    else if (view.moveContext) formatMove(id, view.commandId, view.operationId, *view.moveContext, true, view.interruptedByStop, view.moveRelation);
+    else if (view.actionContext) formatAction(id, view.commandId, view.operationId, *view.actionContext, true, view.interruptedByStop, &view);
+    else if (view.typedRead) formatRead(id, view.commandId, view.operationId, *view.typedRead, true);
+    else if (view.recovery) formatRecovery(id, view.commandId, view.operationId, view.recoveryResult, true);
+    else formatProbe(id, view.commandId, view.address, view.operationId, view.probe, true);
+    return;
+}
+// Formats the drv, config, status, health, stats and memory replies from the
+// snapshot genericRoute read.
+void Console::snapshotRoute(uint32_t id, char** tokens, std::size_t first, const Snapshot& data) noexcept {
+    const Entry* entry = find(tokens[first]);
     char rawModel[8] = "null", age[24] = "null", probeAddress[5] = "null", modelAddress[5] = "null";
     if (data.modelKnown && data.observedEarliestUs)
         std::snprintf(age, sizeof(age), "%llu", static_cast<unsigned long long>(data.ageMs));
@@ -4554,6 +4582,21 @@ bool groupPolicy(const char* const* tokens, std::size_t count, GroupMoveRequest&
     else return false;
     return true;
 }
+// A drive address token of a group route, 1..247.
+bool groupAddress(const char* token, uint32_t& address) {
+    return number(token, address) && address >= 1 && address <= 247;
+}
+// The move words `<value> <unit> <frame> <rpm> configured` of `group move` and `group plan add`.
+bool groupMoveWords(const char* const* tokens, Core::MoveRequest& move) {
+    Core::Rational speed;
+    if (!Core::parseExactNumber(tokens[0], move.position.value) || !positionUnit(tokens[1], move.position.unit) ||
+        !coordinateFrame(tokens[2], move.position.frame) || !Core::parseExactNumber(tokens[3], speed) ||
+        speed.denominator != 1 || speed.numerator <= 0 || speed.numerator > UINT16_MAX ||
+        std::strcmp(tokens[4], "configured")) return false;
+    move.speedRpm = static_cast<uint16_t>(speed.numerator);
+    move.ramp = Core::MoveRamp::VERIFIED_CONFIGURED;
+    return true;
+}
 
 // One `group` route. Each member keeps its own child operation, reservation and
 // evidence; the terminal group line copies every member's outcome. A group stop
@@ -4576,7 +4619,7 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
         if (count < 2 || count - 1 > GROUP_CAPACITY) { error(id, command, "invalid_arguments"); return; }
         for (std::size_t i = 1; i < count; ++i) {
             uint32_t address = 0;
-            if (!number(tokens[i], address) || address < 1 || address > 247) { error(id, command, "invalid_address"); return; }
+            if (!groupAddress(tokens[i], address)) { error(id, command, "invalid_address"); return; }
             for (std::size_t j = 0; j < request.count; ++j)
                 if (request.addresses[j] == address) { error(id, command, "duplicate_address"); return; }
             request.addresses[request.count++] = static_cast<uint8_t>(address);
@@ -4584,7 +4627,7 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
     } else if (!std::strcmp(sub, "wiring")) {
         command = "group-wiring"; request.kind = GroupCommandKind::WIRING;
         uint32_t address = 0;
-        if (count != 4 || !number(tokens[1], address) || address < 1 || address > 247) { error(id, command, "invalid_arguments"); return; }
+        if (count != 4 || !groupAddress(tokens[1], address)) { error(id, command, "invalid_arguments"); return; }
         const char* terminal = tokens[2];
         if (std::strlen(terminal) != 2 ||
             !((terminal[0] == 'x' && terminal[1] >= '0' && terminal[1] <= '3') ||
@@ -4606,7 +4649,7 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
     } else if (!std::strcmp(sub, "axis")) {
         command = "group-axis"; request.kind = GroupCommandKind::AXIS;
         uint32_t address = 0;
-        if (count < 3 || !number(tokens[1], address) || address < 1 || address > 247) { error(id, command, "invalid_arguments"); return; }
+        if (count < 3 || !groupAddress(tokens[1], address)) { error(id, command, "invalid_arguments"); return; }
         request.address = static_cast<uint8_t>(address);
         const bool prepare = !std::strcmp(tokens[2], "prepare");
         const std::size_t first = prepare ? 3 : 2;
@@ -4614,7 +4657,7 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
     } else if (!std::strcmp(sub, "reference")) {
         command = "group-reference"; request.kind = GroupCommandKind::REFERENCE;
         uint32_t address = 0;
-        if (count < 3 || !number(tokens[1], address) || address < 1 || address > 247) { error(id, command, "invalid_arguments"); return; }
+        if (count < 3 || !groupAddress(tokens[1], address)) { error(id, command, "invalid_arguments"); return; }
         request.address = static_cast<uint8_t>(address);
         if (count == 3 && !std::strcmp(tokens[2], "revoke")) request.kind = GroupCommandKind::REFERENCE_REVOKE;
         else {
@@ -4640,18 +4683,17 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
             command = "group-plan-begin"; request.kind = GroupCommandKind::PLAN_BEGIN;
             if (!groupPolicy(tokens + 2, count - 2, request.move)) { error(id, command, "failure_policy_required"); return; }
         } else if (!std::strcmp(tokens[1], "add")) {
-            command = "group-plan-add"; request.kind = GroupCommandKind::PLAN_ADD;
-            uint32_t address = 0; Core::Rational speed;
+            command = "group-plan-add";
+            request.kind = GroupCommandKind::PLAN_ADD;
+            uint32_t address = 0;
             auto& move = request.move.move;
-            if ((count != 9 && count != 11) || !number(tokens[2], address) || address < 1 || address > 247 ||
-                (std::strcmp(tokens[3], "relative") && std::strcmp(tokens[3], "absolute")) ||
-                !Core::parseExactNumber(tokens[4], move.position.value) || !positionUnit(tokens[5], move.position.unit) ||
-                !coordinateFrame(tokens[6], move.position.frame) || !Core::parseExactNumber(tokens[7], speed) ||
-                speed.denominator != 1 || speed.numerator <= 0 || speed.numerator > UINT16_MAX || std::strcmp(tokens[8], "configured")) {
-                error(id, command, "invalid_arguments"); return;
+            if ((count != 9 && count != 11) || !groupAddress(tokens[2], address) ||
+                (std::strcmp(tokens[3], "relative") && std::strcmp(tokens[3], "absolute")) || !groupMoveWords(tokens + 4, move)) {
+                error(id, command, "invalid_arguments");
+                return;
             }
-            request.address = static_cast<uint8_t>(address); move.position.relative = !std::strcmp(tokens[3], "relative");
-            move.speedRpm = static_cast<uint16_t>(speed.numerator); move.ramp = Core::MoveRamp::VERIFIED_CONFIGURED;
+            request.address = static_cast<uint8_t>(address);
+            move.position.relative = !std::strcmp(tokens[3], "relative");
             if (count == 11) {
                 if (std::strcmp(tokens[9], "setup")) { error(id, command, "invalid_arguments"); return; }
                 if (!std::strcmp(tokens[10], "write")) move.setup = Core::MoveSetup::WRITE_ALL;
@@ -4672,13 +4714,8 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
             error(id, command, count < 2 ? "invalid_arguments" : "unsupported"); return;
         }
         if (std::strcmp(tokens[1], "relative") || count < 7) { error(id, command, "invalid_arguments"); return; }
-        Core::Rational speed;
-        if (!Core::parseExactNumber(tokens[2], move.position.value) || !positionUnit(tokens[3], move.position.unit) ||
-            !coordinateFrame(tokens[4], move.position.frame) || !Core::parseExactNumber(tokens[5], speed) ||
-            speed.denominator != 1 || speed.numerator <= 0 || speed.numerator > UINT16_MAX ||
-            std::strcmp(tokens[6], "configured")) { error(id, command, "invalid_arguments"); return; }
-        move.position.relative = true; move.speedRpm = static_cast<uint16_t>(speed.numerator);
-        move.ramp = Core::MoveRamp::VERIFIED_CONFIGURED;
+        if (!groupMoveWords(tokens + 2, move)) { error(id, command, "invalid_arguments"); return; }
+        move.position.relative = true;
         std::size_t next = 7;
         if (next < count && !std::strcmp(tokens[next], "setup")) {
             if (next + 1 >= count) { error(id, command, "invalid_arguments"); return; }

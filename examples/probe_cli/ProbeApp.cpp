@@ -45,6 +45,8 @@ namespace {
 constexpr uint32_t BAUD = 115200;
 constexpr uint32_t REQUEST_US = 500000, RECOVER_US = 500000, RECOVERY_BUDGET_US = 2000000;
 constexpr uint32_t NORMAL_STOP_US = 2000000 + 2 * REQUEST_US, NORMAL_STOP_POLL_US = 50000;
+// Move and home completion polls until RUNNING is reported.
+constexpr uint32_t ACTION_POLL_US = 20000;
 // Move and home completion polls once RUNNING was reported. 64 of them cover the
 // largest ApplicationOptions::moveTimeoutMs; polls spent before RUNNING reduce this.
 constexpr uint32_t RUNNING_POLL_US = 500000;
@@ -52,6 +54,33 @@ constexpr uint32_t RUNNING_POLL_US = 500000;
 // measured homing speed. Exact native-word qualification remains required.
 constexpr uint32_t HOME_MAX_COMMAND_RATE = 50000;
 static_assert(static_cast<uint64_t>(ESS::ACTION_MAX_POLLS) * RUNNING_POLL_US >= 30000000, "polls must cover the largest move timeout");
+// Deadline of one settings update (driver, segment, control or tuning), its first read included.
+constexpr uint32_t SETTINGS_UPDATE_US = 3000000;
+// Motion status (0x0007) bits, as ESS::MotionStatusBit.
+constexpr uint16_t motionBit(ESS::MotionStatusBit bit) { return static_cast<uint16_t>(bit); }
+// A home refuses running, alarm, released and either soft-limit flag. Past its
+// first steps a moving home allows RUNNING (HOME_SEARCH_REFUSED_BITS).
+constexpr uint16_t HOME_REFUSED_BITS = motionBit(ESS::MotionStatusBit::RUNNING) |
+    motionBit(ESS::MotionStatusBit::ALARM) | motionBit(ESS::MotionStatusBit::RELEASED) |
+    motionBit(ESS::MotionStatusBit::POSITIVE_SOFT_LIMIT) | motionBit(ESS::MotionStatusBit::NEGATIVE_SOFT_LIMIT);
+constexpr uint16_t HOME_SEARCH_REFUSED_BITS = HOME_REFUSED_BITS & ~motionBit(ESS::MotionStatusBit::RUNNING);
+// A settings update needs a stationary drive, as the core's driver settings rule:
+// no running, alarm or soft-limit flag and no undocumented bit 7-15. In
+// position, homed and released are allowed.
+constexpr uint16_t STATIONARY_REFUSED_BITS = motionBit(ESS::MotionStatusBit::RUNNING) |
+    motionBit(ESS::MotionStatusBit::ALARM) | motionBit(ESS::MotionStatusBit::POSITIVE_SOFT_LIMIT) |
+    motionBit(ESS::MotionStatusBit::NEGATIVE_SOFT_LIMIT) | 0xFF80;
+static_assert(HOME_REFUSED_BITS == 0x7C && HOME_SEARCH_REFUSED_BITS == 0x78 && STATIONARY_REFUSED_BITS == 0xFFEC,
+    "motion status masks");
+// DriverObservation::raw indexes of the IO group (DriverSettings.h order) and
+// the matching DriverField bits. Terminal i adds i to the function index and
+// shifts the function field by i.
+constexpr uint8_t RAW_INPUT_POLARITY = 7;
+constexpr uint8_t RAW_INPUT_FUNCTION = 8;
+constexpr uint8_t RAW_OUTPUT_POLARITY = 12;
+constexpr uint8_t RAW_CUSTOM_OUTPUT = 15;
+constexpr uint32_t INPUT_FUNCTION_FIELD = static_cast<uint32_t>(ESS::DriverField::INPUT_X0);
+constexpr uint32_t OUTPUT_FUNCTION_FIELD = static_cast<uint32_t>(ESS::DriverField::OUTPUT_Y0);
 // Every stop deadline is fixed at admission and never renewed. This allowance
 // lets an in-flight transaction settle and one bounded recovery finish while a
 // never-transmitted stop still has its own request budget.
@@ -1962,7 +1991,9 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
     // The core never assumes that an arbitrary encoder pair is command position.
     prerequisites.positionFeedbackMatchesCommand = a.simple.admitting && a.bootCoordinates &&
         reference.nativeKnown && reference.stationary;
-    ActionOptions options; options.maxPolls = ESS::ACTION_MAX_POLLS; options.pollIntervalUs = 20000;
+    ActionOptions options;
+    options.maxPolls = ESS::ACTION_MAX_POLLS;
+    options.pollIntervalUs = ACTION_POLL_US;
     options.runningPollIntervalUs = RUNNING_POLL_US;
     const auto prepare = request.position.wrapped ? ESS::prepareMoveAngle :
         request.position.relative ? ESS::prepareMoveRelative : ESS::prepareMoveAbsolute;
@@ -2163,7 +2194,7 @@ bool homeReadiness(const App& a, ESS::HomePrerequisites& p, uint64_t now) {
         !evidenceAgeValid(motion.observedEarliestUs, now, p.maximumAgeUs) ||
         !evidenceAgeValid(io.observedEarliestUs, now, p.maximumAgeUs) ||
         motion.value.unknownMotionBits || io.value.unknownInputBits || motion.value.rawAlarm ||
-        (motion.value.rawMotion & 0x7C)) return false;
+        (motion.value.rawMotion & HOME_REFUSED_BITS)) return false;
     p.observedUs = motion.observedEarliestUs; p.ioObservedUs = io.observedEarliestUs;
     p.rawAlarm = motion.value.rawAlarm; p.rawMotion = motion.value.rawMotion;
     p.rawInputs = io.value.rawInputs; p.observeInputs = true;
@@ -2200,7 +2231,7 @@ void cancelInvalidHomes(App& a, uint64_t now) {
         if (!invalid && Probe::current(motion, r.home.target) && motion.observedEarliestUs > r.home.startedUs) {
             const bool runningForbidden = r.home.step < 2 || r.home.request.method == ESS::HomingMethod::METHOD_35;
             invalid = motion.value.unknownMotionBits || motion.value.rawAlarm ||
-                (motion.value.rawMotion & (runningForbidden ? 0x7C : 0x78));
+                (motion.value.rawMotion & (runningForbidden ? HOME_REFUSED_BITS : HOME_SEARCH_REFUSED_BITS));
         }
         const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
         if (!invalid && Probe::current(io, r.home.target) && io.observedEarliestUs > r.home.startedUs) {
@@ -2288,7 +2319,9 @@ Probe::Action startHome(void* context, uint32_t commandId, uint8_t address,
     if (!request.configurationGeneration) request.configurationGeneration = a.axis.generation;
     // A search lasts as long as its travel, so it gets the same budget as a move.
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
-    ActionOptions options; options.maxPolls = ESS::ACTION_MAX_POLLS; options.pollIntervalUs = 20000;
+    ActionOptions options;
+    options.maxPolls = ESS::ACTION_MAX_POLLS;
+    options.pollIntervalUs = ACTION_POLL_US;
     options.runningPollIntervalUs = RUNNING_POLL_US;
     const auto checked = ESS::prepareHome(record->home, a.axis, a.nextOperationId, request, prerequisites, now, deadline, options);
     if (!checked) { clearRecord(*record); return checked.code == Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID; }
@@ -2313,20 +2346,20 @@ void qualifyIoEffects(App& a, ESS::DriverPrerequisites& p, const ESS::DriverRequ
     p.ioQualificationUs = now;
     for (uint8_t i = 0; i < 4; ++i) {
         p.inputWiring[i] = a.inputWiring[i];
-        const uint32_t field = uint32_t(1) << (10 + i);
+        const uint32_t field = INPUT_FUNCTION_FIELD << i;
         if ((request.fields & field) && a.inputWiring[i] == InputWiring::UNCONNECTED &&
-            p.previous.raw[8 + i] <= 3 && static_cast<uint16_t>(request.inputFunctions[i]) <= 3)
+            p.previous.raw[RAW_INPUT_FUNCTION + i] <= 3 && static_cast<uint16_t>(request.inputFunctions[i]) <= 3)
             p.ioEffectsQualifiedFields |= field;
     }
     if (request.fields & static_cast<uint32_t>(ESS::DriverField::INPUT_POLARITY)) {
-        const uint16_t changed = request.inputPolarity ^ p.previous.raw[7];
+        const uint16_t changed = request.inputPolarity ^ p.previous.raw[RAW_INPUT_POLARITY];
         bool safe = true;
         for (uint8_t i = 0; i < 4; ++i) {
             if (!(changed & (uint16_t(1) << i))) continue;
-            const uint32_t functionField = uint32_t(1) << (10 + i);
-            const uint16_t function = request.fields & functionField ?
-                static_cast<uint16_t>(request.inputFunctions[i]) : p.previous.raw[8 + i];
-            if (a.inputWiring[i] != InputWiring::UNCONNECTED || p.previous.raw[8 + i] != 0 || function != 0) safe = false;
+            const uint32_t functionField = INPUT_FUNCTION_FIELD << i;
+            const uint16_t previous = p.previous.raw[RAW_INPUT_FUNCTION + i];
+            const uint16_t function = request.fields & functionField ? static_cast<uint16_t>(request.inputFunctions[i]) : previous;
+            if (a.inputWiring[i] != InputWiring::UNCONNECTED || previous != 0 || function != 0) safe = false;
         }
         // First disable/read the assignment explicitly; this request never
         // changes polarity under an old active function before a later disable.
@@ -2335,11 +2368,11 @@ void qualifyIoEffects(App& a, ESS::DriverPrerequisites& p, const ESS::DriverRequ
     for (uint8_t i = 0; i < 2; ++i) {
         p.outputWiring[i] = a.outputWiring[i];
         if (a.outputWiring[i] == InputWiring::UNCONNECTED)
-            p.ioEffectsQualifiedFields |= request.fields & (uint32_t(1) << (15 + i));
+            p.ioEffectsQualifiedFields |= request.fields & (OUTPUT_FUNCTION_FIELD << i);
     }
-    for (uint8_t index : {uint8_t(12), uint8_t(15)}) {
+    for (uint8_t index : {RAW_OUTPUT_POLARITY, RAW_CUSTOM_OUTPUT}) {
         const uint32_t field = static_cast<uint32_t>(ESS::driverFieldAt(index));
-        const uint16_t value = index == 12 ? request.outputPolarity : request.customOutput;
+        const uint16_t value = index == RAW_OUTPUT_POLARITY ? request.outputPolarity : request.customOutput;
         const uint16_t changed = value ^ p.previous.raw[index];
         bool safe = true;
         for (uint8_t i = 0; i < 2; ++i)
@@ -2510,10 +2543,12 @@ bool singleSettingPolicy(App& a, uint64_t now) {
     const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
     const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
     const auto& feedback = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::FEEDBACK)];
-    p.stationaryEarliestUs = motion.observedEarliestUs; p.stationaryLatestUs = motion.observedLatestUs;
-    p.rawAlarm = motion.value.rawAlarm; p.rawMotion = motion.value.rawMotion;
+    p.stationaryEarliestUs = motion.observedEarliestUs;
+    p.stationaryLatestUs = motion.observedLatestUs;
+    p.rawAlarm = motion.value.rawAlarm;
+    p.rawMotion = motion.value.rawMotion;
     p.stationaryQualified = Probe::fresh(motion, target, now, p.maxAgeUs) &&
-        !p.rawAlarm && !(p.rawMotion & 0xFFEC);
+        !p.rawAlarm && !(p.rawMotion & STATIONARY_REFUSED_BITS);
     // Checked reads both paths need; the input policy is decided below.
     bool evidence = a.configuration.operationId && Probe::sameTarget(a.configuration.target, target) &&
         !a.configuration.unknownPolarityBits &&
@@ -2569,7 +2604,7 @@ Probe::Action startSingleSetting(App& a, uint32_t commandId, uint8_t address, ES
     if (!singleSettingPolicy(a, now))
         return a.settingsRefusal.reason ? Probe::Action::QUALIFICATION_REQUIRED : Probe::Action::UNAVAILABLE;
     const auto checked = ESS::prepareDriverRead(record->driver, a.axis.target, a.nextOperationId,
-        a.axis.generation, now, now + 3000000, candidate.group);
+        a.axis.generation, now, now + SETTINGS_UPDATE_US, candidate.group);
     if (!checked) return Probe::driverAdmissionStatus(checked);
     record->driver.request.positionStartSpeed = candidate.positionStartSpeed;
     record->driver.request.homingAuxiliary = candidate.homingAuxiliary;
@@ -2649,10 +2684,12 @@ PassiveInputs passiveInputEvidence(const App& a, const MotorControlRS::ReadTarge
     PassiveInputs p;
     p.held = Probe::fresh(io, target, now, maxAgeUs) && !io.value.rawInputs && settings.operationId &&
         settings.group == ESS::DriverGroup::IO && Probe::sameTarget(settings.target, target) &&
-        settings.configurationGeneration == generation && !(settings.raw[7] & ~0xFu);
-    p.earliestUs = io.observedEarliestUs; p.latestUs = io.observedLatestUs;
+        settings.configurationGeneration == generation && !(settings.raw[RAW_INPUT_POLARITY] & ~0xFu);
+    p.earliestUs = io.observedEarliestUs;
+    p.latestUs = io.observedLatestUs;
     for (uint8_t i = 0; i < 4; ++i)
-        p.inputs = p.inputs && a.inputWiring[i] == MotorControlRS::InputWiring::UNCONNECTED && settings.raw[8 + i] <= 3;
+        p.inputs = p.inputs && a.inputWiring[i] == MotorControlRS::InputWiring::UNCONNECTED &&
+            settings.raw[RAW_INPUT_FUNCTION + i] <= 3;
     p.held = p.held && p.inputs;
     for (const auto& evidence : settings.provenance) {
         if (!evidence.count) continue;
@@ -2714,7 +2751,8 @@ Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::D
         prerequisites.stationaryEarliestUs = motion.observedEarliestUs;
         prerequisites.stationaryLatestUs = motion.observedLatestUs;
         // Name an input-facts cause only when the drive is otherwise stopped and alarm-free.
-        const bool stopped = prerequisites.stationaryQualified && !motion.value.rawAlarm && !(motion.value.rawMotion & 0xFFEC);
+        const bool stopped = prerequisites.stationaryQualified && !motion.value.rawAlarm &&
+            !(motion.value.rawMotion & STATIONARY_REFUSED_BITS);
         SettingsInputCheck driveInputs;
         if (supplied.group == ESS::DriverGroup::DRIVE) {
             driveInputs = settingsInputFacts(a, IoPurpose::CONFIGURE, prerequisites, now);
@@ -2834,13 +2872,14 @@ Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::D
             prerequisites.wordOrder = a.configuration.wordOrder;
             prerequisites.inputsPermit = true;
         }
+        const uint64_t deadline = now + SETTINGS_UPDATE_US;
         checked = segmentGroup(request.group) ?
-            ESS::prepareSegmentSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, now + 3000000) :
+            ESS::prepareSegmentSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, deadline) :
             request.group == ESS::DriverGroup::CONTROL_SETTINGS ?
-            ESS::prepareControlSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, now + 3000000) :
+            ESS::prepareControlSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, deadline) :
             ESS::isTuningGroup(request.group) ?
-            ESS::prepareTuningSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, now + 3000000) :
-            ESS::prepareDriverSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, now + 3000000);
+            ESS::prepareTuningSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, deadline) :
+            ESS::prepareDriverSettings(record->driver, target, a.nextOperationId, request, prerequisites, now, deadline);
     } else return Probe::Action::INVALID;
     if (checkOnly) { a.candidateCheckStatus = checked; clearRecord(*record); return Probe::Action::OK; }
     if (!checked) {
@@ -3454,9 +3493,11 @@ void updateActionReservation(App& a, App::Record& record) {
                 if (record.driver.group == ESS::DriverGroup::DRIVE) changed |= driverConfigEffects(a.configuration.raw, observed);
                 else if (record.driver.group == ESS::DriverGroup::CONTROL_SETTINGS) changed |= controlConfigEffects(a.configuration.raw, observed);
                 else {
-                    if (a.configuration.raw.inputPolarity != observed.raw[7]) changed |= static_cast<uint32_t>(ESS::DriverField::INPUT_POLARITY);
+                    if (a.configuration.raw.inputPolarity != observed.raw[RAW_INPUT_POLARITY])
+                        changed |= static_cast<uint32_t>(ESS::DriverField::INPUT_POLARITY);
                     for (uint8_t i = 0; i < 4; ++i)
-                        if (a.configuration.raw.inputFunctions[i] != observed.raw[8+i]) changed |= uint32_t(1) << (10+i);
+                        if (a.configuration.raw.inputFunctions[i] != observed.raw[RAW_INPUT_FUNCTION + i])
+                            changed |= INPUT_FUNCTION_FIELD << i;
                 }
             }
             changed &= ~record.driverEffects;
@@ -3660,6 +3701,61 @@ void cancelInvalidReleases(App& a, uint64_t now) {
         if (record.requestId.owner) a.owner.cancelUnsent(record.requestId, now);
     }
 }
+// Applies the cache and coordinate effects of a write whose TX the owner accepted.
+void txAcceptedEffects(App& a, App::Record& record, uint64_t now) {
+    if (record.kind == App::OperationKind::HOME && !record.effectsInvalidated && a.owner.txAccepted(record.requestId)) {
+        record.effectsInvalidated = true;
+        invalidateAxis(a, &record);
+        if (auto* member = groupMember(a, record.address)) invalidateMemberCoordinates(*member);
+        record.configurationGeneration = a.axis.generation;
+        a.homePrerequisites = ESS::HomePrerequisites();
+        invalidateObservations(a, record.address, now);
+    }
+    if (record.kind == App::OperationKind::DRIVER && record.driver.kind == ESS::DriverKind::UPDATE &&
+        a.owner.txAccepted(record.requestId)) {
+        ESS::PreparedDriver work;
+        if (ESS::nextDriver(record.driver, record.driver.servicedUs, work) && work.write)
+            for (const auto& progress : record.driver.progress)
+                if (progress.selected && progress.reg == work.reg)
+                    driverEffects(a, record, static_cast<uint32_t>(progress.field), now);
+    }
+    if (((record.kind == App::OperationKind::MOVE && record.move.step == record.move.triggerStep) ||
+        (record.kind == App::OperationKind::VELOCITY && record.velocity.phase == ESS::VelocityPhase::TRIGGER)) &&
+        a.owner.txAccepted(record.requestId)) {
+        if (record.address == a.axis.target.address) {
+            a.coordinateReference.nativeKnown = false;
+            a.simpleEndpointKnown = false;
+        }
+        if (auto* member = groupMember(a, record.address)) {
+            member->coordinate.reference.nativeKnown = false;
+            member->motionObservationPending = true;
+        }
+    }
+    if (!record.effectsInvalidated && invalidatesMotion(record) && a.owner.txAccepted(record.requestId)) {
+        record.effectsInvalidated = true;
+        if (record.kind == App::OperationKind::MOVE && record.move.step < record.move.triggerStep) {
+            a.rememberedMoveGeneration = 0;
+            storedWordsChanged(a, record.address);
+        }
+        invalidateObservations(a, record.address, now, true);
+        if (record.kind == App::OperationKind::ACTION && (record.action.request.kind == MotorControlRS::ActionKind::RELEASE ||
+            record.action.request.kind == MotorControlRS::ActionKind::CLEAR_POSITION)) {
+            if (a.axis.target.address == record.address) invalidateAxis(a);
+            if (auto* member = groupMember(a, record.address)) invalidateMemberCoordinates(*member);
+        }
+        if (startsEnableWait(record)) {
+            auto& wait = a.enableWaits[record.address];
+            wait = App::EnableWait();
+            wait.target = record.action.target; wait.serialTuple = record.serialTuple;
+            wait.serialGeneration = record.serialGeneration; wait.operationId = record.operationId;
+            // Preserve the existing origin: first service that sees accepted TX.
+            wait.observedUs = now;
+            wait.untilUs = now > UINT64_MAX - ENABLE_SETTLE_US ? UINT64_MAX : now + ENABLE_SETTLE_US;
+            wait.execution = MotorControlRS::ActionExecution::UNKNOWN;
+        }
+    }
+}
+
 void advanceActions(App& a, uint64_t now) {
     cancelInvalidHomes(a, now);
     cancelInvalidReleases(a, now);
@@ -3714,57 +3810,7 @@ void advanceActions(App& a, uint64_t now) {
             if (record.requestId.owner) a.owner.cancelUnsent(record.requestId, now);
         }
         if (record.requestId.owner) {
-            if (record.kind == App::OperationKind::HOME && !record.effectsInvalidated && a.owner.txAccepted(record.requestId)) {
-                record.effectsInvalidated = true;
-                invalidateAxis(a, &record);
-                if (auto* member = groupMember(a, record.address)) invalidateMemberCoordinates(*member);
-                record.configurationGeneration = a.axis.generation;
-                a.homePrerequisites = ESS::HomePrerequisites();
-                invalidateObservations(a, record.address, now);
-            }
-            if (record.kind == App::OperationKind::DRIVER && record.driver.kind == ESS::DriverKind::UPDATE &&
-                a.owner.txAccepted(record.requestId)) {
-                ESS::PreparedDriver work;
-                if (ESS::nextDriver(record.driver, record.driver.servicedUs, work) && work.write)
-                    for (const auto& progress : record.driver.progress)
-                        if (progress.selected && progress.reg == work.reg)
-                            driverEffects(a, record, static_cast<uint32_t>(progress.field), now);
-            }
-            if (((record.kind == App::OperationKind::MOVE && record.move.step == record.move.triggerStep) ||
-                (record.kind == App::OperationKind::VELOCITY && record.velocity.phase == ESS::VelocityPhase::TRIGGER)) &&
-                a.owner.txAccepted(record.requestId)) {
-                if (record.address == a.axis.target.address) {
-                    a.coordinateReference.nativeKnown = false;
-                    a.simpleEndpointKnown = false;
-                }
-                if (auto* member = groupMember(a, record.address)) {
-                    member->coordinate.reference.nativeKnown = false;
-                    member->motionObservationPending = true;
-                }
-            }
-            if (!record.effectsInvalidated && invalidatesMotion(record) && a.owner.txAccepted(record.requestId)) {
-                record.effectsInvalidated = true;
-                if (record.kind == App::OperationKind::MOVE && record.move.step < record.move.triggerStep) {
-                    a.rememberedMoveGeneration = 0;
-                    storedWordsChanged(a, record.address);
-                }
-                invalidateObservations(a, record.address, now, true);
-                if (record.kind == App::OperationKind::ACTION && (record.action.request.kind == MotorControlRS::ActionKind::RELEASE ||
-                    record.action.request.kind == MotorControlRS::ActionKind::CLEAR_POSITION)) {
-                    if (a.axis.target.address == record.address) invalidateAxis(a);
-                    if (auto* member = groupMember(a, record.address)) invalidateMemberCoordinates(*member);
-                }
-                if (startsEnableWait(record)) {
-                    auto& wait = a.enableWaits[record.address];
-                    wait = App::EnableWait();
-                    wait.target = record.action.target; wait.serialTuple = record.serialTuple;
-                    wait.serialGeneration = record.serialGeneration; wait.operationId = record.operationId;
-                    // Preserve the existing origin: first service that sees accepted TX.
-                    wait.observedUs = now;
-                    wait.untilUs = now > UINT64_MAX - ENABLE_SETTLE_US ? UINT64_MAX : now + ENABLE_SETTLE_US;
-                    wait.execution = MotorControlRS::ActionExecution::UNKNOWN;
-                }
-            }
+            txAcceptedEffects(a, record, now);
             const auto* result = a.owner.result(record.requestId); if (!result) continue;
             const auto kind = result->transport.reason == Rtu::Reason::FRAME ? ReadEventKind::FRAME :
                 result->transport.reason == Rtu::Reason::REQUEST_DEADLINE ||
@@ -4734,6 +4780,80 @@ void recycleInteractiveResults(void* context) {
     if (move.result.operationId && move.delivered && move.interactive && move.result.ok)
         releaseGroup(a, move);
 }
+// Absorbs the first current typed read into the identity and configuration caches.
+void absorbTypedRead(App& a, App::Record& record) {
+    record.observed = true;
+    if (record.read.kind == ESS::ReadKind::IDENTITY && record.operationId > a.identity.operationId)
+        ESS::getIdentity(record.read, a.identity);
+    if (record.read.kind == ESS::ReadKind::CONFIG && record.address == a.axis.target.address &&
+        record.operationId > a.configuration.operationId &&
+        record.operationId > a.driverSettings.operationId && record.operationId > a.ioSettings.operationId &&
+        record.operationId > a.controlSettings.operationId &&
+        record.configurationGeneration == a.axis.generation && record.read.target.generation == a.bindingGeneration) {
+        const ESS::RawConfig old = a.configuration.raw;
+        const bool currentConfig = a.configuration.operationId != 0;
+        const bool same = a.configuration.target.id && Probe::sameTarget(a.configuration.target, record.read.target);
+        if (ESS::getConfig(record.read, a.configuration)) {
+            const auto& updated = a.configuration.raw;
+            const bool inputsChanged = !same || old.inputPolarity != updated.inputPolarity ||
+                std::memcmp(old.inputFunctions, updated.inputFunctions, sizeof(old.inputFunctions)) != 0;
+            if (inputsChanged) clearIoQualifications(a, record.address);
+            uint32_t effects = 0;
+            if (a.driverSettings.target.id && (a.driverSettings.operationId || !currentConfig) &&
+                Probe::sameTarget(a.driverSettings.target, record.read.target))
+                effects = driverConfigEffects(updated, a.driverSettings);
+            if (a.controlSettings.target.id && (a.controlSettings.operationId || !currentConfig) &&
+                Probe::sameTarget(a.controlSettings.target, record.read.target))
+                effects |= controlConfigEffects(updated, a.controlSettings);
+            if (same && old.algorithm != updated.algorithm) effects |= static_cast<uint32_t>(ESS::DriverField::CONTROL_ALGORITHM);
+            if (same && old.encoderResolution != updated.encoderResolution) effects |= static_cast<uint32_t>(ESS::DriverField::CONFIGURED_ENCODER);
+            if (a.ioSettings.target.id && (a.ioSettings.operationId || !currentConfig) &&
+                Probe::sameTarget(a.ioSettings.target, record.read.target)) {
+                if (updated.inputPolarity != a.ioSettings.raw[RAW_INPUT_POLARITY])
+                    effects |= static_cast<uint32_t>(ESS::DriverField::INPUT_POLARITY);
+                for (uint8_t i = 0; i < 4; ++i)
+                    if (updated.inputFunctions[i] != a.ioSettings.raw[RAW_INPUT_FUNCTION + i])
+                        effects |= INPUT_FUNCTION_FIELD << i;
+            }
+            const bool configChanged = same &&
+                (old.direction != updated.direction || old.subdivision != updated.subdivision ||
+                 old.wordOrder != updated.wordOrder || old.algorithm != updated.algorithm ||
+                 old.encoderResolution != updated.encoderResolution ||
+                 old.inputPolarity != updated.inputPolarity || old.overLimitStop != updated.overLimitStop ||
+                 old.softLimitEnable != updated.softLimitEnable ||
+                 std::memcmp(old.inputFunctions, updated.inputFunctions, sizeof(old.inputFunctions)) != 0);
+            if (same && old.direction != updated.direction) effects |= static_cast<uint16_t>(ESS::DriverField::DIRECTION);
+            if (same && old.subdivision != updated.subdivision) effects |= static_cast<uint16_t>(ESS::DriverField::SUBDIVISION);
+            if (!record.effectsInvalidated && (effects || configChanged)) {
+                // Wired bench 11 (image D, run soft_d): the first configuration
+                // read after our own confirmed enable differs from the pre-write
+                // cache in 0x0018 only; it keeps the soft-limit binding.
+                const bool rebase = softLimitReadRebase(a, old, updated, effects);
+                invalidateDriverAssumptions(a, record.address, effects, nowUs());
+                if (rebase) rebaseSoftLimitBinding(a);
+                // These are the newly checked stored codes, not an older cache.
+                a.configuration.operationId = record.operationId;
+            }
+        }
+    }
+}
+
+// Absorbs the first current probe completion into the cached probe and model facts.
+void absorbProbe(App& a, App::Record& record, const Probe::ResultView& view) {
+    record.observed = true;
+    if (view.probe.transport.txAccepted && record.operationId > a.cacheOperationId) {
+        a.cacheOperationId = record.operationId; a.known = true; a.address = record.address;
+        a.codecChecked = view.probe.codecChecked; a.codec = view.probe.codec; a.frameError = view.probe.frameError;
+        a.ok = view.probe.outcome == Rtu::Outcome::SUCCESS;
+    }
+    if (view.probe.outcome == Rtu::Outcome::SUCCESS && record.operationId > a.modelOperationId) {
+        a.modelKnown = true; a.model = view.probe.rawModel; a.modelAddress = record.address;
+        a.modelOperationId = record.operationId; a.deliveredUs = record.deliveredUs;
+        a.observedEarliestUs = view.probe.timingValid ? view.probe.observedEarliestUs : 0;
+        a.observedLatestUs = view.probe.timingValid ? view.probe.observedLatestUs : 0;
+    }
+}
+
 void deliver(App& a) {
     for (auto& r : a.tl57) {
         if (!r.settled || r.delivered || r.programmatic) continue;
@@ -4815,60 +4935,8 @@ void deliver(App& a) {
         }
         case App::OperationKind::TYPED_READ: {
             if (!record.observed && record.serialGeneration == a.serial.generation &&
-                record.read.target.generation == a.bindingGeneration) {
-                record.observed = true;
-                if (record.read.kind == ESS::ReadKind::IDENTITY && record.operationId > a.identity.operationId)
-                    ESS::getIdentity(record.read, a.identity);
-                if (record.read.kind == ESS::ReadKind::CONFIG && record.address == a.axis.target.address &&
-                    record.operationId > a.configuration.operationId &&
-                    record.operationId > a.driverSettings.operationId && record.operationId > a.ioSettings.operationId &&
-                    record.operationId > a.controlSettings.operationId &&
-                    record.configurationGeneration == a.axis.generation && record.read.target.generation == a.bindingGeneration) {
-                    const ESS::RawConfig old = a.configuration.raw;
-                    const bool currentConfig = a.configuration.operationId != 0;
-                    const bool same = a.configuration.target.id && Probe::sameTarget(a.configuration.target, record.read.target);
-                    if (ESS::getConfig(record.read, a.configuration)) {
-                        const auto& updated = a.configuration.raw;
-                        const bool inputsChanged = !same || old.inputPolarity != updated.inputPolarity ||
-                            std::memcmp(old.inputFunctions, updated.inputFunctions, sizeof(old.inputFunctions)) != 0;
-                        if (inputsChanged) clearIoQualifications(a, record.address);
-                        uint32_t effects = 0;
-                        if (a.driverSettings.target.id && (a.driverSettings.operationId || !currentConfig) &&
-                            Probe::sameTarget(a.driverSettings.target, record.read.target))
-                            effects = driverConfigEffects(updated, a.driverSettings);
-                        if (a.controlSettings.target.id && (a.controlSettings.operationId || !currentConfig) &&
-                            Probe::sameTarget(a.controlSettings.target, record.read.target))
-                            effects |= controlConfigEffects(updated, a.controlSettings);
-                        if (same && old.algorithm != updated.algorithm) effects |= static_cast<uint32_t>(ESS::DriverField::CONTROL_ALGORITHM);
-                        if (same && old.encoderResolution != updated.encoderResolution) effects |= static_cast<uint32_t>(ESS::DriverField::CONFIGURED_ENCODER);
-                        if (a.ioSettings.target.id && (a.ioSettings.operationId || !currentConfig) &&
-                            Probe::sameTarget(a.ioSettings.target, record.read.target)) {
-                            if (updated.inputPolarity != a.ioSettings.raw[7]) effects |= static_cast<uint32_t>(ESS::DriverField::INPUT_POLARITY);
-                            for (uint8_t i = 0; i < 4; ++i)
-                                if (updated.inputFunctions[i] != a.ioSettings.raw[8+i]) effects |= uint32_t(1) << (10+i);
-                        }
-                        const bool configChanged = same &&
-                            (old.direction != updated.direction || old.subdivision != updated.subdivision ||
-                             old.wordOrder != updated.wordOrder || old.algorithm != updated.algorithm ||
-                             old.encoderResolution != updated.encoderResolution ||
-                             old.inputPolarity != updated.inputPolarity || old.overLimitStop != updated.overLimitStop ||
-                             old.softLimitEnable != updated.softLimitEnable ||
-                             std::memcmp(old.inputFunctions, updated.inputFunctions, sizeof(old.inputFunctions)) != 0);
-                        if (same && old.direction != updated.direction) effects |= static_cast<uint16_t>(ESS::DriverField::DIRECTION);
-                        if (same && old.subdivision != updated.subdivision) effects |= static_cast<uint16_t>(ESS::DriverField::SUBDIVISION);
-                        if (!record.effectsInvalidated && (effects || configChanged)) {
-                            // Wired bench 11 (image D, run soft_d): the first configuration
-                            // read after our own confirmed enable differs from the pre-write
-                            // cache in 0x0018 only; it keeps the soft-limit binding.
-                            const bool rebase = softLimitReadRebase(a, old, updated, effects);
-                            invalidateDriverAssumptions(a, record.address, effects, nowUs());
-                            if (rebase) rebaseSoftLimitBinding(a);
-                            // These are the newly checked stored codes, not an older cache.
-                            a.configuration.operationId = record.operationId;
-                        }
-                    }
-                }
-            }
+                record.read.target.generation == a.bindingGeneration)
+                absorbTypedRead(a, record);
             if (!record.simpleChild && !record.programmaticRead &&
                 !a.console.reportRead(record.commandId, record.operationId, record.read, &record.serialTuple, record.serialGeneration)) continue;
             record.delivered = true; record.deliveredUs = nowUs(); continue;
@@ -4880,20 +4948,8 @@ void deliver(App& a) {
             if (retained->transport.txAccepted) invalidateAfterBroadcast(a, nowUs());
         }
         if (!record.observed && !record.captureRead && !record.experimentRead && record.serialGeneration == a.serial.generation &&
-            retained && retained->expected.targetGeneration == a.bindingGeneration) {
-            record.observed = true;
-            if (view.probe.transport.txAccepted && record.operationId > a.cacheOperationId) {
-                a.cacheOperationId = record.operationId; a.known = true; a.address = record.address;
-                a.codecChecked = view.probe.codecChecked; a.codec = view.probe.codec; a.frameError = view.probe.frameError;
-                a.ok = view.probe.outcome == Rtu::Outcome::SUCCESS;
-            }
-            if (view.probe.outcome == Rtu::Outcome::SUCCESS && record.operationId > a.modelOperationId) {
-                a.modelKnown = true; a.model = view.probe.rawModel; a.modelAddress = record.address;
-                a.modelOperationId = record.operationId; a.deliveredUs = record.deliveredUs;
-                a.observedEarliestUs = view.probe.timingValid ? view.probe.observedEarliestUs : 0;
-                a.observedLatestUs = view.probe.timingValid ? view.probe.observedLatestUs : 0;
-            }
-        }
+            retained && retained->expected.targetGeneration == a.bindingGeneration)
+            absorbProbe(a, record, view);
         if (record.serialGeneration == a.serial.generation)
             if (const auto* completion = a.owner.result(record.requestId)) observeCommunication(a, *completion);
         view.probe.deliveredUs = nowUs();

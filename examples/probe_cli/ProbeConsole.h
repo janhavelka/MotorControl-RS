@@ -724,6 +724,10 @@ private:
     void benchRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void axisRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void genericRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
+    void helpRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
+    void capsRoute(uint32_t id, const Snapshot& snapshot) noexcept;
+    void resultRoute(uint32_t id, const ResultView& view) noexcept;
+    void snapshotRoute(uint32_t id, char** tokens, std::size_t first, const Snapshot& data) noexcept;
     void motionProfileRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void velocityJogRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void velocityLimitsRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;

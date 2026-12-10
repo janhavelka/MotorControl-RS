@@ -720,7 +720,9 @@ Probe::Action startGroupMove(App& a, uint32_t commandId, const Probe::GroupMoveR
     // Each member's move has its own record in the group pool.
     for (uint8_t i = 0; i < count; ++i) if (a.records[GROUP_MOVE_FIRST + i].operationId) return Probe::Action::RESULTS_FULL;
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
-    ActionOptions options; options.maxPolls = ESS::ACTION_MAX_POLLS; options.pollIntervalUs = 20000;
+    ActionOptions options;
+    options.maxPolls = ESS::ACTION_MAX_POLLS;
+    options.pollIntervalUs = ACTION_POLL_US;
     options.runningPollIntervalUs = RUNNING_POLL_US;
     for (uint8_t i = 0; i < count; ++i) {
         const auto& m = a.group.members[i];

@@ -142,7 +142,8 @@ bool ioSnapshot(App& a, uint8_t address, uint8_t terminal, IoPurpose purpose, bo
         const auto& settings = a.ioSettings;
         if (!settings.operationId || settings.group != ESS::DriverGroup::IO ||
             settings.configurationGeneration != axis.generation || !Probe::sameTarget(settings.target, axis.target) ||
-            (settings.raw[7] & ~15u) || (settings.raw[12] & ~3u) || (settings.raw[15] & ~3u)) return false;
+            (settings.raw[RAW_INPUT_POLARITY] & ~15u) || (settings.raw[RAW_OUTPUT_POLARITY] & ~3u) ||
+            (settings.raw[RAW_CUSTOM_OUTPUT] & ~3u)) return false;
         for (uint8_t i = 0; i < 3; ++i) {
             const auto& p = settings.provenance[i];
             if (!p.qualified || !p.status || p.latestUs > now ||
