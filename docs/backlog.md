@@ -490,7 +490,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   [standalone 08](prompts/standalone/08_motion_measurement.md). Exact matching is
   kept (2026-12-04); a one-increment-short missed-RUNNING move stays unconfirmed
   with its last report visible (native test). Missing: an independent shaft
-  measurement to support a tolerance.
+  measurement to support a tolerance; the minimum instrument is in the
+  [standalone 08 disposition](reports/2026-12-10_standalone_08_disposition.md).
 - [x] Apply the bounded cleanup in [standalone 17](prompts/standalone/17_application_cleanup.md).
   Done 10 December 2026 ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)): blocks 1-6, no behavior change, bench regression
   on image Q PASS. Open items it left:

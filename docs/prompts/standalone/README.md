@@ -42,8 +42,9 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 3. [12](12_platforms.md): Q15 was not reproduced on 10 December
    ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 S2
    claims need S2 hardware.
-4. [08](08_motion_measurement.md) needs an independent shaft instrument; without
-   one it needs a disposition report.
+4. [08](08_motion_measurement.md) is blocked on an independent shaft
+   instrument and a mechanism ([disposition](../../reports/2026-12-10_standalone_08_disposition.md)
+   names the minimum instrument).
 5. [13](13_closeout.md) reconciles every disposition after 17 and 18.
 6. [19: next release](19_release.md) follows 13 and needs the owner's release
    instruction before tagging.
@@ -59,7 +60,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 05 | [Unresolved homing semantics and physical qualification](../../archive/prompts/standalone/05_homing.md) | Archived 2026-12-08 | COMPLETE: method 18 implemented after the H11 experiment, N06 switch offsets settled ([report](../../reports/2026-12-01_standalone_05_homing.md)); collision methods and physical switches are backlog items |
 | 06 | [Stored records, optional I/O and tuning uncertainties](../../archive/prompts/standalone/06_io_and_tuning.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 05, 06, 13 and 15 (T14 read on 4 December); open semantics are backlog items |
 | 07 | [Drive reset and stop investigations](../../archive/prompts/standalone/07_drive_failures.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 16; R1 and R3 not reproduced on 5 December; Q04, Q05 and HW-01 are backlog items |
-| 08 | [Shaft calibration and mechanism qualification](08_motion_measurement.md) | Default `PositionLimits` unless 07 established a broader envelope; independent measurement / actual mechanism | NOT STARTED |
+| 08 | [Shaft calibration and mechanism qualification](08_motion_measurement.md) | Default `PositionLimits` unless 07 established a broader envelope; independent measurement / actual mechanism | BLOCKED: no independent shaft instrument or mechanism on the bench ([disposition](../../reports/2026-12-10_standalone_08_disposition.md)); no code change |
 | 09 | [Physical transport timing and frame coverage](09_transport_timing.md) | Exact supported adapter/image; analyzer for electrical claims only | PARTIAL: FC03 exception route on image V (`c7699d0`); the five-byte exception shape observed with software timing, and `0x001C`/`0x0027` answer normally on `0x0029` ([report](../../reports/2026-12-10_standalone_09_exception_examples.md)). Electrical rows, FC10 timing and work items 2, 4 and 5 remain |
 | 10 | [Wire faults, communication and persistence](../../archive/prompts/standalone/10_faults_and_persistence.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 17 and 18 (owner sessions 4, 5 and 7 December) |
 | 11 | [USB saturation and renewed overnight qualification](../../archive/prompts/standalone/11_usb_and_overnight.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 18 and 20 (K1 8.53 h); HW-12 and Q13 are backlog items |
