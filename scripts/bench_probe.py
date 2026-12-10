@@ -5140,6 +5140,17 @@ def persistence_campaign(console: Console, *, kind: str, timeout_s: float,
                      restart_performed=False,write_replayed=False,all_parameter_durability=False)
 
 
+def address_write_echoed(context: dict) -> bool:
+    """An address write settles ADDRESS_ACK_UNRESOLVED (detail 19) by design:
+    the exact echo came from the old address, which does not show activation.
+    The next step is a confirmation read, never a resend (wired bench 17 D1)."""
+    wire = (context.get("write_evidence") or {}).get("wire") or {}
+    return (context.get("step") == 0 and context.get("field") == "address" and context.get("state") == 3
+            and context.get("status") == "ILLEGAL_VALUE" and context.get("detail") == 19
+            and wire.get("response_confirmed") is True and wire.get("qualified") is True
+            and wire.get("execution_unknown") is False)
+
+
 def communication_campaign(console: Console, *, field: str, value: str, address: int,
                            timeout_s: float, execute: bool = False,
                            confirm: str | None = None, finish: bool = False) -> dict:
@@ -5199,7 +5210,8 @@ def communication_campaign(console: Console, *, field: str, value: str, address:
         writes += 1  # Counts attempts even when the console response is lost.
         result = settled(command(("begin", field, value, str(address))))
         context = result.get("context") or {}
-        if context.get("step") != 0 or context.get("state") != 2 or context.get("status") != "OK":
+        written = context.get("step") == 0 and context.get("state") == 2 and context.get("status") == "OK"
+        if not written and not (field == "address" and address_write_echoed(context)):
             raise BenchError("write outcome is not confirmed success; inspect retained context and direct recovery explicitly")
         if confirm is not None:
             command(("host", confirm))

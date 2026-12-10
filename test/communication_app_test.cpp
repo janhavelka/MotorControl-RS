@@ -11,11 +11,21 @@
 
 namespace {
 using Kind = Probe::CommunicationCommandKind;
-void fresh() {
+// boardTable: start as another consumer whose board declares address 1 only
+// (X0-X3 connected, Y0/Y1 unconnected) instead of this build's setup().
+void fresh(bool boardTable = false) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = writeResponseConfirmed = false;
-    setup(); assert(app && !hardware.writes);
+    if (boardTable) {
+        ApplicationOptions options; options.fixtureWiringSupplied = true; options.fixtureWiringCount = 1;
+        options.fixtureWiring[0] = {1, 0xF, 0x0};
+        assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
+            Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit, options));
+    } else {
+        setup();
+    }
+    assert(app && !hardware.writes);
     hardware.txCharacterUs = 87; assert(uart.startCapture(20, timing().holdUs));
 }
 void step(uint32_t us = 10) { advanceHardware(hardware.time + us); loop(); }
@@ -231,6 +241,35 @@ void oldAndNewAddressExpectations() {
     assert(monitored.operationId && monitored.address == 2 && monitored.read.target.address == 2);
 }
 
+// Owner session 4 (D1, 10 December 2026): after a finish moved the selected
+// drive from listed address 1 to unlisted 20, `wiring` kept address 1's BOARD
+// sources but had no board row for 20. The moved drive now starts from its new
+// address's entry (UNKNOWN without one), as after useaddr. A baud change keeps
+// the declarations, including a host override.
+void addressChangeRestartsWiring() {
+    using MotorControlRS::InputWiring;
+    fresh(true); configuration();
+    Probe::WiringSnapshot view; assert(copyWiring(view));
+    assert(view.target.address == 1 && view.board.listed && view.inputSources[0] == WiringSource::BOARD);
+    auto request = baudRequest(); request.field = ESS::CommunicationField::ADDRESS; request.address = 20;
+    begin(request); reply();
+    assert(command(Kind::CONFIRM_REQUESTED, request) == Probe::Action::OK); reply(words({20}, 20));
+    assert(command(Kind::FINISH, request) == Probe::Action::OK && app->axis.target.address == 20);
+    assert(copyWiring(view) && view.target.address == 20 && !view.board.listed);
+    for (uint8_t i = 0; i < 4; ++i)
+        assert(view.inputs[i] == InputWiring::UNKNOWN && view.inputSources[i] == WiringSource::APPLICATION_DEFAULT);
+    for (uint8_t i = 0; i < 2; ++i)
+        assert(view.outputs[i] == InputWiring::UNKNOWN && view.outputSources[i] == WiringSource::APPLICATION_DEFAULT);
+
+    fresh(true); configuration();
+    assert(declareWiring(3, InputWiring::UNCONNECTED));
+    begin(); reply();
+    assert(command(Kind::CONFIRM_BEFORE) == Probe::Action::OK); reply(words({1}));
+    assert(command(Kind::FINISH) == Probe::Action::OK && app->axis.target.address == 1);
+    assert(copyWiring(view) && view.board.listed && view.inputs[3] == InputWiring::UNCONNECTED);
+    assert(view.inputSources[3] == WiringSource::HOST && view.inputSources[0] == WiringSource::BOARD);
+}
+
 void unsentWriteDoesNotApproveChangedHost() {
     fresh(); configuration(); begin(); const auto count = hardware.writes;
     assert(app->owner.cancel(app->commissioningRequest, hardware.time) == Rtu::Cancel::CANCELLED); pump();
@@ -420,7 +459,7 @@ int main() {
     prerequisitesAndExclusiveAdmission(); storedReadbackAndKnownRestoration();
     lostAcknowledgementRecoveryNoReplay(); failedHostSelectionAndRestore();
     mismatchedReadbackAndExplicitSecondCandidate(); oldAndNewAddressExpectations();
-    unsentWriteDoesNotApproveChangedHost(); staleProbeCannotRestoreConfidence();
+    addressChangeRestartsWiring(); unsentWriteDoesNotApproveChangedHost(); staleProbeCannotRestoreConfidence();
     rejectedWriteRetainsCandidates(); delayedDeliveryUsesCapturedClosure();
     recoveryInvalidatesPriorConfirmation();
     recoveryExcludesUnharvestedConfirmation();

@@ -482,7 +482,8 @@ for 200 ms (1..60000 ms), then it turns off by itself; `bench off` turns all
 off and `bench clear` clears recorded input edges. Every stop request turns all
 outputs off first. Wiring, checks and the test plan are in the
 [bench I/O guide](bench_io.md). The bench images declare the wired terminals
-from the board table at boot, after `useaddr` and for new group members:
+from the board table at boot, after `useaddr`, after a `communication finish`
+that moves the drive to another address, and for new group members:
 `wiring` shows them with source `board`. Check `wiring` before assigning
 terminal functions; a `wiring` change overrides the declaration for the
 session only (source `host`). Images built before

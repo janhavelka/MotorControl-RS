@@ -309,9 +309,11 @@ inputs and one of connected Y outputs; other terminals of a listed address are
 unconnected. The bench images carry the bench wiring above as their table
 (`BoardPins.h` on Arduino, `menuconfig` on native ESP-IDF). It is validated
 once at startup and never changed. Listed addresses take it at boot, after
-`useaddr` and as new group members, with source `board`. Unlisted addresses, and every address when no
-table is supplied, keep the default: unconnected at boot, unknown after
-`useaddr` and for new members. A table that fails validation makes every
+`useaddr`, after a `communication finish` that moves the selected drive to
+another address, and as new group members, with source `board`. Unlisted
+addresses, and every address when no table is supplied, keep the default:
+unconnected at boot, unknown after `useaddr`, an address move and for new
+members. A baud or format change keeps the declarations. A table that fails validation makes every
 declaration unknown (source `invalid_table`): I/O writes, I/O facts, home
 methods that need inputs and the passive settings paths then refuse, while
 probe, reads, status, `bench`, stop and `wiring` stay available. Host `wiring`

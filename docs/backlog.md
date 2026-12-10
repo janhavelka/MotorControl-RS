@@ -926,15 +926,17 @@ functional evidence; independent shaft calibration remains absent.
   request to address 1 and the 8E1/8O1 line errors after address 6 are not.
   Missing measurement: the errored bytes and their sender (logic analyzer or
   an RX capture that keeps errored bytes).
-- [ ] Wiring view after an address change (found in D1, 10 December,
-  [owner session 4](reports/2026-12-10_owner_session_4.md)). After `communication finish` moves the selected
-  target to a new address, `wiring` reports every source `board` with
-  `board: null`: the declarations keep the old address's board row while
-  `boardDeclaration()` looks up the new address. Make the view consistent,
-  without declaring wired inputs unconnected, and add a native regression.
-- [ ] `bench_probe.communication_campaign` stops on `ADDRESS_ACK_UNRESOLVED`
-  (detail 19), the designed outcome of an address write; it should continue
-  to confirm before ([owner session 4](reports/2026-12-10_owner_session_4.md)).
+- [x] Wiring view after an address change (found in D1, 10 December,
+  [owner session 4](reports/2026-12-10_owner_session_4.md)). After `communication finish` moved the selected
+  target to a new address, `wiring` reported every source `board` with
+  `board: null`. Fixed: the moved drive starts from its new address's board
+  entry, or UNKNOWN without one, as after `useaddr`; native regression
+  `addressChangeRestartsWiring` (`communication_app`). Bench rerun of D1 NOT
+  RUN.
+- [x] `bench_probe.communication_campaign` stopped on `ADDRESS_ACK_UNRESOLVED`
+  (detail 19), the designed outcome of an address write. It now continues to
+  the confirmation read when the exact echo was checked
+  (`test_address_echo_continues_to_confirmation`).
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is

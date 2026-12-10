@@ -317,6 +317,26 @@ class CommunicationTests(unittest.TestCase):
     def test_explicit_success_one_write_one_read_finish(self):
         c=Campaign();bench.communication_campaign(c,field="baud",value="9600",address=1,timeout_s=1,execute=True,confirm="before",finish=True)
         self.assertEqual([x[0] for x in c.calls],["plan","begin","host","confirm","finish"])
+    def test_address_echo_continues_to_confirmation(self):
+        # Wired bench 17 D1 (10 December 2026): the designed ADDRESS_ACK_UNRESOLVED
+        # outcome continues to the confirmation read; anything else still stops.
+        echoed=dict(APPLICATION_INSPECTIONS[4]["context"],operation_id=5) # The fake session's ID.
+        def run(begin_context, field="address", value="2"):
+            class AddressCampaign(Campaign):
+                def command(self,name,*,host_args,timeout_s):
+                    item=super().command(name,host_args=host_args,timeout_s=timeout_s)
+                    if host_args[0]=="begin":item["context"]=copy.deepcopy(begin_context)
+                    return item
+            c=AddressCampaign()
+            bench.communication_campaign(c,field=field,value=value,address=1,timeout_s=1,execute=True,confirm="before")
+            return [x[0] for x in c.calls]
+        self.assertEqual(run(echoed),["plan","begin","host","confirm"])
+        for mutate in (lambda r:r.update(detail=0),lambda r:r.update(step=1),
+                       lambda r:r["write_evidence"]["wire"].update(execution_unknown=True),
+                       lambda r:r["write_evidence"]["wire"].update(response_confirmed=False)):
+            broken=copy.deepcopy(echoed);mutate(broken)
+            with self.subTest(broken=broken),self.assertRaises(bench.BenchError):run(broken)
+        with self.assertRaises(bench.BenchError):run(echoed,field="baud",value="9600")
     def test_campaign_stops_if_pending_session_changes(self):
         class ReplacedCampaign(Campaign):
             def command(self,name,*,host_args,timeout_s):

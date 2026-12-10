@@ -81,7 +81,10 @@ board row by the current address 20, which the board does not list. The
 harness check correctly refuses a board source without a board value. A local
 `useaddr 2` made the view consistent again. No flash was done at that point
 because a controller reset would have lost the node record that D2 needs.
-Fix and native regression: [backlog](../backlog.md).
+Fixed after the session: a finish that moves the drive to another address now
+starts it from that address's board entry, or UNKNOWN without one, as `useaddr`
+does (native regression `addressChangeRestartsWiring`). The image on the bench
+(T) does not have the fix yet.
 
 ## D2: drive 2 back to address 2
 
@@ -153,9 +156,10 @@ drive 1 four, drive 2 six, drive 4 four.
 
 ## Harness limits found
 
-- `communication_campaign` stops on `ADDRESS_ACK_UNRESOLVED` (detail 19) for
-  an address write, although that is the designed outcome and the next step
-  is confirm before. The session script continued it by hand.
+- `communication_campaign` stopped on `ADDRESS_ACK_UNRESOLVED` (detail 19)
+  for an address write, although that is the designed outcome and the next
+  step is confirm before. The session script continued it by hand. Fixed
+  after the session; the campaign now continues to the confirmation read.
 - A wiring view with a board source but no board value (the firmware finding
   above) stops every cached snapshot.
 

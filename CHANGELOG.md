@@ -246,6 +246,14 @@
 
 ### Fixed
 
+- After `communication finish` moved the selected drive to another address,
+  `wiring` kept the old address's board sources but showed no board row. The
+  moved drive now starts from its new address's board entry, or UNKNOWN
+  without one, as after `useaddr`; a baud or format change keeps the
+  declarations. Found in wired bench 17 D1 (owner session 4).
+- `bench_probe.py communication` stopped after an address write's designed
+  `ADDRESS_ACK_UNRESOLVED` outcome (detail 19); it now continues to the
+  confirmation read when the exact echo was checked. Nothing is resent.
 - ESS replies at 115200 8E1 were refused as `EARLY_REPLY` (measured 0.42-0.58
   ms after TX end). Every format at 115200 now uses the 35-bit first-reply gap
   (304 µs), as 8N1 did; 38400 keeps it for 8N1 only (D20).

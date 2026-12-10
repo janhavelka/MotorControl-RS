@@ -237,10 +237,15 @@ Probe::Action communication(void* context, const Probe::CommunicationCommand* co
     a.commissioningPrerequisites = ESS::CommunicationPrerequisites(); // The session's facts end with it.
     if (!noWrite) {
         const uint8_t selected = session.observedActiveTarget.address;
+        const bool moved = selected != a.axis.target.address;
         ++a.bindingGeneration;
         invalidateAxis(a);
         a.axis.target.address = a.axis.target.id = selected; a.axis.target.generation = a.bindingGeneration;
         a.address = selected;
+        // The board table is keyed by address. A drive that moved starts from
+        // its new address's entry, or UNKNOWN without one, as after useaddr.
+        if (moved) a.initialWiring(selected, MotorControlRS::InputWiring::UNKNOWN, a.inputWiring, a.outputWiring,
+                                   a.inputSources, a.outputSources);
         invalidateSerialConfidence(a, now);
     }
     communicationView(a, out); return Probe::Action::OK;
