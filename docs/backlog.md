@@ -472,7 +472,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   them with the typed reads, communication and persistence sessions, restore
   and JOG routes, input start, axis selection, host axis, cancel, host serial
   and motion profile; the console routes call the exports. 168/168 native
-  suites and both firmware builds pass. Bench G2 is not run yet.
+  suites and both firmware builds pass. Bench G2 passed on image U
+  (`3b4fb17`, 10 December).
 - [x] Extend per-function readiness in
   [multi-drive 04](archive/prompts/ess_multi_drive/04_input_programming.md).
   Selected axes and group members share the checked policy; verification is in its
@@ -937,6 +938,13 @@ functional evidence; independent shaft calibration remains absent.
   (detail 19), the designed outcome of an address write. It now continues to
   the confirmation read when the exact echo was checked
   (`test_address_echo_continues_to_confirmation`).
+- [ ] Minor, from standalone 18 G2 (10 December,
+  [report](reports/2026-12-09_standalone_18_application_api.md#bench-g2)):
+  `velocity` refused inside the 1 s enable-settling window replies `busy`, and
+  `position-clear` for an address other than the selected axis replies
+  `unavailable`, both without a reason. The legacy `stop` and `position`
+  scenarios do not state the start-speed relation, so after any profile
+  staging on the wired bench their moves are refused before TX.
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is
@@ -1128,7 +1136,8 @@ more drives (now addresses 1, 2 and 4, star wiring).
   types. The console `arm`, `arm trigger`, `arm inspect` and `disarm` routes
   and the harness call it; one admission path. The earlier declarations
   (`armInputStart` and four more) were never defined and stay removed
-  (`637d759`). Bench G2 arm/trigger/disarm through the export is not run yet.
+  (`637d759`). Bench G2 on 10 December: A2 (arm, trigger, +500) and A9
+  (disarm cases) PASS through the export on image U.
 - [ ] Wired bench 09 minor items, not run
   ([report](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)):
   A11, the fixed length of p29 method 1 (the drive switched to the staged

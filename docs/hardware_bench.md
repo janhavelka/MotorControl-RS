@@ -104,6 +104,14 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Standalone 18 G2 (10 December 2026, [report](reports/2026-12-09_standalone_18_application_api.md#bench-g2)):
+Arduino image U (`3b4fb17`, SHA-256 `EC3B9095…FB48`) is flashed: the
+standalone 18 application exports plus the wiring fix after an address move.
+One no-change save of drive 4. Ending state: baseline. Drives 1, 2 and 4 at
+addresses 1, 2 and 4, 115200 8N1; enabled, stopped and alarm-free;
+baseline-compare 573/573 equal; bench outputs off; COM13 closed. DIP switches
+as in owner session 4.
+
 Owner session 4 (10 December 2026, [report](reports/2026-12-10_owner_session_4.md)):
 Arduino image T (`ec30d01`, SHA-256 `797A4507…68BE`) is flashed: image S plus
 the 35-bit ESS first-reply gap at 115200 in every format (D20). C2 went back

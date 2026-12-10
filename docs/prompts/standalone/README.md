@@ -31,23 +31,20 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 
 ## Next work
 
-1. [18: application API](18_application_api.md) can run now. It exports the
-   console-only operations so the console and upper firmware share one path,
-   and answers wired bench 08's open decision.
-2. [17: application cleanup](17_application_cleanup.md) runs after 18. It must
-   preserve behavior; the Period A review's `Console::dispatch` split
+1. [17: application cleanup](17_application_cleanup.md) can run now (18 is
+   complete). It must preserve behavior; the Period A review's `Console::dispatch` split
    ([report](../../reports/2026-11-28_period_a_complexity_review.md)) already
    covers part of M-02..M-04. The period B-D complexity reviews in the
    [unattended queue](../unattended_queue.md) can run with it.
-3. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
+2. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
    exception read route, the passive-capture investigation and adapter fixes.
    Its electrical claims need an analyzer.
-4. [12](12_platforms.md): the esptool 5.3.0 flash-read check (Q15) can run on
+3. [12](12_platforms.md): the esptool 5.3.0 flash-read check (Q15) can run on
    the bench S3; S2 claims need S2 hardware.
-5. [08](08_motion_measurement.md) needs an independent shaft instrument; without
+4. [08](08_motion_measurement.md) needs an independent shaft instrument; without
    one it needs a disposition report.
-6. [13](13_closeout.md) reconciles every disposition after 17 and 18.
-7. [19: next release](19_release.md) follows 13 and needs the owner's release
+5. [13](13_closeout.md) reconciles every disposition after 17 and 18.
+6. [19: next release](19_release.md) follows 13 and needs the owner's release
    instruction before tagging.
 
 ## Stage status
@@ -71,7 +68,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 15 | [Stop, recovery and result handling](../../reports/2026-11-15_standalone_15_stop_recovery.md) | Owner decision D1; original instructions [archived](../../archive/prompts/standalone/15_stop_recovery.md) | COMPLETE (software): 15a/15b/15c, 94 suites, package/Doxygen checks and exact-commit GCC/Clang/Arduino/IDF CI passed. New hardware checks NOT RUN. |
 | 16 | [Evidence and qualification corrections](../../reports/2026-11-15_standalone_16_evidence_qualification.md) | Independent audit verdicts; original instructions [archived](../../archive/prompts/standalone/16_evidence_qualification.md) | COMPLETE (software): 16a/16b/16c, fresh 94-suite verification and exact-commit GCC/Clang/Arduino/IDF CI pass. Hardware NOT RUN. |
 | 17 | [Measured application cleanup](17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | NOT STARTED |
-| 18 | [Application API for console-only operations](18_application_api.md) | None; added 8 December 2026 | PARTIAL: blocks 1-5 and the extra exports are done, 168/168 native suites and both firmware builds pass ([report](../../reports/2026-12-09_standalone_18_application_api.md)); bench G2 NOT RUN (bench not at baseline) |
+| 18 | [Application API for console-only operations](18_application_api.md) | None; added 8 December 2026 | COMPLETE: blocks 1-5 and the extra exports, 168/168 native suites, both firmware builds and exact-commit CI pass; bench G2 PASS on image U (`3b4fb17`, 10 December) ([report](../../reports/2026-12-09_standalone_18_application_api.md)) |
 | 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | NOT STARTED |
 
 This table is the single status record. Statuses are NOT STARTED, PARTIAL,

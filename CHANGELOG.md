@@ -160,7 +160,8 @@
   programmatic route), `selectAxis`, `hostAxis`, `cancelOperation`,
   `hostSerialSetting` and `motionProfileSession`. The console verbs call these
   functions, so frames, refusals and fields are unchanged; API results are
-  copied and never reported on the console. Bench G2 NOT RUN.
+  copied and never reported on the console. Bench G2 passed on 10 December
+  (image U, `3b4fb17`).
 
 **Bench and verification tools**
 
