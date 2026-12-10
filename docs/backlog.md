@@ -885,6 +885,11 @@ functional evidence; independent shaft calibration remains absent.
   `UNSUPPORTED` with raw bytes kept
   ([report](reports/2026-12-10_standalone_09_exception_examples.md)). Owner:
   standalone 09.
+- [ ] Minor, from the [release compatibility check](reports/2026-12-10_release_compatibility.md):
+  the `DriverRequest::segmentPulseTarget` comment still says
+  "0..DRIVER_LIMIT_MAGNITUDE" although stored targets are signed, and `caps`
+  lists `factory_restore` under `persistence_operations` while the console
+  refuses it before TX.
 - [ ] Resolve malformed F9/E5 responses and UART errors at mismatched host
   tuples using the missing raw error bitmap and wire measurements. Diagnostic
   recovery/restoration passing does not turn strict no-response experiments

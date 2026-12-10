@@ -37,9 +37,10 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
    ([report](../../reports/2026-12-10_standalone_09_exception_examples.md)).
    The F9/E5 investigation (work item 4) and the adapter review (item 5) need
    no analyzer; electrical claims and FC10 timing need one.
-2. [19: next release](19_release.md) can follow the
-   [closeout](../../reports/2026-12-10_standalone_closeout.md); it needs the
-   owner's release instruction before tagging.
+2. [19: next release](19_release.md): block 1 found two breaks
+   ([compatibility](../../reports/2026-12-10_release_compatibility.md)): the `home methods`
+   `auxiliary` field and `TrafficCapture::begin`. The owner chooses 2.0.0 or a
+   fix before blocks 2-4; the tag also needs the owner's release instruction.
 3. [12](12_platforms.md): Q15 was not reproduced on 10 December
    ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 S2
    claims need S2 hardware.
@@ -71,7 +72,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 16 | [Evidence and qualification corrections](../../reports/2026-11-15_standalone_16_evidence_qualification.md) | Independent audit verdicts; original instructions [archived](../../archive/prompts/standalone/16_evidence_qualification.md) | COMPLETE (software): 16a/16b/16c, fresh 94-suite verification and exact-commit GCC/Clang/Arduino/IDF CI pass. Hardware NOT RUN. |
 | 17 | [Measured application cleanup](../../archive/prompts/standalone/17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | COMPLETE: blocks 1-6 with recorded skips, 168/168 native suites, exact-commit CI per code commit; bench regression on image Q (`e64313c`) PASS, 573/573 ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)). Five R-13 diagnostic findings are backlog items |
 | 18 | [Application API for console-only operations](../../archive/prompts/standalone/18_application_api.md) | None; added 8 December 2026 | COMPLETE: blocks 1-5 and the extra exports, 168/168 native suites, both firmware builds and exact-commit CI pass; bench G2 PASS on image U (`3b4fb17`, 10 December) ([report](../../reports/2026-12-09_standalone_18_application_api.md)) |
-| 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | NOT STARTED |
+| 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | BLOCKED at block 1: two breaks against `v1.0.0` ([compatibility](../../reports/2026-12-10_release_compatibility.md)); the owner chooses 2.0.0 or a fix |
 
 This table is the single status record. Statuses are NOT STARTED, PARTIAL,
 BLOCKED(input) and COMPLETE.
