@@ -793,13 +793,14 @@ functional evidence; independent shaft calibration remains absent.
   replies at 1.28-1.30 ms). D20 (9 December) gives every format at 115200 the
   304 µs gap: at 8E1 the drives answered 420-595 µs after TX end, and t3.5
   refused every reply ([owner session 3](reports/2026-12-09_owner_session_3.md)).
-  115200 8E1 PASS on drives 1, 2 and 4 (probes, tables, idle). Other tuples
-  keep t3.5 until measured. 38400 8N1 with D17 passed on drives 1, 2 and 4 together (image R:
+  115200 8E1 PASS on drives 1, 2 and 4 (probes, tables, idle); 8O1, 8N2 and
+  the route back to 8N1 PASS on 10 December, first replies 416-609 µs
+  ([owner session 4](reports/2026-12-10_owner_session_4.md)). Other tuples keep t3.5 until measured. 38400 8N1 with D17 passed on drives 1, 2 and 4 together (image R:
   15/15 probes, tables, 1 s velocity runs, saves, route back; 0 RX errors).
   Ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 (all drives on one
   rate) passed with 0 failed frames and 0 RX errors; replies come about five
   characters after the request, so 19200 and 9600 pass with t3.5.
-  Open: longer runs; 8O1 (saved, check pending) and 8N2; the ten-minute stream of
+  Open: longer runs; the ten-minute stream of
   validly framed bytes (fits two off-speed drives triggering each other, not
   captured).
 
@@ -905,20 +906,35 @@ functional evidence; independent shaft calibration remains absent.
   ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 passed; all routed back.
   Open, owned by this backlog: the restricted recommissioning after a factory
   restore (item 6) is specified, not implemented, so factory restore stays
-  refused before TX and F1/F2 cannot run; C2 8O1 (saved on all three drives,
-  active 8E1: the bench is off baseline until the owner's power cycle and the
-  route back) and 8N2; 11's `0x0018` persistence; 13's `0x0050` = 1 after a
+  refused before TX and F1/F2 cannot run; 11's `0x0018` persistence; 13's `0x0050` = 1 after a
   restart (needs an experiment route: `arm segment ... absolute` is refused
   `pt_absolute_unresolved`); the drive's reaction in P4b/P4c; the DIP rows
   below. P0 PASS on 9 December by pulling drive 2's plug
-  ([owner session 3](reports/2026-12-09_owner_session_3.md)).
-- [ ] D1 (drive 2 to custom address 20 with SW2-SW5 OFF), D2 (back to DIP 2
-  and custom node 0) and S3 (discovery at 1, 2, 4, 20 and the C2 tuples), wired
-  bench 17. The owner approved DIP changes on 9 December; the DIP photos show
-  SW1 termination OFF on all three drives and address switches SW2 = 1,
-  SW3 = 2, SW4 = 4 ([owner session 3](reports/2026-12-09_owner_session_3.md)).
-  Not run yet: the session paused during C2. Owner step; owner of the item:
-  this backlog.
+  ([owner session 3](reports/2026-12-09_owner_session_3.md)); C2 8O1, 8N2 and
+  the route back to 8N1 PASS on 10 December ([owner session 4](reports/2026-12-10_owner_session_4.md)).
+- [x] D1 (drive 2 to custom address 20 with SW2-SW5 OFF) and D2 (back to DIP 2
+  and custom node 0), wired bench 17: PASS on 10 December
+  ([owner session 4](reports/2026-12-10_owner_session_4.md)). The address write is echoed at the old address and
+  takes effect only at the restart with all address switches OFF; the DIP
+  address wins while any address switch is ON.
+- [ ] S3 foreign tuples, wired bench 17. On 10 December discovery at the
+  active tuple found 1, 2 and 4 with identity and address 20 was silent, but
+  the sweeps at 38400 8N1, 115200 8E1, 8O1 and 8N2 each stopped on their first
+  transport fault (`EARLY_REPLY`, `LENGTH` or `RX_ERROR`) with no valid frame
+  ([owner session 4](reports/2026-12-10_owner_session_4.md)). 8N2 is explained by the formats and the 38400 `E2`
+  by the 7 December mixed-speed finding; the two bytes 64.5 ms after a 38400
+  request to address 1 and the 8E1/8O1 line errors after address 6 are not.
+  Missing measurement: the errored bytes and their sender (logic analyzer or
+  an RX capture that keeps errored bytes).
+- [ ] Wiring view after an address change (found in D1, 10 December,
+  [owner session 4](reports/2026-12-10_owner_session_4.md)). After `communication finish` moves the selected
+  target to a new address, `wiring` reports every source `board` with
+  `board: null`: the declarations keep the old address's board row while
+  `boardDeclaration()` looks up the new address. Make the view consistent,
+  without declaring wired inputs unconnected, and add a native regression.
+- [ ] `bench_probe.communication_campaign` stops on `ADDRESS_ACK_UNRESOLVED`
+  (detail 19), the designed outcome of an address write; it should continue
+  to confirm before ([owner session 4](reports/2026-12-10_owner_session_4.md)).
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is

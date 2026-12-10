@@ -16,9 +16,9 @@ session.
 | P0 drive 2 plug pull | 17 | PASS (run `p0_r5`) |
 | V-01 on drives 1 and 2 | 11 | PASS (run `v01_r4`) |
 | C2 115200 8E1 | 17 | PASS on drives 1, 2 and 4 after the D20 fix (run `e1r`); FAIL on image S (every reply `EARLY_REPLY`) |
-| C2 115200 8O1 | 17 | Staged and saved on 1, 2 and 4; the check waits for the next power cycle |
-| C2 115200 8N2, route back to 8N1 | 17 | NOT RUN |
-| D1, D2, S3 | 17 | NOT RUN; the DIP mapping is recorded below |
+| C2 115200 8O1 | 17 | Staged and saved on 1, 2 and 4; checked 10 December ([owner session 4](2026-12-10_owner_session_4.md)) |
+| C2 115200 8N2, route back to 8N1 | 17 | Run 10 December ([owner session 4](2026-12-10_owner_session_4.md)) |
+| D1, D2, S3 | 17 | Run 10 December ([owner session 4](2026-12-10_owner_session_4.md)); the DIP mapping is recorded below |
 | 11 `0x0018` persistence | 11 | NOT RUN: it needs home 35 and the soft-limit pairs first |
 
 ## P0: drive 2 restarts alone
@@ -124,20 +124,8 @@ was changed.
 
 ## Ending state
 
-Not the baseline. The controller runs image T. Drives 1, 2 and 4 are at
-addresses 1, 2 and 4, active at 115200 8E1 with 8O1 stored. They are
-stopped and alarm-free (the `o1r` check), the bench outputs are off and COM13
-is closed. Any bench run before the route back must expect 8E1, or 8O1 after
-a power cycle. The harness defaults to 8N1 and will not reach the drives.
-
-The route back needs the owner:
-
-1. Power-cycle the shared supply. Then run the 8O1 check:
-   `c2.py check LABEL --format 8O1`.
-2. Stage 8N2 from 8O1 on drives 1 and 2, run `reset_fmt.py`, then stage
-   drive 4. Power-cycle, then check.
-3. Stage 8N1 from 8N2 the same way. Power-cycle, then check.
-4. D1 and D2 on drive 2 (DIP steps with the power off), S3 discovery, a final
-   power cycle and `baseline-compare` 573/573.
-
-Each format step adds one save per drive, and D1 and D2 add two on drive 2.
+Not the baseline when the session stopped. The controller ran image T. Drives
+1, 2 and 4 were at addresses 1, 2 and 4, active at 115200 8E1 with 8O1
+stored, stopped and alarm-free (the `o1r` check); bench outputs off; COM13
+closed. The route back (8O1 check, 8N2, 8N1, D1, D2, S3, baseline-compare)
+was completed on 10 December in [owner session 4](2026-12-10_owner_session_4.md).

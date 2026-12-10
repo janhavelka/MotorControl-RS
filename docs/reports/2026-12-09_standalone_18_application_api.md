@@ -4,8 +4,9 @@ Scope: [standalone 18](../prompts/standalone/18_application_api.md). Every ESS
 console route that sends a frame or changes application state now calls an
 exported function in `examples/probe_cli/ProbeApp.h`, or has a recorded
 reason below. Software only: no image was flashed and the bench was not used.
-The bench is not at baseline (drives 1, 2 and 4 at 8E1 with 8O1 stored, see
-[owner session 3](2026-12-09_owner_session_3.md)), so bench G2 is NOT RUN.
+The bench was not at baseline when this stage was written (see
+[owner session 3](2026-12-09_owner_session_3.md)), so bench G2 is NOT RUN; the
+bench was back at baseline on 10 December ([owner session 4](2026-12-10_owner_session_4.md)).
 
 Commits: `bc392b6` (actions, reads, velocity), `2d63927` (recovery, sessions,
 restore and JOG routes), `7a46d65` (input start), `b83cd98` (axis, cancel,
@@ -129,6 +130,6 @@ target were not measured: that needs the bench (G2).
   `alarm-clear`, a qualified position clear, `read state`, `recover`, a fact
   install and revoke, an input-start arm, trigger and disarm of a function 7
   record, a D19 save with route back, then `baseline-compare` 573/573 and wired
-  bench 01's short regression. It waits until the owner's attended session
-  returns the bench to baseline.
+  bench 01's short regression. The bench is at baseline again since
+  10 December.
 - Target stack watermarks (part of G2).

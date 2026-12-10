@@ -14,9 +14,9 @@ stopped-state save-all command, implemented separately by the
 
 | Field | Register and source values | Pending effect / qualification |
 | --- | --- | --- |
-| Custom address | `0x0013`, source 0–255; this API accepts usable unicast 1–247 | Address switches SW2–SW5 must be OFF. Hardware instructions require setting and saving. Activation instant and acknowledgement address are unspecified. |
+| Custom address | `0x0013`, source 0–255; this API accepts usable unicast 1–247 | Address switches SW2–SW5 must be OFF. Hardware instructions require setting and saving. Measured on `0x4EEA`/`0x0029` (wired bench 17 D1/D2, 10 December 2026): the write is echoed at the old address, the drive keeps answering there, and a saved address takes effect at the next power-on with all address switches OFF. With any address switch ON the DIP address is used. The unsaved case was not tried. |
 | Baud | `0x0014`: 0=115200, 1=38400, 2=19200, 3=9600 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029`: a save is also needed. An unsaved 38400 was lost at the power cycle (wired bench 17 C1, 5 December 2026); saved values took effect at the next power cycle. |
-| Format | `0x0015`: 0=8N1, 1=8N2, 2=8E1, 3=8O1 | Power-on again is explicitly required. Whether saving is additionally necessary is unresolved: no format change has run. |
+| Format | `0x0015`: 0=8N1, 1=8N2, 2=8E1, 3=8O1 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029` (C2, 9-10 December 2026): saved 8E1, 8O1, 8N2 and 8N1 took effect at the next power cycle and not before. Whether a save is required is unresolved: the unsaved case was not tried. |
 
 All address switches ON mean factory restore, not address 15. Raw DIP/default
 readback does not establish the exact physical switch/model applicability:
@@ -179,13 +179,16 @@ frame as garbage and sometimes transmits. On 5 December this mixed-speed bus
 A ten-minute stream of bytes with no host TX fits the same cause but is
 unproven (no capture). Change every drive on the bus at the same power cycle.
 
-Not run: address changes and their DIP steps (D1, D2), the 8N2, 8E1 and 8O1
-formats, and runs longer than ten minutes at any rate.
+On 9-10 December ([owner session 3](reports/2026-12-09_owner_session_3.md),
+[owner session 4](reports/2026-12-10_owner_session_4.md)) drives 1, 2 and 4
+went through 115200 8E1, 8O1, 8N2 and back to 8N1 by the same route, and
+drive 2 went to custom address 20 and back (D1, D2). Not run: runs longer
+than ten minutes at any rate, and formats at other bauds.
 The [persistence API](ess_persistence.md) can save a
 pending custom address through this same token-based commissioning lease.
 Candidate confirmation precedes its bounded snapshot; save and post-save reads
 never release the parent lease. Communication finish needs fresh confirmation
 after save or recovery. Native tests cover both original/requested responding
-addresses and host setup failure/restoration; physical saved-address activation
-remains NOT RUN until an actual restart/recommissioning route is available.
+addresses and host setup failure/restoration. Physical saved-address
+activation passed in D1 with the owner's power cycle (10 December 2026).
 [Discovery](ess_discovery.md) remains non-changing and never uses these writes.
