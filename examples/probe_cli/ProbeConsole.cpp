@@ -1251,7 +1251,7 @@ void Console::parameterRead(uint32_t id, Ess::ReadKind kind, const char* supplie
     uint32_t address = 0;
     if (suppliedAddress) {
         if (!number(suppliedAddress, address)) { error(id, command, "invalid_arguments"); return; }
-    } else { Snapshot snapshot; host_.snapshot(host_.context, snapshot); address = snapshot.address; }
+    } else address = selectedAddress();
     if (address < 1 || address > 247) { error(id, command, "invalid_address"); return; }
     const bool available = availableSlot() != OUTSTANDING_SLOTS;
     uint32_t operationId = 0;
@@ -1935,6 +1935,18 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
         if (std::strlen(text) != 2 || text[0] != 'x' || text[1] < '0' || text[1] > '3') return false;
         value = static_cast<uint8_t>(text[1] - '0'); return true;
     };
+    // One poll-ms N or window-ms N option at tokens[i], each at most once per arm;
+    // false for any other token. Advances i past the value.
+    bool poll = false, window = false;
+    const auto timing = [&](std::size_t& i) -> bool {
+        if (!std::strcmp(tokens[i], "poll-ms") && !poll && i + 1 < count)
+            return (poll = true) && number(tokens[++i], request.pollMs) &&
+                request.pollMs >= INPUT_START_MIN_POLL_MS && request.pollMs <= INPUT_START_MAX_POLL_MS;
+        if (!std::strcmp(tokens[i], "window-ms") && !window && i + 1 < count)
+            return (window = true) && number(tokens[++i], request.windowMs) &&
+                request.windowMs >= INPUT_START_MIN_WINDOW_MS && request.windowMs <= INPUT_START_MAX_WINDOW_MS;
+        return false;
+    };
     bool valid = true;
     const char* name = entry->name; // Reply names follow the harness: arm-position, arm-trigger, ...
     if (entry->command == Command::DISARM) {
@@ -1962,19 +1974,12 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
             if (!std::strcmp(form, "relative")) request.form = InputStartArmForm::RELATIVE;
             else if (!std::strcmp(form, "absolute")) request.form = InputStartArmForm::ABSOLUTE;
             else valid = false;
-            bool poll = false, window = false;
             for (std::size_t i = first + 5; valid && i < count; ++i) {
                 if (!std::strcmp(tokens[i], "group") && !request.group) request.group = true;
                 else if (!std::strcmp(tokens[i], "pin3") && request.layout == InputStartLayout::NONE) request.layout = InputStartLayout::PIN3;
                 else if (!std::strcmp(tokens[i], "pt2-deadman") && request.layout == InputStartLayout::NONE)
                     request.layout = InputStartLayout::PT2_DEADMAN;
-                else if (!std::strcmp(tokens[i], "poll-ms") && !poll && i + 1 < count)
-                    valid = (poll = true) && number(tokens[++i], request.pollMs) &&
-                        request.pollMs >= INPUT_START_MIN_POLL_MS && request.pollMs <= INPUT_START_MAX_POLL_MS;
-                else if (!std::strcmp(tokens[i], "window-ms") && !window && i + 1 < count)
-                    valid = (window = true) && number(tokens[++i], request.windowMs) &&
-                        request.windowMs >= INPUT_START_MIN_WINDOW_MS && request.windowMs <= INPUT_START_MAX_WINDOW_MS;
-                else valid = false;
+                else valid = timing(i);
             }
         } else if (!std::strcmp(verb, "home")) {
             // Staging is not delivered; the application refuses before any traffic.
@@ -2000,16 +2005,7 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
                 else valid = false;
                 next = first + 5;
             }
-            bool poll = false, window = false;
-            for (std::size_t i = next; valid && i < count; ++i) {
-                if (!std::strcmp(tokens[i], "poll-ms") && !poll && i + 1 < count)
-                    valid = (poll = true) && number(tokens[++i], request.pollMs) &&
-                        request.pollMs >= INPUT_START_MIN_POLL_MS && request.pollMs <= INPUT_START_MAX_POLL_MS;
-                else if (!std::strcmp(tokens[i], "window-ms") && !window && i + 1 < count)
-                    valid = (window = true) && number(tokens[++i], request.windowMs) &&
-                        request.windowMs >= INPUT_START_MIN_WINDOW_MS && request.windowMs <= INPUT_START_MAX_WINDOW_MS;
-                else valid = false;
-            }
+            for (std::size_t i = next; valid && i < count; ++i) valid = timing(i);
         } else if (!std::strcmp(verb, "position")) {
             request.kind = InputStartCommandKind::ARM; name = "arm-position";
             uint32_t speed = 0;
@@ -2021,17 +2017,10 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
             else if (!std::strcmp(form, "absolute")) request.form = InputStartArmForm::ABSOLUTE;
             else if (!std::strcmp(form, "absolute-by")) request.form = InputStartArmForm::ABSOLUTE_BY;
             else valid = false;
-            bool poll = false, window = false;
             for (std::size_t i = first + 6; valid && i < count; ++i) {
                 if (!std::strcmp(tokens[i], "group") && !request.group && request.form != InputStartArmForm::ABSOLUTE)
                     request.group = true;
-                else if (!std::strcmp(tokens[i], "poll-ms") && !poll && i + 1 < count)
-                    valid = (poll = true) && number(tokens[++i], request.pollMs) &&
-                        request.pollMs >= INPUT_START_MIN_POLL_MS && request.pollMs <= INPUT_START_MAX_POLL_MS;
-                else if (!std::strcmp(tokens[i], "window-ms") && !window && i + 1 < count)
-                    valid = (window = true) && number(tokens[++i], request.windowMs) &&
-                        request.windowMs >= INPUT_START_MIN_WINDOW_MS && request.windowMs <= INPUT_START_MAX_WINDOW_MS;
-                else valid = false;
+                else valid = timing(i);
             }
         } else valid = false;
     }
@@ -3708,18 +3697,26 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     emit();
 }
 
-bool Console::reportProbe(uint32_t id, uint8_t address, uint32_t operationId, const ProbeResult& result,
-                          const HostTuple* tuple, uint32_t serialGeneration) noexcept {
-    setReportSerial(tuple, serialGeneration);
-    if (outputPending()) return false;
+// Formats a completed result into its command's untransferred slot and marks
+// the slot transferred. Callers keep their own serial and readiness guards.
+template<class Formatter>
+bool Console::reportSlot(uint32_t id, uint32_t operationId, Formatter format) noexcept {
     for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
         outputFormat_ = item.format;
-        syntax_=helpCommand_=nullptr;
-        if (!formatProbe(id, id, address, operationId, result, false)) return false;
+        syntax_ = helpCommand_ = nullptr;
+        if (!format()) return false;
+        // A successful immediate emit may already have cleared this slot.
         if (item.operationId == operationId) item.transferred = true;
         return true;
     }
     return false;
+}
+
+bool Console::reportProbe(uint32_t id, uint8_t address, uint32_t operationId, const ProbeResult& result,
+                          const HostTuple* tuple, uint32_t serialGeneration) noexcept {
+    setReportSerial(tuple, serialGeneration);
+    if (outputPending()) return false;
+    return reportSlot(id, operationId, [&] { return formatProbe(id, id, address, operationId, result, false); });
 }
 
 bool Console::formatProbe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -3832,14 +3829,7 @@ bool Console::reportRecovery(uint32_t id, uint32_t operationId, const Rtu::Recov
                              const HostTuple* tuple, uint32_t serialGeneration) noexcept {
     setReportSerial(tuple, serialGeneration);
     if (outputPending()) return false;
-    for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
-        outputFormat_ = item.format;
-        syntax_=helpCommand_=nullptr;
-        if (!formatRecovery(id, id, operationId, result, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportSlot(id, operationId, [&] { return formatRecovery(id, id, operationId, result, false); });
 }
 
 bool Console::reportAction(uint32_t id, uint32_t operationId, const Ess::ActionContext& context, bool interruptedByStop,
@@ -3866,14 +3856,7 @@ bool Console::reportDriver(uint32_t id, uint32_t operationId, const Ess::DriverC
     setReportSerial(tuple, serialGeneration);
     if (outputPending() || context.operationId != operationId ||
         (context.state != Core::ReadState::SUCCEEDED && context.state != Core::ReadState::FAILED)) return false;
-    for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
-        outputFormat_ = item.format;
-        syntax_=helpCommand_=nullptr;
-        if (!formatDriver(id, id, operationId, context, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportSlot(id, operationId, [&] { return formatDriver(id, id, operationId, context, false); });
 }
 
 bool Console::formatDriver(uint32_t id, uint32_t commandId, uint32_t operationId,
@@ -4054,14 +4037,7 @@ bool Console::reportRead(uint32_t id, uint32_t operationId, const Ess::ReadConte
     setReportSerial(tuple, serialGeneration);
     if (outputPending() || context.operationId != operationId ||
         (context.state != MotorControlRS::ReadState::SUCCEEDED && context.state != MotorControlRS::ReadState::FAILED)) return false;
-    for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
-        outputFormat_ = item.format;
-        syntax_=helpCommand_=nullptr;
-        if (!formatRead(id, id, operationId, context, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportSlot(id, operationId, [&] { return formatRead(id, id, operationId, context, false); });
 }
 
 bool Console::reportHome(uint32_t id, uint32_t operationId, const Ess::HomeContext& context,
@@ -4069,14 +4045,7 @@ bool Console::reportHome(uint32_t id, uint32_t operationId, const Ess::HomeConte
     setReportSerial(tuple, serialGeneration);
     if (outputPending() || context.operationId != operationId ||
         (context.state != Core::ActionState::SUCCEEDED && context.state != Core::ActionState::FAILED)) return false;
-    for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
-        outputFormat_ = item.format;
-        syntax_=helpCommand_=nullptr;
-        if (!formatHome(id, id, operationId, context, false, interruptedByStop)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportSlot(id, operationId, [&] { return formatHome(id, id, operationId, context, false, interruptedByStop); });
 }
 
 bool Console::formatHome(uint32_t id, uint32_t commandId, uint32_t operationId,
@@ -4194,13 +4163,7 @@ bool Console::formatSimpleMotion(uint32_t id, const SimpleMotionView& view, bool
 }
 bool Console::reportSimpleMotion(uint32_t id, uint32_t operationId, const SimpleMotionView& view) noexcept {
     if (outputPending() || view.pending || view.operationId != operationId) return false;
-    for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
-        outputFormat_ = item.format; syntax_=helpCommand_=nullptr;
-        if (!formatSimpleMotion(id,view,false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportSlot(id, operationId, [&] { return formatSimpleMotion(id, view, false); });
 }
 bool Console::reportMove(uint32_t id, uint32_t operationId, const Ess::MoveContext& context,
                          bool interruptedByStop, const HostTuple* tuple, uint32_t serialGeneration,
@@ -4208,14 +4171,7 @@ bool Console::reportMove(uint32_t id, uint32_t operationId, const Ess::MoveConte
     setReportSerial(tuple, serialGeneration);
     if (outputPending() || context.operationId != operationId ||
         (context.state != Core::ActionState::SUCCEEDED && context.state != Core::ActionState::FAILED)) return false;
-    for (auto& item : outstanding_) if (item.commandId == id && item.operationId == operationId && !item.transferred) {
-        outputFormat_ = item.format;
-        syntax_=helpCommand_=nullptr;
-        if (!formatMove(id, id, operationId, context, false, interruptedByStop, relation)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportSlot(id, operationId, [&] { return formatMove(id, id, operationId, context, false, interruptedByStop, relation); });
 }
 
 bool Console::formatMove(uint32_t id, uint32_t commandId, uint32_t operationId,

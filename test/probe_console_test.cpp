@@ -2732,6 +2732,22 @@ void testHomeReadGrammar() {
     send(c,"@8 help home\n"); f.contains("home methods | home read [address]"); f.contains("\"bus_traffic\":true");
     send(c,"@9 caps\n"); f.contains("\"homing_parameters\":true"); f.contains("\"home\":false"); f.contains("\"writes\":false");
     send(c,"@10 home methods\n"); f.contains("\"methods\":["); assert(!f.homes);
+    // An omitted address is the selected axis from one snapshot; a supplied one takes none.
+    f.probeAction = Probe::Action::OK; f.data.address = 9;
+    unsigned snapshots = f.snapshots;
+    send(c,"@11 velocity read\n");
+    assert(f.typedReads == 3 && f.address == 9 && f.typedKind == Ess::ReadKind::VELOCITY_PARAMETERS && f.snapshots > snapshots);
+    snapshots = f.snapshots; send(c,"@12 velocity read 5\n");
+    assert(f.typedReads == 4 && f.address == 5 && f.snapshots == snapshots);
+    f.data.address = 0; f.lines.clear(); send(c,"@13 home read\n");
+    assert(f.typedReads == 4 && f.lines.size() == 1 && f.lines[0] ==
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":13,\"command\":\"home-read\",\"ok\":false,\"result\":\"invalid_address\"}");
+    // A missing snapshot port refuses first, before the address text is parsed.
+    Fake g; Probe::Host without = h; without.context = &g; without.snapshot = nullptr;
+    Probe::Console d(without,Probe::Format::JSON);
+    send(d,"@14 home read x\n");
+    assert(!g.typedReads && !g.snapshots && g.lines.size() == 1 && g.lines[0] ==
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":14,\"command\":\"home-read\",\"ok\":false,\"result\":\"unavailable\"}");
 }
 void testParameterFamilyHelpAvailability() {
     for (bool reads : {false, true}) for (bool motion : {false, true})
@@ -2945,6 +2961,34 @@ void inputStartFixtures(bool print) {
         assert(f.lines.size() == 1 && f.lines[0].find("invalid_arguments") != std::string::npos);
     }
     assert(!inputCalls);
+    // Segment, velocity and PV arms take the same poll-ms/window-ms grammar.
+    const char* const timing[][2] = {
+        {"@1 arm segment x3 relative 2 poll-ms 19\n", "arm-segment"}, {"@1 arm segment x3 relative 2 poll-ms 501\n", "arm-segment"},
+        {"@1 arm segment x3 relative 2 window-ms 99\n", "arm-segment"}, {"@1 arm segment x3 relative 2 window-ms 30001\n", "arm-segment"},
+        {"@1 arm segment x3 relative 2 poll-ms 50 poll-ms 50\n", "arm-segment"}, {"@1 arm segment x3 relative 2 window-ms\n", "arm-segment"},
+        {"@1 arm segment x3 relative 2 pin3 pin3\n", "arm-segment"}, {"@1 arm segment x3 relative 2 poll-ms x\n", "arm-segment"},
+        {"@1 arm segment x3 relative 2 sideways\n", "arm-segment"},
+        {"@1 arm velocity x3 poll-ms 501\n", "arm-velocity"}, {"@1 arm velocity x3 window-ms 100 window-ms 100\n", "arm-velocity"},
+        {"@1 arm velocity x3 group\n", "arm-velocity"}, {"@1 arm velocity x3 poll-ms\n", "arm-velocity"},
+        {"@1 arm pv x3 2 pin3 poll-ms 19\n", "arm-pv"}, {"@1 arm pv x3 2 pin3 window-ms\n", "arm-pv"},
+        {"@1 arm pv x3 2 pin3 group\n", "arm-pv"}, {"@1 arm pv x3 2 pin3 poll-ms 20 poll-ms 20\n", "arm-pv"}};
+    for (const auto& bad : timing) {
+        f.lines.clear(); send(console, bad[0]);
+        assert(f.lines.size() == 1 && f.lines[0] == std::string("{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":1,\"command\":\"") +
+               bad[1] + "\",\"ok\":false,\"result\":\"invalid_arguments\"}");
+    }
+    assert(!inputCalls);
+    send(console, "@2 arm segment x2 absolute 16 window-ms 30000 pt2-deadman group poll-ms 500\n");
+    assert(inputCalls == 1 && inputCommand.armKind == Probe::InputStartKind::SEGMENT && inputCommand.record == 16 &&
+           inputCommand.form == Probe::InputStartArmForm::ABSOLUTE && inputCommand.layout == Probe::InputStartLayout::PT2_DEADMAN &&
+           inputCommand.group && inputCommand.pollMs == 500 && inputCommand.windowMs == 30000 && inputCommand.terminal == 2);
+    send(console, "@2 arm velocity x1 poll-ms 20\n");
+    assert(inputCalls == 2 && inputCommand.armKind == Probe::InputStartKind::VELOCITY && !inputCommand.group &&
+           inputCommand.pollMs == 20 && inputCommand.windowMs == Probe::INPUT_START_DEFAULT_WINDOW_MS && inputCommand.terminal == 1);
+    send(console, "@2 arm pv x0 8 pv-pt-mix window-ms 100 poll-ms 21\n");
+    assert(inputCalls == 3 && inputCommand.armKind == Probe::InputStartKind::PV && inputCommand.record == 8 &&
+           inputCommand.layout == Probe::InputStartLayout::PV_PT_MIX && inputCommand.pollMs == 21 && inputCommand.windowMs == 100);
+    inputCalls = 0;
     f.lines.clear(); send(console, "@2 arm position x3 absolute-by -200 60 group poll-ms 20 window-ms 30000\n");
     assert(inputCalls == 1 && inputCommand.form == Probe::InputStartArmForm::ABSOLUTE_BY && inputCommand.value == -200 &&
            inputCommand.group && inputCommand.pollMs == 20 && inputCommand.windowMs == 30000 && inputCommand.terminal == 3);

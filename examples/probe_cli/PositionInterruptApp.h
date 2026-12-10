@@ -108,9 +108,7 @@ Probe::Action admitPositionInterrupt(App& a, uint32_t commandId, uint32_t origin
         supplied.limits.maximumCommandRate != old.prerequisites.limits.maximumCommandRate ||
         supplied.limits.minimumRampTime != old.prerequisites.limits.minimumRampTime) return Probe::Action::INVALID;
     if (originalStopped(a, *original, now)) return Probe::Action::ORIGINAL_STOPPED;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     ESS::PositionCommand command = supplied;
     command.stored = original->storedPosition;

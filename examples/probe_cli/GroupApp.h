@@ -59,10 +59,6 @@ bool groupBusy(const App& a) {
         a.persistenceReadRequest.owner || a.commissioningRequest.owner || a.motionProfile.view.pending ||
         a.motionProfile.request.owner || a.simple.view.pending;
 }
-App::Record* freeRecord(App& a) {
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i) if (!a.records[i].operationId) return &a.records[i];
-    return nullptr;
-}
 Probe::Action readAdmission(Rtu::BusAdmission admitted) {
     return admitted == Rtu::BusAdmission::QUEUE_FULL ? Probe::Action::QUEUE_FULL :
         admitted == Rtu::BusAdmission::RESULTS_FULL ? Probe::Action::RESULTS_FULL : Probe::Action::FAILED;

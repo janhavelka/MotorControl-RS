@@ -691,17 +691,7 @@ void Console::lc57PositionRoute(uint32_t id, char** args, std::size_t count) noe
 
 bool Console::reportLc57Position(uint32_t id, uint8_t address, uint32_t operationId, const Lc57PositionResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
-    if (outputPending()) return false;
-    setReportSerial(serial, generation);
-    for (auto& item : outstanding_) {
-        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
-        outputFormat_ = item.format;
-        syntax_ = helpCommand_ = nullptr;
-        if (!formatLc57Position(id, id, address, operationId, result, false, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Position);
 }
 
 bool Console::formatLc57Position(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -790,17 +780,7 @@ void Console::lc57HomeRoute(uint32_t id, char** args, std::size_t count) noexcep
 
 bool Console::reportLc57Home(uint32_t id, uint8_t address, uint32_t operationId, const Lc57HomeResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
-    if (outputPending()) return false;
-    setReportSerial(serial, generation);
-    for (auto& item : outstanding_) {
-        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
-        outputFormat_ = item.format;
-        syntax_ = helpCommand_ = nullptr;
-        if (!formatLc57Home(id, id, address, operationId, result, false, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Home);
 }
 
 bool Console::formatLc57Home(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -887,17 +867,7 @@ void Console::lc57SettingsRoute(uint32_t id, char** args, std::size_t count, boo
 
 bool Console::reportLc57Settings(uint32_t id, uint8_t address, uint32_t operationId, const Lc57SettingsResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
-    if (outputPending()) return false;
-    setReportSerial(serial, generation);
-    for (auto& item : outstanding_) {
-        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
-        outputFormat_ = item.format;
-        syntax_ = helpCommand_ = nullptr;
-        if (!formatLc57Settings(id, id, address, operationId, result, false, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Settings);
 }
 
 bool Console::formatLc57Settings(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -996,17 +966,7 @@ void Console::lc57VelocityRoute(uint32_t id, char** args, std::size_t count) noe
 
 bool Console::reportLc57Velocity(uint32_t id, uint8_t address, uint32_t operationId, const Lc57VelocityResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
-    if (outputPending()) return false;
-    setReportSerial(serial, generation);
-    for (auto& item : outstanding_) {
-        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
-        outputFormat_ = item.format;
-        syntax_ = helpCommand_ = nullptr;
-        if (!formatLc57Velocity(id, id, address, operationId, result, false, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Velocity);
 }
 
 bool Console::formatLc57Velocity(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -1120,17 +1080,7 @@ void Console::lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexc
 
 bool Console::reportLc57Action(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ActionResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
-    if (outputPending()) return false;
-    setReportSerial(serial, generation);
-    for (auto& item : outstanding_) {
-        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
-        outputFormat_ = item.format;
-        syntax_ = helpCommand_ = nullptr;
-        if (!formatLc57Action(id, id, address, operationId, result, false, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Action);
 }
 
 bool Console::formatLc57Action(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
@@ -1273,17 +1223,7 @@ void Console::lc57QualificationRoute(uint32_t id, char** args, std::size_t count
 
 bool Console::reportLc57Read(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ReadResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
-    if (outputPending()) return false;
-    setReportSerial(serial, generation);
-    for (auto& item : outstanding_) {
-        if (item.commandId != id || item.operationId != operationId || item.transferred) continue;
-        outputFormat_ = item.format;
-        syntax_ = helpCommand_ = nullptr;
-        if (!formatLc57Read(id, id, address, operationId, result, false, false)) return false;
-        if (item.operationId == operationId) item.transferred = true;
-        return true;
-    }
-    return false;
+    return reportFamilyResult(id, address, operationId, result, serial, generation, &Console::formatLc57Read);
 }
 
 bool Console::formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,

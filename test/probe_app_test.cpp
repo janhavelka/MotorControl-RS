@@ -1737,6 +1737,11 @@ void testSegmentRoutesStoredSettlementAndNoImplicitTrigger() {
     // Unwired passive origin/limit assignments permit stored settings, without
     // clearing them or pretending that they are disabled functions.
     assert(record->driver.prerequisites.externalTriggerInhibitedQualified);
+    // The passive evidence window spans the state sample and the later I/O settings read.
+    const auto& io = app->stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
+    assert(io.observedLatestUs < app->ioSettings.provenance[2].latestUs && app->ioSettings.provenance[2].count);
+    assert(record->driver.prerequisites.triggerEarliestUs == io.observedEarliestUs &&
+           record->driver.prerequisites.triggerLatestUs == app->ioSettings.provenance[2].latestUs);
     startTx(before); const std::vector<uint8_t> echo(hardware.tx.begin(), hardware.tx.end());
     driverStep(update, echo); assert(!record->driver.progress[0].acknowledged);
     driverStep(update, registerReply({60}));

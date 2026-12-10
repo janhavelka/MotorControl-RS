@@ -683,6 +683,17 @@ void qualificationMappingAndLogicalInputs() {
     // Configuration polarity affects terminal interpretation at the drive;
     // INPUT_STATUS already contains the logical level and is never inverted.
     fresh(); checkedBaseline(35,false,1,0,1);
+    // A blocked or configuring serial port refuses as busy before the facts are checked.
+    auto unchecked = supplied(); unchecked.methodQualified = false;
+    for (int port = 0; port < 2; ++port) {
+        (port ? app->serial.configuring : app->serial.blocked) = true;
+        const auto busy = installHomeQualification(unchecked);
+        assert(busy.code == Err::INVALID_CONFIG && busy.detail == static_cast<int32_t>(Probe::Action::BUSY) &&
+               !std::strcmp(busy.msg, "home qualification requires idle application") && !app->homePrerequisites.target.id);
+        app->serial.blocked = app->serial.configuring = false;
+    }
+    const auto refused = installHomeQualification(unchecked);
+    assert(refused.code == Err::INVALID_CONFIG && !refused.detail && !app->homePrerequisites.target.id);
     assert(installHomeQualification(supplied()));
     const auto id = admit();
     const auto before = copiedHome(id);

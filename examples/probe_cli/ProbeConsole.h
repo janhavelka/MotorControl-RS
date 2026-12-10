@@ -668,6 +668,8 @@ private:
     template<class Result, class Format>
     bool reportFamilyResult(uint32_t id, uint8_t address, uint32_t operationId, const Result& result,
                            const HostTuple* serial, uint32_t generation, Format format) noexcept;
+    template<class Formatter>
+    bool reportSlot(uint32_t id, uint32_t operationId, Formatter format) noexcept;
     template<class Result>
     bool formatFamilyProbe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId, const Result& result,
                          bool inspection, bool pending, const char* profile, const char* command, const char* type,

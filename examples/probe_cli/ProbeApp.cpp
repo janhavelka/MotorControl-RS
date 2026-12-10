@@ -658,6 +658,11 @@ void clearRecord(App::Record& record) {
     record.~Record();
     new (&record) App::Record();
 }
+// First free ordinary record; the monitor, stop and group slots after it have their own reservations.
+App::Record* freeRecord(App& a) {
+    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i) if (!a.records[i].operationId) return &a.records[i];
+    return nullptr;
+}
 App::GroupMember* groupMember(App& a, uint8_t address) {
     for (uint8_t i = 0; i < a.group.count; ++i) if (a.group.members[i].address == address) return &a.group.members[i];
     return nullptr;
@@ -1177,9 +1182,7 @@ Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint
     const uint64_t sampled = uart.sample();
     if (a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     uint8_t bytes[8]; Rtu::BusRequest request;
     const uint16_t first = captureRead ? Probe::CAPTURE_FIRST : experimentRead ? Probe::EXPERIMENT_FIRST : 0;
@@ -1311,9 +1314,7 @@ Probe::Action startBroadcast(App& a, uint32_t commandId, Probe::BroadcastFrame f
         a.monitorState.settings.enabled || a.motionProfile.view.pending || a.persistenceCapture ||
         a.persistenceRequest.owner || a.persistenceReadRequest.owner || a.commissioningRequest.owner))
         return Probe::Action::BUSY;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     if (unread && !buildUnread(frame, address, record->unreadTx)) return Probe::Action::INVALID;
     const uint8_t* bytes = unread ? record->unreadTx : BROADCAST_FRAMES[index];
@@ -1873,9 +1874,7 @@ Probe::Action startMove(void* context, uint32_t commandId, uint8_t address,
     if (enableSettling(a, address, uart.sample())) return Probe::Action::BUSY; // HW-15: the drive ignores an early start.
     if (a.axis.target.address != address || !a.configuration.operationId ||
         !Probe::sameTarget(a.configuration.target, a.axis.target)) return Probe::Action::UNAVAILABLE;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
@@ -2026,9 +2025,7 @@ Probe::Action startVelocityIn(App& a, uint8_t address,
     if (!velocityQualificationPresent(a)) return Probe::Action::QUALIFICATION_REQUIRED;
     if (a.axis.target.address != address || !a.configuration.operationId ||
         !Probe::sameTarget(a.configuration.target, a.axis.target)) return Probe::Action::UNAVAILABLE;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
     auto prerequisites = a.velocityPrerequisites;
@@ -2262,9 +2259,7 @@ Probe::Action startHome(void* context, uint32_t commandId, uint8_t address,
     if (!homeQualificationPresent(a)) return Probe::Action::QUALIFICATION_REQUIRED;
     if (a.axis.target.address != address || !a.configuration.operationId ||
         !Probe::sameTarget(a.configuration.target, a.axis.target)) return Probe::Action::UNAVAILABLE;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
     auto prerequisites = a.homePrerequisites;
@@ -2567,9 +2562,7 @@ Probe::Action startSingleSetting(App& a, uint32_t commandId, uint8_t address, ES
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
     if (!(a.knownTargets[address / 8] & (1U << (address % 8))) ||
         (candidate.configurationGeneration && candidate.configurationGeneration != a.axis.generation)) return Probe::Action::UNAVAILABLE;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
     // A refusal the input facts decided is named; it sends nothing, not even the prior read.
@@ -2643,6 +2636,33 @@ void continueSingleSetting(App& a, App::Record& record, uint64_t now) {
         c.status = status;
     }
 }
+// Passive input evidence for tuning and segment settings: checked I/O settings
+// of this target and generation with no polarity bit above the four inputs, a
+// fresh input sample with no input active, and each input unconnected with
+// function 0..3. inputs is the wiring/function part alone. The window spans the
+// input sample and every I/O settings step.
+struct PassiveInputs { bool held = false, inputs = true; uint64_t earliestUs = 0, latestUs = 0; };
+PassiveInputs passiveInputEvidence(const App& a, const MotorControlRS::ReadTarget& target, uint32_t generation,
+                                   uint64_t now, uint64_t maxAgeUs) {
+    const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
+    const auto& settings = a.ioSettings;
+    PassiveInputs p;
+    p.held = Probe::fresh(io, target, now, maxAgeUs) && !io.value.rawInputs && settings.operationId &&
+        settings.group == ESS::DriverGroup::IO && Probe::sameTarget(settings.target, target) &&
+        settings.configurationGeneration == generation && !(settings.raw[7] & ~0xFu);
+    p.earliestUs = io.observedEarliestUs; p.latestUs = io.observedLatestUs;
+    for (uint8_t i = 0; i < 4; ++i)
+        p.inputs = p.inputs && a.inputWiring[i] == MotorControlRS::InputWiring::UNCONNECTED && settings.raw[8 + i] <= 3;
+    p.held = p.held && p.inputs;
+    for (const auto& evidence : settings.provenance) {
+        if (!evidence.count) continue;
+        p.held = p.held && evidence.qualified && evidence.responseConfirmed && evidence.status &&
+            MotorControlRS::evidenceAgeValid(evidence.attemptedUs, now, maxAgeUs);
+        if (evidence.attemptedUs < p.earliestUs) p.earliestUs = evidence.attemptedUs;
+        if (evidence.latestUs > p.latestUs) p.latestUs = evidence.latestUs;
+    }
+    return p;
+}
 // checkOnly (wired bench 15, `tuning candidates check`): run the whole admission
 // of one control or tuning update and keep its result in candidateCheckStatus;
 // the prepared record is cleared before any frame.
@@ -2666,9 +2686,7 @@ Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::D
     // Existing admitted writes cannot cross this new configuration reservation.
     if (kind == ESS::DriverKind::UPDATE && (a.owner.active() || a.owner.pending())) return Probe::Action::BUSY;
     if (kind == ESS::DriverKind::UPDATE && address != a.axis.target.address) return Probe::Action::UNAVAILABLE;
-    App::Record* record = nullptr;
-    for (std::size_t i = 0; i < REQUEST_CAPACITY; ++i)
-        if (!a.records[i].operationId) { record = &a.records[i]; break; }
+    App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
     ReadTarget target; target.id = target.address = address; target.generation = a.bindingGeneration;
@@ -2774,28 +2792,14 @@ Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::D
                 // Tuning candidates need one of two input policies: fresh passive,
                 // unconnected inputs, or four current CONFIGURE records (wired
                 // bench 03) with no assigned limit, stop or control input active.
-                const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
-                bool passive = Probe::fresh(io, target, now, prerequisites.maxAgeUs) && !io.value.rawInputs &&
-                    a.ioSettings.operationId && a.ioSettings.group == ESS::DriverGroup::IO && Probe::sameTarget(a.ioSettings.target, target) &&
-                    a.ioSettings.configurationGeneration == generation && !(a.ioSettings.raw[7] & ~0xFu);
-                uint64_t earliest = io.observedEarliestUs, latest = io.observedLatestUs;
-                bool passiveInputs = true;
-                for (uint8_t i = 0; i < 4; ++i)
-                    passiveInputs = passiveInputs && a.inputWiring[i] == InputWiring::UNCONNECTED && a.ioSettings.raw[8 + i] <= 3;
-                passive = passive && passiveInputs;
-                for (const auto& evidence : a.ioSettings.provenance) {
-                    if (!evidence.count) continue;
-                    passive = passive && evidence.qualified && evidence.responseConfirmed && evidence.status &&
-                        evidenceAgeValid(evidence.attemptedUs, now, prerequisites.maxAgeUs);
-                    if (evidence.attemptedUs < earliest) earliest = evidence.attemptedUs;
-                    if (evidence.latestUs > latest) latest = evidence.latestUs;
-                }
-                bool permitted = passive;
-                if (!passive && decision.admitted) {
+                const auto passive = passiveInputEvidence(a, target, generation, now, prerequisites.maxAgeUs);
+                uint64_t earliest = passive.earliestUs, latest = passive.latestUs;
+                bool permitted = passive.held;
+                if (!passive.held && decision.admitted) {
                     const auto check = settingsInputFacts(a, IoPurpose::CONFIGURE, prerequisites, now);
                     permitted = check.result == SettingsInputs::PERMITTED;
                     if (permitted) { earliest = prerequisites.ioEarliestUs; latest = prerequisites.ioLatestUs; }
-                    else if (stopped && (!passiveInputs || anySettingsRecord(a, IoPurpose::CONFIGURE)))
+                    else if (stopped && (!passive.inputs || anySettingsRecord(a, IoPurpose::CONFIGURE)))
                         noteSettingsRefusal(a, check, IoPurpose::CONFIGURE);
                 }
                 prerequisites.qualifiedTuning = request;
@@ -2811,28 +2815,14 @@ Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::D
             // permits writes with fresh checked passive no-function/origin/limit
             // assignments on unconnected terminals and no asserted inputs.
             // Trigger/selection/control assignments require separate qualification.
-            const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
-            bool inhibited = a.ioSettings.operationId && a.ioSettings.group == ESS::DriverGroup::IO &&
-                Probe::sameTarget(a.ioSettings.target, target) && a.ioSettings.configurationGeneration == generation && !(a.ioSettings.raw[7] & ~0xFu) &&
-                Probe::fresh(io, target, now, prerequisites.maxAgeUs) && io.value.rawInputs == 0;
-            uint64_t earliest = io.observedEarliestUs, latest = io.observedLatestUs;
-            for (const auto& e : a.ioSettings.provenance) {
-                if (!e.count) continue;
-                inhibited = inhibited && e.qualified && e.responseConfirmed && e.status &&
-                    evidenceAgeValid(e.attemptedUs, now, prerequisites.maxAgeUs);
-                if (e.attemptedUs < earliest) earliest = e.attemptedUs;
-                if (e.latestUs > latest) latest = e.latestUs;
-            }
-            bool passiveInputs = true;
-            for (uint8_t i = 0; i < 4; ++i)
-                passiveInputs = passiveInputs && a.inputWiring[i] == InputWiring::UNCONNECTED &&
-                    a.ioSettings.raw[8 + i] <= 3;
-            inhibited = inhibited && passiveInputs;
+            const auto passive = passiveInputEvidence(a, target, generation, now, prerequisites.maxAgeUs);
+            bool inhibited = passive.held;
+            uint64_t earliest = passive.earliestUs, latest = passive.latestUs;
             const auto check = settingsInputFacts(a, IoPurpose::SEGMENT, prerequisites, now);
             if (check.result == SettingsInputs::PERMITTED) {
                 inhibited = true;
                 earliest = prerequisites.ioEarliestUs; latest = prerequisites.ioLatestUs;
-            } else if (!inhibited && stopped && (!passiveInputs || anySettingsRecord(a, IoPurpose::SEGMENT)))
+            } else if (!inhibited && stopped && (!passive.inputs || anySettingsRecord(a, IoPurpose::SEGMENT)))
                 noteSettingsRefusal(a, check, IoPurpose::SEGMENT);
             prerequisites.externalTriggerInhibitedQualified = inhibited;
             prerequisites.triggerTarget = target; prerequisites.triggerConfigurationGeneration = generation;
@@ -5671,9 +5661,7 @@ MotorControlRS::Status installHomeQualification(const ESS::HomePrerequisites& su
     using namespace MotorControlRS;
     if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
     App& a = *app;
-    if (a.owner.active() || a.owner.pending() || a.owner.recovering() || a.owner.configurationOwned() ||
-        a.owner.commissioningOwned() || a.discovery.owned || a.serial.configuring || a.serial.blocked ||
-        axisReserved(a) || reading(a) || acting(a))
+    if (!qualificationIdle(a))
         return Status(Err::INVALID_CONFIG, static_cast<int32_t>(Probe::Action::BUSY), "home qualification requires idle application");
     auto checked = supplied;
     if (!homeReadiness(a, checked, uart.sample()))

@@ -131,6 +131,28 @@ void safeFilterAndGuards() {
     for (unsigned i = 0; i < 100; ++i) step();
     assert(Serial.output.find("\"type\":\"tuning\"") != std::string::npos && hardware.writes == writes + 2);
 }
+// The passive path needs every fact; without it, an asserted input or an
+// unconfirmed I/O settings step is an unnamed core refusal, and no frame is sent.
+void passiveTuningInputs() {
+    baseline(); const auto writes = hardware.writes;
+    auto& io = app->stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
+    Probe::SettingsRefusal refusal; uint32_t untouched = 99;
+    auto request = filter();
+    io.value.rawInputs = 1;
+    assert(host(app).startDriver(app, 4, 1, ESS::DriverKind::UPDATE, request, untouched) == Probe::Action::INVALID);
+    assert(!copySettingsRefusal(refusal) && untouched == 99);
+    io.value.rawInputs = 0; app->ioSettings.provenance[1].responseConfirmed = false;
+    assert(host(app).startDriver(app, 4, 1, ESS::DriverKind::UPDATE, request, untouched) == Probe::Action::INVALID);
+    assert(!copySettingsRefusal(refusal) && untouched == 99 && hardware.writes == writes);
+    app->ioSettings.provenance[1].responseConfirmed = true;
+    // The admitted window spans the I/O settings read and the later input-level sample.
+    assert(app->ioSettings.provenance[0].attemptedUs < io.observedEarliestUs);
+    uint32_t id = 0;
+    assert(host(app).startDriver(app, 4, 1, ESS::DriverKind::UPDATE, request, id) == Probe::Action::OK);
+    const auto& p = findRecord(*app, id)->driver.prerequisites;
+    assert(p.tuningEffectsQualifiedFields == request.fields && p.tuningEarliestUs == app->ioSettings.provenance[0].attemptedUs &&
+           p.tuningLatestUs == io.observedLatestUs);
+}
 void failuresAndRecovery() {
     baseline(); auto request = filter(); uint32_t id = 0;
     assert(host(app).startDriver(app, 6, 1, ESS::DriverKind::UPDATE, request, id) == Probe::Action::OK);
@@ -419,7 +441,7 @@ void failedRefreshPreservesBaseline() {
 }
 } // namespace
 int main() {
-    readsAndChangedCompletion(); safeFilterAndGuards(); failuresAndRecovery(); alarmThresholdExperiment();
+    readsAndChangedCompletion(); safeFilterAndGuards(); passiveTuningInputs(); failuresAndRecovery(); alarmThresholdExperiment();
     failedRefreshPreservesBaseline(); measuredFilterSet(); thresholdCall(); gainRowsAndExactRestore(); collisionRows(); encoderRow(); pulseFilterRows(); candidatesBounds(); thresholdRestoreNeedsCall();
     if (app) { app->~App(); std::free(app); app = nullptr; }
 }
