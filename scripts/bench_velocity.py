@@ -99,6 +99,11 @@ CASES = {
                 assertion="PIN change during a held run"),
     "PV3": dict(kind="pv-edge", levels=["drive-reported"], uses=[("x0", "pv"), ("x1", "pin0"), ("x2", "pin1"), ("x3", "deadman")],
                 layout="pv2-deadman", assertion="edge mode: width 50 then the prepared stop after 1 s; width 3000; what ends a run"),
+    # PV3n (wired bench 21 phase D, promoted image): R6 with record 2 = -30 rpm.
+    "PV3n": dict(kind="deadman-pv", rpm=-30, levels=["drive-reported"],
+                 uses=[("x0", "pv"), ("x1", "pin0"), ("x2", "pin1"), ("x3", "deadman")], layout="pv2-deadman",
+                 assertion="an edge PV run (0x0051 = 1) of record 2 at -30 rpm (0xFFE2) runs negative and stops at the "
+                           "dead-man lapse before the prepared stop at 2 s"),
     # PV4 (wired bench 21, signed candidate image): the negative PV word through the ordinary setter.
     "PV4": dict(kind="pv-signed", levels=["drive-reported"], uses=[("x0", "pv"), ("x1", "pin0"), ("x2", "pin1"),
                                                                     ("x3", "deadman")], layout="pv2-deadman",
@@ -773,13 +778,14 @@ def pv_reads(live, record, mapping_x3="unknown"):
     live.read_state(live.address)
 
 
-def case_r6(live, out_key="R6"):
+def case_r6(live, rpm=30):
+    """R6 (and PV3n with ``rpm`` -30): an edge PV run of record 2 ended by the dead-man lapse at 0.5 s."""
     write_field(live, "drive.interruption", 1)
     set_layout(live, "pv2-deadman")
     trials = []
     try:
         deadman_on(live)
-        set_pv_record(live, 2, 30)
+        set_pv_record(live, 2, rpm & 0xFFFF)
         live.record["selection"] = {"outputs": [*PIN_OUTPUTS[:2], DEADMAN_OUTPUT], "trigger": "mosfet1"}
         select_pins(live, 2, 2)
         pv_reads(live, 2, "recorded")
@@ -1199,7 +1205,7 @@ def run_cases(live, args, cases):
             elif kind == "deadman-jog":
                 detail["cases"][cid] = case_r5(live)
             elif kind == "deadman-pv":
-                detail["cases"][cid] = case_r6(live)
+                detail["cases"][cid] = case_r6(live, case.get("rpm", 30))
             elif kind == "regression15":
                 detail["cases"][cid] = case_g2(live)
             elif kind == "ramps":
@@ -1319,6 +1325,8 @@ def case_verdicts(run, cid, detail, error):
             r = t.get("result") or {}
             ok = not t.get("refused") and r.get("completion") == "velocity_stopped" and not (t.get("settle") or {}).get("moving")
             ok = ok and (deadman_before_width(t) if kind == "deadman-jog" else stopped_before_stop(t))
+            if kind == "deadman-pv":  # The run moves in the stored speed's direction (PV3n: negative).
+                ok = ok and (r.get("position_change") or 0) * case.get("rpm", 30) > 0
             note = "%s; outcome %s completion %s change %s; lapse at %s s; prepared stop %s" % (
                 t.get("refused") or "armed", r.get("outcome"), r.get("completion"), r.get("position_change"),
                 (t.get("lapse") or {}).get("lapse_at_s"), (t.get("stop_sent") or {}).get("at_s"))
@@ -1446,7 +1454,7 @@ def plan(args, baseline, facts_):
         write_list.append({"drive": address, "key": "io.input-polarity", "index": None, "candidate": 8})
     for key in ("jog.speed", "jog.acceleration", "jog.deceleration"):
         write_list.append({"drive": address, "key": key, "index": None, "candidate": 30})
-    if {"R6", "PV1", "PV3", "G2", "PV4"} & set(args.cases):
+    if {"R6", "PV1", "PV3", "G2", "PV4", "PV3n"} & set(args.cases):
         write_list.append({"drive": address, "key": "drive.interruption", "index": None, "candidate": 1})
         for n in range(1, 9):
             write_list.append({"drive": address, "key": "records.speed.speed", "index": n, "candidate": pv_speed(n)})

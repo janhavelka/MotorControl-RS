@@ -262,9 +262,37 @@ class SignedTest(unittest.TestCase):
         self.assertIsNotNone(pt.evidence_problem(Args))  # B1 used 18648 of 20000 records on two drives.
         Args.evidence_records, Args.evidence_mib = 40000, 32
         self.assertIsNone(pt.evidence_problem(Args))
-        Args.cases = ["P1"]
+        Args.drives, Args.cases = [1], ["P11", "P2r", "P3s"]
+        self.assertIsNone(pt.evidence_problem(Args))  # One table and eight runs: about 24000 records.
+        Args.cases = ["P9s", "P3s"]
+        self.assertIsNotNone(pt.evidence_problem(Args))  # Three tables and 8 x 3 runs: about 72000 records.
+        Args.evidence_records, Args.evidence_mib = 100000, 64
+        self.assertIsNone(pt.evidence_problem(Args))
+        Args.cases = ["P5"]
         Args.evidence_records = 2
-        self.assertIsNone(pt.evidence_problem(Args))  # Only the per-drive B1/W0b/W0c loop is estimated.
+        self.assertIsNone(pt.evidence_problem(Args))  # Held, stop, regression and refusal cases are not estimated.
+
+    def test_signed_tables(self):
+        self.assertEqual(pt.CASES["P11"]["tables"], {1: {"step": -400, "rpm": 60}})
+        self.assertEqual(pt.CASES["P9s"]["tables"][2], {"step": -400, "rpm": 90})
+        self.assertEqual(pt.CASES["P9s"]["sentinels"], {1: -1500, 2: 1500, 4: -1500})
+        self.assertEqual(pt.CASES["P3s"]["sources"], ("P11", "P9s"))
+        for case in ("P11", "P9s"):  # No table row equals its drive's sentinel.
+            for address, row in pt.CASES[case]["tables"].items():
+                sentinel = pt.CASES[case]["sentinels"][address]
+                self.assertNotIn(sentinel, [row["step"] * n for n in range(1, 9)])
+                self.assertTrue(all(abs(row["step"] * n) <= pt.REL_BOUND for n in range(1, 9)))
+
+    def test_sentinel_moves(self):
+        def trial(record, changes, sentinels=None, repeat=False):
+            return {"record": record, "members": list(changes), "repeat": repeat, "sentinels": sentinels or {},
+                    "results": {a: {"position_change": c} for a, c in changes.items()}}
+        signed = {1: -1500, 2: 1500, 4: -1500}
+        self.assertEqual(pt.sentinel_moves([trial(3, {1: 1200, 2: -1200, 4: 900}, signed)]), [])
+        self.assertEqual(pt.sentinel_moves([trial(3, {1: 1200, 2: 1501, 4: 900}, signed)]), ["record 3 drive 2 moved +1501"])
+        self.assertEqual(pt.sentinel_moves([trial(2, {1: -1499}, {1: -1500})]), ["record 2 drive 1 moved -1499"])
+        self.assertEqual(pt.sentinel_moves([trial(2, {1: 100})]), ["record 2 drive 1 moved +100"])  # P3: +100.
+        self.assertEqual(pt.sentinel_moves([trial(2, {1: 100}, repeat=True)]), [])
 
     def test_cases(self):
         self.assertEqual(pt.CASES["W0b"]["record1"], (-200, 60))

@@ -151,6 +151,28 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(vel.PV4_SPEEDS, (-30, 30))
         self.assertEqual(-30 & 0xFFFF, 0xFFE2)
 
+    def test_pv3n_direction(self):
+        self.assertEqual(vel.CASES["PV3n"]["rpm"], -30)
+        self.assertEqual(vel.CASES["PV3n"]["kind"], vel.CASES["R6"]["kind"])
+        on = 10_000_000
+
+        def detail(change):
+            return {"cases": {"PV3n": {"trials": [{
+                "on_us": on, "stop_sent": {"at_s": 2.0}, "settle": {},
+                "result": {"outcome": "attributed", "completion": "velocity_stopped", "position_change": change},
+                "timeline": [{"change": change, "reply_us": on + 700_000}]}]}}}
+
+        class Run:
+            def __init__(self):
+                self.verdicts = []
+
+            def verdict(self, cid, level, verdict, note, evidence):
+                self.verdicts.append(verdict)
+        for change, want in ((-300, "PASS"), (300, "FAIL")):
+            run = Run()
+            vel.case_verdicts(run, "PV3n", detail(change), None)
+            self.assertEqual(run.verdicts, [want], change)
+
     def test_abort_rules(self):
         self.assertIn("alarm", vel.abort_problem({"alarm": 5}))
         self.assertIn("slope", vel.abort_problem({"verdict": ("FAIL", "slope 10 /s")}))

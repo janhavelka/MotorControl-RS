@@ -74,7 +74,7 @@ FOLDER_SCENARIOS = {
               'read-state positions (window mode, bound, preflight, live budget, travel guard), stored auxiliary per '
               'case through home auxiliary, the homing words staged by each home; restoration from the baseline',
     'pt-segments': 'wired bench 13: PT records (--cases P1, P2r, P3, P5, P8, P9, P10, P12; the recorded W0a and P2 '
-                   'need images A and C) on one drive (--address) or 1, 2, 4: X0 = 12 (mosfet1), X1-X3 = PIN0-PIN2 '
+                   'need images A and C; wired bench 21: B1, W0b, W0c, P11, P9s, P3s) on one drive (--address) or 1, 2, 4: X0 = 12 (mosfet1), X1-X3 = PIN0-PIN2 '
                    '(relay2, relay1, mosfet2) with read-back, record targets through the promoted setter, PIN selection '
                    'through the interlock with named selection members, arm segment (relative), the firmware trigger, '
                    'path guard and prepared stop; restoration from the baseline',
@@ -647,6 +647,12 @@ def _folder_arguments(parser, args):
             parser.error('pt-segments runs on drives 1, 2 and 4')
         if set(args.cases) - {'W0a', 'W0b'} and int(args.image_level) < 13:
             parser.error('the D10-path cases need the promoted image (--image-level 13)')
+        if {'P11', 'P9s', 'P3s'} & set(args.cases) and int(args.image_level) < 21:
+            parser.error('P11, P9s and P3s need the promoted signed image (--image-level 21)')
+        if 'P11' in args.cases and (args.address != 1 or set(args.drives or ()) - {1}):
+            parser.error('P11 runs its -400*N table on drive 1 (--address 1)')
+        if 'P3s' in args.cases and not {'P11', 'P9s'} & set(args.cases):
+            parser.error('P3s checks the P11 and P9s runs of the same session')
         if 'W0a' in args.cases and int(args.image_level) >= 13:
             parser.error('W0a runs on the experimental image (--image-level 12)')
     if args.scenario == 'velocity-jog-pv':

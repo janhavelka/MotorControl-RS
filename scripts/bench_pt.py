@@ -101,6 +101,17 @@ CASES = {
     "P12": dict(kind="ceiling", levels=["sent"], assertion="a record at 2500 rpm refuses the arm before any frame or pulse"),
     # Wired bench 14's first flash carries prompt 13's post-audit changes (image F):
     # one PT record still runs, and a trigger whose PIN hold ends too early refuses.
+    # Wired bench 21 phase D (promoted signed image): negative tables, records 9-16
+    # as signed sentinels at 15 rpm that no run may execute.
+    "P11": dict(kind="table", mode=0, tables={1: {"step": -400, "rpm": 60}}, sentinels={1: -1500},
+                levels=["drive-reported"], assertion="drive 1 records 1-8 = -400*N at 60 rpm, relative: each moves its own "
+                                                     "target within +-2"),
+    "P9s": dict(kind="group", mode=0, tables={1: {"step": 400, "rpm": 60}, 2: {"step": -400, "rpm": 90},
+                                              4: {"step": 300, "rpm": 120}},
+                sentinels={1: -1500, 2: 1500, 4: -1500}, levels=["drive-reported"],
+                assertion="records 1-8 on 1, 2, 4 at once (drive 2 at -400*N, 90 rpm) reach each drive's own table"),
+    "P3s": dict(kind="sentinel", sources=("P11", "P9s"), levels=["drive-reported"],
+                assertion="no record 9-16 sentinel (-1500 on 1 and 4, +1500 on 2, 15 rpm) executes in P11/P9s"),
     "G1": dict(kind="regression", record=2, levels=["drive-reported", "sent"],
                assertion="record 2 runs +800 once; a trigger whose PIN0 hold ends before the 3000 ms pulse plus 50 ms "
                          "refuses before the ON"),
@@ -282,6 +293,21 @@ def fallback_gate(targets: dict, position: int, mode: int) -> str | None:
         return problem
     short = [n for n in range(1, 9) if abs(endpoints(targets, position, mode)[n] - position) < 200]
     return "records %s move less than 200" % short if short else None
+
+
+def sentinel_moves(trials) -> list:
+    """Members whose run moved their records 9-16 sentinel (the trial's
+    ``sentinels`` by address, +100 by default) within the endpoint tolerance."""
+    bad = []
+    for t in trials:
+        if t.get("repeat"):
+            continue
+        for address in t.get("members", []):
+            r = (t.get("results") or {}).get(address) or {}
+            change, sentinel = r.get("position_change"), (t.get("sentinels") or {}).get(address, 100)
+            if change is not None and abs(change - sentinel) <= ENDPOINT_TOLERANCE:
+                bad.append("record %s drive %s moved %+d" % (t.get("record"), address, change))
+    return bad
 
 
 def run_verdict(run: dict) -> tuple:
@@ -540,16 +566,23 @@ RECORD_BYTES = 700           # About 600 bytes per session record were measured.
 
 
 def evidence_problem(args) -> str | None:
-    """Why the session evidence limits cannot hold the B1/W0b/W0c drive loop, or None."""
+    """Why the session evidence limits cannot hold the B1/W0b/W0c drive loop and
+    the table and group cases (one table per drive and case, one trial per member
+    and record), or None. Other cases are not estimated."""
     loop = [c for c in args.cases if CASES[c]["kind"] in ("deadman", "signed")]
-    if not loop:
+    tables = [c for c in args.cases if CASES[c]["kind"] in ("table", "group")]
+    if not loop and not tables:
         return None
     drives = len(set(args.drives or [args.address]))
-    need = drives * (DRIVE_TABLE_RECORDS + len(loop) * DRIVE_TRIAL_RECORDS)
+    need = drives * (DRIVE_TABLE_RECORDS + len(loop) * DRIVE_TRIAL_RECORDS) if loop else 0
+    for c in tables:
+        members = len(DRIVES) if CASES[c]["kind"] == "group" else 1
+        runs = 8 + (1 if CASES[c].get("repeat") else 0)
+        need += members * (DRIVE_TABLE_RECORDS + runs * DRIVE_TRIAL_RECORDS)
     if need > args.evidence_records or need * RECORD_BYTES > args.evidence_mib * 1024 * 1024:
-        return ("%s on %d drive(s) needs about %d evidence records (%.1f MiB); the limits are %d records and %d MiB: "
-                "run fewer drives per session or raise --evidence-records/--evidence-mib" %
-                ("/".join(loop), drives, need, need * RECORD_BYTES / 1048576, args.evidence_records, args.evidence_mib))
+        return ("%s needs about %d evidence records (%.1f MiB); the limits are %d records and %d MiB: "
+                "run fewer drives or cases per session or raise --evidence-records/--evidence-mib" %
+                ("/".join(loop + tables), need, need * RECORD_BYTES / 1048576, args.evidence_records, args.evidence_mib))
     return None
 
 
@@ -749,14 +782,15 @@ def w0a(live, address, out):
     return out
 
 
-def setup_table(live, address, mode, layout="pin3", record1=None):
+def setup_table(live, address, mode, layout="pin3", record1=None, table=None, sentinel=100):
     """D10 path tables: records 1-8 = step*N at the drive's speed (promoted setter);
-    records 9-16 keep W0's +100 at 15 rpm (read and checked); 0x0050; layout.
-    ``record1`` = (target, rpm) replaces record 1's table row (B1)."""
-    table = TABLES[address]
+    records 9-16 = ``sentinel`` at 15 rpm (W0's +100 by default; read and checked);
+    0x0050; layout. ``record1`` = (target, rpm) replaces record 1's table row (B1);
+    ``table`` replaces the drive's TABLES row (P11, P9s)."""
+    table = table or TABLES[address]
     before = read_records(live, address)
     for n in range(1, 17):
-        target = table["step"] * n if n <= 8 else 100
+        target = table["step"] * n if n <= 8 else sentinel
         rpm = table["rpm"] if n <= 8 else W0_OTHER_RPM
         if n == 1 and record1:
             target, rpm = record1
@@ -1024,7 +1058,8 @@ def run_cases(live, args, cases):
                 out["trials"].append(trial)
                 w0a(live, address, trial)
         elif kind == "table":
-            setup_table(live, args.address, case["mode"])
+            setup_table(live, args.address, case["mode"], table=(case.get("tables") or {}).get(args.address),
+                        sentinel=(case.get("sentinels") or {}).get(args.address, 100))
             try:
                 if case["mode"] == 1:
                     out["approach"] = move_near_zero(live, [args.address])
@@ -1032,7 +1067,8 @@ def run_cases(live, args, cases):
             finally:
                 restore_layout(live, args.address)
         elif kind == "sentinel":
-            out["trials"] = [t for c in ("P1", "P2") for t in (detail["cases"].get(c) or {}).get("trials", [])]
+            out["trials"] = [dict(t, sentinels=CASES[c].get("sentinels") or {}) for c in case.get("sources", ("P1", "P2"))
+                             for t in (detail["cases"].get(c) or {}).get("trials", [])]
         elif kind == "held":
             setup_table(live, args.address, 0)
             try:
@@ -1052,7 +1088,8 @@ def run_cases(live, args, cases):
                 restore_layout(live, args.address)
         elif kind in ("group", "group-stop"):
             for address in DRIVES:
-                setup_table(live, address, 0)
+                setup_table(live, address, 0, table=(case.get("tables") or {}).get(address),
+                            sentinel=(case.get("sentinels") or {}).get(address, 100))
             try:
                 if kind == "group":
                     run_group(live, range(1, 9), out["trials"])
@@ -1130,15 +1167,9 @@ def case_verdicts(run, cid, detail, error):
                                                               for t, v in zip(trials, values)), ["pt.json"])
         return
     if kind == "sentinel":
-        bad = []
-        for t in trials:
-            r = (t.get("results") or {}).get(t["members"][0]) or {}
-            change = r.get("position_change")
-            if change is not None and not t.get("repeat") and abs(change - 100) <= ENDPOINT_TOLERANCE:
-                bad.append(t["record"])
+        bad = sentinel_moves(trials)
         run.verdict(cid, "drive-reported", "FAIL" if bad else "PASS",
-                    "records %s moved +100 (sentinel)" % bad if bad else "%d runs, no +100 sentinel move" % len(trials),
-                    ["pt.json"])
+                    "sentinel moves: %s" % "; ".join(bad) if bad else "%d runs, no sentinel move" % len(trials), ["pt.json"])
         return
     if kind == "held":
         t = trials[0]
@@ -1188,7 +1219,7 @@ def case_verdicts(run, cid, detail, error):
 
 def plan(args, baseline, facts):
     """Scenario-record fields of one pt-segments run (bench step 1), before any port access."""
-    drives = sorted(set(args.drives or [args.address]) | (set(DRIVES) if {"P9", "P10"} & set(args.cases) else set()))
+    drives = sorted(set(args.drives or [args.address]) | (set(DRIVES) if {"P9", "P10", "P9s"} & set(args.cases) else set()))
     write_list, left = [], []
     for address in drives:
         for terminal in records.TERMINALS:
@@ -1213,7 +1244,7 @@ def plan(args, baseline, facts):
              for c in args.cases]
     commands = ["io read, read config, read state of 1, 2, 4 (baseline I/O words required)",
                 "W0 image: driver experiment pair FIRST W0 W1 per record (X0 not 12), segment position N set speed V",
-                "production image: segment position N set target V (promoted, non-negative, order 0), speed, driver set "
+                "production image: segment position N set target V (promoted, order 0; signed since wired bench 21), speed, driver set "
                 "position-mode, io set x1 14 / x2 15 / x0 12 / x3 16 with ASSIGN facts, each read back",
                 "per trial: selection-consequence check over records 1-16; interlocked bench on of the PIN outputs (named "
                 "selection members); 60 ms; read state shows the PIN levels; driver read, read config, segment position N "
@@ -1225,6 +1256,8 @@ def plan(args, baseline, facts):
                 "W0b/W0c pt2-deadman (signed candidate image, base commit and patch hash in the commit field): record 1 "
                 "= -200 at 60 rpm, then -70000 at 300 rpm, segment position 1 set target V (FC10 [0xFFFF,0xFF38], "
                 "[0xFFFE,0xEE90]); the dead-man renewed for the whole run; the signed path guard -> stop fast",
+                "P11/P9s (promoted signed image): drive 1 -400*N at 60 rpm (P11), or +400*N, drive 2 -400*N at 90 rpm "
+                "and drive 4 +300*N (P9s); records 9-16 = -1500 (1, 4) or +1500 (2) at 15 rpm as sentinels (P3s)",
                 "relative runs: serial absolute move back to the trial start (300 rpm)",
                 "restoration: layout back (x0 first), then the plan: records, position mode, profile words"]
     bounds = {"subdivision": SUBDIVISION, "record_rpm_max": MAX_RPM, "relative_bound": REL_BOUND, "absolute_bound": ABS_BOUND,
