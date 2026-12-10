@@ -1,13 +1,13 @@
 # Implementation prompts
 
-Status reviewed 8 December 2026. Each set README owns its stage status and
+Status reviewed 10 December 2026. Each set README owns its stage status and
 entry gates. Run active instructions only; finished and superseded prompts are
 in the [archive](../archive/README.md).
 
 | Set | Current state | Remaining work |
 | --- | --- | --- |
-| [ESS wired bench](ess_wired_bench/README.md) | Prompts 01-20 have run; several hold open cases (status in its README). 21 added 8 December | 21 (signed stored PT targets and PV speeds, ready now), open cases, owner decisions and the deferred-to-owner table. It owns the hardware work of the superseded standalone and multi-drive stages. |
-| [Standalone ESS](standalone/README.md) | 01-05 and 14-16 complete; 06, 07, 10 and 11 superseded; all twelve archived. 18 and 19 added 8 December | 18 (application API, ready now), 17, 09, 12, 08, 13, then 19 (next release) |
+| [ESS wired bench](ess_wired_bench/README.md) | Prompts 01-21 have run; several hold open cases (status in its README). 21 complete on 10 December | Open cases, owner decisions and the deferred-to-owner table. It owns the hardware work of the superseded standalone and multi-drive stages. |
+| [Standalone ESS](standalone/README.md) | 01-05, 13 and 14-18 complete; 06, 07, 10 and 11 superseded; fourteen archived. 09 and 12 PARTIAL, 08 BLOCKED on a shaft instrument ([closeout](../reports/2026-12-10_standalone_closeout.md)) | 09 (F9/E5 and adapter items need no analyzer), then 19 (next release, needs the owner's release instruction); 08 and 12's S2 work wait for hardware |
 | [ESS multi-drive](ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded; all [archived](../archive/prompts/ess_multi_drive/README.md) | Broadcast only: 07 waits for its trial route; 03 is NOT APPLICABLE while broadcast is NO-GO |
 | [Lichuan shared integration](../archive/prompts/lichuan_shared/README.md) | Both stages complete; archived | None |
 | [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | 01-11 SOFTWARE COMPLETE; archived | 12A first contact needs a Lichuan fixture. The 12B software closeout can run now; its physical items need a fixture. |

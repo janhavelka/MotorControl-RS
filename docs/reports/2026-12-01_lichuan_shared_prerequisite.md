@@ -85,7 +85,7 @@ owner admission and explicit result release. ESS operations use the checked
 `copyActionEvidence` helper. A second implemented caller can establish which
 target, event, arithmetic and serial tuple rules to share during the
 [profile integration stage](../archive/prompts/lichuan_shared/02_profile_integration_contract.md).
-The remaining ESS maintenance is tracked in [standalone 17](../prompts/standalone/17_application_cleanup.md).
+The remaining ESS maintenance is tracked in [standalone 17](../archive/prompts/standalone/17_application_cleanup.md).
 
 Neither family has an installed public header or named operation ledger yet.
 LC57BK stage 01 delivers its ledger and coverage checker. TL57 stage 01

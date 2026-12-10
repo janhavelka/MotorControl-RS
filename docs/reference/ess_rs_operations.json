@@ -1368,7 +1368,7 @@
         ],
         "reason": "Zero words staged within 0x0031/6 and position read 0 after homing (method 35/33/34). Wired bench 10 E1 (drive 4): method 35 with auxiliary 6 staged +500 [0,500] and -500 [65535,65036] at 0x0019 = 0 and the coordinate read +500 and -500; R10 production regression on the production image. Wired bench 12 (drive 1, method 20, emulated origin): auxiliary 0-11 with offset 0 and +-2000 through the ordinary home route; end coordinates per choice in the report."
       },
-      "reason": "Zero offset, and a nonzero signed offset within +-0x0FFFFFFF under the `offset` home fact at 0x0019 = 0, staged high word first in the exact 0x0031/6 window through the home route. Method 35: auxiliary 7 (zero) or 6 (end = offset). Moving methods (wired bench 12): every auxiliary choice 0-11; 0/6 end at the offset, 1/7 at zero, 2/8 at -offset (checked), 3-5/9-11 publish the observed coordinate. In progress: order 1 (prompt 17) and the standalone 0x0035/2 form stay refused."
+      "reason": "Zero offset, and a nonzero signed offset within +-0x0FFFFFFF under the `offset` home fact at 0x0019 = 0, staged high word first in the exact 0x0031/6 window through the home route. Method 35: auxiliary 7 (zero) or 6 (end = offset). Moving methods (wired bench 12): every auxiliary choice 0-11; 0/6 end at the offset, 1/7 at zero, 2/8 at -offset (checked), 3-5/9-11 publish the observed coordinate. In progress: order 1 (an open decision, see the homing_nonzero_offset gap) and the standalone 0x0035/2 form stay refused."
     },
     {
       "id": "homing_parameter_read",
@@ -2740,14 +2740,16 @@
         ]
       },
       "hardware": {
-        "state": "NOT_RUN",
+        "state": "PASS",
         "evidence": [
           "docs/ess_communication.md",
           "docs/reports/2026-11-19_wired_bench_17_communication_and_persistence.md",
           "docs/reports/2026-12-05_owner_session_2.md",
-          "docs/reports/2026-12-07_bus_faults.md"
+          "docs/reports/2026-12-07_bus_faults.md",
+          "docs/reports/2026-12-09_owner_session_3.md",
+          "docs/reports/2026-12-10_owner_session_4.md"
         ],
-        "reason": "Begin needs the operator's stated facts (communication qualification install, wired bench 17); without them it is refused before TX (measured on image T, 19 November 2026: unavailable, runner frame count unchanged). Baud with the owner present (0x4EEA/0x0029): C1 (5 December 2026) an unsaved 38400 on drive 2 was lost at the power cycle; C2 38400 on drive 2 alone failed (its replies 1.3 ms after TX end were refused EARLY_REPLY by the 1750 us gap, and the mixed-speed bus caused stray bytes and RX errors), and drive 2 was routed back with the fixture-only unconfirmed route. 7 December 2026 (image R, D17 first-reply gap): drives 1, 2 and 4 changed to 38400 8N1 at one power cycle through the ordinary session with the save inside it, then probes, tables and velocity runs passed and the same route brought them back; ten-minute soaks with all three drives at 115200, 38400, 19200 and 9600 8N1 had 0 failed frames and 0 RX errors. Address changes (D1, D2, DIP) and the 8N2, 8E1 and 8O1 formats are NOT RUN, so the record group stays NOT_RUN."
+        "reason": "Begin needs the operator's stated facts (communication qualification install, wired bench 17); without them it is refused before TX (measured on image T, 19 November 2026: unavailable, runner frame count unchanged). Baud with the owner present (0x4EEA/0x0029): C1 (5 December 2026) an unsaved 38400 on drive 2 was lost at the power cycle; C2 38400 on drive 2 alone failed (its replies 1.3 ms after TX end were refused EARLY_REPLY by the 1750 us gap, and the mixed-speed bus caused stray bytes and RX errors), and drive 2 was routed back with the fixture-only unconfirmed route. 7 December 2026 (image R, D17 first-reply gap): drives 1, 2 and 4 changed to 38400 8N1 at one power cycle through the ordinary session with the save inside it, then probes, tables and velocity runs passed and the same route brought them back; ten-minute soaks with all three drives at 115200, 38400, 19200 and 9600 8N1 had 0 failed frames and 0 RX errors. 9 December 2026 (image T, D20 first-reply gap): 115200 8E1 on drives 1, 2 and 4. 10 December 2026 (image T): 8O1, 8N2 and the route back to 8N1 on drives 1, 2 and 4, and drive 2 to custom address 20 with SW2-SW5 OFF and back to DIP 2 with custom node 0 (D1, D2); the address write is echoed at the old address and takes effect at the restart. Discovery at foreign tuples (S3) stays incomplete; other models, firmware and tuples are not run."
       },
       "reason": "Single typed FC06 with exact before/requested contexts, explicit bounded confirmation, no write replay/save/restart. Address acknowledgement/activation remains unresolved; the DIP fact states that SW2-SW5 go OFF before the activation restart, and a custom address needs an explicit save. Baud/format require restart; a baud change also needs a save (C1, 5 December 2026), and the format save requirement is untested.",
       "choices": [
@@ -3168,7 +3170,7 @@
       ],
       "owner": "12",
       "disposition": "PARTIAL",
-      "reason": "Method 35 with auxiliary 6 (wired bench 10) and every moving method with auxiliary 0-11 (wired bench 12) at order 0 are implemented and ran on drive 1 (method 20). Order 1 and the standalone 0x0035/2 form remain refused (order 1 waits for prompt 17)."
+      "reason": "Method 35 with auxiliary 6 (wired bench 10) and every moving method with auxiliary 0-11 (wired bench 12) at order 0 are implemented and ran on drive 1 (method 20). Order 1 and the standalone 0x0035/2 form remain refused. Order 1 is an open decision: after a save and restart drive 1 reported its position words low word first (owner session 2, 5 December 2026); writes at order 1 after a restart are not witnessed."
     },
     {
       "id": "earlier_collision_access",

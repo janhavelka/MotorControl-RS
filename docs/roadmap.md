@@ -71,19 +71,20 @@ bench without the owner.
 | Block | Prompts | State |
 | --- | --- | --- |
 | 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Done (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; promoted; on the promoted image P11, P9s, P3s and PV3n PASS |
-| 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Software complete; bench G2 waits for the bench to return to baseline after the owner's attended session |
-| 3. Cleanup and complexity reviews | [Standalone 17](prompts/standalone/17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | After block 2 |
+| 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Done (10 December 2026): software complete; bench G2 PASS on image U (`3b4fb17`) |
+| 3. Cleanup and complexity reviews | [Standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | 17 done (10 December 2026, image Q regression PASS); R-13 diagnostics and skipped cleanups are backlog items; the period reviews remain |
 | 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |
 | 5. Transport timing, platforms, shaft measurement | [Standalone 09](prompts/standalone/09_transport_timing.md), [12](prompts/standalone/12_platforms.md), [08](prompts/standalone/08_motion_measurement.md) | 09's FC03 exception route is done and 12's flash-read check (Q15) was not reproduced (10 December); 09's F9/E5 and adapter items remain; 08 is blocked on a shaft instrument; the rest needs an analyzer, S2 hardware or a shaft instrument |
 | 6. Broadcast | [Multi-drive 07 and 03](prompts/ess_multi_drive/README.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
-| 7. Closeout and next release | [Standalone 13](prompts/standalone/13_closeout.md), then [19](prompts/standalone/19_release.md) | After blocks 1-3; the tag needs the owner's release instruction |
+| 7. Closeout and next release | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](prompts/standalone/19_release.md) | 13 done (10 December 2026); 19 is next and the tag needs the owner's release instruction |
 | 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout is ready; 12A and physical items need a fixture |
 | 9. Lichuan TLO57R / TLC57R | [Stages 07-12](prompts/lichuan_tl57_rs485/README.md) | Software stages are ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
-Block 1 removed the "non-negative stored PT targets" limit on 10 December
-2026; its promoted-image cases finish it. Block 2's software is done;
-its bench G2 run follows the owner's attended session.
+Blocks 1 and 2 finished on 10 December 2026: block 1 removed the
+"non-negative stored PT targets" limit, and block 2's bench G2 passed on image
+U. The [standalone closeout](reports/2026-12-10_standalone_closeout.md) lists
+what remains before the next release.
 
 ### Lichuan profiles
 

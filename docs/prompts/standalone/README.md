@@ -1,17 +1,19 @@
 # Standalone ESS completion and qualification
 
-Prepared 2026-10-23; status reviewed 2026-12-10. **Stages 01, 02, 03, 04, 05,
-14, 15 and 16 are COMPLETE; 06, 07, 10 and 11 are SUPERSEDED. All twelve are
-[archived](../../archive/README.md#archived-instructions). 17 and 18 are COMPLETE.
-Stages 08, 09, 12, 13 and 19 remain.** Every open item of the archived stages has a row in the
+Prepared 2026-10-23; status reviewed 2026-12-10. **Stages 01-05 and 13-18 are
+COMPLETE; 06, 07, 10 and 11 are SUPERSEDED. Fourteen are
+[archived](../../archive/README.md#archived-instructions) (13 stays here until
+19 uses it). 09 and 12 are PARTIAL, 08 is BLOCKED and 19 is NOT STARTED.** The
+[closeout](../../reports/2026-12-10_standalone_closeout.md) traces every finding
+to its evidence or unmet dependency. Every open item of the archived stages has a row in the
 [backlog](../../backlog.md) or a case in the active
 [wired bench set](../ess_wired_bench/README.md).
 
 The [15 November revalidation](../../reports/2026-11-15_standalone_audit_revalidation.md)
 checks the old findings against current code; a historical finding is not
 proof that the defect still exists. N01, N02, N03, N04, N07 and the 28 switch
-methods (method 18 since stage 05) are implemented; N05 replacement evidence
-is a backlog item. The [delivery reports](../../reports/README.md) retain tests
+methods (method 18 since stage 05) are implemented; the N05 remainder (race without a
+fresh sample, staging isolation, completion witness) is a backlog item. The [delivery reports](../../reports/README.md) retain tests
 and CI evidence.
 
 Read the [audit](audit.md) and [execution contract](execution_contract.md) with
@@ -31,23 +33,21 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 
 ## Next work
 
-1. 17 is complete ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)).
-   Its five R-13 diagnostic findings and the skipped cleanups are backlog items.
-   The period B-D complexity reviews in the [unattended queue](../unattended_queue.md)
-   remain.
-2. [09](09_transport_timing.md): the FC03 exception route is done
+1. [09](09_transport_timing.md): the FC03 exception route is done
    ([report](../../reports/2026-12-10_standalone_09_exception_examples.md)).
-   The F9/E5 investigation and adapter fixes need no analyzer; electrical
-   claims need one.
+   The F9/E5 investigation (work item 4) and the adapter review (item 5) need
+   no analyzer; electrical claims and FC10 timing need one.
+2. [19: next release](19_release.md) can follow the
+   [closeout](../../reports/2026-12-10_standalone_closeout.md); it needs the
+   owner's release instruction before tagging.
 3. [12](12_platforms.md): Q15 was not reproduced on 10 December
    ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 S2
    claims need S2 hardware.
 4. [08](08_motion_measurement.md) is blocked on an independent shaft
    instrument and a mechanism ([disposition](../../reports/2026-12-10_standalone_08_disposition.md)
    names the minimum instrument).
-5. [13](13_closeout.md) reconciles every disposition after 17 and 18.
-6. [19: next release](19_release.md) follows 13 and needs the owner's release
-   instruction before tagging.
+5. The period B-D complexity reviews in the [unattended queue](../unattended_queue.md)
+   remain; 17's R-13 diagnostics and skipped cleanups are backlog items.
 
 ## Stage status
 
@@ -65,12 +65,12 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 10 | [Wire faults, communication and persistence](../../archive/prompts/standalone/10_faults_and_persistence.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 17 and 18 (owner sessions 4, 5 and 7 December) |
 | 11 | [USB saturation and renewed overnight qualification](../../archive/prompts/standalone/11_usb_and_overnight.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 18 and 20 (K1 8.53 h); HW-12 and Q13 are backlog items |
 | 12 | [S2/SDK and flash-read qualification](12_platforms.md) | Actual S2 hardware for UART claims; bench S3 in bootloader mode with esptool 5.3.0 | PARTIAL: Q15 flash read not reproduced on the bench S3 ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 needs S2 hardware |
-| 13 | [Coverage and release-scope reconciliation](13_closeout.md) | Every other stage has an explicit disposition, with rows for the N05 remainder and stage 14 | NOT STARTED |
+| 13 | [Coverage and release-scope reconciliation](13_closeout.md) | Every other stage has an explicit disposition, with rows for the N05 remainder and stage 14 | COMPLETE: counts recomputed from the checker and generated tables, every N/Q and retained runtime finding traced, FieldCore pin rechecked (still v1.0.0), 17 and 18 archived ([report](../../reports/2026-12-10_standalone_closeout.md)). Documentation only; no code or bench change |
 | 14 | [Delivered-software bench regression](../../archive/prompts/standalone/14_bench_regression.md) | Archived 2026-12-08 | COMPLETE: route matrix on [2 November](../../reports/2026-11-02_standalone_14_bench_regression.md) and [16 November](../../reports/2026-11-16_hil_regression.md), wired bench 01 and 20; HW-01 is a backlog item |
 | 15 | [Stop, recovery and result handling](../../reports/2026-11-15_standalone_15_stop_recovery.md) | Owner decision D1; original instructions [archived](../../archive/prompts/standalone/15_stop_recovery.md) | COMPLETE (software): 15a/15b/15c, 94 suites, package/Doxygen checks and exact-commit GCC/Clang/Arduino/IDF CI passed. New hardware checks NOT RUN. |
 | 16 | [Evidence and qualification corrections](../../reports/2026-11-15_standalone_16_evidence_qualification.md) | Independent audit verdicts; original instructions [archived](../../archive/prompts/standalone/16_evidence_qualification.md) | COMPLETE (software): 16a/16b/16c, fresh 94-suite verification and exact-commit GCC/Clang/Arduino/IDF CI pass. Hardware NOT RUN. |
-| 17 | [Measured application cleanup](17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | COMPLETE: blocks 1-6 with recorded skips, 168/168 native suites, exact-commit CI per code commit; bench regression on image Q (`e64313c`) PASS, 573/573 ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)). Five R-13 diagnostic findings are backlog items |
-| 18 | [Application API for console-only operations](18_application_api.md) | None; added 8 December 2026 | COMPLETE: blocks 1-5 and the extra exports, 168/168 native suites, both firmware builds and exact-commit CI pass; bench G2 PASS on image U (`3b4fb17`, 10 December) ([report](../../reports/2026-12-09_standalone_18_application_api.md)) |
+| 17 | [Measured application cleanup](../../archive/prompts/standalone/17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | COMPLETE: blocks 1-6 with recorded skips, 168/168 native suites, exact-commit CI per code commit; bench regression on image Q (`e64313c`) PASS, 573/573 ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)). Five R-13 diagnostic findings are backlog items |
+| 18 | [Application API for console-only operations](../../archive/prompts/standalone/18_application_api.md) | None; added 8 December 2026 | COMPLETE: blocks 1-5 and the extra exports, 168/168 native suites, both firmware builds and exact-commit CI pass; bench G2 PASS on image U (`3b4fb17`, 10 December) ([report](../../reports/2026-12-09_standalone_18_application_api.md)) |
 | 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | NOT STARTED |
 
 This table is the single status record. Statuses are NOT STARTED, PARTIAL,

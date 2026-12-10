@@ -1,9 +1,11 @@
 # Implementation and qualification backlog
 
-Standalone status reviewed on 15 November 2026; multi-drive records are dated separately.
+Standalone status reviewed on 10 December 2026 in the
+[standalone closeout](reports/2026-12-10_standalone_closeout.md); multi-drive records are dated separately.
 This page lists remaining work and owns every open item that a prompt handed on
-without running it. The active ESS prompts are standalone 08, 09, 12, 13 and 17
-([standalone prompts](prompts/standalone/README.md)), multi-drive 03 and 07
+without running it. The active ESS prompts are standalone 08, 09, 12 and 19
+([standalone prompts](prompts/standalone/README.md); 13 is complete and stays
+there for 19), multi-drive 03 and 07
 ([multi-drive prompts](prompts/ess_multi_drive/README.md)) and the
 [wired bench set](prompts/ess_wired_bench/README.md); the other standalone and
 multi-drive prompts are archived. The [changelog](../CHANGELOG.md) and
@@ -462,7 +464,10 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   16 November: the full route matrix passes on drive 1, including stop
   escalation and a refused failed-stop release for a confirmed stop
   ([HIL regression](reports/2026-11-16_hil_regression.md)). Native faults still do not qualify real stop timing;
-  release after a genuinely failed stop remains NOT RUN (wired bench 16).
+  release after a genuinely failed stop ran later in wired bench 16 F2
+  (19 November, image Q, drive 4): release observed, enable and alarm clear
+  refused `axis_conflict` until a `stop fast`, check move 199 of 200
+  ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)).
   Later bench regressions belong to the wired bench set (01, 20).
 - [x] Finish [standalone 16 software](reports/2026-11-15_standalone_16_evidence_qualification.md):
   uniform reply evidence, exact qualification lifetime, active-origin moves,
@@ -492,7 +497,7 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   with its last report visible (native test). Missing: an independent shaft
   measurement to support a tolerance; the minimum instrument is in the
   [standalone 08 disposition](reports/2026-12-10_standalone_08_disposition.md).
-- [x] Apply the bounded cleanup in [standalone 17](prompts/standalone/17_application_cleanup.md).
+- [x] Apply the bounded cleanup in [standalone 17](archive/prompts/standalone/17_application_cleanup.md).
   Done 10 December 2026 ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)): blocks 1-6, no behavior change, bench regression
   on image Q PASS. Open items it left:
   - [ ] R-13 `homeFirstRead` diagnostics differ from `homeReadiness` (pinned by
@@ -511,6 +516,15 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
     copies remain in bus_scheduling, discovery_test, reads_test and probe_console.
     Move them to `test/TestCrc.h` when those suites are touched.
   - [ ] The `BusRequest` fill sites and the rest of M-12.
+- [ ] Console `move`, `home`, `position interrupt` and `motion-profile stage`
+  call the internal admissions (`startMove`, `startHome`,
+  `admitPositionInterrupt`, `startProfileCandidate`), not the exports
+  `submitMove`, `submitHome`, `submitPositionInterrupt` and
+  `submitProfileCandidate`. Both use one admission path. Calling the exports
+  needs the console's explicit address and the interrupt's stored-word rebuild
+  resolved first. Standalone 18 handed this to 17, which did not take it
+  ([standalone 18](reports/2026-12-09_standalone_18_application_api.md)).
+  Owner: this backlog.
 
 - [ ] Resolve the [2 November persistent RUNNING failure](reports/2026-11-02_standalone_14_bench_regression.md#the-failure): once in four
   interrupted moves at 1,000 increments/s, far below earlier cases, clearing only with a power cycle. Capture supply voltage and continuous status on a rerun.
@@ -535,8 +549,8 @@ functional evidence; independent shaft calibration remains absent.
   [Result](reports/2026-11-02_standalone_14_bench_regression.md): routes pass; one failure below stays open.
   The recorded USB device returned on 2 November. The latest image and ending
   state are in the [bench guide](hardware_bench.md#latest-recorded-image-and-settings).
-  Stage 14 remains PARTIAL because the low-rate persistent RUNNING failure is
-  unresolved. Its bench work moved to the
+  Stage 14 is COMPLETE and archived (8 December); the low-rate persistent
+  RUNNING failure (HW-01) stays open in its own row. Its bench work moved to the
   [wired bench set](prompts/ess_wired_bench/README.md): 01 ran the short
   regression on the wired fixture on 18 November
   ([report](reports/2026-11-18_wired_bench_01_baseline.md)); prompt 20 owns the
@@ -865,6 +879,12 @@ functional evidence; independent shaft calibration remains absent.
   and `0x0027/1` returns the last written motion command, not codes 03 and 06.
   The 69-byte normal reply did not occur. Electrical timing still needs an
   analyzer.
+- [ ] Minor, from standalone 09 (10 December): `scripts/bench_probe.py` and
+  `_bench_evidence.py` do not know `read-exception` (the bench used the raw
+  console), and the passive traffic decoder labels these requests
+  `UNSUPPORTED` with raw bytes kept
+  ([report](reports/2026-12-10_standalone_09_exception_examples.md)). Owner:
+  standalone 09.
 - [ ] Resolve malformed F9/E5 responses and UART errors at mismatched host
   tuples using the missing raw error bitmap and wire measurements. Diagnostic
   recovery/restoration passing does not turn strict no-response experiments

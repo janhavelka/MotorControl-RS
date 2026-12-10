@@ -65,7 +65,7 @@ A wiring declaration does not silently disable inputs, qualify every motion
 or grant a generic bypass. Family stages must retain their own documented
 function assignments and operation-specific prerequisites.
 
-[Standalone 17](../../../prompts/standalone/17_application_cleanup.md) owns confirmed ESS
+[Standalone 17](../standalone/17_application_cleanup.md) owns confirmed ESS
 application cleanup. Reuse its delivered request/correlation/result helpers
 where contracts match. Keep protocol fields and enum values compatible unless
 an explicit tested change updates consumers. The legacy published

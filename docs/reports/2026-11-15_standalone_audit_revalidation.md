@@ -69,7 +69,7 @@ required implementation.
 [16 evidence/qualification](../archive/prompts/standalone/16_evidence_qualification.md)
 are completed software. The later stage 02 delivery is linked above; next is
 the [14 bench regression](../archive/prompts/standalone/14_bench_regression.md).
-[17 cleanup](../prompts/standalone/17_application_cleanup.md) is optional at
+[17 cleanup](../archive/prompts/standalone/17_application_cleanup.md) is optional at
 tested boundaries. Existing stages keep their source/physical work.
 
 ## Application findings

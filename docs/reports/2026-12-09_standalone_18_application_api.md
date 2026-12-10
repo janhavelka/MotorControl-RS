@@ -1,6 +1,6 @@
 # Standalone 18: application API for console-only operations, 9 December 2026
 
-Scope: [standalone 18](../prompts/standalone/18_application_api.md). Every ESS
+Scope: [standalone 18](../archive/prompts/standalone/18_application_api.md). Every ESS
 console route that sends a frame or changes application state now calls an
 exported function in `examples/probe_cli/ProbeApp.h`, or has a recorded
 reason below. The stage was written without the bench, which was not at
@@ -79,7 +79,7 @@ The wrappers in the table share one admission path. Making the console call
 `submitMove`, `submitHome`, `submitPositionInterrupt` and
 `submitProfileCandidate` directly needs the explicit-address and
 stored-word differences resolved first; that is left to
-[standalone 17](../prompts/standalone/17_application_cleanup.md).
+[standalone 17](../archive/prompts/standalone/17_application_cleanup.md).
 
 FieldCore does not include `ProbeApp.h`; its motor module uses the core and
 its own bus owner, so nothing changes there.

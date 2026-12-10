@@ -39,18 +39,20 @@ remain NOT RUN. Raw DIP interpretation remains unresolved; reading a writable
 setting still creates no setter credit. The documented auxiliary INVALID value
 is explicitly no-operation metadata, not a missing command to implement.
 
-The checked inventory retains 221 records/242 words, 135 choices, 55 producing
-operation rows and four named gaps. It accounts for 201 implemented reads and
+The checked inventory retains 221 records/242 words, 135 choices, 57 operation
+rows (55 implemented; `home_zero_offset` in progress; `io_custom2_unresolved`
+unsupported) and four named gaps. It accounts for 201 implemented reads and
 zero missing readable-record implementations; 190 implemented writes, zero missing writes, three partial
 write registers and no guarded pair write (wired bench 10 promoted the two soft-limit pairs and
 wired bench 13 W0a the sixteen stored PT targets, signed by wired bench 21). Sixteen reserved records and two
-unspecified-access records remain visible. Choice totals are 121 implemented
-(including twelve decoders), 12 unimplemented/unresolved, one unsupported and
+unspecified-access records remain visible. Choice totals are 122 implemented
+(including twelve decoders), 11 unimplemented/unresolved, one unsupported and
 one no-operation value. These counts are implementation accounting, not full
 device or physical qualification.
 
-Ten checked host-only qualification routes include I/O install, inspect and
-revoke. They call the public application API and create no register coverage.
+Fifteen checked host-only routes install, inspect or revoke facts: home,
+velocity, position-clear, communication and persistence install/revoke, I/O
+install/inspect/revoke, the start-speed relation and position limits. They call the public application API and create no register coverage.
 Input functions 0-17 and output functions 0-5/9-10 use exact terminal facts,
 intermediate-write validation and the ordinary `io set` route. DRIVE fields
 consume separately installed configuration facts. The legacy passive subdivision
@@ -93,7 +95,7 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Velocity | `velocity` | Common target preparation and ESS velocity sequence; unresolved acceleration mapping rejected |
 | Homing auxiliary | `home auxiliary CHOICE` | One-field checked prior/FC06/readback API, all twelve stored choices; active-policy qualification remains independent |
 | Homing parameters | `home read [address]` | ESS `Reads.h` single seven-word read, raw result, explicit interpretation/support and ordinary application submit/copy/release |
-| Qualification routes | `home qualification install`/`revoke`, `velocity qualification install`/`revoke`, `position-clear qualification [install clear-semantics|revoke]`, `motion-profile start-speed relation` | Named facts to `installHomeQualification`/`revokeHomeQualification`, `installVelocityQualification`/`revokeVelocityQualification`, `installPositionClearQualification`/`inspectPositionClearQualification`/`revokePositionClearQualification` and `installPositionStartSpeedRelation`; local, no register effect |
+| Qualification routes | `home qualification install`/`revoke`, `velocity qualification install`/`revoke`, `position-clear qualification [install clear-semantics|revoke]`, `motion-profile start-speed relation`, `io qualification install`/`inspect`/`revoke`, `position limits set`, `communication qualification install`/`revoke`, `persistence qualification install`/`revoke` | Named facts to `installHomeQualification`/`revokeHomeQualification`, `installVelocityQualification`/`revokeVelocityQualification`, `installPositionClearQualification`/`inspectPositionClearQualification`/`revokePositionClearQualification`, `installPositionStartSpeedRelation`, `installIoQualification`/`copyIoQualification`/`revokeIoQualification`, `installPositionLimits`, `installCommunicationFacts`/`revokeCommunicationFacts` and `installPersistenceFacts`/`revokePersistenceFacts`; local, no register effect |
 | Homing | `home methods`, `home qualification`, `home ...` | `installHomeQualification`/`inspectHomeQualification`/`revokeHomeQualification`, `submitHome`/`copyHomeResult` and ESS bounded sequence; only1-14/17-30/33-35 implemented; qualification inspection performs no device operation |
 | Driver and optional I/O | `driver read|set`, `io read|set` | ESS whole-candidate driver preparation and checked readback |
 | Stored records | `segment position|speed|start INDEX read|set` | One indexed helper per real layout; no serial record trigger |

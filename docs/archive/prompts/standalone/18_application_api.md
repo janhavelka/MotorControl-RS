@@ -1,6 +1,6 @@
 # 18 - Application API for console-only operations
 
-Read the [execution contract](execution_contract.md), the [audit](audit.md),
+Read the [execution contract](../../../prompts/standalone/execution_contract.md), the [audit](../../../prompts/standalone/audit.md),
 `examples/probe_cli/ProbeApp.h` and the console dispatch for each route below.
 
 AGENTS requires that console commands call the same public API that upper
@@ -68,7 +68,7 @@ The inventory table shows every console route calling an export, or a
 recorded reason (for example a console-only display verb). Frames, refusals,
 fields and results are unchanged; characterization and new tests pass; quick
 verification, both firmware builds, `check_repository.py` and exact-commit CI
-pass. Update the [console guide](../../console.md), the
-[CLI contract](../../cli_contract.md), README's application paragraph, the
-[backlog](../../backlog.md) rows for the headless API and the 08 decision, and
+pass. Update the [console guide](../../../console.md), the
+[CLI contract](../../../cli_contract.md), README's application paragraph, the
+[backlog](../../../backlog.md) rows for the headless API and the 08 decision, and
 CHANGELOG. Report: `docs/reports/DATE_standalone_18_application_api.md`.

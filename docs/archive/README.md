@@ -13,6 +13,7 @@ remain separately indexed.
 | --- | --- |
 | [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded by the wired bench set. The broadcast stages 03 and 07 stay in the active set. |
 | Standalone 03, 04, 05 and 14 | Complete: [03 position replacement evidence](prompts/standalone/03_position_interrupt.md), [04 paired values](prompts/standalone/04_paired_values.md), [05 homing](prompts/standalone/05_homing.md), [14 bench regression](prompts/standalone/14_bench_regression.md). Their open items are backlog rows. |
+| Standalone 17 and 18 | Complete: [17 application cleanup](prompts/standalone/17_application_cleanup.md) ([report](../reports/2026-12-10_standalone_17_application_cleanup.md)), [18 application API](prompts/standalone/18_application_api.md) ([report](../reports/2026-12-09_standalone_18_application_api.md)). Their open items are backlog rows; the [closeout](../reports/2026-12-10_standalone_closeout.md) traces each finding. |
 | Standalone 06, 07, 10 and 11 | Superseded by the wired bench set: [06 I/O and tuning](prompts/standalone/06_io_and_tuning.md), [07 drive failures](prompts/standalone/07_drive_failures.md), [10 faults and persistence](prompts/standalone/10_faults_and_persistence.md), [11 USB and overnight](prompts/standalone/11_usb_and_overnight.md). |
 | [Lichuan shared prerequisites](prompts/lichuan_shared/README.md) | Both stages complete; LC57BK and TL57 stage 02b landed and extended the shared route. |
 | [LC57BK stages 01-11](prompts/lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | Software complete; handoffs in the active set's [progress](../prompts/lichuan_lc57bk_rs485/progress.md). The 2 November [audit](prompts/lichuan_lc57bk_rs485/audit.md) and its [dispositions](prompts/lichuan_lc57bk_rs485/audit_application.md) are archived with them. 12A and 12B stay active. |
@@ -66,6 +67,9 @@ clones. Current source navigation lives in the [source map](../source_map.md).
   [backlog](../backlog.md) row or a case in the active
   [wired bench set](../prompts/ess_wired_bench/README.md). Remaining active
   prompts are listed in the [prompt index](../prompts/README.md).
+- On 10 December 2026 the completed standalone 17 and 18 moved here during the
+  [standalone closeout](../reports/2026-12-10_standalone_closeout.md); their
+  links were rebased and their wording is unchanged.
 - The finished ESS software prompts and duplicate planning files were removed
   on 4 November. The [final audit](../reports/2026-11-02_ess_final_audit.md), dated
   reports and maintained guides retain useful evidence and contracts. Git commit

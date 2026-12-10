@@ -1,6 +1,6 @@
 # Standalone 17: application cleanup, 10 December 2026
 
-Scope: [standalone 17](../prompts/standalone/17_application_cleanup.md),
+Scope: [standalone 17](../archive/prompts/standalone/17_application_cleanup.md),
 M-02..M-12 and R-13 of the
 [revalidation](2026-11-15_standalone_audit_revalidation.md), and the open
 items of the [period A complexity review](2026-11-28_period_a_complexity_review.md).

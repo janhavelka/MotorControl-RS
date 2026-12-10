@@ -152,5 +152,5 @@ owns the short regression on the new image: fresh configuration/state, clear
 qualification lifecycle, low-rate 35 then 33/34 with supplied facts, explicit
 stop/restoration and retained raw evidence. Do not use a simulated ambiguous echo
 as physical source qualification. Switch methods still need their actual fixture.
-Optional [17 cleanup](../prompts/standalone/17_application_cleanup.md) can follow
+Optional [17 cleanup](../archive/prompts/standalone/17_application_cleanup.md) can follow
 the frozen contracts without changing evidence or admission rules.
