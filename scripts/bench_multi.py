@@ -401,9 +401,7 @@ def plan(live, intents, mode):
 
 def submit(live, intents, mode, label, *, stop=None):
     """One plan from fresh reads; optional group stop ``stop`` STOP_AFTER_S after acceptance."""
-    headroom = bench_switch.headroom_problem(live.console)
-    if headroom:
-        raise probe.BenchError(headroom)
+    bench_switch.require_headroom(live)
     live.detail["last_label"] = label
     starts_at = reference(live)
     plan(live, intents, mode)

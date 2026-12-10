@@ -67,7 +67,6 @@ BASE_TARGET_WORDS = [0x0000, 0x1388]
 # mis-selection (250 increments/s) leaves the band within about 0.6 s.
 PATH_LAG_S = 0.4
 ENDPOINT_TOLERANCE = 2   # P1 rule: within +-2 increments (drive feedback offsets of 1-2, wired bench 09 E1).
-POST_S = 2.5             # After the trigger OFF the context watches 2 s for a further start.
 
 CASES = {
     "W0a": dict(kind="w0a", levels=["drive-reported"],
@@ -586,11 +585,7 @@ def evidence_problem(args) -> str | None:
     return None
 
 
-def headroom(live):
-    """Wired bench 12 lesson: a trial starts only with evidence headroom left."""
-    problem = bench_switch.headroom_problem(live.console)
-    if problem:
-        raise probe.BenchError(problem)
+headroom = bench_switch.require_headroom
 
 
 def prepared_stop(live, members, group):

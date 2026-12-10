@@ -432,18 +432,6 @@ def _fresh_motion_reads(live):
     return live.checked('read-state', address=OWNER)
 
 
-def _poll_until(live, handle, done, limit=400):
-    """read state, one at a time, until ``done(sample)`` or the handle ends; bench view every 4th."""
-    for index in range(limit):
-        reply = live.state()
-        sample = state_sample(reply)
-        if index % 4 == 3:
-            live.view()
-        if done(sample, handle):
-            return sample
-    raise probe.BenchError('poll bound exhausted')
-
-
 def move(live, steps, stop_after_s=None):
     """One finite relative move at 60 rpm with read-state polls throughout.
     Optional ``stop_after_s``: `stop fast` once RUNNING was reported and that
@@ -472,12 +460,6 @@ def move(live, steps, stop_after_s=None):
                         'operation_id': terminal.get('operation_id'), 'started_us': terminal.get('started_us'),
                         'outcome': terminal.get('outcome'), 'interrupted_by_stop': terminal.get('interrupted_by_stop')})
     return terminal, stop
-
-
-def _io_reads(live):
-    live.checked('read-config', address=OWNER)
-    live.checked('io', driver_args=('read',), address=OWNER)
-    return live.checked('read-state', address=OWNER)
 
 
 def _aux1(view):

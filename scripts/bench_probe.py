@@ -869,7 +869,6 @@ FACT_VALIDITIES = ("none", "valid", "expired", "binding_changed", "configuration
 FACT_REFUSALS = QUALIFICATION_FACT_REFUSALS | frozenset({
     "invalid_token", "invalid_kind", "invalid_baud", "invalid_format", "invalid_field", "invalid_address",
     "invalid_arguments", "busy", "invalid", "unavailable", "axis_configuration_unknown", "recommissioning_unavailable"})
-NODE_REQUESTS = ("inspect", "record", "restore")
 NODE_ERRORS = ("none", "readback_mismatch", "readback_failed", "write_rejected", "write_not_transmitted",
                "write_unknown", "deadline", "readback_admission")
 NODE_REFUSALS = ADMISSION_FAILURES | frozenset({

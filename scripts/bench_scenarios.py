@@ -803,6 +803,28 @@ def _case(cid, assertion, levels, required=True):
     return {'id': cid, 'required': required, 'assertion': assertion, 'required_levels': list(levels)}
 
 
+def _staged(key):
+    """A word the case writes itself (move, velocity, home or arm staging), not by a setter."""
+    return key.startswith('profile.') or bool(records.snapshot_route(key))
+
+
+def _forward(baseline, write_list, args, facts, waived=lambda key: False):
+    """Forward plan entries; ``waived(key)`` clears the setter refusal of a word the case writes itself."""
+    out = []
+    for entry in write_list:
+        steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
+        if refusal and waived(entry['key']):
+            refusal = None
+        out.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+    return out
+
+
+def _left_profile(write_list, reason):
+    """Profile words a series leaves in RAM for its last run to restore (``--leave-profile``)."""
+    return [{'drive': e['drive'], 'key': e['key'], 'index': None, 'storage': 'RAM', 'reason': reason}
+            for e in write_list if e['key'].startswith('profile.')]
+
+
 def folder_plan(args, baseline):
     """Scenario-record fields of one wired-bench scenario, built before any port access."""
     name, case = args.scenario, args.case or args.scenario
@@ -827,77 +849,50 @@ def folder_plan(args, baseline):
     if name == 'stop-inputs':
         write_list, plan, cases, commands, bounds, expected = _stop_plan(args, baseline, facts)
         if args.leave_profile:
-            left = [{'drive': e['drive'], 'key': e['key'], 'index': None, 'storage': 'RAM',
-                     'reason': 'group run of a series: a profile stage would revoke the start-speed relation of the members '
-                               'for this controller session; the last group run restores these words'}
-                    for e in write_list if e['key'].startswith('profile.')]
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            if refusal and (entry['key'].startswith('profile.') or records.snapshot_route(entry['key'])):
-                refusal = None  # Written by the case stimulus (move, velocity or home staging), not by a setter.
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+            left = _left_profile(write_list, 'group run of a series: a profile stage would revoke the start-speed '
+                                             'relation of the members for this controller session; the last group '
+                                             'run restores these words')
+        forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name == 'limits':
         write_list, plan, cases, commands, bounds, expected = _limits_plan(args, baseline, facts)
         if args.leave_profile:
-            left = [{'drive': e['drive'], 'key': e['key'], 'index': None, 'storage': 'RAM',
-                     'reason': 'limits series: a profile stage would revoke the start-speed relation of group members '
-                               'for this controller session; the last run of the session restores these words'}
-                    for e in write_list if e['key'].startswith('profile.')]
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            if refusal and (entry['key'].startswith('profile.') or records.snapshot_route(entry['key'])):
-                refusal = None  # Written by the case's moves or velocity run, not by a setter.
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+            left = _left_profile(write_list, 'limits series: a profile stage would revoke the start-speed relation '
+                                             'of group members for this controller session; the last run of the '
+                                             'session restores these words')
+        forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name in ('pt-segments', 'velocity-jog-pv', 'control-tuning', 'alarms-failures', 'comm-persistence'):
         module = bench_pt if name == 'pt-segments' else bench_velocity if name == 'velocity-jog-pv' else \
             bench_tuning if name == 'control-tuning' else bench_persistence if name == 'comm-persistence' else bench_alarms
         write_list, plan, cases, commands, bounds, expected, left = module.plan(args, baseline, facts)
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            if refusal and entry['key'].startswith('profile.'):
-                refusal = None  # Written by the return moves, restored through the stage route.
-            if refusal and name in ('velocity-jog-pv', 'alarms-failures') and records.snapshot_route(entry['key']) == 'velocity':
-                refusal = None  # Written by the JOG setter and velocity runs; restored by velocity restore.
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+        jog = name in ('velocity-jog-pv', 'alarms-failures')
+        # Profile words: written by the return moves, restored through the stage route. Velocity words (JOG
+        # setter and velocity runs): restored by velocity restore.
+        forward.extend(_forward(baseline, write_list, args, facts, lambda key: key.startswith('profile.') or (
+            jog and records.snapshot_route(key) == 'velocity')))
         write_list_done = True
     elif name == 'switch':
         write_list, plan, cases, commands, bounds, expected = _switch_plan(args, baseline, facts)
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            if refusal and (records.snapshot_route(entry['key']) or entry['key'].startswith('profile.')):
-                refusal = None  # Staged by each home (or H13's moves), restored from the snapshot or the stage route.
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+        forward.extend(_forward(baseline, write_list, args, facts, _staged))  # Each home (or H13's moves).
         write_list_done = True
     elif name in bench_starts.FAMILIES:
         write_list, plan, cases, commands, bounds, expected = _starts_plan(args, baseline, facts)
         if args.leave_profile:
-            left = [{'drive': e['drive'], 'key': e['key'], 'index': None, 'storage': 'RAM',
-                     'reason': 'input-start series: a profile stage would revoke the start-speed relation of group '
-                               'members for this controller session; the last run of the session restores these words'}
-                    for e in write_list if e['key'].startswith('profile.')]
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            if refusal and (entry['key'].startswith('profile.') or records.snapshot_route(entry['key'])):
-                refusal = None  # Written by the case's arm staging or velocity run, not by a setter.
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+            left = _left_profile(write_list, 'input-start series: a profile stage would revoke the start-speed '
+                                             'relation of group members for this controller session; the last run '
+                                             'of the session restores these words')
+        forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name == 'outputs':
         write_list, plan, cases, commands, bounds, expected, experiment = _outputs_plan(args, baseline, facts)
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            if refusal and (entry['key'].startswith('profile.') or records.snapshot_route(entry['key'])):
-                refusal = None  # Written by the case stimulus (move or home staging), not by a setter.
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+        forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     else:
         write_list_done = False
     if write_list and not write_list_done:
         plan = records.restoration_plan(baseline, write_list, args.image_level, facts)
-        for entry in write_list:
-            steps, refusal = records.plan_entry(baseline, entry, args.image_level, facts, restore=False)
-            forward.append({'entry': entry, 'steps': steps, 'refusal': refusal})
+        forward.extend(_forward(baseline, write_list, args, facts))
     if not write_list_done:
         cases, commands, bounds, expected = [], [], {}, {}
     if name in ('outputs', 'stop-inputs', 'limits', 'switch', 'pt-segments', 'velocity-jog-pv', 'control-tuning',

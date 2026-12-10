@@ -20,8 +20,8 @@ SDK configuration and corrected startup framing. See the
 
 ## Install and build
 
-Install the exact ESP-IDF 5.5.5 SDK and its ESP32-S3 tools using Espressif's
-Windows ESP-IDF installation, or a separate SDK checkout. The standard
+Install the exact ESP-IDF 5.5.5 SDK and its ESP32-S3 tools as a separate SDK
+checkout, kept apart from any PlatformIO or Arduino IDE SDK. The standard
 PowerShell checkout workflow is:
 
 ```powershell
@@ -34,9 +34,10 @@ idf.py --version
 
 Run `export.ps1` in each new shell before invoking `idf.py`. Keep its SDK tools
 and constrained Python environment together; an arbitrary system Python or an
-Arduino build macro does not select a compatible native SDK. The reviewed local
-build used the SDK at `C:/pio/packages/framework-espidf` and an isolated,
-SDK-constrained Python environment under `build/p25/idf-python`.
+Arduino build macro does not select a compatible native SDK. Current bench builds
+use a side-by-side 5.5.5 installation through a wrapper that sets the SDK
+environment for one command only, with a short build folder outside the
+repository; nothing is installed or exported globally.
 
 From the repository root, use a separate absolute build directory:
 

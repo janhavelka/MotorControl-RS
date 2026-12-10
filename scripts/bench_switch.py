@@ -594,6 +594,13 @@ def headroom_problem(console) -> str | None:
     return None
 
 
+def require_headroom(live):
+    """Wired bench 12 lesson: a trial starts only with evidence headroom left."""
+    problem = headroom_problem(live.console)
+    if problem:
+        raise probe.BenchError(problem)
+
+
 def still_moving(s: dict) -> bool:
     """RUNNING reported, or a speed word (r/min) beyond the standstill noise: up to 5 was read at
     rest on drive 1 after a stop, 12 and 16 while searching at L and H."""
@@ -614,9 +621,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     sends that serial stop mid-search, then stop fast (H7).
     """
     address = live.address
-    problem = headroom_problem(live.console)
-    if problem:
-        raise probe.BenchError(problem)
+    require_headroom(live)
     trial = {"method": method, "branch": branch, "search": search, "return": returning, "ramp": ramp,
              "offset": offset, "budget": dict(budget), "origin": origin}
     records.use_drive(live.console, address, timeout_s=live.timeout)

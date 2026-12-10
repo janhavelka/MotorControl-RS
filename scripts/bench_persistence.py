@@ -54,8 +54,6 @@ CASES = {
 # used as a drive address on this bus, nor 0 (broadcast).
 FORBIDDEN_ADDRESSES = (0, 3, 6, 16, 131, 134, 144)
 CUSTOM_ADDRESS = 20
-C2_CHAIN = (("38400", "8N1"), ("38400", "8E1"), ("19200", "8E1"), ("19200", "8O1"), ("9600", "8O1"),
-            ("9600", "8N2"), ("115200", "8N2"), ("115200", "8N1"))
 MAX_SAVES_PER_DRIVE = 12
 WITNESS_KEY = "jog.speed"
 FACTORY_COMMAND = re.compile(r"\bpersistence begin factory-restore\b")

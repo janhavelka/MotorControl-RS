@@ -228,11 +228,6 @@ def start_delay_us(edges: list, on_us: int, limit_us: int = 1000000) -> int | No
     return found[0]["at_us"] - on_us if found else None
 
 
-def member_result(session: dict, address: int) -> dict:
-    member = next((m for m in session.get("members", []) if m.get("address") == address), {})
-    return member.get("result") or {"known": False}
-
-
 def start_trial(session: dict, edges: list, owner: int = OWNER) -> dict:
     """Per-member summary of one armed start: outcome, missing witnesses,
     first-change bracket relative to the ON, position change against the

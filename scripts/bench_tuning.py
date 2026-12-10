@@ -330,10 +330,7 @@ class Live(starts.Live):
         self.alarms = []
 
 
-def headroom(live):
-    problem = bench_switch.headroom_problem(live.console)
-    if problem:
-        raise probe.BenchError(problem)
+headroom = bench_switch.require_headroom
 
 
 def prepared_stop(live):

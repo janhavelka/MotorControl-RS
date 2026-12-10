@@ -205,22 +205,22 @@ members from siblings.
 
 The raw codec families below are implemented in `profiles/ess_rs/Codec.h`.
 Typed observations and bounded actions/motion/settings use their separate
-installed profile headers; the [API inventory](ess_api_cli_coverage.md) names
+installed profile headers (typed reads: `prepareIdentity`, `prepareState`,
+`nextRead` and `advanceRead` in `Reads.h`); the [API inventory](ess_api_cli_coverage.md) names
 the producing operations and remaining gaps. Codec headers record the callable
 signatures and validation precedence.
 Common axis names are specified separately in the [axis contract](axis_contract.md).
 Non-Modbus profiles retain suitable native framing and address types; these
 register-oriented helpers are not mandatory public operations for every drive.
 
-| Family | Intended names and behavior |
+| Family | Names and behavior |
 | --- | --- |
 | Request validation | `validateReadRegistersRequest`, `validateWriteSingleRegisterRequest`, `validateWriteMultipleRegistersRequest`; return diagnostic `Status` |
 | Generic builders | `buildReadRegisters`, `buildWriteSingleRegister`, `buildWriteMultipleRegisters`; return frame length or zero |
 | D8 experiment read | `validateExperimentReadRequest`, `buildExperimentRead`: only the ledger's exact read-only windows (`0x003B/2`); the ordinary read map is unchanged |
 | Full response validation | `validateReadResponseExpected` with expected address/count and structured failure reason |
 | Checked generic parsing | `parseRegister`, `parseRegisters`, `parseWriteSingleRegister`, `parseWriteMultipleRegisters` |
-| Typed reads | `buildReadIdentity` / `parseIdentity`, `buildReadMotorStatus` / `parseMotorStatus` |
-| Pure conversions | `encode...Register`, `decode...Register`, explicit `WordOrder` for register pairs |
+| Pure conversions | `encodeUint32`, `decodeUint32`, `encodeInt32`, `decodeInt32`, explicit `WordOrder` for register pairs |
 | Domain checks | `isValidAddress`, `isReadRangeValid`; use only the reviewed ESS map |
 | Sizing and CRC | `expectedReadRegistersLen`, `expectedWriteSingleRegisterLen`, `expectedWriteMultipleRegistersLen`, `calcCrc16` |
 

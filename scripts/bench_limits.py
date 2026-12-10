@@ -92,10 +92,6 @@ CASES = {
 }
 
 
-def case_drives(case: dict) -> list:
-    return list(records.FIXTURE["input_drives"]) if case["kind"] in ("group", "stationary") else [OWNER]
-
-
 def flags(s: dict | None) -> dict | None:
     """Motion word bits 3-6, the alarm word, the X status and the position of one sample."""
     if not s:
@@ -618,7 +614,6 @@ def case_verdicts(run, cid, detail, error):
 
 SOFT_LIMIT = 500
 HOME_FACTS = ("mechanics", "rates", "ramp", "zero-offset", "auxiliary", "inputs", "reference", "soft-limits")
-SOFT_CASES = ("S1", "S2", "S3", "S6", "S7")
 
 
 def soft_state(live, address=OWNER):

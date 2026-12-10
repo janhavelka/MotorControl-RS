@@ -73,7 +73,6 @@ CASES = {
     "G2": dict(kind="group", functions=(5,), runs=1, steps=3000, hold_ms=200, delay_s=0.3, y0=2, mode="sequential",
                phase="B", levels=["sent", "drive-reported"]),
 }
-STIMULI = ("input", "stop normal", "stop fast")  # S8 per deceleration
 # Measured on the bench (S1): the interlock and its view take about 0.45 s, so
 # an ON lands delay_s + ~0.45 s after the start acceptance. A serial stop
 # stimulus waits the same extra time, so every S8 stimulus hits the same point.

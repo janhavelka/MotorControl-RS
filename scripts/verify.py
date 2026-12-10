@@ -14,6 +14,14 @@ import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Native tests without a test/<name>_test.cpp of their own: two fixtures and the ESP-IDF
+# startup variant of each shared application suite (the idf_${suite} loop in CMakeLists.txt).
+SHARED_NATIVE = ("codec_independent", "probe_app_load", *("idf_" + suite for suite in (
+    "tl57_app", "lc57_app", "lc57_scan", "lc57_segments", "lc57_settings", "lc57_homing", "lc57_motor_settings",
+    "lc57_tuning", "lc57_io", "lc57_protection", "lc57_persistence", "lc57_communication", "move_app", "group_app",
+    "position_interrupt_app", "simple_motion_app", "control_app", "velocity_app", "home_app", "motion_profile_app",
+    "position_start_speed_app", "homing_auxiliary_app", "stop_path_app", "io_qualification_app", "fixture_wiring_app",
+    "connected_setters_app", "input_start_app")))
 
 OFFLINE_BUNDLES = (
     ("offline-contrasts", "prepare_serial_contrasts.py"),
@@ -48,11 +56,7 @@ def check_inventory(root, listing, build):
                 raise RuntimeError(f"test must preserve exit-code failure: {test['name']}")
     suffix = ".exe" if os.name == "nt" else ""
     native = {p.stem[:-5]: p.stem for p in (root / "test").glob("*_test.cpp")}
-    native.update({name: name+"_test" for name in
-                   ("codec_independent", "probe_app_load", "idf_tl57_app", "idf_lc57_app", "idf_lc57_scan", "idf_lc57_segments", "idf_lc57_settings", "idf_lc57_homing", "idf_lc57_motor_settings", "idf_lc57_tuning", "idf_lc57_io", "idf_lc57_protection", "idf_lc57_persistence", "idf_lc57_communication", "idf_move_app",
-                    "idf_simple_motion_app", "idf_position_interrupt_app", "idf_control_app", "idf_velocity_app", "idf_home_app",
-                    "idf_position_start_speed_app", "idf_motion_profile_app", "idf_homing_auxiliary_app", "idf_group_app", "idf_stop_path_app",
-                    "idf_io_qualification_app", "idf_input_start_app")})
+    native.update({name: name+"_test" for name in SHARED_NATIVE})
     native["units_preview"] = "units_preview"
     for name, binary in native.items():
         command = by_name.get(name, {}).get("command", [])
