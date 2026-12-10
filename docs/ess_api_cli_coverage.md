@@ -106,7 +106,7 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Host session and wiring | `useaddr ADDRESS`, `host ...`, `wiring [x0..x3|y0..y1 unknown|unconnected|connected]` | Idle local target selection, explicit wiring declarations and settled UART tuple callback; no drive setting change |
 | Local lifecycle | `result [ID]`, `release ID`, `cancel [ID]`, `monitor ...`, `stats reset`, `recover` | Non-consuming retained inspection, explicit release/cancel, finite polling, host recovery |
 | Diagnostics/profile snapshot | `debug off|raw|decoded`, `motion-profile read|inspect|restore|forget`, `load ...`, `capture-read`, `experiment-read` | Installed traffic capture/decoder, typed position-profile codecs, D8 `buildExperimentRead`, bounded application adapters |
-| Exception examples | `read exception 3|5|6 [address]` | `buildExceptionRead`, `parseExceptionRead`, `submitExceptionRead`, `copyExceptionReadResult`, `releaseOperation`; the three FC03 frames of function p11, one each; bench answers NOT RUN |
+| Exception examples | `read exception 3|5|6 [address]` | `buildExceptionRead`, `parseExceptionRead`, `submitExceptionRead`, `copyExceptionReadResult`, `releaseOperation`; the three FC03 frames of function p11, one each; bench on `0x0029`: code 05 for `0x0020/32`, normal replies for `0x001C/1` and `0x0027/1` ([report](reports/2026-12-10_standalone_09_exception_examples.md)) |
 
 `help COMMAND` describes exact syntax. Equivalent common, profile and simple routes reuse public preparations and the same application callbacks. Relative previews require an
 explicit basis. Integers/rational values are checked before admission; a

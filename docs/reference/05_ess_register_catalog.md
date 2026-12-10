@@ -360,7 +360,7 @@ the documented 0x003B/0x003C entries with unspecified access.
 | `0x000D` | `0x000F` | 69 | No entries between current speed and the basic-control group. |
 | `0x0012` | `0x0012` | 69 | No entry between subdivision and custom node. |
 | `0x0016` | `0x0016` | 69, 70 | No entry between serial format and over-limit stop. |
-| `0x001A` | `0x001C` | 70 | No entries between word order and jog speed. |
+| `0x001A` | `0x001C` | 70 | No entries between word order and jog speed. Firmware 0x0029 (bench, 10 December 2026) answers FC03 0x001C/1 with 0x0000 instead of the p11 exception 03; the gap stays outside every window. |
 | `0x0026` | `0x0026` | 70 | No entry between the position pulse pair and motion command. |
 | `0x0028` | `0x002C` | 70, 71 | No entries between motion command and auxiliary command. |
 | `0x002E` | `0x002F` | 71, 72 | No entries between auxiliary command and homing auxiliary setting. |

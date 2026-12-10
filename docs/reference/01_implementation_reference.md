@@ -127,8 +127,10 @@ escape hatch. The parser requires the address and the kind. A valid exception
 publishes its raw code and whether it is the documented one; a normal reply
 with byte count 2 x count publishes only that it was normal and its byte count;
 anything else is an error with the output unchanged. A normal reply to
-`0x0020/32` is 69 bytes. Firmware `0x0029` answers to these frames are not
-observed yet. The p12 FC06 example, FC10 exception frames and the FC02 example
+`0x0020/32` is 69 bytes. Firmware `0x0029` (10 December 2026, drives 1, 2 and
+4) answers `0x0020/32` with code 05 as documented, but answers `0x001C/1` with
+`0x0000` and `0x0027/1` with the last written motion command, not codes 03 and
+06. Neither read is admitted by the ordinary policy. The p12 FC06 example, FC10 exception frames and the FC02 example
 are not built.
 
 The complete register catalogue and typed enums are not a complete operational

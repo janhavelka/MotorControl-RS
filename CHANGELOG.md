@@ -84,8 +84,9 @@
   one frame and reports the answer: an exception code and whether it is the
   documented one, or a normal reply of the requested size. The ordinary read
   policy still refuses these windows. Bus receive storage grows from 64 to 72
-  bytes so a 69-byte normal reply to `0x0020/32` arrives whole. Bench answers
-  NOT RUN.
+  bytes so a 69-byte normal reply to `0x0020/32` arrives whole. On firmware
+  `0x0029` only `0x0020/32` answers with its documented code (05); `0x001C/1`
+  reads `0x0000` and `0x0027/1` returns the last written motion command.
 - `ESS_RS::SAVE_QUIET_US` (2 s) and `persistenceQuietUntilUs()`. The drive
   ignores requests for about 1.1 s after a save echo, so the persistence
   verification read is scheduled once after the quiet time, not retried.

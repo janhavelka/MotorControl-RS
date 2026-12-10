@@ -121,7 +121,9 @@ It is a calculation for those assumptions, not measured throughput or a
 recommended polling period.
 
 The 69-byte row exists only for the `read exception 5` example. The standalone
-application sizes its bus receive storage (72 bytes) to hold it. At 9600 baud
+application sizes its bus receive storage (72 bytes) to hold it. Firmware
+`0x0029` answers that request with exception 05, so the row stays a
+calculation ([10 December](../reports/2026-12-10_standalone_09_exception_examples.md)). At 9600 baud
 with 11-bit characters it takes about 79 ms, inside the 200 ms response timeout.
 
 For the future adapter, define the timeout's start and end explicitly. If it

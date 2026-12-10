@@ -165,7 +165,7 @@ const RegisterDescriptor CATALOGUE[] = {
      RegisterWordOrder::SINGLE_REGISTER, 0x00000500u, 70,
      "MOTION_COMMAND", "bitfield",
      "0-65535", "-", "WO",
-     "Only named bits are catalogued, no arbitrary combinations validated. Bit 3 interrupt applies only positioning per p16. p25 stop table text contradicts labels/examples; stop examples confirm bits 8/9. Normal stop decelerates using the pre-motion ramp; emergency stop is described as direct stop without deceleration, not motor release. No command queue depth, watchdog deadline or stop-completion latency is specified."},
+     "Only named bits are catalogued, no arbitrary combinations validated. Bit 3 interrupt applies only positioning per p16. p25 stop table text contradicts labels/examples; stop examples confirm bits 8/9. Normal stop decelerates using the pre-motion ramp; emergency stop is described as direct stop without deceleration, not motor release. No command queue depth, watchdog deadline or stop-completion latency is specified. Firmware 0x0029 (bench, 10 December 2026): FC03 reads of 0x0027/1 return the last written command (0x0100 after stop, 0x0200 after emergency stop) instead of the p11 exception 06; the codec still admits writes only."},
     // Function PDF pages 71, 26.
     {0x002D, 1, RegisterAccess::WRITE_ONLY, RegisterSignedness::ENUMERATED,
      RegisterWordOrder::SINGLE_REGISTER, 0x00000000u, 71,

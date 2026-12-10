@@ -35,9 +35,10 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
    Its five R-13 diagnostic findings and the skipped cleanups are backlog items.
    The period B-D complexity reviews in the [unattended queue](../unattended_queue.md)
    remain.
-2. [09](09_transport_timing.md) has work that needs no analyzer: the FC03
-   exception read route, the passive-capture investigation and adapter fixes.
-   Its electrical claims need an analyzer.
+2. [09](09_transport_timing.md): the FC03 exception route is done
+   ([report](../../reports/2026-12-10_standalone_09_exception_examples.md)).
+   The F9/E5 investigation and adapter fixes need no analyzer; electrical
+   claims need one.
 3. [12](12_platforms.md): Q15 was not reproduced on 10 December
    ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 S2
    claims need S2 hardware.
@@ -59,7 +60,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 06 | [Stored records, optional I/O and tuning uncertainties](../../archive/prompts/standalone/06_io_and_tuning.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 05, 06, 13 and 15 (T14 read on 4 December); open semantics are backlog items |
 | 07 | [Drive reset and stop investigations](../../archive/prompts/standalone/07_drive_failures.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 16; R1 and R3 not reproduced on 5 December; Q04, Q05 and HW-01 are backlog items |
 | 08 | [Shaft calibration and mechanism qualification](08_motion_measurement.md) | Default `PositionLimits` unless 07 established a broader envelope; independent measurement / actual mechanism | NOT STARTED |
-| 09 | [Physical transport timing and frame coverage](09_transport_timing.md) | Exact supported adapter/image; analyzer for electrical claims only | NOT STARTED |
+| 09 | [Physical transport timing and frame coverage](09_transport_timing.md) | Exact supported adapter/image; analyzer for electrical claims only | PARTIAL: FC03 exception route on image V (`c7699d0`); the five-byte exception shape observed with software timing, and `0x001C`/`0x0027` answer normally on `0x0029` ([report](../../reports/2026-12-10_standalone_09_exception_examples.md)). Electrical rows, FC10 timing and work items 2, 4 and 5 remain |
 | 10 | [Wire faults, communication and persistence](../../archive/prompts/standalone/10_faults_and_persistence.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 17 and 18 (owner sessions 4, 5 and 7 December) |
 | 11 | [USB saturation and renewed overnight qualification](../../archive/prompts/standalone/11_usb_and_overnight.md) | Archived 2026-12-08 | SUPERSEDED by wired bench 18 and 20 (K1 8.53 h); HW-12 and Q13 are backlog items |
 | 12 | [S2/SDK and flash-read qualification](12_platforms.md) | Actual S2 hardware for UART claims; bench S3 in bootloader mode with esptool 5.3.0 | PARTIAL: Q15 flash read not reproduced on the bench S3 ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 needs S2 hardware |

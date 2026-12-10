@@ -858,10 +858,12 @@ functional evidence; independent shaft calibration remains absent.
   writes are not a substitute. The later
   [0x0024/2 selective-update functional pass](archive/reports/2026-10-05_repeat_motion_timing.md)
   does not close independent electrical timing. [Frame-size matrix](archive/reports/ess_release_29_2026-10-05.md#frame-size-qualification-matrix).
-  Route exists, bench NOT RUN (stage 09): `read exception 3|5|6 [address]`
-  (`submitExceptionRead`) sends the three FC03 examples of function p11 once
-  each and keeps the raw answer and timing. A normal 69-byte reply to
-  `0x0020/32` is received whole. Firmware `0x0029` answers are unobserved.
+  FC03 exception shape observed with software timing only (stage 09,
+  [10 December](reports/2026-12-10_standalone_09_exception_examples.md)): `read exception 5` (`0x0020/32`) gave
+  code 05 on drives 1, 2 and 4. On firmware `0x0029`, `0x001C/1` reads `0x0000`
+  and `0x0027/1` returns the last written motion command, not codes 03 and 06.
+  The 69-byte normal reply did not occur. Electrical timing still needs an
+  analyzer.
 - [ ] Resolve malformed F9/E5 responses and UART errors at mismatched host
   tuples using the missing raw error bitmap and wire measurements. Diagnostic
   recovery/restoration passing does not turn strict no-response experiments

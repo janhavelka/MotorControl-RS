@@ -104,6 +104,13 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Standalone 09 (10 December 2026, [report](reports/2026-12-10_standalone_09_exception_examples.md)):
+Arduino image V (`c7699d0`, SHA-256 `BBFB41EA…17F0`) is flashed: the FC03
+exception route. Writes: two ordinary stops on stopped drive 1. No save or
+communication write. Ending state: baseline, 573/573 equal; drives 1, 2 and 4
+at addresses 1, 2 and 4, 115200 8N1, enabled, stopped and alarm-free; COM13
+closed. The start-speed relation was not re-read after the flash.
+
 Standalone 12 Q15 (10 December 2026, [report](reports/2026-12-10_standalone_12_flash_read.md)):
 image Q is unchanged. esptool flash reads only; their RTS resets restarted the
 controller and restored the start-speed relation (read false on 1, 2 and 4,
