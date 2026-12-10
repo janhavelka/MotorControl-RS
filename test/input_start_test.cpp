@@ -417,7 +417,39 @@ void testStopTailIsNotASecondStart() {
       r.wait(40000); r.sample(RUNNING_WORD, 1501);
       assert(r.c.outcome == InputStartOutcome::SECOND_START && r.result().further == InputStartFurther::SEEN); }
 }
+// Wired bench 21: a masked stop input (a dead-man lapse) read active in a sample
+// after the ON is recorded; the drive stops itself short of the expected change.
+void testStopInputObserved() {
+    const auto refuse = [](const InputStartPrerequisites& p, InputStartError error) {
+        InputStartContext c; c.operationId = 777;
+        const auto status = prepareInputStart(c, p, OP, options(), 1000);
+        assert(!status && status.detail == static_cast<int32_t>(error) && c.operationId == 777);
+    };
+    auto p = facts(); p.stopInputMask = 8; refuse(p, InputStartError::INVALID_OPTIONS); // X3 is the trigger.
+    p = facts(); p.stopInputMask = 16; refuse(p, InputStartError::INVALID_OPTIONS);
+    p = facts(); p.stopInputMask = 2; p.stopInputActiveLow = 4; refuse(p, InputStartError::INVALID_OPTIONS);
+    p = facts(); p.stopInputMask = 2; p.baselineWords[2] = 2; refuse(p, InputStartError::INPUT_ACTIVE);
+    p = facts(); p.stopInputMask = 2; p.stopInputActiveLow = 2; refuse(p, InputStartError::INPUT_ACTIVE);
+    // Active low on X1, held inactive (bit 1 reads 1) until the lapse clears it.
+    p.baselineWords[2] = 2;
+    Run r(p);
+    r.sample(STOPPED_WORD, 500, 2); r.wait(40000); r.isolation(true); r.sample(STOPPED_WORD, 500, 2, true);
+    r.on();
+    r.wait(40000); r.sample(RUNNING_WORD, 700, 2);
+    assert(!r.c.stopInputObserved);
+    r.wait(40000); const uint64_t lapse = r.now; r.sample(RUNNING_WORD, 800, 0);
+    r.wait(40000); r.sample(STOPPED_WORD, 820, 0);
+    r.off(); r.settle(820);
+    const auto x = r.result();
+    assert(x.stopInputObserved && x.stopInputUs == lapse);
+    assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.completion == InputStartCompletion::FINITE_STOPPED);
+    assert(!x.positionMatches && x.positionChange == 320 && x.further == InputStartFurther::NONE_SEEN);
+    // Without the mask the same samples record nothing.
+    Run plain; armToEdge(plain); moveAndRelease(plain); plain.settle(1500);
+    assert(!plain.result().stopInputObserved);
+}
 int main() {
+    testStopInputObserved();
     testStopTailIsNotASecondStart();
     testPrepareRefusalsPreserveOutput();
     testWorkIsReadOnlyAndRepeats();

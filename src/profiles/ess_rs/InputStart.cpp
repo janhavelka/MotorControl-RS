@@ -77,6 +77,9 @@ void recordSpacing(InputStartContext& c, uint64_t requestUs) {
     c.spacingFromUs = requestUs;
 }
 bool tracksSpacing(const InputStartContext& c, bool preEdge) { return preEdge || c.preEdgeKnown || c.sourceOns; }
+bool stopInputActive(const InputStartPrerequisites& p, uint16_t rawInputs) {
+    return ((rawInputs ^ p.stopInputActiveLow) & p.stopInputMask & 15u) != 0;
+}
 void consume(InputStartContext& c, const InputStartSample& s, int32_t position, uint64_t nowUs) {
     const auto& p = c.prerequisites;
     const uint16_t alarm = s.words[0], motion = s.words[1], speed = s.words[6];
@@ -108,7 +111,10 @@ void consume(InputStartContext& c, const InputStartSample& s, int32_t position, 
         else c.unchangedRequestUs = s.requestUs;
         return;
     }
-    if (s.requestUs >= c.onUs) c.sampledAfterEdge = true;
+    if (s.requestUs >= c.onUs) {
+        c.sampledAfterEdge = true;
+        if (!c.stopInputObserved && stopInputActive(p, s.words[2])) { c.stopInputObserved = true; c.stopInputUs = s.requestUs; }
+    }
     if (inputActive && !c.inputObserved) { c.inputObserved = true; c.inputObservedUs = s.requestUs; }
     if (changed && c.sourceOutsideWindow) {
         finish(c, InputStartOutcome::UNATTRIBUTED_MOTION, nowUs, "change with the source edge outside the armed window"); return;
@@ -161,7 +167,8 @@ Status prepareInputStart(InputStartContext& output, const InputStartPrerequisite
     if (o.pollIntervalUs < INPUT_START_MIN_POLL_US || o.pollIntervalUs > INPUT_START_MAX_POLL_US ||
         o.windowUs < INPUT_START_MIN_WINDOW_US || o.windowUs > INPUT_START_MAX_WINDOW_US || !o.postReleaseUs ||
         o.postReleaseSamples < INPUT_START_POST_RELEASE_SAMPLES || p.polarity > 1 ||
-        p.statusMapping > IoStatusMapping::AFTER_INVERSION) return invalid(E::INVALID_OPTIONS, "invalid input-start options");
+        p.statusMapping > IoStatusMapping::AFTER_INVERSION || p.stopInputMask > 15 || (p.stopInputActiveLow & ~p.stopInputMask) ||
+        ((p.stopInputMask >> p.terminal) & 1u)) return invalid(E::INVALID_OPTIONS, "invalid input-start options");
     InputStartEffect effect = InputStartEffect::HOME_COMPLETION;
     if (p.function == 7 || p.function == 12) {
         if (!p.positionModeKnown || p.positionMode > 1) return invalid(E::POSITION_MODE_UNKNOWN, "0x0050 unknown");
@@ -186,6 +193,7 @@ Status prepareInputStart(InputStartContext& output, const InputStartPrerequisite
     if (!inputStartLevel(w[2], p.terminal, p.polarity, p.statusMapping, active))
         return invalid(E::MAPPING_UNKNOWN, "input level unknown");
     if (active) return invalid(E::INPUT_ACTIVE, "input active before arming");
+    if (stopInputActive(p, w[2])) return invalid(E::INPUT_ACTIVE, "stop input active before arming");
     if ((effect == InputStartEffect::DISPLACEMENT || effect == InputStartEffect::ENDPOINT) && !p.expectedKnown)
         return invalid(E::EXPECTED_REQUIRED, "expected displacement or endpoint required");
     int32_t position = 0;
@@ -327,6 +335,7 @@ Status getInputStart(const InputStartContext& c, InputStartResult& out) noexcept
             c.samplesAfterRelease != UINT32_MAX && c.samplesAfterRelease >= c.options.postReleaseSamples ?
             InputStartFurther::NONE_SEEN : InputStartFurther::NOT_EVALUATED;
     r.sourceCommanded = c.sourceOns != 0; r.sourceActive = c.sourceActive; r.inputObserved = c.inputObserved;
+    r.stopInputObserved = c.stopInputObserved; r.stopInputUs = c.stopInputUs;
     r.onUs = c.onUs; r.offUs = c.offUs; r.changeObserved = c.changeObserved; r.runningObserved = c.runningObserved;
     r.changeStartUs = c.changeStartUs; r.changeEndUs = c.changeEndUs;
     r.stopRequested = c.stopRequested; r.stoppedAfterStop = c.stoppedAfterStop; r.stopId = c.stopId;

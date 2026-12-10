@@ -5,6 +5,12 @@ The named layout on an armed drive is X0 = 12 PT trigger (``mosfet1``), X1 =
 the relays are swapped against the plan (D2). Record = PIN2*4 + PIN1*2 + PIN0
 + 1 (function manual p22-23), so records 1-8 are selectable.
 
+The ``pt2-deadman`` layout (wired bench 21) keeps X0 = 12, X1 = 14 and X2 =
+15 (records 1-4) and makes X3 a dead-man: function 5 with input polarity 1,
+held inactive by ``mosfet2`` on a renewed hold, set up and restored through
+``bench_velocity``'s dead-man route (prompt 14). When renewals stop, the drive
+stops itself (``STOP_INPUT``).
+
 Every trial: the selection-consequence check over all sixteen stored records
 (no trigger while any endpoint the drive could start lies outside the travel
 bound), the PIN outputs through ``bench_records.bench_on`` (D14 interlock with
@@ -25,12 +31,19 @@ import bench_probe as probe
 import bench_records as records
 import bench_stop_inputs as stops
 import bench_switch
+import bench_velocity as velocity
 
 DRIVES = list(records.FIXTURE["input_drives"])
 TRIGGER_OUTPUT, TRIGGER_TERMINAL = "mosfet1", "x0"
 PIN_OUTPUTS = ("relay2", "relay1", "mosfet2")       # PIN0, PIN1, PIN2 (FIXTURE outputs, D2).
 PIN_TERMINALS = ("x1", "x2", "x3")
-LAYOUT = {"x0": 12, "x1": 14, "x2": 15, "x3": 16}
+LAYOUTS = {"pin3": {"x0": 12, "x1": 14, "x2": 15, "x3": 16}, "pt2-deadman": {"x0": 12, "x1": 14, "x2": 15, "x3": 5}}
+LAYOUT = LAYOUTS["pin3"]
+SELECTORS = {"pin3": 3, "pt2-deadman": 2}
+POLARITY = {"pin3": 0, "pt2-deadman": 8}   # Input polarity word: X3 inverted for the dead-man.
+DEADMAN_OUTPUT = velocity.DEADMAN_OUTPUT
+# B1 (wired bench 21): record 1 = +4000 at 60 rpm (about 4 s); the dead-man lapses 0.5 s after the trigger decision.
+B1_TARGET, B1_RPM, B1_LAPSE_S = 4000, 60, 0.5
 SELECTION = {"outputs": list(PIN_OUTPUTS), "trigger": TRIGGER_OUTPUT}
 # Settle after the last PIN change: relay operate about 3 ms plus bounce, the
 # 10 ms level rule (hardware manual p9) and the input delay up to 32.4 ms
@@ -59,6 +72,9 @@ CASES = {
                 assertion="record 1 [0x0001,0x0000] started by its trigger moves +65536 (word order 0) or +1 (swapped)"),
     "W0b": dict(kind="not-run", levels=["drive-reported"],
                 assertion="record 1 [0xFFFF,0xFF38] moves -200 (two's complement)"),
+    "B1": dict(kind="deadman", record=1, levels=["drive-reported"],
+               assertion="pt2-deadman, record 1 = +4000 at 60 rpm: the trigger starts it and the dead-man lapse at 0.5 s "
+                         "stops it (STOP_INPUT) at standstill before the target, with no further start"),
     "P1": dict(kind="table", mode=0, levels=["drive-reported"],
                assertion="records 1-8 relative each move their own target within +-2"),
     # P2 ran on image C (wired bench 13): with 0x0050 = 1 every record moved its
@@ -96,28 +112,55 @@ def signed(words) -> int:
     return value - (1 << 32) if value & 0x80000000 else value
 
 
-def pin_levels(record: int) -> dict:
-    """PIN output -> level for record 1..8 (bit b of record-1 on PIN b)."""
-    if not 1 <= record <= 8:
-        raise ValueError("records 1..8 only (three selectors)")
-    return {o: bool(((record - 1) >> b) & 1) for b, o in enumerate(PIN_OUTPUTS)}
+def pin_levels(record: int, count: int = 3) -> dict:
+    """PIN output -> level for record 1..2**count (bit b of record-1 on PIN b)."""
+    if not 1 <= record <= 1 << count:
+        raise ValueError("records 1..%d only (%d selectors)" % (1 << count, count))
+    return {o: bool(((record - 1) >> b) & 1) for b, o in enumerate(PIN_OUTPUTS[:count])}
 
 
-def selected_record(raw_inputs: int) -> int:
-    """Record the X1..X3 status bits select (polarity 0: bit = level)."""
-    return 1 + sum(((raw_inputs >> (1 + b)) & 1) << b for b in range(3))
+def selected_record(raw_inputs: int, count: int = 3) -> int:
+    """Record the X1.. status bits of ``count`` selectors select (polarity 0: bit = level)."""
+    return 1 + sum(((raw_inputs >> (1 + b)) & 1) << b for b in range(count))
 
 
-def layout_problem(io_words: list) -> str | None:
-    """Why a drive's I/O words are not the named three-selector layout, or None."""
+def layout_problem(io_words: list, layout: str = "pin3") -> str | None:
+    """Why a drive's I/O words are not the named layout, or None."""
     if not (isinstance(io_words, list) and len(io_words) == 9):
         return "io read lacks nine words"
-    if io_words[0] != 0:
-        return "input polarity %d is not 0" % io_words[0]
-    want = [LAYOUT[t] for t in records.TERMINALS]
+    if io_words[0] != POLARITY[layout]:
+        return "input polarity %d is not %d" % (io_words[0], POLARITY[layout])
+    want = [LAYOUTS[layout][t] for t in records.TERMINALS]
     if list(io_words[1:5]) != want:
-        return "inputs %s are not the PT layout %s" % (list(io_words[1:5]), want)
+        return "inputs %s are not the %s layout %s" % (list(io_words[1:5]), layout, want)
     return None
+
+
+def deadman_verdict(trial, address) -> tuple:
+    """B1: the lapse ended the run (stop input seen after the ON, FINITE_STOPPED),
+    short of the target, with no further start and no motion after the session."""
+    if trial.get("refused"):
+        return "FAIL", "refused: %s" % trial["refused"]
+    r = (trial.get("results") or {}).get(address) or {}
+    change, expected = r.get("position_change"), (trial.get("expected") or {}).get(address)
+    problems = []
+    if not trial.get("lapse"):
+        problems.append("no lapse")
+    if not r.get("stop_input_observed") or not r.get("stop_input_us") or r["stop_input_us"] < (trial.get("on_us") or 0):
+        problems.append("stop input not seen after the ON (%s at %s)" % (r.get("stop_input_observed"), r.get("stop_input_us")))
+    if r.get("completion") != "finite_stopped" or not r.get("running_observed"):
+        problems.append("completion %s running %s" % (r.get("completion"), r.get("running_observed")))
+    if change is None or expected is None or not 0 < change < expected - ENDPOINT_TOLERANCE:
+        problems.append("change %s of %s is not short of the target" % (change, expected))
+    if r.get("further") == "seen":
+        problems.append("further start seen")
+    for key in ("continued_motion", "guard_stop", "exception_stop"):
+        if trial.get(key):
+            problems.append("%s %s" % (key, trial[key]))
+    if problems:
+        return "FAIL", "; ".join(problems)
+    return "PASS", "change %d of %d, stop input at %.3f s after the ON" % (
+        change, expected, (r["stop_input_us"] - trial["on_us"]) / 1e6)
 
 
 def endpoints(targets: dict, position: int, mode: int) -> dict:
@@ -222,12 +265,18 @@ class Live(starts.Live):
         self.record["selection"] = dict(SELECTION)
         self.trials = []
         self.targets = {}  # address -> {record: target} from the latest reads
+        # bench_velocity's dead-man route (pt2-deadman) works on the selected drive.
+        self.address = args.address
+        self.deadman_on_us = None
+        self.relay_operations = 0
+        self.inverted = False
 
 
 def pt_facts() -> dict:
-    """Facts the scenario record states per drive and purpose."""
+    """Facts the scenario record states per drive and purpose. X3's protection
+    removal covers restoring the pt2-deadman stop (5) to its baseline word."""
     assign = {"x0": ["triggers-inhibited"], "x1": ["triggers-inhibited", "protection-removal"],
-              "x2": ["triggers-inhibited", "protection-removal"], "x3": ["triggers-inhibited"],
+              "x2": ["triggers-inhibited", "protection-removal"], "x3": ["triggers-inhibited", "protection-removal"],
               "y0": ["indicator", "either"]}
     segment = {t: ["triggers-inhibited"] for t in records.TERMINALS}
     return {str(a): {"assign": dict(assign), "segment": dict(segment), "configure": dict(segment)} for a in DRIVES}
@@ -337,9 +386,27 @@ def assign_layout(live, address):
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
 
 
+def deadman_layout(live, address):
+    """pt2-deadman through bench_velocity's route: X3 polarity 1 with X3 = 0,
+    mosfet2 on (60 s setup hold), X3 = 5, then X1, X2 and the trigger X0 last."""
+    live.address = address
+    records.use_drive(live.console, address, timeout_s=live.timeout)
+    velocity.set_layout(live, "pt2-deadman")
+    problem = layout_problem(io_words(live, address), "pt2-deadman")
+    if problem:
+        raise probe.BenchError("drive %d after assignment: %s" % (address, problem))
+
+
 def restore_layout(live, address):
-    """The trigger first (12 -> baseline), then X3, X1, X2 back to the baseline words."""
+    """The trigger first (12 -> baseline), then X3, X1, X2 back to the baseline
+    words. An inverted X3 (pt2-deadman) goes back through bench_velocity's route:
+    X3 with mosfet2 on, polarity last."""
     words = io_words(live, address)
+    if words[0] or words[4] == 5:
+        live.address = address
+        records.use_drive(live.console, address, timeout_s=live.timeout)
+        velocity.restore_layout(live)
+        return
     for terminal in ("x0", "x3", "x1", "x2"):
         field = records.baseline_field(live.baseline, address, "io." + terminal)
         if words[1 + records.TERMINALS.index(terminal)] != field["value"]:
@@ -349,25 +416,27 @@ def restore_layout(live, address):
 
 def outputs_off(live):
     live.call("bench", host_args=("off",))
+    live.deadman_on_us = None  # mosfet2 is off: a dead-man stop now reads active.
 
 
-def select_record(live, record, members):
+def select_record(live, record, members, count=3):
     """PIN outputs for ``record`` through the interlock, named selection members,
     then at least SETTLE_S and a read state of every member showing the levels.
+    With two selectors mosfet2 (the dead-man) is left as it is.
     Returns {"changed": [...], "last_change_us": int|None, "levels": {...}}."""
-    want = pin_levels(record)
+    want = pin_levels(record, count)
     view = live.view()
     current = {o["name"]: o["active"] for o in view["outputs"]}
     if current.get(TRIGGER_OUTPUT):
         raise probe.BenchError("the PT trigger output is on")
     out = {"record": record, "changed": [], "last_change_us": None}
-    for output in PIN_OUTPUTS:
+    for output in PIN_OUTPUTS[:count]:
         if current.get(output) and not want[output]:
             reply = live.checked("bench", host_args=("off", output))
             live.views.append(reply)
             out["changed"].append({"output": output, "on": False, "at_us": reply.get("now_us")})
             out["last_change_us"] = reply.get("now_us")
-    for b, output in enumerate(PIN_OUTPUTS):
+    for b, output in enumerate(PIN_OUTPUTS[:count]):
         if want[output] and not current.get(output):
             named = [{"address": a, "output": output, "terminal": PIN_TERMINALS[b], "function": 14 + b, "polarity": 0,
                       "effect": records.SELECT_EFFECT, "trigger_terminal": TRIGGER_TERMINAL} for a in members]
@@ -384,7 +453,7 @@ def select_record(live, record, members):
     out["levels"] = {}
     for address in members:
         s = live.read_state(address)
-        got = selected_record(s["inputs"]) if s else None
+        got = selected_record(s["inputs"], count) if s else None
         out["levels"][address] = {"inputs": s["inputs"] if s else None, "record": got}
         if got != record:
             raise probe.BenchError("drive %d PIN levels select record %s, want %d (inputs %s); no trigger" % (
@@ -392,8 +461,9 @@ def select_record(live, record, members):
     return out
 
 
-def arm_reads(live, address, record, group=False):
-    """The fresh reads and FINITE_MOVE records of one member (the arm needs them).
+def arm_reads(live, address, record, group=False, layout="pin3"):
+    """The fresh reads and FINITE_MOVE records of one member (the arm needs them);
+    the pt2-deadman X3 is recorded as function 5, polarity 1, recorded mapping.
     Returns the record words and the feedback position."""
     if not group:
         records.use_drive(live.console, address, timeout_s=live.timeout)
@@ -403,8 +473,9 @@ def arm_reads(live, address, record, group=False):
     words = live.checked("segment", driver_args=("position", str(record), "read"), address=address)["observation"]["raw"][:5]
     s = live.read_state(address)
     for i, terminal in enumerate(records.TERMINALS):
-        tokens = (("member",) if group else ()) + (str(address), terminal, str(LAYOUT[terminal]), "0", "finite-move",
-                                                   "unknown", "triggers-inhibited")
+        inverted = (POLARITY[layout] >> i) & 1
+        tokens = (("member",) if group else ()) + (str(address), terminal, str(LAYOUTS[layout][terminal]), str(inverted),
+                                                   "finite-move", "recorded" if inverted else "unknown", "triggers-inhibited")
         live.checked("io-qualification-install", host_args=tokens)
     return list(words), stops.position(s) if s else None
 
@@ -418,23 +489,29 @@ def headroom(live):
 
 def prepared_stop(live, members, group):
     """The prepared stop: group stop fast, or stop fast per member; every output drops first."""
+    live.deadman_on_us = None
     if group:
         return live.call("group-stop", host_args=("fast",), timeout_s=max(live.timeout, 10))
     return [live.call("stop", stop_policy="fast", address=a) for a in members]
 
 
 def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH_MS, bounds=None, guard=None,
-             window_ms=10000, hook=None, poll_ms=50):
+             window_ms=10000, hook=None, poll_ms=50, layout="pin3", lapse_at_s=None):
     """One PT run of ``record`` on ``members``; returns the trial record.
-    ``guard`` = (displacement, rpm) turns on the W0 path guard for the first member."""
+    ``guard`` = (displacement, rpm) turns on the W0 path guard for the first member.
+    ``layout`` pt2-deadman: the dead-man is renewed every loop pass, or lapses
+    ``lapse_at_s`` after the trigger decision."""
     headroom(live)
-    trial = {"record": record, "mode": mode, "members": list(members), "group": group, "width_ms": width_ms}
-    trial["selection"] = select_record(live, record, members)
+    deadman = layout == "pt2-deadman"
+    if deadman and live.deadman_on_us is None:
+        raise probe.BenchError("pt2-deadman trial without the dead-man held")
+    trial = {"record": record, "mode": mode, "members": list(members), "group": group, "width_ms": width_ms, "layout": layout}
+    trial["selection"] = select_record(live, record, members, SELECTORS[layout])
     reads, positions = {}, {}
     if group:
         live.checked("group-read-state", timeout_s=max(live.timeout, 10))
     for address in members:
-        reads[address], positions[address] = arm_reads(live, address, record, group=group)
+        reads[address], positions[address] = arm_reads(live, address, record, group=group, layout=layout)
         targets = dict(live.targets.get(address) or {})
         targets[record] = signed(reads[address][3:5])
         live.targets[address] = targets
@@ -444,7 +521,7 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
             return trial
     trial["record_words"], trial["start"] = reads, positions
     tokens = [TRIGGER_TERMINAL, "absolute" if mode else "relative", str(record)] + (["group"] if group else []) + \
-        ["poll-ms", str(poll_ms), "window-ms", str(window_ms)]
+        ([layout] if layout != "pin3" else []) + ["poll-ms", str(poll_ms), "window-ms", str(window_ms)]
     reply = live.call("arm-segment", host_args=tuple(tokens))
     if not reply.get("ok"):
         trial["refused"] = "arm %s %s (drive %s)" % (reply.get("result"), reply.get("reason"), reply.get("refused_address"))
@@ -456,8 +533,11 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
                       for m in reply["session"].get("members", [])]
     trial["expected"] = {m["address"]: (m["expected_displacement"] if not mode else m["expected_endpoint"] - m["baseline_position"])
                          for m in reply["session"].get("members", [])}
+    lapse = velocity.deadman_lapse_at(lapse_at_s) if deadman and lapse_at_s is not None else None
     try:
         live.view()
+        if deadman:
+            velocity.deadman_renew(live, 3000)  # Covers the trigger's interlock reads; the loop renews or lapses.
         trigger = live.call("arm-trigger", host_args=(str(session), TRIGGER_OUTPUT, str(width_ms)))
         trial["trigger"] = {k: trigger.get(k) for k in ("ok", "result", "reason")}
         decided = starts.wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
@@ -477,6 +557,8 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
         began, timeline, s = time.monotonic(), [], decided
         limit = window_ms / 1000.0 + 5.0
         while True:
+            if deadman and lapse is None and live.deadman_on_us is not None:
+                velocity.deadman_renew(live)
             s = starts.inspect(live, session)
             for m in s.get("members", []):
                 r = m.get("result") or {}
@@ -490,6 +572,8 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
                         trial["guard_stop"] = {"problem": problem, "stop": prepared_stop(live, members, group),
                                                "at_s": round(time.monotonic() - began, 3)}
                         raise probe.BenchError("path guard: " + problem)
+            if lapse is not None:
+                lapse(live, time.monotonic() - began, trial)
             if hook is not None:
                 hook(live, s, time.monotonic() - began, trial)
             if s["phase"] == "done" or time.monotonic() - began > limit:
@@ -592,14 +676,17 @@ def w0a(live, address, out):
     return out
 
 
-def setup_table(live, address, mode):
+def setup_table(live, address, mode, layout="pin3", record1=None):
     """D10 path tables: records 1-8 = step*N at the drive's speed (promoted setter);
-    records 9-16 keep W0's +100 at 15 rpm (read and checked); 0x0050; layout."""
+    records 9-16 keep W0's +100 at 15 rpm (read and checked); 0x0050; layout.
+    ``record1`` = (target, rpm) replaces record 1's table row (B1)."""
     table = TABLES[address]
     before = read_records(live, address)
     for n in range(1, 17):
         target = table["step"] * n if n <= 8 else 100
         rpm = table["rpm"] if n <= 8 else W0_OTHER_RPM
+        if n == 1 and record1:
+            target, rpm = record1
         if signed(before[n][3:5]) != target:
             promoted_target(live, address, n, target)
         if before[n][0] != rpm:
@@ -608,7 +695,28 @@ def setup_table(live, address, mode):
     if words[6] != mode:
         write_field(live, address, "drive.position-mode", mode)
     read_records(live, address)
-    assign_layout(live, address)
+    if layout == "pt2-deadman":
+        deadman_layout(live, address)
+    else:
+        assign_layout(live, address)
+
+
+def run_deadman(live, address, out):
+    """B1 on one drive into ``out`` (kept if a later step raises): the table with
+    record 1 = +4000 at 60 rpm, pt2-deadman, one trigger with the dead-man lapse
+    at 0.5 s, the layout restored (the stop released), return to the start."""
+    out["address"] = address
+    setup_table(live, address, 0, layout="pt2-deadman", record1=(B1_TARGET, B1_RPM))
+    try:
+        trial = pt_trial(live, 1, 0, [address], layout="pt2-deadman", lapse_at_s=B1_LAPSE_S)
+        out["trial"] = trial
+        out["verdict"] = deadman_verdict(trial, address)
+    finally:
+        restore_layout(live, address)
+    start = (out.get("trial") or {}).get("start", {}).get(address)
+    if start is not None and not out["trial"].get("refused"):
+        out["return"] = return_to(live, address, start)
+    return out
 
 
 def run_table(live, address, mode, repeat=None):
@@ -860,6 +968,11 @@ def run_cases(live, args, cases):
                     restore_layout(live, address)
         elif kind == "absolute":
             out["trials"] = [run_absolute(live, args.address)]
+        elif kind == "deadman":
+            for address in (args.drives or [args.address]):
+                trial = {}
+                out["trials"].append(trial)
+                run_deadman(live, address, trial)
         elif kind == "regression":
             setup_table(live, args.address, 0)
             try:
@@ -896,6 +1009,12 @@ def case_verdicts(run, cid, detail, error):
             "FAIL" if "FAIL" in values else "indeterminate"
         run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s delta %s order %s" % (
             t.get("address"), t.get("delta"), t.get("order")) for t in trials), ["pt.json"])
+        return
+    if kind == "deadman":
+        values = [t.get("verdict") or ("FAIL", "not finished: %s" % (error or "no verdict")) for t in trials]
+        verdict = "PASS" if all(v[0] == "PASS" for v in values) else "FAIL"
+        run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s: %s" % (t.get("address"), v[1])
+                                                              for t, v in zip(trials, values)), ["pt.json"])
         return
     if kind == "sentinel":
         bad = []
@@ -961,6 +1080,9 @@ def plan(args, baseline, facts):
     for address in drives:
         for terminal in records.TERMINALS:
             write_list.append({"drive": address, "key": "io." + terminal, "index": None, "candidate": LAYOUT[terminal]})
+        if "B1" in args.cases:
+            write_list.append({"drive": address, "key": "io.input-polarity", "index": None,
+                               "candidate": POLARITY["pt2-deadman"]})
         write_list.append({"drive": address, "key": "drive.position-mode", "index": None, "candidate": 1})
         for n in range(1, 17):
             write_list.append({"drive": address, "key": "records.position.speed", "index": n, "candidate": 15})
@@ -984,10 +1106,15 @@ def plan(args, baseline, facts):
                 "selection members); 60 ms; read state shows the PIN levels; driver read, read config, segment position N "
                 "read, read state, io qualification install x0..x3 finite-move; arm segment x0 MODE N [group]; arm trigger "
                 "ID mosfet1 50; arm inspect loop with the path guard (W0) -> stop fast; bench off; settle",
+                "B1 pt2-deadman: io set input-polarity 8 (X3 = 0), interlocked bench on mosfet2, io set x3 5 (recorded "
+                "mapping), x1 14, x2 15, x0 12; arm segment x0 relative 1 pt2-deadman; renewals until 0.5 s, then the "
+                "lapse asserts the stop; restore X3 with mosfet2 on, polarity last",
                 "relative runs: serial absolute move back to the trial start (300 rpm)",
                 "restoration: layout back (x0 first), then the plan: records, position mode, profile words"]
     bounds = {"subdivision": SUBDIVISION, "record_rpm_max": MAX_RPM, "relative_bound": REL_BOUND, "absolute_bound": ABS_BOUND,
               "w0_guard": W0_GUARD, "w0_path_lag_s": PATH_LAG_S, "settle_s": SETTLE_S, "trigger_width_ms": TRIGGER_WIDTH_MS,
+              "b1": {"target": B1_TARGET, "rpm": B1_RPM, "lapse_s": B1_LAPSE_S, "deadman_hold_ms": velocity.DEADMAN_HOLD_MS,
+                     "exposure": "the dead-man stops the drive when renewals stop (harness, link or controller failure)"},
               "exposure": "the path guard and every stop run in the harness: if the harness, link or controller fails, a "
                           "W0a run continues to its own end (+65536 at 300 rpm, about 13.2 s; or the swapped +1) and a "
                           "table run to its record's end (at most 3200 increments); D11"}

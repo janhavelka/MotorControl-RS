@@ -1160,7 +1160,7 @@ started member reported its stop/release input active.
 ```text
 arm position x0|x1|x2|x3 relative|absolute-by STEPS RPM [group] [poll-ms 20..500] [window-ms 100..30000]
 arm position xN absolute TARGET RPM [poll-ms ...] [window-ms ...]
-arm segment x0|x1|x2|x3 relative RECORD [group] [poll-ms 20..500] [window-ms 100..30000]
+arm segment x0|x1|x2|x3 relative RECORD [pin3|pt2-deadman] [group] [poll-ms 20..500] [window-ms 100..30000]
 arm trigger ID mosfet1|mosfet2 WIDTH_MS
 arm inspect ID
 arm velocity xN [poll-ms ..] [window-ms ..]
@@ -1208,15 +1208,19 @@ selected axis, or with `group` on every declared member (one record for all:
 one shared selector state). `xN` is the PT trigger terminal. It sends no frame:
 every check uses cached reads, and a refusal leaves the session, the outputs
 and the latest operation unchanged. `RECORD` outside 1..16, a missing form or
-a malformed option answers `invalid_arguments`. Refusal reasons, each from one
-check, with `refused_address` the deciding drive:
+a malformed option answers `invalid_arguments`, as does a second layout token
+or a PV layout (`pv2-deadman`, `pv-pt-mix`). The layout is `pin3` (default:
+the other three terminals hold PIN0-PIN2, records 1-8) or `pt2-deadman`
+(wired bench 21: X1 = 14 and X2 = 15, records 1-4, and X3 = 5 with input
+polarity 1, a dead-man stop held inactive by `mosfet2`). Refusal reasons, each
+from one check, with `refused_address` the deciding drive:
 
 | Reason | Check |
 | --- | --- |
-| `record_unreachable` | Records 9-16 (they need PIN3; three selectors and a trigger give records 1-8, function manual p22-23) |
+| `record_unreachable` | Records 9-16 (they need PIN3; three selectors and a trigger give records 1-8, function manual p22-23); records 5-16 with `pt2-deadman` (two selectors) |
 | `pt_absolute_unresolved` | `absolute` form: with `0x0050` = 1 records ran as displacements (P2) |
 | `function_not_12` | The trigger terminal does not hold 12 |
-| `selector_layout` | The other three terminals do not hold 14, 15 and 16 once each (PIN3, 17, absent) |
+| `selector_layout` | `pin3`: the other three terminals do not hold 14, 15 and 16 once each (PIN3, 17, absent). `pt2-deadman`: X1/X2 are not 14/15, or X3 is not 5 with polarity 1 |
 | `terminal_not_connected` | A terminal is not declared connected |
 | `selector_polarity` | A selector terminal has input polarity 1 |
 | `position_mode_unknown`, `position_mode_mismatch` | No fresh DRIVE read of `0x0050`, or it is not 0 |
@@ -1233,7 +1237,10 @@ check, with `refused_address` the deciding drive:
 | `soft_limit_state_unknown`, `soft_limit_endpoint` | Soft limits not known disabled, or (selected axis) bound with the endpoint outside them |
 
 Stop, release and limit inputs refuse with the motion reasons above
-(`stop_input_active`, `limit_input_active`, ...). The other shared refusals
+(`stop_input_active`, `limit_input_active`, ...). The `pt2-deadman` stop is
+judged through its FINITE_MOVE record's mapping (`input_mapping_unknown`
+without one); with `mosfet2` off it reads active and the arm refuses
+`stop_input_active`. The other shared refusals
 (`not_selected`, `not_a_member`, `configuration_stale`, `reserved`,
 `enable_settling`, ...) are as for `arm position`.
 
@@ -1245,7 +1252,9 @@ armed record` or `record read witness ended`). Outputs already on are
 admitted for a PT trigger only when none is the trigger's and no participant
 holds a start function 7-13 on a terminal they drive; otherwise L4 `an output
 is on at a terminal with a start function` (or `the trigger output is already
-on`). A function 7 trigger still refuses any output already on.
+on`). A function 7 trigger still refuses any output already on. A member
+whose stop input (release, stop or emergency stop, after polarity) reads active
+in the trigger's own state read refuses L4 `member stop input active`.
 
 Each member row of the session view adds `record`, `record_operation_id` (the
 record read the arm used), `record_target` (decoded at order 0),
@@ -1257,9 +1266,14 @@ member `result` (both kinds) adds `last_request_us` and `last_reply_us`, the
 request start and reply end of the latest consumed sample, from which
 `position_change` is taken (core `InputStartResult::lastRequestUs` and
 `lastReplyEndUs`); a host path guard compares the position with its expected
-path at that bracket. `caps` adds `segment_arm`
-`pt_records_1_8_three_selectors` beside `segment_pulse_writes` and
-`segment_pulse_claim` (below).
+path at that bracket. Every member `result` (all kinds) also adds
+`stop_input_observed` and `stop_input_us`: a stop input of the arm's stop
+check read active in a sample requested at or after the ON, and that sample's
+request start (core `InputStartResult::stopInputObserved`). It is evidence
+only: a dead-man lapse during a PT run ends `attributed` with completion
+`finite_stopped` and `position_matches` false. `caps` adds `segment_arm`
+`pt_records_1_8_three_selectors` and `pt_layouts` `["pin3","pt2-deadman"]`
+beside `segment_pulse_writes` and `segment_pulse_claim` (below).
 
 ### Velocity limits, JOG setter and input velocity (wired bench 14)
 

@@ -114,7 +114,7 @@ drive outside any host record), so the next arm needs a fresh `read state`.
 
 ### PT records (function 12, wired bench 13)
 
-`arm segment xN relative RECORD [group] [poll-ms ...] [window-ms ...]` arms a
+`arm segment xN relative RECORD [pin3|pt2-deadman] [group] [poll-ms ...] [window-ms ...]` arms a
 stored PT record instead of staging words. It differs from function 7 in
 these points:
 
@@ -124,11 +124,13 @@ these points:
   words are kept in the member view. A record write to an armed drive is
   refused before TX (the drive is reserved), and a lost record-write ACK
   refuses the next arm (`record_stale`).
-- **Layout.** The armed terminal holds 12; the other three hold PIN0-PIN2 (14,
-  15, 16) once each, polarity 0, each with a FINITE_MOVE record with
-  `triggers-inhibited`. The PIN levels are set on bench outputs before the arm,
-  and the fresh input status must show the record's bits. Records 1-8 only;
-  9-16 refuse `record_unreachable`.
+- **Layout.** The armed terminal holds 12; with `pin3` (default) the other
+  three hold PIN0-PIN2 (14, 15, 16) once each, polarity 0, each with a
+  FINITE_MOVE record with `triggers-inhibited`. The PIN levels are set on
+  bench outputs before the arm, and the fresh input status must show the
+  record's bits. Records 1-8 only; 9-16 refuse `record_unreachable`. With
+  `pt2-deadman` (wired bench 21) X1/X2 are PIN0/PIN1 (records 1-4) and X3 is
+  a dead-man stop (5, polarity 1) held inactive by `mosfet2`.
 - **Execution checks.** The record's target is decoded at word order 0 and
   must be non-negative; its speed must be nonzero and inside the position
   speed limit (`record_rate_ceiling`); the endpoint (fresh position plus
@@ -298,7 +300,13 @@ the ON with every witness), `unconfirmed` (sampled after the ON, but a witness i
 missing or a stop or the deadline ended the window before a change),
 `not_evaluated` (no ON, or no sample after it) and `none_seen` (only with
 `no_start`). A `stopped` result therefore keeps a valid stop observation without
-claiming the start. Standstill needs RUNNING clear and speed word 0: a speed
+claiming the start. `stop_input_observed` records that a stop input of the
+arm's stop check (release, stop or emergency stop, after polarity) read
+active in a sample requested at or after the ON, with that sample's request
+start (`stop_input_us`). It is evidence, not an outcome: the drive stops
+itself, so a dead-man lapse during a finite run ends `attributed` with
+`finite_stopped` and `position_matches` false. A stop input active in the
+arm's baseline refuses the arm (`INPUT_ACTIVE`). Standstill needs RUNNING clear and speed word 0: a speed
 tail after RUNNING clears delays the completion to the first speed-0 sample,
 and an armed window that closes inside the tail ends `deadline` with `start`
 kept and no completion. `further` says whether a further start

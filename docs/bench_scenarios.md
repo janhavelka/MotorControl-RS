@@ -540,7 +540,7 @@ first read) and the case writes.
 ## PT segments (wired bench 13)
 
 `--scenario pt-segments --cases ID... --address A --image-level 13`
-(`scripts/bench_pt.py`; W0a takes `--drives`). One run folder runs the named
+(`scripts/bench_pt.py`; W0a and B1 take `--drives`). One run folder runs the named
 cases in order. Each armed drive gets the layout X0 = 12 (`mosfet1`, the
 trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 `io set` with ASSIGN facts and read-back, and its records through the promoted
@@ -559,6 +559,7 @@ trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 | P9 | Drives 1, 2, 4 as one group, records 1-8, one selector state and one edge per record |
 | P10 | `group stop fast` during record 8 of the group (stop hook at 0.6 s) |
 | P12 | Record 1 at 2500 rpm: the arm refuses `record_rate_ceiling` with no operation and no pulse |
+| B1 | Wired bench 21: `pt2-deadman` on each drive (X0 = 12, X1 = 14, X2 = 15, X3 = 5 with polarity 1 held by `mosfet2`, set up and restored through `bench_velocity`'s dead-man route), record 1 = +4000 at 60 rpm, one 50 ms trigger, the dead-man renewed until 0.5 s and then let lapse. PASS: `stop_input_observed` after the ON, `finite_stopped`, a change short of the target, no further start, standstill. The layout is restored (the stop released) before the return move |
 
 Every trial runs, in order: the evidence-headroom check (as in wired bench
 12); the selection-consequence check over all sixteen stored records, which

@@ -182,6 +182,11 @@ uint16_t readWord(Drive& d, uint16_t reg) {
         }
         d.velocityRun = false; d.regs[0x000C] = 0; return 1;
     }
+    if (reg == 0x0007 && d.runningReads) { // An active stop input (5) ends a finite move short, halfway (simulator only).
+        bool stopped = false;
+        for (uint8_t t = 0; t < 4; ++t) stopped = stopped || (d.regs[0x0041 + t] == 5 && effectiveLevel(d, t));
+        if (stopped) { setPosition(d, position(d) + (d.pending - position(d)) / 2); d.runningReads = 0; d.repeats = 0; return 1; }
+    }
     if (reg == 0x0007 && d.restartIn) { // One stopped report, then the repeated start.
         if (--d.restartIn) return 1;
         if (d.ptRepeat) startPt(d); else startOn(d);
@@ -1277,6 +1282,72 @@ void testVelocityDeadman() {
     assert(result().completion == ESS::InputStartCompletion::VELOCITY_STOPPED && result().positionChange > 0 && d.starts == 1);
     assert(releaseOperation(id));
 }
+// Wired bench 21 item 1, pt2-deadman: X0 = 12, X1 = 14 (PIN0, relay2), X2 = 15
+// (PIN1, relay1), X3 = 5 with polarity 1 (the dead-man, held inactive by mosfet2).
+void ptDeadmanLayout(Drive& d) {
+    d.regs[0x0041] = 12; d.regs[0x0042] = 14; d.regs[0x0043] = 15; d.regs[0x0044] = 5; d.regs[0x0040] = 8;
+    d.regs[0x0019] = 0; d.afterInversion = true;
+}
+void testPtDeadman() {
+    fresh(); auto& d = drives[1]; ptDeadmanLayout(d);
+    for (uint8_t n = 1; n <= 16; ++n) setRecord(d, n, 1000 * n);
+    selectPins(2); // relay2 (PIN0) on, relay1 (PIN1) off.
+    command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
+    velocityFacts(1, "@4 segment position 2 read\n", "after");
+    command("@13 bench off mosfet2\n"); contains("\"ok\":true"); // The dead-man stop reads active.
+    command("@14 read state\n"); finish(latest());
+    refusedBeforeTx("@8 arm segment x0 relative 2 pt2-deadman\n", "stop_input_active");
+    command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
+    velocityFacts(1, "@4 segment position 2 read\n", "after");
+    refusedBeforeTx("@8 arm segment x0 relative 2\n", "selector_layout");     // pin3, the default, refuses X3 = 5.
+    refusedBeforeTx("@8 arm segment x0 relative 2 pin3\n", "selector_layout");
+    for (const char* line : {"@8 arm segment x0 relative 5 pt2-deadman\n", "@8 arm segment x0 relative 16 pt2-deadman\n"})
+        refusedBeforeTx(line, "record_unreachable");                         // Two selectors reach records 1-4.
+    for (const char* bad : {"@8 arm segment x0 relative 2 pt2-deadman pin3\n", "@8 arm segment x0 relative 2 pv2-deadman\n",
+                            "@8 arm pv x0 2 pt2-deadman\n"}) {
+        command(bad); contains("invalid_arguments");
+    }
+    // A run: the trigger admits the held dead-man and PIN0; the lapse stops the drive short.
+    auto id = armPt("x0 relative 2 pt2-deadman");
+    const auto& mv = session().members[0];
+    assert(mv.selectorCount == 2 && mv.layout == Probe::InputStartLayout::PT2_DEADMAN && mv.recordTarget == 2000);
+    assert(mv.selectorTerminals[0] == 1 && mv.selectorTerminals[1] == 2);
+    trigger(id, "mosfet1", 50);
+    assert(session().admitted && !std::strcmp(session().rows[3].row, "M"));
+    d.runningReads = 100000; // A long move: only the stop input ends it.
+    runUntil([] { return result().runningObserved; });
+    assert(!result().stopInputObserved);
+    command("@13 bench off mosfet2\n"); contains("\"ok\":true");
+    done();
+    const auto& r = result();
+    assert(r.stopInputObserved && r.stopInputUs >= r.onUs && r.completion == ESS::InputStartCompletion::FINITE_STOPPED);
+    assert(r.outcome == Outcome::ATTRIBUTED && !r.positionMatches && r.positionChange == 1000 && r.expectedChange == 2000);
+    assert(r.further == ESS::InputStartFurther::NONE_SEEN && d.starts == 1 && d.lastRecord == 2);
+    command("@22 arm inspect " + std::to_string(id) + "\n");
+    contains("\"stop_input_observed\":true"); contains("\"layout\":\"pt2-deadman\"");
+    assert(releaseOperation(id));
+    // A dead-man that lapses between the arm and the trigger: the member row refuses the ON.
+    command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
+    velocityFacts(1, "@4 segment position 2 read\n", "after");
+    id = armPt("x0 relative 2 pt2-deadman");
+    command("@13 bench off mosfet2\n"); contains("\"ok\":true");
+    trigger(id, "mosfet1", 50);
+    assert(!session().admitted && !std::strcmp(session().decisionRow, "L4") && d.starts == 1);
+    assert(!std::strcmp(session().decisionReason, "member stop input active"));
+    command("@31 disarm " + std::to_string(id) + "\n"); pump(200); assert(releaseOperation(id));
+    // Layout refusals: X3 polarity 0, a wrong selector function, a selector with polarity 1.
+    const auto refusal = [](void (*change)(Drive&), const char* reason) {
+        fresh(); auto& e = drives[1]; ptDeadmanLayout(e); setRecord(e, 1, 1000); change(e);
+        command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
+        velocityFacts(1, "@4 segment position 1 read\n", "after");
+        refusedBeforeTx("@8 arm segment x0 relative 1 pt2-deadman\n", reason);
+    };
+    refusal([](Drive& e) { e.regs[0x0040] = 0; }, "selector_layout");
+    refusal([](Drive& e) { e.regs[0x0042] = 16; }, "selector_layout");
+    refusal([](Drive& e) { e.regs[0x0043] = 14; }, "selector_layout");
+    refusal([](Drive& e) { e.regs[0x0044] = 6; }, "selector_layout");
+    refusal([](Drive& e) { e.regs[0x0040] = 8 | 4; }, "selector_polarity");
+}
 void setPv(Drive& d, uint8_t n, int16_t speed) {
     const uint16_t base = static_cast<uint16_t>(0x00C0 + 3 * (n - 1));
     d.regs[base] = static_cast<uint16_t>(speed); d.regs[base + 1] = 100; d.regs[base + 2] = 100;
@@ -1422,6 +1493,7 @@ int main() {
     testPtGroupMembers();
     testVelocityInputArms();
     testVelocityDeadman();
+    testPtDeadman();
     testPvArms();
     std::puts("input_start_app: PASS");
     return 0;

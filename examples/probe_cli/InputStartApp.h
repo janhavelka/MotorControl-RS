@@ -129,8 +129,10 @@ const char* stationaryProblem(const App& a, const ArmDrive& d, uint64_t now) {
     return nullptr;
 }
 // The stop and limit input rules of a move, with the refusal noted. Null when clear.
-const char* stopLimitProblem(App& a, const MotionFacts& facts, uint64_t now) {
+// stopsOut, when given, receives the stop check (its mask and active-low terminals).
+const char* stopLimitProblem(App& a, const MotionFacts& facts, uint64_t now, StopInputCheck* stopsOut = nullptr) {
     const auto stops = stopInputs(facts, now);
+    if (stopsOut) *stopsOut = stops;
     if (stops.result != StopInputs::CLEAR) {
         noteStopInputRefusal(a, stops); return a.settingsRefusal.reason ? a.settingsRefusal.reason : "stop_input";
     }
@@ -230,7 +232,7 @@ Probe::Action armPreflight(App& a, const Probe::InputStartRequest& r, uint8_t& o
 }
 // The three-selector layout of one drive: the other terminals hold PIN0..PIN2
 // (14, 15, 16) once each, so PIN3 (17) is absent. terminals[b] is PIN b's terminal.
-bool selectorLayout(const ESS::ConfigObservation& c, uint8_t trigger, uint8_t* terminals) {
+bool threeSelectorLayout(const ESS::ConfigObservation& c, uint8_t trigger, uint8_t* terminals) {
     uint8_t found[Probe::INPUT_START_PT_SELECTORS] = {}, seen = 0;
     for (uint8_t t = 0; t < 4; ++t) {
         if (t == trigger) continue;
@@ -241,6 +243,24 @@ bool selectorLayout(const ESS::ConfigObservation& c, uint8_t trigger, uint8_t* t
     }
     if (seen != 7) return false;
     std::memcpy(terminals, found, sizeof(found));
+    return true;
+}
+// The selector layouts of a PT or PV arm. PIN3 is prompt 13's three-selector
+// layout; the two-selector layouts name X0 as the trigger, X1 = 14 (PIN0),
+// X2 = 15 (PIN1) and the use of X3: 5 with polarity 1 for the dead-man layouts
+// (wired bench 14 and 21), 12 with polarity 0 for pv-pt-mix. terminals[b] is
+// PIN b's terminal. The trigger function is checked by the caller.
+bool armLayout(const ESS::ConfigObservation& c, uint8_t trigger, Probe::InputStartLayout layout, uint8_t* terminals,
+               uint8_t& count) {
+    using L = Probe::InputStartLayout;
+    if (layout == L::PIN3) { count = Probe::INPUT_START_PT_SELECTORS; return threeSelectorLayout(c, trigger, terminals); }
+    if (layout != L::PV2_DEADMAN && layout != L::PT2_DEADMAN && layout != L::PV_PT_MIX) return false;
+    for (uint8_t t = 0; t < 4; ++t) if (!c.inputFunctionKnown[t]) return false;
+    const auto& f = c.raw.inputFunctions;
+    const bool deadman = layout != L::PV_PT_MIX;
+    const uint16_t x3 = deadman ? 5 : 12, x3Polarity = deadman ? 1 : 0;
+    if (trigger != 0 || f[1] != 14 || f[2] != 15 || f[3] != x3 || ((c.raw.inputPolarity >> 3) & 1u) != x3Polarity) return false;
+    terminals[0] = 1; terminals[1] = 2; count = 2;
     return true;
 }
 // The checked read of PT record `record` for one drive, current and fresh:
@@ -277,6 +297,7 @@ struct SegmentArmFacts {
     int32_t target = 0, baseline = 0;
     int64_t endpoint = 0;
     uint8_t selectors[Probe::INPUT_START_PT_SELECTORS] = {};
+    uint8_t selectorCount = 0, stopMask = 0, stopActiveLow = 0;
     uint16_t mode = 0, pv = 0, polarity = 0;
 };
 bool qualifiedTerminal(const ArmDrive& d, uint8_t t, uint64_t now) {
@@ -301,10 +322,11 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
     // Wired bench 13 W0: stored PT targets are measured at word order 0 only.
     if (c.wordOrder != ESS::WordOrder::HIGH_WORD_FIRST) { reason = "word_order_unqualified"; return Probe::Action::UNSUPPORTED; }
     if (!c.inputFunctionKnown[t] || c.raw.inputFunctions[t] != 12) { reason = "function_not_12"; return Probe::Action::UNAVAILABLE; }
-    if (!selectorLayout(c, t, f.selectors)) { reason = "selector_layout"; return Probe::Action::UNAVAILABLE; }
+    const auto layout = r.layout == Probe::InputStartLayout::NONE ? Probe::InputStartLayout::PIN3 : r.layout;
+    if (!armLayout(c, t, layout, f.selectors, f.selectorCount)) { reason = "selector_layout"; return Probe::Action::UNAVAILABLE; }
     for (uint8_t i = 0; i < 4; ++i)
         if (d.wiring[i] != InputWiring::CONNECTED) { reason = "terminal_not_connected"; return Probe::Action::UNAVAILABLE; }
-    for (uint8_t b = 0; b < Probe::INPUT_START_PT_SELECTORS; ++b)
+    for (uint8_t b = 0; b < f.selectorCount; ++b)
         if ((c.raw.inputPolarity >> f.selectors[b]) & 1u) { reason = "selector_polarity"; return Probe::Action::UNSUPPORTED; }
     if (!positionMode(a, d, f.mode, f.pv) || f.mode > 1) { reason = "position_mode_unknown"; return Probe::Action::UNAVAILABLE; }
     if (f.mode != (r.mode == Probe::InputStartMode::ABSOLUTE ? 1u : 0u)) { reason = "position_mode_mismatch"; return Probe::Action::UNAVAILABLE; }
@@ -315,7 +337,7 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
     // The trigger and every selector need a FINITE_MOVE record with continued
     // inhibition (the same facts a serial move needs with 12 and 14-16 assigned).
     if (!qualifiedTerminal(d, t, now)) { reason = "triggers_inhibited_required"; return Probe::Action::QUALIFICATION_REQUIRED; }
-    for (uint8_t b = 0; b < Probe::INPUT_START_PT_SELECTORS; ++b)
+    for (uint8_t b = 0; b < f.selectorCount; ++b)
         if (!qualifiedTerminal(d, f.selectors[b], now)) { reason = "triggers_inhibited_required"; return Probe::Action::QUALIFICATION_REQUIRED; }
     bool active = false;
     if ((f.polarity && d.io[t].input.statusMapping == ESS::IoStatusMapping::UNKNOWN) ||
@@ -324,7 +346,7 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
     }
     if (active) { reason = "input_active"; return Probe::Action::UNAVAILABLE; }
     // PIN b (polarity 0) reads its level directly; the levels must select the record.
-    for (uint8_t b = 0; b < Probe::INPUT_START_PT_SELECTORS; ++b)
+    for (uint8_t b = 0; b < f.selectorCount; ++b)
         if (((io.value.rawInputs >> f.selectors[b]) & 1u) != (((r.record - 1u) >> b) & 1u)) {
             reason = "pin_levels"; return Probe::Action::UNAVAILABLE;
         }
@@ -351,7 +373,9 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
         reason = "endpoint_outside_limits"; return Probe::Action::UNAVAILABLE;
     }
     MotionFacts facts = d.member ? memberFacts(a, *d.member, nullptr) : selectedFacts(a, nullptr);
-    if (const char* problem = stopLimitProblem(a, facts, now)) { reason = problem; return Probe::Action::UNAVAILABLE; }
+    StopInputCheck stops;
+    if (const char* problem = stopLimitProblem(a, facts, now, &stops)) { reason = problem; return Probe::Action::UNAVAILABLE; }
+    f.stopMask = stops.mask; f.stopActiveLow = stops.activeLow;
     // Soft limits: known disabled, or (selected axis) bound with the endpoint inside.
     const SoftLimitState softState = d.member ? (c.softLimitEnableKnown && c.raw.softLimitEnable == 0 ?
         SoftLimitState::KNOWN_DISABLED : SoftLimitState::UNKNOWN) : softLimitState(a, now);
@@ -372,8 +396,13 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
         r.pollMs < Probe::INPUT_START_MIN_POLL_MS || r.pollMs > Probe::INPUT_START_MAX_POLL_MS ||
         r.windowMs < Probe::INPUT_START_MIN_WINDOW_MS || r.windowMs > Probe::INPUT_START_MAX_WINDOW_MS ||
         r.record < 1 || r.record > ESS::SEGMENT_RECORD_COUNT) return refuseInputStart(a, Probe::Action::INVALID, "invalid_request");
-    // Records 9-16 need PIN3, which a four-input drive cannot also give (p23).
-    if (r.record > Probe::INPUT_START_PT_SELECTABLE) return refuseInputStart(a, Probe::Action::UNSUPPORTED, "record_unreachable");
+    using L = Probe::InputStartLayout;
+    if (r.layout != L::NONE && r.layout != L::PIN3 && r.layout != L::PT2_DEADMAN)
+        return refuseInputStart(a, Probe::Action::INVALID, "invalid_request");
+    // Records 9-16 need PIN3, which a four-input drive cannot also give (p23);
+    // the dead-man layout's two selectors reach records 1-4.
+    if (r.record > (r.layout == L::PT2_DEADMAN ? Probe::INPUT_START_TWO_PIN_SELECTABLE : Probe::INPUT_START_PT_SELECTABLE))
+        return refuseInputStart(a, Probe::Action::UNSUPPORTED, "record_unreachable");
     // Wired bench 13 P2 (0x4EEA/0x0029, drives 1 and 4, homed and not): with
     // 0x0050 = 1 every PT record still moved its target as a displacement from
     // the trigger position, so an absolute endpoint cannot be predicted.
@@ -415,6 +444,7 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
         p.maximumAgeUs = a.observationAgeUs();
         p.expectedKnown = true; p.expectedDisplacement = f.target; p.expectedEndpoint = f.target;
         p.stagedKnown = true; std::memcpy(p.stagedWords, f.words, sizeof(p.stagedWords));
+        p.stopInputMask = f.stopMask; p.stopInputActiveLow = f.stopActiveLow;
         member.context = ESS::InputStartContext(); member.sample = Rtu::RequestId();
         const Status prepared = ESS::prepareInputStart(member.context, p, id, options, now);
         if (!prepared) {
@@ -449,6 +479,8 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
         mv.record = r.record; std::memcpy(mv.recordWords, f.words, sizeof(mv.recordWords));
         mv.recordOperationId = f.operationId; mv.recordTarget = f.target;
         std::memcpy(mv.selectorTerminals, f.selectors, sizeof(mv.selectorTerminals));
+        mv.selectorCount = f.selectorCount;
+        mv.layout = r.layout == Probe::InputStartLayout::NONE ? Probe::InputStartLayout::PIN3 : r.layout;
         mv.expectedDisplacement = f.mode ? 0 : f.target;
         mv.expectedEndpoint = static_cast<int32_t>(f.endpoint);
         mv.baselinePosition = f.baseline;
@@ -474,20 +506,8 @@ struct VelocityArmFacts {
     uint8_t selectorCount = 0;
     uint16_t pv = 0, polarity = 0, function = 0;
     int32_t baseline = 0;
+    uint8_t stopMask = 0, stopActiveLow = 0;
 };
-// The PV layouts. PIN3 is prompt 13's three-selector layout; the two-selector
-// layouts name X0 = 13 and the use of X3. terminals[b] is PIN b's terminal.
-bool pvLayout(const ESS::ConfigObservation& c, uint8_t trigger, Probe::InputStartLayout layout, uint8_t* terminals, uint8_t& count) {
-    if (layout == Probe::InputStartLayout::PIN3) { count = Probe::INPUT_START_PT_SELECTORS; return selectorLayout(c, trigger, terminals); }
-    if (layout != Probe::InputStartLayout::PV2_DEADMAN && layout != Probe::InputStartLayout::PV_PT_MIX) return false;
-    for (uint8_t t = 0; t < 4; ++t) if (!c.inputFunctionKnown[t]) return false;
-    const auto& f = c.raw.inputFunctions;
-    const uint16_t x3 = layout == Probe::InputStartLayout::PV2_DEADMAN ? 5 : 12;
-    const uint16_t x3Polarity = layout == Probe::InputStartLayout::PV2_DEADMAN ? 1 : 0;
-    if (trigger != 0 || f[1] != 14 || f[2] != 15 || f[3] != x3 || ((c.raw.inputPolarity >> 3) & 1u) != x3Polarity) return false;
-    terminals[0] = 1; terminals[1] = 2; count = 2;
-    return true;
-}
 // The checked read of PV record `record` (segment speed N read) of the selected axis, current and fresh.
 bool pvRecordRead(const App& a, uint8_t record, uint64_t now, uint16_t* words, uint32_t& operationId) {
     const auto& c = a.segmentSettings;
@@ -530,7 +550,9 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
     if (pv ? f.function != 13 : (f.function < 8 || f.function > 10)) {
         reason = pv ? "function_not_13" : "function_not_8_9_10"; return Probe::Action::UNAVAILABLE;
     }
-    if (pv && !pvLayout(c, t, r.layout, f.selectors, f.selectorCount)) { reason = "selector_layout"; return Probe::Action::UNAVAILABLE; }
+    if (pv && (r.layout == Probe::InputStartLayout::PT2_DEADMAN || !armLayout(c, t, r.layout, f.selectors, f.selectorCount))) {
+        reason = "selector_layout"; return Probe::Action::UNAVAILABLE;
+    }
     for (uint8_t i = 0; i < 4; ++i)
         if (d.wiring[i] != InputWiring::CONNECTED) { reason = "terminal_not_connected"; return Probe::Action::UNAVAILABLE; }
     for (uint8_t b = 0; b < f.selectorCount; ++b)
@@ -578,7 +600,7 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
         if (other) { reason = "input_active"; return Probe::Action::UNAVAILABLE; }
     }
     if (pv) {
-        const uint8_t reachable = r.layout == Probe::InputStartLayout::PIN3 ? Probe::INPUT_START_PT_SELECTABLE : Probe::INPUT_START_PV2_SELECTABLE;
+        const uint8_t reachable = r.layout == Probe::InputStartLayout::PIN3 ? Probe::INPUT_START_PT_SELECTABLE : Probe::INPUT_START_TWO_PIN_SELECTABLE;
         if (r.record < 1 || r.record > reachable) { reason = "record_unreachable"; return Probe::Action::UNSUPPORTED; }
         for (uint8_t b = 0; b < f.selectorCount; ++b)
             if (((io.value.rawInputs >> f.selectors[b]) & 1u) != (((r.record - 1u) >> b) & 1u)) {
@@ -607,7 +629,9 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
     }
     MotionFacts facts = selectedFacts(a, nullptr);
     facts.softLimitBound = false;
-    if (const char* problem = stopLimitProblem(a, facts, now)) { reason = problem; return Probe::Action::UNAVAILABLE; }
+    StopInputCheck stops;
+    if (const char* problem = stopLimitProblem(a, facts, now, &stops)) { reason = problem; return Probe::Action::UNAVAILABLE; }
+    f.stopMask = stops.mask; f.stopActiveLow = stops.activeLow;
     // A run has no endpoint: the soft limits must be known disabled (prompt 11).
     if (softLimitState(a, now) != SoftLimitState::KNOWN_DISABLED) {
         noteSoftLimitRefusal(a, "soft_limit_state_unknown"); reason = "soft_limit_state_unknown";
@@ -649,6 +673,7 @@ Probe::Action armVelocityIn(App& a, const Probe::InputStartRequest& r, uint32_t&
     baselineFromCache(*d.state, p);
     p.maximumAgeUs = a.observationAgeUs();
     p.stagedKnown = true; std::memcpy(p.stagedWords, f.words, sizeof(f.words));
+    p.stopInputMask = f.stopMask; p.stopInputActiveLow = f.stopActiveLow;
     member.context = ESS::InputStartContext(); member.sample = Rtu::RequestId();
     const Status prepared = ESS::prepareInputStart(member.context, p, id, options, now);
     if (!prepared) {
@@ -695,8 +720,7 @@ const char* selectorHoldProblem(const App& a, const BenchIo::View& bench, uint32
     const uint64_t need = (static_cast<uint64_t>(widthMs) + Probe::INPUT_START_PT_PIN_HOLD_MARGIN_MS) * 1000;
     for (uint8_t i = 0; i < s.view.count; ++i) {
         const auto& mv = s.view.members[i];
-        const uint8_t selectors = s.view.kind == Probe::InputStartKind::PV ? mv.selectorCount : Probe::INPUT_START_PT_SELECTORS;
-        for (uint8_t b = 0; b < selectors; ++b) {
+        for (uint8_t b = 0; b < mv.selectorCount; ++b) {
             const bool on = ((mv.record - 1u) >> b) & 1u;
             bool driven = false;
             for (uint8_t o = 0; o < BenchIo::OUTPUTS && o < FIXTURE_BENCH_OUTPUTS; ++o) {
@@ -824,6 +848,7 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
         p.wordOrderKnown = d.configuration->wordOrderKnown; p.wordOrder = d.configuration->wordOrder;
         baselineFromCache(*d.state, p);
         p.maximumAgeUs = a.observationAgeUs();
+        p.stopInputMask = prerequisites[i].stopInputMask; p.stopInputActiveLow = prerequisites[i].stopInputActiveLow;
         auto& mv = s.view.members[i];
         mv = Probe::InputStartMemberView();
         mv.address = member.address; mv.configurationGeneration = d.axis->generation; mv.function = 7;
@@ -1127,6 +1152,21 @@ void serviceInputSamples(App& a, uint64_t now, bool admit) {
 // -------------------------------------------------------------- the trigger
 // Shared line-isolation truth table (prompt 04, test/line_isolation_cases.json)
 // for one non-member; armed members keep their armed facts instead.
+// A PT or PV member's selectors, their levels and its layout's X3 at the trigger,
+// against the arm. Null when unchanged.
+const char* selectorRowProblem(const Probe::InputStartRow& row, const Probe::InputStartMemberView& mv) {
+    using L = Probe::InputStartLayout;
+    for (uint8_t b = 0; b < mv.selectorCount; ++b) {
+        const uint8_t t = mv.selectorTerminals[b];
+        if (row.io[1 + t] != 14 + b || ((row.io[0] >> t) & 1u)) return "member selector assignment changed since arming";
+        if (((row.state[2] >> t) & 1u) != (((mv.record - 1u) >> b) & 1u)) return "PIN levels differ from the armed record";
+    }
+    const bool deadman = mv.layout == L::PV2_DEADMAN || mv.layout == L::PT2_DEADMAN, mix = mv.layout == L::PV_PT_MIX;
+    const bool x3Inverted = (row.io[0] >> 3) & 1u;
+    if ((deadman && (row.io[4] != 5 || !x3Inverted)) || (mix && (row.io[4] != 12 || x3Inverted)))
+        return "member layout changed since arming";
+    return nullptr;
+}
 void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64_t now, uint8_t memberIndex) {
     const auto set = [&](const char* name, bool admit, const char* reason) {
         row.row[0] = name[0]; row.row[1] = name[1]; row.row[2] = 0; row.admit = admit; row.reason = reason;
@@ -1152,20 +1192,16 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         } else witness = a.rememberedMoveGeneration == a.axis.generation && a.rememberedMoveBinding == a.bindingGeneration &&
             a.rememberedMoveSerial == a.serial.generation && !std::memcmp(a.rememberedMoveWords, mv.stagedWords, sizeof(mv.stagedWords));
         if (running) { set("L4", false, "armed member running"); return; }
+        // A stop input the arm read inactive (a held dead-man) must still read inactive.
+        const auto& prerequisites = s.members[memberIndex].prerequisites;
+        if ((row.state[2] ^ prerequisites.stopInputActiveLow) & prerequisites.stopInputMask & 15u) {
+            set("L4", false, "member stop input active"); return;
+        }
         if (s.view.kind == Probe::InputStartKind::VELOCITY || s.view.kind == Probe::InputStartKind::PV) {
             // Velocity or PV member: its function, layout and selector levels, and the read it armed on.
             if (function != mv.function || polarity != mv.polarity) { set("L4", false, "member assignment changed since arming"); return; }
-            if (s.view.kind == Probe::InputStartKind::PV) {
-                for (uint8_t b = 0; b < mv.selectorCount; ++b) {
-                    const uint8_t t = mv.selectorTerminals[b];
-                    if (row.io[1 + t] != 14 + b || ((row.io[0] >> t) & 1u)) { set("L4", false, "member selector assignment changed since arming"); return; }
-                    if (((row.state[2] >> t) & 1u) != (((mv.record - 1u) >> b) & 1u)) { set("L4", false, "PIN levels differ from the armed record"); return; }
-                }
-                const bool deadman = mv.layout == Probe::InputStartLayout::PV2_DEADMAN, mix = mv.layout == Probe::InputStartLayout::PV_PT_MIX;
-                if ((deadman && (row.io[4] != 5 || !((row.io[0] >> 3) & 1u))) || (mix && (row.io[4] != 12 || ((row.io[0] >> 3) & 1u)))) {
-                    set("L4", false, "member layout changed since arming"); return;
-                }
-            }
+            if (s.view.kind == Probe::InputStartKind::PV)
+                if (const char* problem = selectorRowProblem(row, mv)) { set("L4", false, problem); return; }
             if (row.state[1] & static_cast<uint16_t>(ESS::MotionStatusBit::RELEASED)) { set("L4", false, "armed member released"); return; }
             if (!velocityReadWitness(a, mv, s.view.kind)) { set("L4", false, "stored speed read witness ended"); return; }
             set("M", true, "armed member, speed function, stopped, stored speed read current");
@@ -1175,11 +1211,7 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         if (s.view.kind == Probe::InputStartKind::SEGMENT) {
             // PT member: function 12, its selectors and their levels, and the record read it armed on.
             if (function != 12 || polarity != mv.polarity) { set("L4", false, "member assignment changed since arming"); return; }
-            for (uint8_t b = 0; b < Probe::INPUT_START_PT_SELECTORS; ++b) {
-                const uint8_t t = mv.selectorTerminals[b];
-                if (row.io[1 + t] != 14 + b || ((row.io[0] >> t) & 1u)) { set("L4", false, "member selector assignment changed since arming"); return; }
-                if (((row.state[2] >> t) & 1u) != (((mv.record - 1u) >> b) & 1u)) { set("L4", false, "PIN levels differ from the armed record"); return; }
-            }
+            if (const char* problem = selectorRowProblem(row, mv)) { set("L4", false, problem); return; }
             if (row.state[1] & static_cast<uint16_t>(ESS::MotionStatusBit::RELEASED)) { set("L4", false, "armed member released"); return; }
             if (!recordWitness(a, mv, s.view.group)) { set("L4", false, "record read witness ended"); return; }
             set("M", true, "armed member, function 12, stopped, PIN levels select the armed record");
@@ -1497,7 +1529,7 @@ Probe::Action inputStartIn(App& a, const Probe::InputStartCommand& c, Probe::Inp
         built.pollMs = c.pollMs; built.windowMs = c.windowMs;
         if (c.armKind == Probe::InputStartKind::SEGMENT) {
             // One record for every member: the PIN selectors are one shared state.
-            built.record = c.record;
+            built.record = c.record; built.layout = c.layout;
             if (c.group && (!a.group.declared || !a.group.count)) { result = refuseInputStart(a, Probe::Action::UNAVAILABLE, "group_not_declared"); break; }
             if (c.group && a.group.count > Probe::INPUT_START_MEMBERS) { result = refuseInputStart(a, Probe::Action::INVALID, "too_many_members"); break; }
             built.count = c.group ? a.group.count : 1;

@@ -530,7 +530,9 @@ PARAMETER_WRITE_ERRORS = ("none", "cancelled", "readback_mismatch", "readback_fa
 INPUT_START_COMMANDS = {"arm-position": "arm position", "arm-home": "arm home", "arm-segment": "arm segment",
                         "arm-velocity": "arm velocity", "arm-pv": "arm pv", "arm-trigger": "arm trigger",
                         "arm-inspect": "arm inspect", "disarm": "disarm"}
-INPUT_START_LAYOUTS = ("none", "pin3", "pv2-deadman", "pv-pt-mix")
+INPUT_START_LAYOUTS = ("none", "pin3", "pv2-deadman", "pv-pt-mix", "pt2-deadman")
+PV_LAYOUTS = ("pin3", "pv2-deadman", "pv-pt-mix")
+PT_LAYOUTS = ("pin3", "pt2-deadman")
 INPUT_START_PHASES = ("none", "staging", "armed", "triggering", "observing", "done")
 INPUT_START_SOURCES = ("not_commanded", "active", "hold_elapsed", "quiesced_by_stop", "quiesced_by_disarm",
                        "quiesced_by_cancel", "off_requested", "port_failed")
@@ -564,19 +566,20 @@ def input_start_arguments(command: str, tokens: tuple[str, ...]) -> dict:
             raise ValueError("arm-trigger requires ID OUTPUT WIDTH_MS")
         return {"action": "trigger", "operation_id": int(tokens[0]), "output": tokens[1], "width_ms": int(tokens[2])}
     if command == "arm-segment":
-        # Wired bench 13: arm segment xN relative|absolute RECORD [group] [poll-ms N] [window-ms N].
+        # Wired bench 13: arm segment xN relative|absolute RECORD [pin3|pt2-deadman] [group] [poll-ms N]
+        # [window-ms N]; pin3 is the default (wired bench 21).
         if (len(tokens) < 3 or tokens[0] not in ("x0", "x1", "x2", "x3") or tokens[1] not in ("relative", "absolute") or
                 not re.fullmatch(r"[1-9][0-9]?", tokens[2]) or int(tokens[2]) > 16):
             raise ValueError("arm-segment requires xN relative|absolute RECORD (1..16)")
         out = {"action": "arm", "kind": "segment", "terminal": tokens[0], "form": tokens[1], "record": int(tokens[2]),
-               "group": False, "poll_ms": 50, "window_ms": 10000}
+               "layout": "pin3", "group": False, "poll_ms": 50, "window_ms": 10000}
         rest = list(tokens[3:])
     elif command in ("arm-velocity", "arm-pv"):
         # Wired bench 14: arm velocity xN | arm pv xN RECORD LAYOUT, then [poll-ms N] [window-ms N]; selected axis only.
         pv = command == "arm-pv"
         if (not tokens or tokens[0] not in ("x0", "x1", "x2", "x3") or
                 (pv and (len(tokens) < 3 or not re.fullmatch(r"[1-9][0-9]?", tokens[1]) or int(tokens[1]) > 16 or
-                         tokens[2] not in INPUT_START_LAYOUTS[1:]))):
+                         tokens[2] not in PV_LAYOUTS))):
             raise ValueError(command + " requires xN" + (" RECORD (1..16) pin3|pv2-deadman|pv-pt-mix" if pv else ""))
         out = {"action": "arm", "kind": "pv" if pv else "velocity", "terminal": tokens[0], "group": False,
                "poll_ms": 50, "window_ms": 10000}
@@ -598,10 +601,12 @@ def input_start_arguments(command: str, tokens: tuple[str, ...]) -> dict:
     seen = set()
     while rest:
         token = rest.pop(0)
-        if token in seen:
+        if token in seen or (token in PT_LAYOUTS and seen & set(PT_LAYOUTS)):
             raise ValueError("duplicate " + token)
         seen.add(token)
-        if token == "group" and (out["kind"] == "segment" or (out["kind"] == "position" and tokens[1] != "absolute")):
+        if token in PT_LAYOUTS and out["kind"] == "segment":
+            out["layout"] = token
+        elif token == "group" and (out["kind"] == "segment" or (out["kind"] == "position" and tokens[1] != "absolute")):
             out["group"] = True
         elif token in ("poll-ms", "window-ms") and rest and re.fullmatch(r"[0-9]{1,5}", rest[0]):
             low, high = INPUT_START_POLL_MS if token == "poll-ms" else INPUT_START_WINDOW_MS
@@ -2806,6 +2811,9 @@ class Console:
                 require(member["function"] == 12 and 1 <= member["record"] <= 8 and member["record_operation_id"] > 0 and
                         member["record_words"] == member["staged_words"] and not member["staged"],
                         "PT member without its record, read or function 12")
+                # Wired bench 21: pin3 (three selectors, records 1-8) or pt2-deadman (two, records 1-4).
+                require(member["layout"] in PT_LAYOUTS and member["selector_count"] == (3 if member["layout"] == "pin3" else 2)
+                        and member["record"] <= (8 if member["layout"] == "pin3" else 4), "PT member without its layout")
                 target = (member["record_words"][3] << 16) | member["record_words"][4]
                 require(member["record_target"] == (target - (1 << 32) if target & 0x80000000 else target),
                         "PT record target differs from its words")
@@ -2854,11 +2862,12 @@ class Console:
             require(isinstance(spacing, dict) and all(integer(spacing.get(k)) for k in ("min", "median", "max", "count")) and
                     (not spacing["count"] or spacing["min"] <= spacing["median"] <= spacing["max"]), "invalid spacing")
             for key in ("on_us", "off_us", "change_start_us", "change_end_us", "samples", "lost_samples", "late_samples", "stop_id",
-                        "last_request_us", "last_reply_us"):
+                        "last_request_us", "last_reply_us", "stop_input_us"):
                 require(integer(result.get(key)), "invalid result " + key)
             require(result["last_request_us"] <= result["last_reply_us"] or not result["last_reply_us"],
                     "latest sample reply before its request")
-            for key in ("source_commanded", "source_active", "input_observed", "change_observed", "running_observed",
+            for key in ("source_commanded", "source_active", "input_observed", "stop_input_observed", "change_observed",
+                        "running_observed",
                         "stop_requested", "stopped_after_stop", "position_known", "expected_known", "position_matches"):
                 require(type(result.get(key)) is bool, "invalid result " + key)
             require(type(result.get("position_change")) is int and type(result.get("expected_change")) is int and

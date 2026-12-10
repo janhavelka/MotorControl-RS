@@ -135,6 +135,13 @@ struct InputStartPrerequisites {
      * acceleration, deceleration), index 3..4 zero. */
     uint16_t stagedWords[5] = {};
     uint64_t maximumAgeUs = 0;    ///< Zero disables age expiry of the baseline.
+    /** Inputs X0..X3 assigned a release, stop or emergency stop (functions 4-6),
+     * bit i for Xi, and of those the ones active when their status bit reads 0,
+     * as MovePrerequisites. The trigger terminal is never masked. A masked input
+     * active in the baseline refuses INPUT_ACTIVE; one active in a sample
+     * requested at or after the ON sets stopInputObserved. Evidence only: the
+     * drive stops itself (a dead-man lapse, wired bench 21). */
+    uint8_t stopInputMask = 0, stopInputActiveLow = 0;
 };
 struct InputStartOptions {
     uint32_t pollIntervalUs = 50000; ///< 20..500 ms.
@@ -205,6 +212,8 @@ struct InputStartContext {
     int32_t baselinePosition = 0, lastPosition = 0, completedPosition = 0;
     bool inputObserved = false;      ///< The input read active in a sample after the ON.
     uint64_t inputObservedUs = 0;
+    bool stopInputObserved = false;  ///< A masked stop input read active in a sample after the ON.
+    uint64_t stopInputUs = 0;        ///< Request start of that sample.
     bool sampledAfterEdge = false;   ///< A checked sample requested at or after the ON was consumed.
     bool changeObserved = false, changeAfterEdge = false, runningObserved = false;
     uint64_t changeStartUs = 0, changeEndUs = 0; ///< First-change bracket.
@@ -234,6 +243,10 @@ struct InputStartResult {
     InputStartFurther further = InputStartFurther::NOT_EVALUATED;
     uint16_t missing = 0;
     bool sourceCommanded = false, sourceActive = false, inputObserved = false;
+    /** A release, stop or emergency stop input (stopInputMask) read active in a
+     * sample requested at or after the ON, at stopInputUs (the request start). */
+    bool stopInputObserved = false;
+    uint64_t stopInputUs = 0;
     uint64_t onUs = 0, offUs = 0, changeStartUs = 0, changeEndUs = 0;
     bool changeObserved = false, runningObserved = false, stopRequested = false, stoppedAfterStop = false;
     uint32_t stopId = 0;

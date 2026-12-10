@@ -36,8 +36,8 @@ class PinMapTest(unittest.TestCase):
 
     def test_layout(self):
         self.assertIsNone(pt.layout_problem([0, 12, 14, 15, 16, 0, 0, 0, 0]))
-        self.assertIn("not the PT layout", pt.layout_problem([0, 1, 2, 3, 0, 0, 0, 0, 0]))
-        self.assertIn("not the PT layout", pt.layout_problem([0, 12, 14, 15, 17, 0, 0, 0, 0]))  # PIN3 instead of PIN2
+        self.assertIn("not the pin3 layout", pt.layout_problem([0, 1, 2, 3, 0, 0, 0, 0, 0]))
+        self.assertIn("not the pin3 layout", pt.layout_problem([0, 12, 14, 15, 17, 0, 0, 0, 0]))  # PIN3 instead of PIN2
         self.assertIn("polarity", pt.layout_problem([2, 12, 14, 15, 16, 0, 0, 0, 0]))
 
 
@@ -141,6 +141,63 @@ class RunVerdictTest(unittest.TestCase):
         self.assertEqual(pt.stop_verdict(trial, [1])[0], "PASS")
         trial["stop_sent"]["outputs_after"]["relay2"]["active"] = True
         self.assertEqual(pt.stop_verdict(trial, [1])[0], "FAIL")
+
+
+class DeadmanTest(unittest.TestCase):
+    """Wired bench 21 item 1: the pt2-deadman layout and the B1 verdict."""
+
+    def test_two_selectors(self):
+        self.assertEqual(pt.pin_levels(4, 2), {"relay2": True, "relay1": True})
+        self.assertNotIn("mosfet2", pt.pin_levels(1, 2))  # The dead-man output is never a selector.
+        with self.assertRaises(ValueError):
+            pt.pin_levels(5, 2)
+        # X3 held high by the dead-man does not select a record.
+        self.assertEqual(pt.selected_record(0b1000, 2), 1)
+        self.assertEqual(pt.selected_record(0b1110, 2), 4)
+
+    def test_layout(self):
+        self.assertIsNone(pt.layout_problem([8, 12, 14, 15, 5, 0, 0, 0, 0], "pt2-deadman"))
+        self.assertIn("polarity", pt.layout_problem([0, 12, 14, 15, 5, 0, 0, 0, 0], "pt2-deadman"))
+        self.assertIn("polarity", pt.layout_problem([10, 12, 14, 15, 5, 0, 0, 0, 0], "pt2-deadman"))
+        self.assertIn("pt2-deadman layout", pt.layout_problem([8, 12, 14, 15, 16, 0, 0, 0, 0], "pt2-deadman"))
+        self.assertIn("polarity", pt.layout_problem([8, 12, 14, 15, 16, 0, 0, 0, 0]))
+
+    def trial(self, **result):
+        r = {"stop_input_observed": True, "stop_input_us": 1_600_000, "completion": "finite_stopped",
+             "running_observed": True, "position_change": 620, "further": "none_seen"}
+        r.update(result)
+        return {"on_us": 1_000_000, "lapse": {"lapse_at_s": 0.5}, "results": {1: r}, "expected": {1: 4000}}
+
+    def test_b1_pass(self):
+        self.assertEqual(pt.deadman_verdict(self.trial(), 1)[0], "PASS")
+
+    def test_b1_failures(self):
+        self.assertEqual(pt.deadman_verdict(self.trial(stop_input_observed=False), 1)[0], "FAIL")
+        self.assertEqual(pt.deadman_verdict(self.trial(stop_input_us=900_000), 1)[0], "FAIL")  # Before the ON.
+        self.assertEqual(pt.deadman_verdict(self.trial(position_change=4000), 1)[0], "FAIL")  # Reached the target.
+        self.assertEqual(pt.deadman_verdict(self.trial(position_change=0), 1)[0], "FAIL")
+        self.assertEqual(pt.deadman_verdict(self.trial(further="seen"), 1)[0], "FAIL")
+        self.assertEqual(pt.deadman_verdict(self.trial(completion="finite_completed"), 1)[0], "FAIL")
+        self.assertEqual(pt.deadman_verdict(dict(self.trial(), lapse=None), 1)[0], "FAIL")
+        self.assertEqual(pt.deadman_verdict(dict(self.trial(), continued_motion=[1]), 1)[0], "FAIL")
+        self.assertEqual(pt.deadman_verdict({"refused": "arm stop_input_active"}, 1)[0], "FAIL")
+
+    def test_plan_names_the_polarity(self):
+        class Args:
+            address, drives, cases, image_level = 1, [1, 2, 4], ["B1"], 13
+        entries = [e for e in plan_entries(Args) if e["key"] == "io.input-polarity"]
+        self.assertEqual(sorted(e["drive"] for e in entries), [1, 2, 4])
+        self.assertTrue(all(e["candidate"] == 8 for e in entries))
+
+
+def plan_entries(args):
+    """plan()'s write list without a baseline (restoration_plan stubbed)."""
+    saved = records.restoration_plan
+    records.restoration_plan = lambda *a, **k: {}
+    try:
+        return pt.plan(args, {}, {})[0]
+    finally:
+        records.restoration_plan = saved
 
 
 def facts(address, functions, running=False):

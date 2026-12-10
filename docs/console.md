@@ -511,7 +511,11 @@ position N read` and `driver read` for `0x0050`, then `arm segment x0 relative
 3` (records 1-8; add `group` for every declared member) and `arm trigger ID
 mosfet1 50`. Keep the selector outputs on until the drives stop; `arm trigger`
 admits them, but never the trigger output. `arm segment ... absolute` is
-refused (`pt_absolute_unresolved`). Reasons and reply fields are in the
+refused (`pt_absolute_unresolved`). With `pt2-deadman` (wired bench 21) only
+X1/X2 select (records 1-4) and X3 = 5 with input polarity 1 is a dead-man
+stop: keep `mosfet2` on and renew its hold (`bench on mosfet2 HOLD_MS` while
+it is on) while the run may continue; the drive stops when it lapses, and the arm refuses
+`stop_input_active` while it is off. Reasons and reply fields are in the
 [CLI contract](cli_contract.md#pt-records-wired-bench-13); the selection,
 timing and rate rules are in [segments](ess_segments.md#pt-arm-wired-bench-13).
 

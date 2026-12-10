@@ -41,16 +41,17 @@ constexpr bool INPUT_START_PT_SIGNED_TARGETS = false;
 /** VELOCITY: functions 8, 9, 10 on the trigger terminal (stored 0x001D/3 words);
  * PV: function 13 with a named selector layout (stored speed record). */
 enum class InputStartKind : uint8_t { POSITION, HOME, SEGMENT, VELOCITY, PV };
-/** Selector layouts of a PV arm (wired bench 14); each refuses any other
- * assignment it reads on the drive.
+/** Selector layouts of a PV arm (wired bench 14) and a PT arm (wired bench 21);
+ * each refuses any other assignment it reads on the drive.
  * PIN3: the other three terminals hold PIN0..PIN2 (14-16) once each, records 1-8
- * (prompt 13's layout). PV2_DEADMAN: X0 = 13, X1 = 14, X2 = 15, X3 = 5 with input
- * polarity 1 (a dead-man stop held inactive by its bench output), records 1-4.
- * PV_PT_MIX: X0 = 13, X1 = 14, X2 = 15, X3 = 12 (one PT trigger to switch the
- * run to fixed length, p29 method 2), records 1-4. */
-enum class InputStartLayout : uint8_t { NONE, PIN3, PV2_DEADMAN, PV_PT_MIX };
-/// Records each PV layout reaches with its selectors.
-constexpr uint8_t INPUT_START_PV2_SELECTABLE = 4;
+ * (prompt 13's layout; the PT default). PV2_DEADMAN: X0 = 13, X1 = 14, X2 = 15,
+ * X3 = 5 with input polarity 1 (a dead-man stop held inactive by its bench
+ * output), records 1-4. PT2_DEADMAN: the same with X0 = 12. PV_PT_MIX: X0 = 13,
+ * X1 = 14, X2 = 15, X3 = 12 (one PT trigger to switch the run to fixed length,
+ * p29 method 2), records 1-4. */
+enum class InputStartLayout : uint8_t { NONE, PIN3, PV2_DEADMAN, PV_PT_MIX, PT2_DEADMAN };
+/// Records the two-selector layouts (PIN0, PIN1) reach.
+constexpr uint8_t INPUT_START_TWO_PIN_SELECTABLE = 4;
 /// 0x0050 the request needs: RELATIVE 0, ABSOLUTE 1 (absolute and absolute-by).
 enum class InputStartMode : uint8_t { RELATIVE, ABSOLUTE };
 enum class InputStartPhase : uint8_t { NONE, STAGING, ARMED, TRIGGERING, OBSERVING, DONE };
@@ -71,7 +72,7 @@ struct InputStartRequest {
     InputStartMode mode = InputStartMode::RELATIVE;
     bool group = false;
     uint8_t record = 0; ///< SEGMENT: the PT record 1..16 every member selects (one shared selector state). PV: the speed record.
-    InputStartLayout layout = InputStartLayout::NONE; ///< PV only.
+    InputStartLayout layout = InputStartLayout::NONE; ///< PV: required. SEGMENT: NONE or PIN3 (pin3), or PT2_DEADMAN.
     uint8_t count = 0;
     InputStartMember members[INPUT_START_MEMBERS];
     uint32_t pollMs = INPUT_START_DEFAULT_POLL_MS, windowMs = INPUT_START_DEFAULT_WINDOW_MS;
@@ -110,15 +111,16 @@ struct InputStartMemberView {
     uint16_t assignment = 0; ///< Function on the terminal at the latest check; disarm never changes it.
     /** SEGMENT: the armed record, its checked read (speed, acceleration,
      * deceleration, pulse words in register order), the read's operation, the
-     * decoded target and the terminal of PIN0..PIN2. expectedEndpoint is the
-     * target (absolute) or the baseline plus the pulses (relative). */
+     * decoded target and the terminals of PIN0..PIN2 (selectorCount of them).
+     * expectedEndpoint is the target (absolute) or the baseline plus the pulses
+     * (relative). */
     uint8_t record = 0;
     uint16_t recordWords[5] = {};
     uint32_t recordOperationId = 0;
     int32_t recordTarget = 0;
     uint8_t selectorTerminals[INPUT_START_PT_SELECTORS] = {};
-    /** VELOCITY and PV (wired bench 14): the selector count (PV), the layout, the
-     * stored speed the run uses (0x001D for 8-10, the record's speed word for PV)
+    /** SEGMENT and PV: the selector count and layout. VELOCITY and PV (wired
+     * bench 14): the stored speed the run uses (0x001D for 8-10, the record's speed word for PV)
      * and the direction the function gives it: +1, -1 (9 forces +, 10 forces -,
      * 8 and 13 follow the sign). stagedWords hold the checked 0x001D/3 read for
      * VELOCITY; recordWords the record's speed, acceleration, deceleration for PV. */
@@ -173,7 +175,7 @@ struct InputStartCommand {
     int64_t value = 0;
     uint16_t speedRpm = 0;
     uint8_t record = 0; ///< SEGMENT arm: PT record 1..16; PV arm: speed record 1..8.
-    InputStartLayout layout = InputStartLayout::NONE; ///< PV arm.
+    InputStartLayout layout = InputStartLayout::NONE; ///< PV arm; segment arm (NONE is pin3).
     bool group = false;
     uint32_t pollMs = INPUT_START_DEFAULT_POLL_MS, windowMs = INPUT_START_DEFAULT_WINDOW_MS;
     uint8_t output = 0;
@@ -226,6 +228,7 @@ inline const char* inputStartLayoutName(InputStartLayout layout) {
     case InputStartLayout::PIN3: return "pin3";
     case InputStartLayout::PV2_DEADMAN: return "pv2-deadman";
     case InputStartLayout::PV_PT_MIX: return "pv-pt-mix";
+    case InputStartLayout::PT2_DEADMAN: return "pt2-deadman";
     }
     return "unknown";
 }

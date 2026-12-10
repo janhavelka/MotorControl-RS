@@ -407,6 +407,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   until then. Not run in the 5 December owner session (fixture change). No
   owner step is needed now: [wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md)
   gives X3 to a dead-man stop with the `pt2-deadman` layout (RAM assignments).
+  Implementation of the layout: done (10 December 2026, native and harness
+  tests). Hardware: B1 dead-man credit NOT RUN yet.
 - [x] Method 18's conflicting captions: implementation and bench evidence
   [standalone 05](reports/2026-12-01_standalone_05_homing.md) (1 December 2026). The firmware samples
   the positive limit; method 18 is implemented with function 2, no index.

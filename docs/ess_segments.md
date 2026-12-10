@@ -194,7 +194,7 @@ the host holds the PIN levels on bench outputs, arms, and the route's own
 trigger pulses the MOSFET mapped to the trigger terminal once.
 
 ```text
-arm segment xN relative RECORD [group] [poll-ms N] [window-ms N]
+arm segment xN relative RECORD [pin3|pt2-deadman] [group] [poll-ms N] [window-ms N]
 arm trigger ID mosfet1 WIDTH_MS
 ```
 
@@ -215,6 +215,14 @@ selector state); each member has its own table and its own record read
   refuse `record_unreachable` (page 23 limit). PIN3 is absent; measured on
   `0x4EEA`/`0x0029`, it acted as 0 in every run: records 9–16, stored at +100
   and 15 rpm as a discriminator, never executed (P3).
+- **Dead-man layout (wired bench 21).** `pt2-deadman` keeps X0 = 12 and
+  X1/X2 = PIN0/PIN1 and makes X3 a stop: function 5 with input polarity 1,
+  held inactive by `mosfet2` on a renewed hold, as `pv2-deadman` does for PV.
+  Records 1-4 only (5-16 refuse `record_unreachable`). The arm keeps every
+  `pin3` check; while the stop reads active it refuses `stop_input_active`.
+  When the renewals stop, the drive stops itself; the member result reports
+  `stop_input_observed`. It gives a drive-side stop on a free terminal for
+  runs the host cannot otherwise end.
 - **Timing.** The harness changes the PIN levels at least 60 ms before the
   trigger (relay about 3 ms plus bounce, the 10 ms level rule and the measured
   input delay up to 32.4 ms), confirms them with `read state`, and holds them

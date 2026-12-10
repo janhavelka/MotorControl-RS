@@ -51,6 +51,8 @@ LAYOUTS = {
     "speed": {"x0": ("speed", 8, 0)},
     "pin3": {"x0": ("pv", 13, 0), "x1": ("pin0", 14, 0), "x2": ("pin1", 15, 0), "x3": ("pin2", 16, 0)},
     "pv2-deadman": {"x0": ("pv", 13, 0), "x1": ("pin0", 14, 0), "x2": ("pin1", 15, 0), "x3": ("deadman", 5, 1)},
+    # Wired bench 21 B1 (bench_pt.py): the PT trigger with two selectors and the dead-man.
+    "pt2-deadman": {"x0": ("pt", 12, 0), "x1": ("pin0", 14, 0), "x2": ("pin1", 15, 0), "x3": ("deadman", 5, 1)},
 }
 
 CASES = {

@@ -111,6 +111,15 @@
   (8-10) or PV (13) start with no start word, pulse one owned bench output once
   after line-isolation reads and attribute the start. `arm home` is refused
   before traffic. Bench-tested on three drives ([guide](docs/ess_input_start.md)).
+- PT layout `pt2-deadman` (`arm segment xN relative RECORD pt2-deadman`): X1/X2
+  select records 1-4 and X3 is a stop (function 5, polarity 1) held inactive
+  by `mosfet2`. The arm keeps every `pin3` check and refuses
+  `stop_input_active` while the stop reads active; records 5-16 refuse
+  `record_unreachable`. The core reports `stopInputObserved` (JSON
+  `stop_input_observed`, `stop_input_us`) when a stop input of the arm's stop
+  check reads active after the ON, and refuses an arm whose baseline shows it
+  active. The trigger refuses L4 when a member's stop input reads active.
+  Bench B1 pending ([wired bench 21](docs/prompts/ess_wired_bench/21_signed_stored_records.md)).
 - Standalone moves, velocity, group members and arms are refused before TX
   while an assigned limit, stop, emergency-stop or release input reads active;
   `enable` is refused while a release input is active. Stops are never refused
