@@ -336,11 +336,11 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   records were overwritten before the one-record-per-loop reader copied them.
   Pace the host and release results; change the reader only if a lossless rate
   is required.
-- [ ] Owner pass length with debug output: maximum active-owner gap rose from 5.2
-  to 8.5 ms (depth-4 probe) and 8.7 to 11.1 ms (depth 8) with the larger output
-  turn and the extra lines now formatted. Capture gaps stayed under 70 us. No
-  owner-gap or stop-latency limit is defined; set one before qualifying debug
-  output during motion.
+- [ ] Owner pass length with debug output: at a matched rate the maximum
+  active-owner gap rose about 0.3 ms (1.5-1.6 to 1.8-1.9 ms) now that every
+  record is printed; at full load it reached 8.5 ms (depth 4) and 11.1 ms
+  (depth 8). Capture gaps stayed under 70 us. No owner-gap or stop-latency limit
+  is defined; set one before qualifying debug output during motion.
 - [x] Remaining `original_stopped` test variants from the stage c review (F6, native
   only). Cover the stopped sample both before owner admission and while queued; cached
   target id and address variants; the motion-sample age boundary at the freshness

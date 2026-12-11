@@ -47,11 +47,12 @@ first suspect. The A/B run below tests it directly.
 
 ## Measurements
 
-Read-only loads on COM13, drive 1, with `debug raw` on
-([script](../../build/bench/2026-12-11_drops/drops.py) kept locally; numbers in
-[results](2026-12-11_debug_drops_results.json)). Image X is `cb42414`
-(SHA-256 `90AAE71E…4C1C20`); image Y is X plus the drain change. Each case
-runs 10 s after `stats reset` and `load 0 0 0`.
+Read-only loads on COM13, drive 1, with `debug raw` on (numbers in
+[results](2026-12-11_debug_drops_results.json); script, raw console rings and
+scenario runs in the [evidence ZIP](2026-12-11_debug_drops_evidence.zip)).
+Image X is `cb42414` (SHA-256 `90AAE71E…4C1C20`); image Y is X plus the drain
+change; image Z is the commit `dde1724` of that change
+(`6A67D1AE…5AB25B`). Each case runs 10 s after `stats reset` and `load 0 0 0`.
 
 | Case | Image | Frames | Observed | Dropped | Missed | Host KB/s | Loops/s | Short writes |
 |---|---|---|---|---|---|---|---|---|
@@ -87,7 +88,15 @@ active. It rose with the extra output work:
 | probe, depth 4 | 5216 us | 8502 us |
 | probe, depth 8 | 8677 us | 11100 us |
 
-The loads are not matched: Y completed and printed more work in each case.
+These loads are not matched: Y completed and printed more work in each case.
+At a matched offered rate the increase is about 0.3 ms:
+
+| Case | X max owner gap | Z max owner gap | X dropped | Z dropped |
+|---|---|---|---|---|
+| monitor 100 ms (100 frames) | 1480 us | 1802 us | 0 | 0 |
+| probe paced at 10/s (101 frames) | 1621 us | 1884 us | 101 | 0 |
+
+The extra time is the formatting and writing of the records X dropped.
 Earlier loaded runs already reached 8-11 ms (see the 2026-10 release reports).
 Timer capture keeps every byte across such gaps. No owner-gap or stop-latency
 limit is defined for debug output during motion; that stays a backlog item.
@@ -100,7 +109,7 @@ probe guide. It agreed that the one-write drain was the limit, found the new
 drain correct for partial writes, line completion and queue indices, and found
 no route back to the October USB stall. It asked for the guide to state the
 new turn budget (done), a native test that the old drain would fail (added),
-and a matched-rate owner-gap comparison (below). It also noted that the
+and a matched-rate owner-gap comparison (added above). It also noted that the
 counters do not show which drop branch fired for each record; the A/B result
 does not depend on that.
 
@@ -114,3 +123,22 @@ does not depend on that.
   a short line tail; a refused write and a positive short write each end the
   turn at the next unsent byte; the next turn completes the stream in order.
   The old drain sends 64 bytes and fails it.
+- `verify.py --mode full --firmware all`: PASS (native tests 170/170, the four
+  Arduino environments and the four IDF builds). CI run 48827288218 on `dde1724`: 4/4 jobs pass (native gcc and clang, Arduino, IDF).
+
+| Check on the bench | Image | Result |
+|---|---|---|
+| Drop cases monitor, paced 10/s, probe, depth-4 probe/read | Z | 0 dropped, 0 missed, 0 short writes, 0 failed frames |
+| Depth-8 flood | Z | 24 dropped, 149 missed; 830 `results_full`, 240 `queue_full` |
+| `quick` on drives 1, 2, 4 | Z | ok |
+| `baseline-compare` (`2026-12-11_wb21_dropsfinal`) | Z | 573/573 equal |
+| Drop cases monitor, probe, depth-4 probe/read | IDF `dde1724` (`FF064ABC…BE984`) | 0 dropped, 0 missed, 0 short writes, 0 failed frames; 124-140 KB/s |
+| `quick` on drive 1 | IDF | ok |
+| Ending `baseline-compare` (`2026-12-11_wb21_dropsend`) | Z (reflashed) | 573/573 equal |
+
+Not run: B11 stage bracket (its raw frame list is now expected to be complete;
+rerun it with the next stage work), motion cases (the change does not touch
+motion paths), soak. Writes: none.
+
+Ending state: image Z on the board; drives 1, 2 and 4 at addresses 1, 2 and 4,
+115200 8N1, enabled, stopped and alarm-free; outputs off; COM13 closed.
