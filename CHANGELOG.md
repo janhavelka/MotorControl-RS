@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `caps` lists only `save` under `persistence_operations` and adds
+  `persistence_refused_operations` with `factory_restore` refused
+  `recommissioning_unavailable`, matching the console, which refuses
+  `persistence begin factory-restore` before TX.
+- Period B, C and D complexity reviews: shared helpers in the console
+  (admission ending, trailing address, reply-kind lists), the application
+  (ESS step request, LC57 prerequisite binding, TL57 copy/acknowledge/cancel)
+  and the private TL57 core (envelope check, state sampling, register names).
+  No behavior change; new native tests cover each.
+
 ## 1.1.0 - Wired bench features and Lichuan profiles
 
 Released 11 December 2026 as tag `v1.1.0` (`73d937c`), after full

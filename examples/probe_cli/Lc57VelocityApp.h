@@ -40,18 +40,11 @@ Probe::Action admitLc57Velocity(App& a, uint32_t command, const Lc57ProbeTarget&
     const uint64_t now = uart.sample();
     if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
     auto prerequisites = requested.facts;
-    const auto binding = lc57ActionBinding(target);
-    if (!LC57::sameReadBinding(prerequisites.binding.read, binding.read) ||
-        prerequisites.binding.coordinateGeneration != binding.coordinateGeneration) {
+    if (!lc57BindFacts(a, target, prerequisites)) {
         refusal = MotorControlRS::Status(Err::INVALID_CONFIG, static_cast<int32_t>(VelocityError::STALE_CONFIGURATION),
             "LC57BK jog facts do not match the target");
         return Probe::Action::INVALID;
     }
-    const auto* facts = lc57Facts(a, target.target.address);
-    prerequisites.qualification = facts ? facts->qualification : LC57::ReadQualification();
-    prerequisites.qualification.binding = binding.read;
-    if (!prerequisites.maximumAgeUs || (a.observationAgeUs() && a.observationAgeUs() < prerequisites.maximumAgeUs))
-        prerequisites.maximumAgeUs = a.observationAgeUs();
     auto& result = a.lc57Velocities[record - a.lc57];
     result.~Lc57VelocityResult();
     new (&result) Probe::Lc57VelocityResult();

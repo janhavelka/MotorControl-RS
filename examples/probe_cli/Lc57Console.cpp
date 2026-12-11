@@ -668,25 +668,20 @@ void Console::lc57PositionRoute(uint32_t id, char** args, std::size_t count) noe
     if (!parsed || !ConsoleNumbers::number(args[1], slot) || slot > 7) {
         error(id, command, "invalid_arguments", LC57_PROFILE_ID); return;
     }
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, command, LC57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startLc57Position) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
     request.position.segment.segment = static_cast<uint8_t>(slot);
     request.position.ramp = Core::MoveRamp::VERIFIED_CONFIGURED;
     request.facts.inputTriggerInhibited = true;
     const auto target = static_cast<uint8_t>(address);
-    const bool available = availableSlot() != OUTSTANDING_SLOTS;
-    Core::Status refusal;
-    uint32_t operation = 0;
-    if (available) beginWork();
-    const auto admitted = available ? host_.startLc57Position(host_.context, id, target, request, operation, refusal) : Action::BUSY;
-    if (!refusal) {
-        if (const char* reason = positionRefusal(refusal)) { error(id, command, reason, LC57_PROFILE_ID); return; }
-    }
-    if (admitted == Action::OK) track(id, operation);
-    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+    const char* refused = nullptr;
+    startTracked(id, command, target, [&](uint32_t& operation) {
+        Core::Status refusal;
+        const auto admitted = host_.startLc57Position(host_.context, id, target, request, operation, refusal);
+        if (!refusal) refused = positionRefusal(refusal);
+        return admitted;
+    }, LC57_PROFILE_ID, &refused);
 }
 
 bool Console::reportLc57Position(uint32_t id, uint8_t address, uint32_t operationId, const Lc57PositionResult& result,
@@ -760,22 +755,17 @@ void Console::lc57HomeRoute(uint32_t id, char** args, std::size_t count) noexcep
     if (!parseHome(args, count, request, next)) {
         error(id, command, "invalid_arguments", LC57_PROFILE_ID); return;
     }
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, command, LC57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startLc57Home) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
     const auto target = static_cast<uint8_t>(address);
-    const bool available = availableSlot() != OUTSTANDING_SLOTS;
-    uint32_t operation = 0;
-    Core::Status refusal;
-    if (available) beginWork();
-    const auto admitted = available ? host_.startLc57Home(host_.context, id, target, request, operation, refusal) : Action::BUSY;
-    if (!refusal) {
-        if (const char* reason = positionRefusal(refusal)) { error(id, command, reason, LC57_PROFILE_ID); return; }
-    }
-    if (admitted == Action::OK) track(id, operation);
-    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+    const char* refused = nullptr;
+    startTracked(id, command, target, [&](uint32_t& operation) {
+        Core::Status refusal;
+        const auto admitted = host_.startLc57Home(host_.context, id, target, request, operation, refusal);
+        if (!refusal) refused = positionRefusal(refusal);
+        return admitted;
+    }, LC57_PROFILE_ID, &refused);
 }
 
 bool Console::reportLc57Home(uint32_t id, uint8_t address, uint32_t operationId, const Lc57HomeResult& result,
@@ -850,19 +840,14 @@ void Console::lc57SettingsRoute(uint32_t id, char** args, std::size_t count, boo
                                parseSegmentSettings(args, count, request, next))) {
         error(id, command, "invalid_arguments", LC57_PROFILE_ID); return;
     }
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, command, LC57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startLc57Settings) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
     const auto target = static_cast<uint8_t>(address);
-    const bool available = availableSlot() != OUTSTANDING_SLOTS;
-    uint32_t operation = 0;
-    Core::Status refusal;
-    if (available) beginWork();
-    const auto admitted = available ? host_.startLc57Settings(host_.context, id, target, request, operation, refusal) : Action::BUSY;
-    if (admitted == Action::OK) track(id, operation);
-    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+    startTracked(id, command, target, [&](uint32_t& operation) {
+        Core::Status refusal; // Settings replies do not name the refusal.
+        return host_.startLc57Settings(host_.context, id, target, request, operation, refusal);
+    }, LC57_PROFILE_ID);
 }
 
 bool Console::reportLc57Settings(uint32_t id, uint8_t address, uint32_t operationId, const Lc57SettingsResult& result,
@@ -949,19 +934,14 @@ void Console::lc57VelocityRoute(uint32_t id, char** args, std::size_t count) noe
     std::size_t next = 0;
     const bool segment = count && !std::strcmp(args[0], "speed");
     if (!(segment ? parseSegmentSpeed(args, count, request, next) : parseJog(args, count, request, next))) { error(id, command, "invalid_arguments", LC57_PROFILE_ID); return; }
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, command, LC57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startLc57Velocity) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
     const auto target = static_cast<uint8_t>(address);
-    const bool available = availableSlot() != OUTSTANDING_SLOTS;
-    Core::Status refusal;
-    uint32_t operation = 0;
-    if (available) beginWork();
-    const auto admitted = available ? host_.startLc57Velocity(host_.context, id, target, request, operation, refusal) : Action::BUSY;
-    if (admitted == Action::OK) track(id, operation);
-    action(id, command, admitted, target, admitted == Action::OK ? operation : 0, false, 0, false, LC57_PROFILE_ID);
+    startTracked(id, command, target, [&](uint32_t& operation) {
+        Core::Status refusal; // Jog replies do not name the refusal.
+        return host_.startLc57Velocity(host_.context, id, target, request, operation, refusal);
+    }, LC57_PROFILE_ID);
 }
 
 bool Console::reportLc57Velocity(uint32_t id, uint8_t address, uint32_t operationId, const Lc57VelocityResult& result,
@@ -1063,10 +1043,8 @@ void Console::lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexc
         request.kind = ActionKind::CLEAR_ALARM;
         if (count > next && !std::strcmp(args[next], "allow-enable-change")) { request.allowEnableChange = true; ++next; }
     } else request.kind = ActionKind::CLEAR_POSITION;
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, command, LC57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startLc57Action) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
     beginWork();
     uint32_t operation = 0;
@@ -1168,10 +1146,8 @@ void Console::lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcep
         }
         request.segment = static_cast<uint8_t>(segment);
     }
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, command, "invalid_address", LC57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, command, LC57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startLc57Read) { error(id, command, "unavailable", LC57_PROFILE_ID); return; }
     beginWork();
     uint32_t operation = 0;

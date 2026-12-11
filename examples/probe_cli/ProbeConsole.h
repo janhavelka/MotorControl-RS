@@ -673,6 +673,10 @@ private:
     void persistenceFactsRoute(uint32_t id, const char* const* tokens, std::size_t count) noexcept;
     void nodeRoute(uint32_t id, const char* const* tokens, std::size_t count) noexcept;
     uint8_t selectedAddress() const noexcept;
+    // Reads the optional trailing address at args[next], else the selected
+    // one. Replies invalid_address and returns false unless it is 1..247.
+    bool trailingAddress(uint32_t id, const char* command, const char* profile, char** args,
+                         std::size_t count, std::size_t next, uint32_t& address) noexcept;
     // Console::dispatch command routes: the line's tokens and the index of its command token.
     void discoverRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     using StartProbe = Action (*)(void*, uint32_t, uint8_t, uint32_t&);
@@ -765,6 +769,20 @@ private:
     bool outstanding(uint32_t id) const noexcept;
     std::size_t availableSlot(bool stop = false, bool groupStop = false, bool lcStop = false, bool tlStop = false) const noexcept;
     bool track(uint32_t id, uint32_t operationId, bool stop = false, bool groupStop = false, bool lcStop = false, bool tlStop = false) noexcept;
+    // Ends a route that admits one tracked operation: BUSY without a free
+    // ordinary slot, else start(operationId) makes the host call. A reason
+    // the start call leaves in *refused replaces the action reply.
+    template<class Start>
+    void startTracked(uint32_t id, const char* command, uint8_t address, Start start,
+                      const char* profile = "ess_rs", const char* const* refused = nullptr) noexcept {
+        const bool available = availableSlot() != OUTSTANDING_SLOTS;
+        uint32_t operationId = 0;
+        if (available) beginWork();
+        const Action result = available ? start(operationId) : Action::BUSY;
+        if (refused && *refused) { error(id, command, *refused, profile); return; }
+        if (result == Action::OK) track(id, operationId);
+        action(id, command, result, address, result == Action::OK ? operationId : 0, false, 0, false, profile);
+    }
     void group(uint32_t id, const char* const* tokens, std::size_t count) noexcept;
     bool formatGroup(uint32_t id, uint32_t commandId, uint32_t operationId, const GroupResult&, bool inspection) noexcept;
     bool formatGroupView(uint32_t id, const char* command, Action result, const GroupView*) noexcept;

@@ -696,7 +696,8 @@ bus traffic): one exact request, bound to the selected target, binding,
 configuration and host generations, 60 s, consumed by one begin; without it the
 begin is refused `unavailable` before TX. Factory restore facts are refused
 `recommissioning_unavailable`, also at `persistence begin factory-restore`
-(reply `reason`). A parsed begin takes the statement before any refusal; the
+(reply `reason`); `caps` lists only `save` under `persistence_operations` and
+names that refusal in `persistence_refused_operations`. A parsed begin takes the statement before any refusal; the
 persistence statement names the snapshot's endpoint. `persistence node record`
 and `persistence node restore WORD SOURCE dip-observed` (reply
 `persistence-node`) record the `0x0013` word of a checked snapshot and write

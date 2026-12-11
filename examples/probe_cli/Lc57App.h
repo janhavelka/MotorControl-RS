@@ -277,6 +277,21 @@ App::Lc57Facts* lc57Facts(App& a, uint8_t address) {
     return nullptr;
 }
 
+// Binds caller facts to the target: false when their binding is stale, else
+// takes the declared qualification and caps the evidence age at the owner's.
+template<class Facts>
+bool lc57BindFacts(App& a, const Lc57ProbeTarget& target, Facts& facts) {
+    const auto binding = lc57ActionBinding(target);
+    if (!LC57::sameReadBinding(facts.binding.read, binding.read) ||
+        facts.binding.coordinateGeneration != binding.coordinateGeneration) return false;
+    const auto* declared = lc57Facts(a, target.target.address);
+    facts.qualification = declared ? declared->qualification : LC57::ReadQualification();
+    facts.qualification.binding = binding.read;
+    if (!facts.maximumAgeUs || (a.observationAgeUs() && a.observationAgeUs() < facts.maximumAgeUs))
+        facts.maximumAgeUs = a.observationAgeUs();
+    return true;
+}
+
 void invalidateLc57Configuration(App& a, uint8_t address) {
     if (auto* facts = lc57Facts(a, address)) *facts = App::Lc57Facts();
     const auto generation = lc57Generation(a, address);

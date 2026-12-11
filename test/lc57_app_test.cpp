@@ -1388,6 +1388,127 @@ void jogPauseAndInterrupt() {
     assert(hardware.writes == 10);
 }
 
+// Admission replies of the four LC57 operation routes: an owner refusal keeps
+// the target address, and position and home name a checked refusal reason.
+void admissionReplies() {
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    submit(3); submit(4); // Both ordinary LC57 records are taken.
+    const char* routes[][2] = {
+        {"lc57 position native 7 rel 74565 60 100 200 120 50 ack triggers-inhibited 2", "lc57-position"},
+        {"lc57 home stage 4 74565 100 10 100 100 fixture-qualified triggers-inhibited 1 0 1 origin DI1 2", "lc57-home"},
+        {"lc57 settings read di4-state 2", "lc57-settings"},
+        {"lc57 jog native pos 50 100 100 500 500 50 triggers-inhibited 2", "lc57-velocity"},
+    };
+    for (const auto& route : routes) {
+        const uint32_t latest = app->latestOperationId;
+        command(std::string("@501 ") + route[0]);
+        contains(std::string("{\"type\":\"reply\",\"profile\":\"lichuan_lc57bk_rs485\",\"id\":501,\"command\":\"") +
+            route[1] + "\",\"ok\":false,\"result\":\"results_full\",\"address\":2,\"operation_id\":0}");
+        assert(app->latestOperationId == latest);
+    }
+    fresh(); changeBaud(38400); writeResponseConfirmed = true;
+    command("@502 lc57 qualify 2 variant rc"); contains("\"variant\":\"rc\"");
+    command("@503 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    command("@504 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+    const unsigned writes = hardware.writes;
+    const uint32_t latest = app->latestOperationId;
+    command("@505 lc57 position common 7 abs -1/2 turn motor 60 100 200 120 50 1000 1000 qualified triggers-inhibited 2");
+    contains("{\"type\":\"reply\",\"profile\":\"lichuan_lc57bk_rs485\",\"id\":505,\"command\":\"lc57-position\","
+        "\"ok\":false,\"result\":\"missing_origin\"}\n");
+    command("@506 lc57 home stage 4 2147483648 100 10 100 100 fixture-qualified triggers-inhibited 1 0 1 origin DI1 2");
+    contains("{\"type\":\"reply\",\"profile\":\"lichuan_lc57bk_rs485\",\"id\":506,\"command\":\"lc57-home\","
+        "\"ok\":false,\"result\":\"unresolved_sign\"}\n");
+    assert(hardware.writes == writes && app->latestOperationId == latest);
+}
+
+// Every LC57 operation checks the supplied facts against the target binding,
+// then takes the declared qualification and caps the evidence age at the
+// owner's limit (5 s here).
+void prerequisiteBinding() {
+    using Kind = Probe::Lc57SettingsKind;
+    for (unsigned operation = 0; operation < 4; ++operation) {
+        for (uint64_t requested : {uint64_t(0), uint64_t(3000000), uint64_t(9000000)}) {
+            fresh(); changeBaud(38400); writeResponseConfirmed = true;
+            app->options.observationMaxAgeMs = 5000;
+            command("@510 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
+            command("@511 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+            const auto selected = target(2);
+            const uint64_t expected = requested && requested < 5000000 ? requested : 5000000;
+            uint32_t id = 777;
+            MotorControlRS::Status stale, admitted;
+            const LC57::ReadQualification* qualification = nullptr;
+            uint64_t age = 0;
+            if (operation == 0) {
+                auto request = positionCommand();
+                LC57::MovePrerequisites current;
+                assert(inspectLc57PositionPrerequisites(selected, current));
+                request.facts.binding = current.binding;
+                request.facts.maximumAgeUs = requested;
+                auto old = request; ++old.facts.binding.coordinateGeneration;
+                stale = submitLc57Position(selected, old, id);
+                assert(stale.detail == static_cast<int32_t>(MoveError::STALE_CONFIGURATION));
+                admitted = submitLc57Position(selected, request, id);
+                if (admitted) {
+                    qualification = &lc57Record(*app, id)->position->move.prerequisites.qualification;
+                    age = lc57Record(*app, id)->position->move.prerequisites.maximumAgeUs;
+                }
+            } else if (operation == 1) {
+                auto request = jogCommand();
+                LC57::VelocityPrerequisites current;
+                assert(inspectLc57VelocityPrerequisites(selected, current));
+                request.facts.binding = current.binding;
+                request.facts.maximumAgeUs = requested;
+                auto old = request; ++old.facts.binding.coordinateGeneration;
+                stale = submitLc57Velocity(selected, old, id);
+                assert(stale.detail == static_cast<int32_t>(VelocityError::STALE_CONFIGURATION));
+                admitted = submitLc57Velocity(selected, request, id);
+                if (admitted) {
+                    qualification = &jogContext(id).prerequisites.qualification;
+                    age = jogContext(id).prerequisites.maximumAgeUs;
+                }
+            } else if (operation == 2) {
+                Probe::Lc57HomeCommand request;
+                assert(inspectLc57HomePrerequisites(selected, request.facts));
+                auto& p = request.home.parameters;
+                p.method = LC57::HomeMethod::NEGATIVE_ORIGIN; p.positionBits = 0x12345;
+                p.searchSpeedRpm = 100; p.returnSpeedRpm = 10; p.accelerationMs = p.decelerationMs = 100;
+                request.home.completion = LC57::HomeCompletion::STAGE_ONLY;
+                request.facts.fixtureQualified = request.facts.settings.inputTriggerInhibited = true;
+                request.facts.originTerminal = LC57::InputTerminal::DI1;
+                request.facts.settings.inputMask = request.facts.normallyOpenMask = 1;
+                request.facts.settings.maximumAgeUs = requested;
+                auto old = request; ++old.facts.settings.binding.coordinateGeneration;
+                stale = submitLc57Home(selected, old, id);
+                admitted = submitLc57Home(selected, request, id);
+                if (admitted) {
+                    qualification = &lc57Record(*app, id)->home->home.prerequisites.settings.qualification;
+                    age = lc57Record(*app, id)->home->home.prerequisites.settings.maximumAgeUs;
+                }
+            } else {
+                Probe::Lc57SettingsCommand request;
+                request.kind = Kind::NATIVE;
+                request.native.field = LC57::NativeSetting::HALF_CURRENT_RATIO;
+                request.native.readOnly = false; // A write keeps the admitted facts in the context.
+                request.native.value = 50;
+                assert(inspectLc57SettingsPrerequisites(selected, request.facts));
+                request.facts.inputTriggerInhibited = true;
+                request.facts.maximumAgeUs = requested;
+                auto old = request; ++old.facts.binding.coordinateGeneration;
+                stale = submitLc57Settings(selected, old, id);
+                admitted = submitLc57Settings(selected, request, id);
+                if (admitted) {
+                    qualification = &lc57Record(*app, id)->settings->settings.prerequisites.qualification;
+                    age = lc57Record(*app, id)->settings->settings.prerequisites.maximumAgeUs;
+                }
+            }
+            assert(!stale && admitted && id != 777);
+            assert(qualification->stationaryQualified && qualification->statusWordQualified);
+            assert(LC57::sameReadBinding(qualification->binding, lc57ReadBinding(selected)));
+            assert(age == expected);
+        }
+    }
+}
+
 void fixtures() {
     fresh(); changeBaud(38400);
     for (unsigned i = 0; i < 120; ++i) step(); // Drain the interactive startup banner.
@@ -1494,4 +1615,6 @@ int main(int argc, char** argv) {
     jogStopRecovery();
     jogPollDispatch();
     jogPauseAndInterrupt();
+    admissionReplies();
+    prerequisiteBinding();
 }

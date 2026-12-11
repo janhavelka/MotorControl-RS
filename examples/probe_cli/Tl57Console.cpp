@@ -314,10 +314,8 @@ void Console::tl57MoveRoute(uint32_t id, char** args, std::size_t count) noexcep
         next += 2;
     }
     if (std::strcmp(args[next++],"triggers-inhibited")) { error(id,name,"qualification_required",TL57_PROFILE_ID); return; }
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next+1 || (count > next && !ConsoleNumbers::number(args[next],address)) || !address || address > 247) {
-        error(id,name,"invalid_address",TL57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, name, TL57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startTl57Move) { error(id,name,"unavailable",TL57_PROFILE_ID); return; }
     beginWork();
     uint32_t operation = 0;
@@ -404,10 +402,8 @@ void Console::tl57ActionRoute(uint32_t id, char** args, std::size_t count) noexc
     } else if (!std::strcmp(args[0], "clear-alarm")) request.kind = ActionKind::CLEAR_ALARM;
     else if (!std::strcmp(args[0], "release")) request.kind = ActionKind::RELEASE;
     else request.kind = ActionKind::ENABLE;
-    uint32_t address = count == next ? selectedAddress() : 0;
-    if (count > next + 1 || (count > next && !ConsoleNumbers::number(args[next], address)) || !address || address > 247) {
-        error(id, "tl57-action", "invalid_address", TL57_PROFILE_ID); return;
-    }
+    uint32_t address = 0;
+    if (!trailingAddress(id, "tl57-action", TL57_PROFILE_ID, args, count, next, address)) return;
     if (!host_.startTl57Action) { error(id, "tl57-action", "unavailable", TL57_PROFILE_ID); return; }
     beginWork();
     uint32_t operation = 0;

@@ -11,16 +11,8 @@ Probe::Action admitLc57Home(App& a, uint32_t command, const Lc57ProbeTarget& tar
     if (!writeResponseConfirmed) return Probe::Action::TIMING_UNQUALIFIED;
     if (!lc57StopSlot(a, target.target.address)) return Probe::Action::RESULTS_FULL;
     if (target.coordinateGeneration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
-    const auto binding = lc57ActionBinding(target);
     auto facts = requested.facts;
-    auto& setup = facts.settings;
-    if (!LC57::sameReadBinding(setup.binding.read, binding.read) ||
-        setup.binding.coordinateGeneration != binding.coordinateGeneration) return Probe::Action::INVALID;
-    const auto* declared = lc57Facts(a, target.target.address);
-    setup.qualification = declared ? declared->qualification : LC57::ReadQualification();
-    setup.qualification.binding = binding.read;
-    if (!setup.maximumAgeUs || (a.observationAgeUs() && a.observationAgeUs() < setup.maximumAgeUs))
-        setup.maximumAgeUs = a.observationAgeUs();
+    if (!lc57BindFacts(a, target, facts.settings)) return Probe::Action::INVALID;
 
     const uint64_t now = uart.sample();
     constexpr uint64_t preparationBudget = (LC57::SETTINGS_MAX_STEPS + 4) * uint64_t(REQUEST_US);

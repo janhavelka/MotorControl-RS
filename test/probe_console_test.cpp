@@ -612,6 +612,94 @@ void testCorrelationAndOutstandingLimit() {
     send(full, "@103 probe\n"); assert(bounded.probes == Probe::OUTSTANDING_CAPACITY);
 }
 
+// With the ordinary correlation slots full, every tracked admission route
+// answers BUSY with its target address and makes no host start call.
+unsigned trackedStarts = 0;
+void testTrackedAdmissionBusy() {
+    struct Form { const char* line; const char* command; unsigned address; };
+    const Form forms[] = {
+        {"home read 7", "home-read", 7},
+        {"motion-profile stage 100 100 60 0 5000 0 8", "motion-profile-stage", 8},
+        {"motion-profile start-speed 30", "motion-profile-start-speed", 5},
+        {"home auxiliary 7", "home-auxiliary", 5},
+        {"home 35 60 30 100 zero 9", "home", 9},
+        {"driver read 10", "driver", 10},
+        {"velocity 60 rpm native 100 configured normal 11", "velocity", 11},
+        {"position interrupt 40", "position-interrupt", 5},
+        {"move relative 1 steps native 60 configured 12", "move-relative", 12},
+    };
+    for (const auto& form : forms) {
+        Fake fake; fake.data.address = 5;
+        auto host = fake.host();
+        host.startTypedRead = Fake::typedRead; host.startDriver = Fake::startDriver; host.startHome = Fake::startHome;
+        host.startVelocity = Fake::startVelocity; host.startMove = Fake::startMove; host.axis = Fake::axis;
+        host.stageProfile = [](void*, uint32_t, const Probe::ProfileCandidate&, uint32_t& operation) {
+            ++trackedStarts; operation = 900; return Probe::Action::OK;
+        };
+        host.startPositionInterrupt = [](void*, uint32_t, uint32_t, uint32_t& operation) {
+            ++trackedStarts; operation = 900; return Probe::Action::OK;
+        };
+        Probe::Console console(host, Probe::Format::JSON);
+        for (unsigned i = 1; i < Probe::OUTSTANDING_CAPACITY; ++i) send(console, "@" + std::to_string(i) + " probe\n");
+        assert(fake.probes == Probe::OUTSTANDING_CAPACITY - 1);
+        trackedStarts = 0;
+        send(console, std::string("@50 ") + form.line + "\n");
+        fake.contains("\"ok\":false,\"result\":\"busy\"");
+        fake.contains(("\"command\":\"" + std::string(form.command) + "\"").c_str());
+        fake.contains(("\"address\":" + std::to_string(form.address) + ",\"operation_id\":0").c_str());
+        assert(!fake.typedReads && !fake.drivers && !fake.homes && !fake.velocities && !fake.moves && !trackedStarts);
+        // A freed slot admits the same line once.
+        Probe::ProbeResult result;
+        assert(console.reportProbe(1, 5, 100, result));
+        send(console, std::string("@51 ") + form.line + "\n");
+        fake.contains("\"ok\":true");
+        assert(fake.typedReads + fake.drivers + fake.homes + fake.velocities + fake.moves + trackedStarts == 1);
+    }
+}
+
+// LC57 and TL57 routes share one trailing-address rule: no token takes the
+// selected axis; otherwise exactly one number from 1 to 247.
+void testFamilyTrailingAddress() {
+    struct Route { const char* line; const char* command; const char* profile; };
+    const char* lc = "lichuan_lc57bk_rs485";
+    const char* tl = "lichuan_tl57_rs485";
+    const Route routes[] = {
+        {"lc57 position native 7 rel 74565 60 100 200 120 50 ack triggers-inhibited", "lc57-position", lc},
+        {"lc57 segment start 7 120 50 observe triggers-inhibited", "lc57-position", lc},
+        {"lc57 home stage 4 74565 100 10 100 100 fixture-qualified triggers-inhibited 1 0 1 origin DI1", "lc57-home", lc},
+        {"lc57 settings read di4-state", "lc57-settings", lc},
+        {"lc57 jog native pos 50 100 100 500 500 50 triggers-inhibited", "lc57-velocity", lc},
+        {"lc57 alarm reset", "lc57-action", lc},
+        {"lc57 stop emergency", "lc57-action", lc},
+        {"lc57 pause", "lc57-action", lc},
+        {"lc57 read state", "lc57-read", lc},
+        {"tl57 move rel -1000 200 0 20 30 write ignore 200 10 1000 open triggers-inhibited", "tl57-move", tl},
+        {"tl57 enable", "tl57-action", tl},
+        {"tl57 stop normal", "tl57-action", tl},
+    };
+    for (const auto& route : routes) {
+        Fake fake; fake.data.address = 0;
+        Probe::Console console(fake.host(), Probe::Format::JSON);
+        const auto reply = [&](const char* result) {
+            return std::string("{\"type\":\"reply\",\"profile\":\"") + route.profile + "\",\"id\":7,\"command\":\"" +
+                route.command + "\",\"ok\":false,\"result\":\"" + result + "\"}";
+        };
+        for (const char* suffix : {" 0", " 248", " x", " 2 3", ""}) {
+            send(console, std::string("@7 ") + route.line + suffix + "\n");
+            if (fake.lines.back() != reply("invalid_address"))
+                std::fprintf(stderr, "%s%s: %s\n", route.line, suffix, fake.lines.back().c_str());
+            assert(fake.lines.back() == reply("invalid_address"));
+        }
+        // A valid or selected address passes to the (absent) host hook.
+        fake.data.address = 5;
+        for (const char* suffix : {" 247", ""}) {
+            send(console, std::string("@7 ") + route.line + suffix + "\n");
+            assert(fake.lines.back() == reply("unavailable"));
+        }
+        fake.untouched();
+    }
+}
+
 void testOutputBackpressureOwnership() {
     Fake fake; Probe::Console console(fake.host(false, true), Probe::Format::JSON);
     fake.blocked = true;
@@ -3049,6 +3137,8 @@ int main(int argc, char** argv) {
     testLoadValidationAndOptionalCallback();
     testLoadMaximumOutput();
     testCorrelationAndOutstandingLimit();
+    testTrackedAdmissionBusy();
+    testFamilyTrailingAddress();
     testOutputBackpressureOwnership();
     testOwnerControlsAndRetainedInspections();
     testRecoveryTerminalAndOptionalOwnerHooks();

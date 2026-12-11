@@ -105,6 +105,9 @@ int main(){
     Fake absent;auto h=absent.hooks();h.persistence=nullptr;Probe::Console legacy(h, Probe::Format::JSON);
     send(legacy,"help");assert(!absent.has("\"persistence\""));send(legacy,"persistence inspect");assert(absent.has("unavailable") && !absent.calls);
     send(c,"caps");assert(f.has("\"persistence\":true"));
+    // Factory restore is refused before TX, so caps lists it with its reason.
+    assert(f.has("\"persistence_operations\":[\"save\"],\"persistence_refused_operations\":"
+                 "{\"factory_restore\":\"recommissioning_unavailable\"}"));
     // Wired bench 17: facts and custom-node grammar; marker and restart withdrawn.
     const unsigned factCalls=f.factCalls;
     const char* refusedFacts[][2]={{"install save stationary effects route-back","missing_fact"},

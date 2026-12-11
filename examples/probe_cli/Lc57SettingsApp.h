@@ -25,16 +25,8 @@ Probe::Action admitLc57Settings(App& a, uint32_t command, const Lc57ProbeTarget&
                           a.monitorState.settings.enabled || (a.recovery.operationId && !a.recovery.automatic)))
         return Probe::Action::BUSY;
     if (!readOnly && !writeResponseConfirmed) return Probe::Action::TIMING_UNQUALIFIED;
-    const auto binding = lc57ActionBinding(target);
     auto prerequisites = requested.facts;
-    if (!LC57::sameReadBinding(prerequisites.binding.read, binding.read) ||
-        prerequisites.binding.coordinateGeneration != binding.coordinateGeneration)
-        return Probe::Action::INVALID;
-    const auto* facts = lc57Facts(a, target.target.address);
-    prerequisites.qualification = facts ? facts->qualification : LC57::ReadQualification();
-    prerequisites.qualification.binding = binding.read;
-    if (!prerequisites.maximumAgeUs || (a.observationAgeUs() && a.observationAgeUs() < prerequisites.maximumAgeUs))
-        prerequisites.maximumAgeUs = a.observationAgeUs();
+    if (!lc57BindFacts(a, target, prerequisites)) return Probe::Action::INVALID;
     const uint64_t now = uart.sample();
     const uint64_t budget = requested.kind == Probe::Lc57SettingsKind::ADDRESS ? requested.addressBudgetUs :
         readOnly ? REQUEST_US : LC57::NATIVE_SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
