@@ -1550,16 +1550,23 @@ void copyCompletion(MotorControlRS::ReadEvent& event, const Rtu::Completion& res
     event.earliestUs = event.qualified ? result.transport.closureEarliestUs : 0;
     event.latestUs = event.qualified ? result.transport.closureLatestUs : 0;
 }
-Rtu::BusAdmission admitActionStep(App& a, App::Record& record, const ESS::PreparedAction& prepared, uint64_t now) {
+// The bus request of one prepared ESS step (action, move, velocity, home,
+// driver or communication). The caller passes the step's function and count.
+template <typename Work>
+Rtu::BusRequest essStepRequest(const App& a, const Work& work, uint8_t function, uint16_t count) {
     Rtu::BusRequest request;
-    request.wire.bytes = prepared.bytes; request.wire.length = prepared.length;
-    request.wire.replyLength = prepared.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(prepared.count);
+    request.wire.bytes = work.bytes; request.wire.length = work.length;
+    request.wire.replyLength = work.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(work.count);
     request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs; request.wire.replyGapUs = a.serial.timing.replyGapUs;
-    request.wire.deadlineUs = prepared.deadlineUs;
-    request.expected.address = prepared.target.address; request.expected.function = prepared.write ? 6 : 3;
-    request.expected.target = prepared.target.id; request.expected.targetGeneration = prepared.target.generation;
-    request.expected.first = prepared.reg; request.expected.count = prepared.write ? 1 : prepared.count;
-    request.expected.value = prepared.value; request.validator = Rtu::essValidator();
+    request.wire.deadlineUs = work.deadlineUs;
+    request.expected.address = work.target.address; request.expected.function = function;
+    request.expected.target = work.target.id; request.expected.targetGeneration = work.target.generation;
+    request.expected.first = work.reg; request.expected.count = count;
+    request.expected.value = work.value; request.validator = Rtu::essValidator();
+    return request;
+}
+Rtu::BusAdmission admitActionStep(App& a, App::Record& record, const ESS::PreparedAction& prepared, uint64_t now) {
+    const auto request = essStepRequest(a, prepared, prepared.write ? 6 : 3, prepared.write ? 1 : prepared.count);
     return record.action.request.kind == MotorControlRS::ActionKind::STOP ?
         a.owner.admitUrgent(request, now, record.requestId) : a.owner.admit(request, now, record.requestId);
 }
@@ -1916,15 +1923,7 @@ Probe::Action checkAxisWrite(const App& a, const Rtu::BusRequest& request) {
 }
 Probe::Action prepareSelectedMove(App&, const MotorControlRS::MoveRequest&, uint64_t, uint64_t, ESS::MoveContext&);
 Probe::Action admitMoveStep(App& a, App::Record& record, const ESS::PreparedMove& prepared, uint64_t now) {
-    Rtu::BusRequest request;
-    request.wire.bytes = prepared.bytes; request.wire.length = prepared.length;
-    request.wire.replyLength = prepared.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(prepared.count);
-    request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs; request.wire.replyGapUs = a.serial.timing.replyGapUs;
-    request.wire.deadlineUs = prepared.deadlineUs;
-    request.expected.address = prepared.target.address; request.expected.function = prepared.function;
-    request.expected.target = prepared.target.id; request.expected.targetGeneration = prepared.target.generation;
-    request.expected.first = prepared.reg; request.expected.count = prepared.count;
-    request.expected.value = prepared.value; request.validator = Rtu::essValidator();
+    const auto request = essStepRequest(a, prepared, prepared.function, prepared.count);
     if (!record.operationId && prepared.write) {
         const Probe::Action checked = checkAxisWrite(a, request);
         if (checked != Probe::Action::OK) return checked;
@@ -2061,16 +2060,8 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
 }
 #include "PositionInterruptApp.h"
 Probe::Action admitVelocityStep(App& a, App::Record& record, const ESS::PreparedVelocity& prepared, uint64_t now) {
-    Rtu::BusRequest request;
-    request.wire.bytes = prepared.bytes; request.wire.length = prepared.length;
-    request.wire.replyLength = prepared.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(prepared.count);
-    request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs; request.wire.replyGapUs = a.serial.timing.replyGapUs;
-    request.wire.deadlineUs = prepared.deadlineUs;
+    auto request = essStepRequest(a, prepared, prepared.function, prepared.count);
     request.dispatchDeadlineUs = prepared.dispatchDeadlineUs;
-    request.expected.address = prepared.target.address; request.expected.function = prepared.function;
-    request.expected.target = prepared.target.id; request.expected.targetGeneration = prepared.target.generation;
-    request.expected.first = prepared.reg; request.expected.count = prepared.count;
-    request.expected.value = prepared.value; request.validator = Rtu::essValidator();
     if (!record.operationId) {
         const auto checked = checkAxisWrite(a, request); if (checked != Probe::Action::OK) return checked;
     }
@@ -2193,15 +2184,7 @@ Probe::Action startVelocity(void* context, uint32_t commandId, uint8_t address,
     return Probe::Action::OK;
 }
 Probe::Action admitHomeStep(App& a, App::Record& record, const ESS::PreparedHome& work, uint64_t now) {
-    Rtu::BusRequest request;
-    request.wire.bytes = work.bytes; request.wire.length = work.length;
-    request.wire.replyLength = work.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(work.count);
-    request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs; request.wire.replyGapUs = a.serial.timing.replyGapUs;
-    request.wire.deadlineUs = work.deadlineUs;
-    request.expected.address = work.target.address; request.expected.function = work.function;
-    request.expected.target = work.target.id; request.expected.targetGeneration = work.target.generation;
-    request.expected.first = work.reg; request.expected.count = work.count;
-    request.expected.value = work.value; request.validator = Rtu::essValidator();
+    const auto request = essStepRequest(a, work, work.function, work.count);
     if (!record.operationId) {
         const auto checked = checkAxisWrite(a, request); if (checked != Probe::Action::OK) return checked;
     }
@@ -2553,17 +2536,8 @@ Probe::Action checkSegmentWrite(const App& a, const Rtu::BusRequest& request) {
     return axisReserved(a, request.expected.address) ? Probe::Action::AXIS_CONFLICT : Probe::Action::OK;
 }
 Probe::Action admitDriverStep(App& a, App::Record& record, const ESS::PreparedDriver& work, uint64_t now) {
-    Rtu::BusRequest request;
-    request.wire.bytes = work.bytes; request.wire.length = work.length;
-    request.wire.replyLength = work.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(work.count);
-    request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs; request.wire.replyGapUs = a.serial.timing.replyGapUs;
-    request.wire.deadlineUs = work.deadlineUs;
     // A soft-limit pair is one FC10 of two words (wired bench 10); every other field FC06.
-    request.expected.address = work.target.address;
-    request.expected.function = work.function ? work.function : work.write ? 6 : 3;
-    request.expected.target = work.target.id; request.expected.targetGeneration = work.target.generation;
-    request.expected.first = work.reg; request.expected.count = work.count;
-    request.expected.value = work.value; request.validator = Rtu::essValidator();
+    const auto request = essStepRequest(a, work, work.function ? work.function : work.write ? 6 : 3, work.count);
     if (!record.operationId && work.write) {
         const auto checked = record.driver.group == ESS::DriverGroup::IO ?
             checkIoWrite(a, request) : segmentGroup(record.driver.group) ?
@@ -5072,6 +5046,33 @@ bool cancelLc57Probe(uint32_t operationId) {
     const auto* record = app && operationId ? lc57Record(*app, operationId) : nullptr;
     return record && record->prepared.operationId && cancel(app, operationId) == Probe::Action::OK;
 }
+// The TL57 record's result of one kind, or null when the record is another kind.
+static const Probe::Tl57ProbeResult* tl57ProbeResult(const App::Tl57Record& r) { return r.prepared.operationId ? &r.result : nullptr; }
+static const Probe::Tl57ReadResult* tl57ReadResult(const App::Tl57Record& r) { return r.read.read.operationId ? &r.read : nullptr; }
+static const Probe::Tl57ActionResult* tl57ActionResult(const App::Tl57Record& r) { return r.action.action.operationId ? &r.action : nullptr; }
+static const Probe::Tl57JogResult* tl57JogResult(const App::Tl57Record& r) { return r.jog; }
+static const Probe::Tl57MoveResult* tl57MoveResult(const App::Tl57Record& r) { return r.move; }
+// Copy, acknowledge and cancel a programmatic TL57 operation of the kind `result` selects.
+template <typename Result>
+static bool copyTl57(uint32_t operationId, const Result* (*result)(const App::Tl57Record&), Result& output) {
+    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    if (!record || !result(*record) || !record->settled) return false;
+    output = *result(*record);
+    output.stale = !currentTl57(*app, *record);
+    return true;
+}
+template <typename Result>
+static bool acknowledgeTl57(uint32_t operationId, const Result* (*result)(const App::Tl57Record&)) {
+    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    if (!record || !result(*record) || !record->programmatic || !record->settled) return false;
+    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
+    return true;
+}
+template <typename Result>
+static bool cancelTl57(uint32_t operationId, const Result* (*result)(const App::Tl57Record&)) {
+    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
+    return record && result(*record) && cancel(app, operationId) == Probe::Action::OK;
+}
 MotorControlRS::Status inspectTl57ProbeTarget(uint8_t address, Tl57ProbeTarget& output) {
     if (!app || !platformReady || !app->serial.activeKnown || app->serial.blocked || !address || address > 247)
         return MotorControlRS::Status(MotorControlRS::Err::INVALID_CONFIG, address, "unavailable probe target");
@@ -5085,112 +5086,42 @@ MotorControlRS::Status submitTl57Probe(const Tl57ProbeTarget& target, uint32_t& 
     const auto admission = app ? admitTl57Probe(*app, 0, target, true, operationId) : Probe::Action::UNAVAILABLE;
     return profileAdmissionStatus(admission, "TL57 probe not admitted");
 }
-bool copyTl57ProbeResult(uint32_t operationId, Probe::Tl57ProbeResult& output) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->prepared.operationId || !record->settled) return false;
-    output = record->result;
-    output.stale = !currentTl57(*app, *record);
-    return true;
-}
-bool acknowledgeTl57ProbeDelivery(uint32_t operationId) {
-    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->prepared.operationId || !record->programmatic || !record->settled) return false;
-    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
-    return true;
-}
-bool cancelTl57Probe(uint32_t operationId) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    return record && record->prepared.operationId && cancel(app, operationId) == Probe::Action::OK;
-}
+bool copyTl57ProbeResult(uint32_t operationId, Probe::Tl57ProbeResult& output) { return copyTl57(operationId, tl57ProbeResult, output); }
+bool acknowledgeTl57ProbeDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57ProbeResult); }
+bool cancelTl57Probe(uint32_t operationId) { return cancelTl57(operationId, tl57ProbeResult); }
 MotorControlRS::Status submitTl57Read(const Tl57ProbeTarget& target, TL57::ReadKind kind,
         uint32_t& operationId, const TL57::ReadInterpretation& declaration) {
     const auto admission = app ? admitTl57Read(*app, 0, target, kind, declaration, true, operationId) :
         Probe::Action::UNAVAILABLE;
     return profileAdmissionStatus(admission, "TL57 read not admitted");
 }
-bool copyTl57ReadResult(uint32_t operationId, Probe::Tl57ReadResult& output) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->read.read.operationId || !record->settled) return false;
-    output = record->read;
-    output.stale = !currentTl57(*app, *record);
-    return true;
-}
-bool acknowledgeTl57ReadDelivery(uint32_t operationId) {
-    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->read.read.operationId || !record->programmatic || !record->settled) return false;
-    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
-    return true;
-}
-bool cancelTl57Read(uint32_t operationId) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    return record && record->read.read.operationId && cancel(app, operationId) == Probe::Action::OK;
-}
+bool copyTl57ReadResult(uint32_t operationId, Probe::Tl57ReadResult& output) { return copyTl57(operationId, tl57ReadResult, output); }
+bool acknowledgeTl57ReadDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57ReadResult); }
+bool cancelTl57Read(uint32_t operationId) { return cancelTl57(operationId, tl57ReadResult); }
 MotorControlRS::Status submitTl57Action(const Tl57ProbeTarget& target, const MotorControlRS::ActionRequest& request,
         uint32_t& operationId) {
     const auto admission = app ? admitTl57Action(*app, 0, target, request, true, operationId) : Probe::Action::UNAVAILABLE;
     return profileAdmissionStatus(admission, "TL57 action not admitted");
 }
-bool copyTl57ActionResult(uint32_t operationId, Probe::Tl57ActionResult& output) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->action.action.operationId || !record->settled) return false;
-    output = record->action;
-    output.stale = !currentTl57(*app, *record);
-    return true;
-}
-bool acknowledgeTl57ActionDelivery(uint32_t operationId) {
-    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->action.action.operationId || !record->programmatic || !record->settled) return false;
-    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
-    return true;
-}
-bool cancelTl57Action(uint32_t operationId) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    return record && record->action.action.operationId && cancel(app, operationId) == Probe::Action::OK;
-}
+bool copyTl57ActionResult(uint32_t operationId, Probe::Tl57ActionResult& output) { return copyTl57(operationId, tl57ActionResult, output); }
+bool acknowledgeTl57ActionDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57ActionResult); }
+bool cancelTl57Action(uint32_t operationId) { return cancelTl57(operationId, tl57ActionResult); }
 MotorControlRS::Status submitTl57Jog(const Tl57ProbeTarget& target, const Probe::Tl57JogCommand& cmd, uint32_t& operation) {
     const auto admission = app ? admitTl57Jog(*app,0,target,cmd,true,operation) : Probe::Action::UNAVAILABLE;
     return profileAdmissionStatus(admission,"TL57 JOG not admitted");
 }
-bool copyTl57JogResult(uint32_t operationId, Probe::Tl57JogResult& output) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->jog || !record->settled) return false;
-    output = *record->jog;
-    output.stale = !currentTl57(*app, *record);
-    return true;
-}
-bool acknowledgeTl57JogDelivery(uint32_t operationId) {
-    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->jog || !record->programmatic || !record->settled) return false;
-    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
-    return true;
-}
-bool cancelTl57Jog(uint32_t operationId) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    return record && record->jog && cancel(app, operationId) == Probe::Action::OK;
-}
+bool copyTl57JogResult(uint32_t operationId, Probe::Tl57JogResult& output) { return copyTl57(operationId, tl57JogResult, output); }
+bool acknowledgeTl57JogDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57JogResult); }
+bool cancelTl57Jog(uint32_t operationId) { return cancelTl57(operationId, tl57JogResult); }
 MotorControlRS::Status submitTl57Move(const Tl57ProbeTarget& target, const TL57::PositionCommand& request,
         const MotorControlRS::AxisConfig& axis, const MotorControlRS::AxisReference& reference,
         const TL57::PositionPrerequisites& facts, uint32_t& operationId) {
     const auto admission = app ? admitTl57Move(*app,0,target,request,axis,reference,facts,true,operationId) : Probe::Action::UNAVAILABLE;
     return profileAdmissionStatus(admission, "TL57 position not admitted");
 }
-bool copyTl57MoveResult(uint32_t operationId, Probe::Tl57MoveResult& output) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->move || !record->settled) return false;
-    output = *record->move;
-    output.stale = !currentTl57(*app, *record);
-    return true;
-}
-bool acknowledgeTl57MoveDelivery(uint32_t operationId) {
-    auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    if (!record || !record->move || !record->programmatic || !record->settled) return false;
-    if (!record->delivered) { record->delivered = true; record->deliveredUs = nowUs(); }
-    return true;
-}
-bool cancelTl57Move(uint32_t operationId) {
-    const auto* record = app && operationId ? tl57Record(*app, operationId) : nullptr;
-    return record && record->move && cancel(app, operationId) == Probe::Action::OK;
-}
+bool copyTl57MoveResult(uint32_t operationId, Probe::Tl57MoveResult& output) { return copyTl57(operationId, tl57MoveResult, output); }
+bool acknowledgeTl57MoveDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57MoveResult); }
+bool cancelTl57Move(uint32_t operationId) { return cancelTl57(operationId, tl57MoveResult); }
 MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget& target, const LC57::ReadRequest& request,
                                      uint32_t& operationId) {
     const auto action = app ? admitLc57Read(*app, 0, target, request, true, operationId) : Probe::Action::UNAVAILABLE;

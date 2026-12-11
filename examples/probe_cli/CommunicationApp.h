@@ -100,17 +100,7 @@ Probe::Action submitCommunication(App& a, uint64_t now) {
     ESS::PreparedCommunication work;
     if (!ESS::nextCommunication(a.commissioning, now, work) || work.kind != ESS::ActionWork::TRANSACTION)
         return Probe::Action::INVALID;
-    Rtu::BusRequest request;
-    request.wire.bytes = work.bytes; request.wire.length = work.length;
-    request.wire.replyLength = work.write ? ESS::WRITE_RESPONSE_LEN : ESS::expectedReadRegistersLen(work.count);
-    request.wire.deadlineUs = work.deadlineUs;
-    request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs;
-    request.wire.replyGapUs = a.serial.timing.replyGapUs;
-    request.expected.address = work.target.address; request.expected.target = work.target.id;
-    request.expected.targetGeneration = work.target.generation;
-    request.expected.function = work.write ? 6 : 3;
-    request.expected.first = work.reg; request.expected.count = work.write ? 1 : work.count; request.expected.value = work.value;
-    request.validator = Rtu::essValidator();
+    const auto request = essStepRequest(a, work, work.write ? 6 : 3, work.write ? 1 : work.count);
     const auto admitted = a.owner.admitCommissioning(request, a.commissioningLease, now, a.commissioningRequest);
     if (admitted == Rtu::BusAdmission::ACCEPTED) {
         a.commissioningRequestBinding = a.bindingGeneration;

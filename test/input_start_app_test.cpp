@@ -508,7 +508,13 @@ void testArmRefusalsBeforeTx() {
 // the per-drive facts, in their fixed order (period A review 3a item 1).
 void testArmPreflightRefusals() {
     const char* const lines[] = {"@8 arm position x3 relative 1000 60\n", "@8 arm segment x3 relative 1\n", "@8 arm velocity x3\n"};
-    const auto otherAddress = [](Probe::InputStartKind kind) { // The console always names the selected axis.
+    // Every frame since `from` is an armed-session sample: FC03 of the sample words at ERROR_CODE.
+    const auto onlySamples = [](std::size_t from) {
+        return count([](const std::vector<uint8_t>& f) {
+            return !(f.size() == 8 && f[1] == 3 && word(f, 2) == ESS::Registers::ERROR_CODE && word(f, 4) == ESS::INPUT_START_SAMPLE_WORDS);
+        }, from) == 0;
+    };
+    const auto otherAddress = [&](Probe::InputStartKind kind) { // The console always names the selected axis.
         Probe::InputStartRequest r;
         r.kind = kind; r.terminal = 3; r.record = 1; r.count = 1; r.members[0].address = 2;
         auto& move = r.members[0].move;
@@ -519,14 +525,15 @@ void testArmPreflightRefusals() {
         assert(armInputStartIn(*app, r, id) == Probe::Action::INVALID && !id);
         assert(!std::strcmp(app->inputStartRefusal.reason, "not_selected") && app->inputStartRefusal.address == 2);
         pump(200); // An armed session keeps its own samples; nothing else reaches the bus.
-        assert(!count(isWrite, before) && (sessionId || frames.size() == before));
+        assert(!count(isWrite, before) && (sessionId ? onlySamples(before) : frames.size() == before));
         assert(bench.onCalls == ons && session().operationId == sessionId);
     };
-    const auto refusedWhileArmed = [](const char* line) {
+    const auto refusedWhileArmed = [&](const char* line) {
         const auto before = frames.size(); const auto ons = bench.onCalls; const auto sessionId = session().operationId;
         command(line); contains("\"reason\":\"session_active\""); contains("\"ok\":false"); contains("\"bus_traffic\":false");
         pump(200);
-        assert(!count(isWrite, before) && bench.onCalls == ons && session().operationId == sessionId && session().phase == Phase::ARMED);
+        assert(!count(isWrite, before) && onlySamples(before));
+        assert(bench.onCalls == ons && session().operationId == sessionId && session().phase == Phase::ARMED);
     };
     const Probe::InputStartKind kinds[] = {Probe::InputStartKind::POSITION, Probe::InputStartKind::SEGMENT, Probe::InputStartKind::VELOCITY};
     for (const char* line : lines) {
@@ -544,7 +551,8 @@ void testArmPreflightRefusals() {
         const auto read = latest();
         command(line); contains("\"reason\":\"bus_busy\""); contains("\"ok\":false");
         finish(read);
-        assert(!count(isWrite, before) && bench.onCalls == ons && !session().operationId);
+        assert(frames.size() == before + 1 && !count(isWrite, before)); // The one-step state read only.
+        assert(bench.onCalls == ons && !session().operationId);
     }
     // An armed session refuses a second arm of any kind, also with the fixture
     // table missing; a request for another address refuses before that.
