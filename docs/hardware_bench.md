@@ -104,6 +104,12 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Named home refusals (11 December 2026, [report](reports/2026-12-11_r13_home_refusals.md)):
+Arduino image `b9f35ac` (SHA-256 `06277B5D…7AE65A`) is flashed. Writes: none
+(reads, local home qualification statements, relay2 on X1 for a few seconds).
+Ending state: baseline, 573/573 equal; drives 1, 2 and 4 at addresses 1, 2 and
+4, 115200 8N1, enabled, stopped and alarm-free; outputs off; COM13 closed.
+
 Raw debug drops fix (11 December 2026, [report](reports/2026-12-11_debug_drops.md)):
 Arduino image Z (`dde1724`, SHA-256 `6A67D1AE…5AB25B`) is flashed. Images X and
 Y (X plus the fix) and the native IDF image of `dde1724` ran read-only loads in

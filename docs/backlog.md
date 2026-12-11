@@ -554,7 +554,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
     11 December 2026 on owner agreement: each refusal below now has its own
     reason, `read_first` appears only when a fresh read could change the
     answer, and input refusals name the terminal (`homeInstallRefusalsAreNamed`;
-    [CLI contract](cli_contract.md)). Admission still comes from
+    [CLI contract](cli_contract.md); bench check in the
+    [report](reports/2026-12-11_r13_home_refusals.md)). Admission still comes from
     `homeReadiness` and the core check. Original finding (was pinned by
     `homeInstallRowsWithoutNamedReads`): an active release/stop input or a
     non-required limit gives `qualification_rejected` without a named read;
