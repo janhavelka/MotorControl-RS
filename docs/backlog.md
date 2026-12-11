@@ -1235,9 +1235,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [ ] Keep release publication tied to its exact scope and green
   source/package/firmware CI; the existing `v1.0.0` source tag is not a request
   to retag maintenance work. [Release workflow](verification.md).
-  [Standalone 19](prompts/standalone/19_release.md) prepares 1.1.0: blocks 1-4
-  are done ([scope](releases/1.1.0.md)); full verification, exact-commit CI,
-  the bench regression and the `v1.1.0` tag (blocks 5-6) are open.
+  [Standalone 19](prompts/standalone/19_release.md) released 1.1.0: tag
+  `v1.1.0` on `73d937c` ([report](reports/2026-12-11_release_1.1.0.md),
+  [scope](releases/1.1.0.md)). The GitHub Release is an owner action.
   Repository rename is complete in this
   checkout; it is no longer an integration blocker.
 - [ ] Select concrete targets and reviewed source/firmware before implementing

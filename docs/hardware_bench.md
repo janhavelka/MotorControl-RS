@@ -104,6 +104,16 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Release 1.1.0 (11 December 2026, [report](reports/2026-12-11_release_1.1.0.md)):
+Arduino image W (`73d937c`, tag `v1.1.0`, SHA-256 `1B97D382…2F703A`) is flashed.
+The native IDF image of the same commit ran B12 in between. Writes: stops,
+release/enable and profile staging/restore on drive 1, group move starts, Y0
+and custom on drive 4 (RAM, restored). No save or communication write. Ending
+state: baseline, 573/573 equal; drives 1, 2 and 4 at addresses 1, 2 and 4,
+115200 8N1, enabled, stopped and alarm-free; outputs off; group cleared; COM13
+closed. The reflash after B12 restarted the controller (start-speed relation
+reset).
+
 Standalone 09 (10 December 2026, [report](reports/2026-12-10_standalone_09_exception_examples.md)):
 Arduino image V (`c7699d0`, SHA-256 `BBFB41EA…17F0`) is flashed: the FC03
 exception route. Writes: two ordinary stops on stopped drive 1. No save or

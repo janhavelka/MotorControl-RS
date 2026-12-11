@@ -1,9 +1,9 @@
 # Standalone ESS completion and qualification
 
-Prepared 2026-10-23; status reviewed 2026-12-10. **Stages 01-05 and 13-18 are
-COMPLETE; 06, 07, 10 and 11 are SUPERSEDED. Fourteen are
-[archived](../../archive/README.md#archived-instructions) (13 stays here until
-19 uses it). 09 and 12 are PARTIAL, 08 is BLOCKED and 19 is NOT STARTED.** The
+Prepared 2026-10-23; status reviewed 2026-12-11. **Stages 01-05, 13-18 and 19
+are COMPLETE; 06, 07, 10 and 11 are SUPERSEDED. Fourteen are
+[archived](../../archive/README.md#archived-instructions) (13 and 19 stay here
+until the next archive pass). 09 and 12 are PARTIAL and 08 is BLOCKED.** The
 [closeout](../../reports/2026-12-10_standalone_closeout.md) traces every finding
 to its evidence or unmet dependency. Every open item of the archived stages has a row in the
 [backlog](../../backlog.md) or a case in the active
@@ -37,12 +37,9 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
    ([report](../../reports/2026-12-10_standalone_09_exception_examples.md)).
    The F9/E5 investigation (work item 4) and the adapter review (item 5) need
    no analyzer; electrical claims and FC10 timing need one.
-2. [19: next release](19_release.md): release 1.1.0. Block 1 found two breaks
-   ([compatibility](../../reports/2026-12-10_release_compatibility.md)); the owner
-   chose a fix and gave the release instruction on 11 December, and `d3e9cea`
-   restored both interfaces. Blocks 2-4 (version, [scope](../../releases/1.1.0.md),
-   changelog and pointers) are done; blocks 5-6 (full verification, CI, bench
-   regression, tag) are in progress.
+2. [19: next release](19_release.md) is done: `v1.1.0` on `73d937c`
+   ([report](../../reports/2026-12-11_release_1.1.0.md)). Publishing a GitHub
+   Release with the core ZIP is the owner's action.
 3. [12](12_platforms.md): Q15 was not reproduced on 10 December
    ([report](../../reports/2026-12-10_standalone_12_flash_read.md)); Q14 S2
    claims need S2 hardware.
@@ -74,7 +71,7 @@ keeps those distinctions. Use the audit's Current owner column; Next stage is hi
 | 16 | [Evidence and qualification corrections](../../reports/2026-11-15_standalone_16_evidence_qualification.md) | Independent audit verdicts; original instructions [archived](../../archive/prompts/standalone/16_evidence_qualification.md) | COMPLETE (software): 16a/16b/16c, fresh 94-suite verification and exact-commit GCC/Clang/Arduino/IDF CI pass. Hardware NOT RUN. |
 | 17 | [Measured application cleanup](../../archive/prompts/standalone/17_application_cleanup.md) | Affected behavior characterized; 15/16 corrections complete; after 18 | COMPLETE: blocks 1-6 with recorded skips, 168/168 native suites, exact-commit CI per code commit; bench regression on image Q (`e64313c`) PASS, 573/573 ([report](../../reports/2026-12-10_standalone_17_application_cleanup.md)). Five R-13 diagnostic findings are backlog items |
 | 18 | [Application API for console-only operations](../../archive/prompts/standalone/18_application_api.md) | None; added 8 December 2026 | COMPLETE: blocks 1-5 and the extra exports, 168/168 native suites, both firmware builds and exact-commit CI pass; bench G2 PASS on image U (`3b4fb17`, 10 December) ([report](../../reports/2026-12-09_standalone_18_application_api.md)) |
-| 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | PARTIAL: blocks 1-4 done for 1.1.0 (two breaks found and fixed in `d3e9cea`, 0 remaining, [compatibility](../../reports/2026-12-10_release_compatibility.md); version, [scope](../../releases/1.1.0.md), changelog, pointers); blocks 5-6 (verification, bench, tag) in progress |
+| 19 | [Next release](19_release.md) | 13 closeout report; owner's release instruction before the tag | COMPLETE: two breaks found and fixed in `d3e9cea` ([compatibility](../../reports/2026-12-10_release_compatibility.md)); release commit `73d937c`, full verification, exact-commit CI 4/4, bench B01-B12, M2 and 573/573 on image W; annotated tag `v1.1.0` ([report](../../reports/2026-12-11_release_1.1.0.md), [scope](../../releases/1.1.0.md)). GitHub Release not published |
 
 This table is the single status record. Statuses are NOT STARTED, PARTIAL,
 BLOCKED(input) and COMPLETE.

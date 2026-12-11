@@ -2,7 +2,7 @@
 
 ## 1.1.0 - Wired bench features and Lichuan profiles
 
-Prepared for release on 11 December 2026. The `v1.1.0` tag follows full
+Released 11 December 2026 as tag `v1.1.0` (`73d937c`), after full
 verification, exact-commit CI and the bench regression. This section lists
 everything since `v1.0.0`. The
 [compatibility check](docs/reports/2026-12-10_release_compatibility.md) found
