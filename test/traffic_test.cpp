@@ -52,6 +52,19 @@ void storage() {
     capture.setEnabled(false); capture.received(1,1,2,0,2); assert(capture.size() == 2);
     TrafficCapture invalid(nullptr, 1); invalid.setEnabled(true); assert(!invalid.enabled());
 }
+// The 1.0.0 one-argument begin stays a separate function: a member pointer of
+// that type still binds, and it starts an UNKNOWN-profile transaction.
+void beginSignatures() {
+    TrafficRecord records[2]; TrafficCapture capture(records, 2); capture.setEnabled(true);
+    void (TrafficCapture::*legacy)(uint64_t) = &TrafficCapture::begin;
+    void (TrafficCapture::*tagged)(uint64_t, DriveProfile) = &TrafficCapture::begin;
+    (capture.*legacy)(1); capture.transmitted(PROBE, sizeof(PROBE), true, 2);
+    (capture.*tagged)(3, DriveProfile::ESS_RS); capture.transmitted(PROBE, sizeof(PROBE), true, 4);
+    uint64_t cursor = 0; TrafficRecord first, second;
+    assert(capture.copyAfter(cursor, first) && first.profile == DriveProfile::UNKNOWN);
+    assert(capture.copyAfter(cursor, second) && second.profile == DriveProfile::ESS_RS);
+    assert(second.transaction == first.transaction + 1);
+}
 void decode() {
     TrafficRecord tx = record(TrafficKind::TX, PROBE, sizeof(PROBE));
     TrafficRecord rx = record(TrafficKind::RX, REPLY, sizeof(REPLY));
@@ -201,4 +214,4 @@ void integration() {
            delayedObserved.result.rxLength==sizeof(REPLY));
 }
 } // namespace
-int main() { storage(); decode(); integration(); }
+int main() { storage(); beginSignatures(); decode(); integration(); }

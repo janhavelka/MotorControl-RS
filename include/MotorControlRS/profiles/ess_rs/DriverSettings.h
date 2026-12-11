@@ -89,7 +89,7 @@ struct DriverRequest {
     uint8_t segmentIndex = 1; ///< Stored record number, 1..16.
     int32_t segmentSpeed = 0, segmentStartSpeed = 0;
     uint16_t segmentAcceleration = 0, segmentDeceleration = 0; ///< Native time words, not physical acceleration.
-    int64_t segmentPulseTarget = 0; ///< Stored PT target in native pulses, 0..DRIVER_LIMIT_MAGNITUDE (wired bench 13).
+    int64_t segmentPulseTarget = 0; ///< Stored PT target in native pulses, signed within +-DRIVER_LIMIT_MAGNITUDE (wired bench 21).
     ControlAlgorithm controlAlgorithm = ControlAlgorithm::ALGORITHM_1;
     uint16_t encoderResolution = 0, maximumEffectiveCurrentMa = 0;
     uint16_t closedMaximumPercent = 0, closedBasePercent = 0,

@@ -670,7 +670,8 @@ only its form; the application and core decide admission
 fact applies to every implemented method since wired bench 12 (method 35 only
 before). `home methods` reports implemented, unimplemented and unresolved choices with
 input/index/movement prerequisites, `offset` `zero_or_measured_encoding`,
-`auxiliary` `[0..11]` and `auxiliary_method_35` `[7,6]`. Terminal results and retained `result`
+`auxiliary` 7 (the 1.0.0 integer: method 35, zero offset), `auxiliary_choices` `[0..11]`
+and `auxiliary_method_35` `[7,6]`. Terminal results and retained `result`
 inspection preserve acknowledgement, completion, raw flags, generations,
 uncertainty and bounded evidence.
 `home qualification` passively shows future-slot presence, validity, exact

@@ -1478,8 +1478,9 @@ home METHOD SEARCH RETURN RAMP zero|OFFSET [address]
   The home result adds `offset`, `expected_position`, `expected_known` (false
   for auxiliary 3-5 and 9-11: the observed end coordinate is published),
   `end_known`, `end_position` and `prerequisites.offset_qualified`/`offset_order`.
-  `home methods` reports `offset` `zero_or_measured_encoding`, `auxiliary`
-  `[0..11]` and `auxiliary_method_35` `[7,6]`.
+  `home methods` reports `offset` `zero_or_measured_encoding`, `auxiliary` 7
+  (the 1.0.0 integer: method 35, zero offset), `auxiliary_choices` `[0..11]`
+  and `auxiliary_method_35` `[7,6]`.
 - `home qualification install` accepts the `offset` fact for every implemented
   method (wired bench 12) and `soft-limits` for every implemented method; the
   application keeps `soft-limits` for the enable route only from method 35 or a

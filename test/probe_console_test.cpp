@@ -1781,6 +1781,8 @@ void testHomeRoutesAndDescriptors() {
     auto h = f.host(false, true); h.startHome = Fake::startHome; h.axis = Fake::axis;
     Probe::Console c(h, Probe::Format::JSON);
     send(c, "@1 home methods\n");
+    // auxiliary keeps its 1.0.0 integer (method 35 zero offset); the lists have their own keys.
+    f.contains("\"auxiliary\":7,\"auxiliary_choices\":[0,1,2,3,4,5,6,7,8,9,10,11],\"auxiliary_method_35\":[7,6]}");
     f.contains("\"method\":35,\"support\":\"implemented\"");
     f.contains("\"method\":-1,\"support\":\"unresolved\"");
     f.contains("\"method\":1,\"support\":\"implemented\",\"inputs\":4,\"index\":true,\"moves\":true,\"reason\":6");

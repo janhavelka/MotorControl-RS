@@ -50,7 +50,10 @@ public:
     bool copyAfter(uint64_t& cursor, TrafficRecord& output) const noexcept;
     void clear() noexcept; ///< Clears diagnostics only; sequence remains monotonic.
 
-    void begin(uint64_t atUs, DriveProfile profile = DriveProfile::UNKNOWN) noexcept;
+    /** Starts a record with an unknown profile; the 1.0.0 signature, kept unchanged. */
+    void begin(uint64_t atUs) noexcept;
+    /** Starts a record tagged with the profile that owns the transaction. */
+    void begin(uint64_t atUs, DriveProfile profile) noexcept;
     /** Copies 0..256 accepted bytes; invalid/oversize inputs increment dropped(). */
     void transmitted(const uint8_t* bytes, std::size_t accepted, bool full,
                      uint64_t atUs) noexcept;

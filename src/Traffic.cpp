@@ -50,6 +50,8 @@ bool TrafficCapture::copyAfter(uint64_t& cursor, TrafficRecord& output) const no
     }
     return false;
 }
+void TrafficCapture::begin(uint64_t atUs) noexcept { begin(atUs, DriveProfile::UNKNOWN); }
+
 void TrafficCapture::begin(uint64_t atUs, DriveProfile profile) noexcept {
     flushReceived(false, atUs);
     if (transaction_ == std::numeric_limits<uint64_t>::max()) { enabled_ = false; return; }

@@ -201,6 +201,10 @@
 
 ### Changed
 
+- `persistence begin factory-restore` is parsed but refused before TX
+  (`recommissioning_unavailable`); 1.0.0 performed it under the commissioning
+  token. This is an intended restriction until restricted recommissioning is
+  implemented. The core `prepareFactoryRestore` is unchanged.
 - Standalone 17 cleanup, no behavior change: equal console and application
   setup code is shared, long console and service functions are split at
   operation boundaries, shared refusal bits and poll intervals are named, test
@@ -281,6 +285,13 @@
 
 ### Fixed
 
+- Two source breaks against 1.0.0 found by the release compatibility check:
+  - `TrafficCapture::begin(uint64_t)` is again a separate function next to
+    `begin(uint64_t, DriveProfile)`, so a member pointer of the 1.0.0 type
+    binds. It records an UNKNOWN profile, as before.
+  - `home methods` again reports `auxiliary` as the integer 7 (method 35,
+    zero offset), as 1.0.0 did. The full list is the new `auxiliary_choices`
+    `[0..11]`; `auxiliary_method_35` `[7,6]` is unchanged.
 - The wired soak driver stopped before opening the port: the PT run read a
   drive address the soak arguments lack (since `2b5f62a`). Found in the
   standalone 17 bench regression.
