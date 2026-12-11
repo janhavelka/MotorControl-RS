@@ -169,6 +169,11 @@ drive at its baseline address, serial setting and values, or name the owner
 step it needs. The wiring stays as found. Details are in the wired-bench
 [COMMON contract](docs/prompts/ess_wired_bench/COMMON.md#unattended-runs-after-the-owners-return-8-december-2026).
 
+Owner direction, 11 December 2026: wiring and hardware changes are deferred
+until the owner says otherwise. Do not plan rewiring, new fixtures or
+instruments, DIP changes or other hands-on steps; list work that needs them as
+deferred. Bench runs on the existing setup stay authorized as above.
+
 Latest user direction: supported motor behavior belongs in the regular library
 API and ordinary firmware. A coherent runtime debug mode observes and exercises
 that same production path; it must not introduce separate motor semantics or an
