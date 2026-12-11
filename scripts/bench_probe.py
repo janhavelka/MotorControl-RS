@@ -132,8 +132,12 @@ VELOCITY_INPUT_REASONS = ("triggers_inhibited_required", "input_active")
 MOTION_REFUSAL_COMMANDS = ("move-relative", "move-absolute", "move-angle", "velocity", "home", "group-move", "enable")
 UPDATE_NOT_ADMITTED_REASONS = (*SETTINGS_REFUSAL_REASONS, "binding_changed", "prerequisites_expired", "update_refused")
 QUALIFICATION_FACT_REFUSALS = frozenset({"missing_fact", "unknown_fact", "duplicate_fact", "fact_not_applicable"})
-QUALIFICATION_REFUSALS = QUALIFICATION_FACT_REFUSALS | frozenset({
+# Home install refusals caused by one input; the reply names its terminal (R-13).
+QUALIFICATION_INPUT_REFUSALS = frozenset({"release_input_active", "stop_input_active", "limit_input_active",
+                                          "trigger_input_active", "trigger_input_wired"})
+QUALIFICATION_REFUSALS = QUALIFICATION_FACT_REFUSALS | QUALIFICATION_INPUT_REFUSALS | frozenset({
     "reads_required", "stored_auxiliary_differs", "stated_offset_required", "drive_not_ready",
+    "unknown_state_bits", "word_order_unsupported", "input_polarity_unknown",
     "mapping_not_recorded", "mapping_contradicts_record",
     "stored_ramp_out_of_range", "stored_word_differs", "axis_configuration_unknown", "qualification_rejected", "qualification_required",
     "busy", "axis_conflict", "unavailable", "invalid", "unresolved", "unimplemented", "invalid_arguments", "invalid_address", "failed"})
@@ -3338,12 +3342,15 @@ class Console:
     def _check_qualification(item: dict) -> None:
         """A local statement: accepted, or refused naming the fact or read it lacks."""
         result, fact, read = item.get("result"), item.get("fact"), item.get("read_first")
+        terminal = item.get("terminal")
         if item["ok"]:
-            valid = result == "done" and fact is None and read is None
+            valid = result == "done" and fact is None and read is None  # I/O inspection names its terminal
         else:
             valid = (result in QUALIFICATION_REFUSALS and (result in QUALIFICATION_FACT_REFUSALS) == (fact is not None) and
                      (fact is None or (type(fact) is str and bool(fact))) and
-                     (read is None or (type(read) is str and bool(read))) and (result != "reads_required" or read is not None))
+                     (read is None or (type(read) is str and bool(read))) and (result != "reads_required" or read is not None) and
+                     (result in QUALIFICATION_INPUT_REFUSALS) == (terminal is not None) and
+                     (terminal is None or terminal in INPUT_TERMINALS))
         if not valid or item.get("operation_id") is not None:
             raise BenchError("qualification reply is not an exact local disposition")
 

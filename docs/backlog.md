@@ -550,21 +550,20 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
 - [x] Apply the bounded cleanup in [standalone 17](archive/prompts/standalone/17_application_cleanup.md).
   Done 10 December 2026 ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)): blocks 1-6, no behavior change, bench regression
   on image Q PASS. Open items it left:
-  - [ ] R-13 `homeFirstRead` diagnostics differ from `homeReadiness` (pinned by
+  - [x] R-13 `homeFirstRead` diagnostics differ from `homeReadiness`. Done
+    11 December 2026 on owner agreement: each refusal below now has its own
+    reason, `read_first` appears only when a fresh read could change the
+    answer, and input refusals name the terminal (`homeInstallRefusalsAreNamed`;
+    [CLI contract](cli_contract.md)). Admission still comes from
+    `homeReadiness` and the core check. Original finding (was pinned by
     `homeInstallRowsWithoutNamedReads`): an active release/stop input or a
     non-required limit gives `qualification_rejected` without a named read;
     unknown motion bits (0x80, 0x100) and input bit 0x10 give
     `qualification_rejected` while ALARM/RUNNING give `drive_not_ready` with
     "read state"; word order 2 with a stored auxiliary other than 7 keeps naming
     "read config" though a re-read returns the same value; `unknownPolarityBits`
-    is not checked; minor: no attempted <= earliest <= latest check. A fix changes
-    console diagnostics and needs its own decision. Owner decision (proposed rule from
-    the [period B-D review](reports/2026-12-11_period_bcd_complexity_review.md)): name a read only when a fresh read could change
-    the answer. Unknown motion or input bits and active stop, release or limit
-    inputs join `drive_not_ready` with "read state"; word order 2 gives
-    `word_order_unsupported` without a named read; `unknownPolarityBits` gives
-    `input_polarity_unknown`; `homeFirstRead` adds the attempted <= earliest <=
-    latest check. Admission stays with `homeReadiness`.
+    is not checked; minor: no attempted <= earliest <= latest check. The rule
+    came from the [period B-D review](reports/2026-12-11_period_bcd_complexity_review.md).
   - [ ] Production-CRC expectations remain in host_app, the probe_app inline
     sites, probe_app_monitor_control, capture_service, traffic, runner,
     probe_console, discovery_console, discovery_test, control_settings,

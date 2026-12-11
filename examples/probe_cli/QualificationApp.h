@@ -7,9 +7,10 @@ bool qualificationIdle(const App& a) {
         a.owner.commissioningOwned() || a.discovery.owned || a.serial.configuring || a.serial.blocked ||
         axisReserved(a) || reading(a) || acting(a));
 }
-Probe::QualificationReply refusal(Probe::Action action, const char* reason = nullptr, const char* readFirst = nullptr) {
+Probe::QualificationReply refusal(Probe::Action action, const char* reason = nullptr, const char* readFirst = nullptr,
+                                  int8_t terminal = -1) {
     Probe::QualificationReply reply(action);
-    reply.reason = reason; reply.readFirst = readFirst;
+    reply.reason = reason; reply.readFirst = readFirst; reply.terminal = terminal;
     return reply;
 }
 Probe::QualificationReply needRead(const char* command) {
@@ -27,7 +28,8 @@ const char* homeFirstRead(const App& a, uint64_t now) {
     const auto& config = a.configuration;
     const uint64_t age = a.observationAgeUs();
     const auto checked = [&](const ESS::ReadStepObservation& e) {
-        return e.qualified && e.status && e.latestUs <= now && evidenceAgeValid(e.attemptedUs, now, age);
+        return e.qualified && e.status && e.attemptedUs <= e.earliestUs && e.earliestUs <= e.latestUs &&
+            e.latestUs <= now && evidenceAgeValid(e.attemptedUs, now, age);
     };
     bool configured = config.operationId && Probe::sameTarget(config.target, a.axis.target);
     for (uint8_t i = 0; configured && i < 4; ++i)
@@ -65,11 +67,38 @@ Probe::QualificationReply installHomeFacts(const App& a, const Probe::Qualificat
         return refusal(Probe::Action::UNAVAILABLE, "stored_auxiliary_differs");
     if ((parameters.rawOffsetWords[0] || parameters.rawOffsetWords[1]) && !c.offset)
         return refusal(Probe::Action::UNAVAILABLE, "stated_offset_required");
+    // The configuration read is current here, so a re-read returns the same stored values.
     if ((c.offset || stored != ESS::HomingAuxiliary::KEEP_POSITION_SET_ZERO) && !a.configuration.wordOrderKnown)
-        return needRead("read config");
+        return refusal(Probe::Action::UNAVAILABLE, "word_order_unsupported");
+    if (a.configuration.unknownPolarityBits) return refusal(Probe::Action::UNAVAILABLE, "input_polarity_unknown");
+    // Live state: a fresh state read can change these, so each names "read state".
     const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
+    const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
     if (motion.value.rawAlarm || (motion.value.rawMotion & HOME_REFUSED_BITS))
         return refusal(Probe::Action::UNAVAILABLE, "drive_not_ready", "read state");
+    if (motion.value.unknownMotionBits || io.value.unknownInputBits)
+        return refusal(Probe::Action::UNAVAILABLE, "unknown_state_bits", "read state");
+    // Inputs the home policy refuses (ESS::checkHomeQualification), with the terminal.
+    // An unrequired limit is refused except on method 35, which does not move.
+    const uint8_t limits = static_cast<uint8_t>(ESS::HomeInput::POSITIVE_LIMIT) |
+        static_cast<uint8_t>(ESS::HomeInput::NEGATIVE_LIMIT);
+    const uint8_t forbidden = c.home.method == ESS::HomingMethod::METHOD_35 || !method ? 0 :
+        static_cast<uint8_t>(limits & ~method->requiredInputs);
+    for (uint8_t i = 0; i < 4; ++i) {
+        const uint16_t function = a.configuration.raw.inputFunctions[i];
+        const bool active = io.value.rawInputs & (1u << i);
+        const auto terminal = static_cast<int8_t>(i);
+        if (function >= 7 && function <= 13 && a.inputWiring[i] != MotorControlRS::InputWiring::UNCONNECTED)
+            return refusal(Probe::Action::UNAVAILABLE, "trigger_input_wired", nullptr, terminal);
+        if (!active) continue;
+        if (function == 4) return refusal(Probe::Action::UNAVAILABLE, "release_input_active", "read state", terminal);
+        if (function == 5 || function == 6) return refusal(Probe::Action::UNAVAILABLE, "stop_input_active", "read state", terminal);
+        if (function >= 7 && function <= 13) return refusal(Probe::Action::UNAVAILABLE, "trigger_input_active", "read state", terminal);
+        if (function == 2 || function == 3) {
+            if (forbidden & (1u << (function - 1)))
+                return refusal(Probe::Action::UNAVAILABLE, "limit_input_active", "read state", terminal);
+        }
+    }
     ESS::HomePrerequisites p;
     p.target = a.axis.target; p.configurationGeneration = a.axis.generation;
     p.qualifiedMethod = c.home.method; p.qualifiedSearchSpeed = c.home.searchSpeed;

@@ -764,7 +764,8 @@ private:
     void communicationQualificationRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void driverExperimentRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
     void armRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept;
-    void qualificationReply(uint32_t id, const char* command, const char* result, const char* label, const char* value, bool ok = false) noexcept;
+    void qualificationReply(uint32_t id, const char* command, const char* result, const char* label, const char* value, bool ok = false,
+                            int8_t terminal = -1) noexcept;
     void emit(uint32_t terminalOperation = 0, bool humanText = false) noexcept;
     bool outstanding(uint32_t id) const noexcept;
     std::size_t availableSlot(bool stop = false, bool groupStop = false, bool lcStop = false, bool tlStop = false) const noexcept;

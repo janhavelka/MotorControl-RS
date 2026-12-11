@@ -35,11 +35,14 @@ struct QualificationCommand {
 
 enum class Action : uint8_t;
 /** result comes from the application's own checks. reason replaces the generic result
- * name for a specific refusal; readFirst names the command that supplies missing evidence. */
+ * name for a specific refusal; readFirst names the command that supplies missing evidence,
+ * only when a fresh read could change the answer; terminal (0..3 for X0..X3) names the
+ * input that caused the refusal, or -1. */
 struct QualificationReply {
     Action result;
     const char* reason = nullptr;
     const char* readFirst = nullptr;
+    int8_t terminal = -1;
     explicit QualificationReply(Action value) : result(value) {}
 };
 

@@ -1538,12 +1538,13 @@ void Console::inputStart(uint32_t id, const char* command, const InputStartComma
     emit();
 }
 void Console::qualificationReply(uint32_t id, const char* command, const char* result,
-                                 const char* label, const char* value, bool ok) noexcept {
+                                 const char* label, const char* value, bool ok, int8_t terminal) noexcept {
     std::size_t used = 0;
     const bool fits = append(output_, sizeof(output_), used,
         "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\"",
         static_cast<unsigned long>(id), command, boolean(ok), result) &&
         (!label || append(output_, sizeof(output_), used, ",\"%s\":\"%s\"", label, value)) &&
+        (terminal < 0 || terminal > 3 || append(output_, sizeof(output_), used, ",\"terminal\":\"x%d\"", terminal)) &&
         append(output_, sizeof(output_), used, "}");
     if (!fits) { error(id, command, "output_full"); return; }
     emit();
@@ -1577,7 +1578,7 @@ void Console::qualificationRoute(uint32_t id, QualificationRoute route, const ch
     const QualificationReply reply = host_.qualification(host_.context, request);
     if (reply.result == Action::OK) { qualificationReply(id, command, "done", nullptr, nullptr, true); return; }
     qualificationReply(id, command, reply.reason ? reply.reason : actionName(reply.result),
-        reply.readFirst ? "read_first" : nullptr, reply.readFirst);
+        reply.readFirst ? "read_first" : nullptr, reply.readFirst, false, reply.terminal);
 }
 void Console::ioQualificationRoute(uint32_t id, const char* const* tokens, std::size_t count) noexcept {
     using Kind = IoQualificationCommand::Kind;

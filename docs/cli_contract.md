@@ -855,6 +855,13 @@ widened the three-drive group start spread from 16.8 to 19.8 ms staged and from
 41.0 to 50.6 ms sequential ([report](reports/2026-11-16_unattended_bench_tests.md#group-start-spread-and-raw-traffic-copying)).
 Timing measurements must record whether copying was on.
 
+Known limits, open in the [backlog](backlog.md) (11 December 2026
+[report](reports/2026-12-11_debug_drops.md)): a host that floods commands
+(eight in flight) still overruns the 16-record capture, counted as `missed`;
+pace the host and release results. The copied output lengthens the owner pass
+(about 0.3 ms at a matched rate), and no owner-gap or stop-latency limit is
+defined for debug output during motion.
+
 ## ESS completion routes and remaining plans
 
 Stages 02, 03, 04, 05 and 07 are implemented, together with stage 08's shared
@@ -959,7 +966,17 @@ with `result` `done` on success. A refusal is named:
 | `stated_offset_required` | | A stored nonzero offset needs the `offset` fact, so that each home states the offset it stages instead of silently erasing it (replaced `stored_offset_nonzero` in wired bench 10) |
 | `stored_ramp_out_of_range`, `stored_word_differs` | | The velocity ramp words exceed 2000, or the start-speed word differs from the fresh profile read |
 | `drive_not_ready` | `read_first` | Fresh state shows an alarm, motion or release |
+| `unknown_state_bits` | `read_first` | Fresh state has motion or input status bits this profile does not decode |
+| `release_input_active`, `stop_input_active` | `read_first`, `terminal` | A release (function 4) or stop (5, 6) input is active; clear it and read state again |
+| `limit_input_active` | `read_first`, `terminal` | A limit the method does not use is active (method 35 does not move and accepts it) |
+| `trigger_input_active` | `read_first`, `terminal` | A motion trigger input (functions 7-13) is active |
+| `trigger_input_wired` | `terminal` | A motion trigger input is not stated `unconnected`; nothing may drive it during a home. Reassign it or state the wiring |
+| `word_order_unsupported` | | The stored word order is not 0 or 1; offsets and every auxiliary except 7 need it. A re-read returns the same value |
+| `input_polarity_unknown` | | The stored input polarity has bits outside X0-X3. A re-read returns the same value |
 | `axis_conflict`, `busy` | | Unresolved motion needs a checked stop, or work is still running; `alarm-clear` is admitted against the historical conflict only on the selected axis with fresh reads after the conflict began showing the alarm, RELEASED, speed 0 and the same position in two consecutive feedback samples (wired bench 15) |
+
+`read_first` appears only when a fresh read could change the answer. Any other
+refusal from the core check stays `qualification_rejected`.
 
 Stated facts have no age: a setting or configuration change, a contradictory read,
 a rebind or a revoke removes them. Live checks are unchanged: fresh checked

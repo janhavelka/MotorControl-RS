@@ -247,8 +247,13 @@ for executable in sys.argv[2:]:
         Console._check_qualification(record)
     assert records[3]["read_first"] == "read config" and records[5]["read_first"] == "read config"
     assert records[6]["fact"] == "rates" and records[7]["fact"] == "bogus" and records[9]["fact"] == "index"
+    Console._check_qualification(dict(ok=False, result="stop_input_active", read_first="read state", terminal="x0"))
+    Console._check_qualification(dict(ok=False, result="word_order_unsupported"))
     for reply in (dict(ok=True, result="accepted"), dict(ok=False, result="missing_fact"), dict(ok=False, result="reads_required"),
-                  dict(ok=False, result="invented"), dict(ok=True, result="done", operation_id=4)):
+                  dict(ok=False, result="invented"), dict(ok=True, result="done", operation_id=4),
+                  dict(ok=False, result="stop_input_active", read_first="read state"),
+                  dict(ok=False, result="limit_input_active", read_first="read state", terminal="x9"),
+                  dict(ok=False, result="drive_not_ready", read_first="read state", terminal="x0")):
         try: Console._check_qualification(reply)
         except BenchError: pass
         else: raise AssertionError((reply, "forged qualification reply accepted"))

@@ -15,6 +15,13 @@
   No behavior change. The existing app, parity and transcript tests cover
   them; new tests cover the busy, refusal, invalid-address, prerequisite
   binding, TL57 envelope and wrong-kind paths.
+- `home qualification install` names each refusal it previously reported as
+  `qualification_rejected`: `unknown_state_bits`, `release_input_active`,
+  `stop_input_active`, `limit_input_active`, `trigger_input_active`,
+  `trigger_input_wired`, `word_order_unsupported` and `input_polarity_unknown`.
+  `read_first` now appears only when a fresh read could change the answer,
+  and input refusals add `terminal` (`x0`-`x3`). Admission is unchanged
+  (backlog R-13).
 
 ### Fixed
 

@@ -85,10 +85,11 @@ void feed(const std::string& text) {
     for (const char c : text) app->console.feed(c);
     app->console.feed(static_cast<char>(10)); pump(2);
 }
-void readConfig(uint16_t subdivision = 1000, uint16_t originFunction = 0, uint16_t wordOrder = 0, uint16_t x1Function = 0) {
+void readConfig(uint16_t subdivision = 1000, uint16_t originFunction = 0, uint16_t wordOrder = 0, uint16_t x1Function = 0,
+                uint16_t inputPolarity = 0) {
     command("@90 read config"); const auto id = app->latestOperationId;
     exchange(words({0, subdivision})); exchange(words({0, 0, 0})); exchange(words({0, 0, wordOrder}));
-    exchange(words({0, originFunction, x1Function, 0, 0})); exchange(words({3, 4000}));
+    exchange(words({inputPolarity, originFunction, x1Function, 0, 0})); exchange(words({3, 4000}));
     assert(app->configuration.operationId == id);
     command("@91 release " + std::to_string(id));
 }
@@ -252,38 +253,52 @@ void homeFactsAreNamed() {
     fresh(); readConfig(); readState(4); readHome(35);
     command(installHome(35, HOME_FACTS)); saying("\"result\":\"drive_not_ready\""); saying("\"read_first\":\"read state\"");
 }
-// R-13 characterization: rows homeReadiness refuses that the install route does
-// not name. These pin the current replies; they do not claim they are the best.
-void homeInstallRowsWithoutNamedReads() {
-    // An active release or stop input: rejected with no read named, although a
-    // state read after the input clears admits the install.
+// R-13: every install refusal homeReadiness would give is named. A read is named
+// only when a fresh read could change the answer; an input cause names its terminal.
+void homeInstallRefusalsAreNamed() {
+    // An active release or stop input; a state read after it clears admits the install.
     for (const uint16_t function : {4, 5}) {
         fresh(); readConfig(1000, function); readState(1, 1); readHome(35);
-        command(installHome(35, HOME_FACTS)); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first")); noNewFrames();
+        command(installHome(35, HOME_FACTS));
+        saying(function == 4 ? "\"result\":\"release_input_active\"" : "\"result\":\"stop_input_active\"");
+        saying("\"read_first\":\"read state\""); saying("\"terminal\":\"x0\""); noNewFrames();
         readState(1, 0);
         command(installHome(35, HOME_FACTS)); saying("\"result\":\"done\""); noNewFrames();
     }
-    // An active limit the method does not require (positive limit on x1, method 33): the same.
+    // An active limit the method does not require (positive limit on x1, method 33).
     fresh(); readConfig(1000, 0, 0, 2); readState(1, 2); readHome(33);
-    command(installHome(33, std::string(HOME_FACTS) + " index")); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first"));
+    command(installHome(33, std::string(HOME_FACTS) + " index"));
+    saying("\"result\":\"limit_input_active\""); saying("\"read_first\":\"read state\""); saying("\"terminal\":\"x1\"");
     readState(1, 0);
     command(installHome(33, std::string(HOME_FACTS) + " index")); saying("\"result\":\"done\""); noNewFrames();
-    // Unknown motion or input bits: rejected with no read named; an alarm or
-    // RUNNING bit names "read state" (drive_not_ready, homeFactsAreNamed).
+    // Method 35 does not move: the same active limit is not a refusal.
+    fresh(); readConfig(1000, 0, 0, 2); readState(1, 2); readHome(35);
+    command(installHome(35, HOME_FACTS)); saying("\"result\":\"done\""); noNewFrames();
+    // Unknown motion or input bits name a state read, as an alarm or RUNNING does.
     for (const uint16_t motion : {0x81, 0x101}) {
         fresh(); readConfig(); readState(motion); readHome(35);
-        command(installHome(35, HOME_FACTS)); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first")); noNewFrames();
+        command(installHome(35, HOME_FACTS));
+        saying("\"result\":\"unknown_state_bits\""); saying("\"read_first\":\"read state\""); assert(!said("terminal")); noNewFrames();
     }
     fresh(); readConfig(); readState(1, 0x10); readHome(35);
-    command(installHome(35, HOME_FACTS)); saying("\"result\":\"qualification_rejected\""); assert(!said("read_first")); noNewFrames();
-    // Word order 2 is unknown. A stored auxiliary other than 7 needs the order,
-    // and the route names "read config" again after a config read returns 2.
+    command(installHome(35, HOME_FACTS)); saying("\"result\":\"unknown_state_bits\""); saying("\"read_first\":\"read state\""); noNewFrames();
+    // A motion trigger input (function 7) must be stated unconnected and inactive.
+    fresh(); command("@10 wiring x0 connected"); readConfig(1000, 7); readState(1, 1); readHome(35);
+    command(installHome(35, HOME_FACTS));
+    saying("\"result\":\"trigger_input_wired\""); saying("\"terminal\":\"x0\""); assert(!said("read_first")); noNewFrames();
+    command("@11 wiring x0 unconnected"); readConfig(1000, 7); readState(1, 1); readHome(35);
+    command(installHome(35, HOME_FACTS));
+    saying("\"result\":\"trigger_input_active\""); saying("\"read_first\":\"read state\""); saying("\"terminal\":\"x0\"");
+    readState(1, 0);
+    command(installHome(35, HOME_FACTS)); saying("\"result\":\"done\""); noNewFrames();
+    // Stored configuration a re-read cannot change names no read: word order 2 with a
+    // stored auxiliary other than 7, and polarity bits outside X0-X3.
     fresh(); readConfig(1000, 0, 2); readState(); readHome(33, 60, 30, 100, 0);
-    for (int repeat = 0; repeat < 2; ++repeat) {
-        command(installHome(33, std::string(HOME_FACTS) + " index"));
-        saying("\"result\":\"reads_required\""); saying("\"read_first\":\"read config\""); noNewFrames();
-        if (!repeat) { readConfig(1000, 0, 2); readState(); }
-    }
+    command(installHome(33, std::string(HOME_FACTS) + " index"));
+    saying("\"result\":\"word_order_unsupported\""); assert(!said("read_first")); noNewFrames();
+    fresh(); readConfig(1000, 0, 0, 0, 0x10); readState(); readHome(35);
+    command(installHome(35, HOME_FACTS));
+    saying("\"result\":\"input_polarity_unknown\""); assert(!said("read_first")); noNewFrames();
     command("@12 home qualification"); saying("\"present\":false");
 }
 void longestHomeLineFits() {
@@ -633,7 +648,7 @@ int main() {
     homeFromFreshBootThroughConsole();
     homeFromFactoryWords();
     homeFactsAreNamed();
-    homeInstallRowsWithoutNamedReads();
+    homeInstallRefusalsAreNamed();
     longestHomeLineFits();
     configurationChangeRevokes();
     tenSecondSearchSucceeds();
