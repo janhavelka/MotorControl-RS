@@ -12,7 +12,9 @@
   (admission ending, trailing address, reply-kind lists), the application
   (ESS step request, LC57 prerequisite binding, TL57 copy/acknowledge/cancel)
   and the private TL57 core (envelope check, state sampling, register names).
-  No behavior change; new native tests cover each.
+  No behavior change. The existing app, parity and transcript tests cover
+  them; new tests cover the busy, refusal, invalid-address, prerequisite
+  binding, TL57 envelope and wrong-kind paths.
 
 ## 1.1.0 - Wired bench features and Lichuan profiles
 

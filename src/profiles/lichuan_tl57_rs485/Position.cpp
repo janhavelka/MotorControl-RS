@@ -82,14 +82,14 @@ Status build(const MoveContext& m, PreparedMove& w) {
     }
     return w.length ? Ok() : failure(MoveError::INVALID_STATE, "invalid position wire step");
 }
-Status parse(const PreparedMove& work, const ReadEvent& e, uint8_t addr, uint16_t (&words)[9]) {
+Status parse(const PreparedMove& work, const ReadEvent& e, uint8_t addr, uint16_t (&words)[Detail::MOTION_WORDS]) {
     std::size_t n = 0;
-    if (work.function == 3) return parseRegisters(e.frame,e.length,{addr,work.reg,work.count},words,9,n);
+    if (work.function == 3) return parseRegisters(e.frame,e.length,{addr,work.reg,work.count},words,Detail::MOTION_WORDS,n);
     if (work.function == 16) return parseWriteMultipleRegisters(e.frame,e.length,{addr,work.reg,2});
     const auto kind = work.reg == Detail::CONTROL_WORD ? SingleWrite::ACTION : SingleWrite::SETTING;
     return parseWriteSingleRegister(e.frame,e.length,{addr,work.reg,work.value,kind});
 }
-Status advanceSetup(MoveContext& m, const uint16_t (&words)[9]) {
+Status advanceSetup(MoveContext& m, const uint16_t (&words)[Detail::MOTION_WORDS]) {
     if (m.phase != MovePhase::SNAPSHOT && m.phase != MovePhase::VERIFY) {
         selectSetting(m, unsigned(m.phase) - unsigned(MovePhase::TARGET) + 1);
         return Ok();
@@ -274,7 +274,7 @@ Status advanceMove(MoveContext& m, const ActionResponse& response, uint64_t now)
     const bool timely = e.qualified && e.earliestUs >= m.eligibleUs && e.latestUs <= m.deadlineUs &&
         (m.attempts == 1 || e.earliestUs > m.steps[m.attempts-2].latestUs);
     const bool confirmed = e.kind == ReadEventKind::FRAME && timely && wire.responseConfirmed && !e.executionUnknown;
-    uint16_t words[9] = {};
+    uint16_t words[Detail::MOTION_WORDS] = {}; // Holds a state sample or the motion window.
     if (e.kind == ReadEventKind::FRAME) seen.status = parse(work,e,m.binding.target.address,words);
     if (seen.write) {
         seen.execution = ActionDetail::writeExecution(seen,confirmed,isDocumentedRejection);

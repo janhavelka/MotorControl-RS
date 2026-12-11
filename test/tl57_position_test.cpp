@@ -223,7 +223,7 @@ void envelope() {
     assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
     r=event(m,bytes); r.wire.txComplete=false;
     assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
-    r=event(m,bytes); r.wire.transport.frame=reinterpret_cast<const uint8_t*>(&m+1)-1;
+    r=event(m,bytes); r.wire.transport.frame=reinterpret_cast<const uint8_t*>(&m); // The whole span lies inside the context.
     assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
     consume(m,bytes);
     assert(m.attempts==1 && m.steps[0].execution==ActionExecution::ACKNOWLEDGED);

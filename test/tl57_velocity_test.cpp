@@ -178,7 +178,7 @@ void envelope() {
     assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
     r=echo(j,w,30); r.wire.txComplete=false;
     assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
-    r=echo(j,w,30); r.wire.transport.frame=reinterpret_cast<const uint8_t*>(&j+1)-1;
+    r=echo(j,w,30); r.wire.transport.frame=reinterpret_cast<const uint8_t*>(&j); // The whole span lies inside the context.
     assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
     assert(Tl::advanceJog(j,echo(j,w,30),30) && j.attempts==1 && j.phase==Tl::JogPhase::ACCEL);
     // The delegated stop is part of the JOG context.

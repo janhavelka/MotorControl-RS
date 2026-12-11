@@ -57,8 +57,10 @@ bool invalidEnvelope(const ActionEvent& wire, std::size_t requestLength, const C
 Status decodeState(const uint16_t* raw, StateObservation&) noexcept;
 
 // Bind a checked state reply to its operation and acquisition bounds, then decode it.
-inline Status sampleState(StateObservation& state, const ReadBinding& binding, uint32_t operationId,
-                          const ReadEvent& e, const uint16_t* raw) noexcept {
+template<std::size_t N>
+Status sampleState(StateObservation& state, const ReadBinding& binding, uint32_t operationId,
+                   const ReadEvent& e, const uint16_t (&raw)[N]) noexcept {
+    static_assert(N >= STATE_WORDS, "a state sample holds STATE_WORDS words");
     state.binding = binding; state.operationId = operationId;
     state.earliestUs = e.earliestUs; state.latestUs = e.latestUs;
     return decodeState(raw, state);

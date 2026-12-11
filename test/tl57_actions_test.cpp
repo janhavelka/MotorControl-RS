@@ -163,7 +163,7 @@ void envelope() {
     r = event(a, tx, 20); r.wire.txComplete = false;
     assert(invalidEvent(Tl::advanceAction(a, r, 20)) && bytesOf(a) == before);
     r = event(a, tx, 20);
-    r.wire.transport.frame = reinterpret_cast<const uint8_t*>(&a + 1) - 1;
+    r.wire.transport.frame = reinterpret_cast<const uint8_t*>(&a); // The whole reply span lies inside the context.
     assert(invalidEvent(Tl::advanceAction(a, r, 20)) && bytesOf(a) == before);
     consume(a, tx, 20);
     assert(a.attempts == 1 && a.execution == ActionExecution::ACKNOWLEDGED);
