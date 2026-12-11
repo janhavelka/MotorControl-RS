@@ -10,7 +10,7 @@ there for 19), multi-drive 03 and 07
 [wired bench set](prompts/ess_wired_bench/README.md); the other standalone and
 multi-drive prompts are archived. The [changelog](../CHANGELOG.md) and
 [reports](reports/README.md) record delivery.
-The [release scope](releases/1.0.0.md) and [operation inventory](ess_api_cli_coverage.md)
+The [release scope](releases/1.1.0.md) and [operation inventory](ess_api_cli_coverage.md)
 separate implementation from native and hardware evidence.
 
 ## Open engineering choices
@@ -886,10 +886,8 @@ functional evidence; independent shaft calibration remains absent.
   ([report](reports/2026-12-10_standalone_09_exception_examples.md)). Owner:
   standalone 09.
 - [ ] Minor, from the [release compatibility check](reports/2026-12-10_release_compatibility.md):
-  the `DriverRequest::segmentPulseTarget` comment still says
-  "0..DRIVER_LIMIT_MAGNITUDE" although stored targets are signed, and `caps`
-  lists `factory_restore` under `persistence_operations` while the console
-  refuses it before TX.
+  `caps` lists `factory_restore` under `persistence_operations` while the
+  console refuses it before TX.
 - [ ] Resolve malformed F9/E5 responses and UART errors at mismatched host
   tuples using the missing raw error bitmap and wire measurements. Diagnostic
   recovery/restoration passing does not turn strict no-response experiments
@@ -1237,7 +1235,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [ ] Keep release publication tied to its exact scope and green
   source/package/firmware CI; the existing `v1.0.0` source tag is not a request
   to retag maintenance work. [Release workflow](verification.md).
-  [Standalone 19](prompts/standalone/19_release.md) is the next release procedure.
+  [Standalone 19](prompts/standalone/19_release.md) prepares 1.1.0: blocks 1-4
+  are done ([scope](releases/1.1.0.md)); full verification, exact-commit CI,
+  the bench regression and the `v1.1.0` tag (blocks 5-6) are open.
   Repository rename is complete in this
   checkout; it is no longer an integration blocker.
 - [ ] Select concrete targets and reviewed source/firmware before implementing

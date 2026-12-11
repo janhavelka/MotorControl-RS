@@ -90,7 +90,7 @@ cmake --build consumer-build
 ```
 
 An independent consumer needs only its own CMake project/main and
-`find_package(MotorControlRS 1.0.0 EXACT CONFIG REQUIRED)` followed by linking
+`find_package(MotorControlRS 1.1.0 EXACT CONFIG REQUIRED)` followed by linking
 `MotorControlRS::MotorControlRS`. The checked consumer fixture also supports
 `MOTORCONTROLRS_SOURCE_DIR` and `MOTORCONTROLRS_HEADERS_DIR` for direct source
 and individual-header checks. Hardware and endurance dispositions remain in
@@ -135,6 +135,8 @@ The existing annotated `v1.0.0` tag points to
 `4125a092d91b4b6423d1664ee51fff209110006f` (local and remote verified on
 11 October). Earlier `0.x` numbers were development snapshots, not published
 releases. Do not recreate the tag or change versions recorded in old evidence.
+The [1.1.0 scope](releases/1.1.0.md) records that release's commit, tag and
+checks; [standalone 19](prompts/standalone/19_release.md) is its procedure.
 
 For future releases, create an annotated tag only after the release commit is
 pushed and all four CI jobs pass. Push the tag, then check its new CI run. A tag
@@ -144,8 +146,8 @@ the [repository rename](archive/reports/2026-10-11_repository_rename.md) has com
 
 GitHub's automatically generated source archives contain the repository,
 including separately licensed vendor references. The verifier's
-`MotorControl-RS-1.0.0.zip` is the smaller core-only distribution; attach that
-ZIP when a consumer needs only the library. Its SHA-256 is recorded in the
-verifier's `summary.json`.
+`MotorControl-RS-<version>.zip` (`MotorControl-RS-1.1.0.zip` for 1.1.0) is the
+smaller core-only distribution; attach that ZIP when a consumer needs only the
+library. Its SHA-256 is recorded in the verifier's `summary.json`.
 
 Earlier measurements are preserved in [early verification history](archive/reports/early_verification_history.md).

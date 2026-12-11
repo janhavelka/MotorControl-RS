@@ -904,7 +904,7 @@ external I/O, physical homing, broader velocity behavior, alternate motor
 serial tuples and restart/persistence qualification remain separate work.
 Software timestamps bound observations; an echo is not a confirmed write and
 an acknowledgement is not completed motion. The [backlog](backlog.md) and
-[release scope](releases/1.0.0.md) retain the unresolved cases.
+[release scope](releases/1.1.0.md) retain the unresolved cases.
 
 ## Starting and ending a test session
 

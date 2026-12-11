@@ -298,6 +298,6 @@ The [capture review](archive/reports/ess_release_04_2026-10-04.md) records
 Cache-off operation during capture is unsupported; consumers must quiesce the
 owner and stop capture first. External TX/RX/DE timing remains unqualified.
 Finite motor evidence is specific to the operations/images in the
-[release scope](releases/1.0.0.md), independent of runner tests.
+[release scope](releases/1.1.0.md), independent of runner tests.
 Admission/results, fairness, cancellation and priority stop are implemented
 in the [bus owner](bus_owner.md).

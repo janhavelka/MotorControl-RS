@@ -13,7 +13,7 @@ responder-only confidence. The owner and both standalone frontends implement
 the same probe. Its [operation ledger](reference/lichuan_lc57bk_rs485_operations.json)
 records native codec tests separately from typed operations and hardware evidence.
 
-The [release scope](releases/1.0.0.md) identifies the bench-tested subset and
+The [release scope](releases/1.1.0.md) identifies the bench-tested subset and
 unperformed qualification. Model/firmware mappings, physical feedback units,
 electrical timing and independent shaft measurements remain unresolved. Current
 settings are not torque/current motion; stored segment configuration supplies

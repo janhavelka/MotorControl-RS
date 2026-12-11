@@ -12,7 +12,7 @@ platform functions handle startup, USB, idle scheduling and diagnostics. Board
 pins and memory placement remain application configuration. The [IDF guide](esp_idf_probe.md)
 and [verification guide](verification.md) cover the reproducible consumers.
 
-[1.0.0 scope](releases/1.0.0.md) distinguishes software support, measured finite
+[1.1.0 scope](releases/1.1.0.md) distinguishes software support, measured finite
 motion and unqualified physical cases. The latest [position policy study](reports/2026-10-07_position_limits.md)
 adds tested Arduino operating defaults without claiming universal drive reliability.
 

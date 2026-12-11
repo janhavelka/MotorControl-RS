@@ -1548,7 +1548,7 @@ against SDK fakes; firmware builds check platform boundaries. See
 evidence. The default regression reads only; motion/settings/persistence require
 explicit selection. Each result identifies firmware, target, settings and
 fixture; it cannot qualify every callable route. The
-[release scope](releases/1.0.0.md), [coverage inventory](ess_api_cli_coverage.md)
+[release scope](releases/1.1.0.md), [coverage inventory](ess_api_cli_coverage.md)
 and original vendor PDFs retain remaining limits.
 
 FieldCore integration uses its own device module and existing owner; it does

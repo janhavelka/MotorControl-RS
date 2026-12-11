@@ -129,7 +129,7 @@ The root [CMakeLists.txt](../CMakeLists.txt) supports native build/install and
 ESP-IDF component consumption. [library.json](../library.json) supplies package
 identity/version. Original vendor/reference files are excluded from core
 packages and retain their own licensing. The
-[release scope](releases/1.0.0.md) separates build/native coverage from the
+[release scope](releases/1.1.0.md) separates build/native coverage from the
 recorded motor/firmware/fixture evidence; S2 is compile-only.
 
 Earlier architecture, capture, owner and console development is indexed in the

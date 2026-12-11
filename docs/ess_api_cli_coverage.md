@@ -1,7 +1,7 @@
 # Public API and console coverage
 
 This page maps the implemented library to the shared Arduino/native-IDF console.
-Start with [1.0.0 scope and limits](releases/1.0.0.md) and
+Start with [1.1.0 scope and limits](releases/1.1.0.md) and
 [getting started](getting_started.md). Complete ESS coverage is not claimed.
 
 Both ESP32-S3 examples compile the same application and command inventory.

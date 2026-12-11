@@ -7,7 +7,7 @@ No report makes its recorded bench state a fresh observation.
 
 | Record | Current significance |
 | --- | --- |
-| [Release compatibility check](2026-12-10_release_compatibility.md) | Stage 19 block 1, `v1.0.0` against `5fde46d`: 2 breaks (`home methods` `auxiliary` changed from 7 to a list; `TrafficCapture::begin` gained a defaulted parameter), 24 documented behavior changes, additions. Stopped for the owner's choice of 2.0.0 or a fix; version unchanged |
+| [Release compatibility check](2026-12-10_release_compatibility.md) | Stage 19 block 1, `v1.0.0` against `5fde46d`: 2 breaks found (`home methods` `auxiliary` changed from 7 to a list; `TrafficCapture::begin` gained a defaulted parameter), 24 documented behavior changes, additions. Resolved 11 December: `d3e9cea` restores `"auxiliary":7` (list in the new `auxiliary_choices`) and the separate one-argument `begin`, and records the console factory-restore refusal as intended. 0 breaks remain; version 1.1.0 |
 | [Standalone closeout](2026-12-10_standalone_closeout.md) | Stage 13, documentation only, on `0eafc67`. Evidence table for every N and Q finding, the retained runtime-audit findings and the FieldCore correction: 33 rows keep an unresolved part with its named dependency, 7 are deferred to backlog rows. Recounted coverage: 57 operations (55 implemented), 122 of 135 choices, 201 reads and 190 writes implemented. Fixed stale coverage counts, two order-1 reasons and the communication-setting hardware state; archived standalone 17 and 18. The FieldCore pin is still v1.0.0 (`4125a09`) and holds no later main change. Lists what remains before the next release. |
 | [Standalone 08: disposition](2026-12-10_standalone_08_disposition.md) | Blocked: the bench has no independent shaft instrument or mechanism, so Q03, Q06, Q07 and K-01 stay open. Minimum instrument for items 1-2: 0.09 degree or finer (for example a 2,500-line encoder), coupled to a free shaft, sampled at 1 kHz or faster on the RS485 timebase. No code change |
 | [Standalone 09: FC03 exception examples](2026-12-10_standalone_09_exception_examples.md) | Route `read exception 3\|5\|6` (`c7699d0`, image V). On firmware `0x0029`, drives 1, 2, 4: `0x0020/32` gives code 05 as documented; `0x001C/1` reads `0x0000` and `0x0027/1` returns the last written motion command (shown on drive 1 with two stops), not codes 03 and 06. Software timing only; first reply 430-649 µs. Smoke and 573/573 PASS. Electrical rows NOT RUN |
@@ -107,6 +107,6 @@ software audits, closed corrections and qualification records are in the
 ZIP companions. Archived evidence remains valid evidence for its stated scope;
 archiving does not resolve a failure or qualify an untested operation.
 
-Use the [1.0.0 scope](../releases/1.0.0.md), [operation inventory](../ess_api_cli_coverage.md)
+Use the [1.1.0 scope](../releases/1.1.0.md), [operation inventory](../ess_api_cli_coverage.md)
 and current guides for supported behavior. New verification belongs to its own
 dated record; preserve the outcomes, artifacts and hashes of earlier attempts.

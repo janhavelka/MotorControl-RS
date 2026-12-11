@@ -1,9 +1,10 @@
 # MotorControl-RS
 
-C++11 library for RS485 motor control. Version **1.0.0** implements the ESS-RS
+C++11 library for RS485 motor control. Version **1.1.0** implements the ESS-RS
 profile, exact target preparation, checked Modbus RTU codecs and bounded typed
-operations. Applications own transport, time, storage and scheduling. The core
-performs no I/O, allocation or automatic retry.
+operations, plus two Lichuan profiles in software only. Applications own
+transport, time, storage and scheduling. The core performs no I/O, allocation
+or automatic retry.
 
 The repository also contains a shared Arduino/native ESP-IDF ESP32-S3 console,
 bus owner and finite Python bench tests. These are application examples, not
@@ -12,11 +13,12 @@ dependencies of the installed library.
 Start with [getting started](docs/getting_started.md), the
 [interactive console](docs/console.md) or the [C++ move example](docs/move_example.md).
 See [all documentation](docs/README.md), [changelog](CHANGELOG.md) and
-[1.0.0 scope and evidence](docs/releases/1.0.0.md).
-The `v1.0.0` tag (7 October 2026) is the release source and contains only the
-ESS-RS profile. The current branch adds unreleased features, fixes and two
-Lichuan profiles (software only); see the changelog. Its metadata still
-reports 1.0.0 until the next release.
+[1.1.0 scope and evidence](docs/releases/1.1.0.md).
+1.1.0 adds features and fixes to 1.0.0 without a source break against `v1.0.0`
+([compatibility check](docs/reports/2026-12-10_release_compatibility.md)).
+Its tag, CI runs and bench image are recorded in the scope page once release
+verification completes. The `v1.0.0` tag (7 October 2026) and its
+[scope](docs/releases/1.0.0.md) stay unchanged.
 
 ## Supported scope
 
@@ -37,7 +39,7 @@ provide torque/current motion; stored segments require external triggers.
 Each Lichuan profile has its own coverage ledger. CANopen remains outside
 this package.
 
-Since 1.0.0 the branch also adds:
+1.1.0 adds to 1.0.0:
 
 - Drive groups of up to 15 drives and independent member requests.
 - Per-terminal I/O qualification (inputs 0-17, outputs 0-5/9-10) and
@@ -58,7 +60,7 @@ and their evidence are indexed in the [archive](docs/archive/README.md).
 
 ## Lichuan profiles (software only)
 
-The branch adds two independent Lichuan RS485 profiles. Neither has run on
+1.1.0 adds two independent Lichuan RS485 profiles. Neither has run on
 hardware, and no Lichuan fixture has been identified.
 
 | Profile | JSON / console | Implemented | Not implemented |
@@ -110,7 +112,7 @@ Consumer `CMakeLists.txt`:
 ```cmake
 cmake_minimum_required(VERSION 3.16)
 project(MotorConsumer LANGUAGES CXX)
-find_package(MotorControlRS 1.0.0 EXACT CONFIG REQUIRED)
+find_package(MotorControlRS 1.1.0 EXACT CONFIG REQUIRED)
 add_executable(motor_consumer main.cpp)
 target_link_libraries(motor_consumer PRIVATE MotorControlRS::MotorControlRS)
 set_target_properties(motor_consumer PROPERTIES

@@ -41,10 +41,12 @@ Keep current instructions separate from dated test records.
 
 ## Current scope
 
-The first release is 1.0.0. Implemented code includes exact units/targets,
+The current version is 1.1.0 (first release 1.0.0, scope kept in
+`docs/releases/1.0.0.md`). Implemented code includes exact units/targets,
 checked ESS codecs, typed reads/settings and bounded motion/action/discovery
-sequences. Arduino and native ESP-IDF share the standalone owner and console.
-Scope and qualification are in `docs/releases/1.0.0.md`; four named native-family
+sequences, plus the LC57BK and TL57 Lichuan profiles in software only. Arduino
+and native ESP-IDF share the standalone owner and console. Scope and
+qualification are in `docs/releases/1.1.0.md`; four named native-family
 gaps remain. Stored PT targets are signed at word order 0 within
 +-0x0FFFFFFF (wired bench 21) and PV record speeds signed within +-3000;
 `absolute` PT stays refused. Do not infer full native coverage

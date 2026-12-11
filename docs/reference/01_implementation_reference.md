@@ -8,7 +8,7 @@ now in the [register catalogue](05_ess_register_catalog.md); pure conversions an
 bench assumptions are in [encoder and units notes](06_encoder_units.md).
 Checked codecs, typed reads/settings, pure target preparation and bounded
 motion/action sequences are implemented. The [current coverage inventory](../ess_api_cli_coverage.md)
-records supported routes and remaining gaps; [1.0.0 scope](../releases/1.0.0.md)
+records supported routes and remaining gaps; [1.1.0 scope](../releases/1.1.0.md)
 separates tested motion from unqualified cases. This manual index is not a
 current implementation checklist.
 The [timing and gap audit](09_timing_and_gap_audit.md) records the subsequent

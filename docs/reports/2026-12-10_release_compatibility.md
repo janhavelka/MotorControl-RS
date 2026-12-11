@@ -10,6 +10,10 @@ Scope: [standalone 19](../prompts/standalone/19_release.md) block 1. It compares
 Result: **2 breaks**. Stage 19 stops after block 1, as the prompt requires. The
 version stays 1.0.0 and no other file changed. The owner chooses 2.0.0 or a fix.
 
+Later result (11 December): the owner chose the fix. `d3e9cea` restores both
+interfaces, so 0 breaks remain and the version is 1.1.0; see
+[Resolution](#resolution-11-december-2026). The findings below are unchanged.
+
 | Class | Count |
 | --- | --- |
 | Break | 2 (one console field, one core signature) |
@@ -191,3 +195,35 @@ not yet indexed in the [reports index](README.md). Blocks 2-4 wait for the
 owner's choice between 2.0.0 and a fix; blocks 5-6 also need the owner's
 release instruction. `python scripts/check_repository.py` passed (references,
 docs, metadata). No build, native test, serial port or bench was used.
+
+## Resolution, 11 December 2026
+
+The owner instructed "do the fixes with new release" on 11 December. Commit
+`d3e9cea` changed:
+
+- B2: `TrafficCapture::begin(uint64_t atUs) noexcept` is again a separate
+  declaration, identical to `v1.0.0`, and records an UNKNOWN profile. The
+  profile form is a second overload, `begin(uint64_t, DriveProfile)`, with no
+  default argument. `test/traffic_test.cpp` (`beginSignatures`) binds member
+  pointers of both types and checks the profile each one records.
+- B1: `home methods` again reports `"auxiliary":7`, the `v1.0.0` integer
+  (method 35, zero offset). The list `[0..11]` moved to the new key
+  `auxiliary_choices`; `auxiliary_method_35` `[7,6]` is unchanged.
+  `test/probe_console_test.cpp` checks the reply text. The
+  [CLI contract](../cli_contract.md) and [homing guide](../ess_homing.md)
+  describe the restored field.
+- C12: the CHANGELOG records the console refusal of `persistence begin
+  factory-restore` as an intended restriction until restricted
+  recommissioning exists. The core `prepareFactoryRestore` is unchanged.
+  C12 stays a documented behavior change.
+- The stale `DriverRequest::segmentPulseTarget` comment now states the signed
+  range (wired bench 21).
+
+After `d3e9cea`, the `v1.0.0` header lines that block 1 found removed are 80
+instead of 81: the one-argument `begin` declaration is back unchanged. No
+other interface changed between `5fde46d` and `d3e9cea`.
+
+Result: **0 breaks**. The changes are additions and documented behavior
+changes, so the version is **1.1.0**. The `caps` listing of `factory_restore`
+under `persistence_operations` stays a minor [backlog](../backlog.md) item.
+Blocks 2-4 followed on 11 December ([1.1.0 scope](../releases/1.1.0.md)).

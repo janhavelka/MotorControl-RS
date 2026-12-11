@@ -1,6 +1,6 @@
 # Getting started
 
-MotorControl-RS 1.0.0 has a C++11 core and ESP32-S3 console examples.
+MotorControl-RS 1.1.0 has a C++11 core and ESP32-S3 console examples.
 Start with the [root README](../README.md) for CMake installation or the
 [Arduino](esp32_probe.md) / [native ESP-IDF](esp_idf_probe.md) guide for firmware.
 The core needs no Arduino, ESP-IDF, Python, vendor PDFs or FieldCore headers.

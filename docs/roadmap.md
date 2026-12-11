@@ -1,7 +1,9 @@
 # Delivery roadmap
 
-The first release is **1.0.0**, with the bounded ESS subset described in
-[release scope](releases/1.0.0.md). Implementation, native validation and physical
+The current version is **1.1.0**, with the bounded ESS subset and the two
+software-only Lichuan profiles described in its
+[release scope](releases/1.1.0.md); the first release, 1.0.0, keeps its
+[own scope](releases/1.0.0.md). Implementation, native validation and physical
 qualification are separate milestones. The [backlog](backlog.md) owns remaining
 work, with executable tasks in the [prompt index](prompts/README.md);
 [current reports](reports/README.md) and the [archive](archive/README.md)
@@ -76,15 +78,16 @@ bench without the owner.
 | 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |
 | 5. Transport timing, platforms, shaft measurement | [Standalone 09](prompts/standalone/09_transport_timing.md), [12](prompts/standalone/12_platforms.md), [08](prompts/standalone/08_motion_measurement.md) | 09's FC03 exception route is done and 12's flash-read check (Q15) was not reproduced (10 December); 09's F9/E5 and adapter items remain; 08 is blocked on a shaft instrument; the rest needs an analyzer, S2 hardware or a shaft instrument |
 | 6. Broadcast | [Multi-drive 07 and 03](prompts/ess_multi_drive/README.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
-| 7. Closeout and next release | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](prompts/standalone/19_release.md) | 13 done (10 December 2026); 19 is next and the tag needs the owner's release instruction |
+| 7. Closeout and release 1.1.0 | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](prompts/standalone/19_release.md) | 13 done (10 December 2026). 19: the owner gave the release instruction on 11 December; blocks 1-4 done (no source break after `d3e9cea`, [compatibility](reports/2026-12-10_release_compatibility.md); version, [scope](releases/1.1.0.md), changelog); blocks 5-6 (full verification, CI, bench, tag) in progress |
 | 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout is ready; 12A and physical items need a fixture |
 | 9. Lichuan TLO57R / TLC57R | [Stages 07-12](prompts/lichuan_tl57_rs485/README.md) | Software stages are ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
 Blocks 1 and 2 finished on 10 December 2026: block 1 removed the
 "non-negative stored PT targets" limit, and block 2's bench G2 passed on image
-U. The [standalone closeout](reports/2026-12-10_standalone_closeout.md) lists
-what remains before the next release.
+U. The [standalone closeout](reports/2026-12-10_standalone_closeout.md) listed
+what remained before 1.1.0; the [1.1.0 scope](releases/1.1.0.md) states the
+limits that remain.
 
 ### Lichuan profiles
 

@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - Wired bench features and Lichuan profiles
+
+Prepared for release on 11 December 2026. The `v1.1.0` tag follows full
+verification, exact-commit CI and the bench regression. This section lists
+everything since `v1.0.0`. The
+[compatibility check](docs/reports/2026-12-10_release_compatibility.md) found
+no source break against `v1.0.0` after the two fixes under Fixed, and lists
+each behavior change with its entry here. The full checkout's
+`docs/releases/1.1.0.md` gives scope and evidence.
 
 ### Added
 
@@ -341,6 +349,18 @@
   without the actual producing API. Host result validation rejects malformed or
   contradictory records, such as a non-integer home method or homing success
   after a stop.
+
+### Known limits
+
+Hardware evidence is ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029`, on
+the recorded free-shaft bench and wired I/O fixture. Four named native-family
+gaps remain (`homing_methods_remaining`, `homing_nonzero_offset`,
+`earlier_collision_access`, `position_interrupt`). Signed stored PT targets
+are measured on `0x0029` only; `absolute` PT and word order 1 stay refused.
+The record 1 shared-start FAIL stays. The Lichuan profiles are software only.
+Real switches, loads, electrical timing, calibrated shaft measurement and
+ESP32-S2 hardware are not qualified. The drive defects HW-01, Q04, Q05 and
+HW-14 stay open.
 
 ## 1.0.0 - First release
 
