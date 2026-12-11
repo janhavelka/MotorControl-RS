@@ -2,6 +2,21 @@
 #include "fakes/esp32_uart/Lc57AppFixture.h"
 
 namespace {
+
+enum ResultKind { K_PROBE, K_READ, K_ACTION, K_JOG, K_MOVE };
+// Every other kind refuses copy, acknowledge and cancel; outputs stay unchanged.
+void otherKindsRefuse(uint32_t id, ResultKind kind) {
+    Probe::Tl57ProbeResult p; p.observation.operationId = 4242;
+    Probe::Tl57ReadResult r; r.read.operationId = 4242;
+    Probe::Tl57ActionResult a; a.action.operationId = 4242;
+    Probe::Tl57JogResult j; j.jog.operationId = 4242;
+    Probe::Tl57MoveResult m; m.move.operationId = 4242;
+    if (kind != K_PROBE) assert(!copyTl57ProbeResult(id, p) && p.observation.operationId == 4242 && !acknowledgeTl57ProbeDelivery(id) && !cancelTl57Probe(id));
+    if (kind != K_READ) assert(!copyTl57ReadResult(id, r) && r.read.operationId == 4242 && !acknowledgeTl57ReadDelivery(id) && !cancelTl57Read(id));
+    if (kind != K_ACTION) assert(!copyTl57ActionResult(id, a) && a.action.operationId == 4242 && !acknowledgeTl57ActionDelivery(id) && !cancelTl57Action(id));
+    if (kind != K_JOG) assert(!copyTl57JogResult(id, j) && j.jog.operationId == 4242 && !acknowledgeTl57JogDelivery(id) && !cancelTl57Jog(id));
+    if (kind != K_MOVE) assert(!copyTl57MoveResult(id, m) && m.move.operationId == 4242 && !acknowledgeTl57MoveDelivery(id) && !cancelTl57Move(id));
+}
 Probe::Tl57ProbeResult finishProbe(uint32_t operation) {
     Probe::Tl57ProbeResult result;
     for (unsigned i = 0; i < 60000; ++i) {
@@ -43,12 +58,14 @@ void directReads() {
     TL57::ReadInterpretation declared;
     declared.variant = TL57::Variant::ENCODERLESS_TLO;
     assert(submitTl57Read(target, TL57::ReadKind::STATE, id, declared));
+    otherKindsRefuse(id, K_READ);
     assert(!cancelTl57Probe(id) && !acknowledgeTl57ProbeDelivery(id));
     command("@40 status"); command("@41 health"); assert(hardware.writes <= 1);
     if (!hardware.writes) waitReadTx(0);
     assert(hardware.tx == frame({2,3,0,4,0,7}));
     actionReply(frame({2,3,14,0x80,0x11,0,0,0,0x15,0,6,0x80,0,0,0,0,0}));
     auto result = finishRead(id);
+    otherKindsRefuse(id, K_READ);
     TL57::StateObservation state;
     assert(TL57::getState(result.read, state) && state.rawPosition == INT32_MIN &&
         state.positionMeaning == TL57::PositionMeaning::COMMAND_PULSES && state.outputs[1]);
@@ -93,11 +110,13 @@ void direct() {
     assert(!hardware.writes);
     assert(submitTl57Probe(t, id));
     uint32_t refused = 77;
+    otherKindsRefuse(id, K_PROBE);
     assert(!submitTl57Probe(t, refused) && refused == 77);
     assert(!cancelLc57Probe(id) && !acknowledgeLc57ProbeDelivery(id));
     command("@2 probe 2"); contains("axis_conflict");
     readReply(0, 1, 1, {0x4eea});
     auto result = finishProbe(id);
+    otherKindsRefuse(id, K_PROBE);
     assert(result.observation.operationId == id && result.observation.rawVersionKnown &&
         result.observation.rawVersion == 0x4eea && result.observation.confidence == ProbeConfidence::RESPONDER_ONLY);
     assert(!result.stale && !app->lc57Cache.operationId && !releaseOperation(id));
@@ -219,12 +238,14 @@ void actionRoutes(bool console, bool print) {
             id = app->latestOperationId;
             command("@112 result " + std::to_string(id)); contains("pending"); printOutput(print);
         } else id = submitAction(actionRequest(c.kind, c.word == 64));
+        otherKindsRefuse(id, K_ACTION);
         if (c.kind == ActionKind::CLEAR_POSITION) readReply(writes++, 4, 7, {1,0,0,0,0,100,0});
         writeFrame(writes++, 2, c.kind == ActionKind::STOP ? 78 : 79, c.word);
         actionReply(hardware.tx);
         const uint16_t status = c.kind == ActionKind::ENABLE ? 16 : 1;
         readReply(writes++, 4, 7, {status,0,0,0,0,0,0});
         auto result = finishAction(id);
+        otherKindsRefuse(id, K_ACTION);
         assert(!result.stale && result.action.execution == ActionExecution::ACKNOWLEDGED &&
             result.action.completion == ActionCompletion::OBSERVED && result.action.observed.rawStatus == status);
         assert(hardware.writes == writes && tl57Target(*app, 2).coordinateGeneration > initial.coordinateGeneration);
@@ -404,8 +425,10 @@ void moveRoute(bool cli, bool print) {
         contains("accepted"); printOutput(print); id=app->latestOperationId;
         command("@191 result "+std::to_string(id)); contains("pending"); printOutput(print);
     } else assert(submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id));
+    otherKindsRefuse(id, K_MOVE);
     for (unsigned i=0;i<=8;++i) moveReply(i,i+1);
     auto r=finishMove(id);
+    otherKindsRefuse(id, K_MOVE);
     assert(!r.stale && r.move.completion==TL57::MoveCompletion::COMMANDED_ENDPOINT && r.move.attempts==9 &&
         r.move.steps[0].execution==ActionExecution::ACKNOWLEDGED && r.move.trigger==ActionExecution::ACKNOWLEDGED);
     assert(!submitTl57Move(v.target,v.cmd,v.axis,v.ref,v.facts,id) && hardware.writes==10);
@@ -499,6 +522,7 @@ void jogReply(unsigned phase,unsigned before) {
 void jogRoutes(bool cli, bool print, uint32_t duration=140000) {
     for (const bool common : {false,true}) {
         auto v=jogInput(common,duration); const auto id=startJog(v,cli);
+        otherKindsRefuse(id, K_JOG);
         if (cli) { command("@221 result "+std::to_string(id)); contains("pending"); printOutput(print); }
         for (unsigned i=0;i<6;++i) jogReply(i,i+1);
         unsigned sent=7;
@@ -509,6 +533,7 @@ void jogRoutes(bool cli, bool print, uint32_t duration=140000) {
         }
         jogReply(7,sent++); jogReply(8,sent++);
         const auto result=finishJog(id);
+        otherKindsRefuse(id, K_JOG);
         assert(result.jog.state==ActionState::SUCCEEDED && result.jog.runningObserved && !result.jog.needsStop &&
             result.jog.stop.completion==ActionCompletion::OBSERVED && hardware.writes==sent);
         if (cli) {
