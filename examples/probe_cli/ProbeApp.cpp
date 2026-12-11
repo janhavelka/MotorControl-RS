@@ -782,19 +782,28 @@ void watchUsbOutput(App& a, bool progress) {
         if (Platform::nudgeConsole()) ++stall.nudges;
     }
 }
+// Bytes offered to USB per service turn, in nonblocking writes of at most 64
+// bytes; equal to the 1024-byte USB TX ring. One 64-byte write per turn capped
+// output near 50 KB/s at about 800 turns/s and dropped `debug raw` records
+// while USB refused no write.
+constexpr std::size_t OUTPUT_TURN_BYTES = 1024;
 void drainOutput(App& a) {
     if (!a.outputCount) { watchUsbOutput(a, false); return; }
     RuntimeWitness::mark(RuntimeWitness::OUTPUT_SPACE);
     const int available = Platform::writableConsole();
     if (available <= 0) { ++a.outputBlocked; return; }
-    App::Line& line = a.output[a.outputHead];
-    const std::size_t count = std::min(std::size_t(64), std::min(line.size - line.offset, static_cast<std::size_t>(available)));
-    RuntimeWitness::mark(RuntimeWitness::OUTPUT_WRITE);
-    const std::size_t written = Platform::writeConsole(reinterpret_cast<const uint8_t*>(line.text + line.offset), count);
-    if (written < count) ++a.outputShortWrites;
-    line.offset += written;
-    if (line.offset == line.size) { a.outputHead = (a.outputHead + 1) % OUTPUT_LINES; --a.outputCount; }
-    watchUsbOutput(a, written > 0);
+    std::size_t budget = OUTPUT_TURN_BYTES, sent = 0;
+    while (a.outputCount && budget) {
+        App::Line& line = a.output[a.outputHead];
+        const std::size_t count = std::min({std::size_t(64), line.size - line.offset,
+            static_cast<std::size_t>(available), budget});
+        RuntimeWitness::mark(RuntimeWitness::OUTPUT_WRITE);
+        const std::size_t written = Platform::writeConsole(reinterpret_cast<const uint8_t*>(line.text + line.offset), count);
+        line.offset += written; budget -= written; sent += written;
+        if (line.offset == line.size) { a.outputHead = (a.outputHead + 1) % OUTPUT_LINES; --a.outputCount; }
+        if (written < count) { ++a.outputShortWrites; break; }
+    }
+    watchUsbOutput(a, sent > 0);
 }
 App::Record* findRecord(App& a, uint32_t operation) {
     for (auto& record : a.records) if (record.operationId && record.operationId == operation) return &record;

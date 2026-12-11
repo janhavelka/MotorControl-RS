@@ -323,12 +323,24 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   `deadline` with completion not observed, while `start` keeps the witnessed start.
   The guard is kept; a window shorter than move time plus about 100 ms can lose
   the completion. Admission is unaffected.
-- [ ] Raw debug drops records under read-state load. In the image L I3 run, 2,686 of
-  5,592 observed records were dropped, with sequence gaps in every trial window. A
-  wire frame count over such a window is indeterminate (the harness reports None).
-  Measure the observer capacity, or sample less where a wire count is needed.
-  The B11 stage bracket drops 39 of 120 records on images W and X alike, so its
-  listed TX frames vary between runs (8 and 9); the stage result decides B11.
+- [x] Raw debug drops records under read-state load (image L I3: 2,686 of 5,592
+  dropped; B11 bracket: 39 of 120 on images W and X). Cause: the owner wrote one
+  64-byte USB chunk per loop, about 50 KB/s, so a transaction's six raw lines
+  filled the six usable output slots and later records were dropped. USB never
+  refused a write. Fix: offer up to 1024 bytes per loop in 64-byte writes. Bench
+  A/B on 11 December 2026: probe, monitor and depth-4 probe/read loads drop 0
+  (before: one record per probe transaction, 989 and 719). See the
+  [report](reports/2026-12-11_debug_drops.md).
+- [ ] Raw debug still misses records when the host floods commands: at depth 8 with
+  about 1,000 `results_full`/`queue_full` refusals in 10 s, 163-169 of 1,680
+  records were overwritten before the one-record-per-loop reader copied them.
+  Pace the host and release results; change the reader only if a lossless rate
+  is required.
+- [ ] Owner pass length with debug output: maximum active-owner gap rose from 5.2
+  to 8.5 ms (depth-4 probe) and 8.7 to 11.1 ms (depth 8) with the larger output
+  turn and the extra lines now formatted. Capture gaps stayed under 70 us. No
+  owner-gap or stop-latency limit is defined; set one before qualifying debug
+  output during motion.
 - [x] Remaining `original_stopped` test variants from the stage c review (F6, native
   only). Cover the stopped sample both before owner admission and while queued; cached
   target id and address variants; the motion-sample age boundary at the freshness

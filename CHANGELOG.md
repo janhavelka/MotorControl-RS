@@ -16,6 +16,14 @@
   them; new tests cover the busy, refusal, invalid-address, prerequisite
   binding, TL57 envelope and wrong-kind paths.
 
+### Fixed
+
+- `debug raw` no longer drops records under ordinary read and probe load. The
+  ESP32 consoles wrote one 64-byte USB chunk per loop (about 50 KB/s); they now
+  offer up to 1024 bytes per loop in writes of at most 64 bytes and stop the
+  turn at the first short or refused write. See the
+  [report](docs/reports/2026-12-11_debug_drops.md).
+
 ## 1.1.0 - Wired bench features and Lichuan profiles
 
 Released 11 December 2026 as tag `v1.1.0` (`73d937c`), after full

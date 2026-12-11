@@ -149,6 +149,25 @@ void testOutputBackpressureKeepsTransportAndTerminal() {
     assert(Serial.maxWriteSize <= 64 && hardware.writes == 1);
     command("@11 result 1\n"); contains("\"raw_model\":60");
 }
+void testOutputTurnDrainsSeveralLinesWithinBudget() {
+    fresh(); pump(); Serial.output.clear(); Serial.maxWriteSize = 0;
+    const std::string lines[3] = {std::string(700, 'a'), std::string(30, 'b'), std::string(900, 'c')};
+    for (const auto& line : lines) assert(emit(app, line.data(), line.size()));
+    const std::string all = lines[0] + '\n' + lines[1] + '\n' + lines[2] + '\n';
+    // One turn offers 1024 bytes in writes of at most 64, across a short line tail.
+    drainOutput(*app);
+    assert(Serial.output == all.substr(0, 1024) && Serial.maxWriteSize <= 64);
+    assert(app->outputCount == 1 && app->outputShortWrites == 0);
+    // An all-or-nothing refusal ends the turn and keeps the line offset.
+    Serial.writeCapacity = 40; Serial.consumeCapacity = true; drainOutput(*app);
+    assert(Serial.output.size() == 1024 && app->outputShortWrites == 1 && app->outputCount == 1);
+    // A positive short write after progress also ends the turn at the next unsent byte.
+    usbHardware.syntheticPartialWrites = true; Serial.writeCapacity = 100; drainOutput(*app);
+    assert(Serial.output == all.substr(0, 1124) && app->outputShortWrites == 2);
+    usbHardware.syntheticPartialWrites = false; Serial.consumeCapacity = false; Serial.writeCapacity = 4096;
+    drainOutput(*app);
+    assert(Serial.output == all && app->outputCount == 0 && Serial.maxWriteSize <= 64);
+}
 void testFullRetainedResultsAndIndependentRecovery() {
     fresh();
     for (unsigned i = 0; i < 8; ++i) {
@@ -2072,7 +2091,8 @@ int main() {
     testCaptureReadUsesOwnerAndPreservesModel(); testCaptureReadRejectsMalformedRepliesAndArguments();
     testExperimentReadUsesOwnerAndKeepsEvidence();
     testActiveConsoleAndBoundedInputOutput(); testQueuePressureAndQueuedCancellation();
-    testOutputBackpressureKeepsTransportAndTerminal(); testFullRetainedResultsAndIndependentRecovery();
+    testOutputBackpressureKeepsTransportAndTerminal(); testOutputTurnDrainsSeveralLinesWithinBudget();
+    testFullRetainedResultsAndIndependentRecovery();
     testSaturatedUsbDoesNotBlockCancellation();
     testRecoveryWaitsForPhysicalSettlementAndSeparateGuard(); testCaptureFaultAndExplicitRecovery();
     testRecoveryExpiryStillSettlesDriverAndRetainsBothResults(); testRetainedTimingDiagnosticsSurviveLaterTransaction();

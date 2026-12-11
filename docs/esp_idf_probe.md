@@ -135,8 +135,8 @@ The UART/capture object and load fixture stay internal. The large `App`,
 retained results, caches, traces and console queues use one explicit
 `MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT` allocation. There is no large internal
 fallback. USB uses the native driver with a 1024-byte TX ring, 256-byte RX ring
-and zero-tick reads/writes; normal output attempts at most 64 bytes per service
-turn and retains unsent bytes. Startup failure emits one bounded boot record.
+and zero-tick reads/writes; normal output offers at most 1024 bytes per service
+turn in writes of at most 64 bytes and retains unsent bytes. Startup failure emits one bounded boot record.
 The pinned SDK does not expose failed insertion into its USB receive ring.
 `drv.input_dropped` counts console-level discards, not transport RX loss;
 saturated incoming USB traffic is unqualified. Strict command correlation

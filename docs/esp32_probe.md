@@ -11,7 +11,8 @@ Use the GPTimer build `bench_s3_load_timer` for the measured motion path. Its
 load fixture is disabled unless explicitly selected.
 
 Both frameworks use one pinned IDF USB Serial/JTAG driver. Arduino HWCDC
-auto-start is disabled. Output is nonblocking in bounded 64-byte chunks.
+auto-start is disabled. Output is nonblocking: up to 1024 bytes per turn in
+writes of at most 64 bytes.
 The owner watchdog checks completed service turns; a restart neither stops the
 motor nor replays a command. Retained diagnostics and the USB investigation
 are in the [overnight report](reports/2026-10-07_overnight_hil.md) and
@@ -64,8 +65,10 @@ the Arduino owner's core, a fixed 4096-byte internal stack and one protected
 Diagnostic lines start with `# load `; the configured size is payload.
 The owner copies these into its bounded output queue when two slots remain
 available for command records. All builds allocate a 1024-byte internal USB TX
-ring before startup and use SDK timeout zero. One owner writes at most 64 bytes
-per loop, retaining partial enqueue offsets and serializing complete lines.
+ring before startup and use SDK timeout zero. One owner offers at most 1024
+bytes per loop in writes of at most 64 bytes, stops the turn at the first
+short or refused write, keeps partial enqueue offsets and serializes complete
+lines.
 USB enqueue evidence does not prove host receipt after a disconnect.
 The harness stops on command/framing failure and never replays a probe.
 
@@ -480,7 +483,7 @@ Use `read identity [address]`, `read config [address]` or `caps`. The [public re
 
 The JSON output capacity is 8192 bytes. Input is 128 bytes including the
 terminator, with up to 22 parsed tokens; each turn services at most 32 input
-characters and 64 output bytes. Larger operation/cached/console buffers belong to the
+characters and 1024 output bytes (writes of at most 64 bytes). Larger operation/cached/console buffers belong to the
 PSRAM App; the UART capture and worker stack remain internal. `config` shows
 cached observation IDs, targets and binding generations separately from the
 active host tuple. Cached identity/configuration evidence survives failed reads
