@@ -74,7 +74,7 @@ bench without the owner.
 | --- | --- | --- |
 | 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Done (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; promoted; on the promoted image P11, P9s, P3s and PV3n PASS |
 | 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Done (10 December 2026): software complete; bench G2 PASS on image U (`3b4fb17`) |
-| 3. Cleanup and complexity reviews | [Standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | 17 done (10 December 2026, image Q regression PASS); R-13 diagnostics and skipped cleanups are backlog items; the period reviews remain |
+| 3. Cleanup and complexity reviews | [Standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | 17 done (10 December 2026, image Q regression PASS). Period B, C and D reviews done (11 December 2026, [report](reports/2026-12-11_period_bcd_complexity_review.md)); R-13 diagnostics wait for an owner decision; minor items are backlog rows |
 | 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |
 | 5. Transport timing, platforms, shaft measurement | [Standalone 09](prompts/standalone/09_transport_timing.md), [12](prompts/standalone/12_platforms.md), [08](prompts/standalone/08_motion_measurement.md) | 09's FC03 exception route is done and 12's flash-read check (Q15) was not reproduced (10 December); 09's F9/E5 and adapter items remain; 08 is blocked on a shaft instrument; the rest needs an analyzer, S2 hardware or a shaft instrument |
 | 6. Broadcast | [Multi-drive 07 and 03](prompts/ess_multi_drive/README.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
@@ -82,6 +82,10 @@ bench without the owner.
 | 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout is ready; 12A and physical items need a fixture |
 | 9. Lichuan TLO57R / TLC57R | [Stages 07-12](prompts/lichuan_tl57_rs485/README.md) | Software stages are ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
+
+On 11 December 2026 the owner deferred all wiring and hardware changes. Blocks 4, 5
+and 6, LC57BK 12A and the TL57 fixture items wait for that to be lifted; bench runs
+on the existing wiring stay authorized.
 
 Blocks 1 and 2 finished on 10 December 2026: block 1 removed the
 "non-negative stored PT targets" limit, and block 2's bench G2 passed on image

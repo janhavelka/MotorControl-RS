@@ -195,24 +195,29 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
 - [x] `ProbeApp.cpp` `startDriverFor`: `passiveInputEvidence` computes the
   unconnected-input evidence once.
 - [x] `ProbeConsole.cpp` `armRoute`: one `timing` lambda for `poll-ms`/`window-ms`.
-- [ ] `motionProfileRoute` and `homeRoute` repeat the driver start and reply; their
-  guard and reply order differ, so standalone 17 left them.
+- [x] `motionProfileRoute` and `homeRoute` repeat the driver start and reply; their
+  guard and reply order differ, so standalone 17 left them. Done 11 December 2026:
+  `startTracked` is the shared ending of nine ESS and four LC57 routes; guards and
+  replies stay per route ([period B-D review](reports/2026-12-11_period_bcd_complexity_review.md)).
 - [x] `MotionReadinessApp.h`: the stop and limit terminal loops use one
   `inputActive` template.
-- [ ] `test/input_start_app_test.cpp` `testArmPreflightRefusals` (audit F1): the
+- [x] `test/input_start_app_test.cpp` `testArmPreflightRefusals` (audit F1): the
   `bus_busy` and `session_active` cases reject added writes and output ON but not
-  added reads. Hold the fake-bus reply until the intended read has gone out, then
-  require no added request or frame beyond the session's own samples.
+  added reads. Done 11 December 2026: `bus_busy` sends only the one-step state read,
+  `session_active` only the session's samples ([period B-D review](reports/2026-12-11_period_bcd_complexity_review.md)).
 - [x] `ProbeConsole.cpp` `parameterRead` uses `selectedAddress()`; frame 768 to 80
   bytes ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)).
 - [ ] Other large console frames: `reportTraffic` 1,264, `debugRoute` 992,
   `stopRecoveryEvidence` 832 bytes (application `communication()` 1,024);
-  `genericRoute` is 1,008 after standalone 17 (was 1,344). A return to a 12 KiB
+  `genericRoute` is 1,008 after standalone 17 (was 1,344). On 11 December 2026
+  (`-fstack-usage`, before and after the period B-D cleanup): `reportTraffic`
+  1,424, `debugRoute` 1,024, `genericRoute` 1,008, `stopRecoveryEvidence` 832;
+  the cleanup grew none. A return to a 12 KiB
   task stack stays deferred (configuration change; image Q had 8,452 bytes of
   16 KiB free after a soak smoke and PV3n).
 - [x] Unreferenced Python names removed (`fc22ba1`).
 - [x] `headroom`: one `bench_switch.require_headroom` (`fc22ba1`).
-- [ ] `checked` in `bench_outputs.py`, `bench_pairs.py` and `bench_stop_inputs.py`:
+- [x] Closed 11 December 2026, not changed (period B-D review): `checked` in `bench_outputs.py`, `bench_pairs.py` and `bench_stop_inputs.py`:
   equal, but each is a method of its own `Live` class; sharing needs a base class
   for about eight lines. The `run()` closures of `bench_link.py`, `bench_multi.py`
   and `bench_soak_wired.py` differ in their stop rule after a failure; left as is.
@@ -229,6 +234,37 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   `bench_soak_wired.py` checks the relation of 1, 2 and 4 before its first group
   case and stops before any write with "an interlocked controller restart is
   required"; bench check on 4 December ([owner session](reports/2026-12-04_owner_session.md)).
+
+### Period B-D complexity review
+
+Minor items from the [period B, C and D complexity review](reports/2026-12-11_period_bcd_complexity_review.md) (11 December
+2026). None changes behavior unless it says so.
+
+- [ ] Tests (audit F2-F4): the freed-slot `startTracked` case checks only `ok:true`
+  (transcripts cover the full replies); the valid trailing-address cases do not
+  record the forwarded address; the LC57 binding test varies only the coordinate
+  generation, not the read binding or a missing declaration.
+- [ ] LC57 `Homing.cpp` ~147: the first DETECT wait uses `command.pollIntervalUs`,
+  `schedulePoll` the computed interval. Confirm the intent; a change is behavioral.
+- [ ] `Lc57ActionsApp.h` ~122: the coordinate bump has no `UINT32_MAX` guard, unlike
+  home and settings. A fix changes the wrap edge; decide separately.
+- [ ] LC57 small duplicates: the three stop-settle branches in `Lc57ActionsApp.h`,
+  the "record has an LC57 operation" predicate in `Lc57App.h`, the three
+  `inspectLc57*Prerequisites` bodies, `coveredInput`/`terminalCovered`, and the
+  FC03/06/10 step build and parse in Position, Velocity and Settings.
+- [ ] The 28 LC57 programmatic copy/acknowledge/cancel functions could follow the
+  TL57 templates; their predicates differ more.
+- [ ] TL57: split `advanceJog`; one report head and tail for the four TL57 reports
+  and `formatFamilyProbe` (needs byte-identical transcripts); explicit jog/move skip
+  in `recycleInteractiveResults`; `stale` once in `lookup`; the `@file` header in
+  `Velocity.h`; the misplaced "finite TL57 move" comment above `submitTl57Jog` in
+  `ProbeApp.h`; FC10 `count != 2` and `expectedReadRegistersLen` reuse in
+  `Tl57RtuValidator.cpp`; named registers in `invalidateTl57ForWrite` and for
+  0x4E/0x4F in `Tl57App.h`; the stop-capacity loops in `tl57Admission`.
+- [ ] ESS: one segment-cache check for `recordRead` and `pvRecordRead`; one helper
+  for `submitPositionStartSpeed`/`submitHomingAuxiliary`; `routeStatus` where detail
+  and text already agree; the nested `--used` appends in `motionProfileRoute`;
+  `ProbeDetail::sameTuple` for the four inline tuple comparisons.
 
 ## Native ESS coverage
 
@@ -291,6 +327,8 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   5,592 observed records were dropped, with sequence gaps in every trial window. A
   wire frame count over such a window is indeterminate (the harness reports None).
   Measure the observer capacity, or sample less where a wire count is needed.
+  The B11 stage bracket drops 39 of 120 records on images W and X alike, so its
+  listed TX frames vary between runs (8 and 9); the stage result decides B11.
 - [x] Remaining `original_stopped` test variants from the stage c review (F6, native
   only). Cover the stopped sample both before owner admission and while queued; cached
   target id and address variants; the motion-sample age boundary at the freshness
@@ -508,15 +546,26 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
     "read state"; word order 2 with a stored auxiliary other than 7 keeps naming
     "read config" though a re-read returns the same value; `unknownPolarityBits`
     is not checked; minor: no attempted <= earliest <= latest check. A fix changes
-    console diagnostics and needs its own decision.
+    console diagnostics and needs its own decision. Owner decision (proposed rule from
+    the [period B-D review](reports/2026-12-11_period_bcd_complexity_review.md)): name a read only when a fresh read could change
+    the answer. Unknown motion or input bits and active stop, release or limit
+    inputs join `drive_not_ready` with "read state"; word order 2 gives
+    `word_order_unsupported` without a named read; `unknownPolarityBits` gives
+    `input_polarity_unknown`; `homeFirstRead` adds the attempted <= earliest <=
+    latest check. Admission stays with `homeReadiness`.
   - [ ] Production-CRC expectations remain in host_app, the probe_app inline
     sites, probe_app_monitor_control, capture_service, traffic, runner,
     probe_console, discovery_console, discovery_test, control_settings,
     input_start_test, debug_session and the lc57/tl57 core suites; independent
     copies remain in bus_scheduling, discovery_test, reads_test and probe_console.
     Move them to `test/TestCrc.h` when those suites are touched.
-  - [ ] The `BusRequest` fill sites and the rest of M-12.
-- [ ] Console `move`, `home`, `position interrupt` and `motion-profile stage`
+  - [x] The `BusRequest` fill sites and the rest of M-12. Done 11 December 2026:
+    `essStepRequest` fills the six prepared-step requests; the rest of M-12 (mass
+    reformatting, the `ESS::`/`Ess::` rename) is rejected ([period B-D review](reports/2026-12-11_period_bcd_complexity_review.md)).
+- [x] Closed 11 December 2026 as one admission path by design (period B-D review: the
+  exports use command id 0, the selected axis only and the programmatic flag, and
+  `submitPositionInterrupt` refuses a console-started original).
+  Console `move`, `home`, `position interrupt` and `motion-profile stage`
   call the internal admissions (`startMove`, `startHome`,
   `admitPositionInterrupt`, `startProfileCandidate`), not the exports
   `submitMove`, `submitHome`, `submitPositionInterrupt` and
@@ -885,9 +934,10 @@ functional evidence; independent shaft calibration remains absent.
   `UNSUPPORTED` with raw bytes kept
   ([report](reports/2026-12-10_standalone_09_exception_examples.md)). Owner:
   standalone 09.
-- [ ] Minor, from the [release compatibility check](reports/2026-12-10_release_compatibility.md):
+- [x] Minor, from the [release compatibility check](reports/2026-12-10_release_compatibility.md):
   `caps` lists `factory_restore` under `persistence_operations` while the
-  console refuses it before TX.
+  console refuses it before TX. Done 11 December 2026: only `save` is listed and
+  `persistence_refused_operations` names the refusal ([period B-D review](reports/2026-12-11_period_bcd_complexity_review.md)).
 - [ ] Resolve malformed F9/E5 responses and UART errors at mismatched host
   tuples using the missing raw error bitmap and wire measurements. Diagnostic
   recovery/restoration passing does not turn strict no-response experiments

@@ -104,6 +104,14 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Period B-D cleanup (11 December 2026, [report](reports/2026-12-11_period_bcd_complexity_review.md)):
+Arduino image X (`cb42414`, SHA-256 `90AAE71E…4C1C20`) is flashed. The native
+IDF image of the same commit ran B12 in between. Writes: stops, release/enable
+and profile staging/restore on drive 1, group move starts, Y0 and custom on
+drive 4 (RAM, restored). No save or communication write. Ending state:
+baseline, 573/573 equal; drives 1, 2 and 4 at addresses 1, 2 and 4, 115200
+8N1, enabled, stopped and alarm-free; outputs off; COM13 closed.
+
 Release 1.1.0 (11 December 2026, [report](reports/2026-12-11_release_1.1.0.md)):
 Arduino image W (`73d937c`, tag `v1.1.0`, SHA-256 `1B97D382…2F703A`) is flashed.
 The native IDF image of the same commit ran B12 in between. Writes: stops,
