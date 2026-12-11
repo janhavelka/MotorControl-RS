@@ -4,7 +4,6 @@
 #include "Binding.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
-#include "../../rtu/Frame.h"
 #include <algorithm>
 #include <cstring>
 #include <new>
@@ -38,16 +37,14 @@ Status stateReady(const StateObservation& s, BusyPolicy busy) {
         return failure(MoveError::READINESS, "ignore start requires stationary status");
     return Ok();
 }
-uint64_t expiry(uint64_t start, uint64_t age) {
-    return start > UINT64_MAX - age ? UINT64_MAX : start + age;
-}
 struct Setting { MovePhase phase; uint8_t offset, count; };
 constexpr Setting settings[] = {
     {MovePhase::TARGET, 4, 2}, {MovePhase::SPEED, 3, 1}, {MovePhase::START_SPEED, 0, 1},
     {MovePhase::ACCEL, 1, 1}, {MovePhase::DECEL, 2, 1}
 };
+constexpr unsigned SETTING_COUNT = sizeof(settings) / sizeof(*settings);
 void selectSetting(MoveContext& m, unsigned first) {
-    for (unsigned i = first; i < 5; ++i) {
+    for (unsigned i = first; i < SETTING_COUNT; ++i) {
         const auto& s = settings[i];
         if (m.command.move.setup == MoveSetup::WRITE_ALL ||
             !std::equal(m.desired + s.offset, m.desired + s.offset + s.count, m.stored + s.offset)) {
@@ -63,15 +60,18 @@ Status build(const MoveContext& m, PreparedMove& w) {
     if (m.phase == MovePhase::SNAPSHOT || m.phase == MovePhase::VERIFY ||
         m.phase == MovePhase::STATE || m.phase == MovePhase::POLL) {
         const bool setup = m.phase == MovePhase::SNAPSHOT || m.phase == MovePhase::VERIFY;
-        w.function = 3; w.reg = setup ? 0x30 : 4; w.count = setup ? 9 : 7;
+        w.function = 3;
+        w.reg = setup ? Detail::MOTION_FIRST : Detail::STATE_FIRST;
+        w.count = setup ? Detail::MOTION_WORDS : Detail::STATE_WORDS;
         w.length = buildReadRegisters({addr, w.reg, w.count}, w.bytes, sizeof(w.bytes));
     } else if (m.phase == MovePhase::START) {
-        w.function = 6; w.reg = 0x4E; w.count = 1;
-        w.value = 1 + (m.command.move.position.relative ? 0 : 2) + (m.command.busy == BusyPolicy::INTERRUPT ? 4 : 0);
+        w.function = 6; w.reg = Detail::CONTROL_WORD; w.count = 1;
+        w.value = Detail::CONTROL_START_POSITION | (m.command.move.position.relative ? 0 : Detail::CONTROL_ABSOLUTE) |
+            (m.command.busy == BusyPolicy::INTERRUPT ? Detail::CONTROL_INTERRUPT : 0);
         w.length = buildWriteSingleRegister({addr,w.reg,w.value,SingleWrite::ACTION}, w.bytes, sizeof(w.bytes));
     } else {
         const auto& s = settings[unsigned(m.phase) - unsigned(MovePhase::TARGET)];
-        w.reg = 0x33 + s.offset; w.count = s.count;
+        w.reg = Detail::POSITION_FIRST + s.offset; w.count = s.count;
         if (s.count == 2) {
             w.function = 16;
             w.length = buildWriteMultipleRegisters({addr,w.reg,2}, m.desired + s.offset, w.bytes, sizeof(w.bytes));
@@ -86,7 +86,7 @@ Status parse(const PreparedMove& work, const ReadEvent& e, uint8_t addr, uint16_
     std::size_t n = 0;
     if (work.function == 3) return parseRegisters(e.frame,e.length,{addr,work.reg,work.count},words,9,n);
     if (work.function == 16) return parseWriteMultipleRegisters(e.frame,e.length,{addr,work.reg,2});
-    const auto kind = work.reg == 0x4E ? SingleWrite::ACTION : SingleWrite::SETTING;
+    const auto kind = work.reg == Detail::CONTROL_WORD ? SingleWrite::ACTION : SingleWrite::SETTING;
     return parseWriteSingleRegister(e.frame,e.length,{addr,work.reg,work.value,kind});
 }
 Status advanceSetup(MoveContext& m, const uint16_t (&words)[9]) {
@@ -94,7 +94,7 @@ Status advanceSetup(MoveContext& m, const uint16_t (&words)[9]) {
         selectSetting(m, unsigned(m.phase) - unsigned(MovePhase::TARGET) + 1);
         return Ok();
     }
-    std::copy(words + 3, words + 9, m.stored);
+    std::copy(words + Detail::JOG_WORDS, words + Detail::MOTION_WORDS, m.stored);
     const bool equal = std::equal(m.desired, m.desired + 6, m.stored);
     if ((m.phase == MovePhase::VERIFY || m.command.move.setup == MoveSetup::USE_STORED) && !equal)
         return failure(MoveError::STALE_CONFIGURATION, "stored position parameters differ");
@@ -176,7 +176,8 @@ Status prepareMove(MoveContext& output, const PositionCommand& c, const AxisConf
         !reference.maximumAgeUs || p.state.earliestUs > p.state.latestUs || p.state.latestUs > now ||
         reference.observedUs > now || !int32Range(reference.nativePosition))
         return failure(MoveError::READINESS, "missing position or trigger qualification");
-    const uint64_t startDeadline = std::min(deadline, expiry(std::min(reference.observedUs,p.state.earliestUs), reference.maximumAgeUs));
+    const uint64_t startDeadline = std::min(deadline,
+        Detail::saturatingAdd(std::min(reference.observedUs,p.state.earliestUs), reference.maximumAgeUs));
     if (now >= startDeadline) return failure(MoveError::STALE_CONFIGURATION, "expired position reference");
     if (p.loop != LoopMode::OPEN && p.loop != LoopMode::CLOSED)
         return failure(MoveError::UNRESOLVED_BASIS, "active loop must be established");
@@ -263,8 +264,7 @@ Status advanceMove(MoveContext& m, const ActionResponse& response, uint64_t now)
     const auto checked = ProbeDetail::checkReadEvent<MoveError>(m.binding.target,m.operationId,m.attempts,m.servicedUs,
         dispatch,work.length,e,now);
     if (!checked) return checked;
-    if ((wire.txComplete && e.txAccepted != work.length) || (wire.responseConfirmed && (!e.qualified || !wire.txComplete)) ||
-        (e.frame && Rtu::overlaps(e.frame,e.length,&m,sizeof(m))))
+    if (Detail::invalidEnvelope(wire,work.length,m))
         return failure(MoveError::INVALID_EVENT, "invalid position response envelope");
     auto& seen = m.steps[m.attempts++];
     seen.function = work.function; seen.reg = work.reg; seen.count = work.count; seen.value = work.value;
@@ -293,16 +293,13 @@ Status advanceMove(MoveContext& m, const ActionResponse& response, uint64_t now)
                failure(timely ? MoveError::UNCONFIRMED_RESPONSE : MoveError::TIMING_UNQUALIFIED,"uncertain position reply"));
     else if (!seen.status) finish(m,ActionOutcome::REPLY_ERROR,seen.status);
     else if (m.phase == MovePhase::START) {
-        m.phase = MovePhase::POLL; m.eligibleUs = expiry(now,m.pollIntervalUs);
+        m.phase = MovePhase::POLL; m.eligibleUs = Detail::saturatingAdd(now,m.pollIntervalUs);
     } else if (m.phase == MovePhase::STATE || m.phase == MovePhase::POLL) {
-        auto& state = m.lastState;
-        state.binding = m.binding; state.operationId = m.operationId;
-        state.earliestUs = e.earliestUs; state.latestUs = e.latestUs; state.interpretation.activeLoop = m.loop;
-        uint16_t stateWords[7]; std::copy(words,words+7,stateWords);
-        const auto decoded = Detail::decodeState(stateWords,state);
+        m.lastState.interpretation.activeLoop = m.loop;
+        const auto decoded = Detail::sampleState(m.lastState,m.binding,m.operationId,e,words);
         if (!decoded) finish(m,ActionOutcome::REPLY_ERROR,decoded);
         else if (m.phase == MovePhase::POLL) {
-            observe(m); m.eligibleUs = expiry(now,m.pollIntervalUs);
+            observe(m); m.eligibleUs = Detail::saturatingAdd(now,m.pollIntervalUs);
         } else {
             const auto ready = checkStartState(m);
             if (!ready) finish(m,ActionOutcome::REPLY_ERROR,ready);

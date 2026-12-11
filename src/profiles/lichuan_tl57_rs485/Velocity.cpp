@@ -4,7 +4,6 @@
 #include "Binding.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
-#include "../../rtu/Frame.h"
 #include <algorithm>
 #include <new>
 
@@ -13,7 +12,9 @@ namespace {
 Status error(VelocityError why, const char* text, Err code = Err::INVALID_CONFIG) {
     return Status(code, static_cast<int32_t>(why), text);
 }
-uint64_t plus(uint64_t a, uint64_t b) { return b > UINT64_MAX-a ? UINT64_MAX : a+b; }
+// setup[] holds one evidence slot per phase up to the START write.
+constexpr unsigned START_STEP = static_cast<unsigned>(JogPhase::START);
+static_assert(START_STEP + 1 == sizeof(JogContext::setup) / sizeof(JogContext::setup[0]), "one setup slot per phase");
 
 void failRun(JogContext& j, ActionOutcome outcome, Status status) {
     if (j.status) { j.outcome = outcome; j.status = status; }
@@ -38,16 +39,16 @@ PreparedAction workFor(const JogContext& j) {
     const uint8_t address = j.binding.target.address;
     w.count = 1;
     if (phase == JogPhase::VERIFY || phase == JogPhase::READY || phase == JogPhase::POLL) {
-        w.reg = phase == JogPhase::VERIFY ? 0x30 : 4;
-        w.count = phase == JogPhase::VERIFY ? 3 : 7;
+        w.reg = phase == JogPhase::VERIFY ? Detail::JOG_SPEED : Detail::STATE_FIRST;
+        w.count = phase == JogPhase::VERIFY ? Detail::JOG_WORDS : Detail::STATE_WORDS;
         w.length = buildReadRegisters({address,w.reg,w.count},w.bytes,sizeof(w.bytes));
     } else {
         w.write = true;
         switch (phase) {
-        case JogPhase::SPEED: w.reg=0x30; w.value=static_cast<uint16_t>(j.command.rpm); break;
-        case JogPhase::ACCEL: w.reg=0x31; w.value=j.command.accelerationMs; break;
-        case JogPhase::DECEL: w.reg=0x32; w.value=j.command.decelerationMs; break;
-        case JogPhase::START: w.reg=0x4E; w.value=8; break;
+        case JogPhase::SPEED: w.reg=Detail::JOG_SPEED; w.value=static_cast<uint16_t>(j.command.rpm); break;
+        case JogPhase::ACCEL: w.reg=Detail::JOG_ACCELERATION; w.value=j.command.accelerationMs; break;
+        case JogPhase::DECEL: w.reg=Detail::JOG_DECELERATION; w.value=j.command.decelerationMs; break;
+        case JogPhase::START: w.reg=Detail::CONTROL_WORD; w.value=Detail::CONTROL_JOG; break;
         default: return w;
         }
         w.length = buildWriteSingleRegister({address,w.reg,w.value,phase == JogPhase::START ?
@@ -74,7 +75,7 @@ Status prepareJog(JogContext& out, const JogCommand& cmd, const JogPrerequisites
         deadline <= now || uint64_t(cmd.durationUs)+timing.stopWindowUs >= deadline-now)
         return error(VelocityError::INVALID_DEADLINE,"invalid finite JOG, stop or wire budget");
     const auto due = now + cmd.durationUs;
-    const auto start = std::min(due,plus(facts.stationary.earliestUs,facts.maximumAgeUs));
+    const auto start = std::min(due,Detail::saturatingAdd(facts.stationary.earliestUs,facts.maximumAgeUs));
     if (now >= start) return error(VelocityError::READINESS,"JOG qualification expired");
     ActionRequest request;
     request.kind = ActionKind::STOP; request.stop.behavior = StopBehavior::PROFILE_NORMAL;
@@ -155,16 +156,14 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
     const auto check = ProbeDetail::checkReadEvent<VelocityError>(binding.target,j.operationId,j.attempts,
         j.servicedUs,jogDispatchDeadline(j),8,e,now);
     if (!check) return check;
-    if ((wire.txComplete && e.txAccepted != 8) || (wire.responseConfirmed && (!e.qualified || !wire.txComplete)) ||
-        (e.frame && Rtu::overlaps(e.frame,e.length,&j,sizeof(j))))
-        return error(VelocityError::INVALID_EVENT,"invalid JOG event");
+    if (Detail::invalidEnvelope(wire,8,j)) return error(VelocityError::INVALID_EVENT,"invalid JOG event");
     if (j.phase == JogPhase::STOP) {
         auto delegated = response;
         delegated.wire.transport.step = j.stop.attempts;
         // An unsent stop can expire before its independent wire budget.
         if (e.kind == ReadEventKind::DEADLINE && now < j.deadlineUs)
             delegated.wire.transport.kind = ReadEventKind::TRANSPORT_FAILURE;
-        if (e.kind == ReadEventKind::FRAME && (e.earliestUs < j.eligibleUs || e.earliestUs <= j.setup[5].latestUs))
+        if (e.kind == ReadEventKind::FRAME && (e.earliestUs < j.eligibleUs || e.earliestUs <= j.setup[START_STEP].latestUs))
             delegated.wire.responseConfirmed = false;
         const auto settled = advanceAction(j.stop,delegated,now);
         if (!settled) return settled;
@@ -181,16 +180,16 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
     if (!w.length) return error(VelocityError::INVALID_STATE,"invalid JOG phase");
     const bool poll = phase == JogPhase::POLL;
     auto& seen = poll ? j.lastPoll : j.setup[static_cast<unsigned>(phase)];
-    const uint64_t prior = poll ? (j.polls ? seen.latestUs : j.setup[5].latestUs) :
+    const uint64_t prior = poll ? (j.polls ? seen.latestUs : j.setup[START_STEP].latestUs) :
         (j.attempts ? j.setup[j.attempts-1].latestUs : 0);
     seen = JogEvidence();
     seen.reg = w.reg; seen.value = w.value; seen.write = w.write;
     ActionDetail::copy(seen,wire,now);
-    uint16_t words[7] = {}; std::size_t count = 0;
+    uint16_t words[Detail::STATE_WORDS] = {}; std::size_t count = 0;
     if (e.kind == ReadEventKind::FRAME) {
         seen.status = w.write ? parseWriteSingleRegister(e.frame,e.length,{j.binding.target.address,w.reg,w.value,
             phase == JogPhase::START ? SingleWrite::ACTION : SingleWrite::SETTING}) :
-            parseRegisters(e.frame,e.length,{j.binding.target.address,w.reg,w.count},words,7,count);
+            parseRegisters(e.frame,e.length,{j.binding.target.address,w.reg,w.count},words,Detail::STATE_WORDS,count);
     }
     const bool confirmed = e.kind == ReadEventKind::FRAME && wire.responseConfirmed && !e.executionUnknown &&
         e.latestUs <= j.deadlineUs && e.earliestUs >= j.eligibleUs && (!j.attempts || e.earliestUs > prior);
@@ -212,8 +211,7 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
         failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::STALE_CONFIGURATION,"JOG parameter readback differs"));
     else if (phase == JogPhase::READY || poll) {
         auto& s = j.observed;
-        s.operationId=j.operationId; s.binding=j.binding; s.earliestUs=e.earliestUs; s.latestUs=e.latestUs;
-        const auto decoded = Detail::decodeState(words,s);
+        const auto decoded = Detail::sampleState(s,j.binding,j.operationId,e,words);
         if (!decoded) failRun(j,ActionOutcome::REPLY_ERROR,decoded);
         else if (s.flags.fault || s.rawAlarm || limits(s))
             failRun(j,ActionOutcome::REPLY_ERROR,error(limits(s) ? VelocityError::SOFT_LIMIT : VelocityError::DRIVE_FAULT,"JOG fault or limit"));
@@ -231,7 +229,8 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
                     j.runningObserved = true;
                     j.activity = seen;
                 }
-                j.eligibleUs = j.polls >= j.timing.maxPolls ? j.stopDueUs : std::min(j.stopDueUs,plus(now,j.timing.pollIntervalUs));
+                j.eligibleUs = j.polls >= j.timing.maxPolls ? j.stopDueUs :
+                    std::min(j.stopDueUs,Detail::saturatingAdd(now,j.timing.pollIntervalUs));
             }
         }
     } else {

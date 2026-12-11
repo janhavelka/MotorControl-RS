@@ -4,7 +4,6 @@
 #include "Binding.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
-#include "../../rtu/Frame.h"
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
 namespace {
@@ -33,23 +32,23 @@ Status prepareAction(ActionContext& output, const ReadBinding& binding, const Ac
     if (!operationId) return error(ActionError::INVALID_OPERATION, "missing action id");
     if (deadlineUs <= nowUs) return error(ActionError::INVALID_DEADLINE, "expired action deadline");
     ActionContext a;
-    a.reg = 0x004F;
+    a.reg = Detail::AUXILIARY_COMMAND;
     switch (request.kind) {
-    case ActionKind::ENABLE: a.value = 0x0500; break;
-    case ActionKind::RELEASE: a.value = 0x0600; break;
-    case ActionKind::CLEAR_ALARM: a.value = 0x0300; break;
+    case ActionKind::ENABLE: a.value = Detail::AUXILIARY_ENABLE; break;
+    case ActionKind::RELEASE: a.value = Detail::AUXILIARY_RELEASE; break;
+    case ActionKind::CLEAR_ALARM: a.value = Detail::AUXILIARY_CLEAR_ALARM; break;
     case ActionKind::CLEAR_POSITION:
         if (request.devicePosition || !request.positionClearQualified)
             return error(ActionError::INVALID_POLICY, "position zero requires explicit qualification");
         a.phase = ActionPhase::PRECONDITION;
-        a.value = 0x0400;
+        a.value = Detail::AUXILIARY_CLEAR_POSITION;
         break;
     case ActionKind::STOP:
         if (request.stop.customDeceleration || request.stop.deviceQueue != DeviceQueue::UNSPECIFIED ||
             (request.stop.behavior != StopBehavior::PROFILE_NORMAL && request.stop.behavior != StopBehavior::PROFILE_EMERGENCY))
             return error(ActionError::UNSUPPORTED_POLICY, "unsupported TL57 stop policy", Err::UNSUPPORTED);
-        a.reg = 0x004E;
-        a.value = request.stop.behavior == StopBehavior::PROFILE_NORMAL ? 0x0020 : 0x0040;
+        a.reg = Detail::CONTROL_WORD;
+        a.value = request.stop.behavior == StopBehavior::PROFILE_NORMAL ? Detail::CONTROL_STOP : Detail::CONTROL_EMERGENCY_STOP;
         break;
     default: return error(ActionError::INVALID_OPERATION, "unknown TL57 action");
     }
@@ -65,8 +64,8 @@ Status nextAction(const ActionContext& a, uint64_t nowUs, PreparedAction& output
     if (nowUs >= a.deadlineUs) return error(ActionError::DEADLINE_EXPIRED, "action deadline expired");
     PreparedAction work;
     work.write = a.phase == ActionPhase::WRITE;
-    work.reg = work.write ? a.reg : 4;
-    work.count = work.write ? 1 : 7;
+    work.reg = work.write ? a.reg : Detail::STATE_FIRST;
+    work.count = work.write ? 1 : Detail::STATE_WORDS;
     work.value = work.write ? a.value : 0;
     const auto address = a.binding.target.address;
     work.length = work.write ? buildWriteSingleRegister({address, work.reg, work.value, SingleWrite::ACTION},
@@ -86,13 +85,11 @@ Status advanceAction(ActionContext& a, const ActionResponse& response, uint64_t 
     const Status envelope = ProbeDetail::checkReadEvent<ActionError>(a.binding.target, a.operationId, a.attempts,
         a.servicedUs, a.deadlineUs, 8, e, nowUs);
     if (!envelope) return envelope;
-    if ((wire.txComplete && e.txAccepted != 8) || (wire.responseConfirmed && (!e.qualified || !wire.txComplete)) ||
-        (e.frame && Rtu::overlaps(e.frame, e.length, &a, sizeof(a))))
-        return error(ActionError::INVALID_EVENT, "invalid action evidence");
+    if (Detail::invalidEnvelope(wire, 8, a)) return error(ActionError::INVALID_EVENT, "invalid action evidence");
 
     const bool write = a.phase == ActionPhase::WRITE;
     auto& seen = a.steps[a.attempts++];
-    seen.reg = write ? a.reg : 4; seen.value = write ? a.value : 0; seen.write = write;
+    seen.reg = write ? a.reg : Detail::STATE_FIRST; seen.value = write ? a.value : 0; seen.write = write;
     ActionDetail::copy(seen, wire, nowUs);
     // A reply acquired at the boundary of the preceding frame cannot prove a later state.
     const bool ordered = a.attempts == 1 || e.earliestUs > a.steps[a.attempts - 2].latestUs;
@@ -102,15 +99,13 @@ Status advanceAction(ActionContext& a, const ActionResponse& response, uint64_t 
     ActionOutcome outcome = ActionOutcome::REPLY_ERROR;
     const auto address = a.binding.target.address;
     if (e.kind == ReadEventKind::FRAME) {
-        uint16_t words[7];
+        uint16_t words[Detail::STATE_WORDS];
         std::size_t count = 0;
         seen.status = write ? parseWriteSingleRegister(e.frame, e.length, {address, a.reg, a.value, SingleWrite::ACTION}) :
-            parseRegisters(e.frame, e.length, {address, 4, 7}, words, 7, count);
-        if (!write && confirmed && seen.status) {
-            a.observed.binding = a.binding; a.observed.operationId = a.operationId;
-            a.observed.earliestUs = e.earliestUs; a.observed.latestUs = e.latestUs;
-            seen.status = Detail::decodeState(words, a.observed);
-        }
+            parseRegisters(e.frame, e.length, {address, Detail::STATE_FIRST, Detail::STATE_WORDS}, words,
+                           Detail::STATE_WORDS, count);
+        if (!write && confirmed && seen.status)
+            seen.status = Detail::sampleState(a.observed, a.binding, a.operationId, e, words);
     }
     if (write) a.execution = ActionDetail::writeExecution(seen, confirmed, isDocumentedRejection);
     a.servicedUs = nowUs;

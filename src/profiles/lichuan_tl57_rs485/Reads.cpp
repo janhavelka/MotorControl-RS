@@ -12,11 +12,11 @@ using ProbeDetail::failure;
 struct Window { uint16_t first, count; };
 struct Plan { const Window* windows; uint8_t count; };
 constexpr Window VERSIONS[] = {{0x0001, 2}};
-constexpr Window STATE[] = {{0x0004, 7}};
+constexpr Window STATE[] = {{Detail::STATE_FIRST, Detail::STATE_WORDS}};
 enum ConfigStep : uint8_t { DI, DO, CONTROL, BAUD, POSITION, HOME, FACTORY_MODE, FACTORY_TUNING };
 constexpr Window CONFIG[] = {
     {0x0010, 6}, {0x001A, 4}, {0x001F, 8}, {0x0028, 1},
-    {0x0030, 9}, {0x0040, 11}, {0x0100, 8}, {0x0109, 17},
+    {Detail::MOTION_FIRST, Detail::MOTION_WORDS}, {0x0040, 11}, {0x0100, 8}, {0x0109, 17},
 };
 static_assert(sizeof(CONFIG) / sizeof(*CONFIG) == READ_MAX_STEPS, "read context holds all config steps");
 
@@ -106,7 +106,7 @@ Status interpretReply(const ReadContext& read, const ReadResponse& response, Win
 }
 } // namespace
 
-Status Detail::decodeState(const uint16_t (&raw)[7], StateObservation& state) noexcept {
+Status Detail::decodeState(const uint16_t* raw, StateObservation& state) noexcept {
     state.rawStatus = raw[0]; state.reservedStatus = static_cast<uint16_t>(raw[0] & 0xFF80u);
     state.flags.inPosition = (raw[0] & 1u) != 0; state.flags.homed = (raw[0] & 2u) != 0;
     state.flags.running = (raw[0] & 4u) != 0; state.flags.fault = (raw[0] & 8u) != 0;
@@ -211,8 +211,8 @@ Status getVersions(const ReadContext& read, VersionObservation& output) noexcept
 Status getState(const ReadContext& read, StateObservation& output) noexcept {
     const Status complete = publishable(read, ReadKind::STATE);
     if (!complete) return complete;
-    uint16_t raw[7];
-    const Status status = words(read, 0, raw, 7);
+    uint16_t raw[Detail::STATE_WORDS];
+    const Status status = words(read, 0, raw, Detail::STATE_WORDS);
     if (!status) return status;
     StateObservation state;
     bind(state, read);

@@ -2,6 +2,7 @@
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Position.h"
 #include <algorithm>
 #include <cassert>
+#include <string>
 #include <vector>
 
 using namespace MotorControlRS;
@@ -199,6 +200,33 @@ void startGuards() {
     assert(f.prepare()); consume(m,setup(m)); consume(m,state(1,1));
     assert(m.status.detail==int(MoveError::STALE_CONFIGURATION));
 }
-
+template<class T> std::vector<uint8_t> bytesOf(const T& value) {
+    const auto* p = reinterpret_cast<const uint8_t*>(&value);
+    return {p, p + sizeof(value)};
 }
-int main() { vectorsAndSetup(); admission(); evidence(); startGuards(); }
+bool invalidEvent(const Status& s) {
+    return s.code==Err::INVALID_CONFIG && s.detail==int(MoveError::INVALID_EVENT) &&
+        std::string(s.msg)=="invalid position response envelope";
+}
+// Each event passes the shared transport check and fails the position envelope.
+void envelope() {
+    Fixture f; assert(f.prepare()); auto& m=f.m;
+    assert(next(m).length==13);
+    const auto bytes=response(m);
+    const auto before=bytesOf(m);
+    // Eight accepted bytes would complete an FC06 request but not this FC10 request.
+    Tl::ActionResponse r; r.binding=m.binding; r.wire.txComplete=true;
+    auto& lost=r.wire.transport; lost.kind=ReadEventKind::TRANSPORT_FAILURE;
+    lost.target=m.binding.target; lost.operationId=m.operationId; lost.txAccepted=8;
+    assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
+    r=event(m,bytes); r.wire.transport.qualified=false; r.wire.transport.earliestUs=r.wire.transport.latestUs=0;
+    assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
+    r=event(m,bytes); r.wire.txComplete=false;
+    assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
+    r=event(m,bytes); r.wire.transport.frame=reinterpret_cast<const uint8_t*>(&m+1)-1;
+    assert(invalidEvent(Tl::advanceMove(m,r,20)) && bytesOf(m)==before);
+    consume(m,bytes);
+    assert(m.attempts==1 && m.steps[0].execution==ActionExecution::ACKNOWLEDGED);
+}
+}
+int main() { vectorsAndSetup(); admission(); evidence(); startGuards(); envelope(); }

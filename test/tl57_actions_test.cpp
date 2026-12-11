@@ -2,6 +2,7 @@
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h"
 #include <cassert>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 using namespace MotorControlRS;
@@ -139,5 +140,33 @@ void correlation() {
     assert(Tl::advanceAction(a, r, 21) && a.outcome == ActionOutcome::CANCELLED &&
         a.execution == ActionExecution::ACKNOWLEDGED && a.attempts == 1);
 }
+template<class T> std::vector<uint8_t> bytesOf(const T& value) {
+    const auto* p = reinterpret_cast<const uint8_t*>(&value);
+    return {p, p + sizeof(value)};
 }
-int main() { policies(); actions(); correlation(); }
+bool invalidEvent(const Status& s) {
+    return s.code == Err::INVALID_CONFIG && s.detail == static_cast<int>(ActionError::INVALID_EVENT) &&
+        std::string(s.msg) == "invalid action evidence";
+}
+// Each event passes the shared transport check and fails the action envelope.
+void envelope() {
+    auto a = start(ActionKind::STOP);
+    const auto tx = work(a);
+    const auto before = bytesOf(a);
+    Tl::ActionResponse r; r.binding = a.binding; r.wire.txComplete = true;
+    auto& lost = r.wire.transport; lost.kind = ReadEventKind::TRANSPORT_FAILURE;
+    lost.target = a.binding.target; lost.operationId = a.operationId; lost.txAccepted = 3;
+    assert(invalidEvent(Tl::advanceAction(a, r, 20)) && bytesOf(a) == before);
+    r = event(a, tx, 20); r.wire.transport.qualified = false;
+    r.wire.transport.earliestUs = r.wire.transport.latestUs = 0;
+    assert(invalidEvent(Tl::advanceAction(a, r, 20)) && bytesOf(a) == before);
+    r = event(a, tx, 20); r.wire.txComplete = false;
+    assert(invalidEvent(Tl::advanceAction(a, r, 20)) && bytesOf(a) == before);
+    r = event(a, tx, 20);
+    r.wire.transport.frame = reinterpret_cast<const uint8_t*>(&a + 1) - 1;
+    assert(invalidEvent(Tl::advanceAction(a, r, 20)) && bytesOf(a) == before);
+    consume(a, tx, 20);
+    assert(a.attempts == 1 && a.execution == ActionExecution::ACKNOWLEDGED);
+}
+}
+int main() { policies(); actions(); correlation(); envelope(); }

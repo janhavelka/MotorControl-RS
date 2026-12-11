@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h"
 #include <cassert>
+#include <string>
 #include <vector>
 
 using namespace MotorControlRS;
@@ -149,5 +150,43 @@ void uncertainty() {
     r=Run(); assert(r.prepare()); r.start(); Tl::serviceJog(r.j,r.j.stopDueUs); r.stopped(r.j.stopDueUs);
     assert(!r.j.needsStop && r.j.outcome==ActionOutcome::OBSERVATION_LIMIT);
 }
+template<class T> std::vector<uint8_t> bytesOf(const T& value) {
+    const auto* p=reinterpret_cast<const uint8_t*>(&value);
+    return {p,p+sizeof(value)};
 }
-int main() { admission(); deadlines(); uncertainty(); }
+bool invalidEvent(const Status& s) {
+    return s.code==Err::INVALID_CONFIG && s.detail==int(VelocityError::INVALID_EVENT) &&
+        std::string(s.msg)=="invalid JOG event";
+}
+Tl::ActionResponse echo(const Tl::JogContext& j, const Tl::PreparedAction& w, uint64_t now) {
+    Tl::ActionResponse r; r.binding=j.phase==Tl::JogPhase::STOP ? j.stop.binding : j.binding;
+    auto& e=r.wire.transport; e.target=r.binding.target; e.operationId=j.operationId; e.step=j.attempts;
+    e.frame=w.bytes; e.length=w.length; e.txAccepted=8; e.qualified=true; e.earliestUs=e.latestUs=now;
+    r.wire.txComplete=r.wire.responseConfirmed=true;
+    return r;
+}
+// Each event passes the shared transport check and fails the JOG envelope.
+void envelope() {
+    Run run; assert(run.prepare()); auto& j=run.j;
+    const auto w=run.next(j.servicedUs);
+    const auto before=bytesOf(j);
+    Tl::ActionResponse r; r.binding=j.binding; r.wire.txComplete=true;
+    auto& lost=r.wire.transport; lost.kind=ReadEventKind::TRANSPORT_FAILURE;
+    lost.target=j.binding.target; lost.operationId=j.operationId; lost.txAccepted=3;
+    assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
+    r=echo(j,w,30); r.wire.transport.qualified=false; r.wire.transport.earliestUs=r.wire.transport.latestUs=0;
+    assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
+    r=echo(j,w,30); r.wire.txComplete=false;
+    assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
+    r=echo(j,w,30); r.wire.transport.frame=reinterpret_cast<const uint8_t*>(&j+1)-1;
+    assert(invalidEvent(Tl::advanceJog(j,r,30)) && bytesOf(j)==before);
+    assert(Tl::advanceJog(j,echo(j,w,30),30) && j.attempts==1 && j.phase==Tl::JogPhase::ACCEL);
+    // The delegated stop is part of the JOG context.
+    run=Run(); assert(run.prepare()); run.start(); Tl::serviceJog(j,j.stopDueUs);
+    const auto stop=run.next(j.stopDueUs);
+    const auto stopping=bytesOf(j);
+    r=echo(j,stop,j.stopDueUs+1); r.wire.transport.frame=j.stop.steps[0].raw;
+    assert(invalidEvent(Tl::advanceJog(j,r,j.stopDueUs+1)) && bytesOf(j)==stopping);
+}
+}
+int main() { admission(); deadlines(); uncertainty(); envelope(); }
