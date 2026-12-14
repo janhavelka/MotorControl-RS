@@ -440,5 +440,47 @@ class LiveConstructionTests(unittest.TestCase):
         self.assertFalse(hasattr(args, "address"))
 
 
+class HostWatchTests(unittest.TestCase):
+    def test_full_collections_over_the_limit_are_kept_largest_first(self):
+        now = [0.0]
+        watch = soak.HostWatch(clock=lambda: now[0])
+        for seconds in (0.1, 0.3, 0.25):
+            watch.collected("start", {"generation": 2})
+            now[0] += seconds
+            watch.collected("stop", {"generation": 2})
+        watch.collected("start", {"generation": 0})
+        now[0] += 5.0
+        watch.collected("stop", {"generation": 0})  # Young generations are not timed.
+        self.assertEqual([p["seconds"] for p in watch.snapshot()["gc_pauses"]], [0.3, 0.25])
+
+    def test_kept_gaps_are_bounded(self):
+        watch = soak.HostWatch()
+        for index in range(soak.HostWatch.KEEP + 5):
+            watch.keep(watch.gaps, 0.5 + index)
+        gaps = watch.snapshot()["gaps"]
+        self.assertEqual(len(gaps), soak.HostWatch.KEEP)
+        self.assertEqual(gaps[0]["seconds"], 0.5 + soak.HostWatch.KEEP + 4)
+
+    def test_thread_reports_a_process_gap(self):
+        now = [0.0]
+
+        def clock():
+            now[0] += 0.1
+            return now[0]
+
+        watch = soak.HostWatch(clock=clock)
+        waits = iter([False, False, True])
+
+        def wait(_period):
+            if len(watch.gaps) == 0 and now[0] > 0.1:
+                now[0] += 2.0  # The process did not run for 2 s.
+            return next(waits)
+
+        watch.halt.wait = wait
+        watch.run()
+        self.assertEqual(len(watch.snapshot()["gaps"]), 1)
+        self.assertGreaterEqual(watch.snapshot()["gaps"][0]["seconds"], 2.0)
+
+
 if __name__ == "__main__":
     unittest.main()

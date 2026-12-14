@@ -45,10 +45,12 @@ input). Exit codes: 0 duration, case limit, evidence headroom or relay budget
 reached; 3 anomaly.
 """
 import argparse
+import gc
 import json
 import math
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -249,6 +251,64 @@ def restoration_problems(diff, states):
 # --------------------------------------------------------------------------
 # Soak
 
+class HostWatch:
+    """Host scheduling gaps over a long run (soak of 14 December 2026: a 22 ms
+    reply failed after the host stalled for 5 s or more inside an evidence write).
+
+    A daemon thread wakes every 0.1 s. A gap it sees means the whole process
+    did not run (system suspension or a GC pause); an evidence host_stall
+    record with no gap here means the main thread was blocked in file I/O.
+    Full collections are timed through gc.callbacks. Only the largest KEEP
+    gaps and pauses are kept."""
+
+    PERIOD_S, GAP_S, GC_S, KEEP = 0.1, 0.5, 0.2, 16
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.halt = threading.Event()
+        self.gaps, self.pauses, self.gc_began = [], [], None
+        self.thread = None
+
+    def start(self):
+        gc.callbacks.append(self.collected)
+        self.thread = threading.Thread(target=self.run, name="host-watch", daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.halt.set()
+        if self.collected in gc.callbacks:
+            gc.callbacks.remove(self.collected)
+
+    def keep(self, entries, seconds):
+        with self.lock:
+            entries.append({"when": time.strftime("%H:%M:%S"), "seconds": round(seconds, 3)})
+            entries.sort(key=lambda e: -e["seconds"])
+            del entries[self.KEEP:]
+
+    def run(self):
+        last = self.clock()
+        while not self.halt.wait(self.PERIOD_S):
+            now = self.clock()
+            if now - last >= self.GAP_S:
+                self.keep(self.gaps, now - last)
+            last = now
+
+    def collected(self, phase, info):
+        if info.get("generation") != 2:
+            return
+        if phase == "start":
+            self.gc_began = self.clock()
+        elif self.gc_began is not None:
+            if self.clock() - self.gc_began >= self.GC_S:
+                self.keep(self.pauses, self.clock() - self.gc_began)
+            self.gc_began = None
+
+    def snapshot(self):
+        with self.lock:
+            return {"gaps": list(self.gaps), "gc_pauses": list(self.pauses)}
+
+
 class Soak:
     """One soak session: the case loop, bookkeeping and per-case restoration."""
 
@@ -263,6 +323,7 @@ class Soak:
         self.velocity_drives = set()  # Drives whose velocity words a case wrote (and restored at once).
         self.runners = {"starts": self.run_start, "group": self.run_group, "velocity": self.run_velocity,
                         "pt": self.run_pt}
+        self.host = HostWatch()
 
     def relay_planned(self):
         """Worst case relay2 operations of a case-limited soak: its PT share at PT_RELAY_OPS_MAX each."""
@@ -402,6 +463,7 @@ class Soak:
         sample["bench"] = {o.get("name"): {k: o.get(k) for k in ("active", "ons", "off_reason")}
                            for o in view.get("outputs") or ()}
         sample["relay_ops"] = self.relays.totals()
+        sample["host"] = self.host.snapshot()
         self.health.append(sample)
         with open(self.folder / "health.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(sample) + "\n")
@@ -411,6 +473,7 @@ class Soak:
         index = len(self.anomalies) + 1
         path = self.folder / ("incident_%02d_%s.json" % (index, name))
         path.write_text(json.dumps({"case": name, "problems": problems, "error": error, "detail": detail,
+                                    "host": self.host.snapshot(),
                                     "events": self.live.events[-300:], "samples": self.live.samples[-300:]},
                                    default=str, indent=1), encoding="utf-8")
         entry = {"when": time.strftime("%H:%M:%S"), "case": name, "problems": problems, "error": error,
@@ -475,7 +538,8 @@ class Soak:
     def summary(self):
         return {"completed": self.completed, "counts": self.counts, "ended": self.ended, "anomalies": self.anomalies,
                 "relay_ops": self.relays.totals(), "health_samples": len(self.health), "seed": self.args.seed,
-                "case_limit": self.args.cases, "duration_s": self.args.duration, "cases": self.names}
+                "case_limit": self.args.cases, "duration_s": self.args.duration, "cases": self.names,
+                "host": self.host.snapshot()}
 
 
 # --------------------------------------------------------------------------
@@ -654,9 +718,11 @@ def main(argv=None):
             baseline, [e for e in scenario["write_list"] if e["drive"] == a and records.snapshot_route(e["key"])],
             args.image_level, starts.facts(), context=SNAPSHOTS) for a in VELOCITY_DRIVES}
         soak.pt_plans = {a: pt_plan(baseline, a, args.image_level) for a in PT_DRIVES}
+        soak.host.start()
         try:
             code = soak.loop()
         finally:
+            soak.host.stop()
             if console.synchronized:
                 console.command("group-clear", timeout_s=live.timeout)
                 _stop_restore(console, live, run, final_plan(scenario["restoration_plan"]), live.timeout)

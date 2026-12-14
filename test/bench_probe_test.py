@@ -5641,6 +5641,70 @@ class Framing(unittest.TestCase):
                          ("EXCEPTION", 2, "responder_only"))
         self.assertEqual(self.port.writes, [b"@1 version\n", b"@2 probe 1\n", b"@3 release 102\n"])
 
+    def test_reply_in_time_survives_a_slow_evidence_write(self):
+        # Soak of 14 December 2026: a 22 ms reply failed after the host stalled
+        # for 5 s or more while recording it. The deadline bounds arrival only.
+        console = self.session()
+        recorded = console.emit
+
+        def slow(event, **fields):
+            recorded(event, **fields)
+            if event == "reply":
+                self.clock.now += 1.0
+
+        console.emit = slow
+        item = console.command("status", timeout_s=0.1)
+        self.assertTrue(item["ok"])
+        self.assertTrue(console.synchronized)
+        self.assertEqual(self.events[-1]["event"], "complete")
+
+    def test_late_reply_records_its_deadline_diagnostics(self):
+        console = self.session()
+        original_read = self.port.read
+        late = [True]
+
+        def late_read(limit):
+            data = original_read(limit)
+            if data and late[0]:  # Only the first read of the reply is late.
+                late[0] = False
+                self.clock.now += 0.2
+            return data
+
+        self.port.read = late_read
+        self.failed(lambda: console.command("status", timeout_s=0.1), "deadline expired")
+        expired = [e for e in self.events if e["event"] == "deadline_expired"]
+        self.assertEqual(len(expired), 1)
+        self.assertEqual(expired[0]["command"], "status")
+        self.assertGreaterEqual(expired[0]["waited_s"], 0.1)
+        self.assertEqual(expired[0]["since_input_s"], 0.0)  # Input was flowing: not device silence.
+
+    def test_silent_device_records_waiting_deadline_diagnostics(self):
+        console = self.session()
+        self.port.handler = lambda *_: b""
+        self.failed(lambda: console.command("probe", timeout_s=0.02), "deadline expired")
+        expired = [e for e in self.events if e["event"] == "deadline_expired"]
+        self.assertEqual([e["phase"] for e in expired], ["waiting"])
+        self.assertIsNotNone(expired[0]["since_input_s"])  # The identify reply was the last input.
+
+    def test_slow_evidence_write_adds_a_host_stall_record(self):
+        clock = Clock()
+
+        class SlowStream(io.StringIO):
+            def write(self, text):
+                if '"stalled"' in text:
+                    clock.now += 2.0
+                return super().write(text)
+
+        stream = SlowStream()
+        evidence = bench.Evidence(stream, clock)
+        evidence("fast", value=1)
+        evidence("stalled", value=2)
+        records = [json.loads(line) for line in stream.getvalue().splitlines()]
+        self.assertEqual([r["event"] for r in records], ["fast", "stalled", "host_stall"])
+        self.assertEqual((records[2]["where"], records[2]["stalled_event"]), ("evidence", "stalled"))
+        self.assertEqual((records[2]["encode_s"], records[2]["write_s"]), (0.0, 2.0))
+        self.assertEqual(evidence.records, 3)
+
     def test_terminal_arriving_after_deadline_stops(self):
         console = self.session()
         original_read = self.port.read

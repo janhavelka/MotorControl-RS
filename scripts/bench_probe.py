@@ -1256,6 +1256,9 @@ def check_load_reply(response: dict, settings: tuple[int, int, int] | None) -> N
         raise BenchError("load sample gap limit does not match capture mode")
 
 
+HOST_STALL_S = 1.0  # An evidence record that took this long gets a host_stall record.
+
+
 class Evidence:
     """Stream evidence to an exclusive new file; do not retain a growing list."""
 
@@ -1289,6 +1292,7 @@ class Evidence:
     def __call__(self, event: str, **fields) -> None:
         if self.exhausted:
             raise BenchError("evidence capacity exhausted; new work must stop")
+        began = self.clock()
         record = {
             "event": event,
             "utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -1307,9 +1311,16 @@ class Evidence:
             self.records += 1
             self.bytes += len(limit)
             raise BenchError("evidence capacity exhausted; new work must stop")
+        encoded = self.clock()
         self._write(line)
         self.records += 1
         self.bytes += len(line)
+        written = self.clock()
+        if written - began >= HOST_STALL_S and event != "host_stall":
+            # Diagnostics only: a slow encode points at the process (CPU, GC),
+            # a slow write at file I/O. The record counts against the budget.
+            self("host_stall", where="evidence", stalled_event=event[:64],
+                 encode_s=round(encoded - began, 6), write_s=round(written - encoded, 6))
 
 
 class Command:
@@ -1365,6 +1376,7 @@ class Console:
         self.next_id = 1
         self.synchronized = True
         self.identified = False
+        self.last_input: float | None = None  # Host clock of the last bytes read; deadline diagnostics only.
         self.uptime_ms: int | None = None
         self.pending: dict[int, Command] = {}
         self.operations: dict[int, Command] = {}
@@ -1532,7 +1544,16 @@ class Console:
     def _check_deadlines(self) -> None:
         for handle in self.pending.values():
             if handle.terminal is None and self.clock() >= handle.deadline:
-                raise BenchError("command response deadline expired; command was not replayed")
+                self._deadline_expired(handle, "waiting")
+
+    def _deadline_expired(self, handle: Command, phase: str) -> None:
+        """Record what distinguishes device silence from a host stall, then stop."""
+        now = self.clock()
+        self.emit("deadline_expired", id=handle.id, command=handle.command, phase=phase,
+                  accepted=handle.accepted, waited_s=round(now - handle.started, 6),
+                  timeout_s=round(handle.deadline - handle.started, 6),
+                  since_input_s=None if self.last_input is None else round(now - self.last_input, 6))
+        raise BenchError("command response deadline expired; command was not replayed")
 
     # Existing static entry points share one pure implementation.
     _operation_id = staticmethod(_evidence.operation_id)
@@ -4086,8 +4107,10 @@ class Console:
         self.serial = None
 
     def _complete(self, handle: Command, item: dict) -> None:
-        if self.clock() >= handle.deadline:
-            raise BenchError("command response deadline expired; command was not replayed")
+        # The deadline bounds the reply's arrival, checked in _dispatch. Host
+        # time spent recording evidence after arrival does not make an in-time
+        # reply late (soak of 14 December 2026: a 22 ms reply failed after a
+        # host stall of 5 s or more inside the evidence write).
         if handle.command == "load" and item["ok"]:
             check_load_reply(item, handle.load)
         if handle.command == "memory" and item["ok"]:
@@ -4446,7 +4469,7 @@ class Console:
         if handle.terminal is not None:
             raise BenchError("duplicate or unsolicited terminal response")
         if self.clock() >= handle.deadline:
-            raise BenchError("command response deadline expired; command was not replayed")
+            self._deadline_expired(handle, "reply")
         self.emit("reply", response=item)
         asynchronous = handle.command in (*READ_COMMANDS, *ACTION_COMMANDS, "recover", *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "motion-profile-stage", "motion-profile-start-speed", "home-auxiliary", "position-interrupt", *GROUP_OPERATIONS)
         if asynchronous:
@@ -4578,6 +4601,8 @@ class Console:
         self._complete(handle, item)
 
     def _consume(self, data: bytes) -> None:
+        if data:
+            self.last_input = self.clock()
         for raw in self._lines(data):
             item = self._decode(raw)
             traffic = item is not None and item.get("type") == "traffic"
