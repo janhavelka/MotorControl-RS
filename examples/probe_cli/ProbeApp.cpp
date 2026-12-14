@@ -378,6 +378,8 @@ struct App {
     bool bootCoordinates = false; // Explicit standalone feedback/command coordinate convention.
     bool simpleEndpointKnown = false;
     bool motionObservationPending = false; // Our terminal move/stop still needs a stationary feedback baseline.
+    bool stillPositionKnown = false; // The decoded position of the sample that ended that observation.
+    uint32_t stillPosition = 0;
     int64_t simpleEndpoint = 0;
     uint32_t simpleEndpointGeneration = 0;
     PositionClearQualification positionClearQualification;
@@ -571,6 +573,8 @@ struct App {
         /// clear, speed 0); until then a late speed word does not revoke its coordinates.
         bool motionObservationPending = false;
         uint32_t stillMotionReadId = 0, stillSpeedReadId = 0;
+        bool stillPositionKnown = false; ///< Raw words of the sample that ended that observation.
+        uint16_t stillPositionWords[2] = {};
         MotorControlRS::InputWiring inputWiring[4] = {}, outputWiring[2] = {};
         WiringSource inputSources[4] = {}, outputSources[2] = {};
         IoQualification ioQualifications[4]; // Member inputs never borrow selected-axis facts.
@@ -731,6 +735,7 @@ void storedWordsChanged(App& a, uint8_t address) {
 }
 void invalidateMemberCoordinates(App::GroupMember& member) {
     member.motionObservationPending = false;
+    member.stillPositionKnown = false;
     if (!MotorControlRS::invalidateAxisReference(member.axis, member.coordinate.reference)) member.axis.generation = 0;
     member.profile.view.generation = member.axis.generation; // Host interpretation changed; raw drive bytes did not.
     member.storedKnown = false;
@@ -899,6 +904,7 @@ void invalidateAxis(App& a, const App::Record* changing = nullptr, uint64_t samp
     a.bootOriginPending = false; // Loss of knowledge must never silently select a new zero.
     a.bootCoordinates = false;
     a.motionObservationPending = false;
+    a.stillPositionKnown = false;
     a.simpleEndpointKnown = false;
     if (!sampled) sampled = nowUs();
     if (!MotorControlRS::invalidateAxisReference(a.axis, a.coordinateReference)) a.axis.generation = 0;
@@ -3367,6 +3373,21 @@ void reconcileHomingParameters(App& a, const App::Record& record) {
 // Consume one retained transaction per operation per loop. Intermediate evidence
 // is copied into the public context before its owner slot is explicitly released.
 // The frontend record reserves terminal storage across the gaps between steps.
+// Post-stop settling (ess_position.md#post-stop-settling): after our own stop or
+// move a drive at rest can still change its position by one increment, without
+// RUNNING, speed or alarm. A position within one increment of the stationary
+// sample that ended our observation is that settling, not untriggered motion.
+// The unsigned difference needs no signed position encoding.
+bool withinSettling(uint32_t position, uint32_t still) {
+    return static_cast<uint32_t>(position - still + 1U) <= 2U;
+}
+bool memberSettling(const App::GroupMember& member, const uint16_t words[2]) {
+    uint32_t position = 0, still = 0;
+    return member.stillPositionKnown && member.configuration.operationId && member.configuration.wordOrderKnown &&
+        ESS::decodeUint32(words, 2, member.configuration.wordOrder, position) &&
+        ESS::decodeUint32(member.stillPositionWords, 2, member.configuration.wordOrder, still) &&
+        withinSettling(position, still);
+}
 // A checked observation may revoke another view of the same drive. It never
 // refreshes the member cache through the selected-axis route.
 void reconcileMemberState(App& a, const App::Record& record, uint8_t block, uint64_t now) {
@@ -3391,15 +3412,21 @@ void reconcileMemberState(App& a, const App::Record& record, uint8_t block, uint
     const bool coordinates = member->axis.originKnown || member->axis.softLimitsKnown || member->coordinate.reference.nativeKnown;
     // As for the selected axis: while our own start or stop still awaits a stationary
     // sample, its tail (a late speed word, RUNNING, settling) is not untriggered
-    // motion. A release still revokes; admission still requires speed 0.
+    // motion. After it, settling within one increment of that sample is not either.
+    // A release still revokes; admission still requires speed 0.
+    const bool moved = changedPosition && !memberSettling(*member, observed.rawPositionWords);
     const bool revoked = coordinates && ((motion && observed.released) || (!member->motionObservationPending &&
-        !triggeredMotion(a, member->address) && (changedPosition || movingFeedback || (motion && observed.running))));
+        !triggeredMotion(a, member->address) && (moved || movingFeedback || (motion && observed.running))));
     if (member->motionObservationPending) {
         if (motion && !observed.running) member->stillMotionReadId = record.operationId;
         if (block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) && !observed.rawSpeed)
             member->stillSpeedReadId = record.operationId;
-        if (member->stillMotionReadId == record.operationId && member->stillSpeedReadId == record.operationId)
+        if (member->stillMotionReadId == record.operationId && member->stillSpeedReadId == record.operationId) {
             member->motionObservationPending = false; // One sample: RUNNING clear and speed 0.
+            member->stillPositionKnown = true; // Set on the feedback block, after the motion block.
+            member->stillPositionWords[0] = observed.rawPositionWords[0];
+            member->stillPositionWords[1] = observed.rawPositionWords[1];
+        }
     }
     if (revoked) invalidateMemberCoordinates(*member);
     if (revoked || (!record.groupChild && contradicted))
@@ -3462,9 +3489,10 @@ void advanceReads(App& a, uint64_t sampled) {
                     const bool leftZero = reference.nativeKnown && reference.nativePosition == 0 &&
                         current.observedLatestUs >= reference.observedUs &&
                         (current.value.rawPositionWords[0] || current.value.rawPositionWords[1]);
+                    const bool moved = hadPosition && current.value.pairKnown && current.value.rawPosition != previousPosition &&
+                        !(a.stillPositionKnown && withinSettling(current.value.rawPosition, a.stillPosition));
                     if (block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) && Probe::current(current, a.axis.target) &&
-                        current.observedLatestUs > previousSuccess &&
-                        ((hadPosition && current.value.pairKnown && current.value.rawPosition != previousPosition) || leftZero) && coordinateKnowledge(a) &&
+                        current.observedLatestUs > previousSuccess && (moved || leftZero) && coordinateKnowledge(a) &&
                         !a.bootCoordinates && !a.motionObservationPending && !triggeredMotion(a, a.axis.target.address)) invalidateAxis(a);
                 }
             }
@@ -3480,8 +3508,10 @@ void advanceReads(App& a, uint64_t sampled) {
                     const auto& feedback = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::FEEDBACK)];
                     if (Probe::fresh(motion, a.axis.target, sampled, a.observationAgeUs()) &&
                         Probe::fresh(feedback, a.axis.target, sampled, a.observationAgeUs()) &&
-                        feedback.value.pairKnown && !motion.value.running && !feedback.value.rawSpeed)
+                        feedback.value.pairKnown && !motion.value.running && !feedback.value.rawSpeed) {
                         a.motionObservationPending = false;
+                        a.stillPositionKnown = true; a.stillPosition = feedback.value.rawPosition; // Settling baseline.
+                    }
                 }
             }
             if (record.read.state != ReadState::ACTIVE) continue;

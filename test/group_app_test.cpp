@@ -1604,6 +1604,61 @@ void testLateSpeedWordAfterGroupStopKeepsMemberOrigin() {
     runUntil([&] { return terminalGroup(read); });
     assert(!memberView(4).axis.originKnown);
 }
+// Soak of 14 December 2026: after a group stop and a stationary sample, members 1
+// and 2 settled by one increment, lost their origins, and the return plan was
+// refused absolute_not_ready. Settling within one increment keeps the origin.
+void testPostStopSettlingKeepsMemberOrigin() {
+    fresh(); readyGroup();
+    for (const uint8_t a : {1, 2, 4}) configureMember(a, Probe::AxisField::COMMAND_SCALE, 1000);
+    originMember(1, 100, 50); originMember(2, 1000, 900); originMember(4, -100, -150);
+    auto request = memberMoves({1, 2, 4}, Policy::LEAVE, Mode::STAGED);
+    for (auto& intent : request.members) {
+        intent.move.position.relative = false; intent.move.position.unit = PositionUnit::TURNS;
+        intent.move.position.frame = CoordinateFrame::MOTOR; intent.move.position.value = Rational(1);
+    }
+    uint32_t id = 0; assert(submitGroupMoves(request, id));
+    runUntil([] { return drives[1].startsApplied && drives[2].startsApplied && drives[4].startsApplied; });
+    for (const uint8_t a : {1, 2, 4}) drives[a].runningReads = 100000; // Running until the stop.
+    uint32_t stop = 0; assert(submitGroupStop(StopBehavior::DIRECT, stop));
+    runUntil([&] { return terminalGroup(id) && terminalGroup(stop); }, 2000000);
+    const auto generation = memberView(1).configurationGeneration;
+    drives[1].regs[0x0007] = 0; drives[1].regs[0x000A] = 0; drives[1].regs[0x000B] = 0xFFFF; // Stopped short.
+    readGroupState(); // The stationary sample ends the pending observation at 0x0000FFFF.
+    drives[1].regs[0x000A] = 1; drives[1].regs[0x000B] = 0; // +1 across the word boundary.
+    readGroupState();
+    drives[1].regs[0x000A] = 0; drives[1].regs[0x000B] = 0xFFFE; // -1 from the stationary sample.
+    readGroupState();
+    assert(memberView(1).axis.originKnown && memberView(1).configurationGeneration == generation);
+    for (const uint8_t a : {1, 2, 4})
+        assert(installGroupReference(memberReference(a, static_cast<int32_t>(memberView(a).rawPosition))));
+    auto back = memberMoves({1, 2, 4}, Policy::LEAVE, Mode::STAGED);
+    for (auto& intent : back.members) {
+        intent.move.position.relative = false; intent.move.position.unit = PositionUnit::TURNS;
+        intent.move.position.frame = CoordinateFrame::MOTOR; intent.move.position.value = Rational(0);
+    }
+    drives[1].regs[0x0007] = 1;
+    releaseOperation(id); releaseOperation(stop);
+    uint32_t ret = 0; assert(submitGroupMoves(back, ret)); // Admitted: the origin was kept.
+    runUntil([&] { return terminalGroup(ret); }, 2000000);
+    assert(groupOp(ret).result.ok && memberView(1).axis.originKnown);
+    releaseOperation(ret);
+    readGroupState(); // The stationary sample after the return move is the new baseline.
+    assert(memberView(1).axis.originKnown);
+    // Two increments from it is motion we did not command.
+    const auto still = memberView(1).rawPosition;
+    drives[1].regs[0x000A] = static_cast<uint16_t>((still + 2) >> 16);
+    drives[1].regs[0x000B] = static_cast<uint16_t>(still + 2);
+    uint32_t read = 0; assert(submitGroupStateRead(read));
+    runUntil([&] { return terminalGroup(read); });
+    assert(!memberView(1).axis.originKnown);
+    // An idle member with no stop of ours has no settling baseline: one increment revokes.
+    fresh(); readyGroup();
+    originMember(4, 100, 123);
+    drives[4].regs[0x000B] = 1;
+    read = 0; assert(submitGroupStateRead(read));
+    runUntil([&] { return terminalGroup(read); });
+    assert(!memberView(4).axis.originKnown);
+}
 void testMemberReferenceExpiresAndContradictionsRevokeIt() {
     fresh(); readyGroup();
     assert(installGroupReference(memberReference(4, 123, 100000)));
@@ -2102,6 +2157,7 @@ int main(int argc, char** argv) {
         testMemberConsolePlan(true); return 0;
     }
     testLateSpeedWordAfterGroupStopKeepsMemberOrigin();
+    testPostStopSettlingKeepsMemberOrigin();
 #if !MOTORCONTROLRS_TEST_IDF
     // The Arduino sketch widens the loop task that runs group moves (900 of 8192 bytes left).
     assert(getArduinoLoopTaskStackSize() == 16 * 1024);

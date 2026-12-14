@@ -439,24 +439,38 @@ def submit(live, intents, mode, label, *, stop=None):
     return trial
 
 
+SETTLE_COUNTS = 1  # A stopped drive can settle by one feedback count (wired bench 20 H: 0.2-0.45 s after the stop).
+
+
+def _near(a, b) -> bool:
+    return a is not None and b is not None and abs(a - b) <= SETTLE_COUNTS
+
+
 def stopped_states(live, limit_s=STOP_SETTLE_S) -> dict:
-    """Member states after a stop, read until each reports stopped twice in a row
-    (RUNNING clear, speed 0, the same position), at most ``limit_s``. A member
-    whose position changes between reads ends the wait at once (continued
-    motion goes to the prepared stops without delay). Reads only; the last
-    sample of each member is returned for ``stop_problems``."""
+    """Member states after a stop, each member judged on its own reads, at most
+    ``limit_s``. The speed word lags: with RUNNING clear it can stay nonzero,
+    decaying or held, for about 260 ms while the position does not move, and a
+    stopped drive can move one count (soak of 14 December 2026, case 14). A
+    member is done after two reads in a row with RUNNING clear, speed 0 and
+    positions within one count. A position more than one count from the
+    member's first read is continued motion and ends the wait at once, so the
+    prepared stops follow without delay. Reads only; the last sample of each
+    member is returned for ``stop_problems``."""
     deadline = time.monotonic() + limit_s
-    last, done = {}, set()
+    first, last, done = {}, {}, set()
     while True:
         for a in DRIVES:
             if a in done:
                 continue
             s, prev = live.read_state(a), last.get(a)
             last[a] = s
-            if s and prev and stops.position(s) != stops.position(prev):
+            if not s:
+                continue
+            first.setdefault(a, stops.position(s))
+            if first[a] is not None and stops.position(s) is not None and not _near(stops.position(s), first[a]):
                 return last
-            if (s and prev and not s["motion"] & RUNNING_BIT and not s["speed"] and
-                    not prev["motion"] & RUNNING_BIT and not prev["speed"]):
+            if (prev and not s["motion"] & RUNNING_BIT and not s["speed"] and not prev["motion"] & RUNNING_BIT
+                    and not prev["speed"] and _near(stops.position(s), stops.position(prev))):
                 done.add(a)
         if len(done) == len(DRIVES) or time.monotonic() > deadline:
             return last

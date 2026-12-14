@@ -877,6 +877,16 @@ for this change. The motion word's in-position bit stays clear after a mid-move
 stop because the target was not reached. See the
 [three-drive report](reports/2026-11-12_multi_drive_write_motion_stress.md#post-stop-settling).
 
+The probe console allows for it. After its own move or stop, the selected axis
+and each group member keep their coordinates while the position stays within one
+increment of the first stationary sample (RUNNING clear, speed 0), decoded in
+the checked word order. A larger change, a speed word, RUNNING or a release after
+that sample is still motion the console did not command and revokes them. An idle
+drive without a stop or move of ours has no such baseline. Soak of 14 December
+2026: with reads about 28 ms apart, the stationary sample came before the
+settling and members 1 and 2 lost their origins
+([report](reports/2026-12-14_group_stop_settling.md)).
+
 ## Target range
 
 Typed preparation, `PositionCommand` and `buildWritePositionProfile` reject a target

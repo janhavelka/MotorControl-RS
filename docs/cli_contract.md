@@ -668,7 +668,10 @@ physical acceleration. These defaults describe the recorded bench envelope.
 
 Completed moves preserve the fixed origin. Release, counter changes,
 unexpected motion and interpretation changes invalidate dependent confidence;
-enabled feedback variation alone does not reset the zero. Uncertain execution
+enabled feedback variation alone does not reset the zero. After a move or stop
+of ours, a position within one increment of the first stationary sample is
+[post-stop settling](ess_position.md#post-stop-settling), not unexpected motion;
+this holds for the selected axis and for group members. Uncertain execution
 blocks new motion until checked stop/reconciliation. The interrupted result
 remains historical evidence after that interlock settles.
 

@@ -145,6 +145,23 @@ class StoppedStatesTests(unittest.TestCase):
         states = multi.stopped_states(live, limit_s=60.0)
         self.assertTrue(states[1]["motion"] & multi.RUNNING_BIT)
 
+    def test_one_count_settling_does_not_end_the_wait_for_other_members(self):
+        """Soak 14 December 2026 case 14: drive 1 settled by one count while drive 4
+        still held speed 2; the wait ended and drive 4's tail sample was flagged."""
+        live = self.live({1: [(0, 59, 20075), (0, 10, 20075), (0, 0, 20076), (0, 0, 20076)],
+                          2: [(0, 65493, 46878), (0, 0, 46878), (0, 0, 46878)],
+                          4: [(0, 2, 45045), (0, 2, 45045), (0, 0, 45044), (0, 0, 45044)]})
+        states = multi.stopped_states(live, limit_s=5.0)
+        self.assertEqual({a: states[a]["speed"] for a in multi.DRIVES}, {1: 0, 2: 0, 4: 0})
+        self.assertEqual(multi.stop_problems({"ok": True, "members": [{"address": a, "completion": "observed"} for a in multi.DRIVES]},
+                                             states, {1: 0, 2: 0, 4: 0}, {1: 20076, 2: 46878, 4: 45044}), [])
+
+    def test_slow_drift_beyond_one_count_is_continued_motion(self):
+        live = self.live({1: [(0, 3, 900), (0, 2, 902)], 2: [(0, 0, 500)] * 2, 4: [(0, 0, 500)] * 2})
+        states = multi.stopped_states(live, limit_s=60.0)
+        self.assertEqual(multi.stops.position(states[1]), 902)  # Returned at once, before drives 2 and 4 settled.
+        self.assertEqual(states[2]["position_words"], [0, 500])
+
     def test_a_member_that_never_settles_stays_a_problem(self):
         clock = [0.0]
         def tick():

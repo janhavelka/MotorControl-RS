@@ -567,6 +567,32 @@ void testCompletedMoveSettlingPreservesOrigin() {
     assert(app->axis.originKnown); // Settling of our acknowledged move, not external displacement.
     prepareSimple(true,100); completeSimple();
 }
+// After the stationary sample that ends our move's observation, the drive can still
+// settle by one increment (ess_position.md#post-stop-settling); two increments revoke.
+void stateReadAt(uint32_t commandId, uint32_t position) {
+    uint32_t read=0; assert(typedRead(app,commandId,1,ESS::ReadKind::STATE,read)==Probe::Action::OK);
+    waitTx(read);
+    scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),
+                  registers(1,{0,1,0,0,uint16_t(position>>16),uint16_t(position),0}));
+    for(unsigned i=0;i<25000 && findRecord(*app,read)->read.state==ReadState::ACTIVE;++i) step();
+    assert(findRecord(*app,read)->read.state==ReadState::SUCCEEDED);
+}
+void testSettlingAfterStationarySampleKeepsOrigin() {
+    for (const uint32_t later : {101u, 99u, 102u}) {
+        // Explicit coordinates: the simple commands' RAM zero ignores feedback changes.
+        fresh(); qualify(); coordinates();
+        command("@1 move absolute 20 steps native 60 configured\n");
+        const auto operation = view(0).operationId;
+        moveStep(operation); moveStep(operation);
+        moveStep(operation, registers(1, {0, 4})); moveStep(operation, registers(1, {0, 1}));
+        assert(view(operation).moveContext->state == ActionState::SUCCEEDED);
+        assert(!app->bootCoordinates && app->motionObservationPending && app->axis.originKnown);
+        stateReadAt(2,100); // Stationary: the settling baseline is 100.
+        assert(!app->motionObservationPending && app->axis.originKnown);
+        stateReadAt(3,later);
+        assert(app->axis.originKnown == (later != 102));
+    }
+}
 void testReportedArrivalWaitsForStoppedFeedback() {
     fresh(); command("@1 moveby 100\n");
     for(unsigned i=0;i<5;++i) simpleReadStep();
@@ -875,6 +901,7 @@ int main() {
     testRetainedChildAndBlockedTerminal();
     testEnabledFeedbackDoesNotEraseHostOffset();
     testCompletedMoveSettlingPreservesOrigin();
+    testSettlingAfterStationarySampleKeepsOrigin();
     testReportedArrivalWaitsForStoppedFeedback();
     testDesiredScaleDoesNotCrossTargets();
     testExplicitAxisScaleSupersedesSimpleDeclaration();

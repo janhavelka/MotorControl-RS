@@ -239,6 +239,13 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   `bench_soak_wired.py` checks the relation of 1, 2 and 4 before its first group
   case and stops before any write with "an interlocked controller restart is
   required"; bench check on 4 December ([owner session](reports/2026-12-04_owner_session.md)).
+- [x] Wired soak on image `07b0f65` (14 December 2026): K1 case 14 `group_stop_fast`
+  flagged "drive 4 not reported stopped", and the rerun refused the return plan
+  `absolute_not_ready`. Cause: reads now arrive 27-85 ms after a group stop and
+  see the lagging speed word and one-increment post-stop settling. Fixed in the
+  harness (`stopped_states` per member) and the firmware (settling baseline at the
+  first stationary sample for members and the selected axis), with native
+  regressions ([report](reports/2026-12-14_group_stop_settling.md)).
 
 ### Period B-D complexity review
 
