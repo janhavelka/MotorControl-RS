@@ -592,11 +592,11 @@
         {"source_id": "TL-USER", "pdf_page": 11}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Reviewed isolated whole words. Bits 1/2 accompany position start. Reserved bits and mixed action priorities excluded.",
-      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "behavior": "Every documented bit is sent only as a named isolated word: position start 1/3/5/7 (bits 1 and 2 only with bit 0), JOG 8, home 16, stop 32 and emergency stop 64 (position_start, jog_start, home_start, normal_stop, emergency_stop, all implemented). Stage 12: no word-level write is offered. The codec ACTION class refuses 0, combined bits and bits 7..15.",
+      "activation": "A zero or combined write needs effects the sources do not give: whether writing 0 or clearing bit 3 ends JOG, whether bits 3/5/6 latch, the internal rearm of bits 0/4 and the priority of combined bits (TL-D05, TL-D06). Needs fixture evidence; no write is sent until then.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
-      "api_plan": "Explicit native actions",
-      "availability": "NOT_STARTED",
+      "api_plan": "No word-level API; the named control actions cover each documented bit",
+      "availability": "UNRESOLVED",
       "implementation": "NOT_IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D05", "TL-D06"]
@@ -611,11 +611,11 @@
         {"source_id": "TL-EX", "pdf_page": 12}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Named whole-word opcodes 0x0100-0x0600. 0x0000 documented ineffective and excluded.",
-      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
+      "behavior": "Each documented opcode is its own named operation: save 0x0200, clear alarm 0x0300, clear position 0x0400, enable 0x0500 and release 0x0600 are implemented; factory restore 0x0100 is UNSUPPORTED. 0x0000 is documented as ineffective and no other value is documented. Stage 12: no word-level opcode write is offered; the codec ACTION class admits the six documented opcodes only.",
+      "activation": "Nothing documented remains at word level. Factory restore needs its restored set, route after restore and restart rule (see factory_restore).",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
-      "api_plan": "Explicit native auxiliary operations",
-      "availability": "NOT_STARTED",
+      "api_plan": "No word-level API; the named auxiliary operations cover each documented opcode",
+      "availability": "UNSUPPORTED",
       "implementation": "NOT_IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D10", "TL-D11"]
@@ -1014,12 +1014,12 @@
       "sources": [
         {"source_id": "TL-USER", "pdf_page": 23}
       ],
-      "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Blink counts 1-5 in five-second groups. Codes 4-5 are resettable per LED table.",
-      "activation": "Requires applicable physical fixture and independently observed wiring or state.",
+      "read_effect": "No serial readback: the LED is not a register.",
+      "behavior": "Blink counts 1-5 per five seconds: 1 overcurrent, 2 overvoltage and 3 undervoltage reset by restart; 4 memory read/write error and 5 position deviation resettable. No serial word reads or sets the LED. Stage 12: UNSUPPORTED as a serial operation. The serial path is alarm_code (0x0005, codes 1-3 tabulated) and clear_alarm.",
+      "activation": "Observing the LED needs a person or camera at a fixture. How blink counts relate to alarm word values (TL-D10) needs induced faults on a fixture; no code maps them.",
       "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
-      "api_plan": "alarm led",
-      "availability": "NOT_STARTED",
+      "api_plan": "No serial API; the LED is observed externally",
+      "availability": "UNSUPPORTED",
       "implementation": "NOT_IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D10"]
@@ -1228,7 +1228,7 @@
         {"source_id": "TL-USER", "pdf_page": 15},
         {"source_id": "TL-USER", "pdf_page": 19}
       ],
-      "reviewed": "Position and home start without prior clear. Internal rearm, repeated busy start and combined control priority unqualified.",
+      "reviewed": "Position and home start without prior clear. Internal rearm, repeated busy start and combined control priority unqualified. Stage 12: control_word stays UNRESOLVED; only the named isolated words are sent.",
       "qualification": "OPEN"
     },
     "TL-D06": {
@@ -1237,7 +1237,7 @@
         {"source_id": "TL-USER", "pdf_page": 11},
         {"source_id": "TL-USER", "pdf_page": 19}
       ],
-      "reviewed": "Separate normal and emergency stop bits. Ramp, torque retention, JOG-clear effect and action latching need applicable evidence.",
+      "reviewed": "Separate normal and emergency stop bits. Ramp, torque retention, JOG-clear effect and action latching need applicable evidence. Stage 12: no zero or JOG-clear write is sent; JOG ends with the stop word.",
       "qualification": "OPEN"
     },
     "TL-D07": {
@@ -1280,7 +1280,7 @@
         {"source_id": "TL-USER", "pdf_page": 19},
         {"source_id": "TL-USER", "pdf_page": 23}
       ],
-      "reviewed": "Alarm codes 1-3 differ from LED counts. Clear acknowledgement does not independently prove a fault removed.",
+      "reviewed": "Alarm codes 1-3 differ from LED counts. Clear acknowledgement does not independently prove a fault removed. Stage 12: alarm_led UNSUPPORTED (no serial word); blink counts are not mapped to alarm codes.",
       "qualification": "OPEN"
     },
     "TL-D11": {

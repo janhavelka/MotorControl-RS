@@ -3,6 +3,12 @@
 Follow the [execution contract](execution_contract.md). Audit all stage handoffs,
 actual code/callers/tests and outstanding TL-D issues before choosing a test subset.
 
+Status: software closeout done 14 December 2026 under owner decision D23
+([report](../../reports/2026-12-14_tl57_12_software_closeout.md)). Item 1 is
+done; item 2 is the lead's exact-commit CI. Items 3-6 are NOT RUN: no TL57
+fixture exists and the COM13 ESS bench is not one. This prompt stays active
+until a fixture is identified.
+
 1. Reconcile every native operation/register family against callable typed API,
    CLI, failure tests and guards. Distinguish complete implementation from unresolved
    factory domains, external-trigger paths and unsupported model/revision features.
@@ -31,7 +37,7 @@ Archive only completed prompt work. Release publication and FieldCore integratio
 remain subject to their existing workflows and separately authorized scope; no
 automatic tag, release, broad family support or hardware-complete claim follows.
 
-Review the eleven questions in the reference under their actual fixture gates;
+Review the fixture questions in the reference under their actual fixture gates;
 they are not a blanket admission checklist for unrelated operations. Record
 native status evidence separately from checked target arrival. Confirm shared
 helpers and per-stage API/CLI routes were implemented before duplicate contexts

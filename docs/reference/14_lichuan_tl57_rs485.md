@@ -2,10 +2,12 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Stages 01-10 are software complete (codecs, probe, reads, actions, finite
+**Stages 01-11 are software complete (codecs, probe, reads, actions, finite
 positioning, finite JOG and velocity, stored path configuration, homing and
-soft limits, I/O, direction and subdivision settings, serial commissioning and
-save); stages 11-12 are not started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
+soft limits, I/O, direction and subdivision settings, serial commissioning,
+save and the bounded scan). The stage 12 software closeout is done
+([report](../reports/2026-12-14_tl57_12_software_closeout.md)); its physical
+items stay open. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The
@@ -384,6 +386,15 @@ policy excludes zero action words, combined unrelated bits and factory setters,
 including `0x0100`. Read-only position `0x0008/09` is the 21st typed pair and
 stays outside the 20 writable pairs.
 
+Stage 12 closeout: no word-level control or auxiliary API exists. Each
+documented control bit and auxiliary opcode is reached only through its named
+operation. The `control_word` row stays UNRESOLVED: a zero or combined write
+needs the JOG-clear, latch, rearm and bit-priority behavior that TL-D05 and
+TL-D06 leave open. The `auxiliary_word` row is UNSUPPORTED at word level:
+`0x0000` is documented as ineffective and every other documented opcode has its
+own row. The alarm LED (TL-USER p. 23) has no serial word and is UNSUPPORTED;
+the serial path is the alarm word `0x0005` and `clear_alarm`.
+
 V50/V51 at `0x00B0/2` are published FC10 speed-plus-ramp examples, not a pair.
 They remain wire-shape/CRC fixtures but are excluded by the initial pair-only
 FC10 policy. Typed speed fields use FC06. `0x0033/6` is also excluded by host
@@ -601,7 +612,9 @@ An urgent TL57 stop preempts a scan only at its original tuple.
 The [operation ledger](lichuan_tl57_rs485_operations.json) is the TL57 API/CLI
 inventory: each implemented operation names its header, public symbols and
 test, and `scripts/check_tl57_operations.py` requires the installed public
-functions to equal the ledger's symbols. Model and firmware assumptions: the
+functions to equal the ledger's symbols. After the stage 12 closeout the 50
+operations are 37 implemented, 6 unresolved and 7 unsupported; the checker
+refuses `NOT_STARTED`. All 50 stay hardware NOT_TESTED. Model and firmware assumptions: the
 profile follows the TL-USER, TL-OP and TL-EX texts for TLO57R/TLC57R-36V RS485
 drives. No reply identifies the model or firmware, so nothing is gated on
 them. The caller declares the variant (encoderless TLO or encoder

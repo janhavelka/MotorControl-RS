@@ -1435,11 +1435,14 @@ more drives (now addresses 1, 2 and 4, star wiring).
   six RS485 model candidates. This completes research preparation only.
 - [x] Freeze [TL57 Stage 01 evidence and host policy](prompts/lichuan_tl57_rs485/progress.md#stage-01-handoff).
   Cover every source word and record the restricted codec classes and unresolved operations.
-- [ ] Implement the TL57-R profile with independent device policy and the shared
+- [x] Implement the TL57-R profile with independent device policy and the shared
   application seam, following its revised stages and
   [TL-D01..TL-D15 evidence issues](reference/14_lichuan_tl57_rs485.md).
   Preserve the high-word-first signed targets, control-bit semantics, external
   path trigger restrictions and unresolved version/I/O/timing distinctions.
+  Software done through stages 01-11 and the stage 12 closeout (14 December
+  2026): every documented operation is implemented, unresolved with its missing
+  evidence named, or unsupported. Hardware NOT RUN.
 - [ ] Identify and qualify an actual TL57 model/firmware/fixture; no TL57
   communication, motion, I/O, restart or persistence test has been performed.
 - [x] [Audit both Lichuan promptsets against original manuals and current code](reports/2026-10-23_lichuan_promptset_audit.md).
@@ -1484,13 +1487,35 @@ more drives (now addresses 1, 2 and 4, star wiring).
   in software: one address, format or baud word per change with switch, vacancy and route-back declarations,
   written once at the active route after a `SERIAL_SOURCE` check, then a bounded transition of at most four check
   reads at the before or requested route; save `0x004F = 0x0200` with a configuration backup and UNVERIFIED
-  durability. Factory restore is refused before any write. Hardware NOT RUN. Commit `5a9a794`, exact-commit CI
-  pending.
+  durability. Factory restore is refused before any write. Hardware NOT RUN. Commit `5a9a794`, CI 49379531677
+  PASS.
 - [x] Deliver [bounded TL57 scanning and integration](prompts/lichuan_tl57_rs485/progress.md#stage-11-handoff)
   in software: `discover profile lichuan_tl57_rs485` runs the `0x0001/1` probe at up to four declared tuples with
   its own request, validator and finding slots, reports the raw version word only and restores the host tuple.
   `manufacturer lichuan` is refused as ambiguous. Arduino and IDF share the route; the Python client checks
-  TL57 scan evidence. Hardware NOT RUN. Exact-commit CI pending.
+  TL57 scan evidence. Hardware NOT RUN. Commit `9cc1c77`, CI pending.
+- [x] TL57 stage 12 software closeout. Done 14 December 2026 without hardware (D23):
+  [report](reports/2026-12-14_tl57_12_software_closeout.md). 50 operations (37 implemented,
+  6 unresolved, 7 unsupported, none unstarted), 36 with a console route, 0 hardware tested;
+  no missing code that software alone can add. `control_word` is UNRESOLVED (zero and
+  combined writes, TL-D05/TL-D06); `auxiliary_word` and `alarm_led` are UNSUPPORTED. The
+  operations checker now refuses `NOT_STARTED`. TL-D01..TL-D15 open.
+- [ ] TL57 stage 12 physical items 3-6
+  ([stage 12](prompts/lichuan_tl57_rs485/12_qualification_and_release.md)): fixture identity
+  (nameplate, options, firmware, tuple, I/O assignments, load state, stop and restoration
+  contract); non-changing reads first; enable, release and power-up bit 4; normal and
+  emergency stop ramps and holding; small finite positive and negative moves with scale,
+  tolerance and fresh completion evidence; ignore-mode busy reply; homed state over restart;
+  pair coherence and write activation; word-level zero or combined control writes; failure
+  reproduction with competing-cause diagnostics. Reference questions 1-7 plus the gated items
+  below. Needs an identified TL57 fixture; deferred with the 11 December hardware direction.
+  NOT RUN.
+- [ ] TL57 minor cleanup found in the stage 12 closeout: the local `failure()` helper is
+  repeated in five profile sources and the FC03/FC06/FC10 step builds in position, homing and
+  settings are similar (LC57BK shares them in `StepFrame.h`); the scan's per-profile finding
+  arrays could share storage; the ledger's top-level `evidence_status` still reads
+  `NOT_IMPLEMENTED` as the research default; the `tl57 velocity` alias of `tl57 jog`
+  has no console test case of its own. No behavior change needed.
 - [ ] Qualify TL57 serial commissioning and save on an identified fixture with owner restarts: when a written
   address, format or baud takes effect, which route acknowledges it, whether a restart or save is needed, how
   SW1..SW5 override the stored words, stored address 0 and 248..254; save completion, duration and reply timing,

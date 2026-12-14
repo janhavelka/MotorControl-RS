@@ -12,9 +12,9 @@
 | 07 | SOFTWARE COMPLETE (`07b0f65`, CI 49340665826 PASS) | NOT RUN |
 | 08 | SOFTWARE COMPLETE (`1abafb8`, CI 49357496727 PASS) | NOT RUN |
 | 09 | SOFTWARE COMPLETE (`cf6d74f`, CI 49366334002 PASS) | NOT RUN |
-| 10 | SOFTWARE COMPLETE (`5a9a794`, CI pending) | NOT RUN |
-| 11 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
-| 12 | NOT STARTED | NOT RUN |
+| 10 | SOFTWARE COMPLETE (`5a9a794`, CI 49379531677 PASS) | NOT RUN |
+| 11 | SOFTWARE COMPLETE (`9cc1c77`, CI pending) | NOT RUN |
+| 12 | SOFTWARE CLOSEOUT DONE (CI pending) | NOT RUN (items 3-6; no TL57 fixture) |
 
 ## Stage 01 handoff
 
@@ -990,3 +990,65 @@ and both framework consumers; firmware images and target memory were not
 built or measured here. The per-profile finding arrays could share storage,
 since a scan runs one profile. Do not send TL57 frames to the COM13 ESS bench
 (D23); without a TL57 fixture, record all physical work as NOT RUN.
+
+## Stage 12 handoff
+
+Recorded on 14 December 2026 under owner decision D23: software only, no
+fixture, no COM port opened, no firmware built or flashed. The work is
+based on `9cc1c77` (stage 11) and was uncommitted at handoff; the lead
+commits it and runs exact-commit CI. Stage 11 moved to the archive first. The
+[closeout report](../../reports/2026-12-14_tl57_12_software_closeout.md)
+holds the operation matrix, reconciliation, reuse audit and fixture gates.
+
+Inspected: the operation ledger and its checker, the ten installed TL57
+headers and their sources, the console dispatch in `Tl57Console.cpp`, the
+CLI contract, CMake test registration, `tl57_codec_test` (the exhaustive
+`0x004E`/`0x004F` value check), the TL-USER alarm LED table (p. 23) and every
+stage handoff above.
+
+Item 1, reconciliation:
+
+- The three NOT_STARTED rows were closed without new code: `control_word`
+  UNRESOLVED (zero and combined writes need JOG-clear, latch, rearm and
+  bit-priority evidence, TL-D05/TL-D06), `auxiliary_word` UNSUPPORTED at word
+  level (every documented opcode has its own row; `0x0000` is documented as
+  ineffective), `alarm_led` UNSUPPORTED (no serial word; TL-D10).
+- Ledger: 37 implemented, 6 unresolved, 7 unsupported (before: 37, 3 not
+  started, 5, 5). All 50 stay `hardware: NOT_TESTED`. 203 register rows: 176
+  implemented, 26 unresolved, 1 unsupported. 76 public functions in 10 headers
+  match the ledger; 36 of the 37 implemented operations have a console route
+  (`wire_codec` is the raw codec).
+- `check_tl57_operations.py` now refuses `NOT_STARTED`;
+  `lichuan_reference_test.py` checks the new counts, the three dispositions
+  and that refusal. TL-D05, TL-D06 and TL-D10 record the stage 12 decision;
+  all 15 TL-D items stay OPEN.
+- No API, console or behavior change. No ESS or LC57BK file changed.
+
+Item 2: local checks below. Exact-commit CI, the package and both framework
+consumers, and firmware builds belong to the lead.
+
+Items 3-6: **NOT RUN**. No TL57 fixture exists and the COM13 ESS bench is
+not one (D23). The fixture questions are mapped to their gates in the report.
+
+Local results: native CMake/Ninja Release build in `build/tl57_12_native`
+(WinLibs GCC 15.1.0, CI configure options) with no new warning; the only
+warning is the existing `-Warray-bounds` note in `test/traffic_test.cpp`.
+`ctest` 175/175 passed. Passed: `tl57_console_parity_test.py` with the four
+fixtures, `lichuan_reference_test.py` (40 tests), `check_tl57_operations.py`,
+`prepare_lichuan_tl57_references.py --check`, `check_repository.py`,
+`check_promptset.py`, `generate_ess_registers.py --check` and
+`verify.check_inventory` on the CTest listing. Not run: `verify.py` package
+and consumer builds, Arduino and ESP-IDF firmware builds, remote CI. No code
+changed, so the firmware images are those of `9cc1c77`.
+
+Minor open items (backlog): the local `failure()` helper in five sources and
+the similar step builds in position, homing and settings; the scan's
+per-profile finding arrays could share storage; the ledger's top-level
+`evidence_status` reads `NOT_IMPLEMENTED` as the research default; the
+`tl57 velocity` alias of `tl57 jog` has no console test case of its own.
+
+Deviations: no refactor; the checker refuses `NOT_STARTED`; prompt 12 stays
+active for its physical items, with a status line, and its question count
+now points to the reference's 20 questions; stale TL57 status in the top
+README, `docs/README.md`, the prompt index, the archive index and the
+reference 14 header was updated.

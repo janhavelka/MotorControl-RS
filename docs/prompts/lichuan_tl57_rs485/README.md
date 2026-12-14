@@ -1,14 +1,15 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-**Stages 01 to 10 are software complete and archived; stage 10 exact-commit
-CI is pending. Stage 11 software is complete; its exact-commit CI and
-archiving are pending.** The checked codec,
+**Stages 01 to 11 are software complete and archived; stage 11
+(`9cc1c77`) exact-commit CI is pending.** The checked codec,
 ordinary responder probe, bounded scan, typed observations, explicit actions,
 finite signed moves, finite JOG, stored path configuration, homing, soft
 limits, I/O, direction and subdivision settings, serial commissioning and save
-are available; factory restore is refused. Stage 12 is NOT STARTED.
-Hardware is NOT TESTED and no TL57 fixture has been identified.
-See the [stage handoff](progress.md).
+are available; factory restore is refused. The stage 12 software closeout is
+done ([report](../../reports/2026-12-14_tl57_12_software_closeout.md)): 37
+operations implemented, 6 unresolved, 7 unsupported, none unstarted. Its
+physical items stay open. Hardware is NOT TESTED and no TL57 fixture has been
+identified. See the [stage handoff](progress.md).
 
 Add a distinct TL57-R profile to the existing **MotorControl-RS** package.
 The scope is TLO57R-36V-1/-2/-3 and TLC57R-36V-1/-2/-3 from the requested
@@ -40,8 +41,8 @@ existing branch.
 | 08 | [Homing and limits](../../archive/prompts/lichuan_tl57_rs485/08_homing_and_limits.md) | 04/05/07; method-specific prerequisites and origin effects. Software complete; hardware NOT RUN |
 | 09 | [I/O and native settings](../../archive/prompts/lichuan_tl57_rs485/09_io_and_settings.md) | 03/07; reviewed exact values; unresolved tuning stays guarded. Software complete; hardware NOT RUN |
 | 10 | [Communication and persistence](../../archive/prompts/lichuan_tl57_rs485/10_commissioning_and_persistence.md) | 03/04/07/09; backup/activation/uncertainty; restart qualification separate. Software complete; hardware NOT RUN |
-| 11 | [Shared console and profile integration](11_console_and_integration.md) | Landed supported stages; same API on Arduino/IDF. Software complete; hardware NOT RUN |
-| 12 | [Qualification and release scope](12_qualification_and_release.md) | Exact fixture/firmware and all retained implementation evidence |
+| 11 | [Shared console and profile integration](../../archive/prompts/lichuan_tl57_rs485/11_console_and_integration.md) | Landed supported stages; same API on Arduino/IDF. Software complete; hardware NOT RUN |
+| 12 | [Qualification and release scope](12_qualification_and_release.md) | Exact fixture/firmware and all retained implementation evidence. Software closeout done 14 December 2026; physical items open, need a TL57 fixture |
 
 Independently implementable work may continue when an unrelated operation is
 evidence-gated. A guard is not implementation completion. The per-stage handoff

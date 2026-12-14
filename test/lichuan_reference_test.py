@@ -471,7 +471,18 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 37, "NOT_STARTED": 3, "UNRESOLVED": 5, "UNSUPPORTED": 5})
+                         {"IMPLEMENTED": 37, "UNRESOLVED": 6, "UNSUPPORTED": 7})
+        # Stage 12 closeout: the word-level and LED rows have explicit dispositions.
+        closed = {o["id"]: o for o in self.ledger["operations"]
+                  if o["id"] in ("control_word", "auxiliary_word", "alarm_led")}
+        self.assertEqual({k: (o["availability"], o["hardware"], "api" in o) for k, o in closed.items()},
+                         {"control_word": ("UNRESOLVED", "NOT_TESTED", False),
+                          "auxiliary_word": ("UNSUPPORTED", "NOT_TESTED", False),
+                          "alarm_led": ("UNSUPPORTED", "NOT_TESTED", False)})
+        for operation in closed.values():
+            with self.subTest(operation=operation["id"]), patch.dict(operation, availability="NOT_STARTED"):
+                with self.assertRaises(ValueError):
+                    self.check(self.ledger)
         scan = next(o for o in self.ledger["operations"] if o["id"] == "bounded_scan")
         self.assertEqual((scan["stage"], scan["availability"], scan["hardware"], scan["api"]["test"]),
                          ("11", "IMPLEMENTED", "NOT_TESTED", "test/tl57_scan_test.cpp"))

@@ -142,6 +142,14 @@
   and cancel functions. No behavior change; console transcripts are unchanged.
   The LC57 binding test now also covers a stale read binding and a missing
   owner declaration, and the homing test pins the first DETECT poll interval.
+- TL57 stage 12 software closeout, without hardware (D23): the
+  [report](docs/reports/2026-12-14_tl57_12_software_closeout.md) matches the
+  operation ledger with the callable API, console routes and tests. The last
+  three unstarted rows are closed: `control_word` UNRESOLVED (zero and combined
+  writes undocumented), `auxiliary_word` and `alarm_led` UNSUPPORTED. The ledger
+  is 37 implemented, 6 unresolved and 7 unsupported, and
+  `scripts/check_tl57_operations.py` now refuses `NOT_STARTED`. No API or
+  console change. No TL57 hardware was tested; physical qualification stays open.
 
 ### Fixed
 

@@ -17,7 +17,7 @@ remain separately indexed.
 | Standalone 06, 07, 10 and 11 | Superseded by the wired bench set: [06 I/O and tuning](prompts/standalone/06_io_and_tuning.md), [07 drive failures](prompts/standalone/07_drive_failures.md), [10 faults and persistence](prompts/standalone/10_faults_and_persistence.md), [11 USB and overnight](prompts/standalone/11_usb_and_overnight.md). |
 | [Lichuan shared prerequisites](prompts/lichuan_shared/README.md) | Both stages complete; LC57BK and TL57 stage 02b landed and extended the shared route. |
 | [LC57BK stages 01-11](prompts/lichuan_lc57bk_rs485/01_evidence_and_coverage.md) | Software complete; handoffs in the active set's [progress](../prompts/lichuan_lc57bk_rs485/progress.md). The 2 November [audit](prompts/lichuan_lc57bk_rs485/audit.md) and its [dispositions](prompts/lichuan_lc57bk_rs485/audit_application.md) are archived with them. 12A and 12B stay active. |
-| [TL57 stages 01-06](prompts/lichuan_tl57_rs485/01_evidence_and_coverage.md) | Software complete; handoffs in the active set's [progress](../prompts/lichuan_tl57_rs485/progress.md). 07-12 stay active. |
+| [TL57 stages 01-11](prompts/lichuan_tl57_rs485/01_evidence_and_coverage.md) | Software complete; handoffs in the active set's [progress](../prompts/lichuan_tl57_rs485/progress.md). 12 stays active for its physical items. |
 | [Standalone 02 candidate/archive staging](prompts/standalone/02_profile_staging.md) | Completed software instructions. [Implementation](../reports/2026-11-15_standalone_02_profile_staging.md) and [later audit/bench evidence](../reports/2026-11-16_multi_drive_04_09_audit.md); the full standalone 14 regression remains separate. |
 | [Standalone 16 evidence/qualification](prompts/standalone/16_evidence_qualification.md) | Completed software instructions. [Implementation, retained failures and exact-commit verification](../reports/2026-11-15_standalone_16_evidence_qualification.md); physical/source limits remain separate. |
 | [Standalone 15 stop/recovery](prompts/standalone/15_stop_recovery.md) | Completed software instructions. [Implementation and exact-commit verification](../reports/2026-11-15_standalone_15_stop_recovery.md); new bench checks remain separate. |
@@ -70,6 +70,10 @@ clones. Current source navigation lives in the [source map](../source_map.md).
 - On 10 December 2026 the completed standalone 17 and 18 moved here during the
   [standalone closeout](../reports/2026-12-10_standalone_closeout.md); their
   links were rebased and their wording is unchanged.
+- TL57 07-11 moved here on 14 December 2026 as each stage's software
+  completed; 11 moved during the
+  [stage 12 software closeout](../reports/2026-12-14_tl57_12_software_closeout.md).
+  Their links were rebased and their wording is unchanged.
 - The finished ESS software prompts and duplicate planning files were removed
   on 4 November. The [final audit](../reports/2026-11-02_ess_final_audit.md), dated
   reports and maintained guides retain useful evidence and contracts. Git commit

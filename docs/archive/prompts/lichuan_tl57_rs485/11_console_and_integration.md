@@ -1,6 +1,6 @@
 # 11 — Integrate supported TL57 behavior into ordinary firmware
 
-Follow the [execution contract](execution_contract.md). Integrate only landed,
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Integrate only landed,
 reviewed operations; unresolved stages remain explicitly unavailable.
 
 1. Inspect current common types/dispatch, installed/source consumers, Arduino/IDF

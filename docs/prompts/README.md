@@ -11,7 +11,7 @@ in the [archive](../archive/README.md).
 | [ESS multi-drive](ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded; all [archived](../archive/prompts/ess_multi_drive/README.md) | Broadcast only: 07 waits for its trial route; 03 is NOT APPLICABLE while broadcast is NO-GO |
 | [Lichuan shared integration](../archive/prompts/lichuan_shared/README.md) | Both stages complete; archived | None |
 | [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | 01-11 SOFTWARE COMPLETE; archived. 12B software closeout done 14 December 2026 | 12A first contact and the 12B physical items need a Lichuan fixture; NOT RUN |
-| [Lichuan TLO57R / TLC57R](lichuan_tl57_rs485/README.md) | 01-06 SOFTWARE COMPLETE; archived | 07-12 NOT STARTED; no TL57 fixture |
+| [Lichuan TLO57R / TLC57R](lichuan_tl57_rs485/README.md) | 01-11 SOFTWARE COMPLETE; archived (CI for 11 pending). 12 software closeout done 14 December 2026 | 12 physical items need a TL57 fixture; NOT RUN |
 
 ## Working rules
 

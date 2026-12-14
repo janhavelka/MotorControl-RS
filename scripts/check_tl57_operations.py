@@ -60,7 +60,9 @@ FIELD_COLUMNS = [
     "definition", "pair_start", "pair_order", "access_evidence", "default", "semantic_sources", "default_sources",
     "allowed_values", "documented_values",
 ]
-STATES = {"NOT_STARTED", "UNSUPPORTED", "UNRESOLVED"}
+# Stage 12 closeout: every operation without an API is unresolved (missing
+# evidence named) or unsupported; NOT_STARTED is no longer accepted.
+STATES = {"UNSUPPORTED", "UNRESOLVED"}
 ACCESSES = {"READ", "CONFIG", "RAW_ONLY", "COMMISSIONING", "OUTPUT", "ACTION", "EXTERNAL", "GUARDED", "HOST"}
 ACTIONS = {
     "position_start": (78, [1, 3, 5, 7]), "jog_start": (78, [8]), "home_start": (78, [16]),
@@ -142,7 +144,7 @@ def check_operations(ledger, registers, vectors, by_id, issues):
         else:
             check_research_status(operation)
             if "api" in operation:
-                raise ValueError(f"unstarted operation claims an installed API: {id_}")
+                raise ValueError(f"unimplemented operation claims an installed API: {id_}")
         if not all(has_text(operation[key]) for key in ("api_plan", "read_effect", "behavior", "activation", "failure_evidence")):
             raise ValueError(f"missing operation semantics: {id_}")
         # Each guarded factory word names its own missing evidence.

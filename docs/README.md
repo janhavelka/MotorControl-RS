@@ -125,10 +125,13 @@ The subdirectories have distinct purposes:
 - [Lichuan TLO57R / TLC57R evidence](reference/14_lichuan_tl57_rs485.md),
   [original manuals](vendor/lichuan_tl57_rs485/README.md) and
   [separate promptset](prompts/lichuan_tl57_rs485/README.md):
-  the L-type RS485 family has independent protocol policy. Stages 01-06 cover
-  the codecs, probe, reads, actions, finite positioning and finite JOG and
-  velocity in host tests. Stages 07-12 and physical qualification are not
-  started.
+  the L-type RS485 family has independent protocol policy. Stages 01-11 cover
+  the codecs, probe, reads, actions, finite positioning, finite JOG and
+  velocity, stored paths, homing and limits, I/O and settings, serial
+  commissioning, save and the bounded scan in host tests. The stage 12
+  [software closeout](reports/2026-12-14_tl57_12_software_closeout.md) is
+  done; its physical items need a TL57 fixture. No TL57 hardware has been
+  tested.
 - [Development archive](archive/README.md): completed prompts, superseded drafts,
   implementation/audit reports, candidate artifacts and the historical bench ledger.
 
