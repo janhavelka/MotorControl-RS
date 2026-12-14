@@ -246,6 +246,10 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   harness (`stopped_states` per member) and the firmware (settling baseline at the
   first stationary sample for members and the selected axis), with native
   regressions ([report](reports/2026-12-14_group_stop_settling.md)).
+  The K1 soak on image `1abafb8` then stopped at case 12 `group_absolute_sequential`
+  with `reference_not_ready`: after a completed plan the last member's speed word
+  is still nonzero 110 ms later. Harness fix: wait for stationary reads after a
+  completed plan; rerun 16/16 cases passed.
 
 ### Period B-D complexity review
 

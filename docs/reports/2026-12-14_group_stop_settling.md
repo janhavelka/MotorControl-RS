@@ -12,7 +12,8 @@ host-side gaps. The first read after a group stop now arrives 27 to 85 ms after
 the stop ends. It arrived 97 to 269 ms after on images F to I, and 106 to 218 ms
 after in the 10 December soak. Both failures are fixed at their cause, one in
 the test harness and one in the firmware. No timeout was changed and nothing is
-retried.
+retried. The overnight soak that followed stopped on the same lag after a
+completed plan; the harness now waits for it there too (section 3).
 
 ## 1. Harness: a stop check that ended on one member's settling
 
@@ -92,6 +93,48 @@ regressions:
   -1 keep, +2 revokes; +1 revokes without the fix). The simple commands' RAM zero
   already ignores feedback changes.
 
+## 3. Harness: a reference from a sample before the speed word reached 0
+
+The overnight K1 soak `2026-12-14_wb20_k1night` on image `1abafb8` (this fix
+plus TL57 stage 08) stopped at its 12th case, `group_absolute_sequential`. The
+plan to 2000/-1500/500 completed with every member's completion observed. The
+end read and the next plan's read came 19 and 63 ms after the plan finished.
+The harness then asked for drive 1's reference, and the firmware refused it
+`reference_not_ready`. The group read output has no speed word, so the soak
+record cannot show the cause.
+
+Deliberate rerun `2026-12-14_refready/raw1`: the same console sequence for
+eight plans with `debug raw`, so every state reply's speed word is copied.
+Drive 1, which has the longest move and finishes last, read with RUNNING clear
+and in-position set:
+
+| Plan | ~50 ms after | ~110 ms after | Reference | ~300 ms after |
+| ---: | ---: | ---: | --- | ---: |
+| 1 | 41 | 1 | refused | 0 |
+| 2 | -44 | -2 | refused | 0 |
+| 3 | 2 | 2 | refused | 0 |
+| 4 | -5 | -5 | refused | 0 |
+| 5 | 46 | 3 | refused | 0 |
+| 6 | -46 | 0 (550 ms, host pause) | admitted | |
+| 7 | 6 | 6 | refused | 0 |
+
+Drives 2 and 4 read speed 0 every time. Each refused reference was admitted
+from the read 0.9 s after the plan. The firmware is right: a reference needs a
+stationary sample, and speed 0 is part of that rule. The harness asked too
+early. It only waited for stationary reads after a stop.
+
+Fix (`scripts/bench_multi.py`): after a plan, `submit` runs the same
+`stopped_states` wait as after a stop. After a completed plan,
+`require_stationary` ends the case if a member's last sample is not RUNNING
+clear with speed 0 within the 2 s limit. `test/bench_multi_test.py` replays
+plan 1 and a held speed word.
+
+Rerun `2026-12-14_wb20_refready` (smoke, `--only` the four group plan cases,
+controller restarted first): 16/16 completed (5 absolute sequential, 2 absolute
+staged, 5 relative sequential, 4 relative staged), 0 anomalies, session PASS.
+The wait saw 15 nonzero speed samples on drive 1 (1 to 51 counts either
+way). All of them cleared before the reference.
+
 ## Verification
 
 Commit `3864f98`:
@@ -110,12 +153,18 @@ Commit `3864f98`:
 - Ending state `2026-12-14_wb21_settleend`: 573 values compared, 0 differ,
   0 unknown.
 
-The K1 soak was not repeated on this image. It runs on the next image, which
-also carries TL57 stage 08 (separate record).
+Image `1abafb8` (this fix plus TL57 stage 08, Arduino SHA-256
+`79614B34…1D566C`): the same short regression passed, with 573/573 equal
+(`2026-12-14_wb21_tl57img`) before the overnight K1 soak. That soak stopped at
+case 12 (section 3). The harness fix and its rerun are in section 3. The
+overnight K1 soak restarts with the fixed harness and has its own record.
 
 Evidence: [2026-12-14_group_stop_settling_evidence.zip](2026-12-14_group_stop_settling_evidence.zip)
 (K1 run, both reruns, the regression, the ending state and the group-stop
-analysis; flash images left out).
+analysis; flash images left out) and
+[2026-12-14_reference_wait_evidence.zip](2026-12-14_reference_wait_evidence.zip)
+(the overnight run to case 12, the `debug raw` rerun with its script, the
+16-case rerun and the regression on `1abafb8`).
 
 ## Not measured
 

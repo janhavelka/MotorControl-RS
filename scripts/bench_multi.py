@@ -432,6 +432,9 @@ def submit(live, intents, mode, label, *, stop=None):
         if trial["stop_problems"]:
             end_on_uncertain_stop(live, trial["stop_problems"])
     else:
+        states = stopped_states(live)
+        if terminal.get("ok") is True:
+            require_stationary(states)
         _, positions = group_state(live)
         trial["end"] = positions
     trial["ok"] = terminal.get("ok") is True
@@ -447,10 +450,11 @@ def _near(a, b) -> bool:
 
 
 def stopped_states(live, limit_s=STOP_SETTLE_S) -> dict:
-    """Member states after a stop, each member judged on its own reads, at most
-    ``limit_s``. The speed word lags: with RUNNING clear it can stay nonzero,
-    decaying or held, for about 260 ms while the position does not move, and a
-    stopped drive can move one count (soak of 14 December 2026, case 14). A
+    """Member states after a stop or a completed plan, each member judged on
+    its own reads, at most ``limit_s``. The speed word lags: with RUNNING clear
+    it can stay nonzero, decaying or held, for about 260 ms while the position
+    does not move, and a stopped drive can move one count (soak of 14 December
+    2026, cases 12 and 14). A
     member is done after two reads in a row with RUNNING clear, speed 0 and
     positions within one count. A position more than one count from the
     member's first read is continued motion and ends the wait at once, so the
@@ -474,6 +478,18 @@ def stopped_states(live, limit_s=STOP_SETTLE_S) -> dict:
                 done.add(a)
         if len(done) == len(DRIVES) or time.monotonic() > deadline:
             return last
+
+
+def require_stationary(states: dict) -> None:
+    """After a completed plan, every member's last sample must be stationary.
+    The move terminal follows RUNNING; the speed word of the last member to
+    finish stays nonzero for 110 ms or more after it (soak of 14 December 2026,
+    case 12), and the application installs a reference only from a sample with
+    speed 0. ``stopped_states`` waits for that; a member still not stationary
+    at its limit ends the case."""
+    moving = [a for a in DRIVES if not states.get(a) or states[a]["motion"] & RUNNING_BIT or states[a]["speed"]]
+    if moving:
+        raise probe.BenchError("members %s not stationary %.1f s after the completed plan" % (moving, STOP_SETTLE_S))
 
 
 def member_states(live) -> dict:

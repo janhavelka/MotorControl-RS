@@ -172,6 +172,27 @@ class StoppedStatesTests(unittest.TestCase):
             states = multi.stopped_states(live, limit_s=2.0)
         self.assertEqual(states[1]["speed"], 33)
 
+    def test_completed_plan_waits_for_speed_zero(self):
+        """Soak 14 December 2026 case 12 rerun: after a completed sequential plan
+        drive 1 read speed 41, then 1, with RUNNING clear; the reference from that
+        sample was refused. The wait ends on two stationary reads per member."""
+        still = [(1, 0, 500)] * 4
+        live = self.live({1: [(1, 41, 25747), (1, 1, 25747), (1, 0, 25747), (1, 0, 25747)], 2: still, 4: still})
+        states = multi.stopped_states(live, limit_s=5.0)
+        multi.require_stationary(states)
+        self.assertEqual(states[1]["speed"], 0)
+
+    def test_completed_plan_with_a_held_speed_word_ends_the_case(self):
+        clock = [0.0]
+        def tick():
+            clock[0] += 0.5
+            return clock[0]
+        live = self.live({1: [(1, 6, 25747)] * 50, 2: [(1, 0, 500)] * 50, 4: [(1, 0, 500)] * 50})
+        with mock.patch.object(multi.time, "monotonic", tick):
+            states = multi.stopped_states(live, limit_s=2.0)
+        with self.assertRaisesRegex(multi.probe.BenchError, r"members \[1\] not stationary"):
+            multi.require_stationary(states)
+
 
 if __name__ == "__main__":
     unittest.main()
