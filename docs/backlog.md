@@ -1493,9 +1493,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   in software: `discover profile lichuan_tl57_rs485` runs the `0x0001/1` probe at up to four declared tuples with
   its own request, validator and finding slots, reports the raw version word only and restores the host tuple.
   `manufacturer lichuan` is refused as ambiguous. Arduino and IDF share the route; the Python client checks
-  TL57 scan evidence. Hardware NOT RUN. Commit `9cc1c77`, CI pending.
+  TL57 scan evidence. Hardware NOT RUN. Commit `9cc1c77`, CI 49389003821 PASS.
 - [x] TL57 stage 12 software closeout. Done 14 December 2026 without hardware (D23):
-  [report](reports/2026-12-14_tl57_12_software_closeout.md). 50 operations (37 implemented,
+  [report](reports/2026-12-14_tl57_12_software_closeout.md), commit `75dbda1`, CI 49391554244 PASS. 50 operations (37 implemented,
   6 unresolved, 7 unsupported, none unstarted), 36 with a console route, 0 hardware tested;
   no missing code that software alone can add. `control_word` is UNRESOLVED (zero and
   combined writes, TL-D05/TL-D06); `auxiliary_word` and `alarm_led` are UNSUPPORTED. The
