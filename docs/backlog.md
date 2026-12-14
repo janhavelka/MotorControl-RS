@@ -748,8 +748,9 @@ functional evidence; independent shaft calibration remains absent.
   Owner: this backlog. Done 14 December 2026: the reply stays `invalid` and
   adds `reason` (`wiring_unknown`, `assign_facts_required`, `_stale`,
   `_differ`), `purpose` `assign`, `read_first` and `terminal`
-  (`testConnectedTerminalNeedsAssignFacts`, `testIoSetNamesOutputTerminal`);
-  not run on the bench.
+  (`testConnectedTerminalNeedsAssignFacts`, `testIoSetNamesOutputTerminal`).
+  Bench on image `07b0f65`: `assign_facts_required` and `_differ` on x1 of
+  drive 1, no TX ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [ ] Distinguish supply transients from internal firmware failure in the
   reproduced reset-like loss of volatile settings (Q04). Wired bench 16 R3 was
   deferred (owner away, D15 item 3; it needs a power cycle and ideally a supply
@@ -797,10 +798,10 @@ functional evidence; independent shaft calibration remains absent.
   Owner: this backlog.
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
-- [x] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop. Done 14 December 2026: the witness needs alarm 5 and motion word exactly 28 (wired bench 15 and 16 G1), and an uncertain finite move among the open conflict's causes; a conflict left only by failed stops or other actions is refused `axis_conflict`. The measured order (uncertain move, then a failed `stop fast`) is still admitted. Tests: `testAlarmClearAgainstHistoricalConflict` (failed stop alone, alarm 1, motion 24 and 30 refused), `move_app_test`, `failedStopForRelease`. Not run on the bench.
+- [x] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop. Done 14 December 2026: the witness needs alarm 5 and motion word exactly 28 (wired bench 15 and 16 G1), and an uncertain finite move among the open conflict's causes; a conflict left only by failed stops or other actions is refused `axis_conflict`. The measured order (uncertain move, then a failed `stop fast`) is still admitted. Tests: `testAlarmClearAgainstHistoricalConflict` (failed stop alone, alarm 1, motion 24 and 30 refused), `move_app_test`, `failedStopForRelease`. Bench on image `07b0f65`: the G1 sequence on drive 4 is still admitted after the second fresh read ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64), backlog only: A2-F6 OFF/SHOW port results ignored on port-failure paths; A2-F2; A2-F5; A2-F12; A2-F14. A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion: wired case A13 PASS on image N ([owner session](reports/2026-12-04_owner_session.md)).
 - [x] Review F6 (wired bench 20 stage c): member mode and PT record publication now require the member's admission generation and operation-ID ordering (`record.memberGeneration`), tested with a DRIVE update between a member read's steps.
-- [x] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address. Done 14 December 2026 (D21): a stop to the selected axis, a `group set` member or a board-table address needs no checked reply; other actions and other addresses keep the gate. The stop is never replayed. The harness keeps its one-read fallback for older images and unconfigured addresses. Native test `stopToConfiguredAddressWithoutReply`; not run on the bench.
+- [x] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address. Done 14 December 2026 (D21): a stop to the selected axis, a `group set` member or a board-table address needs no checked reply; other actions and other addresses keep the gate. The stop is never replayed. The harness keeps its one-read fallback for older images and unconfigured addresses. Native test `stopToConfiguredAddressWithoutReply`. Bench on image `07b0f65`: stops to 2 and 4 right after boot accepted and observed; address 3 `unavailable` ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [ ] Wired bench 19 audit remainder: F6 the broadcast-trial route and read-only
   link check, built before the owner-return B/K runs; F9 G1 timing evidence and
   the G2 refusal cause in the verdicts; F8 document the counting points of the
@@ -983,7 +984,8 @@ functional evidence; independent shaft calibration remains absent.
   request frame and classification. `debug decoded` names the example
   (`exception_example`) on its TX and correlated RX; the decoder status and
   raw bytes are unchanged. Tests: `probe_console_test`, `console_text_test`,
-  `bench_probe_test`. Not run on the bench.
+  `bench_probe_test`. Bench on image `07b0f65`: `read-exception 3`, `5`, `6`
+  rc 0; the label appears only on the three example TX/RX pairs ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [x] Minor, from the [release compatibility check](reports/2026-12-10_release_compatibility.md):
   `caps` lists `factory_restore` under `persistence_operations` while the
   console refuses it before TX. Done 11 December 2026: only `save` is listed and
@@ -1101,7 +1103,8 @@ functional evidence; independent shaft calibration remains absent.
   `enable_settling`; `position-clear` names `not_selected`; the
   `bench_motion.py` motion phases state the relation from their own profile
   read (`test_motion_phases_state_the_start_speed_relation_before_the_move`).
-  Not run on the bench.
+  Bench on image `07b0f65`: `enable_settling` and `not_selected` named;
+  `forward` and `stop-normal` phases ok ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is

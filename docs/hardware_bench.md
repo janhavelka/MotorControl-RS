@@ -104,6 +104,14 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Configured stops and named refusals (14 December 2026, [report](reports/2026-12-14_d21_named_refusals_bench.md)):
+Arduino image `07b0f65` (SHA-256 `A8BD6229…7FD1B5`) is flashed. Writes: stops
+to 2 and 4, enable and two finite moves on drive 1 (profile restored), the G1
+deviation threshold and move on drive 4 (RAM, restored to 4000). No save or
+communication write. Ending state: baseline, 573/573 equal; drives 1, 2 and 4
+at addresses 1, 2 and 4, 115200 8N1, enabled, stopped and alarm-free; outputs
+off. A K1 soak on this image followed (separate record).
+
 Named home refusals (11 December 2026, [report](reports/2026-12-11_r13_home_refusals.md)):
 Arduino image `b9f35ac` (SHA-256 `06277B5D…7AE65A`) is flashed. Writes: none
 (reads, local home qualification statements, relay2 on X1 for a few seconds).
