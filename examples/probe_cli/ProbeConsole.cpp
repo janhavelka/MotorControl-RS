@@ -102,7 +102,7 @@ const Entry COMMANDS[] = {
     {"motion", Command::MOTION, "motion [write|stored]", "inspect_or_select_simple_motion_setup", false, "Choose setup policy: write parameters before start, or explicitly reuse stored parameters."},
     {"subdivision", Command::SUBDIVISION, "subdivision [INTEGER|options]", "typed_drive_subdivision_read_write_with_checked_readback", true, "Read or set motor subdivision (400..51200); options shows useful examples. Automatically checks stopped state and reads back the setting."},
     {"stepsperturn", Command::STEPS_PER_TURN, "stepsperturn POSITIVE_NUMBER", "host_command_scale_only_no_motor_settings", false, "Declare command steps per motor turn for angle conversion."},
-    {"discover", Command::DISCOVER, "discover [profile ess_rs|lichuan_lc57bk_rs485 | manufacturer stepperonline|lichuan] [addresses FIRST LAST] [tuple BAUD FORMAT] [query-ms 1..5000] [overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent] | discover inspect|cancel|restore|finish; max4 distinct tuples (past-silent: one),128bytes,22tokens with @ID; defaults selected endpoint/current tuple,query500ms,overall5000ms,requests16,results8,no identity,no retries; past-silent records zero-RX addresses, settles once per silence (one request) and ends needing recover, restore, finish", "bounded_nonchanging_queries_retained_findings_host_restoration", true, "Find responding drives within explicit address, serial and time limits. LC57BK scans read subdivision only and use 9600/19200/38400 8N1."},
+    {"discover", Command::DISCOVER, "discover [profile ess_rs|lichuan_lc57bk_rs485|lichuan_tl57_rs485 | manufacturer stepperonline] [addresses FIRST LAST] [tuple BAUD FORMAT] [query-ms 1..5000] [overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent] | discover inspect|cancel|restore|finish; max4 distinct tuples (past-silent: one),128bytes,22tokens with @ID; defaults selected endpoint/current tuple,query500ms,overall5000ms,requests16,results8,no identity,no retries; past-silent records zero-RX addresses, settles once per silence (one request) and ends needing recover, restore, finish", "bounded_nonchanging_queries_retained_findings_host_restoration", true, "Find responding drives within explicit address, serial and time limits. LC57BK scans read subdivision only and use 9600/19200/38400 8N1. TL57 scans read the raw version word only. Manufacturer lichuan names two profiles and is refused as ambiguous."},
     {"debug", Command::DEBUG, "debug [off|raw|decoded]", "observe_regular_operations_and_cached_diagnostics", false, "Show diagnostics; select raw or decoded traffic while ordinary commands run."},
     {"position", Command::POSITION, "position interrupt <original-id> | position limits | position limits set RPM RATE RAMP case NAME | position limits default", "qualified_stored_position_start_or_interrupt_ack_only", true, "Retrigger the exact stored native move (acknowledgement does not prove interruption or arrival; use a checked stop to settle motion), or show, install or revoke the named position limits of the selected axis (local, no traffic)."},
     {"motion-profile", Command::MOTION_PROFILE, "motion-profile read|inspect|restore|forget | motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware] | motion-profile start-speed <native>", "snapshot_restore_or_explicit_native_start_speed_setting", true, "Read, inspect, stage or restore position parameters without starting; set native start speed separately."},
@@ -1216,6 +1216,9 @@ bool Console::appendReportSerial(std::size_t& used) noexcept {
         reportingGeneration_ ? formatName(reportingTuple_.format) : "unknown", static_cast<unsigned long>(reportingGeneration_));
 }
 
+template<class Evidence> unsigned evidenceFrameError(const Evidence& e) { return static_cast<unsigned>(e.frameError); }
+// TL57 evidence has no separate frame-error field; its status detail names the failed check.
+inline unsigned evidenceFrameError(const MotorControlRS::Lichuan_TL57_RS485::ProbeEvidence&) { return 0; }
 template<class Evidence>
 bool discoveryEvidence(char* out, std::size_t capacity, std::size_t& used, const Evidence& e) {
     if (e.length > sizeof(e.raw)) return false;
@@ -1225,7 +1228,7 @@ bool discoveryEvidence(char* out, std::size_t capacity, std::size_t& used, const
         static_cast<unsigned long long>(e.attemptedUs),static_cast<unsigned long long>(e.earliestUs),
         static_cast<unsigned long long>(e.latestUs),static_cast<unsigned long long>(e.deliveredUs),
         static_cast<long>(e.transportDetail),static_cast<unsigned>(e.txAccepted),boolean(e.executionUnknown),
-        MotorControlRS::errToString(e.status.code),static_cast<long>(e.status.detail),static_cast<unsigned>(e.frameError));
+        MotorControlRS::errToString(e.status.code),static_cast<long>(e.status.detail),evidenceFrameError(e));
 }
 template<class Request, class Observation>
 bool discoveryFinding(char* out, std::size_t capacity, std::size_t& used, const char* profile,
@@ -1244,6 +1247,7 @@ bool discoveryFinding(char* out, std::size_t capacity, std::size_t& used, const 
 const char* scanProfileName(MotorControlRS::DriveProfile profile) {
     if (profile == MotorControlRS::DriveProfile::ESS_RS) return "ess_rs";
     if (profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK) return LC57_PROFILE_ID;
+    if (profile == MotorControlRS::DriveProfile::LICHUAN_TL57) return TL57_PROFILE_ID;
     return "unknown";
 }
 
@@ -1277,6 +1281,18 @@ bool discoveryScan(char* out, std::size_t capacity, std::size_t& used, const Dis
             if (!discoveryFinding(out,capacity,used,LC57_PROFILE_ID,f.request,p) ||
                 !append(out,capacity,used,",\"raw_subdivision\":%s,\"execution\":\"%s\",\"manufacturer_confirmed\":false,"
                     "\"exact_model_confirmed\":false,\"collision_excluded\":false,\"probe\":",subdivision,executionName(p.execution)) ||
+                !discoveryEvidence(out,capacity,used,p.provenance) || !append(out,capacity,used,"}")) return false;
+            continue;
+        }
+        if (s.settings.profile == MotorControlRS::DriveProfile::LICHUAN_TL57) {
+            // A raw version word only: no model, firmware or manufacturer claim.
+            const auto& f = s.tl57Findings[i];
+            const auto& p = f.probe;
+            char version[8] = "null";
+            if (p.rawVersionKnown) std::snprintf(version, sizeof(version), "%u", p.rawVersion);
+            if (!discoveryFinding(out,capacity,used,TL57_PROFILE_ID,f.request,p) ||
+                !append(out,capacity,used,",\"raw_version\":%s,\"execution\":\"%s\",\"manufacturer_confirmed\":false,"
+                    "\"exact_model_confirmed\":false,\"collision_excluded\":false,\"probe\":",version,executionName(p.execution)) ||
                 !discoveryEvidence(out,capacity,used,p.provenance) || !append(out,capacity,used,"}")) return false;
             continue;
         }
@@ -3485,7 +3501,7 @@ void Console::capsRoute(uint32_t id, const Snapshot& snapshot) noexcept {
         boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
     std::size_t used=std::strlen(output_);if(used) --used;
     if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"tl57_home\":%s,\"tl57_limits\":%s,\"tl57_io\":%s,\"tl57_direction\":%s,\"tl57_serial\":%s,\"tl57_persistence\":%s,\"tl57_factory_restore\":\"unsupported\",\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Home != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings && host_.tl57SerialTransition),boolean(host_.startTl57Settings != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Home != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings && host_.tl57SerialTransition),boolean(host_.startTl57Settings != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\",\"lichuan_tl57_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
         boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
         error(id,"caps","output_capacity");return;
     }

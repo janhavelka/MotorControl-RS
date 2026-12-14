@@ -2,6 +2,7 @@
 import re
 
 from _bench_evidence import BenchError, _reply_status, check_cached_word, check_family_probe, wire_crc
+from _bench_evidence import check_scan_finding as check_family_scan_finding
 
 PROFILE = "lichuan_lc57bk_rs485"
 COMMAND = "lc57-probe"
@@ -31,46 +32,14 @@ def check_cached_probe(value):
     check_cached_word(value, "raw_subdivision")
 
 
+def _scan_reply_status(raw, received, address):
+    status, detail, error = _reply_status(raw, received, address, 3, 7)
+    return status, detail, error, error == 3
+
+
 def check_scan_finding(finding, evidence, raw):
     """Apply LC57BK interpretation to the shared scan envelope."""
-    def require(condition, message):
-        if not condition:
-            raise BenchError("lc57 discovery: " + message)
-
-    address = finding["target"][1]
-    outcome, confidence = finding.get("outcome"), finding.get("confidence")
-    require(type(outcome) is int and 1 <= outcome <= 9 and type(confidence) is int and confidence in (0, 1)
-            and all(finding.get(key) is False for key in ("manufacturer_confirmed", "exact_model_confirmed", "collision_excluded"))
-            and not any(key.startswith(("identity", "raw_model")) for key in finding), "invalid confidence or identity claim")
-    require(evidence["attempted_us"] == finding["started_us"], "attempt time differs")
-    checked = evidence["event"] == 0 and evidence["qualified"] and evidence["latest_us"] <= finding["deadline_us"]
-    execution = "unknown" if evidence["tx_accepted"] or evidence["execution_unknown"] else "not_transmitted"
-    expected_subdivision = None
-    if checked:
-        require(evidence["tx_accepted"] == 8, "checked reply lacks full request")
-        status, detail, error = _reply_status(raw, evidence["received_length"], address, 3, 7)
-        require((evidence["status"], evidence["detail"], evidence["frame_error"]) == (status, detail, error), "checked reply differs from wire bytes")
-        expected_outcome = 1 if status == "OK" else 2 if status == "EXCEPTION" else 4 if error == 3 else 3
-        require(outcome == expected_outcome, "checked reply has wrong outcome")
-        if outcome == 1:
-            expected_subdivision = int.from_bytes(raw[3:5], "big")
-            if not evidence["execution_unknown"]:
-                execution = "acknowledged"
-        if outcome == 2 and not evidence["execution_unknown"] and detail in (2, 3, 4):
-            execution = "rejected"
-    elif evidence["event"] == 0:
-        detail = 10 if evidence["qualified"] else 13
-        require((evidence["status"], evidence["detail"], evidence["frame_error"]) == ("ILLEGAL_VALUE", detail, 0)
-                and outcome == (7 if evidence["qualified"] else 9), "late or unqualified frame was promoted")
-    elif evidence["event"] == 2:
-        require(outcome == 6, "cancelled finding has wrong outcome")
-    elif evidence["event"] == 3:
-        require(evidence["delivered_us"] >= finding["deadline_us"] and outcome == (7 if raw else 5), "invalid deadline outcome")
-    require(confidence == int(outcome in (1, 2)) and (outcome not in (1, 2) or checked)
-            and finding.get("execution") == execution, "invalid responsiveness or execution")
-    word = finding.get("raw_subdivision")
-    require("raw_subdivision" in finding and (word is None if expected_subdivision is None else
-            type(word) is int and word == expected_subdivision), "subdivision differs from checked reply")
+    check_family_scan_finding(finding, evidence, raw, "lc57", "raw_subdivision", (2, 3, 4), _scan_reply_status)
 
 
 def check_probe(item, address, pending):

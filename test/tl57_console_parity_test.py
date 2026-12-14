@@ -1,5 +1,7 @@
 """Validate the ordinary Arduino and IDF TL57 transcripts through the bench client."""
+from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -339,8 +341,57 @@ def serial_transcript(executable):
     return settings, status
 
 
+def scan_transcript(executable):
+    """Pass the TL57 scan replies through the client: one profile, raw version only, no replay."""
+    output = subprocess.check_output([executable], text=True, timeout=60,
+                                     env=dict(os.environ, MOTORCONTROLRS_TL57_SCAN_OUTPUT="1"))
+    records = [json.loads(line, object_pairs_hook=bench.unique_object) for line in output.splitlines()]
+    replies = [item for item in records if item["type"] == "reply" and item["command"] == "discover"]
+    assert [r["id"] for r in replies] == [3, 13, 14], records
+    item, busy, ambiguous = replies
+    tl_args = ("profile", bench.tl57.PROFILE)
+    assert bench.discovery_arguments(tl_args + ("tuple", "115200", "8O1"))["profile"] == bench.tl57.PROFILE
+    for args in (("manufacturer", "lichuan"), tl_args + ("identity",), tl_args + ("tuple", "57600", "8N1")):
+        try:
+            bench.discovery_arguments(args)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(args)
+
+    def dispatch(report, args=("inspect",)):
+        console = bench.Console(None, clock=lambda: 0)
+        command = bench.Command(console, report["id"], "discover", 0, 1, None, None, None)
+        command.host_args = args
+        console.pending[command.id] = command
+        console._dispatch(report)
+        assert command.terminal == report
+
+    dispatch(item)
+    dispatch(busy, ("profile", "ess_rs", "addresses", "2", "3"))
+    dispatch(ambiguous, tl_args)  # The client refuses the manufacturer selector before sending it.
+    assert item["profile"] == busy["profile"] == bench.tl57.PROFILE and not busy["ok"]
+    assert ambiguous["profile"] == "unknown" and ambiguous["result"] == "ambiguous_profile"
+    findings = item["scan"]["findings"]
+    assert [f["raw_version"] for f in findings] == [None, 0x4EEA]
+    assert [f["execution"] for f in findings] == ["rejected", "acknowledged"]
+    for index, key, value in ((1, "profile", bench.lc57.PROFILE), (1, "raw_version", 1),
+                              (1, "manufacturer_confirmed", True), (1, "identity_known", False),
+                              (0, "execution", "unknown"), (1, "tx_hex", "0203001000018437")):
+        tampered = deepcopy(item)
+        tampered["scan"]["findings"][index][key] = value
+        try:
+            dispatch(tampered)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError((index, key))
+    return [(f["raw_version"], f["execution"], f["tx_hex"]) for f in findings]
+
+
 if __name__ == "__main__":
-    assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
+    assert len(sys.argv) == 5 and transcript(sys.argv[1]) == transcript(sys.argv[2])
+    assert scan_transcript(sys.argv[3]) == scan_transcript(sys.argv[4])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
     assert action_transcript(sys.argv[1]) == action_transcript(sys.argv[2])
     assert jog_transcript(sys.argv[1]) == jog_transcript(sys.argv[2])

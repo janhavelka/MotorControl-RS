@@ -73,7 +73,8 @@ bool lc57Conflict(const App& a, uint8_t address, bool interruptLc = false, bool 
     return false;
 }
 
-bool lc57ScanStop(const App& a) {
+// A Lichuan stop may interrupt a scan only while the original tuple is active.
+bool lichuanScanStop(const App& a) {
     return a.discovery.owned && a.discovery.phase != Probe::DiscoveryPhase::INTERLOCK &&
         sameTuple(a.serial.active, a.discovery.originalTuple);
 }
@@ -117,7 +118,7 @@ Probe::Action profileAdmission(App& a, const ProfileProbeTarget& target, bool cu
     if (!current) return Probe::Action::INVALID;
     if (!urgent && target.configurationGeneration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
     if (!Esp32S3Uart::supports(target.tuple) || !hostTiming(target.tuple, timing, profile)) return Probe::Action::UNSUPPORTED;
-    if (a.owner.commissioningOwned() || (a.discovery.owned && !(urgent && profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK && lc57ScanStop(a))) || groupSequencing(a))
+    if (a.owner.commissioningOwned() || (a.discovery.owned && !(urgent && lichuanScanStop(a))) || groupSequencing(a))
         return Probe::Action::BUSY;
     if (lc57Conflict(a, target.target.address,
             (urgent || interruptLc) && profile == MotorControlRS::DriveProfile::LICHUAN_LC57BK,

@@ -1,6 +1,6 @@
 # 10 — Implement explicit serial commissioning and persistence
 
-Follow the [execution contract](execution_contract.md). Depends on stages 03/04/07/09
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stages 03/04/07/09
 reads, actions and shared settings behavior. Resolve TL-D02/10/11/14 per operation.
 
 1. Define address 0x0020, format 0x0021 and baud 0x0028 changes with actual DIP-source

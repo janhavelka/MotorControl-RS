@@ -322,8 +322,10 @@ def discovery_arguments(tokens: tuple[str, ...]) -> dict:
             return int(raw)
         if key in ("profile", "manufacturer"):
             value, = take(1)
-            profiles = {"ess_rs": "ess_rs", lc57.PROFILE: lc57.PROFILE} if key == "profile" else {
-                "stepperonline": "ess_rs", "lichuan": lc57.PROFILE}
+            profiles = {"ess_rs": "ess_rs", lc57.PROFILE: lc57.PROFILE, tl57.PROFILE: tl57.PROFILE} if key == "profile" else {
+                "stepperonline": "ess_rs"}
+            if key == "manufacturer" and value == "lichuan":
+                raise ValueError("manufacturer lichuan names two reviewed scan profiles; select the profile")
             if value not in profiles:
                 raise ValueError("discovery profile has no installed scan route")
             result["profile"] = profiles[value]
@@ -354,6 +356,8 @@ def discovery_arguments(tokens: tuple[str, ...]) -> dict:
     if result["profile"] == lc57.PROFILE and (result["identity"] or any(
             t["baud"] not in lc57.SCAN_BAUDS or t["format"] != "8N1" for t in result["tuples"])):
         raise ValueError("LC57BK scans support probe-only queries at 9600/19200/38400 8N1")
+    if result["profile"] == tl57.PROFILE and result["identity"]:
+        raise ValueError("TL57 scans support probe-only queries")
     return result
 
 
@@ -3903,8 +3907,8 @@ class Console:
                 require(item.get("profile") == expected["profile"], "empty scan refusal names a different profile")
             return
         profile = item.get("profile")
-        require(profile in ("ess_rs", lc57.PROFILE), "unknown admitted scan profile")
-        lc_scan = profile == lc57.PROFILE
+        require(profile in ("ess_rs", lc57.PROFILE, tl57.PROFILE), "unknown admitted scan profile")
+        lc_scan, tl_scan = profile == lc57.PROFILE, profile == tl57.PROFILE
         if action == 0 and item["ok"]:
             require(profile == expected["profile"], "accepted profile differs from requested candidate")
         require(scan["operation_id"] > 0 and scan["deadline_us"] > scan["started_us"], "missing immutable deadline/correlation")
@@ -3927,6 +3931,10 @@ class Console:
         if lc_scan:
             require(not settings["identity"] and scan["phase"] != 2 and
                     all(t["baud"] in lc57.SCAN_BAUDS and t["format"] == "8N1" for t in tuples), "unreviewed LC57BK query plan")
+        if tl_scan:
+            require(not settings["identity"] and scan["phase"] != 2 and
+                    all(t["baud"] in tl57.PROBE_BAUDS and t["format"] in tl57.PROBE_FORMATS for t in tuples),
+                    "unreviewed TL57 query plan")
         require(scan["deadline_us"] - scan["started_us"] == settings["overall_ms"] * 1000, "overall deadline differs from budget")
         if action == 0 and item["ok"]:
             for key, field in (("first", "first"), ("last", "last"), ("query-ms", "query_ms"), ("overall-ms", "overall_ms"), ("requests", "request_limit"), ("results", "result_limit")):
@@ -3993,16 +4001,16 @@ class Console:
                     number(serial[3], 1, 3) and number(serial[4], 1, 2), "actual host tuple invalid")
             fmt = "8N2" if serial[3:] == [1, 2] else {1: "8N1", 2: "8E1", 3: "8O1"}.get(serial[3]) if serial[4] == 1 else None
             require(dict(baud=serial[1], format=fmt) in tuples, "finding tuple outside candidate set")
-            first = 0x10 if lc_scan else 0
+            first = 0x10 if lc_scan else tl57.PROBE_FIRST if tl_scan else 0
             prefix = bytes((endpoint[1], 3, 0, first, 0, 1))
             require(isinstance(f.get("tx_hex"), str) and f["tx_hex"].lower() == (prefix + wire_crc(prefix).to_bytes(2, "little")).hex(), "emitted query differs from public minimal probe")
             require(number(f.get("started_us"), scan["started_us"], scan["deadline_us"]) and
                     number(f.get("deadline_us"), f["started_us"] + 1, scan["deadline_us"]), "attempt deadline outside scan")
-            if lc_scan:
+            if lc_scan or tl_scan:
                 require(f["deadline_us"] == min(scan["deadline_us"], f["started_us"] + 1000 * settings["query_ms"]),
-                        "LC57BK attempt deadline differs from admission budget")
+                        "Lichuan attempt deadline differs from admission budget")
                 e, raw = evidence(f.get("probe"), 1, first=first, maximum=7)
-                lc57.check_scan_finding(f, e, raw)
+                (lc57 if lc_scan else tl57).check_scan_finding(f, e, raw)
                 continue
             require(number(f.get("outcome"), 1, 9) and number(f.get("confidence"), 0, 2) and type(f.get("raw_model_known")) is bool and number(f.get("raw_model"), 0, 65535), "probe outcome invalid")
             e, raw = evidence(f.get("probe"), 1)
@@ -4085,8 +4093,8 @@ class Console:
             require(scan["requests"] >= old["requests"] and scan["count"] >= old["count"] and
                     set(old["silent"]) <= set(scan["silent"]) and scan["settles"] >= old["settles"], "partial progress disappeared")
             for before, after in zip(old["findings"], findings):
-                if lc_scan:
-                    require(before == after, "retained LC57BK attempt evidence changed")
+                if lc_scan or tl_scan:
+                    require(before == after, "retained Lichuan attempt evidence changed")
                     continue
                 for key in ("profile", "target", "operation_id", "serial", "tx_hex", "started_us", "deadline_us", "outcome", "confidence", "raw_model_known", "raw_model", "probe"):
                     require(before[key] == after[key], "retained attempt evidence changed")
@@ -4454,7 +4462,7 @@ class Console:
         elif handle and handle.command == lc57.COMMAND:
             allowed = {lc57.PROFILE}
         elif handle and handle.command == "discover":
-            allowed.update((lc57.PROFILE, "unknown"))  # The scan validator also checks selector refusals.
+            allowed.update((lc57.PROFILE, tl57.PROFILE, "unknown"))  # The scan validator also checks selector refusals.
         elif handle and handle.command in ("result", "cancel", "release"):
             original = self.operations.get(handle.operation_id)
             if original is None:
@@ -5831,7 +5839,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     sub.add_parser("profile-list", help="compiled manufacturer/profile inventory; no motor traffic")
     sub.add_parser(tl57.COMMAND, help="one TL57 responder probe on the active serial tuple")
     sub.add_parser(lc57.COMMAND, help="one LC57BK responsiveness probe on the active serial tuple")
-    discovery_help = ("[profile ess_rs|lichuan_lc57bk_rs485 | manufacturer stepperonline|lichuan] [addresses FIRST LAST] "
+    discovery_help = ("[profile ess_rs|lichuan_lc57bk_rs485|lichuan_tl57_rs485 | manufacturer stepperonline] [addresses FIRST LAST] "
                       "[tuple BAUD FORMAT] (up to four distinct reviewed tuples) [query-ms 1..5000] "
                       "[overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent]. "
                       "Defaults: selected endpoint/current tuple, 500 ms/query, 5000 ms overall, "

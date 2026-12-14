@@ -12,8 +12,9 @@
 | 07 | SOFTWARE COMPLETE (`07b0f65`, CI 49340665826 PASS) | NOT RUN |
 | 08 | SOFTWARE COMPLETE (`1abafb8`, CI 49357496727 PASS) | NOT RUN |
 | 09 | SOFTWARE COMPLETE (`cf6d74f`, CI 49366334002 PASS) | NOT RUN |
-| 10 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
-| 11–12 | NOT STARTED | NOT RUN |
+| 10 | SOFTWARE COMPLETE (`5a9a794`, CI pending) | NOT RUN |
+| 11 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
+| 12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -863,3 +864,129 @@ the save's last-read backup are console conveniences; a consumer that needs
 several drives or an explicit backup should hold its own `SerialTransition`
 and `PersistenceRequest`. FieldCore admits 8N1 only, so formats 8N2, 8E1 and
 8O1 remain consumer work.
+
+## Stage 11 handoff
+
+Recorded on 14 December 2026 under owner decision D23: software only, no
+fixture, no COM port opened, no firmware built or flashed. The work was
+uncommitted at handoff; the lead commits it and runs exact-commit CI. Stage
+10 (`5a9a794`, CI pending) moved to the archive first.
+
+Inspected: the profile inventory (`profile list`, `caps`),
+[DiscoveryScan.h](../../../examples/probe_cli/DiscoveryScan.h),
+[DiscoveryApp.h](../../../examples/probe_cli/DiscoveryApp.h), the console
+`discover` route, LC57BK and TL57 admission in `Lc57App.h` and `Tl57App.h`,
+the owner's producers and validators, the app capacities in `ProbeApp.cpp`,
+the installed TL57 headers, `bench_probe.py` with `_bench_lc57.py` and
+`_bench_tl57.py`, and the discovery, LC57BK scan, TL57 app and both parity
+tests. The stage 02b seam and the stage 03..10 routes reach the bus through
+`admitTl57Action` and `profileAdmission` with TL57 producer 2,
+`Rtu::tl57Validator`, TL57-typed targets and the TL57 cache; none reuses ESS
+or LC57BK state. The only missing route was the scan:
+`discover profile lichuan_tl57_rs485` returned `unsupported_profile`.
+
+FieldCore-node `10e4d6ed` was inspected read-only. `Rs485MotorModule.cpp`
+uses ESS contexts only; no Lichuan profile is consumed.
+`Rs485OwnerTransaction.h` keeps 21-byte TX and 192-byte RX, and
+`rs485SerialFormatValid` admits 8N1 only at 9600, 19200, 38400, 57600 and
+115200. Deliberate differences: the standalone app admits TL57 8N2, 8E1 and
+8O1 and refuses 57600 for TL57 before TX. A consumer needs both changes and
+the TL57 profile itself. FieldCore was not changed.
+
+Implemented:
+
+- The scan admits `LICHUAN_TL57` as one profile per scan. `Tl57DiscoveryFinding`
+  keeps the prepared probe and observation in eight slots of its own. The
+  request uses `App::discoveryTl57Prepared`, producer 2 and
+  `Rtu::tl57Validator`. Checked outcomes go to the TL57 cache through
+  `noteTl57Probe` at the address's current generation; a `past-silent`
+  silence is dropped as for ESS and LC57BK.
+- Tuples are 9600, 19200, 38400 or 115200 with 8N1, 8N2, 8E1 or 8O1; others
+  return `invalid_tuple`, and `identity` returns `unsupported`, before TX.
+- An urgent `tl57 stop` at the scan's original tuple ends the scan
+  `PREEMPTED` and cancels the unsent probe, as the LC57BK and ESS stops do.
+  `lc57ScanStop` became `lichuanScanStop` and serves both Lichuan profiles.
+- The console prints `raw_version`, `execution` and the probe evidence, with
+  `manufacturer_confirmed`, `exact_model_confirmed` and `collision_excluded`
+  always `false`. TL57 evidence has no frame-error field, so `frame_error`
+  is 0 and the status detail names the failed check. `caps` lists the profile
+  in `scan_profiles`.
+- `manufacturer lichuan` now names two scan profiles and is refused with
+  `ambiguous_profile` in the firmware and in `bench_probe.py`.
+- Python: `_bench_evidence.check_scan_finding` holds the shared finding check;
+  LC57BK delegates to it and `_bench_tl57.check_scan_finding` adds the TL57
+  word and documented exception codes 1..4. `bench_probe.py` accepts TL57
+  scans, refuses TL57 identity and other tuples, and compares retained TL57
+  evidence. It never resends a probe.
+- The ledger marks `bounded_scan` IMPLEMENTED (stage 11, HOST) with
+  `Discovery.h` `prepareProbe`/`checkProbe` and `test/tl57_scan_test.cpp`:
+  37 implemented, 3 unstarted, 5 unresolved, 5 unsupported (before: 36, 4, 5,
+  5). All 50 stay `hardware: NOT_TESTED`.
+- CMake and `scripts/verify.py` register `tl57_scan` and `idf_tl57_scan`;
+  `tl57_console_parity` takes both scan fixtures.
+
+TL-D dispositions: TL-D01, the scan reports the raw version word only and
+claims no manufacturer, model or firmware. TL-D02, the scan reads only;
+addresses outside 1..247 are refused, the host tuple is restored, and a scan
+is never part of a `SerialTransition`. TL-D15, exception codes stay raw.
+TL-D14 does not apply (one FC03 word). Other TL-D rows are unchanged.
+
+Tests: `tl57_scan_test` (Arduino and IDF) runs the API and CLI: a scan of 2
+and 3 at 38400 with blocked console output and decoded debug, a documented
+rejection and a raw version, refused TL57, LC57BK and ESS work during the
+scan, empty ESS and LC57BK slots, the cache at the current generation and its
+expiry on a baud change, refusals of identity, 57600, address 0 and
+`manufacturer lichuan`, a 19200 8E1 scan with tuple restoration, a wrong
+responder (INTERLOCK, cached as no responder), a `past-silent` scan with a
+late reply after the last transaction, and a priority stop that preempts the
+scan. Static checks keep LC57BK and TL57 targets and findings distinct. The
+parity test compares both transcripts and rejects forged profile, word,
+confirmation, identity, execution and TX evidence. Updated: the LC57BK scan,
+discovery console, TL57 app and LC57BK parity tests for the ambiguous
+manufacturer, and the reference test for the ledger counts.
+
+Local results: native CMake/Ninja Release build in `build/tl57_11_native`
+(WinLibs GCC) with no new warning; the only warning is the existing
+`-Warray-bounds` note in `test/traffic_test.cpp`, which this stage did not
+touch. `ctest` 175/175 passed. Passed: `tl57_console_parity_test.py` with
+the four fixtures, `lichuan_reference_test.py` (40 tests),
+`prepare_lichuan_tl57_references.py --check`, `check_repository.py`,
+`generate_ess_registers.py --check`, `check_tl57_operations.py`,
+`check_promptset.py`, and `verify.check_inventory` on the build's CTest
+listing. Arduino and ESP-IDF firmware builds were not run; the IDF variant
+compiled only in the host `idf_*` tests. Exact-commit CI is pending.
+
+Capacity: the runner gets 32-byte TX and 72-byte RX. The largest TL57 request
+the app sends is the 13-byte pair write and the largest reply the 39-byte
+typed read; the scan sends 8 bytes and accepts 7. The codec's 48-word,
+101-byte maximum is not reachable through the app's typed plans and fits
+FieldCore's 192-byte RX. On the x64 host `DiscoveryScan` grew from 7,424 to
+9,344 bytes (8 x 240-byte TL57 findings), App gained a 72-byte prepared
+probe and is 1,510,064 bytes. Target sizes, stack frames and watermarks were
+not measured.
+
+Hardware: **NOT RUN**. No TL57 fixture exists. Open physical checks: scan
+replies at each admitted tuple, reply timing at 115200, whether a probe at a
+wrong tuple draws a reply or alarm, and behavior with several responders,
+plus every earlier stage's open check.
+
+API/CLI coverage: `requestDiscovery` with `DiscoverySettings.profile =
+LICHUAN_TL57` and `discover profile lichuan_tl57_rs485` share one path;
+`status` stays cached, `discover inspect` reads the retained scan, `recover`
+is host recovery and `tl57 stop` the motor action. The
+[CLI contract](../../cli_contract.md#tl57-discovery) and
+[reference 14](../../reference/14_lichuan_tl57_rs485.md#operation-policies-for-implementation)
+record the route, the model and firmware assumptions and the external-trigger
+limits.
+
+Deviations: `manufacturer lichuan` is refused instead of selecting LC57BK;
+`bench_probe.py` was edited for that and for TL57 scans; a checked mismatch
+or timeout in a scan is cached as no responder, as an ordinary probe is.
+
+Stage 12 notes. Reconcile the three unstarted ledger rows (`control_word`,
+`auxiliary_word`, `alarm_led`) and the unresolved and unsupported ones against
+callable API and CLI. Verify the exact final commit with CI, including package
+and both framework consumers; firmware images and target memory were not
+built or measured here. The per-profile finding arrays could share storage,
+since a scan runs one profile. Do not send TL57 frames to the COM13 ESS bench
+(D23); without a TL57 fixture, record all physical work as NOT RUN.

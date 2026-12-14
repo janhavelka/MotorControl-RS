@@ -176,6 +176,7 @@ struct App {
     Probe::DiscoveryScan discovery;
     MotorControlRS::ESS_RS::PreparedProbe discoveryPrepared;
     LC57::PreparedProbe discoveryLc57Prepared;
+    TL57::PreparedProbe discoveryTl57Prepared;
     uint32_t discoveryProbeSerialGeneration = 0;
     ESS::ReadContext discoveryIdentity;
     Rtu::RequestId discoveryRequest;

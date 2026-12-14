@@ -1,11 +1,16 @@
 """Check TL57 console observations and passive copied requests."""
 import re
 
-from _bench_evidence import BenchError, check_cached_word, check_family_probe, wire_crc
+from _bench_evidence import BenchError, _reply_status, check_cached_word, check_family_probe, wire_crc
+from _bench_evidence import check_scan_finding as check_family_scan_finding
 import _bench_tl57_access as access
 
 PROFILE = "lichuan_tl57_rs485"
 COMMAND = "tl57-probe"
+PROBE_FIRST = 0x0001
+PROBE_BAUDS = (9600, 19200, 38400, 115200)
+PROBE_FORMATS = ("8N1", "8N2", "8E1", "8O1")
+REJECTIONS = (1, 2, 3, 4)
 READ_WINDOWS = {
     "versions": [(1, 2)],
     "state": [(4, 7)],
@@ -19,8 +24,23 @@ def check_cached_probe(value):
 
 
 def check_probe(item, address, pending):
-    check_family_probe(item, address, pending, PROFILE, 1, "raw_version", (9600, 19200, 38400, 115200),
-                       ("8N1", "8N2", "8E1", "8O1"), (1, 2, 3, 4), 0)
+    check_family_probe(item, address, pending, PROFILE, 1, "raw_version", PROBE_BAUDS, PROBE_FORMATS, REJECTIONS, 0)
+
+
+# TL57 FrameError numbers the codec's checks from LENGTH = 0; frame_error stays zero.
+_FRAME_DETAIL = {2: 0, 3: 1, 4: 2, 5: 3, 6: 4}
+
+
+def _scan_reply_status(raw, received, address):
+    status, detail, error = _reply_status(raw, received, address, 3, 7)
+    if status == "EXCEPTION":
+        return status, detail, 0, False
+    return status, _FRAME_DETAIL.get(error, 0), 0, error == 3
+
+
+def check_scan_finding(finding, evidence, raw):
+    """Apply TL57 interpretation to the shared scan envelope: a raw version word only."""
+    check_family_scan_finding(finding, evidence, raw, "tl57", "raw_version", REJECTIONS, _scan_reply_status)
 
 
 def check_jog(item, pending):

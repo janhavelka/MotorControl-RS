@@ -62,9 +62,20 @@
   `tl57_factory_restore` in `caps`; app API `submitTl57SerialChange`,
   `submitTl57SerialRead`, `submitTl57SerialCheck`, `copyTl57SerialTransition`
   and `submitTl57Persistence`.
+- TL57 stage 11, bounded discovery (software only; no TL57 hardware tested).
+  `discover profile lichuan_tl57_rs485` runs the `0x0001/1` probe at up to
+  four declared tuples (9600..115200 with 8N1, 8N2, 8E1 or 8O1) with its own
+  prepared request, `Rtu::tl57Validator` and finding slots, reports
+  `raw_version` and the execution only and restores the host tuple. `identity`
+  and other tuples are refused before TX. An urgent `tl57 stop` at the scan's
+  original tuple preempts the scan. `caps` lists the profile in
+  `scan_profiles`; the Python client checks TL57 scan evidence.
 
 ### Changed
 
+- `discover manufacturer lichuan` is refused with `ambiguous_profile` before
+  TX, in the firmware and the Python client, because it now names LC57BK and
+  TL57. Select `profile lichuan_lc57bk_rs485` or `lichuan_tl57_rs485`.
 - `caps` lists only `save` under `persistence_operations` and adds
   `persistence_refused_operations` with `factory_restore` refused
   `recommissioning_unavailable`, matching the console, which refuses

@@ -310,19 +310,23 @@ independent device semantics. `Units.h` supplies shared checked axis vocabulary.
 the caller establishes external-trigger inhibition. The existing codec,
 discovery and LC57BK mixed-owner tests exercise these boundaries.
 
-The standalone owner currently lends the runner 32-byte TX and 64-byte RX
-scratch. The 13-byte pair write and the seven-byte 02b probe reply fit. Longer
-application reads must fit the actual scratch capacity or wait for a separate
-capacity change. The runner's 256-byte storage bound alone does not supply
-the 101 bytes needed for the largest reviewed reply. Host timing is profile-scoped, including
-the ESS-only first-reply exception.
+The standalone owner lends the runner 32-byte TX and 72-byte RX scratch. The
+largest TL57 request the application sends is the 13-byte pair write; the
+largest reply it accepts is the 39-byte typed read (`READ_MAX_REPLY_BYTES`).
+The probe and the scan send 8 bytes and accept 7. The codec's 48-word,
+101-byte maximum is not reachable through the application's typed plans; a
+consumer that needs it must supply that RX capacity. The runner's 256-byte
+storage bound alone does not supply it. Host timing is profile-scoped,
+including the ESS-only first-reply exception.
 
-FieldCore-node `b5ab02a9` was inspected read-only. `Rs485MotorModule.cpp` uses
-ESS contexts and finite freshness. `Rs485OwnerTransaction.h` provides 21-byte
-TX, 192-byte RX and admits 8N1 at 9600, 19200, 38400, 57600 and 115200 baud.
-The TL57 13-byte write and 101-byte reply fit those raw capacities. Software
-formats 8N2, 8E1 and 8O1 need separate consumer work. Frame fit establishes
-neither integration nor device support.
+FieldCore-node `10e4d6ed` was inspected read-only on 14 December 2026.
+`Rs485MotorModule.cpp` uses ESS contexts only and finite freshness; no Lichuan
+profile is consumed. `Rs485OwnerTransaction.h` provides 21-byte TX and 192-byte
+RX, and `rs485SerialFormatValid` admits 8N1 only, at 9600, 19200, 38400, 57600
+and 115200 baud. The TL57 13-byte write and 101-byte reply fit those raw
+capacities. The TL57 profile, its formats 8N2, 8E1 and 8O1, and refusing 57600
+baud for TL57 need separate consumer work. Frame fit establishes neither integration
+nor device support.
 
 The [promptset, including stage 02b](../prompts/lichuan_tl57_rs485/README.md) is independently
 executable after evidence review; it need not wait for LC57BK implementation.
@@ -583,6 +587,32 @@ restoration. Clear alarm `0x0300` stays the stage 04 action; it is neither a
 restart nor a restore, and nothing resets defaults as transport recovery.
 Physical DIP state has no serial read or setter (`physical_dip` UNSUPPORTED).
 
+Discovery (stage 11) is the application's bounded scan of one profile. A TL57
+scan sends the stage 02b probe, FC03 `0x0001/1`, to each address at up to four
+declared host tuples (9600, 19200, 38400 or 115200 baud with 8N1, 8N2, 8E1 or
+8O1), within the address, request and time bounds, and then restores the host
+tuple. It has its own prepared request, `Rtu::tl57Validator` and finding slots;
+ESS and LC57BK state is never reused. A finding reports a responder, a
+documented rejection or a transport outcome, and the raw version word only
+(TL-D01). There is no identity refinement, write, serial change or retry.
+`manufacturer lichuan` names LC57BK and TL57 and is refused as ambiguous.
+An urgent TL57 stop preempts a scan only at its original tuple.
+
+The [operation ledger](lichuan_tl57_rs485_operations.json) is the TL57 API/CLI
+inventory: each implemented operation names its header, public symbols and
+test, and `scripts/check_tl57_operations.py` requires the installed public
+functions to equal the ledger's symbols. Model and firmware assumptions: the
+profile follows the TL-USER, TL-OP and TL-EX texts for TLO57R/TLC57R-36V RS485
+drives. No reply identifies the model or firmware, so nothing is gated on
+them. The caller declares the variant (encoderless TLO or encoder
+TLC); the loop mode comes from a configuration read, and the raw version words
+are reported unlabelled. External-trigger limits: the library never drives an
+input. Stored paths, switched homing and other input functions run only from
+external wiring; the library reports configured and armed state, never that an
+input fired or a path ran. Settings edits, position zeroing and motion starts
+need a caller declaration that external triggers stay inhibited, which the
+drive cannot confirm.
+
 ## Questions for a future TL57 fixture
 
 These questions are qualification work, not blanket gates on software. Stage 12
@@ -617,3 +647,5 @@ moves. I/O, JOG and restart experiments need their applicable fixture and scope.
 18. Stored address 0 and 248..254 behavior; whether a format change needs no
     switch; how SW1..SW5 override the stored serial words.
 19. What factory restore resets, the route after it and its restart rule.
+20. Scan replies at each admitted tuple, reply timing at 115200 and whether a
+    probe at a wrong tuple draws any reply or alarm.

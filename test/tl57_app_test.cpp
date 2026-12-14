@@ -110,7 +110,8 @@ void direct() {
     assert(!submitTl57Probe(wrong, id) && id == 987);
     wrong = t; ++wrong.configurationGeneration;
     assert(!submitTl57Probe(wrong, id) && !hardware.writes);
-    command("@1 discover profile lichuan_tl57_rs485"); contains("unsupported_profile");
+    // TL57 has no identity read: the scan refuses that refinement before TX.
+    command("@1 discover profile lichuan_tl57_rs485 identity"); contains("\"result\":\"unsupported\"");
     assert(!hardware.writes);
     assert(submitTl57Probe(t, id));
     uint32_t refused = 77;

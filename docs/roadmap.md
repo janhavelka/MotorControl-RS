@@ -80,7 +80,7 @@ bench without the owner.
 | 6. Broadcast | [Multi-drive 07 and 03](prompts/ess_multi_drive/README.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
 | 7. Closeout and release 1.1.0 | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](prompts/standalone/19_release.md) | 13 done (10 December 2026). 19 done (11 December 2026): no source break after `d3e9cea` ([compatibility](reports/2026-12-10_release_compatibility.md)); tag `v1.1.0` on `73d937c` after full verification, exact-commit CI and the bench regression ([report](reports/2026-12-11_release_1.1.0.md), [scope](releases/1.1.0.md)). GitHub Release not published |
 | 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout done (14 December 2026, [report](reports/2026-12-14_lc57bk_12b_software_closeout.md)): no LC57BK hardware tested. 12A and the 12B physical items need a fixture and stay NOT RUN |
-| 9. Lichuan TLO57R / TLC57R | [Stages 11-12](prompts/lichuan_tl57_rs485/README.md) | Stage 10 software done (14 December 2026, host tests only, hardware NOT RUN); later software stages are ready; no fixture |
+| 9. Lichuan TLO57R / TLC57R | [Stage 12](prompts/lichuan_tl57_rs485/README.md) | Stages 10 and 11 software done (14 December 2026, host tests only, hardware NOT RUN; stage 11 exact-commit CI pending); stage 12 software audit is ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
 On 11 December 2026 the owner deferred all wiring and hardware changes. Blocks 4, 5
@@ -108,13 +108,13 @@ entries, with no missing code that software alone can add. Exact-revision
 resolution, durability after restart and physical qualification remain open.
 
 The [TLO57R / TLC57R set](prompts/lichuan_tl57_rs485/README.md) is a distinct
-profile, not a model alias of LC57BK. Stages 01-10 are software complete:
+profile, not a model alias of LC57BK. Stages 01-11 are software complete:
 codecs, probe, typed reads, actions, finite signed positioning, finite JOG
 and velocity, stored path configuration, homing and soft limits, I/O,
 direction and subdivision settings, serial commissioning and save (factory
-restore refused), with host tests only
-([progress](prompts/lichuan_tl57_rs485/progress.md)). Stages 11-12 (console
-integration including bounded scans, qualification) are not started.
+restore refused) and the bounded scan, with host tests only
+([progress](prompts/lichuan_tl57_rs485/progress.md)). Stage 12
+(qualification and closeout) is not started.
 
 Both sets received the [October source/code audit](reports/2026-10-23_lichuan_promptset_audit.md)
 and independent November audits; the

@@ -38,7 +38,7 @@ void lcScanParity() {
         fresh(); changeBaud(38400);
         command("@1 debug decoded");
         if (cli) {
-            command("@2 discover manufacturer lichuan addresses 2 3");
+            command("@2 discover profile lichuan_lc57bk_rs485 addresses 2 3");
             contains("\"profile\":\"lichuan_lc57bk_rs485\"");
         } else assert(scanCommand(ScanCommand::BEGIN, scanSettings()) == Probe::Action::OK);
         scanTx(0, 2);
@@ -77,7 +77,7 @@ void lcScanAdmissionAndRestore() {
     const auto before = app->serial.active;
     auto settings = scanSettings();
     assert(scanCommand(ScanCommand::BEGIN, settings) == Probe::Action::UNSUPPORTED); // Current ESS 115200 tuple.
-    command("@14 discover manufacturer lichuan");
+    command("@14 discover profile lichuan_lc57bk_rs485");
     contains("\"result\":\"unsupported\""); contains("\"profile\":\"lichuan_lc57bk_rs485\"");
     if (std::getenv("MOTORCONTROLRS_LC57_SCAN_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
     settings.tupleCount = 1;
@@ -89,7 +89,7 @@ void lcScanAdmissionAndRestore() {
     settings.tuples[0].format = HostFormat::N8_1;
     settings.identity = true;
     assert(scanCommand(ScanCommand::BEGIN, settings) == Probe::Action::UNSUPPORTED);
-    command("@5 discover profile lichuan_tl57_rs485 addresses 2 3"); contains("unsupported_profile");
+    command("@5 discover manufacturer lichuan addresses 2 3"); contains("ambiguous_profile");
     if (std::getenv("MOTORCONTROLRS_LC57_SCAN_OUTPUT")) std::fputs(Serial.output.c_str(), stdout);
     assert(!app->discovery.owned && !hardware.writes && sameTuple(before, app->serial.active));
 

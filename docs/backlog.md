@@ -1484,7 +1484,13 @@ more drives (now addresses 1, 2 and 4, star wiring).
   in software: one address, format or baud word per change with switch, vacancy and route-back declarations,
   written once at the active route after a `SERIAL_SOURCE` check, then a bounded transition of at most four check
   reads at the before or requested route; save `0x004F = 0x0200` with a configuration backup and UNVERIFIED
-  durability. Factory restore is refused before any write. Hardware NOT RUN. Exact-commit CI pending.
+  durability. Factory restore is refused before any write. Hardware NOT RUN. Commit `5a9a794`, exact-commit CI
+  pending.
+- [x] Deliver [bounded TL57 scanning and integration](prompts/lichuan_tl57_rs485/progress.md#stage-11-handoff)
+  in software: `discover profile lichuan_tl57_rs485` runs the `0x0001/1` probe at up to four declared tuples with
+  its own request, validator and finding slots, reports the raw version word only and restores the host tuple.
+  `manufacturer lichuan` is refused as ambiguous. Arduino and IDF share the route; the Python client checks
+  TL57 scan evidence. Hardware NOT RUN. Exact-commit CI pending.
 - [ ] Qualify TL57 serial commissioning and save on an identified fixture with owner restarts: when a written
   address, format or baud takes effect, which route acknowledges it, whether a restart or save is needed, how
   SW1..SW5 override the stored words, stored address 0 and 248..254; save completion, duration and reply timing,
@@ -1505,7 +1511,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
   the `0x0010` polarity method (TL-D07) stays unresolved until wiring, effect and restoration are known.
 - [ ] Qualify finite JOG separately on an identified TL57 fixture. Measure direction, speed, ramp and stop response,
   control-word latching and subsequent starts. DI-triggered speed/path behavior remains in stages 07/09.
-- [ ] Add bounded TL57 scanning in stage 11.
+- [ ] Qualify the TL57 scan on an identified fixture: replies at each admitted tuple, reply timing at 115200 and
+  whether a probe at a wrong tuple draws a reply or alarm. Needs a TL57 fixture.
+- [ ] Integrate TL57 into a consumer such as FieldCore only under separate authorization: its owner admits 8N1
+  only, so 8N2, 8E1 and 8O1, and refusing 57600 for TL57, are consumer work.
 - [ ] Develop CANopen in a separate future library, initially the verified
   CL86-C subset, after obtaining firmware-matched manual/EDS and transport
   evidence. Preserve the common motion vocabulary; extract shared types only

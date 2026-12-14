@@ -183,10 +183,11 @@ def check_scan(executable):
     replies = [item for item in records if item["type"] == "reply" and item["command"] == "discover"]
     assert [r["id"] for r in replies] == [3, 13, 14, 5], records
     item, busy, unsupported, unknown = replies
-    assert bench.discovery_arguments(("manufacturer", "lichuan"))["profile"] == bench.lc57.PROFILE
-    for args in (("profile", "lichuan_tl57_rs485"), ("manufacturer", "lichuan", "identity"),
-                 ("manufacturer", "lichuan", "tuple", "115200", "8N1"),
-                 ("manufacturer", "lichuan", "tuple", "38400", "8E1")):
+    lc_args = ("profile", bench.lc57.PROFILE)
+    assert bench.discovery_arguments(lc_args)["profile"] == bench.lc57.PROFILE
+    # Two reviewed Lichuan scan profiles: the manufacturer filter is refused before TX.
+    for args in (("manufacturer", "lichuan"), lc_args + ("identity",),
+                 lc_args + ("tuple", "115200", "8N1"), lc_args + ("tuple", "38400", "8E1")):
         try:
             bench.discovery_arguments(args)
         except ValueError:
@@ -204,9 +205,9 @@ def check_scan(executable):
 
     dispatch(item)
     dispatch(busy, ("profile", "ess_rs", "addresses", "2", "3"))
-    lc_args = ("manufacturer", "lichuan")
     dispatch(unsupported, lc_args)
-    dispatch(unknown, lc_args)  # Firmware with no route for a selector can return this grammar refusal.
+    dispatch(unknown, lc_args)  # Firmware with no single route for a selector can return this grammar refusal.
+    assert unknown["result"] == "ambiguous_profile"
     assert not busy["ok"] and busy["scan"] == item["scan"] and busy["profile"] == bench.lc57.PROFILE
     assert not unsupported["ok"] and unsupported["scan"]["phase"] == 0
     for bad_reply in (dict(unsupported, profile="ess_rs"), dict(unknown, ok=True), dict(unknown, scan=item["scan"])):

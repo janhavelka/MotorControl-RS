@@ -16,6 +16,12 @@ uint32_t tl57Generation(const App& a, uint8_t address) {
     return a.tl57Generations[address] ? a.tl57Generations[address] : 1;
 }
 
+// A scan reply updates the TL57 cache only, at the address's current generation.
+void noteTl57Probe(App& a, const TL57::ProbeObservation& observation, uint32_t serialGeneration) {
+    noteProfileProbe(a, a.tl57Cache, observation, serialGeneration, tl57Generation(a, observation.target.address),
+                     observation.rawVersionKnown, observation.rawVersion);
+}
+
 void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
     using MotorControlRS::DriveProfile;
     const bool ess = expected.profile == DriveProfile::ESS_RS;
@@ -331,6 +337,12 @@ Probe::Action admitTl57Action(App& a, uint32_t command, const Tl57ProbeTarget& t
     bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
         action.deadlineUs, id, operation);
     slot->action.action = action;
+    if (stop && a.discovery.owned) {
+        // Admitted only at the scan's original tuple; the scan ends PREEMPTED.
+        a.discovery.outcome = Probe::DiscoveryOutcome::PREEMPTED;
+        a.discovery.cancelRequested = true;
+        if (a.discoveryRequest.owner) a.owner.cancelUnsent(a.discoveryRequest, now);
+    }
     if (stop) {
         for (std::size_t i = 0; i < TL57_RECORDS; ++i) {
             auto& other = a.tl57[i];

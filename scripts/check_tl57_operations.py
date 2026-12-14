@@ -41,6 +41,7 @@ IMPLEMENTED = {
        for name, access in (("position_setup", "CONFIG"), ("position_start", "ACTION"))},
     **{name: ("04", "ACTION", f"include/MotorControlRS/profiles/{PROFILE}/Actions.h", "test/tl57_actions_test.cpp")
        for name in NATIVE_ACTIONS},
+    "bounded_scan": ("11", "HOST", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h", "test/tl57_scan_test.cpp"),
     "wire_codec": ("02", "HOST", CODEC_HEADER, CODEC_TEST),
     "responder_probe": ("02b", "HOST", f"include/MotorControlRS/profiles/{PROFILE}/Discovery.h",
                         "test/tl57_discovery_test.cpp"),

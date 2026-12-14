@@ -10,9 +10,11 @@ A valid normal or exception reply identifies a responder only. A bounded LC
 scan uses the same query. Identity and firmware resolution remain unavailable.
 The TL57-R candidate uses FC03 at `0x0001/1`. Its checked reply supplies a raw
 version word. TL-USER p. 15 reverses the hardware and software labels between
-columns. The host retains the word without assigning either label. The current
-scan routes cover ESS and LC57BK. Local inventory exposes physical probe
-evidence per candidate. [LC source policy](reference/13_lichuan_lc57bk_rs485.md).
+columns. The host retains the word without assigning either label. The scan
+routes cover ESS, LC57BK and TL57-R, one profile per scan; `manufacturer
+lichuan` names two profiles and is refused as ambiguous. Local inventory
+exposes physical probe evidence per candidate.
+[LC source policy](reference/13_lichuan_lc57bk_rs485.md).
 
 This contract defines query evidence, side effects and application ownership.
 Discovery performs reviewed reads only. A valid responder does not establish
@@ -161,7 +163,7 @@ Without such a context, a fault ends the scan.
   probe/discovery availability and gaps.
 - `probe` prepares the ESS query, `lc57 probe` the LC57BK query and `tl57 probe` the TL57-R query.
 - `read identity` explicitly requests supported identity fields.
-- `discover [manufacturer stepperonline|lichuan | profile ess_rs|lichuan_lc57bk_rs485] [bounds...]` performs the
+- `discover [manufacturer stepperonline | profile ess_rs|lichuan_lc57bk_rs485|lichuan_tl57_rs485] [bounds...]` performs the
   explicit bounded scan. Help specifies address/tuple, time/request and
   result limits. `cancel` stops further scan work without erasing results.
 

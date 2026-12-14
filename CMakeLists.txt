@@ -83,7 +83,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     include(CTest)
     # Distributed source packages contain the core; repository tests stay here.
     if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test")
-        foreach(suite tl57_commissioning tl57_settings tl57_homing tl57_velocity tl57_position tl57_actions tl57_reads tl57_discovery tl57_codec bench_io stop_path_app qualification_routes_app human_console console_text debug_session discovery discovery_app discovery_console persistence persistence_console persistence_app traffic motion_profile_app position_start_speed_app homing_auxiliary_app communication communication_console communication_app commissioning_owner units axis registers codec tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication lc57_discovery lc57_owner lc57_access lc57_codec lc57_registers lc57_reads lc57_actions lc57_position lc57_velocity reads actions position position_command position_interrupt velocity homing driver_settings segments control_settings control_app tuning tuning_app host_app host_console io io_app io_qualification_app driver_app home_app runner bus_owner bus_scheduling probe_console esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app capture_service fixture_wiring fixture_wiring_app connected_setters_app input_start input_start_app paired_values_app exception_read_app)
+        foreach(suite tl57_commissioning tl57_settings tl57_homing tl57_velocity tl57_position tl57_actions tl57_reads tl57_discovery tl57_codec bench_io stop_path_app qualification_routes_app human_console console_text debug_session discovery discovery_app discovery_console persistence persistence_console persistence_app traffic motion_profile_app position_start_speed_app homing_auxiliary_app communication communication_console communication_app commissioning_owner units axis registers codec tl57_app tl57_scan lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication lc57_discovery lc57_owner lc57_access lc57_codec lc57_registers lc57_reads lc57_actions lc57_position lc57_velocity reads actions position position_command position_interrupt velocity homing driver_settings segments control_settings control_app tuning tuning_app host_app host_console io io_app io_qualification_app driver_app home_app runner bus_owner bus_scheduling probe_console esp32_uart probe_app probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app velocity_app capture_service fixture_wiring fixture_wiring_app connected_setters_app input_start input_start_app paired_values_app exception_read_app)
             add_executable(${suite}_test "test/${suite}_test.cpp")
             target_link_libraries(${suite}_test PRIVATE MotorControlRS)
             set_target_properties(${suite}_test PROPERTIES
@@ -133,7 +133,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 examples/common/RtuBusOwner.cpp examples/common/EssRtuValidator.cpp)
         endforeach()
         # The console application on the fake ESP32-S3 UART and USB console.
-        set(APP_SUITES tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings
+        set(APP_SUITES tl57_app tl57_scan lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings
             lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication discovery_app persistence_app
             motion_profile_app position_start_speed_app homing_auxiliary_app communication_app probe_app
             probe_app_monitor_control move_app group_app position_interrupt_app position_limits_app simple_motion_app
@@ -182,7 +182,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         endif()
         add_test(NAME idf_app COMMAND idf_app_test)
         # Reuse identical operation/failure assertions with both framework startup adapters.
-        foreach(suite tl57_app lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication move_app group_app position_interrupt_app simple_motion_app control_app velocity_app home_app motion_profile_app position_start_speed_app homing_auxiliary_app stop_path_app io_qualification_app fixture_wiring_app connected_setters_app input_start_app exception_read_app)
+        foreach(suite tl57_app tl57_scan lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication move_app group_app position_interrupt_app simple_motion_app control_app velocity_app home_app motion_profile_app position_start_speed_app homing_auxiliary_app stop_path_app io_qualification_app fixture_wiring_app connected_setters_app input_start_app exception_read_app)
             add_executable(idf_${suite}_test test/${suite}_test.cpp ${APP_SOURCES})
             target_link_libraries(idf_${suite}_test PRIVATE MotorControlRS)
             target_include_directories(idf_${suite}_test PRIVATE test/fakes/esp32_uart examples/probe_cli)
@@ -233,7 +233,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                   --group-member-fixtures $<TARGET_FILE:group_app_test> $<TARGET_FILE:idf_group_app_test>)
             add_test(NAME tl57_console_parity COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/tl57_console_parity_test.py
-                $<TARGET_FILE:tl57_app_test> $<TARGET_FILE:idf_tl57_app_test>)
+                $<TARGET_FILE:tl57_app_test> $<TARGET_FILE:idf_tl57_app_test>
+                $<TARGET_FILE:tl57_scan_test> $<TARGET_FILE:idf_tl57_scan_test>)
             add_test(NAME lc57_console_parity COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/lc57_console_parity_test.py
                 $<TARGET_FILE:lc57_app_test> $<TARGET_FILE:idf_lc57_app_test>

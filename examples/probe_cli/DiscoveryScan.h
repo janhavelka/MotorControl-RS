@@ -2,13 +2,16 @@
 #pragma once
 #include <MotorControlRS/profiles/ess_rs/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
 #include "../common/HostSerial.h"
 
 namespace MotorControlRSExample { namespace Probe {
 constexpr uint8_t DISCOVERY_MAX_TUPLES = 4, DISCOVERY_MAX_RESULTS = 8;
+/** Profiles with an installed scan route. A scan runs exactly one of them. */
 inline bool scanProfile(MotorControlRS::DriveProfile profile) {
     using MotorControlRS::DriveProfile;
-    return profile == DriveProfile::ESS_RS || profile == DriveProfile::LICHUAN_LC57BK;
+    return profile == DriveProfile::ESS_RS || profile == DriveProfile::LICHUAN_LC57BK ||
+        profile == DriveProfile::LICHUAN_TL57;
 }
 enum class DiscoveryCommandKind : uint8_t { BEGIN, CANCEL, RESTORE, FINISH };
 struct DiscoverySettings {
@@ -56,6 +59,11 @@ struct Lc57DiscoveryFinding {
     MotorControlRS::Lichuan_LC57BK_RS485::PreparedProbe request;
     MotorControlRS::Lichuan_LC57BK_RS485::ProbeObservation probe;
 };
+/** A TL57 reply reports a responder and its raw version word only. */
+struct Tl57DiscoveryFinding {
+    MotorControlRS::Lichuan_TL57_RS485::PreparedProbe request;
+    MotorControlRS::Lichuan_TL57_RS485::ProbeObservation probe;
+};
 /** One cooperative application-owned scan and bounded retained results. These
  * types are outside the installed core; one UART/task executes all traffic. */
 struct DiscoveryScan {
@@ -71,6 +79,7 @@ struct DiscoveryScan {
     bool owned = false, restored = false, released = false, cancelRequested = false;
     DiscoveryFinding findings[DISCOVERY_MAX_RESULTS]; ///< Responders and the terminal failure; never past-silent silence.
     Lc57DiscoveryFinding lc57Findings[DISCOVERY_MAX_RESULTS]; ///< Used by the LC57BK candidate scan only.
+    Tl57DiscoveryFinding tl57Findings[DISCOVERY_MAX_RESULTS]; ///< Used by the TL57 candidate scan only.
     // Past-silent record. A timeout is an observation, not proof of absence.
     uint8_t silent[32] = {}; ///< Bit per address (address / 8, bit address % 8) that answered nothing.
     uint8_t silentCount = 0, settles = 0;

@@ -77,8 +77,13 @@ int main(int argc, char** argv) {
     const auto before=f.calls;
     for(const char* text:invalid){send(c,std::string("discover ")+text);assert(f.has("\"ok\":false"));}
     send(c,"discover profile unrouted"); assert(f.has("\"profile\":\"unknown\"") && f.has("unsupported_profile"));
-    send(c,"discover manufacturer lichuan addresses 1 248");
+    send(c,"discover profile lichuan_lc57bk_rs485 addresses 1 248");
     assert(f.has("\"profile\":\"lichuan_lc57bk_rs485\"") && f.has("invalid_addresses"));
+    send(c,"discover profile lichuan_tl57_rs485 addresses 1 248");
+    assert(f.has("\"profile\":\"lichuan_tl57_rs485\"") && f.has("invalid_addresses"));
+    // Two reviewed Lichuan profiles: a manufacturer filter never picks one.
+    send(c,"discover manufacturer lichuan addresses 1 2");
+    assert(f.has("\"profile\":\"unknown\"") && f.has("ambiguous_profile"));
     assert(f.calls==before);
     send(c,"discover inspect");assert(f.has("\"action\":-1"));assert(f.begins==5);
     assert(f.has("\"past_silent\":false") && f.has("\"silent\":[],\"silent_count\":0,\"settles\":0,\"settle\":\"none\""));

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Native tests without a test/<name>_test.cpp of their own: two fixtures and the ESP-IDF
 # startup variant of each shared application suite (the idf_${suite} loop in CMakeLists.txt).
 SHARED_NATIVE = ("codec_independent", "probe_app_load", *("idf_" + suite for suite in (
-    "tl57_app", "lc57_app", "lc57_scan", "lc57_segments", "lc57_settings", "lc57_homing", "lc57_motor_settings",
+    "tl57_app", "tl57_scan", "lc57_app", "lc57_scan", "lc57_segments", "lc57_settings", "lc57_homing", "lc57_motor_settings",
     "lc57_tuning", "lc57_io", "lc57_protection", "lc57_persistence", "lc57_communication", "move_app", "group_app",
     "position_interrupt_app", "simple_motion_app", "control_app", "velocity_app", "home_app", "motion_profile_app",
     "position_start_speed_app", "homing_auxiliary_app", "stop_path_app", "io_qualification_app", "fixture_wiring_app",
@@ -96,7 +96,8 @@ def check_inventory(root, listing, build):
                 raise RuntimeError("wrong interruption, stop, profile or group fixtures: bench_probe_test.py")
         elif path.name == "tl57_console_parity_test.py":
             python_command(registered, path)
-            fixtures = [(build / (name + suffix)).resolve() for name in ("tl57_app_test", "idf_tl57_app_test")]
+            fixtures = [(build / (name + suffix)).resolve() for name in
+                        ("tl57_app_test", "idf_tl57_app_test", "tl57_scan_test", "idf_tl57_scan_test")]
             if [Path(arg).resolve() for arg in registered["command"][2:]] != fixtures:
                 raise RuntimeError("wrong TL57 application fixtures")
         elif path.name == "lc57_console_parity_test.py":

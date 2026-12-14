@@ -2164,6 +2164,52 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
                         "decoded failure reason differs from frame")
 
 
+def check_scan_finding(finding, evidence, raw, label, word, rejections, reply_status):
+    """Apply one Lichuan profile's probe interpretation to a shared scan finding.
+
+    reply_status(raw, received, address) returns the profile's expected
+    (status, detail, frame_error, address_mismatch) for a checked reply.
+    """
+    def require(condition, message):
+        if not condition:
+            raise BenchError(label + " discovery: " + message)
+
+    address = finding["target"][1]
+    outcome, confidence = finding.get("outcome"), finding.get("confidence")
+    require(type(outcome) is int and 1 <= outcome <= 9 and type(confidence) is int and confidence in (0, 1)
+            and all(finding.get(key) is False for key in ("manufacturer_confirmed", "exact_model_confirmed", "collision_excluded"))
+            and not any(key.startswith(("identity", "raw_model")) for key in finding), "invalid confidence or identity claim")
+    require(evidence["attempted_us"] == finding["started_us"], "attempt time differs")
+    checked = evidence["event"] == 0 and evidence["qualified"] and evidence["latest_us"] <= finding["deadline_us"]
+    execution = "unknown" if evidence["tx_accepted"] or evidence["execution_unknown"] else "not_transmitted"
+    expected_word = None
+    if checked:
+        require(evidence["tx_accepted"] == 8, "checked reply lacks full request")
+        status, detail, error, mismatch = reply_status(raw, evidence["received_length"], address)
+        require((evidence["status"], evidence["detail"], evidence["frame_error"]) == (status, detail, error), "checked reply differs from wire bytes")
+        expected_outcome = 1 if status == "OK" else 2 if status == "EXCEPTION" else 4 if mismatch else 3
+        require(outcome == expected_outcome, "checked reply has wrong outcome")
+        if outcome == 1:
+            expected_word = int.from_bytes(raw[3:5], "big")
+            if not evidence["execution_unknown"]:
+                execution = "acknowledged"
+        if outcome == 2 and not evidence["execution_unknown"] and detail in rejections:
+            execution = "rejected"
+    elif evidence["event"] == 0:
+        detail = 10 if evidence["qualified"] else 13
+        require((evidence["status"], evidence["detail"], evidence["frame_error"]) == ("ILLEGAL_VALUE", detail, 0)
+                and outcome == (7 if evidence["qualified"] else 9), "late or unqualified frame was promoted")
+    elif evidence["event"] == 2:
+        require(outcome == 6, "cancelled finding has wrong outcome")
+    elif evidence["event"] == 3:
+        require(evidence["delivered_us"] >= finding["deadline_us"] and outcome == (7 if raw else 5), "invalid deadline outcome")
+    require(confidence == int(outcome in (1, 2)) and (outcome not in (1, 2) or checked)
+            and finding.get("execution") == execution, "invalid responsiveness or execution")
+    value = finding.get(word)
+    require(word in finding and (value is None if expected_word is None else
+            type(value) is int and value == expected_word), "probe word differs from checked reply")
+
+
 def check_family_probe(item, address, pending, profile, first, word, bauds, formats, rejections, exception_error):
     def require(condition, message):
         if not condition:

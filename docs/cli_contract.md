@@ -20,8 +20,9 @@ are unavailable. Automation must use the matching protocol-3 client.
 The LC57BK family uses the same `@ID`, `result`, `cancel`, `release`, `status`
 and `recover` services. Its JSON profile is `lichuan_lc57bk_rs485`. The top-level
 `probe` and motion verbs still address ESS. Plain `discover` also defaults to
-ESS. `discover profile lichuan_lc57bk_rs485` selects the LC57BK candidate for
-one scan. Use `profile list`
+ESS. `discover profile lichuan_lc57bk_rs485` or `lichuan_tl57_rs485` selects
+that Lichuan candidate for one scan. `discover manufacturer lichuan` names both
+and is refused with `ambiguous_profile` before TX. Use `profile list`
 to inspect compiled candidates, their qualified release subsets and their
 fixture-specific probe evidence.
 Decoded debug output uses the admitted transaction profile. Unassociated
@@ -40,8 +41,8 @@ Neither reply identifies a manufacturer, firmware revision or exact model.
 The admitted JSON profile is `lichuan_tl57_rs485`. Use the shared `result`,
 `cancel`, `release` and `recover` services. The `tl57_probe` field in `status`
 is cached. Copied debug traffic uses the admitted profile from the first TX.
-`profile list` includes this software candidate. The bounded TL57 scan belongs
-to stage 11. [Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff).
+`profile list` includes this software candidate. The bounded scan is in
+[TL57 discovery](#tl57-discovery). [Public API and evidence](prompts/lichuan_tl57_rs485/progress.md#stage-02b-handoff).
 
 | Command | Effect |
 | --- | --- |
@@ -323,6 +324,33 @@ alarm (`tl57 clear-alarm`) is neither a restart nor a restore. `caps`
 reports `tl57_serial`, `tl57_persistence` and `tl57_factory_restore`
 `unsupported`. Hardware is not run: no TL57 fixture exists.
 
+## TL57 discovery
+
+`discover profile lichuan_tl57_rs485 addresses FIRST LAST [tuple BAUD FORMAT]`
+uses the same bounded scan engine as ESS and LC57BK: up to four host tuples,
+eight findings and 256 requests, with the same time limits, `past-silent`
+policy and `inspect`, `cancel`, `restore` and `finish`. Each address gets the
+stage 02b probe, one FC03 read of `0x0001/1`. Tuples must be 9600, 19200,
+38400 or 115200 baud with 8N1, 8N2, 8E1 or 8O1; other tuples return
+`invalid_tuple` and `identity` returns `unsupported`, both before TX.
+`manufacturer lichuan` names LC57BK and TL57 and is refused with
+`ambiguous_profile`; a scan runs one profile only.
+
+A TL57 finding reports `raw_version` (or `null`), `execution` and the probe
+evidence. `manufacturer_confirmed`, `exact_model_confirmed` and
+`collision_excluded` are always `false`: the version word does not identify a
+manufacturer, model or firmware revision (TL-D01). A checked exception is a
+responder with a documented rejection. Each checked probe outcome, a mismatch
+or a timeout included, updates the cached `tl57_probe` in `status`, except a
+silence skipped by `past-silent`. `status` then
+reports it only while its serial, binding and configuration generations are
+current. A reply at a temporary scan tuple is historical once the host tuple
+is restored. While a scan owns the bus, TL57, LC57BK and ESS work is
+refused. An urgent stop is the exception: `tl57 stop` is admitted at the
+scan's original tuple, as the LC57BK and ESS stops are, and ends the scan
+`PREEMPTED`. The scan sends no write, action, serial change or retry.
+Hardware is not run: no TL57 fixture exists.
+
 ## LC57BK reads and fixture facts
 
 | Command | Effect |
@@ -370,8 +398,9 @@ causes and identity refinement are unavailable.
 ## LC57BK discovery
 
 `discover profile lichuan_lc57bk_rs485 addresses FIRST LAST [tuple BAUD 8N1]`
-uses the bounded scan engine. `manufacturer lichuan` selects the sole installed
-Lichuan candidate. It carries no identification claim. The active or explicitly
+uses the bounded scan engine. `manufacturer lichuan` names LC57BK and TL57 and
+is refused with `ambiguous_profile` before TX; select the profile. A scan
+carries no identification claim. The active or explicitly
 listed scan tuples must use 9600, 19200 or 38400 baud. `identity` is refused
 before TX. `discover inspect`, `cancel`, `restore` and `finish` use the admitted
 scan profile. LC findings report the checked subdivision word or a checked

@@ -89,7 +89,9 @@ void serviceDiscovery(App& a, uint64_t now) {
     using namespace MotorControlRS;
     using Probe::DiscoveryPhase; using Probe::DiscoveryOutcome;
     auto& scan = a.discovery;
+    // One reviewed profile per scan: its own request, validator and finding slots.
     const bool lc = scan.settings.profile == DriveProfile::LICHUAN_LC57BK;
+    const bool tl = scan.settings.profile == DriveProfile::LICHUAN_TL57;
     if (scan.owned && scan.phase == DiscoveryPhase::INTERLOCK) discoveryBoundary(a);
     if (!scan.owned || scan.phase == DiscoveryPhase::INTERLOCK) return;
     if (a.discoveryRequest.owner) {
@@ -125,6 +127,20 @@ void serviceDiscovery(App& a, uint64_t now) {
             silent = checked && scan.settings.pastSilent && discoverySilent(*result, finding.probe.outcome);
             if (silent) { finding = Probe::Lc57DiscoveryFinding(); --scan.count; }
             else if (checked) noteLc57Probe(a, finding.probe, a.discoveryProbeSerialGeneration);
+        } else if (tl) {
+            auto& finding = scan.tl57Findings[scan.count++];
+            finding.request = a.discoveryTl57Prepared;
+            const auto event = discoveryEvent(*result, finding.request.operationId);
+            const auto checked = MotorControlRS::checkProbe(finding.request, event, now, finding.probe);
+            if (!checked) {
+                finding.probe.status = checked;
+                finding.probe.outcome = ProbeOutcome::TRANSPORT_ERROR;
+                fault = true;
+            } else if (event.kind == ReadEventKind::TRANSPORT_FAILURE)
+                finding.probe.outcome = probeTransportOutcome(*result);
+            silent = checked && scan.settings.pastSilent && discoverySilent(*result, finding.probe.outcome);
+            if (silent) { finding = Probe::Tl57DiscoveryFinding(); --scan.count; }
+            else if (checked) noteTl57Probe(a, finding.probe, a.discoveryProbeSerialGeneration);
         } else {
             auto& finding = scan.findings[scan.count++];
             finding.request = a.discoveryPrepared;
@@ -190,6 +206,11 @@ void serviceDiscovery(App& a, uint64_t now) {
                 now, deadline, communicationTuple(a.serial.active))) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
         request.wire.bytes = a.discoveryLc57Prepared.bytes; request.wire.length = a.discoveryLc57Prepared.length;
         request.expected.count = 1;
+    } else if (tl) {
+        if (!MotorControlRS::prepareProbe(a.discoveryTl57Prepared, scan.settings.profile, target, a.nextOperationId,
+                now, deadline, communicationTuple(a.serial.active))) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
+        request.wire.bytes = a.discoveryTl57Prepared.bytes; request.wire.length = a.discoveryTl57Prepared.length;
+        request.expected.count = 1;
     } else {
         if (!MotorControlRS::prepareProbe(a.discoveryPrepared, scan.settings.profile, target, a.nextOperationId,
                 now, deadline, communicationTuple(a.serial.active))) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
@@ -203,9 +224,9 @@ void serviceDiscovery(App& a, uint64_t now) {
     request.expected.address = target.address; request.expected.target = target.id;
     request.expected.targetGeneration = target.generation; request.expected.function = 3;
     request.expected.profile = scan.settings.profile;
-    request.expected.first = lc ? LC57::probeCapabilities().probeFirst : 0;
-    request.producer = lc ? LC57_PRODUCER : 0;
-    request.validator = lc ? Rtu::lc57Validator(LC57::SingleWrite::SETTING) : Rtu::essValidator();
+    request.expected.first = lc ? LC57::probeCapabilities().probeFirst : tl ? TL57::probeCapabilities().probeFirst : 0;
+    request.producer = lc ? LC57_PRODUCER : tl ? TL57_PRODUCER : 0;
+    request.validator = lc ? Rtu::lc57Validator(LC57::SingleWrite::SETTING) : tl ? Rtu::tl57Validator() : Rtu::essValidator();
     const auto admitted = a.owner.admit(request, now, a.discoveryRequest);
     if (admitted == Rtu::BusAdmission::QUEUE_FULL || admitted == Rtu::BusAdmission::RESULTS_FULL) return;
     if (admitted != Rtu::BusAdmission::ACCEPTED) { discoveryEnd(a, DiscoveryOutcome::SETUP_FAILED); return; }
