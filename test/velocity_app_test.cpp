@@ -140,9 +140,17 @@ void alarmClearWaitHoldsVelocity() {
     assert(!view(id).pending && view(id).actionContext->completion == ActionCompletion::OBSERVED);
     const auto until = app->enableWaits[1].untilUs;
     assert(app->enableWaits[1].operationId == id && hardware.time < until - 1);
+    // Standalone 18 G2: the console refusal names the window.
+    qualify(); const auto before = hardware.writes;
+    command("@63 velocity 30 rpm native 200 configured normal\n");
+    assert(Serial.output.find("\"command\":\"velocity\",\"ok\":false,\"result\":\"busy\",\"address\":1,\"operation_id\":0,"
+        "\"reason\":\"enable_settling\",\"purpose\":\"motion\",\"read_first\":\"none\"}") != std::string::npos);
+    assert(hardware.writes == before && hardware.time < until - 1);
     advanceHardware(until - 1); qualify();
     const auto writes = hardware.writes; uint32_t run = 77;
     assert(host(app).startVelocity(app, 61, 1, request(), run) == Probe::Action::BUSY && run == 77);
+    Probe::SettingsRefusal refusal;
+    assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, "enable_settling") && refusal.terminal == -1);
     pump(); assert(hardware.writes == writes && !app->owner.pending() && !app->owner.active());
     advanceHardware(std::max(hardware.time, until)); qualify();
     run = admitVelocity(62);

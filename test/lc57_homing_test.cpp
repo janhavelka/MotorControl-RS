@@ -309,17 +309,26 @@ void observationBudget() {
     const auto method = Method::POSITIVE_INDEX;
     auto demand = request(method, Completion::DETECTION);
     demand.home.observationLimitUs = 3500000;
+    demand.home.pollIntervalUs = 1000;
     const auto id = submit(demand);
     auto before = staging(preflight(method, true, 3000), method);
     writeFrame(before++, 2, 0x2402, 0x20);
+    const uint64_t triggerUs = hardware.writeStarted;
     actionReply(hardware.tx);
-    for (unsigned i = 0; i < 80; ++i) readReply(before++, 0x2401, 1, {9});
+    readReply(before++, 0x2401, 1, {9});
+    const uint64_t firstUs = hardware.writeStarted;
+    readReply(before++, 0x2401, 1, {9});
+    const uint64_t secondUs = hardware.writeStarted;
+    for (unsigned i = 2; i < 80; ++i) readReply(before++, 0x2401, 1, {9});
     readReply(before++, 0x2401, 1, {1});
     readReply(before++, 0x2401, 1, {9});
     const auto result = finish(id);
     assert(result.home.detected && result.home.polls == 82 && !result.stopRequired);
     assert(result.home.observationDeadlineUs - result.home.triggerEvidence.latestUs == 3000000);
-    assert(result.home.pollIntervalUs >= demand.home.pollIntervalUs && hardware.writes == before);
+    assert(result.home.pollIntervalUs > demand.home.pollIntervalUs && hardware.writes == before);
+    // The first poll waits the requested interval; later polls use the spread interval.
+    // Reply latency is similar for both gaps, so only the first wait is shorter.
+    assert(firstUs - triggerUs + result.home.pollIntervalUs / 2 < secondUs - firstUs);
 }
 
 void fixtureAndStop() {

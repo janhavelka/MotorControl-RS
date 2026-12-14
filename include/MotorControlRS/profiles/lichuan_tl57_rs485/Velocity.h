@@ -1,4 +1,7 @@
-// SPDX-License-Identifier: MIT
+/** @file Velocity.h
+ * @brief Bounded TL57 JOG with checked setup, observed running and an owned stop.
+ * SPDX-License-Identifier: MIT
+ */
 #pragma once
 #include "MotorControlRS/VelocityOperation.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Actions.h"

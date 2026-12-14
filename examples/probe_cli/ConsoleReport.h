@@ -55,4 +55,12 @@ inline void hex(const uint8_t* bytes, std::size_t length, char* output, std::siz
     }
     output[2 * count] = '\0';
 }
+// Hex-encode straight into the reply, all or nothing like `append`, so a
+// formatter needs no 513-byte hex copy on its stack.
+inline bool appendHex(char* output, std::size_t capacity, std::size_t& used, const uint8_t* bytes, std::size_t length) {
+    if (!bytes) length = 0;
+    if (used >= capacity || 2 * length >= capacity - used) return false;
+    hex(bytes, length, output + used, capacity - used);
+    used += 2 * length; return true;
+}
 }}}

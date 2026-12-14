@@ -1,8 +1,10 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-**Stages 01, 02, 02b, 03, 04, 05 and 06 are software complete and archived.** The checked
-codec, ordinary responder probe, typed observations, explicit actions, finite
-signed moves and finite JOG are available. Stages 07–12 are NOT STARTED.
+**Stages 01, 02, 02b, 03, 04, 05 and 06 are software complete and archived.
+Stage 07 software is complete; its exact-commit CI and archiving are pending.**
+The checked codec, ordinary responder probe, typed observations, explicit
+actions, finite signed moves, finite JOG and stored path configuration are
+available. Stages 08–12 are NOT STARTED.
 Hardware is NOT TESTED and no TL57 fixture has been identified.
 See the [stage handoff](progress.md).
 

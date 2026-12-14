@@ -39,6 +39,7 @@ Action driverAdmissionStatus(const MotorControlRS::Status& status) noexcept {
 namespace {
 using ConsoleNumbers::number;
 using ConsoleReport::append;
+using ConsoleReport::appendHex;
 using ConsoleReport::boolean;
 using ConsoleReport::executionName;
 using ConsoleReport::motorOutcome;
@@ -49,13 +50,13 @@ constexpr const char* ADMITTED[] = {
     "position-interrupt", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage", "enable",
     "motor-release", "alarm-clear", "position-clear", "stop", "velocity", "home", "driver", "io", "segment",
     "control", "tuning", "group-set", "group-move", "group-stop", "group-read-state", "tl57-jog", "tl57-move",
-    "tl57-action", "lc57-action", "lc57-position", "lc57-velocity", "lc57-settings", "lc57-home", "probe",
+    "tl57-path", "tl57-action", "lc57-action", "lc57-position", "lc57-velocity", "lc57-settings", "lc57-home", "probe",
     "lc57-probe", "tl57-probe", "tl57-read", "lc57-read", "capture-read", "experiment-read", "read-exception",
     "recover", "broadcast", "unconfirmed"};
 // Settings and motion commands whose refusal names its input-fact cause.
 constexpr const char* SETTING_REFUSALS[] = {
     "driver", "segment", "tuning", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage",
-    "velocity", "home", "group-move", "enable"};
+    "velocity", "home", "group-move", "enable", "io", "position-clear"};
 
 template<std::size_t N>
 bool listed(const char* command, const char* const (&names)[N]) {
@@ -117,10 +118,11 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"tl57", Command::TL57, "tl57 probe|read|enable|release|clear-alarm|clear-position|stop|move|jog|velocity", "tl57_observations_and_actions", true,
+    {"tl57", Command::TL57, "tl57 probe|read|enable|release|clear-alarm|clear-position|stop|move|jog|velocity|path", "tl57_observations_and_actions", true,
         "Use tl57 probe [address], tl57 read versions|state|config [address], tl57 enable|release|clear-alarm [address], "
         "tl57 clear-position triggers-inhibited [address], or tl57 stop normal|emergency [address]. "
-        "Both stop kinds check running and speed. Use tl57 move help or tl57 jog help for finite motion syntax."},
+        "Both stop kinds check running and speed. Use tl57 move help or tl57 jog help for finite motion syntax "
+        "and tl57 path help for stored paths."},
     {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|home|settings|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
@@ -790,15 +792,20 @@ bool stopRecoveryEvidence(char* output, std::size_t capacity, std::size_t& used,
     if (view->stopBeforeRecovery) {
         const auto& c = *view->stopBeforeRecovery;
         const auto& t = c.transport;
-        char raw[Rtu::MAX_FRAME * 2 + 1]; hex(c.raw, t.rxLength, raw, sizeof(raw));
+        // The reply bytes are hex-encoded straight into the output (no stack copy).
+        const std::size_t shown = t.rxLength < Rtu::MAX_FRAME ? t.rxLength : Rtu::MAX_FRAME;
         if (!append(output, capacity, used,
-            "{\"request_slot\":%u,\"request_generation\":%llu,\"target\":%lu,\"generation\":%lu,\"address\":%u,\"function\":%u,\"register\":%u,\"value\":%u,\"admitted_us\":%llu,\"deadline_us\":%llu,\"dispatch_deadline_us\":%llu,\"outcome\":%u,\"cancellation\":%u,\"transport\":\"%s\",\"tx_accepted\":%u,\"tx_complete\":%s,\"raw_hex\":\"%s\",\"received_length\":%u,\"rx_truncated\":%s,\"execution_unknown\":%s,\"started_us\":%llu,\"ended_us\":%llu,\"qualified\":%s,\"earliest_us\":%llu,\"latest_us\":%llu,\"status\":\"%s\",\"detail\":%ld}",
+            "{\"request_slot\":%u,\"request_generation\":%llu,\"target\":%lu,\"generation\":%lu,\"address\":%u,\"function\":%u,\"register\":%u,\"value\":%u,\"admitted_us\":%llu,\"deadline_us\":%llu,\"dispatch_deadline_us\":%llu,\"outcome\":%u,\"cancellation\":%u,\"transport\":\"%s\",\"tx_accepted\":%u,\"tx_complete\":%s,\"raw_hex\":\"",
             static_cast<unsigned>(c.id.slot), static_cast<unsigned long long>(c.id.generation),
             static_cast<unsigned long>(c.expected.target), static_cast<unsigned long>(c.expected.targetGeneration),
             c.expected.address, c.expected.function, c.expected.first, c.expected.value,
             static_cast<unsigned long long>(c.admittedUs), static_cast<unsigned long long>(c.deadlineUs),
             static_cast<unsigned long long>(c.dispatchDeadlineUs), static_cast<unsigned>(c.outcome), static_cast<unsigned>(c.cancellation),
-            Rtu::reasonName(t.reason), t.txAccepted, boolean(t.txComplete), raw, t.rxLength, boolean(t.rxTruncated), boolean(c.executionUnknown),
+            Rtu::reasonName(t.reason), t.txAccepted, boolean(t.txComplete)) ||
+            !appendHex(output, capacity, used, c.raw, shown) ||
+            !append(output, capacity, used,
+            "\",\"received_length\":%u,\"rx_truncated\":%s,\"execution_unknown\":%s,\"started_us\":%llu,\"ended_us\":%llu,\"qualified\":%s,\"earliest_us\":%llu,\"latest_us\":%llu,\"status\":\"%s\",\"detail\":%ld}",
+            t.rxLength, boolean(t.rxTruncated), boolean(c.executionUnknown),
             static_cast<unsigned long long>(t.startedUs), static_cast<unsigned long long>(t.endedUs), boolean(t.closureQualified),
             static_cast<unsigned long long>(t.closureEarliestUs), static_cast<unsigned long long>(t.closureLatestUs),
             Core::errToString(c.validation.code), static_cast<long>(c.validation.detail))) return false;
@@ -1067,7 +1074,8 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
         std::size_t used = std::strlen(output_) - 1;
         if (!append(output_, sizeof(output_), used, ",\"reason\":\"%s\",\"purpose\":\"%s\",\"read_first\":\"%s\"",
                 refusal.reason, refusal.purpose ? refusal.purpose : "configure", refusal.readFirst ? refusal.readFirst : "read config") ||
-            (refusal.terminal >= 0 && refusal.terminal < 4 && !append(output_, sizeof(output_), used, ",\"terminal\":\"x%d\"", refusal.terminal)) ||
+            (refusal.terminal >= 0 && refusal.terminal < 6 && !append(output_, sizeof(output_), used, ",\"terminal\":\"%c%d\"",
+                refusal.terminal < 4 ? 'x' : 'y', refusal.terminal < 4 ? refusal.terminal : refusal.terminal - 4)) ||
             !append(output_, sizeof(output_), used, "}")) { error(id, command, "output_full"); return; }
     }
     emit();
@@ -2124,26 +2132,20 @@ void Console::motionProfileRoute(uint32_t id, char** tokens, std::size_t first, 
     hex(v.tx,v.txLength,tx,sizeof(tx)); hex(v.rx,v.rxLength,rx,sizeof(rx));
     hex(v.writeReply,v.writeReplyLength,write,sizeof(write)); hex(v.writeTx,v.writeTxLength,writeTx,sizeof(writeTx));
     std::size_t used=0;
+    // One reply in three appends; only the last closes the object.
     if (append(output_,sizeof(output_),used,
-        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"motion-profile\",\"ok\":%s,\"result\":\"%s\",\"pending\":%s,\"saved\":%s,\"restored\":%s,\"session_ok\":%s,\"phase\":%u,\"address\":%u,\"configuration_generation\":%lu,\"serial_generation\":%lu,\"original\":[%u,%u,%u,%u,%u,%u],\"current\":[%u,%u,%u,%u,%u,%u],\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"write_reply_hex\":\"%s\",\"tx_accepted\":%llu,\"closure_qualified\":%s,\"closure_earliest_us\":%llu,\"closure_latest_us\":%llu,\"execution_unknown\":%s,\"error\":\"%s\"}",
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"motion-profile\",\"ok\":%s,\"result\":\"%s\",\"pending\":%s,\"saved\":%s,\"restored\":%s,\"session_ok\":%s,\"phase\":%u,\"address\":%u,\"configuration_generation\":%lu,\"serial_generation\":%lu,\"original\":[%u,%u,%u,%u,%u,%u],\"current\":[%u,%u,%u,%u,%u,%u],\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"write_reply_hex\":\"%s\",\"tx_accepted\":%llu,\"closure_qualified\":%s,\"closure_earliest_us\":%llu,\"closure_latest_us\":%llu,\"execution_unknown\":%s,\"error\":\"%s\"",
         static_cast<unsigned long>(id),boolean(result==Action::OK),actionName(result),boolean(v.pending),boolean(v.saved),boolean(v.restored),boolean(v.ok),static_cast<unsigned>(v.phase),v.address,
         static_cast<unsigned long>(v.generation),static_cast<unsigned long>(v.serialGeneration),
         v.original[0],v.original[1],v.original[2],v.original[3],v.original[4],v.original[5],
         v.current[0],v.current[1],v.current[2],v.current[3],v.current[4],v.current[5],tx,rx,write,
-        static_cast<unsigned long long>(v.txAccepted),boolean(v.closureQualified),static_cast<unsigned long long>(v.closureEarliestUs),static_cast<unsigned long long>(v.closureLatestUs),boolean(v.executionUnknown),v.error)) {
-        --used;
-        if (append(output_,sizeof(output_),used,",\"request\":\"%s\",\"tx_complete\":%s,\"write_tx_complete\":%s,\"deadline_us\":%llu,\"delivered_us\":%llu,\"write_tx_hex\":\"%s\",\"write_tx_accepted\":%llu,\"write_closure_qualified\":%s,\"write_closure_earliest_us\":%llu,\"write_closure_latest_us\":%llu,\"write_delivered_us\":%llu,\"write_execution_unknown\":%s}",
-            tokens[first+1],boolean(v.txComplete),boolean(v.writeTxComplete),static_cast<unsigned long long>(v.deadlineUs),static_cast<unsigned long long>(v.deliveredUs),writeTx,static_cast<unsigned long long>(v.writeTxAccepted),boolean(v.writeQualified),static_cast<unsigned long long>(v.writeEarliestUs),static_cast<unsigned long long>(v.writeLatestUs),static_cast<unsigned long long>(v.writeDeliveredUs),boolean(v.writeExecutionUnknown))) {
-            --used;
-            if (append(output_,sizeof(output_),used,",\"restore_unsettled\":%s,\"write_deadline_us\":%llu,\"write_configuration_generation\":%lu,\"write_serial_generation\":%lu,\"write_binding_generation\":%lu}",
-                boolean(v.restoreUnsettled),static_cast<unsigned long long>(v.writeDeadlineUs),static_cast<unsigned long>(v.writeConfigurationGeneration),
-                static_cast<unsigned long>(v.writeSerialGeneration),static_cast<unsigned long>(v.writeBindingGeneration))) emit();
-            else error(id,"motion-profile","output_capacity");
-        }
-        else error(id,"motion-profile","output_capacity");
-    }
+        static_cast<unsigned long long>(v.txAccepted),boolean(v.closureQualified),static_cast<unsigned long long>(v.closureEarliestUs),static_cast<unsigned long long>(v.closureLatestUs),boolean(v.executionUnknown),v.error) &&
+        append(output_,sizeof(output_),used,",\"request\":\"%s\",\"tx_complete\":%s,\"write_tx_complete\":%s,\"deadline_us\":%llu,\"delivered_us\":%llu,\"write_tx_hex\":\"%s\",\"write_tx_accepted\":%llu,\"write_closure_qualified\":%s,\"write_closure_earliest_us\":%llu,\"write_closure_latest_us\":%llu,\"write_delivered_us\":%llu,\"write_execution_unknown\":%s",
+            tokens[first+1],boolean(v.txComplete),boolean(v.writeTxComplete),static_cast<unsigned long long>(v.deadlineUs),static_cast<unsigned long long>(v.deliveredUs),writeTx,static_cast<unsigned long long>(v.writeTxAccepted),boolean(v.writeQualified),static_cast<unsigned long long>(v.writeEarliestUs),static_cast<unsigned long long>(v.writeLatestUs),static_cast<unsigned long long>(v.writeDeliveredUs),boolean(v.writeExecutionUnknown)) &&
+        append(output_,sizeof(output_),used,",\"restore_unsettled\":%s,\"write_deadline_us\":%llu,\"write_configuration_generation\":%lu,\"write_serial_generation\":%lu,\"write_binding_generation\":%lu}",
+            boolean(v.restoreUnsettled),static_cast<unsigned long long>(v.writeDeadlineUs),static_cast<unsigned long>(v.writeConfigurationGeneration),
+            static_cast<unsigned long>(v.writeSerialGeneration),static_cast<unsigned long>(v.writeBindingGeneration))) emit();
     else error(id,"motion-profile","output_capacity");
-    return;
 }
 void Console::velocityJogRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
     // Wired bench 14: velocity jog set SPEED ACCEL DECEL | velocity jog inspect.
@@ -3219,7 +3221,7 @@ bool commandCallable(Command c, const Host& host) {
     case Command::RESULT: return host.result != nullptr;
     case Command::CANCEL: return host.cancel != nullptr;
     case Command::RELEASE: return host.release != nullptr;
-    case Command::TL57: return host.startTl57Probe || host.startTl57Read || host.startTl57Action || host.startTl57Move || host.startTl57Jog;
+    case Command::TL57: return host.startTl57Probe || host.startTl57Read || host.startTl57Action || host.startTl57Move || host.startTl57Jog || host.startTl57Settings;
     case Command::LC57: return host.startLc57Probe != nullptr;
     case Command::PROBE: return host.startProbe != nullptr;
     case Command::RECOVER: return host.recover != nullptr;
@@ -3341,7 +3343,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false,
-            (target.tl57Probe || target.tl57Read || target.tl57Action || target.tl57Move || target.tl57Jog) ? TL57_PROFILE_ID : lc ? LC57_PROFILE_ID : "ess_rs"); return;
+            (target.tl57Probe || target.tl57Read || target.tl57Action || target.tl57Move || target.tl57Jog || target.tl57Settings) ? TL57_PROFILE_ID : lc ? LC57_PROFILE_ID : "ess_rs"); return;
     }
     if (entry->command == Command::RESULT) {
         ResultView view;
@@ -3479,8 +3481,8 @@ void Console::capsRoute(uint32_t id, const Snapshot& snapshot) noexcept {
         boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
         boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
     std::size_t used=std::strlen(output_);if(used) --used;
-    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
+        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),boolean(host_.startTl57Settings != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
         boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
         error(id,"caps","output_capacity");return;
     }
@@ -3522,6 +3524,11 @@ void Console::resultRoute(uint32_t id, const ResultView& view) noexcept {
     }
     if (view.tl57Move) {
         if (!formatTl57Move(id, view.commandId, view.address, view.operationId, *view.tl57Move, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.tl57Settings) {
+        if (!formatTl57Settings(id, view.commandId, view.address, view.operationId, *view.tl57Settings, true, view.pending))
             error(id, "result", "output_full", TL57_PROFILE_ID);
         return;
     }

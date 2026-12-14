@@ -4,8 +4,8 @@ The hourly loop has been disabled since 2 December 2026. This queue is the
 record of the unattended plan; the set READMEs own current status. On
 8 December 2026 the rows below were reconciled with the prompt audit: finished
 and superseded prompts are archived, and the open rows are the remaining
-active prompts. The LC57BK 12B software closeout can run without a fixture but
-has no row here.
+active prompts. The LC57BK 12B software closeout ran without a fixture on
+14 December 2026 and has no row here.
 
 The queue drove the hourly Claude Code loop while the owner was away (see the
 [unattended plan](README.md#unattended-plan-20-november-to-about-6-december-2026)).

@@ -9,7 +9,8 @@
 | 04 | SOFTWARE COMPLETE | NOT RUN |
 | 05 | SOFTWARE COMPLETE | NOT RUN |
 | 06 | SOFTWARE COMPLETE | NOT RUN |
-| 07–12 | NOT STARTED | NOT RUN |
+| 07 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
+| 08–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -425,3 +426,90 @@ operations instead of 19 and 23. The owner and console commit `1aebb59`
 corrected it and passed GCC, Clang, Arduino and ESP-IDF
 ([CI](https://github.com/janhavelka/MotorControl-RS/actions/runs/46942535365)).
 No local quick-verification log was kept for this stage.
+
+## Stage 07 handoff
+
+Recorded on 14 December 2026. The work was uncommitted at handoff; the lead
+commits it and runs exact-commit CI. The period B-D TL57 cleanup row was done
+first. The probe, read, action, JOG and move transcripts of both TL57 app
+tests stayed byte-identical. Stage 07 then changed only the two config read
+lines, which gain `path_arming`.
+
+Checked against the preserved TL-USER text extract (pp. 11–13, 17–22) and
+the register and operation ledgers. PA_026 is 0 interrupt / 1 ignore, PA_04A
+is 0 relative / 1 absolute, position slot speed is 0..3000 rpm, speed slot
+speed is -3000..3000 rpm and all slot ramps are 0..2000 ms. The PDF page
+images were not re-rendered in this stage. FieldCore `10e4d6ed` was inspected
+read-only: `Rs485MotorModule.cpp` has no stored path, segment or Lichuan
+use, so there is nothing to match.
+
+[Settings.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h)
+adds one settings context for the path policy (`0x0026`, `0x004A`), position
+slot n at `0x0050 + 6n` (five words; the sixth stride word is never read or
+written) and speed slot n at `0x00B0 + 3n`, n = 0..15. `checkSettings`
+validates the whole candidate before any request. An edit reads a checked
+prior window, writes only changed fields (FC10 for the target pair, FC06 for
+each scalar), then reads back. Each field keeps its own execution. The effect
+is `NOT_WRITTEN`, `UNCHANGED`, `PARTIAL`, `UNKNOWN`, `WRITTEN` or `VERIFIED`;
+a readback mismatch fails as stale configuration with the written words
+retained. `prepareSettingsRead` reads without prerequisites.
+
+`prepareSettings` requires a checked stationary state sample of the same
+binding and configuration generation, within the caller's age limit, and a
+`TriggerInhibition` naming the exact candidate until at least the readback
+deadline. A momentary inactive input cannot supply it, and the library never
+changes an input to obtain it. `revokeInhibition` cancels before the next
+request; an in-flight write settles first. Nothing is replayed.
+
+Configured, armed and executed stay separate. `getPathPolicy`,
+`getPositionSlot` and `getSpeedSlot` publish stored words from a completed
+context. `getPathArming` derives from a configuration snapshot which of the
+five inputs carry functions 12..17 and which slots the selectors reach (a
+function on two inputs fails). `pathArmed` says a trigger input and the
+slot's selectors are assigned. Neither observes input state, wiring or a run.
+Execution is visible only through later state reads. No API sends a path
+trigger or a `0x004E`/`0x004F` word.
+
+`submitTl57Settings` and `submitTl57SettingsRead` and the console
+[`tl57 path` route](../../cli_contract.md#stored-tl57-paths) use the same
+context through the shared owner on Arduino and IDF. The console edit uses the
+latest checked state sample (five-second limit) and `triggers-inhibited` as
+the inhibition for that candidate. Each TL57 write supersedes the state
+sample, so the next edit needs a new state read. `tl57 stop` and `cancel`
+interrupt every phase. `tl57 read config` adds `path_arming`; `caps` adds
+`tl57_path`.
+
+The ledger now records 24 implemented, 18 unstarted, five unresolved and
+three unsupported operations (before: 19, 23, 5, 3). Implemented in stage 07:
+`path_policy`, `position_slots`, `speed_slots` (CONFIG) and
+`position_di_start`, `speed_di_start` (EXTERNAL: the configuration and
+arming observation API; the physical trigger stays with the caller).
+`polarity_trigger` stays UNRESOLVED and `direct_serial_path` UNSUPPORTED.
+
+TL-D04: only five inputs exist; TL-EX p. 8's DI5/6 words and its `0x0011`
+write to `0x0010` stay flawed evidence. TL-D07: no polarity change is used
+or offered. TL-D08: all 16 slots, the gap word excluded, configuration and
+triggering separate. TL-D14: no FC10 atomicity claim; partial and unknown
+writes stay explicit. TL-D05 and TL-D06 are unaffected.
+
+Tests: `tl57_settings_test` covers slot 0/15 windows, slot 16, signed
+extremes, gap-crossing reads, pair-half FC06 refusal, wrong policy encoding,
+changed-field-only writes, rejected, unconfirmed and mismatched writes,
+absent, short, foreign-generation and foreign-candidate inhibition, state
+prerequisites, dispatch deadline, revocation during a partial update and
+arming. The Arduino and IDF app tests cover the CLI and direct routes, stop
+in each phase, cancellation after the pair write and a lost scalar
+acknowledgement. The console parity test compares both transcripts and
+rejects forged path evidence; the reference test checks the ledger counts.
+No firmware image was built in this stage, so App size is not measured. On
+the x64 host one `SettingsContext` is 2,816 bytes; the App holds two.
+
+Hardware: **NOT RUN**. No TL57 fixture exists. Physical external-trigger
+qualification (position rising edge, speed level, selector decoding, busy
+policy and coordinate mode) needs wired inputs and stays open.
+
+Stage 08 can reuse the settings context: add a kind and its field layout,
+raise `SETTINGS_MAX_FIELDS` if needed, keep each read window within the
+nine-word `MoveStep` reply and use FC10 only for admitted pairs. Homing
+inputs must be checked against `getPathArming`, because a DI0 path trigger
+displaces the default origin input.

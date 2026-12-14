@@ -162,9 +162,50 @@ def jog_transcript(executable):
     return terminal
 
 
+def path_transcript(executable):
+    console = bench.Console(None, clock=lambda: 0)
+    lines = subprocess.check_output([executable, "--path-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    terminal = []
+    for item in events:
+        assert item["profile"] == bench.tl57.PROFILE
+        if "path_kind" not in item:
+            continue
+        console._check_operation_payload(item, None, pending=item["pending"])
+        if item["type"] == "tl57_path":
+            terminal.append(item)
+        elif not item["pending"]:
+            assert terminal[-1]["steps"] == item["steps"]
+    assert [(t["path_kind"], t["read_only"], t["effect"]) for t in terminal] == [
+        ("position", False, "verified"), ("position", True, "not_written"), ("policy", False, "verified")]
+    edit, read, policy = terminal
+    assert edit["target"] == -5 and read["target"] == -5 and policy["busy_policy"] == "ignore"
+    assert all(s["reg"] not in (78, 79) for t in terminal for s in t["steps"])
+    pair = edit["steps"][1]
+
+    def framed(head):
+        return (head + bench.wire_crc(head).to_bytes(2, "little")).hex().upper()
+
+    control = dict(pair, function=6, reg=78, tx_hex=framed(bytes((2, 6, 0, 78, 0, 1))))
+    rejected = dict(pair, rx_hex=framed(bytes((2, 0x90, 1))), execution="rejected")
+    for forged in (dict(edit, target=-6), dict(edit, effect="written"), dict(edit, steps=edit["steps"][:-1]),
+                   dict(edit, steps=[edit["steps"][0], control] + edit["steps"][2:]),
+                   dict(edit, steps=[edit["steps"][0], rejected] + edit["steps"][2:]),
+                   dict(read, fields=[dict(read["fields"][0], prior=[0, 0])] + read["fields"][1:]),
+                   dict(policy, slot=1), dict(read, read_only=False)):
+        try:
+            bench.tl57.check_path(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("invalid TL57 path evidence accepted")
+    return terminal
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
     assert action_transcript(sys.argv[1]) == action_transcript(sys.argv[2])
     assert jog_transcript(sys.argv[1]) == jog_transcript(sys.argv[2])
     assert move_transcript(sys.argv[1]) == move_transcript(sys.argv[2])
+    assert path_transcript(sys.argv[1]) == path_transcript(sys.argv[2])

@@ -142,6 +142,37 @@ state and the independent trigger disposition.
   reports a calibrated comparison. `native_cycle` reports running followed by
   stopped, in-position status with raw feedback left uncompared.
 
+## Stored TL57 paths
+
+`tl57 path help` prints the syntax. Reads need no state sample. An edit uses
+the latest checked `tl57 read state` sample (stationary, same address, tuple
+and generations, at most five seconds old) and the `triggers-inhibited`
+declaration. The declaration covers that exact candidate through readback.
+
+```text
+tl57 path read policy|position SLOT|speed SLOT [ADDRESS]
+tl57 path policy interrupt|ignore relative|absolute triggers-inhibited [ADDRESS]
+tl57 path position SLOT TARGET RPM ACCEL_MS DECEL_MS triggers-inhibited [ADDRESS]
+tl57 path speed SLOT SIGNED_RPM ACCEL_MS DECEL_MS triggers-inhibited [ADDRESS]
+```
+
+Slots are 0..15. Position speed is 0..3000 rpm, speed-slot speed is -3000..3000
+rpm and ramps are 0..2000 ms. Out-of-domain values return
+`invalid_path_parameters` before any request. The edit reads the record, writes
+only changed fields (FC10 for the target pair, FC06 for each scalar) and reads
+the record back. The JSON terminal is `tl57_path`. `effect` is `not_written`,
+`unchanged`, `partial`, `unknown`, `written` or `verified`; `fields` holds
+prior, desired and readback words with each write's execution, and `steps`
+holds every frame. Every TL57 write supersedes the state sample, so read state
+again before the next edit. `tl57 stop` or `cancel` ends an edit after its
+in-flight step; nothing is replayed.
+
+These commands store configuration only. They send no trigger and do not show
+that a path is armed or ran. `tl57 read config` adds `path_arming`: the inputs
+holding the position (12) and speed (13) triggers and selectors 0..3 (14..17),
+and the bit mask of slots those selectors reach, or `unresolved` when a
+function is assigned twice. Physical input state and wiring stay unobserved.
+
 ## LC57BK reads and fixture facts
 
 | Command | Effect |
@@ -775,6 +806,13 @@ interrupted operation and stop outcomes. Requested deceleration and device
 queue policy must be supported; bus failure cannot guarantee physical stopping.
 Stop interrupts simple preparation only after urgent admission succeeds.
 
+An action needs a checked reply from its address since the last selection
+change or restart, or it is refused `unavailable` before TX. D21 (owner,
+14 December 2026): a stop is exempt when its address is configured: the
+selected axis, a `group set` member or an address listed in the applied board
+table. Any other address still needs the checked reply. Such a stop is never
+replayed; its own checked polls or a later checked read decide its outcome.
+
 A transport fault can defer an ordinary stop. A stop that has not been transmitted is
 accepted with an operation ID, starts or joins one bounded recovery and is sent once
 after `RECOVERED`. Its deadline is fixed at admission and includes a recovery
@@ -854,6 +892,13 @@ the copied traffic shares the service loop: on 16 November 2026, `debug raw`
 widened the three-drive group start spread from 16.8 to 19.8 ms staged and from
 41.0 to 50.6 ms sequential ([report](reports/2026-11-16_unattended_bench_tests.md#group-start-spread-and-raw-traffic-copying)).
 Timing measurements must record whether copying was on.
+
+The decoder refuses the `read exception` windows like any other read outside
+the policy (`UNSUPPORTED`, or `INVALID_CONFIG` for `0x0020/32`) and publishes
+`decoded` null. In `debug decoded`, an ESS TX whose bytes are exactly one
+example frame, and the RX correlated with it, also carry
+`exception_example` (`empty_address`, `read_count` or `write_only`). Raw
+bytes are kept; other lines have no such key.
 
 Known limits, open in the [backlog](backlog.md) (11 December 2026
 [report](reports/2026-12-11_debug_drops.md)): a host that floods commands
@@ -973,7 +1018,7 @@ with `result` `done` on success. A refusal is named:
 | `trigger_input_wired` | `terminal` | A motion trigger input is not stated `unconnected`; nothing may drive it during a home. Reassign it or state the wiring |
 | `word_order_unsupported` | | The stored word order is not 0 or 1; offsets and every auxiliary except 7 need it. A re-read returns the same value |
 | `input_polarity_unknown` | | The stored input polarity has bits outside X0-X3. A re-read returns the same value |
-| `axis_conflict`, `busy` | | Unresolved motion needs a checked stop, or work is still running; `alarm-clear` is admitted against the historical conflict only on the selected axis with fresh reads after the conflict began showing the alarm, RELEASED, speed 0 and the same position in two consecutive feedback samples (wired bench 15) |
+| `axis_conflict`, `busy` | | Unresolved motion needs a checked stop, or work is still running; `alarm-clear` is admitted against the historical conflict only on the selected axis, only when an uncertain finite move is among the conflict's causes (a failed stop alone is not), with fresh reads after the conflict began showing alarm 5, motion word 28 (RUNNING, ALARM, RELEASED, no other bit), speed 0 and the same position in two consecutive feedback samples (wired bench 15, 16 G1; narrowed after wired bench 20 F1) |
 
 `read_first` appears only when a fresh read could change the answer. Any other
 refusal from the core check stays `qualification_rejected`.
@@ -1112,7 +1157,7 @@ the current assignment, and no assigned limit, stop or control input (functions
 | `driver set` (every DRIVE field; subdivision alone also passive) | `configure` |
 | `tuning filters set input-filter` in `MEASURED_INPUT_FILTERS` (wired bench 05), `tuning filters set deviation-threshold` 1..4000 | `configure` |
 | `segment position\|speed\|start N set` | `segment` |
-| `control set lock-delay`, `io set` | no change: no input condition, or `assign` facts per terminal |
+| `control set lock-delay`, `io set` | no change: no input condition, or `assign` facts per terminal (`io set` names its cause below) |
 
 A refusal that the input facts decide is an admission refusal with
 `result` `qualification_required`, `operation_id` 0 and no frame (not even the
@@ -1138,6 +1183,21 @@ write clears the records, so a restoration needs fresh reads and four new
 records. The harness helper `bench_probe.install_input_facts` reads `read config`
 and `read state`, copies each function and polarity and adds only the facts the
 caller names per terminal.
+
+`io set` (wired bench 02 W05) keeps `result` `invalid` when a terminal change
+lacks matching `assign` facts, and adds `purpose` `assign` and `terminal`
+(`x0`..`x3`, `y0`, `y1`, the first such terminal) with:
+
+| `reason` | Cause | `read_first` |
+| --- | --- | --- |
+| `wiring_unknown` | The terminal's wiring is not declared | `wiring` |
+| `assign_facts_required` | No `assign` record for the terminal | `io read` (then `read state` and install) |
+| `assign_facts_stale` | The record no longer matches the latest reads, binding or its age | `io read` |
+| `assign_facts_differ` | A current record states other function, polarity or custom values | `io qualification install` |
+
+A core refusal on the content of matching records (for example an active
+control input) stays `invalid` without these fields. `submitDriverSettings`
+keeps detail `INVALID`, with `msg` and `copySettingsRefusal` naming the cause.
 
 ### Stop and release inputs (wired bench 07)
 
@@ -1173,6 +1233,14 @@ results add `stop_inputs` (`mask`, `active_low`, `observed`, `raw_inputs`, and
 `stopped_polls` or `stopped_early`) and `stop_input_evidence` (velocity also
 `stopped_evidence`). A sequential `group move` sends no later start once a
 started member reported its stop/release input active.
+
+Two more named refusals (standalone 18 G2) use the same fields. A move,
+`velocity` or `home` inside the 1 s wait after an accepted enable or alarm
+clear (HW-15) is `busy` with `reason` `enable_settling`, `purpose` `motion`,
+`read_first` `none`: wait and send it again. A `group move` in that wait stays
+`busy` without a reason. `position-clear` to an address other than the selected
+axis is `unavailable` with `reason` `not_selected`, `purpose` `action` and
+`read_first` `useaddr`. Its readiness refusals stay unnamed.
 
 ### Input-started motion (wired bench 08)
 

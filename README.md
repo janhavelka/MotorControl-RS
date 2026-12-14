@@ -65,7 +65,7 @@ hardware, and no Lichuan fixture has been identified.
 
 | Profile | JSON / console | Implemented | Not implemented |
 | --- | --- | --- | --- |
-| LC57BK-R / RC | `lichuan_lc57bk_rs485` / `lc57` | FC03/FC06/FC10 codecs, probe, typed reads, emergency stop, alarm reset, position zero, finite segment positioning, bounded JOG and pause, stored segments, native homing, native settings, address commissioning, explicit save and factory restore, bounded discovery; 9600/19200/38400 8N1 | Identity, durability after restart, physical qualification (stages 12A/12B) |
+| LC57BK-R / RC | `lichuan_lc57bk_rs485` / `lc57` | FC03/FC06/FC10 codecs, probe, typed reads, emergency stop, alarm reset, position zero, finite segment positioning, bounded JOG and pause, stored segments, native homing, native settings, address commissioning, explicit save and factory restore, bounded discovery; 9600/19200/38400 8N1 | Identity, automatic path, resume, Position N, software baud, torque control; durability after restart and physical qualification (12A, 12B physical items; no LC57BK hardware tested) |
 | TLO57R / TLC57R | `lichuan_tl57_rs485` / `tl57` | FC03/FC06/FC10 codecs, probe, typed reads, enable/release, alarm and position clear, normal and emergency stop, finite signed positioning, finite JOG and velocity; 9600-115200 with 8N1/8N2/8E1/8O1 | Stored segments, homing, I/O and settings, commissioning, persistence, discovery (stages 07-12) |
 
 The top-level `probe`, motion verbs and plain `discover` still address ESS.

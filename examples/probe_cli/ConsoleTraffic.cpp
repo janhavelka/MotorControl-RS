@@ -4,6 +4,7 @@
 #include "ConsoleText.h"
 #include "../common/Lc57RtuValidator.h"
 #include "../common/Tl57RtuValidator.h"
+#include <MotorControlRS/profiles/ess_rs/Codec.h>
 #include <MotorControlRS/profiles/ess_rs/Traffic.h>
 #include <MotorControlRS/profiles/ess_rs/Registers.h>
 #include <MotorControlRS/profiles/lichuan_lc57bk_rs485/Registers.h>
@@ -17,8 +18,8 @@ namespace Ess = Core::ESS_RS;
 namespace TL = Core::Lichuan_TL57_RS485;
 namespace LC = Core::Lichuan_LC57BK_RS485;
 using ConsoleReport::append;
+using ConsoleReport::appendHex;
 using ConsoleReport::boolean;
-using ConsoleReport::hex;
 
 struct LichuanTraffic {
     uint8_t address = 0, function = 0, exceptionCode = 0;
@@ -105,14 +106,29 @@ bool appendDecoded(char* output, std::size_t capacity, std::size_t& used, const 
     } else if (!append(output,capacity,used,"null")) return false;
     return true;
 }
+
+// A documented FC03 exception example (`read exception 3|5|6`) is outside the
+// ordinary read policy, so the decoder refuses it and publishes nothing. Name
+// the example when the copied request is exactly its frame; the raw bytes and
+// the decoder status stay as they are.
+const char* exceptionExample(const Core::TrafficRecord* request) {
+    if (!request || request->kind != Core::TrafficKind::TX || !request->complete || request->length != 8) return nullptr;
+    static constexpr struct { Ess::ExceptionRead read; const char* name; } examples[] = {
+        {Ess::ExceptionRead::EMPTY_ADDRESS, "empty_address"}, {Ess::ExceptionRead::READ_COUNT, "read_count"},
+        {Ess::ExceptionRead::WRITE_ONLY, "write_only"}};
+    for (const auto& example : examples) {
+        uint8_t frame[8];
+        if (Ess::buildExceptionRead(request->bytes[0], example.read, frame, sizeof(frame)) == sizeof(frame) &&
+            !std::memcmp(frame, request->bytes, sizeof(frame))) return example.name;
+    }
+    return nullptr;
+}
 } // namespace
 
 bool Console::reportTraffic(const Core::TrafficRecord& record, DebugMode mode,
                           const Core::TrafficRecord* request) noexcept {
     if (mode==DebugMode::OFF || mode>DebugMode::DECODED || outputPending() || !host_.emitLine ||
         record.length>Core::TRAFFIC_MAX_BYTES) return false;
-    char raw[Core::TRAFFIC_MAX_BYTES*2+1], expected[Core::TRAFFIC_MAX_BYTES*2+1];
-    hex(record.bytes,record.length,raw,sizeof(raw));
     const bool matching = request && request->kind == Core::TrafficKind::TX && request->complete &&
         request->transaction && request->transaction == record.transaction && request->profile == record.profile &&
         request->sequence && request->sequence < record.sequence && request->length <= Core::TRAFFIC_MAX_BYTES;
@@ -120,15 +136,20 @@ bool Console::reportTraffic(const Core::TrafficRecord& record, DebugMode mode,
     const bool ess = profile == Core::DriveProfile::ESS_RS;
     const bool tl = profile == Core::DriveProfile::LICHUAN_TL57;
     const bool lc = profile == Core::DriveProfile::LICHUAN_LC57BK;
-    hex(matching?request->bytes:nullptr,matching?request->length:0,expected,sizeof(expected));
+    const bool showExpected = mode==DebugMode::DECODED && record.kind==Core::TrafficKind::RX && matching;
     std::size_t used=0;
     if (!append(output_,sizeof(output_),used,
-        "{\"type\":\"traffic\",\"profile\":\"%s\",\"mode\":\"%s\",\"sequence\":%llu,\"transaction\":%llu,\"kind\":\"%s\",\"at_us\":%llu,\"start_us\":%llu,\"end_us\":%llu,\"uncertainty_us\":%lu,\"length\":%u,\"code\":%u,\"complete\":%s,\"raw_hex\":\"%s\",\"expected_request_hex\":\"%s\",\"expected_request_sequence\":%llu,\"decode_status\":",
+        "{\"type\":\"traffic\",\"profile\":\"%s\",\"mode\":\"%s\",\"sequence\":%llu,\"transaction\":%llu,\"kind\":\"%s\",\"at_us\":%llu,\"start_us\":%llu,\"end_us\":%llu,\"uncertainty_us\":%lu,\"length\":%u,\"code\":%u,\"complete\":%s,\"raw_hex\":\"",
         ess ? "ess_rs" : lc ? LC57_PROFILE_ID : tl ? TL57_PROFILE_ID : "unknown", mode==DebugMode::RAW?"raw":"decoded",static_cast<unsigned long long>(record.sequence),
         static_cast<unsigned long long>(record.transaction),Core::trafficKindName(record.kind),
         static_cast<unsigned long long>(record.atUs),static_cast<unsigned long long>(record.startUs),
         static_cast<unsigned long long>(record.endUs),static_cast<unsigned long>(record.uncertaintyUs),
-        record.length,record.code,boolean(record.complete),raw,mode==DebugMode::DECODED && record.kind==Core::TrafficKind::RX?expected:"",static_cast<unsigned long long>(mode==DebugMode::DECODED && record.kind==Core::TrafficKind::RX && matching?request->sequence:0))) return false;
+        record.length,record.code,boolean(record.complete)) ||
+        !appendHex(output_,sizeof(output_),used,record.bytes,record.length) ||
+        !append(output_,sizeof(output_),used,"\",\"expected_request_hex\":\"") ||
+        !appendHex(output_,sizeof(output_),used,showExpected?request->bytes:nullptr,showExpected?request->length:0) ||
+        !append(output_,sizeof(output_),used,"\",\"expected_request_sequence\":%llu,\"decode_status\":",
+                static_cast<unsigned long long>(showExpected?request->sequence:0))) return false;
     if (mode == DebugMode::DECODED && (ess || lc || tl) &&
         (record.kind == Core::TrafficKind::TX || record.kind == Core::TrafficKind::RX)) {
         if (ess) {
@@ -138,6 +159,8 @@ bool Console::reportTraffic(const Core::TrafficRecord& record, DebugMode mode,
             if (!appendDecoded(output_, sizeof(output_), used, decoded, status, static_cast<unsigned>(error), [](uint16_t reg) {
                 const auto* entry = Ess::findRegister(reg); return entry ? entry->name : nullptr;
             })) return false;
+            const char* example = exceptionExample(record.kind == Core::TrafficKind::TX ? &record : matching ? request : nullptr);
+            if (example && !append(output_, sizeof(output_), used, ",\"exception_example\":\"%s\"", example)) return false;
         } else {
             LichuanTraffic decoded;
             const auto status = decodeLichuan(record, matching ? request : nullptr, decoded);

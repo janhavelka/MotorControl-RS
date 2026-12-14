@@ -1277,9 +1277,10 @@ class Run:
             try:
                 reply = self.console.send(f"stop fast {address}", 3.0)
                 if reply.get("result") == "unavailable":
-                    # Refused before TX: the firmware admits an action, a stop included, only to the
-                    # selected drive or to one with a checked reply since the last selection change
-                    # or restart (wired bench 20 b4). One read binds it; the new stop is no replay.
+                    # Refused before TX: an older image, or an address that is not configured (D21
+                    # admits a stop to the selected drive, a group member or a board-table address
+                    # without a checked reply; wired bench 20 b4). One read binds it; the new stop
+                    # is no replay.
                     bound = self.console.send(f"read state {address}", 3.0)
                     if bound.get("ok"):
                         self.console.terminal(bound, 2.0)

@@ -715,6 +715,30 @@ class Serial:
                                     exception_code=None, confidence="not_requested",
                                     manufacturer_confirmed=False, exact_model_confirmed=False,
                                     collision_excluded=False)))
+        if command == "read" and args[:1] == ["exception"]:
+            # Function manual p11 examples: documented exception reply frames.
+            code, address = int(args[1]), int(args[2]) if len(args) > 2 else 1
+            name = {3: "empty_address", 5: "read_count", 6: "write_only"}[code]
+            _, first, count = bench._evidence.EXCEPTION_READS[name]
+            rx = bytes((address, 0x83, code))
+            rx += bench.wire_crc(rx).to_bytes(2, "little")
+            return (encoded(reply(request_id, "read-exception", result="accepted", address=address,
+                                  operation_id=request_id + 100))
+                    + encoded(reply(request_id, "read-exception", type="exception_read", address=address,
+                                    command_id=request_id, operation_id=request_id + 100,
+                                    transport="FRAME", codec="EXCEPTION", detail=code, frame_error=0, raw_model=None,
+                                    outcome="device_rejected", execution_unknown=False, cancellation="none",
+                                    duration_us=12345, tx_bytes=8, rx_bytes=5,
+                                    capture_read=False, register_start=first, register_count=count,
+                                    timing_valid=True, raw_truncated=False,
+                                    observed_earliest_us=13300, observed_latest_us=13345,
+                                    delivered_us=16000, identity="not_requested",
+                                    tx_hex=bench._evidence.exception_read_request(address, name).hex().upper(),
+                                    rx_hex=rx.hex().upper(), exception_read=True, request=name,
+                                    documented_code=code, reply="exception", exception_code=code,
+                                    documented=True, byte_count=None, confidence="not_requested",
+                                    manufacturer_confirmed=False, exact_model_confirmed=False,
+                                    collision_excluded=False)))
         if command in {"release", "cancel"}:
             return encoded(reply(request_id, command, operation_id=int(args[0]), result="done"))
         if command == "recover":
@@ -4499,6 +4523,42 @@ class Framing(unittest.TestCase):
         with self.assertRaisesRegex(bench.BenchError, "translation"):
             console._check_traffic(dict(item, sequence=3, decoded={"words": [4]}))
 
+    def test_traffic_names_exception_examples_exactly(self):
+        console = self.session()
+        for name, status in (("empty_address", "UNSUPPORTED"), ("read_count", "INVALID_CONFIG"), ("write_only", "UNSUPPORTED")):
+            with self.subTest(name=name):
+                request = bench._evidence.exception_read_request(2, name)
+                answer = bytes((2, 0x83, bench._evidence.EXCEPTION_READS[name][0]))
+                answer += bench.wire_crc(answer).to_bytes(2, "little")
+                tx = traffic_record(console.traffic_sequence + 1)
+                tx.update(raw_hex=request.hex().upper(), decode_status=status, decoded=None, exception_example=name)
+                console._check_traffic(tx)
+                rx = traffic_record(console.traffic_sequence + 1, "RX")
+                rx.update(raw_hex=answer.hex(), length=5, expected_request_hex=request.hex(), decode_status=status,
+                          decoded=None, exception_example=name)
+                console._check_traffic(rx)
+                for change in ({"exception_example": "read_count" if name != "read_count" else "write_only"},
+                               {"exception_example": None}, {"exception_example": 3}):
+                    with self.assertRaisesRegex(bench.BenchError, "exception example"):
+                        console._check_traffic(dict(rx, sequence=console.traffic_sequence + 1, **change))
+                unlabeled = dict(tx, sequence=console.traffic_sequence + 1)
+                del unlabeled["exception_example"]
+                with self.assertRaisesRegex(bench.BenchError, "exception example"):
+                    console._check_traffic(unlabeled)
+        # Raw lines, an ordinary read and a neighbouring window carry no label.
+        raw = traffic_record(console.traffic_sequence + 1, mode="raw")
+        raw["raw_hex"] = bench._evidence.exception_read_request(2, "write_only").hex()
+        with self.assertRaisesRegex(bench.BenchError, "exception example"):
+            console._check_traffic(dict(raw, exception_example="write_only"))
+        console._check_traffic(raw)
+        with self.assertRaisesRegex(bench.BenchError, "exception example"):
+            console._check_traffic(dict(traffic_record(console.traffic_sequence + 1), exception_example="empty_address"))
+        neighbour = bytes((2, 3, 0, 0x1C, 0, 2))
+        neighbour += bench.wire_crc(neighbour).to_bytes(2, "little")
+        with self.assertRaisesRegex(bench.BenchError, "exception example"):
+            console._check_traffic(dict(traffic_record(console.traffic_sequence + 1), raw_hex=neighbour.hex(),
+                                        decode_status="UNSUPPORTED", decoded=None, exception_example="empty_address"))
+
     def test_decoded_traffic_uses_each_profiles_wire_windows(self):
         console = self.session()
 
@@ -5194,6 +5254,86 @@ class Framing(unittest.TestCase):
                 self.port.handler = handler
                 self.failed(lambda: console.command("experiment-read", timeout_s=0.1),
                             "inconsistent|result evidence|sequence is invalid|does not match retained operation")
+
+    def test_read_exception_examples_are_checked_and_released(self):
+        for code, frame in (("3", "0103001C000145CC"), ("5", "010300200020" "45D8"), ("6", "010300270001" "3401")):
+            with self.subTest(code=code):
+                self.assertEqual(bench._evidence.exception_read_request(1, {"3": "empty_address", "5": "read_count",
+                                 "6": "write_only"}[code]).hex().upper(), frame)
+                retained = {}
+                def handler(i, cmd, args):
+                    if cmd == "result":
+                        return encoded({**retained[int(args[0])], "type": "reply", "id": i, "command": "result"})
+                    response = Serial.normal(i, cmd, args)
+                    if cmd == "read":
+                        terminal = json.loads(response.splitlines()[1]); retained[terminal["operation_id"]] = terminal
+                    return response
+                console = self.session()
+                self.port.handler = handler
+                handle = console.begin("read-exception", host_args=(code,), address=1, timeout_s=0.1)
+                terminal = console.wait(handle)
+                self.assertEqual((terminal["reply"], terminal["exception_code"], terminal["documented"]),
+                                 ("exception", int(code), True))
+                self.assertEqual(self.port.writes[-1].decode().split()[1:], ["read", "exception", code, "1"])
+                inspected = console.command("result", operation_id=handle.operation_id, timeout_s=0.1)
+                self.assertTrue(inspected["exception_read"])
+                console.command("release", operation_id=handle.operation_id, timeout_s=0.1)
+                self.assertTrue(handle.released)
+        parsed = bench.arguments(["--port", "FAKE", "--log", "unused", "--address", "2", "read-exception", "5"])
+        self.assertEqual((parsed.mode, parsed.code, parsed.address), ("read-exception", "5", 2))
+        console = self.session()
+        writes = len(self.port.writes)
+        for args in (None, (), ("4",), ("3", "1"), (3,)):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "documented code 3, 5 or 6"):
+                console.begin("read-exception", host_args=args, timeout_s=0.1)
+        self.assertEqual(len(self.port.writes), writes)
+        # Another code is kept and marked undocumented; a normal reply of the
+        # requested size is classified without values; no reply is not ok.
+        def other(i, cmd, args):
+            if cmd != "read": return Serial.normal(i, cmd, args)
+            accepted, terminal = map(json.loads, Serial.normal(i, cmd, args).splitlines())
+            rx = bytes((1, 0x83, 4)); rx += bench.wire_crc(rx).to_bytes(2, "little")
+            return encoded(accepted) + encoded({**terminal, "detail": 4, "exception_code": 4,
+                                                "documented": False, "rx_hex": rx.hex()})
+        def normal(i, cmd, args):
+            if cmd != "read": return Serial.normal(i, cmd, args)
+            accepted, terminal = map(json.loads, Serial.normal(i, cmd, args).splitlines())
+            rx = bytes((1, 3, 2, 0, 7)); rx += bench.wire_crc(rx).to_bytes(2, "little")
+            return encoded(accepted) + encoded({**terminal, "codec": "OK", "detail": 0, "outcome": "success",
+                "rx_bytes": 7, "rx_hex": rx.hex(), "reply": "normal_reply", "exception_code": None,
+                "documented": None, "byte_count": 2})
+        def none(i, cmd, args):
+            if cmd != "read": return Serial.normal(i, cmd, args)
+            accepted, terminal = map(json.loads, Serial.normal(i, cmd, args).splitlines())
+            return encoded(accepted) + encoded({**terminal, "ok": False, "transport": "TIMEOUT", "codec": "NOT_CHECKED",
+                "detail": 0, "outcome": "timeout", "execution_unknown": True, "rx_bytes": 0, "rx_hex": "",
+                "reply": "none", "exception_code": None, "documented": None})
+        for handler, expected in ((other, (True, "exception", False)), (normal, (True, "normal_reply", None)),
+                                  (none, (False, "none", None))):
+            with self.subTest(handler=handler.__name__):
+                console = self.session()
+                self.port.handler = handler
+                terminal = console.command("read-exception", host_args=("3",), timeout_s=0.1)
+                self.assertEqual((terminal["ok"], terminal["reply"], terminal["documented"]), expected)
+
+    def test_read_exception_rejects_inconsistent_terminals(self):
+        for change in ({"request": "read_count"}, {"documented_code": 5}, {"register_start": 0x1D},
+                       {"register_count": 2}, {"exception_read": False}, {"capture_read": True},
+                       {"experiment_read": True}, {"raw_model": 60}, {"identity": "responder_only"},
+                       {"confidence": "none"}, {"reply": "normal_reply"}, {"reply": "none"},
+                       {"exception_code": None}, {"documented": False}, {"byte_count": 2},
+                       {"codec": "OK"}, {"detail": 0}, {"outcome": "success"}, {"rx_bytes": 7},
+                       {"tx_hex": "0103001D0001" "140C"}, {"rx_hex": "0183050133"}, {"ok": False},
+                       {"type": "probe"}, {"read_kind": "config"}, {"address": 2}):
+            with self.subTest(change=change):
+                console = self.session()
+                def handler(i, cmd, args):
+                    if cmd != "read": return Serial.normal(i, cmd, args)
+                    accepted, terminal = map(json.loads, Serial.normal(i, cmd, args).splitlines())
+                    return encoded(accepted) + encoded({**terminal, **change})
+                self.port.handler = handler
+                self.failed(lambda: console.command("read-exception", host_args=("3",), address=1, timeout_s=0.1),
+                            "read-exception|inconsistent|result evidence|sequence is invalid|does not match")
 
     def test_experiment_read_window_is_the_only_traffic_exception(self):
         self.assertTrue(bench.traffic_window_allowed("ess_rs", 3, 0x003B, 2, b""))
@@ -7687,6 +7827,34 @@ class ConnectedSettingsTests(unittest.TestCase):
                     bench.Console._check_admission_refusal(handle, broken)
         with self.assertRaises(bench.BenchError):
             bench.Console._check_admission_refusal(bench.Command(None, 1, "move-relative", 0, 1, 1, None, None), good)
+
+    def test_assign_settling_and_selection_refusals_are_checked(self):
+        io = bench.Command(None, 1, "io", 0, 1, 1, None, None)
+        assign = dict(ok=False, result="invalid", address=1, operation_id=0, reason="assign_facts_required",
+                      purpose="assign", read_first="io read", terminal="y1")
+        bench.Console._check_admission_refusal(io, assign)
+        bench.Console._check_admission_refusal(io, dict(assign, reason="assign_facts_differ",
+                                                        read_first="io qualification install", terminal="x3"))
+        bench.Console._check_admission_refusal(io, dict(assign, reason="wiring_unknown", read_first="wiring"))
+        for broken in (dict(assign, read_first="read config"), dict(assign, terminal="y2"),
+                       dict(assign, result="qualification_required"), dict(assign, reason="input_active")):
+            with self.subTest(broken=broken), self.assertRaises(bench.BenchError):
+                bench.Console._check_admission_refusal(io, broken)
+        settling = dict(ok=False, result="busy", address=1, operation_id=0, reason="enable_settling",
+                        purpose="motion", read_first="none")
+        for command in bench.SETTLING_REFUSAL_COMMANDS:
+            bench.Console._check_admission_refusal(bench.Command(None, 1, command, 0, 1, 1, None, None), settling)
+        for command, item in (("group-move", settling), ("velocity", dict(settling, result="unavailable")),
+                              ("velocity", dict(settling, terminal="x0")), ("io", settling)):
+            with self.subTest(command=command, item=item), self.assertRaises(bench.BenchError):
+                bench.Console._check_admission_refusal(bench.Command(None, 1, command, 0, 1, 1, None, None), item)
+        clear = bench.Command(None, 1, "position-clear", 0, 1, 2, None, None)
+        selection = dict(ok=False, result="unavailable", address=2, operation_id=0, reason="not_selected",
+                         purpose="action", read_first="useaddr")
+        bench.Console._check_admission_refusal(clear, selection)
+        for broken in (dict(selection, read_first="read state"), dict(selection, result="busy")):
+            with self.subTest(broken=broken), self.assertRaises(bench.BenchError):
+                bench.Console._check_admission_refusal(clear, broken)
 
     def test_revalidation_reason_only_on_update_not_admitted(self):
         item = position_start_speed_terminal(2)

@@ -477,11 +477,13 @@ void testCancellationAndStopAtSequenceBoundaries() {
     moveStep(moving); moveStep(moving); moveStep(moving, registers(1, {0, 4}));
     assert(cancel(app, moving) == Probe::Action::OK); pump();
     assert(!view(moving).pending && view(moving).moveContext->uncertain && axisReserved(*app, 1));
+    assert(app->moveConflicts[0] & 2); // An uncertain move is a cause the alarm-clear witness needs.
     const unsigned writes = hardware.writes; pump(1000); assert(hardware.writes == writes);
     assert(triggeredMotion(*app, 1));
     const uint32_t stopping = admitStop();
     actionStep(stopping); actionStep(stopping, registers(1, {0, 1}));
     assert(!triggeredMotion(*app, 1) && view(moving).moveContext->uncertain);
+    assert(!(app->actionConflicts[0] & 2) && !(app->moveConflicts[0] & 2)); // The checked stop reconciles both.
     qualify(); const auto later = admitMove();
     moveStep(later, crc({1, 0x90, 2}));
     assert(view(later).moveContext->uncertain && axisReserved(*app, 1));
@@ -897,7 +899,19 @@ void testPositionClearApiCliAndUncertainInvalidation() {
     // result out of console output until copied and released.
     fresh(); qualify(); coordinates(); assert(installPositionClearQualification());
     ActionRequest clear; clear.kind = ActionKind::CLEAR_POSITION;
-    uint32_t operation = 0; Serial.output.clear();
+    // Standalone 18 G2: another address than the selected axis names the cause.
+    app->knownTargets[0] |= 4; uint32_t operation = 77; const auto writes = hardware.writes;
+    const auto other = submitAction(2, clear, operation);
+    Probe::SettingsRefusal refusal;
+    assert(!other && other.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && operation == 77);
+    assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, "not_selected") && !std::strcmp(refusal.readFirst, "useaddr"));
+    command("@5 position-clear 2\n");
+    assert(Serial.output.find("\"command\":\"position-clear\",\"ok\":false,\"result\":\"unavailable\",\"address\":2,\"operation_id\":0,"
+        "\"reason\":\"not_selected\",\"purpose\":\"action\",\"read_first\":\"useaddr\"}") != std::string::npos);
+    command("@6 enable 9\n"); // A later refusal of another cause names none.
+    assert(Serial.output.find("\"result\":\"unavailable\"") != std::string::npos);
+    assert(Serial.output.find("\"reason\"") == std::string::npos && hardware.writes == writes);
+    operation = 0; Serial.output.clear();
     assert(submitAction(1, clear, operation) && operation);
     waitTx(operation); step();
     assert(hardware.tx[3] == 0x2D && hardware.tx[5] == 0x31 && !app->axis.originKnown);
@@ -1490,6 +1504,8 @@ void testAlarmClearWaitHoldsMove() {
     advanceHardware(until - 1); qualify();
     const auto writes = hardware.writes; uint32_t move = 77;
     assert(host(app).startMove(app, 61, 1, request(), move) == Probe::Action::BUSY && move == 77);
+    Probe::SettingsRefusal refusal; // Standalone 18 G2: named like velocity and home.
+    assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, "enable_settling") && !std::strcmp(refusal.purpose, "motion"));
     pump(); assert(hardware.writes == writes && !app->owner.pending() && !app->owner.active());
     advanceHardware(std::max(hardware.time, until)); qualify();
     move = admitMove(62);

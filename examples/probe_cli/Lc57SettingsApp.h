@@ -207,12 +207,10 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
     if (settings.state == ActionState::ACTIVE) return;
     invalidateLc57AfterSettings(a, record.address, settings);
     const bool mayHaveWritten = lc57MayHaveWritten(settings.writeEvidence.execution);
-    if (settings.coordinateAffecting && mayHaveWritten && lc57Coordinate(a, record.address) != UINT32_MAX)
-        a.lc57Coordinates[record.address] = lc57Coordinate(a, record.address) + 1;
+    if (settings.coordinateAffecting && mayHaveWritten) advanceLc57Coordinate(a, record.address);
     if (requested && requested <= 247) {
         invalidateLc57AfterSettings(a, requested, settings);
-        if (mayHaveWritten && lc57Coordinate(a, requested) != UINT32_MAX)
-            a.lc57Coordinates[requested] = lc57Coordinate(a, requested) + 1;
+        if (mayHaveWritten) advanceLc57Coordinate(a, requested);
         result.requestedConfigurationGeneration = lc57Generation(a, requested);
         result.requestedCoordinateGeneration = lc57Coordinate(a, requested);
     }
@@ -222,7 +220,7 @@ void serviceLc57Settings(App& a, App::Lc57Record& record, uint64_t now) {
         for (uint8_t address = 1; address <= 247; ++address) {
             if (address == record.address) continue;
             invalidateLc57AfterSettings(a, address, settings);
-            if (lc57Coordinate(a, address) != UINT32_MAX) a.lc57Coordinates[address] = lc57Coordinate(a, address) + 1;
+            advanceLc57Coordinate(a, address);
         }
     }
     if (mayHaveWritten && (requested || (result.kind == Probe::Lc57SettingsKind::PERSISTENCE && settings.coordinateAffecting)))

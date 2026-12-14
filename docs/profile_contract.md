@@ -7,11 +7,15 @@ commissioning and persistence operations. The [API/CLI inventory](ess_api_cli_co
 records the remaining gaps; the register catalogue alone is not callable
 coverage. Leadshine iEM-RS is a contrasting design case, not an implementation.
 
-The LC57BK-R / RC profile provides checked wire codecs and a descriptive
-register catalogue. Its bounded probe reads one raw subdivision word and reports
-responder-only confidence. The owner and both standalone frontends implement
-the same probe. Its [operation ledger](reference/lichuan_lc57bk_rs485_operations.json)
-records native codec tests separately from typed operations and hardware evidence.
+The LC57BK-R / RC profile provides checked wire codecs, a descriptive register
+catalogue and typed reads, actions, finite positioning, bounded JOG and pause,
+stored segments, homing, native settings, commissioning and persistence. Its
+bounded probe reads one raw subdivision word and reports responder-only
+confidence. The owner and both standalone frontends implement the same probe.
+Its [operation ledger](reference/lichuan_lc57bk_rs485_operations.json)
+records native codec tests separately from typed operations and hardware
+evidence; no LC57BK hardware has been tested
+([12B software closeout](reports/2026-12-14_lc57bk_12b_software_closeout.md)).
 
 The [release scope](releases/1.1.0.md) identifies the bench-tested subset and
 unperformed qualification. Model/firmware mappings, physical feedback units,

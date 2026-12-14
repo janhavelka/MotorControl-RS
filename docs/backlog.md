@@ -214,7 +214,12 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
   1,424, `debugRoute` 1,024, `genericRoute` 1,008, `stopRecoveryEvidence` 832;
   the cleanup grew none. A return to a 12 KiB
   task stack stays deferred (configuration change; image Q had 8,452 bytes of
-  16 KiB free after a soak smoke and PV3n).
+  16 KiB free after a soak smoke and PV3n). 14 December 2026: `reportTraffic`
+  and `stopRecoveryEvidence` hex the raw bytes straight into the output (no
+  513-byte copies): 1,600 to 528 and 928 to 256 bytes (native `-Os`; the
+  Arduino figures need a firmware build). `debugRoute` stays: its frame is the
+  host `Snapshot` (728 bytes) and the one reply; a split would move them to
+  another frame on the same path, not remove them.
 - [x] Unreferenced Python names removed (`fc22ba1`).
 - [x] `headroom`: one `bench_switch.require_headroom` (`fc22ba1`).
 - [x] Closed 11 December 2026, not changed (period B-D review): `checked` in `bench_outputs.py`, `bench_pairs.py` and `bench_stop_inputs.py`:
@@ -240,31 +245,55 @@ of 2026-11-27, section C, and what the implementation left). None changes behavi
 Minor items from the [period B, C and D complexity review](reports/2026-12-11_period_bcd_complexity_review.md) (11 December
 2026). None changes behavior unless it says so.
 
-- [ ] Tests (audit F2-F4): the freed-slot `startTracked` case checks only `ok:true`
+- [x] Tests (audit F2-F3): the freed-slot `startTracked` case checks only `ok:true`
   (transcripts cover the full replies); the valid trailing-address cases do not
-  record the forwarded address; the LC57 binding test varies only the coordinate
-  generation, not the read binding or a missing declaration.
-- [ ] LC57 `Homing.cpp` ~147: the first DETECT wait uses `command.pollIntervalUs`,
-  `schedulePoll` the computed interval. Confirm the intent; a change is behavioral.
-- [ ] `Lc57ActionsApp.h` ~122: the coordinate bump has no `UINT32_MAX` guard, unlike
-  home and settings. A fix changes the wrap edge; decide separately.
-- [ ] LC57 small duplicates: the three stop-settle branches in `Lc57ActionsApp.h`,
+  record the forwarded address. Done 14 December 2026: the freed slot checks the
+  whole accepted reply (id, command, address, operation id) and the forwarded
+  id and address; with LC57/TL57 hooks present, invalid suffixes make no call
+  and `247` or no suffix forward exactly 247 or the selected address.
+- [x] Tests (audit F4): the LC57 binding test varied only the coordinate
+  generation. Done 14 December 2026: `prerequisiteBinding` also refuses a stale
+  read binding and caller evidence without an owner declaration (`READINESS`,
+  no TX) for position, velocity, home and settings
+  ([12B software closeout](reports/2026-12-14_lc57bk_12b_software_closeout.md)).
+- [x] LC57 `Homing.cpp` ~147: the first DETECT wait uses `command.pollIntervalUs`,
+  `schedulePoll` the computed interval. Done 14 December 2026: intended, as the
+  CLI contract states (same commit `90a5efe`); a comment and a timing assertion
+  in `observationBudget` pin it. No behavior change.
+- [x] `Lc57ActionsApp.h` ~122: the coordinate bump had no `UINT32_MAX` guard, unlike
+  home and settings. Done 14 December 2026: one saturating advance for clear,
+  home and settings. Behavior change at the wrap edge only: the generation stays
+  at `UINT32_MAX` and later clears and homes are refused `ids_exhausted`; new
+  case in `resetAndZeroRoutes`.
+- [x] LC57 small duplicates: the three stop-settle branches in `Lc57ActionsApp.h`,
   the "record has an LC57 operation" predicate in `Lc57App.h`, the three
   `inspectLc57*Prerequisites` bodies, `coveredInput`/`terminalCovered`, and the
-  FC03/06/10 step build and parse in Position, Velocity and Settings.
-- [ ] The 28 LC57 programmatic copy/acknowledge/cancel functions could follow the
-  TL57 templates; their predicates differ more.
-- [ ] TL57: split `advanceJog`; one report head and tail for the four TL57 reports
+  FC03/06/10 step build and parse in Position, Velocity and Settings. Done
+  14 December 2026 (`StepFrame.h`, `InputPolicy.h`, application helpers). No
+  behavior change.
+- [x] The 28 LC57 programmatic copy/acknowledge/cancel functions could follow the
+  TL57 templates; their predicates differ more. Done 14 December 2026: the 21
+  copy, acknowledge and cancel functions use three templates with per-kind
+  accessors that keep each predicate; reads and settings keep their stale check.
+  The seven submit functions keep their own admission. No behavior change.
+- [x] TL57: split `advanceJog`; one report head and tail for the four TL57 reports
   and `formatFamilyProbe` (needs byte-identical transcripts); explicit jog/move skip
   in `recycleInteractiveResults`; `stale` once in `lookup`; the `@file` header in
   `Velocity.h`; the misplaced "finite TL57 move" comment above `submitTl57Jog` in
   `ProbeApp.h`; FC10 `count != 2` and `expectedReadRegistersLen` reuse in
   `Tl57RtuValidator.cpp`; named registers in `invalidateTl57ForWrite` and for
-  0x4E/0x4F in `Tl57App.h`; the stop-capacity loops in `tl57Admission`.
-- [ ] ESS: one segment-cache check for `recordRead` and `pvRecordRead`; one helper
+  0x4E/0x4F in `Tl57App.h`; the stop-capacity loops in `tl57Admission`. Done
+  14 December 2026, every item. The probe, read, action, JOG and move
+  transcripts of both TL57 app tests stayed byte-identical. No behavior change.
+- [x] ESS: one segment-cache check for `recordRead` and `pvRecordRead`; one helper
   for `submitPositionStartSpeed`/`submitHomingAuxiliary`; `routeStatus` where detail
   and text already agree; the nested `--used` appends in `motionProfileRoute`;
-  `ProbeDetail::sameTuple` for the four inline tuple comparisons.
+  `ProbeDetail::sameTuple` for the four inline tuple comparisons. Done 14 December
+  2026: `segmentCacheRead`, `submitSettingsUpdate` (also used by
+  `submitDriverSettings`), `routeStatus` at every matching site, one append
+  chain, and `sameTuple` in ESS `Communication.cpp` and `Persistence.cpp`. The
+  two Lichuan `Reads.cpp` comparisons stay with the LC57BK and TL57 owners. No
+  behavior change; the app, console and parity tests pass unchanged.
 
 ## Native ESS coverage
 
@@ -710,13 +739,17 @@ functional evidence; independent shaft calibration remains absent.
   built from the uncommitted prompt 02 tree on `5dbcaa1`. Named refusal reasons
   for connected-terminal setters followed in wired bench 03 (settings routes
   only; `io set`, own row below).
-- [ ] Name the refusal reason of `io set` on a connected terminal (wired bench
+- [x] Name the refusal reason of `io set` on a connected terminal (wired bench
   02 W05). The core returns `IO_EFFECTS_REQUIRED`, but the console reply
   carries only `invalid`: `io` is not in the named-reason list of
   `Console::action` (`examples/probe_cli/ProbeConsole.cpp`), and wired bench
   03 named reasons for the settings routes only
   ([wired bench 02](reports/2026-11-18_wired_bench_02_fixture_wiring.md)).
-  Owner: this backlog.
+  Owner: this backlog. Done 14 December 2026: the reply stays `invalid` and
+  adds `reason` (`wiring_unknown`, `assign_facts_required`, `_stale`,
+  `_differ`), `purpose` `assign`, `read_first` and `terminal`
+  (`testConnectedTerminalNeedsAssignFacts`, `testIoSetNamesOutputTerminal`);
+  not run on the bench.
 - [ ] Distinguish supply transients from internal firmware failure in the
   reproduced reset-like loss of volatile settings (Q04). Wired bench 16 R3 was
   deferred (owner away, D15 item 3; it needs a power cycle and ideally a supply
@@ -764,10 +797,10 @@ functional evidence; independent shaft calibration remains absent.
   Owner: this backlog.
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
-- [ ] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop.
+- [x] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop. Done 14 December 2026: the witness needs alarm 5 and motion word exactly 28 (wired bench 15 and 16 G1), and an uncertain finite move among the open conflict's causes; a conflict left only by failed stops or other actions is refused `axis_conflict`. The measured order (uncertain move, then a failed `stop fast`) is still admitted. Tests: `testAlarmClearAgainstHistoricalConflict` (failed stop alone, alarm 1, motion 24 and 30 refused), `move_app_test`, `failedStopForRelease`. Not run on the bench.
 - [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64), backlog only: A2-F6 OFF/SHOW port results ignored on port-failure paths; A2-F2; A2-F5; A2-F12; A2-F14. A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion: wired case A13 PASS on image N ([owner session](reports/2026-12-04_owner_session.md)).
 - [x] Review F6 (wired bench 20 stage c): member mode and PT record publication now require the member's admission generation and operation-ID ordering (`record.memberGeneration`), tested with a DRIVE update between a member read's steps.
-- [ ] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address.
+- [x] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address. Done 14 December 2026 (D21): a stop to the selected axis, a `group set` member or a board-table address needs no checked reply; other actions and other addresses keep the gate. The stop is never replayed. The harness keeps its one-read fallback for older images and unconfigured addresses. Native test `stopToConfiguredAddressWithoutReply`; not run on the bench.
 - [ ] Wired bench 19 audit remainder: F6 the broadcast-trial route and read-only
   link check, built before the owner-return B/K runs; F9 G1 timing evidence and
   the G2 refusal cause in the verdicts; F8 document the counting points of the
@@ -940,12 +973,17 @@ functional evidence; independent shaft calibration remains absent.
   and `0x0027/1` returns the last written motion command, not codes 03 and 06.
   The 69-byte normal reply did not occur. Electrical timing still needs an
   analyzer.
-- [ ] Minor, from standalone 09 (10 December): `scripts/bench_probe.py` and
+- [x] Minor, from standalone 09 (10 December): `scripts/bench_probe.py` and
   `_bench_evidence.py` do not know `read-exception` (the bench used the raw
   console), and the passive traffic decoder labels these requests
   `UNSUPPORTED` with raw bytes kept
   ([report](reports/2026-12-10_standalone_09_exception_examples.md)). Owner:
-  standalone 09.
+  standalone 09. Done 14 December 2026: `bench_probe.py read-exception CODE`
+  sends `read exception` and checks the reply against the example's window,
+  request frame and classification. `debug decoded` names the example
+  (`exception_example`) on its TX and correlated RX; the decoder status and
+  raw bytes are unchanged. Tests: `probe_console_test`, `console_text_test`,
+  `bench_probe_test`. Not run on the bench.
 - [x] Minor, from the [release compatibility check](reports/2026-12-10_release_compatibility.md):
   `caps` lists `factory_restore` under `persistence_operations` while the
   console refuses it before TX. Done 11 December 2026: only `save` is listed and
@@ -1052,13 +1090,18 @@ functional evidence; independent shaft calibration remains absent.
   (detail 19), the designed outcome of an address write. It now continues to
   the confirmation read when the exact echo was checked
   (`test_address_echo_continues_to_confirmation`).
-- [ ] Minor, from standalone 18 G2 (10 December,
+- [x] Minor, from standalone 18 G2 (10 December,
   [report](reports/2026-12-09_standalone_18_application_api.md#bench-g2)):
   `velocity` refused inside the 1 s enable-settling window replies `busy`, and
   `position-clear` for an address other than the selected axis replies
   `unavailable`, both without a reason. The legacy `stop` and `position`
   scenarios do not state the start-speed relation, so after any profile
-  staging on the wired bench their moves are refused before TX.
+  staging on the wired bench their moves are refused before TX. Done
+  14 December 2026: moves, `velocity` and `home` in the wait name
+  `enable_settling`; `position-clear` names `not_selected`; the
+  `bench_motion.py` motion phases state the relation from their own profile
+  read (`test_motion_phases_state_the_start_speed_relation_before_the_move`).
+  Not run on the bench.
 - [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
   first transmitted byte, so a queued write can leave after the 60 s age; and
   the save gate (RAM image equals the stored image plus the named changes) is
@@ -1360,6 +1403,19 @@ more drives (now addresses 1, 2 and 4, star wiring).
   records stop timing, endpoint ownership and console evidence regressions.
 - [ ] Establish and qualify an actual Lichuan model/firmware/fixture separately
   from ESS; no Lichuan hardware test or availability is claimed by the listing.
+- [x] LC57BK 12B software closeout. Done 14 December 2026 without hardware (D23):
+  [report](reports/2026-12-14_lc57bk_12b_software_closeout.md). 76 ledger entries
+  (39 implemented, 20 partial, 17 not implemented), 59 callable, 55 console routes,
+  0 hardware tested; no missing code that software alone can add. LC-D01..LC-D19 open.
+- [ ] LC57BK 12A first contact, [Q1–Q12](prompts/lichuan_lc57bk_rs485/12a_first_contact.md):
+  transport and termination, initial state, status address, encoder, units,
+  pairs and windows, relative/busy/rearm, negative encoding, stop/pause,
+  enable/reset, home and persistence. Needs an identified LC57BK fixture; deferred
+  with the 11 December hardware direction. NOT RUN.
+- [ ] LC57BK 12B physical items 1–6 ([stage 12B](prompts/lichuan_lc57bk_rs485/12_qualification_and_release.md#physical-qualification-when-the-fixture-exists)):
+  identity and wiring record, read-only first contact, finite moves and stops,
+  open- and closed-loop behavior, homing, I/O, brake and restart-dependent
+  persistence, failure reproduction. Needs the same fixture. NOT RUN.
 - [x] Prepare the separate [Lichuan TLO57R / TLC57R source bundle and promptset](prompts/lichuan_tl57_rs485/README.md):
   three manuals (56 pages), 203 register words, 53 audited published frames and
   six RS485 model candidates. This completes research preparation only.
@@ -1397,6 +1453,12 @@ more drives (now addresses 1, 2 and 4, star wiring).
   with checked setup, bounded completion observations and urgent stop. Fixture calibration and physical motion remain open.
 - [x] Deliver [finite TL57 JOG and velocity](prompts/lichuan_tl57_rs485/progress.md#stage-06-handoff)
   with staged signed RPM, native ramps, bounded stop recovery and checked post-stop state.
+- [x] Deliver [TL57 stored path configuration](prompts/lichuan_tl57_rs485/progress.md#stage-07-handoff):
+  path policy, 16 position and 16 speed slots through one settings context with checked prior,
+  per-write evidence, readback and partial outcomes; configured trigger mapping only. Exact-commit CI pending.
+- [ ] Qualify TL57 stored paths on an identified fixture with wired inputs: rising-edge position and
+  level speed triggers, selector decoding, busy policy and coordinate mode. No serial path trigger exists;
+  the `0x0010` polarity method (TL-D07) stays unresolved until wiring, effect and restoration are known.
 - [ ] Qualify finite JOG separately on an identified TL57 fixture. Measure direction, speed, ramp and stop response,
   control-word latching and subsequent starts. DI-triggered speed/path behavior remains in stages 07/09.
 - [ ] Add bounded TL57 scanning in stage 11.

@@ -2,6 +2,7 @@
 #include "MotorControlRS/profiles/ess_rs/Communication.h"
 #include "MotorControlRS/profiles/ess_rs/Registers.h"
 #include "ActionEvidence.h"
+#include "../../ProbeEvidence.h"
 #include <cstring>
 
 namespace MotorControlRS { namespace ESS_RS {
@@ -15,10 +16,7 @@ Status failed(CommunicationError e, const char* msg) {
 bool same(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
-bool same(const ActiveSerialTuple& a, const ActiveSerialTuple& b) {
-    return a.known == b.known && a.baud == b.baud && a.dataBits == b.dataBits &&
-        a.parity == b.parity && a.stopBits == b.stopBits;
-}
+using ProbeDetail::sameTuple;
 bool valid(const ActiveSerialTuple& t) {
     return t.known && (t.baud == 115200 || t.baud == 38400 || t.baud == 19200 || t.baud == 9600) &&
         t.dataBits == 8 && ((t.parity == SerialParity::NONE && (t.stopBits == 1 || t.stopBits == 2)) ||
@@ -58,7 +56,7 @@ Status prepareCommunication(CommunicationContext& output, const ReadTarget& targ
     if ((request.field == CommunicationField::ADDRESS && (requested < 1 || requested > 247)) ||
         (request.field != CommunicationField::ADDRESS && requested > 3))
         return invalid(CommunicationError::INVALID_CANDIDATE, "unsupported communication setting code or endpoint");
-    if (!valid(p.beforeSerial) || !same(p.beforeSerial, p.previous.activeSerial))
+    if (!valid(p.beforeSerial) || !sameTuple(p.beforeSerial, p.previous.activeSerial))
         return invalid(CommunicationError::INVALID_TUPLE, "known matching active host tuple required");
     if (!same(p.previous.target, target) || !p.previous.operationId)
         return invalid(CommunicationError::STALE_SETTINGS, "previous settings target or age invalid");
@@ -73,7 +71,7 @@ Status prepareCommunication(CommunicationContext& output, const ReadTarget& targ
         !parseRegisters(source.raw, source.length, target.address, 3, words, 3, count) ||
         words[0] != p.previous.raw.customNode || words[1] != p.previous.raw.baud || words[2] != p.previous.raw.format)
         return invalid(CommunicationError::STALE_SETTINGS, "invalid or stale communication read provenance");
-    if (!same(settingTuple(words[1], words[2]), p.beforeSerial))
+    if (!sameTuple(settingTuple(words[1], words[2]), p.beforeSerial))
         return invalid(CommunicationError::PENDING_BASELINE, "pending_baseline: stored baud/format differs from active tuple; reconcile first");
     if (!p.stationaryQualified || !p.effectsQualified || !p.routeBackQualified ||
         p.qualifiedRequest.field != request.field || value(p.qualifiedRequest) != requested)
@@ -113,8 +111,8 @@ Status prepareCommunicationConfirmation(CommunicationContext& c, const ReadTarge
         return invalid(CommunicationError::INVALID_STATE, "confirmation requires a terminal write and an unused slot");
     if (now < c.servicedUs) return invalid(CommunicationError::CLOCK_ERROR, "communication clock moved backwards");
     if (deadline <= now) return invalid(CommunicationError::INVALID_DEADLINE, "expired confirmation deadline");
-    if (!((same(target, c.beforeTarget) && same(serial, c.beforeSerial)) ||
-          (same(target, c.requestedTarget) && same(serial, c.requestedSerial))))
+    if (!((same(target, c.beforeTarget) && sameTuple(serial, c.beforeSerial)) ||
+          (same(target, c.requestedTarget) && sameTuple(serial, c.requestedSerial))))
         return invalid(CommunicationError::INVALID_CANDIDATE, "confirmation must select an exact retained candidate");
     // Copy aliased arguments before mutating the caller-owned context.
     const ReadTarget selectedTarget = target;

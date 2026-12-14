@@ -101,17 +101,30 @@ MotorControlRS::Status submitTl57Action(const Tl57ProbeTarget&, const MotorContr
 bool copyTl57ActionResult(uint32_t operationId, Probe::Tl57ActionResult& output);
 bool acknowledgeTl57ActionDelivery(uint32_t operationId);
 bool cancelTl57Action(uint32_t operationId);
-/** Submit a finite TL57 move with this endpoint's checked state and coordinate facts. */
+/** Submit a bounded TL57 JOG. The owner services its stop. */
 MotorControlRS::Status submitTl57Jog(const Tl57ProbeTarget&, const Probe::Tl57JogCommand&, uint32_t& operationId);
 bool copyTl57JogResult(uint32_t operationId, Probe::Tl57JogResult& output);
 bool acknowledgeTl57JogDelivery(uint32_t operationId);
 bool cancelTl57Jog(uint32_t operationId);
+/** Submit a finite TL57 move with this endpoint's checked state and coordinate facts. */
 MotorControlRS::Status submitTl57Move(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::PositionCommand&,
     const MotorControlRS::AxisConfig&, const MotorControlRS::AxisReference&,
     const MotorControlRS::Lichuan_TL57_RS485::PositionPrerequisites&, uint32_t& operationId);
 bool copyTl57MoveResult(uint32_t operationId, Probe::Tl57MoveResult& output);
 bool acknowledgeTl57MoveDelivery(uint32_t operationId);
 bool cancelTl57Move(uint32_t operationId);
+/** Submit a checked TL57 stored-path edit. The caller supplies this endpoint's
+ * stationary state and a trigger inhibition for this exact candidate lasting
+ * through the bounded edit and readback. No trigger, enable or save is sent.
+ */
+MotorControlRS::Status submitTl57Settings(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::SettingsCandidate&,
+    const MotorControlRS::Lichuan_TL57_RS485::SettingsPrerequisites&, uint32_t& operationId);
+/** Read the path policy (slot 0) or one stored position or speed slot. */
+MotorControlRS::Status submitTl57SettingsRead(const Tl57ProbeTarget&, MotorControlRS::Lichuan_TL57_RS485::SettingsKind,
+    uint8_t slot, uint32_t& operationId);
+bool copyTl57SettingsResult(uint32_t operationId, Probe::Tl57SettingsResult& output);
+bool acknowledgeTl57SettingsDelivery(uint32_t operationId);
+bool cancelTl57Settings(uint32_t operationId);
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
 /** Copy historical terminal evidence without consuming it. Acknowledge delivery
@@ -232,7 +245,10 @@ MotorControlRS::Status submitDriverRead(uint8_t address, MotorControlRS::ESS_RS:
  * start records take the passive path or four SEGMENT records. A refusal the
  * input facts decide returns detail QUALIFICATION_REQUIRED, msg the reason
  * (input_facts_required, input_facts_stale or input_active; copySettingsRefusal)
- * and sends no frame. */
+ * and sends no frame. An IO update refused for a terminal without matching
+ * `assign` facts keeps detail INVALID; msg and copySettingsRefusal name the
+ * cause (purpose assign, wiring_unknown or assign_facts_required, _stale or
+ * _differ) and its terminal (x0..x3, y0, y1). */
 MotorControlRS::Status submitDriverSettings(uint8_t address, const MotorControlRS::ESS_RS::DriverRequest&, uint32_t& operationId);
 /** Restore the six homing words 0x0031..0x0036 (method, search and return
  * rates, ramp, raw offset pair) of the selected axis from an earlier checked
@@ -382,10 +398,12 @@ bool copyParameterWrite(uint32_t operationId, Probe::ParameterWriteView& output)
  * Wired bench 07: also a motion refusal of the shared stop/release rule
  * (purpose motion): moves, stages, group moves, velocity and home with an
  * assigned function 4-6 input active, stale or of unknown mapping, and enable
- * with an assigned release input active. */
+ * with an assigned release input active. Wired bench 02 W05: also an IO
+ * update refused for a terminal without matching assign facts (purpose assign). */
 bool copySettingsRefusal(Probe::SettingsRefusal& output);
 
-/** Explicit stop on a selected or previously checked address, through the same
+/** Explicit stop on a configured address (selected axis, `group set` member or
+ * board-table address, D21) or a previously checked one, through the same
  * admission and owner path as the console. Rejection preserves operationId.
  * Two primary results and two same-address fast-escalation reserves are separate
  * from ordinary work. A never-transmitted stop may use one bounded recovery;
@@ -402,7 +420,8 @@ MotorControlRS::Status submitStop(uint8_t address, const MotorControlRS::StopPol
  * RESULTS_FULL or QUEUE_FULL.
  * - ENABLE and CLEAR_ALARM: transmitted bytes start the 1 s enable settling
  *   wait for motion on that address. Alarm clear is admitted against a stuck
- *   historical conflict only in the witnessed wired bench 15 state.
+ *   historical conflict only in the witnessed wired bench 15 state (alarm 5,
+ *   motion word 28, speed 0, equal positions) after an uncertain finite move.
  * - RELEASE: ordinary winding release. Observation lasts up to the configured
  *   stop window (brake output, wired bench 06). After a failed transmitted stop
  *   use submitReleaseAfterStop.

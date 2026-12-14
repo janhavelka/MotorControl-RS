@@ -10,7 +10,7 @@ in the [archive](../archive/README.md).
 | [Standalone ESS](standalone/README.md) | 01-05, 13-18 and 19 complete (19 released 1.1.0, [report](../reports/2026-12-11_release_1.1.0.md)); 06, 07, 10 and 11 superseded; fourteen archived. 09 and 12 PARTIAL, 08 BLOCKED on a shaft instrument ([closeout](../reports/2026-12-10_standalone_closeout.md)) | 09 (F9/E5 and adapter items need no analyzer); 08 and 12's S2 work wait for hardware |
 | [ESS multi-drive](ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded; all [archived](../archive/prompts/ess_multi_drive/README.md) | Broadcast only: 07 waits for its trial route; 03 is NOT APPLICABLE while broadcast is NO-GO |
 | [Lichuan shared integration](../archive/prompts/lichuan_shared/README.md) | Both stages complete; archived | None |
-| [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | 01-11 SOFTWARE COMPLETE; archived | 12A first contact needs a Lichuan fixture. The 12B software closeout can run now; its physical items need a fixture. |
+| [Lichuan LC57BK-R / RC](lichuan_lc57bk_rs485/README.md) | 01-11 SOFTWARE COMPLETE; archived. 12B software closeout done 14 December 2026 | 12A first contact and the 12B physical items need a Lichuan fixture; NOT RUN |
 | [Lichuan TLO57R / TLC57R](lichuan_tl57_rs485/README.md) | 01-06 SOFTWARE COMPLETE; archived | 07-12 NOT STARTED; no TL57 fixture |
 
 ## Working rules

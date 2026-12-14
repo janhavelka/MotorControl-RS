@@ -18,7 +18,7 @@
 | 10 | SOFTWARE COMPLETE | NOT RUN | [Qualified address change and acknowledged save and restore](#stage-10-handoff) |
 | 11 | SOFTWARE COMPLETE | NOT RUN | [Mixed-profile ownership, scanning and console integration](#stage-11-handoff) |
 | 12A | NOT STARTED | NOT RUN | Fixture-specific first contact, Q1–Q12 |
-| 12B | NOT STARTED | NOT RUN | Reconcile callable software against the ledger and qualify named operations |
+| 12B | SOFTWARE COMPLETE (software closeout) | NOT RUN | [Software closeout without hardware](#stage-12b-software-closeout-handoff-2026-12-14); physical items open |
 
 ## Stage 01 handoff, 2026-12-01
 
@@ -893,3 +893,36 @@ bytes for the probe, 736 for load-poll and 804 for load-timer. The units
 image and linked static RAM figures stayed the same. The ESP-IDF probe
 binary grew by 928 bytes and the portable S2 binary by 896. Both IDF core
 consumer binaries retained their previous sizes.
+
+## Stage 12B software closeout handoff, 2026-12-14
+
+Software only, under owner decision D23: no Lichuan fixture, no serial port
+opened. **No LC57BK hardware was tested; physical qualification is NOT RUN.**
+The [closeout report](../../reports/2026-12-14_lc57bk_12b_software_closeout.md)
+holds the matrix and reconciliation. Commits are recorded by the lead.
+
+The ledger has 76 entries: 39 implemented, 20 partial and 17 not implemented.
+59 have a callable API and passing native tests, 55 a console route on both
+frontends (the four raw codec entries have none) and 0 hardware evidence. Of
+the 37 open entries, 19 wait for device or document evidence, 8 for a fixture
+or restart control, 5 are external only and 5 are unsupported. None is missing
+code that software alone can add. All 127 register rows, 38 prose-only
+functions and 161 native choices reach an operation. LC-D01..LC-D19 stay open;
+no disposition changed because no device evidence was added.
+
+Reuse audit: private `StepFrame.h` (one FC03/06/10 step build and reply check
+for position, velocity and settings) and `InputPolicy.h` (one origin/limit
+coverage check for homing and the power-on home setting); application helpers
+for stop settling, the operation predicate, prerequisite inspection and the
+21 programmatic copy, acknowledge and cancel functions. No public signature
+changed. Cleanup: the first DETECT poll interval is intended and now pinned by
+a test; the clear's coordinate generation saturates at `UINT32_MAX` (behavior
+change at the wrap edge only); the binding test covers a stale read binding
+and a missing owner declaration.
+
+Verification: 170 of 171 native suites passed on the agent build, all 35 LC57
+suites included; `lichuan_reference_failures` failed on TL57 settings work in
+progress in the same tree. The offline reference, ledger, register-generation
+and repository checks passed. Firmware builds, full verification and CI were
+not run here. 12A Q1–Q12 and the 12B physical items 1–6 stay open in the
+[backlog](../../backlog.md).

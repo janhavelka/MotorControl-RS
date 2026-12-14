@@ -2,6 +2,7 @@
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/NativeSettings.h"
 #include "MotorControlRS/MoveOperation.h"
 #include "MotorControlRS/profiles/lichuan_lc57bk_rs485/Homing.h"
+#include "InputPolicy.h"
 #include "SettingsPlan.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
@@ -130,18 +131,10 @@ void requireOutput(SettingsContext& settings, const OutputScope& output, OutputF
 
 bool brakeSetting(Field field) { return field == Field::BRAKE_APPLY_DELAY || field == Field::BRAKE_RELEASE_DELAY; }
 
-bool coveredInput(InputTerminal terminal, uint8_t mask) {
-    const auto index = static_cast<uint8_t>(terminal);
-    return index < INPUT_COUNT && (mask & (1u << index));
-}
-
 Status startupAdmission(const StartupHomeScope& scope, const SettingsPrerequisites& facts) {
     const auto* method = homeMethodInfo(scope.method);
-    const auto mask = facts.inputMask;
-    if (!scope.qualified || !method || (scope.normallyOpenMask & ~mask) ||
-        (method->originInput && !coveredInput(scope.origin, mask)) ||
-        (method->limit != InputFunction::UNKNOWN && !coveredInput(scope.limit, mask)) ||
-        (method->originInput && method->limit != InputFunction::UNKNOWN && scope.origin == scope.limit) ||
+    if (!scope.qualified || !method ||
+        !Detail::homeInputsCovered(*method, scope.origin, scope.limit, facts.inputMask, scope.normallyOpenMask) ||
         (method->search == HomeSearch::INDEX &&
          (!scope.indexQualified || facts.qualification.variant != Variant::CLOSED_LOOP_RC)))
         return Status(Err::INVALID_CONFIG, static_cast<int32_t>(MoveError::READINESS),

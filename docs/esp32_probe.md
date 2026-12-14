@@ -134,6 +134,14 @@ On 4 December 2026 it read 200, 50 with no exception on drives 1, 2 and 4
 python scripts/bench_probe.py --port COM13 --address 4 --log build/bench/t14_4.jsonl experiment-read
 ```
 
+`read-exception 3|5|6` sends the console `read exception CODE [address]` once
+(function manual p11 examples) and checks the window, request frame and reply
+classification. A reply of either kind passes; no reply fails. No retry.
+
+```powershell
+python scripts/bench_probe.py --port COM13 --address 1 --log build/bench/exception_5.jsonl read-exception 5
+```
+
 ## Build and board
 
 From the repository root:

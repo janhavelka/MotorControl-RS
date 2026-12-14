@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MIT
 // These helpers run in the same standalone owner task as ESS and LC57BK.
+// TL57 command words (docs/reference/14_lichuan_tl57_rs485.md).
+constexpr uint16_t TL57_CONTROL_WORD = 0x004E, TL57_AUXILIARY_COMMAND = 0x004F, TL57_CONTROL_JOG = 0x0008;
+// LC57BK factory restore trigger and stored node address.
+constexpr uint16_t LC57_FACTORY_RESTORE = 0x03F1, LC57_NODE_ADDRESS = 0x0036;
+
 App::Tl57Record* tl57Record(App& a, uint32_t operation) {
     for (auto& r : a.tl57) if (r.operationId == operation) return &r;
     return nullptr;
@@ -17,7 +22,7 @@ void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
     const bool single = expected.function == 6;
     const bool restore = single && ((ess && expected.first == ESS::Registers::AUXILIARY_COMMAND &&
         expected.value == static_cast<uint16_t>(ESS::AuxiliaryCommand::RESTORE_FACTORY)) ||
-        (lc && expected.first == 0x03F1));
+        (lc && expected.first == LC57_FACTORY_RESTORE));
     const auto expire = [&](uint8_t address) {
         const auto generation = tl57Generation(a, address);
         if (generation != UINT32_MAX) a.tl57Generations[address] = generation + 1;
@@ -30,15 +35,15 @@ void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
     // Only the selected writer carries its reservation into the new generation.
     if (expected.profile == DriveProfile::LICHUAN_TL57) {
         for (auto& r : a.tl57) {
-            if ((!r.jog && !r.move && !r.action.action.operationId) || !r.requestId.owner || &a.results[r.requestId.slot].completion.expected != &expected) continue;
+            if ((!r.jog && !r.move && !r.settings && !r.action.action.operationId) || !r.requestId.owner || &a.results[r.requestId.slot].completion.expected != &expected) continue;
             const auto generation = tl57Generation(a, r.address);
             r.configurationGeneration = r.coordinateGeneration = generation;
-            if (!r.jog && !r.move) r.action.action.binding.configurationGeneration = r.action.action.binding.referenceGeneration = generation;
-            // A motion sequence retains its original admission facts.
+            if (r.action.action.operationId) r.action.action.binding.configurationGeneration = r.action.action.binding.referenceGeneration = generation;
+            // A motion or settings sequence retains its original admission facts.
         }
     }
     // A changed node address can also invalidate a previously seen responder at the destination.
-    if (single && ((ess && expected.first == ESS::Registers::CUSTOM_NODE) || (lc && expected.first == 0x0036)) &&
+    if (single && ((ess && expected.first == ESS::Registers::CUSTOM_NODE) || (lc && expected.first == LC57_NODE_ADDRESS)) &&
         expected.value && expected.value <= 247 && expected.value != expected.address)
         expire(static_cast<uint8_t>(expected.value));
 }
@@ -81,21 +86,20 @@ Probe::Action tl57Admission(App& a, const Tl57ProbeTarget& target, HostTiming& t
     if (admission != Probe::Action::OK) return admission;
     const std::size_t first = stop ? TL57_RECORDS : 0;
     const std::size_t end = stop ? TL57_RECORDS + Probe::TL57_STOP_OPERATIONS : TL57_RECORDS;
+    // A stop record keeps its axis reserved until its own state check settles.
+    const auto stopHeld = [&](uint8_t axis) -> bool {
+        for (std::size_t i = TL57_RECORDS; i < TL57_RECORDS + Probe::TL57_STOP_OPERATIONS; ++i)
+            if (a.tl57[i].axisReserved && a.tl57[i].address == axis) return true;
+        return false;
+    };
+    if (stop && stopHeld(address)) return Probe::Action::AXIS_CONFLICT;
     std::size_t available = 0;
-    for (std::size_t i = first; i < end; ++i) {
-        auto& r = a.tl57[i];
-        if (stop && r.axisReserved && r.address == address) return Probe::Action::AXIS_CONFLICT;
-        if (!r.operationId) { ++available; if (!slot) slot = &r; }
-    }
-    if (stop) {
-        for (std::size_t i=0;i<TL57_RECORDS;++i) {
-            const auto& run = a.tl57[i];
-            if (!run.jog || !run.axisReserved || run.address == address) continue;
-            bool hasStop = false;
-            for (std::size_t j=first;j<end;++j)
-                if (a.tl57[j].axisReserved && a.tl57[j].address == run.address) hasStop = true;
-            if (!hasStop && available) --available;
-        }
+    for (std::size_t i = first; i < end; ++i)
+        if (!a.tl57[i].operationId) { ++available; if (!slot) slot = &a.tl57[i]; }
+    // Keep one stop record for each other running JOG without a held stop.
+    for (std::size_t i = 0; stop && i < TL57_RECORDS; ++i) {
+        const auto& run = a.tl57[i];
+        if (run.jog && run.axisReserved && run.address != address && !stopHeld(run.address) && available) --available;
     }
     return available && slot ? Probe::Action::OK : Probe::Action::RESULTS_FULL;
 }
@@ -250,6 +254,12 @@ bool urgent(const TL57::MoveContext&) { return false; }
 MotorControlRS::Status nextWire(const TL57::MoveContext& move, uint64_t now, TL57::PreparedMove& wire) {
     return TL57::nextMove(move, now, wire);
 }
+uint64_t dispatchDeadline(const TL57::SettingsContext& settings) { return TL57::settingsDispatchDeadline(settings); }
+bool eligible(const TL57::SettingsContext&, uint64_t) { return true; }
+bool urgent(const TL57::SettingsContext&) { return false; }
+MotorControlRS::Status nextWire(const TL57::SettingsContext& settings, uint64_t now, TL57::PreparedMove& wire) {
+    return TL57::nextSettings(settings, now, wire);
+}
 uint64_t dispatchDeadline(const TL57::JogContext& jog) { return TL57::jogDispatchDeadline(jog); }
 bool eligible(const TL57::JogContext& jog, uint64_t now) { return now >= jog.eligibleUs; }
 bool urgent(const TL57::JogContext& jog) { return jog.phase == TL57::JogPhase::STOP; }
@@ -277,7 +287,8 @@ MotorControlRS::Status nextWire(const Context& sequence, uint64_t now, TL57::Pre
 template<class Context>
 Rtu::BusAdmission queueTl57(App& a, const Context& sequence, const TL57::PreparedMove& work,
         const HostTiming& timing, uint64_t now, Rtu::RequestId& id) {
-    const auto kind = work.reg == 0x4E || work.reg == 0x4F ? TL57::SingleWrite::ACTION : TL57::SingleWrite::SETTING;
+    const auto kind = work.reg == TL57_CONTROL_WORD || work.reg == TL57_AUXILIARY_COMMAND ?
+        TL57::SingleWrite::ACTION : TL57::SingleWrite::SETTING;
     return admitProfileWireStep(a, wireBinding(sequence).target, work.function, work.reg, work.count, work.value,
         work.bytes, work.length, timing, sequence.deadlineUs, dispatchDeadline(sequence), now, id,
         urgent(sequence), 0, MotorControlRS::DriveProfile::LICHUAN_TL57, TL57_PRODUCER, Rtu::tl57Validator(kind));
@@ -311,6 +322,7 @@ Probe::Action admitTl57Action(App& a, uint32_t command, const Tl57ProbeTarget& t
             slot->action.interruptedOperationId = other.operationId;
             if (other.jog) other.jog->interruptingStopId = operation;
             else if (other.move) other.move->interruptingStopId = operation;
+            else if (other.settings) other.settings->interruptingStopId = operation;
             else if (other.action.action.operationId) other.action.interruptingStopId = operation;
             else if (other.read.read.operationId) other.read.interruptingStopId = operation;
             else other.result.interruptingStopId = operation;
@@ -378,9 +390,53 @@ Probe::Action startTl57Move(void* ctx, uint32_t command, uint8_t address, const 
     return admitTl57Move(a,command,target,request,axis,reference,facts,false,operation);
 }
 
+Probe::Action admitTl57Settings(App& a, uint32_t command, const Tl57ProbeTarget& target,
+        const TL57::SettingsCandidate& candidate, const TL57::SettingsPrerequisites* facts, bool programmatic,
+        uint32_t& operation) {
+    HostTiming timing;
+    App::Tl57Record* slot = nullptr;
+    const auto admission = tl57Admission(a, target, timing, slot);
+    if (admission != Probe::Action::OK) return admission;
+    const auto binding = tl57ReadBinding(target);
+    if (facts && !TL57::sameReadBinding(facts->binding, binding)) return Probe::Action::INVALID;
+    auto& result = a.tl57Settings[slot - a.tl57];
+    const uint64_t now = uart.sample();
+    const uint64_t budget = TL57::SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
+    if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
+    // Prerequisites select an edit; without them the route only reads.
+    const auto prepared = facts ?
+        TL57::prepareSettings(result.settings, candidate, *facts, a.nextOperationId, now, now + budget) :
+        TL57::prepareSettingsRead(result.settings, binding, candidate.kind, candidate.slot, a.nextOperationId, now, now + budget);
+    if (!prepared) return prepared.code == MotorControlRS::Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
+    if (!nextWire(result.settings, now, slot->wire)) return Probe::Action::INVALID;
+    Rtu::RequestId id;
+    const auto sent = admissionResult(queueTl57(a, result.settings, slot->wire, timing, now, id));
+    if (sent != Probe::Action::OK) return sent;
+    bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
+        result.settings.deadlineUs, id, operation);
+    result.outcome = Rtu::Outcome::TRANSPORT; result.reason = Rtu::Reason::NONE;
+    result.stale = false; result.interruptingStopId = 0; result.cancellation = Rtu::Cancellation::NONE;
+    slot->settings = &result;
+    return Probe::Action::OK;
+}
+
+Probe::Action startTl57Settings(void* ctx, uint32_t command, uint8_t address, const Probe::Tl57SettingsCommand& cli,
+        uint32_t& operation) {
+    auto& a = *static_cast<App*>(ctx);
+    const auto target = tl57Target(a, address);
+    if (cli.readOnly) return admitTl57Settings(a, command, target, cli.candidate, nullptr, false, operation);
+    TL57::SettingsPrerequisites facts;
+    facts.binding = tl57ReadBinding(target); facts.state = a.tl57LastState;
+    facts.maximumAgeUs = 5000000; // Standalone freshness policy in microseconds.
+    // The required CLI declaration covers this exact candidate through readback.
+    facts.inhibition.binding = facts.binding; facts.inhibition.candidate = cli.candidate;
+    facts.inhibition.untilUs = UINT64_MAX;
+    return admitTl57Settings(a, command, target, cli.candidate, &facts, false, operation);
+}
+
 void uncertainWrite(TL57::ActionContext& action, const TL57::PreparedMove&) { action.execution = MotorControlRS::ActionExecution::UNKNOWN; }
 void uncertainWrite(TL57::MoveContext& move, const TL57::PreparedMove& wire) {
-    if (wire.reg == 0x4E) move.trigger = MotorControlRS::ActionExecution::UNKNOWN;
+    if (wire.reg == TL57_CONTROL_WORD) move.trigger = MotorControlRS::ActionExecution::UNKNOWN;
 }
 MotorControlRS::Status advanceSequence(TL57::ActionContext& c, const TL57::ActionResponse& r, uint64_t now) {
     return TL57::advanceAction(c,r,now);
@@ -391,9 +447,20 @@ MotorControlRS::Status advanceSequence(TL57::MoveContext& c, const TL57::ActionR
 MotorControlRS::Status advanceSequence(TL57::JogContext& j, const TL57::ActionResponse& response, uint64_t now) {
     return TL57::advanceJog(j,response,now);
 }
+MotorControlRS::Status advanceSequence(TL57::SettingsContext& c, const TL57::ActionResponse& r, uint64_t now) {
+    return TL57::advanceSettings(c,r,now);
+}
+// The owner settled a transmitted settings write the context could not retain.
+void uncertainWrite(TL57::SettingsContext& settings, const TL57::PreparedMove&) {
+    if (settings.phase == TL57::SettingsPhase::WRITE && settings.field < settings.fieldCount)
+        settings.fields[settings.field].execution = MotorControlRS::ActionExecution::UNKNOWN;
+}
 void uncertainWrite(TL57::JogContext& j, const TL57::PreparedMove& work) {
-    if (work.reg != 0x4E) return;
-    if (work.value == 8) { j.setup[5].execution = MotorControlRS::ActionExecution::UNKNOWN; j.needsStop = true; }
+    if (work.reg != TL57_CONTROL_WORD) return;
+    if (work.value == TL57_CONTROL_JOG) {
+        j.setup[static_cast<unsigned>(TL57::JogPhase::START)].execution = MotorControlRS::ActionExecution::UNKNOWN;
+        j.needsStop = true;
+    }
     else j.stop.execution = MotorControlRS::ActionExecution::UNKNOWN;
 }
 template<class Context> bool continueAfterInvalid(const Context&) { return false; }
@@ -486,6 +553,11 @@ void serviceTl57(App& a, uint64_t now) {
         if (r.move) {
             if (!r.settled) serviceTl57Sequence(a, r, *r.move, r.move->move, now);
             else r.move->stale = !current;
+            continue;
+        }
+        if (r.settings) {
+            if (!r.settled) serviceTl57Sequence(a, r, *r.settings, r.settings->settings, now);
+            else r.settings->stale = !current;
             continue;
         }
         if (r.action.action.operationId) {

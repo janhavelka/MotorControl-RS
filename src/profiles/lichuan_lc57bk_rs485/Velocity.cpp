@@ -3,6 +3,7 @@
 #include "ActionEvidence.h"
 #include "InputPolicy.h"
 #include "ReadStatus.h"
+#include "StepFrame.h"
 #include "../../AxisVelocity.h"
 #include "../../ProbeEvidence.h"
 
@@ -14,7 +15,7 @@ constexpr uint16_t MAX_SPEED_WORD = 3000, MAX_RAMP_MS = 32767;
 constexpr uint8_t MAX_POLLS = 64;
 static_assert(8 + MAX_POLLS < UINT8_MAX, "jog step correlation stays within one byte");
 
-struct Step { uint8_t function; uint16_t reg, count, value; };
+using Detail::Step;
 
 Status invalid(VelocityError detail, const char* message) {
     return Status(Err::INVALID_CONFIG, static_cast<int32_t>(detail), message);
@@ -162,16 +163,6 @@ Status initialize(VelocityContext& context, const JogCommand& command, const Vel
     return Ok();
 }
 
-Status parseStep(const VelocityContext& context, const Step& step, const ReadEvent& event,
-                 uint16_t (&words)[Detail::INPUT_CONFIGURATION_WORDS], FrameError& error) {
-    const uint8_t address = stepBinding(context).read.target.address;
-    if (step.function == 0x10)
-        return parseWriteMultipleRegisters(event.frame, event.length, address, step.reg, context.words, step.count, &error);
-    if (step.function == 6)
-        return parseWriteSingleRegister(event.frame, event.length, address, step.reg, step.value, SingleWrite::ACTION, &error);
-    std::size_t count = 0;
-    return parseRegisters(event.frame, event.length, address, step.reg, step.count, words, Detail::INPUT_CONFIGURATION_WORDS, count, &error);
-}
 void recordEvidence(VelocityContext& context, ActionStepObservation& evidence, bool confirmed) {
     if (evidence.write) {
         evidence.execution = Detail::writeExecution(evidence, confirmed);
@@ -365,13 +356,8 @@ Status nextVelocity(const VelocityContext& context, uint64_t now, PreparedVeloci
     work.function = step.function; work.reg = step.reg; work.count = step.count; work.value = step.value;
     work.urgent = context.phase == VelocityPhase::STOPPING;
     work.deadlineUs = wireDeadline(context); work.dispatchDeadlineUs = dispatch;
-    const uint8_t address = work.binding.read.target.address;
-    switch (step.function) {
-    case 3: work.length = buildReadRegisters(address, step.reg, step.count, work.bytes, sizeof(work.bytes)); break;
-    case 6: work.length = buildWriteSingleRegister(address, step.reg, step.value, SingleWrite::ACTION, work.bytes, sizeof(work.bytes)); break;
-    case 0x10: work.length = buildWriteMultipleRegisters(address, step.reg, context.words, step.count, work.bytes, sizeof(work.bytes)); break;
-    default: break;
-    }
+    work.length = Detail::buildStep(work.binding.read.target.address, step, context.words, SingleWrite::ACTION,
+                                    work.bytes, sizeof(work.bytes));
     if (!work.length) return invalid(VelocityError::INVALID_STATE, "invalid LC57BK jog transaction");
     output = work;
     return Ok();
@@ -403,7 +389,10 @@ Status advanceVelocity(VelocityContext& context, const ActionResponse& response,
 
     auto evidence = Detail::actionEvidence(step.reg, step.value, step.function != 3, supplied, now);
     uint16_t words[Detail::INPUT_CONFIGURATION_WORDS] = {};
-    if (frame) evidence.status = parseStep(context, step, event, words, evidence.frameError);
+    if (frame)
+        evidence.status = Detail::parseStep(stepBinding(context).read.target.address, step, context.words,
+                                            SingleWrite::ACTION, event, words, Detail::INPUT_CONFIGURATION_WORDS,
+                                            evidence.frameError);
     else if (event.kind == ReadEventKind::CANCEL)
         evidence.status = failure(VelocityError::CANCELLED, "LC57BK jog locally cancelled");
     else if (event.kind == ReadEventKind::DEADLINE)

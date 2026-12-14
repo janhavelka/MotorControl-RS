@@ -71,11 +71,6 @@ Status encode(const HomeParameters& params, uint16_t (&words)[HOME_WORDS]) {
     return Ok();
 }
 
-bool terminalCovered(InputTerminal terminal, uint8_t mask) {
-    const auto index = static_cast<uint8_t>(terminal);
-    return index < INPUT_COUNT && (mask & (1u << index));
-}
-
 bool matchingTerminal(const SettingsContext& settings, InputTerminal terminal, InputFunction fn) {
     const auto index = static_cast<uint8_t>(terminal);
     const auto raw = static_cast<uint16_t>(fn);
@@ -141,6 +136,8 @@ Status openedObservation(HomeContext& home) {
         return finish(home, ActionOutcome::DEADLINE, expired());
     // Spread bounded correlation IDs across the configured window. The
     // requested interval is a lower bound, and the final wait ends at expiry.
+    // The first poll deliberately waits only the requested interval (CLI
+    // contract); later polls use the spread interval. The count stays bounded.
     const uint64_t minimum = budget / MAX_OBSERVATIONS + (budget % MAX_OBSERVATIONS != 0);
     home.pollIntervalUs = home.command.pollIntervalUs > minimum ? home.command.pollIntervalUs : minimum;
     home.phase = HomePhase::DETECT;
@@ -247,10 +244,8 @@ Status prepareHome(HomeContext& output, const HomeCommand& command, const HomePr
         return invalid(MoveError::INVALID_OPTIONS, "invalid LC57BK home observation contract");
     if (!facts.fixtureQualified || facts.settings.binding.coordinateGeneration == UINT32_MAX ||
         facts.settings.qualification.variant > Variant::CLOSED_LOOP_RC ||
-        (facts.normallyOpenMask & ~facts.settings.inputMask) ||
-        (method.originInput && !terminalCovered(facts.originTerminal, facts.settings.inputMask)) ||
-        (method.limit != F::UNKNOWN && !terminalCovered(facts.limitTerminal, facts.settings.inputMask)) ||
-        (method.originInput && method.limit != F::UNKNOWN && facts.originTerminal == facts.limitTerminal))
+        !Detail::homeInputsCovered(method, facts.originTerminal, facts.limitTerminal, facts.settings.inputMask,
+                                   facts.normallyOpenMask))
         return invalid(MoveError::READINESS, "LC57BK home requires matching fixture and terminal facts");
     if (method.search == S::INDEX && (!encoderIndexCandidate(facts.settings.qualification.variant) || !facts.indexQualified))
         return unsupported(MoveError::READINESS, "LC57BK index home requires RC hardware with an accessible qualified Z signal");

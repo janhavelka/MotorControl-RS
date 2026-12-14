@@ -64,20 +64,21 @@ def phase_plan(phase, address=None):
     if address is not None and (type(address) is not int or not 1 <= address <= 247):
         raise ValueError('ESS address must be an integer within 1..247')
     common = ['version', 'host', 'config', 'stats', 'load', 'read-config 1', 'read-state 1']
+    relation = 'motion-profile start-speed relation WORD max(WORD,1) (WORD from that read)'
     steps = {
         'inspect': ['read-identity 1', 'motion-profile read', 'motion-profile inspect'],
         'actions': ['stop normal 1', 'read-state 1', 'stop fast 1', 'read-state 1',
                     'motor-release 1', 'read-state 1', 'stop fast 1',
                     'enable 1', 'read-state 1', 'stop fast 1', 'read-state 1'],
-        'forward': ['motion-profile read', 'read-state 1', 'move relative 100 steps native 60 configured 1', 'read-state 1',
+        'forward': ['motion-profile read', relation, 'read-state 1', 'move relative 100 steps native 60 configured 1', 'read-state 1',
                     'stop fast 1', 'read-state 1'],
-        'absolute': ['motion-profile read', 'read-state 1', 'move absolute 100 steps native 60 configured 1', 'read-state 1', 'stop fast 1', 'read-state 1'],
-        'return': ['motion-profile read', 'read-state 1', 'move absolute 0 steps native 60 configured 1', 'read-state 1',
+        'absolute': ['motion-profile read', relation, 'read-state 1', 'move absolute 100 steps native 60 configured 1', 'read-state 1', 'stop fast 1', 'read-state 1'],
+        'return': ['motion-profile read', relation, 'read-state 1', 'move absolute 0 steps native 60 configured 1', 'read-state 1',
                    'stop fast 1', 'read-state 1'],
-        'stop-normal': ['motion-profile read', 'read-state 1', 'move relative 250 steps native 60 configured 1',
+        'stop-normal': ['motion-profile read', relation, 'read-state 1', 'move relative 250 steps native 60 configured 1',
                         'read-state 1 until new running report (at most 32 reads)',
                         'stop normal 1', 'inspect interrupted move result', 'read-state 1'],
-        'stop-fast': ['motion-profile read', 'read-state 1', 'move relative 250 steps native 60 configured 1',
+        'stop-fast': ['motion-profile read', relation, 'read-state 1', 'move relative 250 steps native 60 configured 1',
                         'read-state 1 until new running report (at most 32 reads)',
                         'stop fast 1', 'inspect interrupted move result', 'read-state 1'],
         'restore': ['stop fast 1', 'read-state 1', 'motion-profile restore',
@@ -280,6 +281,12 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False):
             # Reading the fixture refreshes current profile/provenance but keeps
             # the original saved words. It sends no setting write.
             record['profile'] = fixture('read')
+            # A profile stage earlier in this controller session revokes the
+            # start-speed relation; state it from this read like the newer
+            # scenarios, or the move is refused before TX (standalone 18 G2).
+            word = int(record['profile']['current'][0])
+            record['start_speed_relation'] = command('motion-profile-start-speed-relation',
+                                                     host_args=(str(word), str(max(word, 1))))
             before_move = state()
             # The absolute experiments retain the example's recorded raw
             # fixture window. Raw feedback is not a calibrated command position;

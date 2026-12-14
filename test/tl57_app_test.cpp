@@ -3,7 +3,7 @@
 
 namespace {
 
-enum ResultKind { K_PROBE, K_READ, K_ACTION, K_JOG, K_MOVE };
+enum ResultKind { K_PROBE, K_READ, K_ACTION, K_JOG, K_MOVE, K_SETTINGS };
 // Every other kind refuses copy, acknowledge and cancel; outputs stay unchanged.
 void otherKindsRefuse(uint32_t id, ResultKind kind) {
     Probe::Tl57ProbeResult p; p.observation.operationId = 4242;
@@ -11,11 +11,13 @@ void otherKindsRefuse(uint32_t id, ResultKind kind) {
     Probe::Tl57ActionResult a; a.action.operationId = 4242;
     Probe::Tl57JogResult j; j.jog.operationId = 4242;
     Probe::Tl57MoveResult m; m.move.operationId = 4242;
+    Probe::Tl57SettingsResult s; s.settings.operationId = 4242;
     if (kind != K_PROBE) assert(!copyTl57ProbeResult(id, p) && p.observation.operationId == 4242 && !acknowledgeTl57ProbeDelivery(id) && !cancelTl57Probe(id));
     if (kind != K_READ) assert(!copyTl57ReadResult(id, r) && r.read.operationId == 4242 && !acknowledgeTl57ReadDelivery(id) && !cancelTl57Read(id));
     if (kind != K_ACTION) assert(!copyTl57ActionResult(id, a) && a.action.operationId == 4242 && !acknowledgeTl57ActionDelivery(id) && !cancelTl57Action(id));
     if (kind != K_JOG) assert(!copyTl57JogResult(id, j) && j.jog.operationId == 4242 && !acknowledgeTl57JogDelivery(id) && !cancelTl57Jog(id));
     if (kind != K_MOVE) assert(!copyTl57MoveResult(id, m) && m.move.operationId == 4242 && !acknowledgeTl57MoveDelivery(id) && !cancelTl57Move(id));
+    if (kind != K_SETTINGS) assert(!copyTl57SettingsResult(id, s) && s.settings.operationId == 4242 && !acknowledgeTl57SettingsDelivery(id) && !cancelTl57Settings(id));
 }
 Probe::Tl57ProbeResult finishProbe(uint32_t operation) {
     Probe::Tl57ProbeResult result;
@@ -715,6 +717,165 @@ void interruptMove() {
         hardware.writes==9 && app->owner.needsRecovery());
 }
 
+// Stored position slot 15: target -5, 300 rpm, 100/200 ms ramps.
+TL57::SettingsCandidate pathSlot() {
+    TL57::SettingsCandidate c;
+    c.kind = TL57::SettingsKind::POSITION_SLOT; c.slot = 15;
+    c.position.target = -5; c.position.speedRpm = 300; c.position.accelerationMs = 100; c.position.decelerationMs = 200;
+    return c;
+}
+TL57::SettingsPrerequisites pathFacts(const MoveInput& v, const TL57::SettingsCandidate& c) {
+    TL57::SettingsPrerequisites f;
+    f.binding = v.facts.binding; f.state = v.facts.state; f.maximumAgeUs = 5000000;
+    f.inhibition.binding = f.binding; f.inhibition.candidate = c; f.inhibition.untilUs = UINT64_MAX;
+    return f;
+}
+Probe::Tl57SettingsResult finishSettings(uint32_t id) {
+    Probe::Tl57SettingsResult r;
+    for (unsigned i=0;i<60000;++i) {
+        if (copyTl57SettingsResult(id,r)) return r;
+        step();
+    }
+    assert(false && "TL57 settings did not settle"); return r;
+}
+// Prior window, FC10 target pair, three FC06 scalars and the readback window.
+void pathReply(unsigned phase, unsigned before) {
+    switch (phase) {
+    case 0: readReply(before,0xAA,5,{0,0,0,0,0}); break;
+    case 1:
+        waitReadTx(before);
+        assert(hardware.tx == frame({2,16,0,0xAA,0,2,4,0xFF,0xFF,0xFF,0xFB}));
+        actionReply(frame({2,16,0,0xAA,0,2})); break;
+    case 2: writeFrame(before,2,0xAC,300); actionReply(hardware.tx); break;
+    case 3: writeFrame(before,2,0xAD,100); actionReply(hardware.tx); break;
+    case 4: writeFrame(before,2,0xAE,200); actionReply(hardware.tx); break;
+    case 5: readReply(before,0xAA,5,{0xFFFF,0xFFFB,300,100,200}); break;
+    default: assert(false);
+    }
+}
+void pathRoutes(bool cli, bool print) {
+    auto v=moveInput(); uint32_t id=0;
+    const auto c=pathSlot();
+    if (cli) {
+        command("@299 tl57 path help"); contains("tl57 path speed SLOT SIGNED_RPM");
+        command("@300 tl57 path position 15 -5 300 100 200 2"); contains("qualification_required");
+        command("@301 tl57 path position 16 -5 300 100 200 triggers-inhibited 2"); contains("invalid_path_parameters");
+        command("@302 tl57 path speed 0 -3001 1 1 triggers-inhibited 2"); contains("invalid_path_parameters");
+        command("@303 tl57 path policy busy relative triggers-inhibited 2"); contains("invalid_path_parameters");
+        command("@304 tl57 path trigger 0 2"); contains("invalid_kind");
+        assert(hardware.writes==1);
+        command("@305 tl57 path position 15 -5 300 100 200 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+        command("@306 result "+std::to_string(id)); contains("pending"); printOutput(print);
+    } else {
+        auto f=pathFacts(v,c);
+        f.inhibition.candidate.position.target=-6; // Another candidate's guarantee does not cover this one.
+        assert(!submitTl57Settings(v.target,c,f,id) && !id && hardware.writes==1);
+        assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    }
+    otherKindsRefuse(id, K_SETTINGS);
+    for (unsigned i=0;i<=5;++i) pathReply(i,i+1);
+    auto r=finishSettings(id);
+    otherKindsRefuse(id, K_SETTINGS);
+    TL57::PositionSlot slot;
+    assert(!r.stale && r.settings.outcome==ActionOutcome::OBSERVED && r.settings.attempts==6 &&
+        TL57::settingsEffect(r.settings)==TL57::SettingsEffect::VERIFIED &&
+        TL57::getPositionSlot(r.settings,slot) && slot.target==-5 && hardware.writes==7);
+    for (unsigned i=0;i<r.settings.attempts;++i) assert(r.settings.steps[i].reg!=0x4E && r.settings.steps[i].reg!=0x4F);
+    // The writes superseded the stationary sample: another edit needs a new state read.
+    Tl57ProbeTarget current;
+    assert(inspectTl57ProbeTarget(2,current) && current.configurationGeneration!=v.target.configurationGeneration);
+    uint32_t refused=0;
+    assert(!submitTl57Settings(current,c,pathFacts(v,c),refused) && hardware.writes==7);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"effect\":\"verified\""); printOutput(print);
+        command("@307 result "+std::to_string(id)); contains("\"target\":-5"); printOutput(print);
+        command("@308 release "+std::to_string(id)); printOutput(print);
+        command("@309 tl57 path read position 15 2"); contains("accepted"); printOutput(print);
+        id=app->latestOperationId;
+    } else {
+        assert(!acknowledgeTl57MoveDelivery(id) && !releaseOperation(id));
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        assert(submitTl57SettingsRead(current,TL57::SettingsKind::POSITION_SLOT,15,id));
+    }
+    // A read needs no stationary state or inhibition and writes nothing.
+    readReply(7,0xAA,5,{0xFFFF,0xFFFB,300,100,200});
+    r=finishSettings(id);
+    assert(r.settings.readOnly && TL57::getPositionSlot(r.settings,slot) && slot.target==-5 &&
+        TL57::settingsEffect(r.settings)==TL57::SettingsEffect::NOT_WRITTEN && hardware.writes==8);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"read_only\":true"); printOutput(print);
+        command("@310 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // Policy: two separate one-word windows; matching words are not rewritten.
+    v=moveInput();
+    TL57::SettingsCandidate policy;
+    policy.kind=TL57::SettingsKind::PATH_POLICY; policy.policy.busy=TL57::BusyPolicy::IGNORE;
+    if (cli) {
+        command("@311 tl57 path policy ignore relative triggers-inhibited 2"); contains("accepted"); printOutput(print);
+        id=app->latestOperationId;
+    } else assert(submitTl57Settings(v.target,policy,pathFacts(v,policy),id));
+    readReply(1,0x26,1,{0});
+    readReply(2,0x4A,1,{0});
+    writeFrame(3,2,0x26,1); actionReply(hardware.tx);
+    readReply(4,0x26,1,{1});
+    readReply(5,0x4A,1,{0});
+    r=finishSettings(id);
+    TL57::PathPolicy value;
+    assert(TL57::getPathPolicy(r.settings,value) && value.busy==TL57::BusyPolicy::IGNORE &&
+        value.coordinate==TL57::PathCoordinate::RELATIVE && r.settings.attempts==5 && hardware.writes==6);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"busy_policy\":\"ignore\""); printOutput(print);
+    }
+}
+// Stop and cancellation settle an in-flight step and keep the partial effect.
+void interruptPath() {
+    using Effect=TL57::SettingsEffect;
+    // The in-flight step settles first: a stop during the last scalar leaves every field written, unverified.
+    const Effect expected[]={Effect::NOT_WRITTEN,Effect::PARTIAL,Effect::PARTIAL,Effect::PARTIAL,Effect::WRITTEN,Effect::WRITTEN};
+    for (unsigned phase=0;phase<=5;++phase) {
+        auto v=moveInput(); uint32_t id=0;
+        const auto c=pathSlot();
+        assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+        for (unsigned i=0;i<phase;++i) pathReply(i,i+1);
+        unsigned sent=1+phase;
+        waitReadTx(sent);
+        const uint32_t stop=submitAction(actionRequest(ActionKind::STOP,true));
+        pathReply(phase,sent++);
+        writeFrame(sent++,2,78,64); actionReply(hardware.tx);
+        readReply(sent++,4,7,{0,0,0,0,0,0,0});
+        const auto stopped=finishAction(stop);
+        const auto prior=finishSettings(id);
+        assert(stopped.interruptedOperationId==id && stopped.action.outcome==ActionOutcome::OBSERVED);
+        assert(prior.interruptingStopId==stop && prior.settings.outcome==ActionOutcome::CANCELLED &&
+            TL57::settingsEffect(prior.settings)==expected[phase] && hardware.writes==sent);
+    }
+    // Local cancellation after the pair write: the in-flight scalar settles, nothing further is sent.
+    auto v=moveInput(); uint32_t id=0;
+    const auto c=pathSlot();
+    assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    pathReply(0,1); pathReply(1,2);
+    waitReadTx(3);
+    assert(cancelTl57Settings(id));
+    pathReply(2,3);
+    auto r=finishSettings(id);
+    assert(r.settings.outcome==ActionOutcome::CANCELLED && TL57::settingsEffect(r.settings)==TL57::SettingsEffect::PARTIAL &&
+        r.settings.fields[1].execution==ActionExecution::ACKNOWLEDGED &&
+        r.settings.fields[2].execution==ActionExecution::NOT_TRANSMITTED && hardware.writes==4);
+    // A lost scalar acknowledgement leaves that write unknown; nothing is replayed.
+    v=moveInput();
+    assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    pathReply(0,1); pathReply(1,2);
+    writeFrame(3,2,0xAC,300); // Drop the acknowledgement.
+    r=finishSettings(id);
+    assert(TL57::settingsEffect(r.settings)==TL57::SettingsEffect::UNKNOWN &&
+        r.settings.fields[1].execution==ActionExecution::UNKNOWN && hardware.writes==4 && app->owner.needsRecovery());
+}
+
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--transcript") { consoleProbes(true); return 0; }
@@ -722,12 +883,15 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--action-transcript") { actionRoutes(true, true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--move-transcript") { moveRoute(true,true); closedMoveRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--jog-transcript") { jogRoutes(true,true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--path-transcript") { pathRoutes(true,true); return 0; }
     for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
     jogRoutes(true,false);
     interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
     moveRoute(false,false); moveRoute(true,false);
     closedMoveRoutes(false,false); closedMoveRoutes(true,false);
     interruptMove();
+    pathRoutes(false,false); pathRoutes(true,false);
+    interruptPath();
     actionRoutes(false, false);
     actionRoutes(true, false);
     stopInterruption();

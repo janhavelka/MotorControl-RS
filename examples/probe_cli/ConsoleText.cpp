@@ -386,7 +386,8 @@ bool trafficReport(Writer& writer, const Value& report) {
     const Value status = member(report, "decode_status");
     if (status.kind == Kind::NIL) return true;
     first = true;
-    static const char* const diagnosis[] = {"decode_status", "decode_detail", "frame_error", "expected_request_sequence"};
+    static const char* const diagnosis[] = {"decode_status", "decode_detail", "frame_error", "expected_request_sequence",
+                                            "exception_example"};
     for (const char* name : diagnosis) {
         if (std::strcmp(name, "decode_status") && equal(member(report, name), "0")) continue;
         if (!trafficLineField(writer, report, name, first)) return false;

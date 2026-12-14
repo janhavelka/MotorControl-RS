@@ -79,8 +79,8 @@ bench without the owner.
 | 5. Transport timing, platforms, shaft measurement | [Standalone 09](prompts/standalone/09_transport_timing.md), [12](prompts/standalone/12_platforms.md), [08](prompts/standalone/08_motion_measurement.md) | 09's FC03 exception route is done and 12's flash-read check (Q15) was not reproduced (10 December); 09's F9/E5 and adapter items remain; 08 is blocked on a shaft instrument; the rest needs an analyzer, S2 hardware or a shaft instrument |
 | 6. Broadcast | [Multi-drive 07 and 03](prompts/ess_multi_drive/README.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
 | 7. Closeout and release 1.1.0 | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](prompts/standalone/19_release.md) | 13 done (10 December 2026). 19 done (11 December 2026): no source break after `d3e9cea` ([compatibility](reports/2026-12-10_release_compatibility.md)); tag `v1.1.0` on `73d937c` after full verification, exact-commit CI and the bench regression ([report](reports/2026-12-11_release_1.1.0.md), [scope](releases/1.1.0.md)). GitHub Release not published |
-| 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout is ready; 12A and physical items need a fixture |
-| 9. Lichuan TLO57R / TLC57R | [Stages 07-12](prompts/lichuan_tl57_rs485/README.md) | Software stages are ready; no fixture |
+| 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout done (14 December 2026, [report](reports/2026-12-14_lc57bk_12b_software_closeout.md)): no LC57BK hardware tested. 12A and the 12B physical items need a fixture and stay NOT RUN |
+| 9. Lichuan TLO57R / TLC57R | [Stages 08-12](prompts/lichuan_tl57_rs485/README.md) | Stage 07 software done (14 December 2026, host tests only); later software stages are ready; no fixture |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
 On 11 December 2026 the owner deferred all wiring and hardware changes. Blocks 4, 5
@@ -101,15 +101,19 @@ positioning, JOG and pause, stored segments, homing, native settings, address
 commissioning, explicit save and factory restore, and bounded discovery with
 mixed-family scheduling. The [progress record](prompts/lichuan_lc57bk_rs485/progress.md)
 keeps each stage handoff and the [audit of stages 01-11](prompts/lichuan_lc57bk_rs485/progress.md#independent-audit-of-stages-01-through-11).
-Exact-revision resolution, durability after restart and physical qualification
-remain open.
+The 12B [software closeout](reports/2026-12-14_lc57bk_12b_software_closeout.md)
+(14 December 2026, no hardware) reconciled the ledger with the callable API,
+console routes and tests: 39 implemented, 20 partial and 17 not implemented
+entries, with no missing code that software alone can add. Exact-revision
+resolution, durability after restart and physical qualification remain open.
 
 The [TLO57R / TLC57R set](prompts/lichuan_tl57_rs485/README.md) is a distinct
-profile, not a model alias of LC57BK. Stages 01-06 are software complete:
-codecs, probe, typed reads, actions, finite signed positioning and finite JOG
-and velocity, with host tests only ([progress](prompts/lichuan_tl57_rs485/progress.md)).
-Stages 07-12 (stored paths, homing, I/O and settings, persistence, console
-integration including bounded scans, qualification) are not started.
+profile, not a model alias of LC57BK. Stages 01-07 are software complete:
+codecs, probe, typed reads, actions, finite signed positioning, finite JOG
+and velocity, and stored path configuration, with host tests only
+([progress](prompts/lichuan_tl57_rs485/progress.md)). Stages 08-12 (homing,
+I/O and settings, persistence, console integration including bounded scans,
+qualification) are not started.
 
 Both sets received the [October source/code audit](reports/2026-10-23_lichuan_promptset_audit.md)
 and independent November audits; the

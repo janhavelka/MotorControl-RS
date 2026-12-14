@@ -118,8 +118,10 @@ The subdirectories have distinct purposes:
   [native operation ledger](reference/lichuan_lc57bk_rs485_operations.json) and
   [stage handoff](prompts/lichuan_lc57bk_rs485/progress.md).
   Stages 01–11 cover the codecs, reads, motion, settings, commissioning and
-  shared discovery in host tests. Stage 12A needs a Lichuan fixture; the 12B
-  software closeout can run now. Physical LC qualification remains open.
+  shared discovery in host tests. The 12B
+  [software closeout](reports/2026-12-14_lc57bk_12b_software_closeout.md) is
+  done; stage 12A and the 12B physical items need a Lichuan fixture. No LC57BK
+  hardware has been tested; physical LC qualification remains open.
 - [Lichuan TLO57R / TLC57R evidence](reference/14_lichuan_tl57_rs485.md),
   [original manuals](vendor/lichuan_tl57_rs485/README.md) and
   [separate promptset](prompts/lichuan_tl57_rs485/README.md):

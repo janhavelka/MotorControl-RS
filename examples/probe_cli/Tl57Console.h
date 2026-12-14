@@ -3,6 +3,7 @@
 #include "../common/RtuBusOwner.h"
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Position.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h>
 
 namespace MotorControlRSExample { namespace Probe {
@@ -58,6 +59,19 @@ struct Tl57MoveCommand {
     int32_t closedBase = 0;
     uint16_t maximumRpm = 0, minimumRampMs = 0;
     uint32_t maximumTravel = 0;
+};
+struct Tl57SettingsResult {
+    MotorControlRS::Lichuan_TL57_RS485::SettingsContext settings;
+    Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0;
+    bool stale = false;
+};
+/** A stored-path edit, or a read of the same kind and slot when readOnly. */
+struct Tl57SettingsCommand {
+    MotorControlRS::Lichuan_TL57_RS485::SettingsCandidate candidate;
+    bool readOnly = false;
 };
 struct Tl57ActionResult {
     MotorControlRS::Lichuan_TL57_RS485::ActionContext action;

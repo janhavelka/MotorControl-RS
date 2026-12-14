@@ -3,6 +3,7 @@
 #include "ActionEvidence.h"
 #include "InputPolicy.h"
 #include "ReadStatus.h"
+#include "StepFrame.h"
 #include "../../ProbeEvidence.h"
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
@@ -15,7 +16,7 @@ constexpr uint16_t MAX_SPEED_RPM = 3000, MAX_RAMP_MS = 32767;
 constexpr uint8_t MAX_POLLS = 64;
 static_assert(12 + 2 * MAX_POLLS < UINT8_MAX, "move step correlation stays within one byte");
 
-struct Step { uint8_t function; uint16_t reg, count, value; };
+using Detail::Step;
 
 Status invalid(MoveError detail, const char* message) {
     return Status(Err::INVALID_CONFIG, static_cast<int32_t>(detail), message);
@@ -193,16 +194,6 @@ Status useFreshBase(MoveContext& move, const uint16_t* words, uint64_t observedU
     return applyTarget(move, target);
 }
 
-Status parseStep(const MoveContext& move, const Step& step, const ReadEvent& event,
-                 uint16_t (&words)[10], FrameError& error) {
-    const uint8_t address = move.binding.read.target.address;
-    if (step.function == 0x10)
-        return parseWriteMultipleRegisters(event.frame, event.length, address, step.reg, move.words, step.count, &error);
-    if (step.function == 6)
-        return parseWriteSingleRegister(event.frame, event.length, address, step.reg, step.value, SingleWrite::ACTION, &error);
-    std::size_t count = 0;
-    return parseRegisters(event.frame, event.length, address, step.reg, step.count, words, 10, count, &error);
-}
 void recordEvidence(MoveContext& move, MoveStepObservation& observed, bool confirmed) {
     auto& evidence = observed.evidence;
     if (evidence.write) {
@@ -543,13 +534,8 @@ Status nextMove(const MoveContext& move, uint64_t now, PreparedMove& output) noe
     work.binding = move.binding; work.operationId = move.operationId; work.step = move.step;
     work.function = step.function; work.reg = step.reg; work.count = step.count; work.value = step.value;
     work.deadlineUs = move.deadlineUs; work.dispatchDeadlineUs = stepDeadline(move);
-    const uint8_t address = move.binding.read.target.address;
-    switch (step.function) {
-    case 3: work.length = buildReadRegisters(address, step.reg, step.count, work.bytes, sizeof(work.bytes)); break;
-    case 6: work.length = buildWriteSingleRegister(address, step.reg, step.value, SingleWrite::ACTION, work.bytes, sizeof(work.bytes)); break;
-    case 0x10: work.length = buildWriteMultipleRegisters(address, step.reg, move.words, step.count, work.bytes, sizeof(work.bytes)); break;
-    default: break;
-    }
+    work.length = Detail::buildStep(move.binding.read.target.address, step, move.words, SingleWrite::ACTION,
+                                    work.bytes, sizeof(work.bytes));
     if (!work.length) return invalid(MoveError::INVALID_STATE, "invalid reviewed LC57BK position step");
     output = work;
     return Ok();
@@ -579,7 +565,9 @@ Status advanceMove(MoveContext& move, const ActionResponse& response, uint64_t n
     observed.evidence = Detail::actionEvidence(step.reg, step.value, step.function != 3, supplied, now);
     auto& evidence = observed.evidence;
     uint16_t words[10] = {};
-    if (frame) evidence.status = parseStep(move, step, event, words, evidence.frameError);
+    if (frame)
+        evidence.status = Detail::parseStep(move.binding.read.target.address, step, move.words, SingleWrite::ACTION,
+                                            event, words, 10, evidence.frameError);
     else if (event.kind == ReadEventKind::CANCEL)
         evidence.status = failure(MoveError::CANCELLED, "LC57BK position locally cancelled");
     else if (event.kind == ReadEventKind::DEADLINE)

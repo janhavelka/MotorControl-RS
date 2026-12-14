@@ -26,13 +26,11 @@ bool checkBytes(const Expectation& expected, const uint8_t* bytes, std::size_t l
         size = Tl::buildWriteSingleRegister({expected.address, expected.first, expected.value, kind}, built, sizeof(built));
         break;
     case 0x10: {
-        if (!expected.count || expected.count > 2 || length != 9u + 2u * expected.count)
-            return false;
-        uint16_t words[2];
-        for (std::size_t i = 0; i < expected.count; ++i) {
-            words[i] = static_cast<uint16_t>((uint16_t(bytes[7 + 2*i]) << 8) | bytes[8 + 2*i]);
-        }
-        size = Tl::buildWriteMultipleRegisters({expected.address, expected.first, expected.count}, words, built, sizeof(built));
+        // TL57 admits FC10 only for complete signed pairs.
+        if (expected.count != 2 || length != Tl::MAX_REQUEST_LEN) return false;
+        const uint16_t words[2] = {static_cast<uint16_t>((uint16_t(bytes[7]) << 8) | bytes[8]),
+                                   static_cast<uint16_t>((uint16_t(bytes[9]) << 8) | bytes[10])};
+        size = Tl::buildWriteMultipleRegisters({expected.address, expected.first, 2}, words, built, sizeof(built));
         break;
     }
     default: return false;
@@ -43,7 +41,7 @@ bool checkBytes(const Expectation& expected, const uint8_t* bytes, std::size_t l
 template<Tl::SingleWrite Kind>
 bool checkRequest(const Expectation& expected, const Request& wire) noexcept {
     return checkBytes(expected, wire.bytes, wire.length, Kind) &&
-           wire.replyLength == (expected.function == 3 ? 5u + 2u * expected.count : 8u);
+           wire.replyLength == (expected.function == 3 ? Tl::expectedReadRegistersLen(expected.count) : Tl::WRITE_RESPONSE_LEN);
 }
 
 template<Tl::SingleWrite Kind>

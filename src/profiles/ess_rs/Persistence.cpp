@@ -2,6 +2,7 @@
 #include "MotorControlRS/profiles/ess_rs/Persistence.h"
 #include "MotorControlRS/profiles/ess_rs/Registers.h"
 #include "ActionEvidence.h"
+#include "../../ProbeEvidence.h"
 #include <cstring>
 #include <limits>
 #include <new>
@@ -17,10 +18,7 @@ Status failed(PersistenceError e, const char* msg) {
 bool same(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
-bool same(const ActiveSerialTuple& a, const ActiveSerialTuple& b) {
-    return a.known == b.known && a.baud == b.baud && a.dataBits == b.dataBits &&
-        a.parity == b.parity && a.stopBits == b.stopBits;
-}
+using ProbeDetail::sameTuple;
 bool valid(const ActiveSerialTuple& t) {
     return t.known && (t.baud == 115200 || t.baud == 38400 || t.baud == 19200 || t.baud == 9600) &&
         t.dataBits == 8 && ((t.parity == SerialParity::NONE && (t.stopBits == 1 || t.stopBits == 2)) ||
@@ -55,7 +53,7 @@ Status snapshots(const ReadTarget& t, const ActiveSerialTuple& serial,
                  const IdentityObservation& identity, const ConfigObservation& config,
                  const StateObservation& stationary, uint64_t now, uint64_t age,
                  uint64_t after, uint64_t& freshUntil) {
-    if (!valid(serial) || !same(identity.activeSerial, serial) || !same(config.activeSerial, serial) ||
+    if (!valid(serial) || !sameTuple(identity.activeSerial, serial) || !sameTuple(config.activeSerial, serial) ||
         !same(identity.target, t) || !same(config.target, t) || !same(stationary.target, t) ||
         !identity.operationId || !config.operationId || !stationary.operationId || stationary.block != StateBlock::MOTION)
         return invalid(PersistenceError::STALE_EVIDENCE, "identity/configuration/state binding invalid");
@@ -196,7 +194,7 @@ Status verifyPersistence(PersistenceContext& c, const PersistenceVerification& v
         return invalid(PersistenceError::INVALID_STATE, "verification requires terminal invocation and unused slot");
     if (now < c.servicedUs) return invalid(PersistenceError::CLOCK_ERROR, "persistence clock moved backwards");
     if (!v.configurationGeneration || v.configurationGeneration < c.before.configurationGeneration ||
-        !same(v.serial, c.before.beforeSerial))
+        !sameTuple(v.serial, c.before.beforeSerial))
         return invalid(PersistenceError::WRONG_CORRELATION, "verification configuration/host generation mismatch");
     if ((!v.restartObserved && (v.restartUs || v.restartSourceId)) || (v.restartObserved &&
         (!v.restartSourceId || v.restartUs <= c.writeEvidence.deliveredUs || v.restartUs > now || !c.effects)))

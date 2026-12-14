@@ -2,8 +2,10 @@
 
 **Stages 01–11, including 02b and 09a–09d, are SOFTWARE COMPLETE and archived.**
 The [handoffs](progress.md) record the delivered subsets and their verification.
-Stages 12A and 12B remain open. Physical qualification is NOT RUN; no Lichuan
-fixture exists on the bench.
+The 12B software closeout is done
+([report](../../reports/2026-12-14_lc57bk_12b_software_closeout.md)). Stage 12A
+and the physical part of 12B remain open. Physical qualification is NOT RUN; no
+LC57BK hardware has been tested and no Lichuan fixture exists on the bench.
 
 The profile is an independent concrete profile inside **MotorControl-RS**. It
 preserves ESS behavior and the framework-independent core. It shares the
@@ -36,7 +38,7 @@ P/PC pulse variants, TL/CL/OL families, other manufacturers and CANopen are excl
 | 10 | [Communication and persistence](../../archive/prompts/lichuan_lc57bk_rs485/10_commissioning_and_persistence.md) | Archived, software complete for the scoped subset |
 | 11 | [Shared console and mixed-profile ownership](../../archive/prompts/lichuan_lc57bk_rs485/11_console_and_integration.md) | Archived, software complete |
 | 12A | [First-contact questions](12a_first_contact.md) | Open: needs a Lichuan fixture |
-| 12B | [Physical qualification and release reconciliation](12_qualification_and_release.md) | Open: the software closeout can run now; physical items need a fixture |
+| 12B | [Physical qualification and release reconciliation](12_qualification_and_release.md) | Software closeout done 14 December 2026; physical items open, need a fixture |
 
 The [2 November audit](../../archive/prompts/lichuan_lc57bk_rs485/audit.md),
 its [finding dispositions](../../archive/prompts/lichuan_lc57bk_rs485/audit_application.md)

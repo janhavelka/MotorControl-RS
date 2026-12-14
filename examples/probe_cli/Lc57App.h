@@ -14,6 +14,13 @@ uint32_t lc57Coordinate(const App& a, uint8_t address) {
     if (address > 247) return 0;
     return a.lc57Coordinates[address] ? a.lc57Coordinates[address] : 1;
 }
+// Saturate rather than wrap: a wrapped generation could match an old binding.
+// Clear and home admission refuse an exhausted coordinate generation.
+uint32_t advanceLc57Coordinate(App& a, uint8_t address) {
+    const uint32_t generation = lc57Coordinate(a, address);
+    if (address <= 247 && generation != UINT32_MAX) a.lc57Coordinates[address] = generation + 1;
+    return lc57Coordinate(a, address);
+}
 
 void bindProbeTarget(const App& a, uint8_t address, uint32_t configuration, uint32_t coordinate,
                      ProfileProbeTarget& value) {
@@ -71,6 +78,10 @@ bool lc57ScanStop(const App& a) {
         sameTuple(a.serial.active, a.discovery.originalTuple);
 }
 
+bool lc57Operation(const App::Lc57Record& r) {
+    return r.actionOperation || r.position || r.velocity || r.settings || r.home;
+}
+
 App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     App::Lc57Record* available = nullptr;
     std::size_t free = 0, reserved = 0;
@@ -82,12 +93,11 @@ App::Lc57Record* lc57StopSlot(App& a, uint8_t address) {
     for (std::size_t i = 0; i < LC57_RECORDS; ++i) {
         const auto& r = a.lc57[i];
         if (!r.axisReserved || r.address == address) continue;
-        if (!r.actionOperation && !r.position && !r.velocity && !r.settings && !r.home) continue;
+        if (!lc57Operation(r)) continue;
         bool counted = false;
         for (std::size_t j = 0; j < i; ++j) {
             const auto& other = a.lc57[j];
-            if (other.address == r.address && other.axisReserved &&
-                (other.actionOperation || other.position || other.velocity || other.settings || other.home)) counted = true;
+            if (other.address == r.address && other.axisReserved && lc57Operation(other)) counted = true;
         }
         if (counted) continue;
         bool hasStop = false;

@@ -303,8 +303,163 @@ def check_read(item, pending):
         require(item.get("subdivision") == words[0x23]
                 and item.get("configured_loop") == {1: "open", 2: "closed"}.get(words[0x100], "unknown")
                 and item.get("factory_0100") == [words[i] for i in range(0x100, 0x108)]
-                and item.get("factory_0109") == [words[i] for i in range(0x109, 0x11A)],
+                and item.get("factory_0109") == [words[i] for i in range(0x109, 0x11A)]
+                and item.get("path_arming") == path_arming([words[0x11 + i] for i in range(5)]),
                 "configuration differs from replies")
+
+
+def path_arming(functions):
+    """Mirror getPathArming: inputs holding path functions 12..17 and the reachable slot mask."""
+    triggers, selectors = {12: -1, 13: -1}, [-1] * 4
+    for index, function in enumerate(functions):
+        if function in triggers:
+            if triggers[function] >= 0:
+                return "unresolved"
+            triggers[function] = index
+        elif 14 <= function <= 17:
+            if selectors[function - 14] >= 0:
+                return "unresolved"
+            selectors[function - 14] = index
+    reachable = sum(1 << slot for slot in range(16)
+                    if all(selectors[bit] >= 0 for bit in range(4) if slot >> bit & 1))
+    return {"position_trigger": triggers[12], "speed_trigger": triggers[13], "selectors": selectors,
+            "reachable_slots": reachable}
+
+
+def path_layout(kind, slot):
+    """Return the (register, count) fields and read windows of one stored path record."""
+    if kind == "policy":
+        return [(38, 1), (74, 1)], [(38, 1), (74, 1)]
+    if kind == "position":
+        base = 0x50 + 6 * slot
+        return [(base, 2), (base + 2, 1), (base + 3, 1), (base + 4, 1)], [(base, 5)]
+    base = 0xB0 + 3 * slot
+    return [(base, 1), (base + 1, 1), (base + 2, 1)], [(base, 3)]
+
+
+def check_path(item, pending):
+    """Match a stored path read or edit to its retained prior, write and readback frames."""
+    def require(ok, message):
+        if not ok:
+            raise BenchError("tl57 path: " + message)
+
+    def wire(value):
+        require(isinstance(value, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,23}", value), "invalid wire hex")
+        return bytes.fromhex(value)
+
+    address, kind, slot, read_only = (item.get(k) for k in ("address", "path_kind", "slot", "read_only"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and type(address) is int and
+            1 <= address <= 247 and kind in ("policy", "position", "speed") and type(slot) is int and
+            0 <= slot < 16 and (kind != "policy" or slot == 0) and type(read_only) is bool, "invalid target or record")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item, "invalid pending path")
+        return
+    layout, windows = path_layout(kind, slot)
+    fields, steps, outcome, stale = (item.get(k) for k in ("fields", "steps", "outcome", "stale"))
+    require(isinstance(fields, list) and all(isinstance(f, dict) for f in fields) and
+            [(f.get("reg"), f.get("count")) for f in fields] == layout, "wrong path fields")
+    require(isinstance(steps, list) and len(steps) <= 18 and type(stale) is bool and
+            item.get("ok") is (outcome == "observed" and not stale), "invalid terminal state")
+    prior, readback, written = {}, {}, {}
+    reads, last = 0, 0
+    for step in steps:
+        require(isinstance(step, dict), "missing wire evidence")
+        tx, rx = wire(step.get("tx_hex")), wire(step.get("rx_hex"))
+        require(len(tx) in (8, 13) and tx[0] == address and wire_crc(tx) == 0, "invalid request")
+        fc, reg = tx[1], int.from_bytes(tx[2:4], "big")
+        require(fc == step.get("function") and reg == step.get("reg"), "request differs from step")
+        replied = (step.get("qualified") is True and step.get("response_confirmed") is True and len(rx) >= 5 and
+                   rx[0] == address and rx[1] in (fc, fc | 0x80) and wire_crc(rx) == 0 and
+                   step.get("tx_accepted") == len(tx))
+        if replied:
+            lo, hi = step.get("earliest_us"), step.get("latest_us")
+            require(type(lo) is int and type(hi) is int and last <= lo <= hi, "unordered reply interval")
+            last = hi
+        if fc == 3:
+            count = int.from_bytes(tx[4:6], "big")
+            require(len(tx) == 8 and reads < 2 * len(windows) and (reg, count) == windows[reads % len(windows)] and
+                    step.get("count") == count and (reads < len(windows)) is (not written), "unexpected read window")
+            if replied and rx[1] == 3 and len(rx) == 5 + 2 * count and rx[2] == 2 * count:
+                (prior if reads < len(windows) else readback).update(
+                    {reg + i: int.from_bytes(rx[3 + 2 * i:5 + 2 * i], "big") for i in range(count)})
+            reads += 1
+            continue
+        require(not read_only and reads == len(windows) and reg not in written, "write outside the edit phase")
+        if fc == 16:
+            require(kind == "position" and reg == layout[0][0] and len(tx) == 13 and tx[4:7] == bytes((0, 2, 4)),
+                    "unexpected pair write")
+            words = [int.from_bytes(tx[7:9], "big"), int.from_bytes(tx[9:11], "big")]
+        else:
+            require(fc == 6 and (reg, 1) in layout, "unexpected scalar write")
+            words = [int.from_bytes(tx[4:6], "big")]
+        execution = step.get("execution")
+        if execution == "acknowledged":
+            require(replied and len(rx) == 8 and rx[:6] == tx[:6], "wrong write echo")
+        elif execution == "rejected":
+            require(replied and len(rx) == 5 and rx[1] == fc | 0x80 and rx[2] in (1, 2, 3, 4), "invalid rejection")
+        else:
+            require(execution in ("not_transmitted", "unknown"), "invalid write execution")
+        written[reg] = (words, execution)
+    prior_known, readback_known = item.get("prior_known"), item.get("readback_known")
+    total = sum(count for _, count in layout)
+    require(type(prior_known) is bool and type(readback_known) is bool and
+            (not prior_known or len(prior) == total) and (not readback_known or len(readback) == total),
+            "known words without replies")
+    changed = acknowledged = 0
+    unknown = False
+    for (reg, count), field in zip(layout, fields):
+        span = range(reg, reg + count)
+        require(field.get("prior") == ([prior[r] for r in span] if prior_known else []) and
+                field.get("readback") == ([readback[r] for r in span] if readback_known else []),
+                "field words differ from replies")
+        desired = field.get("desired")
+        require(("desired" not in field) if read_only else
+                (isinstance(desired, list) and len(desired) == count and
+                 all(type(w) is int and 0 <= w <= 0xFFFF for w in desired)), "invalid desired words")
+        require(field.get("changed") is (not read_only and prior_known and field["prior"] != desired), "wrong change flag")
+        execution = field.get("execution")
+        if reg in written:
+            require(field["changed"] and written[reg] == (desired, execution), "write differs from its field")
+        else:
+            require(execution == "not_transmitted" or (execution == "unknown" and outcome != "observed"),
+                    "unwritten field claims execution")
+        changed += field["changed"]
+        acknowledged += execution == "acknowledged"
+        unknown |= execution == "unknown"
+    if unknown:
+        effect = "unknown"
+    elif not read_only and prior_known and not changed:
+        effect = "unchanged"
+    elif not acknowledged:
+        effect = "not_written"
+    elif acknowledged < changed:
+        effect = "partial"
+    else:
+        effect = "verified" if readback_known and all(f["readback"] == f["desired"] for f in fields) else "written"
+    require(item.get("effect") == effect, "effect differs from field evidence")
+    if outcome == "observed":
+        require(prior_known and effect in (("not_written",) if read_only else ("unchanged", "verified")),
+                "observed path without verified words")
+    words = readback if readback_known else prior
+    base = layout[0][0]
+    if kind == "policy":
+        value = ({"busy_policy": "ignore" if words.get(38) else "interrupt",
+                  "coordinate": "absolute" if words.get(74) else "relative"}
+                 if prior_known and words[38] <= 1 and words[74] <= 1 else None)
+    elif kind == "position" and prior_known:
+        target = words[base] << 16 | words[base + 1]
+        value = {"target": target - (1 << 32 if target & 1 << 31 else 0), "rpm": words[base + 2],
+                 "acceleration_ms": words[base + 3], "deceleration_ms": words[base + 4]}
+        value = value if value["rpm"] <= 3000 and max(words[base + 3], words[base + 4]) <= 2000 else None
+    elif prior_known:
+        rpm = words[base] - (0x10000 if words[base] & 0x8000 else 0)
+        value = {"rpm": rpm, "acceleration_ms": words[base + 1], "deceleration_ms": words[base + 2]}
+        value = value if abs(rpm) <= 3000 and max(words[base + 1], words[base + 2]) <= 2000 else None
+    else:
+        value = None
+    known = outcome == "observed" and value is not None
+    require(item.get("value_known") is known and (not known or all(item.get(k) == v for k, v in value.items())),
+            "typed value differs from replies")
 
 
 def traffic_window(function, first, count, request):

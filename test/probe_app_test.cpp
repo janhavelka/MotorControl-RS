@@ -959,23 +959,26 @@ void testUnknownActionExceptionKeepsReservationAcrossReleaseAndRecovery() {
 }
 // Wired bench 15: a latched alarm can keep RUNNING set, so no stop reconciles
 // the historical conflict. Only the witnessed state admits alarm-clear against
-// it: fresh reads after the conflict began with the alarm, RELEASED, speed 0 and
-// the same position in two consecutive feedback samples. Active work on the
-// address refuses it, other actions stay refused, the conflict stays.
+// it: fresh reads after the conflict began with alarm 5, motion word 28
+// (RUNNING, ALARM, RELEASED), speed 0 and the same position in two consecutive
+// feedback samples, and an uncertain move among the conflict's causes (wired
+// bench 20 F1). Active work on the address refuses it, other actions stay
+// refused, the conflict stays.
 void testAlarmClearAgainstHistoricalConflict() {
     using namespace MotorControlRS;
     fresh(); timerCapture(); qualifyActions();
     for (unsigned i = 0; i < 2000; ++i) step();
-    noteActionConflict(*app, 1);
-    const uint64_t since = app->actionConflictUs[1];
+    noteActionConflict(*app, 1); // Left only by a failed stop: no move.
+    uint64_t since = app->actionConflictUs[1];
     ActionRequest enable; uint32_t unchanged = 777;
     assert(startAction(app, 3, 1, enable, unchanged) == Probe::Action::AXIS_CONFLICT && unchanged == 777);
     ActionRequest clear; clear.kind = ActionKind::CLEAR_ALARM;
     assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT && unchanged == 777); // No reads.
-    const auto witness = [&](uint16_t motionWord, uint16_t speed, uint16_t earlierPosition, uint64_t earlierUs) {
+    const auto witness = [&](uint16_t motionWord, uint16_t speed, uint16_t earlierPosition, uint64_t earlierUs,
+                             uint16_t alarm) {
         const auto set = [&](Probe::StateCache::Block& block, uint64_t at, uint16_t position) {
             block.valid = true; block.value.target = app->axis.target; block.invalidatedUs = 0;
-            block.value.rawAlarm = 5; block.value.rawMotion = motionWord; block.value.rawSpeed = speed;
+            block.value.rawAlarm = alarm; block.value.rawMotion = motionWord; block.value.rawSpeed = speed;
             block.value.rawPositionWords[0] = 0; block.value.rawPositionWords[1] = position;
             block.observedEarliestUs = block.observedLatestUs = at;
         };
@@ -985,16 +988,27 @@ void testAlarmClearAgainstHistoricalConflict() {
         for (unsigned i = 0; i < 400; ++i) step(); // The reads lie before the admission time.
     };
     const auto writes = hardware.writes;
-    witness(28, 0, 100, since - 1000); // Stale zero-speed feedback from before the conflict.
+    witness(28, 0, 100, since + 1000, 5); // The bench state after a failed stop alone.
     assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
-    witness(0x0C, 0, 100, since + 1000); // Alarm and RUNNING, not released.
+    for (unsigned i = 0; i < 2000; ++i) step();
+    noteActionConflict(*app, 1, true); noteActionConflict(*app, 1); // An uncertain move, then a failed stop.
+    since = app->actionConflictUs[1];
+    witness(28, 0, 100, since - 1000, 5); // Stale zero-speed feedback from before the conflict.
     assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
-    witness(28, 0, 99, since + 1000); // Position changed between the two samples.
+    witness(0x0C, 0, 100, since + 1000, 5); // Alarm and RUNNING, not released.
     assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
-    witness(28, 30, 100, since + 1000); // Speed not zero.
+    witness(0x18, 0, 100, since + 1000, 5); // Not RUNNING: a checked stop can reconcile it.
+    assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
+    witness(0x1E, 0, 100, since + 1000, 5); // Another bit (homing complete) beside 28.
+    assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
+    witness(28, 0, 100, since + 1000, 1); // Another alarm (overcurrent).
+    assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
+    witness(28, 0, 99, since + 1000, 5); // Position changed between the two samples.
+    assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
+    witness(28, 30, 100, since + 1000, 5); // Speed not zero.
     assert(startAction(app, 3, 1, clear, unchanged) == Probe::Action::AXIS_CONFLICT);
     assert(unchanged == 777 && hardware.writes == writes);
-    witness(28, 0, 100, since + 1000); // The state seen on the bench.
+    witness(28, 0, 100, since + 1000, 5); // The state seen on the bench.
     const uint32_t clearing = actionAdmission(ActionKind::CLEAR_ALARM, 4);
     ActionRequest again; again.kind = ActionKind::CLEAR_ALARM;
     assert(startAction(app, 5, 1, again, unchanged) == Probe::Action::AXIS_CONFLICT && unchanged == 777); // Active work.
@@ -1005,6 +1019,7 @@ void testAlarmClearAgainstHistoricalConflict() {
     const uint32_t stopping = actionAdmission(ActionKind::STOP, 7);
     actionStep(stopping); actionStep(stopping, registerReply({0, 0}));
     assert(view(stopping).actionContext->completion == ActionCompletion::OBSERVED && !axisReserved(*app, 1));
+    assert(!(app->moveConflicts[0] & 2)); // The checked stop also ends the move cause.
 }
 void testAcceptedStopRetainsBothResultsWhenInterruptedWriteLaterFails() {
     using namespace MotorControlRS;

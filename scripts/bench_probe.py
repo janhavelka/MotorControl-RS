@@ -43,7 +43,7 @@ from _bench_evidence import (
 MAX_LINE = 49152
 MAX_INPUT = 98304
 MAX_TRAFFIC_INPUT = 1048576  # Independent finite diagnostic budget per command/drain.
-COMMANDS = frozenset({"version", "config", "probe", lc57.COMMAND, "capture-read", "experiment-read", "status", "health", "memory", "stats", "load",
+COMMANDS = frozenset({"version", "config", "probe", lc57.COMMAND, "capture-read", "experiment-read", "read-exception", "status", "health", "memory", "stats", "load",
                       "drv", "result", "release", "cancel", "recover", "caps", "host", "useaddr", "wiring", "bench", "communication", "persistence", "motion-profile", "motion-profile-stage", "motion-profile-start-speed", "motion-profile-start-speed-relation", "home-auxiliary", "debug",
                       "home-restore", "velocity-restore", "velocity-jog", "velocity-limits", "position-limits", "tuning-candidates", "driver-experiment",
                       "home-qualification-install", "home-qualification-revoke", "velocity-qualification-install", "velocity-qualification-revoke",
@@ -82,7 +82,7 @@ HOME_TERMINAL_S = 32.0  # Firmware's largest home deadline (moveTimeoutMs) plus 
 MAX_PROBES = 8
 TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state": "state",
                "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
-READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", *TYPED_READS)
+READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", "read-exception", *TYPED_READS)
 HOST_FORMATS = ("8N1", "8N2", "8E1", "8O1")
 ADMISSION_FAILURES = frozenset({"busy", "recovery_required", "unavailable", "failed", "queue_full", "results_full",
     "ids_exhausted", "invalid", "already_terminal", "timing_unqualified", "unsupported", "axis_conflict",
@@ -115,6 +115,14 @@ INPUT_TERMINALS = ("x0", "x1", "x2", "x3")
 SETTINGS_INPUT_PURPOSES = ("configure", "segment")
 SETTINGS_REFUSAL_REASONS = ("input_facts_required", "input_facts_stale", "input_active")
 SETTINGS_REFUSAL_COMMANDS = ("driver", "segment", "tuning", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage")
+# Wired bench 02 W05: an `io set` terminal without matching assign facts keeps
+# `invalid` and names the cause and the command to run first.
+ASSIGN_REFUSALS = {"wiring_unknown": "wiring", "assign_facts_required": "io read",
+                   "assign_facts_stale": "io read", "assign_facts_differ": "io qualification install"}
+IO_TERMINALS = (*INPUT_TERMINALS, "y0", "y1")
+# Standalone 18 G2: a start in the 1 s enable wait (busy) and a position clear
+# to an address other than the selected axis (unavailable).
+SETTLING_REFUSAL_COMMANDS = ("move-relative", "move-absolute", "move-angle", "velocity", "home")
 # Wired bench 07: motion refusals the shared stop/release rule decided (purpose motion).
 # Wired bench 11 adds the limit-input and soft-limit-state reasons.
 # Wired bench 19: the member check that refused a group move (GroupApp noteGroupRefusal).
@@ -1190,7 +1198,7 @@ FAULT_TEXT = re.compile(
 
 
 TERMINAL_TYPES = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "tl57_probe", "capture-read": "capture_read",
-                  "experiment-read": "experiment_read", "recover": "recovery", **dict.fromkeys(TYPED_READS, "read"),
+                  "experiment-read": "experiment_read", "read-exception": "exception_read", "recover": "recovery", **dict.fromkeys(TYPED_READS, "read"),
                   **dict.fromkeys(ACTION_COMMANDS, "action"), **dict.fromkeys(MOVE_COMMANDS, "move"),
                   "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment",
                   "control": "control", "tuning": "tuning", "home": "home",
@@ -1532,6 +1540,7 @@ class Console:
     _check_read_evidence = staticmethod(_evidence.check_read_evidence)
     _check_capture_read = staticmethod(_evidence.check_capture_read)
     _check_experiment_read = staticmethod(_evidence.check_experiment_read)
+    _check_exception_read = staticmethod(_evidence.check_exception_read)
     _check_typed_read = staticmethod(_evidence.check_typed_read)
     _check_state_values = staticmethod(_evidence.check_state_values)
     _check_state_block = staticmethod(_evidence.check_state_block)
@@ -2632,6 +2641,14 @@ class Console:
         status, decoded = item.get("decode_status"), item.get("decoded")
         require(type(item.get("decode_detail")) is int and -(2**31) <= item["decode_detail"] < 2**31 and
                 integer(item.get("frame_error"), 255), "invalid decode evidence")
+        # A documented exception example is named exactly when the copied
+        # request (the TX itself, or the RX's correlated request) is its frame.
+        copied = raw if kind == "TX" else expected
+        example = next((name for name in _evidence.EXCEPTION_READS if len(copied) == 8 and 1 <= copied[0] <= 247 and
+                        copied == _evidence.exception_read_request(copied[0], name)), None) if (
+            profile == "ess_rs" and item["mode"] == "decoded" and kind in ("TX", "RX")) else None
+        require(("exception_example" in item) == (example is not None) and item.get("exception_example") == example,
+                "exception example label differs")
         if item["mode"] == "raw" or metadata or profile == "unknown":
             require(status is None and decoded is None and not expected and not item["expected_request_sequence"] and
                     item["decode_detail"] == item["frame_error"] == 0, "raw or metadata contains translation")
@@ -3775,6 +3792,20 @@ class Console:
             if (handle.command != "velocity" or item["result"] != "invalid" or item.get("reason") != "outside_velocity_limits" or
                     item.get("read_first") != "velocity limits" or "terminal" in item):
                 raise BenchError("velocity limits refusal names no documented cause")
+        elif any(key in item for key in ("reason", "purpose", "read_first", "terminal")) and item.get("purpose") == "assign":
+            if (handle.command != "io" or item["result"] != "invalid" or
+                    ASSIGN_REFUSALS.get(item.get("reason")) != item.get("read_first") or
+                    item.get("terminal") not in IO_TERMINALS):
+                raise BenchError("io refusal names no documented assign cause")
+        elif any(key in item for key in ("reason", "purpose", "read_first", "terminal")) and item.get("purpose") == "action":
+            if (handle.command != "position-clear" or item["result"] != "unavailable" or
+                    item.get("reason") != "not_selected" or item.get("read_first") != "useaddr" or "terminal" in item):
+                raise BenchError("position-clear refusal names no documented cause")
+        elif (any(key in item for key in ("reason", "purpose", "read_first", "terminal")) and item.get("purpose") == "motion"
+              and item.get("reason") == "enable_settling"):
+            if (handle.command not in SETTLING_REFUSAL_COMMANDS or item["result"] != "busy" or
+                    item.get("read_first") != "none" or "terminal" in item):
+                raise BenchError("enable-settling refusal names no documented cause")
         elif any(key in item for key in ("reason", "purpose", "read_first", "terminal")) and item.get("purpose") == "motion":
             # Motion refusals the shared stop/release rule decided (wired bench 07).
             velocity_input = handle.command == "velocity" and item.get("reason") in VELOCITY_INPUT_REASONS
@@ -4185,9 +4216,14 @@ class Console:
         """
         if item.get("profile") == tl57.PROFILE:
             if "jog_rpm" in item:
-                if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind")):
+                if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind", "path_kind")):
                     raise BenchError("TL57 JOG result belongs to another operation")
                 tl57.check_jog(item, pending)
+                return
+            if "path_kind" in item:
+                if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind")):
+                    raise BenchError("TL57 path result belongs to another operation")
+                tl57.check_path(item, pending)
                 return
             if "position_kind" in item:
                 if original is not None or "read_kind" in item or "action_word" in item:
@@ -4246,6 +4282,13 @@ class Console:
                     item.get("action_kind") is not None or item.get("move_kind") is not None)) or
                 (original is not None and experiment_read != (original.command == "experiment-read"))):
             raise BenchError("result experiment-read kind does not match retained operation")
+        exception_read = item.get("exception_read", False)
+        if (type(exception_read) is not bool or
+                (exception_read and (capture_read or experiment_read or recovery or item.get("read_kind") is not None or
+                    item.get("action_kind") is not None or item.get("move_kind") is not None or
+                    item.get("request") not in _evidence.EXCEPTION_READS)) or
+                (original is not None and exception_read != (original.command == "read-exception"))):
+            raise BenchError("result read-exception kind does not match retained operation")
         read_kind = item.get("read_kind")
         action_kind = item.get("action_kind")
         move_kind = item.get("move_kind")
@@ -4308,7 +4351,7 @@ class Console:
         if pending:
             if position_interrupt and item.keys() - {
                     "type", "profile", "id", "command", "command_id", "operation_id", "ok", "result", "host_serial",
-                    "recovery", "capture_read", "experiment_read", "read_kind", "action_kind", "stop_policy", "move_kind",
+                    "recovery", "capture_read", "experiment_read", "exception_read", "read_kind", "action_kind", "stop_policy", "move_kind",
                     "velocity", "driver", "home", "position_interrupt", "relation"}:
                 raise BenchError("pending position interruption contains terminal evidence")
             if action_kind == "stop" or velocity:
@@ -4352,6 +4395,8 @@ class Console:
             self._check_capture_read(item, address)
         elif experiment_read:
             self._check_experiment_read(item, address)
+        elif exception_read:
+            self._check_exception_read(item, address, int(original.host_args[0]) if original else None)
         elif read_kind is not None:
             kind = TYPED_READS[original.command] if original else read_kind
             self._check_typed_read(item, kind, address)
@@ -4662,6 +4707,9 @@ class Console:
         elif command == "stats" and host_args is not None:
             if host_args != ("reset",):
                 raise ValueError("stats accepts only reset")
+        elif command == "read-exception":
+            if not isinstance(host_args, tuple) or len(host_args) != 1 or host_args[0] not in ("3", "5", "6"):
+                raise ValueError("read-exception requires one documented code 3, 5 or 6")
         elif host_args is not None:
             if (command not in ("axis", "prepare") or not isinstance(host_args, tuple) or
                     not 1 <= len(host_args) <= (9 if command == "prepare" else 8) or any(type(token) is not str or not token or
@@ -4769,6 +4817,8 @@ class Console:
                 suffix = " off" if monitor is False else f" {monitor[0]} {monitor[1]}"
             if host_args is not None:
                 suffix = " " + " ".join(host_args)
+            if command == "read-exception":
+                suffix = f" {host_args[0]}" + ("" if address is None else f" {address}")
             if stop_policy is not None:
                 suffix = " " + stop_policy + suffix
             if move_args is not None:
@@ -4782,6 +4832,7 @@ class Console:
             wire_command = "read " + TYPED_READS[command] if command in TYPED_READS else command
             if command == "velocity-read": wire_command = "velocity read"
             if command == "home-read": wire_command = "home read"
+            if command == "read-exception": wire_command = "read exception"
             if command == "motion-profile-start-speed": wire_command = "motion-profile start-speed"
             if command == "motion-profile-stage": wire_command = "motion-profile stage"
             if command in QUALIFICATION_ROUTES: wire_command = QUALIFICATION_ROUTES[command]
@@ -5799,6 +5850,8 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     host_check.add_argument("--fmt", required=True, choices=HOST_FORMATS)
     sub.add_parser("capture-read", help="one fixed 0x0130/16-word timing-fixture read")
     sub.add_parser("experiment-read", help="D8: one read of 0x003B/2 (collision words); access evidence only, no write")
+    exception_read = sub.add_parser("read-exception", help="one documented exception example read (3, 5 or 6); no write")
+    exception_read.add_argument("code", choices=("3", "5", "6"))
     for name in ACTION_COMMANDS:
         action = sub.add_parser(name, help="one explicit action attempt; never retried")
         if name == "stop":
@@ -6059,6 +6112,11 @@ def main(argv: list[str] | None = None) -> int:
                         result = console.command("experiment-read", address=args.address, timeout_s=args.timeout)
                         if not result["ok"]:
                             raise BenchError("experiment-read failed: " + str(result.get("outcome", result.get("result"))))
+                    elif args.mode == "read-exception":
+                        result = console.command("read-exception", host_args=(args.code,), address=args.address,
+                                                 timeout_s=args.timeout)
+                        if not result["ok"]:
+                            raise BenchError("read-exception got no reply: " + str(result.get("outcome", result.get("result"))))
                     elif args.mode in (lc57.COMMAND, tl57.COMMAND):
                         result = console.command(args.mode, address=args.address, timeout_s=args.timeout)
                         if not result["ok"]:

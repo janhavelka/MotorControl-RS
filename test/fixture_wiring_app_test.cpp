@@ -359,6 +359,7 @@ void testInvalidTableRefusesDependentRoutesButKeepsDiagnosis() {
     consoleRead("@105 motion-profile read\n");
     const auto before = hardware.writes;
     command("@10 io set x3 16\n"); contains("\"command\":\"io\",\"ok\":false,\"result\":\"invalid\"");
+    contains("\"reason\":\"wiring_unknown\",\"purpose\":\"assign\",\"read_first\":\"wiring\",\"terminal\":\"x3\"");
     command("@11 io qualification install 1 x3 16 0 assign unknown triggers-inhibited\n");
     contains("\"ok\":false,\"result\":\"qualification_required\"");
     command("@12 motion-profile start-speed 31\n");
@@ -399,9 +400,20 @@ void testConnectedTerminalNeedsAssignFacts() {
     freshReads(1);
     auto before = hardware.writes;
     command("@10 io set x3 16\n"); contains("\"command\":\"io\",\"ok\":false,\"result\":\"invalid\"");
+    contains("\"operation_id\":0,\"reason\":\"assign_facts_required\",\"purpose\":\"assign\",\"read_first\":\"io read\",\"terminal\":\"x3\"}");
     assert(hardware.writes == before && drives[1].regs[0x0044] == 0);
     command("@11 io qualification install 1 x3 16 0 assign unknown triggers-inhibited\n"); contains("\"ok\":true");
-    command("@12 io set x3 16\n"); contains("\"ok\":true"); settle();
+    // Facts for other values, then facts older than the latest state read.
+    command("@20 io set x3 none\n"); contains("\"result\":\"invalid\"");
+    contains("\"reason\":\"assign_facts_differ\",\"purpose\":\"assign\",\"read_first\":\"io qualification install\",\"terminal\":\"x3\"");
+    consoleRead("@21 read state\n"); before = hardware.writes;
+    command("@22 io set x3 16\n"); contains("\"result\":\"invalid\"");
+    contains("\"reason\":\"assign_facts_stale\",\"purpose\":\"assign\",\"read_first\":\"io read\",\"terminal\":\"x3\"");
+    Probe::SettingsRefusal refusal;
+    assert(copySettingsRefusal(refusal) && refusal.terminal == 3 && !std::strcmp(refusal.reason, "assign_facts_stale"));
+    assert(hardware.writes == before && drives[1].regs[0x0044] == 0);
+    command("@11 io qualification install 1 x3 16 0 assign unknown triggers-inhibited\n"); contains("\"ok\":true");
+    command("@12 io set x3 16\n"); contains("\"ok\":true"); lacks("\"reason\""); settle();
     assert(drives[1].regs[0x0044] == 16 && hardware.writes > before);
     // Restore with facts, then read back.
     consoleRead("@13 io read\n"); consoleRead("@14 read state\n");
@@ -416,6 +428,17 @@ void testConnectedTerminalNeedsAssignFacts() {
     assert(hardware.writes == before);
 }
 
+// An output names its terminal too; an unconnected one keeps the passive path.
+void testIoSetNamesOutputTerminal() {
+    boardStartup();
+    command("@1 wiring y1 connected\n"); contains("\"ok\":true");
+    freshReads(1);
+    const auto before = hardware.writes;
+    command("@2 io set y0 0 y1 0\n"); contains("\"command\":\"io\",\"ok\":false,\"result\":\"invalid\"");
+    contains("\"reason\":\"assign_facts_required\",\"purpose\":\"assign\",\"read_first\":\"io read\",\"terminal\":\"y1\"}");
+    assert(hardware.writes == before);
+    command("@3 io set y0 0\n"); contains("\"ok\":true"); lacks("\"reason\""); settle();
+}
 // Home 35 installs with connected X0-X2 at functions 1-3 and inactive inputs.
 void testHome35WithConnectedLimits() {
     boardStartup();
@@ -437,6 +460,7 @@ int main() {
     testInvalidTableRefusesDependentRoutesButKeepsDiagnosis();
     testRefusalControls();
     testConnectedTerminalNeedsAssignFacts();
+    testIoSetNamesOutputTerminal();
     testHome35WithConnectedLimits();
     reset();
     std::puts("Fixture wiring application tests passed");

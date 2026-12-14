@@ -117,10 +117,16 @@ Probe::Action startLc57Action(void* context, uint32_t command, uint8_t address,
     return admitLc57Action(a, command, lc57Target(a, address), requested, false, operation);
 }
 
+template<class Result>
+void settleLc57Stop(App::Lc57Record& motion, Result& result, uint32_t stopId) {
+    result.settledStopId = stopId;
+    result.stopRequired = false;
+    if (motion.settled) motion.axisReserved = false;
+}
+
 void settleLc57Action(App& a, App::Lc57Record& record) {
     auto& result = record.action;
-    if (result.action.coordinateMayHaveChanged)
-        a.lc57Coordinates[record.address] = lc57Coordinate(a, record.address) + 1;
+    if (result.action.coordinateMayHaveChanged) advanceLc57Coordinate(a, record.address);
     result.coordinateGenerationAfter = lc57Coordinate(a, record.address);
     for (const auto& step : result.action.observations) {
         if (!step.write || (!step.txAccepted && !step.executionUnknown)) continue;
@@ -134,19 +140,9 @@ void settleLc57Action(App& a, App::Lc57Record& record) {
             (stopEvidence.txAccepted || stopEvidence.executionUnknown))
             motion->velocity->normalStopMayHaveTransmitted = true;
         const bool acknowledged = result.action.execution == MotorControlRS::ActionExecution::ACKNOWLEDGED;
-        if (acknowledged && motion && motion->velocity) {
-            motion->velocity->settledStopId = record.operationId;
-            motion->velocity->stopRequired = false;
-            if (motion->settled) motion->axisReserved = false;
-        } else if (acknowledged && motion && motion->position) {
-            motion->position->settledStopId = record.operationId;
-            motion->position->stopRequired = false;
-            if (motion->settled) motion->axisReserved = false;
-        } else if (acknowledged && motion && motion->home) {
-            motion->home->settledStopId = record.operationId;
-            motion->home->stopRequired = false;
-            if (motion->settled) motion->axisReserved = false;
-        }
+        if (acknowledged && motion && motion->velocity) settleLc57Stop(*motion, *motion->velocity, record.operationId);
+        else if (acknowledged && motion && motion->position) settleLc57Stop(*motion, *motion->position, record.operationId);
+        else if (acknowledged && motion && motion->home) settleLc57Stop(*motion, *motion->home, record.operationId);
     }
     record.settled = true; record.axisReserved = false;
 }

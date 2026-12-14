@@ -577,6 +577,34 @@ void firstStopAfterBoot() {
     command("@2 stop fast 9\n"); assert(said("\"result\":\"unavailable\"") && !wire.size());
     command("@3 enable\n"); assert(said("\"result\":\"unavailable\"") && !wire.size());
 }
+// D21: a stop goes to a configured address (board table or group member) with
+// no checked reply since boot. Other actions and unconfigured addresses keep
+// the fresh-evidence gate; an unanswered stop stays unknown and is not resent.
+void stopToConfiguredAddressWithoutReply() {
+    ApplicationOptions options; options.fixtureWiringSupplied = true;
+    options.fixtureWiring[0] = {2, 0xF, 0x0}; options.fixtureWiringCount = 1;
+    fresh(options);
+    const auto fast2 = crc({2, 6, 0, 0x27, 2, 0}), fast4 = crc({4, 6, 0, 0x27, 2, 0});
+    command("@1 enable 2\n"); assert(said("\"result\":\"unavailable\"") && !wire.size());
+    command("@2 alarm-clear 2\n"); assert(said("\"result\":\"unavailable\"") && !wire.size());
+    command("@3 stop fast 9\n"); assert(said("\"result\":\"unavailable\"") && !wire.size());
+    uint32_t unchanged = 777; StopPolicy direct; direct.behavior = StopBehavior::DIRECT;
+    const auto refused = submitStop(9, direct, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && unchanged == 777);
+    const auto stopping = accepted("@4 stop fast 2");
+    waitTx(stopping); assert(wire.size() == 1 && wire[0] == fast2);
+    until(stopping);
+    const auto lost = actionOf(stopping);
+    assert(lost.execution == ActionExecution::UNKNOWN && lost.completion == ActionCompletion::NOT_OBSERVED);
+    noMoreFrames(); assert(frames(fast2) == 1 && !(app->knownTargets[0] & 4));
+    // A group member: the stop's own checked poll confirms it.
+    fresh();
+    app->group.count = 1; app->group.members[0].address = 4;
+    command("@5 enable 4\n"); assert(said("\"result\":\"unavailable\"") && !wire.size());
+    const auto member = apiStop(4);
+    reply(member); reply(member, words({0, 0}, 4));
+    assert(actionOf(member).completion == ActionCompletion::OBSERVED && frames(fast4) == 1 && wire.size() == 2);
+}
 // Bench fixture outputs may hold or retrigger a wired drive input. Every stop
 // request turns them OFF before admission, including a refused stop; the
 // bench command itself is local and never reaches the bus.
@@ -1089,6 +1117,8 @@ uint32_t failedStopForRelease(uint32_t maxAgeMs = 0) {
     fresh(options); known();
     const auto failed = apiStop(); waitTx(failed); until(failed);
     assert(copiedAction(failed).action.execution == ActionExecution::UNKNOWN && axisReserved(*app, 1));
+    // A failed stop alone leaves no move cause: the alarm-clear witness stays closed (wired bench 20 F1).
+    assert((app->actionConflicts[0] & 2) && !(app->moveConflicts[0] & 2));
     ReleaseAfterStopPrerequisites facts;
     assert(!inspectReleaseAfterStop(failed, facts)); // The transport must recover first.
     uint32_t recovery = 0; assert(startRecovery(*app, 100, false, recovery) == Probe::Action::OK);
@@ -1262,6 +1292,7 @@ int main(int argc, char** argv) {
         {"heldStopEscalation", heldStopEscalation},
         {"cancelAndMonitorOffDoNotInterlock", cancelAndMonitorOffDoNotInterlock},
         {"firstStopAfterBoot", firstStopAfterBoot},
+        {"stopToConfiguredAddressWithoutReply", stopToConfiguredAddressWithoutReply},
         {"stopTurnsBenchOutputsOff", stopTurnsBenchOutputsOff},
         {"failedStopsDoNotDependOnOrdinaryCapacity", failedStopsDoNotDependOnOrdinaryCapacity},
         {"recoverReplacesDeliveredResult", recoverReplacesDeliveredResult},

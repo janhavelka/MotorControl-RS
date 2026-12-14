@@ -147,34 +147,58 @@ Status nextJog(const JogContext& j, uint64_t now, PreparedAction& output) noexce
     output = w;
     return Ok();
 }
-Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) noexcept {
-    const auto& binding = j.phase == JogPhase::STOP ? j.stop.binding : j.binding;
-    if (j.state != ActionState::ACTIVE || !sameReadBinding(binding,response.binding))
-        return error(VelocityError::WRONG_CORRELATION,"JOG binding or state differs");
+namespace {
+// The stop phase delegates its single write and state check to the action sequence.
+Status advanceStop(JogContext& j, const ActionResponse& response, uint64_t now) {
+    const auto& e = response.wire.transport;
+    auto delegated = response;
+    delegated.wire.transport.step = j.stop.attempts;
+    // An unsent stop can expire before its independent wire budget.
+    if (e.kind == ReadEventKind::DEADLINE && now < j.deadlineUs)
+        delegated.wire.transport.kind = ReadEventKind::TRANSPORT_FAILURE;
+    if (e.kind == ReadEventKind::FRAME && (e.earliestUs < j.eligibleUs || e.earliestUs <= j.setup[START_STEP].latestUs))
+        delegated.wire.responseConfirmed = false;
+    const auto settled = advanceAction(j.stop,delegated,now);
+    if (!settled) return settled;
+    if (e.kind == ReadEventKind::DEADLINE && !e.txAccepted && j.stop.attempts == 1) {
+        j.serviceMissed = true; j.stop.outcome = ActionOutcome::DEADLINE;
+        j.stop.status = error(VelocityError::SERVICE_MISSED,"JOG stop dispatch window missed");
+    }
+    ++j.attempts; j.servicedUs = now;
+    if (j.stop.state != ActionState::ACTIVE) finishStop(j);
+    return Ok();
+}
+// A checked READY or POLL state sample.
+void observeState(JogContext& j, const JogEvidence& seen, const ReadEvent& e,
+                  const uint16_t (&words)[Detail::STATE_WORDS], bool poll, uint64_t now) {
+    auto& s = j.observed;
+    const auto decoded = Detail::sampleState(s,j.binding,j.operationId,e,words);
+    if (!decoded) failRun(j,ActionOutcome::REPLY_ERROR,decoded);
+    else if (s.flags.fault || s.rawAlarm || limits(s))
+        failRun(j,ActionOutcome::REPLY_ERROR,error(limits(s) ? VelocityError::SOFT_LIMIT : VelocityError::DRIVE_FAULT,"JOG fault or limit"));
+    else if (!poll) {
+        if (s.flags.running || s.speedRpm) failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::READINESS,"JOG axis already moving"));
+        else j.phase = JogPhase::START;
+    } else {
+        ++j.polls;
+        if (s.speedRpm && (s.speedRpm < 0) != (j.command.rpm < 0))
+            failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::UNRESOLVED_SIGN,"opposite JOG speed observed"));
+        else if (j.runningObserved && !s.flags.running && !s.speedRpm)
+            failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::STOPPED_EARLY,"JOG stopped before requested stop"));
+        else {
+            if (s.flags.running && s.speedRpm != 0) {
+                j.runningObserved = true;
+                j.activity = seen;
+            }
+            j.eligibleUs = j.polls >= j.timing.maxPolls ? j.stopDueUs :
+                std::min(j.stopDueUs,Detail::saturatingAdd(now,j.timing.pollIntervalUs));
+        }
+    }
+}
+// Setup writes, verify, ready check, start and polls.
+Status advanceRun(JogContext& j, const ActionResponse& response, uint64_t now) {
     const auto& wire = response.wire;
     const auto& e = wire.transport;
-    const auto check = ProbeDetail::checkReadEvent<VelocityError>(binding.target,j.operationId,j.attempts,
-        j.servicedUs,jogDispatchDeadline(j),8,e,now);
-    if (!check) return check;
-    if (Detail::invalidEnvelope(wire,8,j)) return error(VelocityError::INVALID_EVENT,"invalid JOG event");
-    if (j.phase == JogPhase::STOP) {
-        auto delegated = response;
-        delegated.wire.transport.step = j.stop.attempts;
-        // An unsent stop can expire before its independent wire budget.
-        if (e.kind == ReadEventKind::DEADLINE && now < j.deadlineUs)
-            delegated.wire.transport.kind = ReadEventKind::TRANSPORT_FAILURE;
-        if (e.kind == ReadEventKind::FRAME && (e.earliestUs < j.eligibleUs || e.earliestUs <= j.setup[START_STEP].latestUs))
-            delegated.wire.responseConfirmed = false;
-        const auto settled = advanceAction(j.stop,delegated,now);
-        if (!settled) return settled;
-        if (e.kind == ReadEventKind::DEADLINE && !e.txAccepted && j.stop.attempts == 1) {
-            j.serviceMissed = true; j.stop.outcome = ActionOutcome::DEADLINE;
-            j.stop.status = error(VelocityError::SERVICE_MISSED,"JOG stop dispatch window missed");
-        }
-        ++j.attempts; j.servicedUs = now;
-        if (j.stop.state != ActionState::ACTIVE) finishStop(j);
-        return Ok();
-    }
     const auto phase = j.phase;
     const auto w = workFor(j);
     if (!w.length) return error(VelocityError::INVALID_STATE,"invalid JOG phase");
@@ -209,34 +233,23 @@ Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) n
     else if (phase == JogPhase::VERIFY && (words[0] != static_cast<uint16_t>(j.command.rpm) ||
              words[1] != j.command.accelerationMs || words[2] != j.command.decelerationMs))
         failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::STALE_CONFIGURATION,"JOG parameter readback differs"));
-    else if (phase == JogPhase::READY || poll) {
-        auto& s = j.observed;
-        const auto decoded = Detail::sampleState(s,j.binding,j.operationId,e,words);
-        if (!decoded) failRun(j,ActionOutcome::REPLY_ERROR,decoded);
-        else if (s.flags.fault || s.rawAlarm || limits(s))
-            failRun(j,ActionOutcome::REPLY_ERROR,error(limits(s) ? VelocityError::SOFT_LIMIT : VelocityError::DRIVE_FAULT,"JOG fault or limit"));
-        else if (!poll) {
-            if (s.flags.running || s.speedRpm) failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::READINESS,"JOG axis already moving"));
-            else j.phase = JogPhase::START;
-        } else {
-            ++j.polls;
-            if (s.speedRpm && (s.speedRpm < 0) != (j.command.rpm < 0))
-                failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::UNRESOLVED_SIGN,"opposite JOG speed observed"));
-            else if (j.runningObserved && !s.flags.running && !s.speedRpm)
-                failRun(j,ActionOutcome::REPLY_ERROR,error(VelocityError::STOPPED_EARLY,"JOG stopped before requested stop"));
-            else {
-                if (s.flags.running && s.speedRpm != 0) {
-                    j.runningObserved = true;
-                    j.activity = seen;
-                }
-                j.eligibleUs = j.polls >= j.timing.maxPolls ? j.stopDueUs :
-                    std::min(j.stopDueUs,Detail::saturatingAdd(now,j.timing.pollIntervalUs));
-            }
-        }
-    } else {
+    else if (phase == JogPhase::READY || poll) observeState(j,seen,e,words,poll,now);
+    else {
         j.phase = static_cast<JogPhase>(unsigned(phase)+1);
         if (phase == JogPhase::START) j.eligibleUs = now;
     }
     return Ok();
+}
+} // namespace
+Status advanceJog(JogContext& j, const ActionResponse& response, uint64_t now) noexcept {
+    const auto& binding = j.phase == JogPhase::STOP ? j.stop.binding : j.binding;
+    if (j.state != ActionState::ACTIVE || !sameReadBinding(binding,response.binding))
+        return error(VelocityError::WRONG_CORRELATION,"JOG binding or state differs");
+    const auto& e = response.wire.transport;
+    const auto check = ProbeDetail::checkReadEvent<VelocityError>(binding.target,j.operationId,j.attempts,
+        j.servicedUs,jogDispatchDeadline(j),8,e,now);
+    if (!check) return check;
+    if (Detail::invalidEnvelope(response.wire,8,j)) return error(VelocityError::INVALID_EVENT,"invalid JOG event");
+    return j.phase == JogPhase::STOP ? advanceStop(j,response,now) : advanceRun(j,response,now);
 }
 }} // namespace MotorControlRS::Lichuan_TL57_RS485

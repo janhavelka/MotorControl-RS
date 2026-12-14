@@ -14,6 +14,10 @@ inline Status failure(ReadError reason, const char* message) {
 inline bool sameTarget(const ReadTarget& a, const ReadTarget& b) {
     return a.id == b.id && a.address == b.address && a.generation == b.generation;
 }
+inline bool sameTuple(const ActiveSerialTuple& a, const ActiveSerialTuple& b) {
+    return a.known == b.known && a.baud == b.baud && a.dataBits == b.dataBits &&
+        a.parity == b.parity && a.stopBits == b.stopBits;
+}
 
 template<class Error = ReadError>
 inline Status checkReadEvent(const ReadTarget& target, uint32_t operation, uint8_t step,

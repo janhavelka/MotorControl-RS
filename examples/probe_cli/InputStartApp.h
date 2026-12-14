@@ -263,24 +263,30 @@ bool armLayout(const ESS::ConfigObservation& c, uint8_t trigger, Probe::InputSta
     terminals[0] = 1; terminals[1] = 2; count = 2;
     return true;
 }
+// The selected axis's cached segment read of `group` record `record`, current
+// and fresh: the first `count` raw words and the read's operation.
+bool segmentCacheRead(const App& a, ESS::DriverGroup group, uint8_t record, uint64_t now, uint16_t* words,
+                      std::size_t count, uint32_t& operationId) {
+    const auto& c = a.segmentSettings;
+    if (!c.operationId || c.group != group || c.segmentIndex != record || !a.axis.generation ||
+        !Probe::sameTarget(c.target, a.axis.target) || c.configurationGeneration != a.axis.generation) return false;
+    const uint64_t age = a.observationAgeUs();
+    for (const auto& e : c.provenance)
+        if (e.count && (!e.qualified || !e.status || !MotorControlRS::evidenceAgeValid(e.attemptedUs, now, age))) return false;
+    std::memcpy(words, c.raw, count * sizeof(uint16_t)); operationId = c.operationId;
+    return true;
+}
 // The checked read of PT record `record` for one drive, current and fresh:
 // the selected axis's segment cache or the member's own record read.
 bool recordRead(const App& a, const ArmDrive& d, uint8_t record, uint64_t now, uint16_t* words, uint32_t& operationId) {
-    const uint64_t age = a.observationAgeUs();
     if (d.member) {
         const auto& m = *d.member;
         if (!m.recordKnown || m.recordIndex != record || !m.axis.generation || m.recordGeneration != m.axis.generation ||
-            !m.recordOperationId || !MotorControlRS::evidenceAgeValid(m.recordObservedUs, now, age)) return false;
+            !m.recordOperationId || !MotorControlRS::evidenceAgeValid(m.recordObservedUs, now, a.observationAgeUs())) return false;
         std::memcpy(words, m.recordWords, sizeof(m.recordWords)); operationId = m.recordOperationId;
         return true;
     }
-    const auto& c = a.segmentSettings;
-    if (!c.operationId || c.group != ESS::DriverGroup::POSITION_SEGMENT || c.segmentIndex != record || !a.axis.generation ||
-        !Probe::sameTarget(c.target, a.axis.target) || c.configurationGeneration != a.axis.generation) return false;
-    for (const auto& e : c.provenance)
-        if (e.count && (!e.qualified || !e.status || !MotorControlRS::evidenceAgeValid(e.attemptedUs, now, age))) return false;
-    std::memcpy(words, c.raw, 5 * sizeof(uint16_t)); operationId = c.operationId;
-    return true;
+    return segmentCacheRead(a, ESS::DriverGroup::POSITION_SEGMENT, record, now, words, 5, operationId);
 }
 // Whether the record read the arm relied on is still the latest of that drive.
 bool recordWitness(const App& a, const Probe::InputStartMemberView& mv, bool group) {
@@ -531,16 +537,6 @@ struct VelocityArmFacts {
     int32_t baseline = 0;
     uint8_t stopMask = 0, stopActiveLow = 0;
 };
-// The checked read of PV record `record` (segment speed N read) of the selected axis, current and fresh.
-bool pvRecordRead(const App& a, uint8_t record, uint64_t now, uint16_t* words, uint32_t& operationId) {
-    const auto& c = a.segmentSettings;
-    if (!c.operationId || c.group != ESS::DriverGroup::SPEED_SEGMENT || c.segmentIndex != record || !a.axis.generation ||
-        !Probe::sameTarget(c.target, a.axis.target) || c.configurationGeneration != a.axis.generation) return false;
-    for (const auto& e : c.provenance)
-        if (e.count && (!e.qualified || !e.status || !MotorControlRS::evidenceAgeValid(e.attemptedUs, now, a.observationAgeUs()))) return false;
-    std::memcpy(words, c.raw, 3 * sizeof(uint16_t)); operationId = c.operationId;
-    return true;
-}
 // The checked JOG words of the selected axis (velocity read), current and fresh.
 bool jogRead(const App& a, uint64_t now, uint16_t* words, uint32_t& operationId) {
     const auto& v = a.velocityParameters;
@@ -632,7 +628,9 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
     }
     if (axisReserved(a, address)) { reason = "reserved"; return Probe::Action::AXIS_CONFLICT; }
     if (enableSettling(a, address, now)) { reason = "enable_settling"; return Probe::Action::BUSY; }
-    if (pv ? !pvRecordRead(a, r.record, now, f.words, f.operationId) : !jogRead(a, now, f.words, f.operationId)) {
+    // PV: the selected axis's checked segment speed N read (three words).
+    if (pv ? !segmentCacheRead(a, ESS::DriverGroup::SPEED_SEGMENT, r.record, now, f.words, 3, f.operationId) :
+             !jogRead(a, now, f.words, f.operationId)) {
         reason = pv ? "record_stale" : "velocity_read_stale"; return Probe::Action::UNAVAILABLE;
     }
     f.rpm = static_cast<int16_t>(f.words[0]);

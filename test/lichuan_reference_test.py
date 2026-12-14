@@ -471,7 +471,17 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 19, "NOT_STARTED": 23, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 24, "NOT_STARTED": 18, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+        paths = {o["id"]: o for o in self.ledger["operations"] if o["stage"] == "07"}
+        installed = {k: ("IMPLEMENTED", "NOT_TESTED", "test/tl57_settings_test.cpp") for k in
+                     ("path_policy", "position_slots", "speed_slots", "position_di_start", "speed_di_start")}
+        self.assertEqual({k: (o["availability"], o["hardware"], o.get("api", {}).get("test")) for k, o in paths.items()},
+                         dict(installed, polarity_trigger=("UNRESOLVED", "NOT_TESTED", None),
+                              direct_serial_path=("UNSUPPORTED", "NOT_TESTED", None)))
+        for operation in (paths[k] for k in installed):
+            with self.subTest(operation=operation["id"]), patch.dict(operation, hardware="PASS"):
+                with self.assertRaises(ValueError):
+                    self.check(self.ledger)
         policy = self.ledger["wire_policy"]
         self.assertIn([176, 48], policy["fc03_runs"])
         self.assertIn([8, 2], policy["typed_pairs"])

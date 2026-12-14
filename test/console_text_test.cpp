@@ -223,6 +223,8 @@ void nestedFamiliesAndTraffic() {
     contains(output, "[TX] transaction 2");
     contains(output, "Decode status: INVALID_RESPONSE");
     assert(!std::strstr(output, "unavailable"));
+    assert(renderHuman("{\"type\":\"traffic\",\"mode\":\"decoded\",\"kind\":\"TX\",\"transaction\":3,\"raw_hex\":\"0103001C000145CC\",\"complete\":true,\"decode_status\":\"UNSUPPORTED\",\"decode_detail\":0,\"frame_error\":0,\"expected_request_sequence\":0,\"decoded\":null,\"exception_example\":\"empty_address\"}", output, sizeof(output)));
+    contains(output, "Decode status: UNSUPPORTED; Exception example: empty_address");
     const char* raw = "{\"type\":\"traffic\",\"mode\":\"raw\",\"sequence\":62,\"transaction\":11,\"kind\":\"RX\",\"at_us\":43521554,\"start_us\":43521000,\"end_us\":43521500,\"uncertainty_us\":20,\"length\":2,\"code\":3,\"complete\":false,\"raw_hex\":\"0103\",\"expected_request_hex\":\"\",\"expected_request_sequence\":0,\"decode_status\":null,\"decode_detail\":0,\"frame_error\":0,\"decoded\":null,\"dropped\":2}";
     assert(renderHuman(raw, output, sizeof(output)));
     contains(output, "[RX] transaction 11 at 43521554 us (#62)");

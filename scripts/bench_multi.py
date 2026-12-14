@@ -236,10 +236,11 @@ class Live(starts.Live):
 def prepared_stops(live):
     """Group stop fast, then stop fast to every drive; never retried here.
 
-    A drive stop refused ``unavailable`` was refused before TX: the firmware admits
-    a stop only to the selected drive or to one with a checked reply since the last
-    selection change or restart (wired bench 20 b4). One ``read state`` binds that
-    drive and one new stop fast follows; nothing sent is ever replayed.
+    Since D21 the firmware admits a stop to any configured drive (selected,
+    group member or board-table address) without a checked reply. A stop refused
+    ``unavailable`` was refused before TX: an older image or an unconfigured address
+    (wired bench 20 b4). One ``read state`` binds that drive and one new stop fast
+    follows; nothing sent is ever replayed.
     """
     for name, kwargs in (("group-stop", {"host_args": ("fast",)}),
                          *(("stop", {"stop_policy": "fast", "address": a}) for a in DRIVES)):

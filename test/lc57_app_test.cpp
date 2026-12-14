@@ -658,6 +658,25 @@ void resetAndZeroRoutes() {
         command("@148 release " + std::to_string(cli)); contains("done");
     }
     assert(hardware.writes == 9);
+
+    // Another invalidation exhausts the generation while a clear is in flight.
+    // The settle saturates instead of wrapping back to generation 1.
+    writeResponseConfirmed = true;
+    app->lc57Coordinates[2] = UINT32_MAX - 1;
+    command("@149 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    command("@150 lc57 position zero 2"); contains("accepted");
+    cli = app->latestOperationId;
+    writeFrame(9, 2, 0x2402, 0x21);
+    app->lc57Coordinates[2] = UINT32_MAX;
+    actionReply(hardware.tx);
+    const auto saturated = finishAction(cli);
+    assert(saturated.action.execution == ActionExecution::ACKNOWLEDGED && saturated.action.coordinateMayHaveChanged);
+    assert(saturated.coordinateGenerationAfter == UINT32_MAX && target(2).coordinateGeneration == UINT32_MAX);
+    for (unsigned i = 0; i < 1200; ++i) step();
+    command("@151 release " + std::to_string(cli)); contains("done");
+    command("@152 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
+    command("@153 lc57 position zero 2"); contains("ids_exhausted");
+    assert(hardware.writes == 10);
 }
 
 void priorityActions() {
@@ -1421,90 +1440,117 @@ void admissionReplies() {
     assert(hardware.writes == writes && app->latestOperationId == latest);
 }
 
+// How a binding test changes the caller's facts before submission.
+enum class FactChange { NONE, COORDINATE, READ, UNDECLARED };
+void changeFacts(FactChange change, LC57::ActionBinding& binding, LC57::ReadQualification& qualification) {
+    if (change == FactChange::COORDINATE) ++binding.coordinateGeneration;
+    if (change == FactChange::READ) ++binding.read.configurationGeneration;
+    if (change == FactChange::UNDECLARED) { // Caller evidence without an owner declaration.
+        qualification.stationaryQualified = qualification.statusWordQualified = true;
+        qualification.stationaryObservedUs = hardware.time;
+        qualification.binding = binding.read;
+    }
+}
+
+// Submits one of the four LC57 operations with current facts, then reports the
+// bound qualification and evidence age of an admitted operation.
+MotorControlRS::Status submitBound(unsigned operation, uint64_t requested, FactChange change, uint32_t& id,
+                                   const LC57::ReadQualification*& qualification, uint64_t& age) {
+    using Kind = Probe::Lc57SettingsKind;
+    const auto selected = target(2);
+    MotorControlRS::Status admitted;
+    if (operation == 0) {
+        auto request = positionCommand();
+        LC57::MovePrerequisites current;
+        assert(inspectLc57PositionPrerequisites(selected, current));
+        request.facts.binding = current.binding;
+        request.facts.maximumAgeUs = requested;
+        changeFacts(change, request.facts.binding, request.facts.qualification);
+        admitted = submitLc57Position(selected, request, id);
+        if (admitted) {
+            qualification = &lc57Record(*app, id)->position->move.prerequisites.qualification;
+            age = lc57Record(*app, id)->position->move.prerequisites.maximumAgeUs;
+        }
+    } else if (operation == 1) {
+        auto request = jogCommand();
+        LC57::VelocityPrerequisites current;
+        assert(inspectLc57VelocityPrerequisites(selected, current));
+        request.facts.binding = current.binding;
+        request.facts.maximumAgeUs = requested;
+        changeFacts(change, request.facts.binding, request.facts.qualification);
+        admitted = submitLc57Velocity(selected, request, id);
+        if (admitted) {
+            qualification = &jogContext(id).prerequisites.qualification;
+            age = jogContext(id).prerequisites.maximumAgeUs;
+        }
+    } else if (operation == 2) {
+        Probe::Lc57HomeCommand request;
+        assert(inspectLc57HomePrerequisites(selected, request.facts));
+        auto& p = request.home.parameters;
+        p.method = LC57::HomeMethod::NEGATIVE_ORIGIN; p.positionBits = 0x12345;
+        p.searchSpeedRpm = 100; p.returnSpeedRpm = 10; p.accelerationMs = p.decelerationMs = 100;
+        request.home.completion = LC57::HomeCompletion::STAGE_ONLY;
+        request.facts.fixtureQualified = request.facts.settings.inputTriggerInhibited = true;
+        request.facts.originTerminal = LC57::InputTerminal::DI1;
+        request.facts.settings.inputMask = request.facts.normallyOpenMask = 1;
+        request.facts.settings.maximumAgeUs = requested;
+        changeFacts(change, request.facts.settings.binding, request.facts.settings.qualification);
+        admitted = submitLc57Home(selected, request, id);
+        if (admitted) {
+            qualification = &lc57Record(*app, id)->home->home.prerequisites.settings.qualification;
+            age = lc57Record(*app, id)->home->home.prerequisites.settings.maximumAgeUs;
+        }
+    } else {
+        Probe::Lc57SettingsCommand request;
+        request.kind = Kind::NATIVE;
+        request.native.field = LC57::NativeSetting::HALF_CURRENT_RATIO;
+        request.native.readOnly = false; // A write keeps the admitted facts in the context.
+        request.native.value = 50;
+        assert(inspectLc57SettingsPrerequisites(selected, request.facts));
+        request.facts.inputTriggerInhibited = true;
+        request.facts.maximumAgeUs = requested;
+        changeFacts(change, request.facts.binding, request.facts.qualification);
+        admitted = submitLc57Settings(selected, request, id);
+        if (admitted) {
+            qualification = &lc57Record(*app, id)->settings->settings.prerequisites.qualification;
+            age = lc57Record(*app, id)->settings->settings.prerequisites.maximumAgeUs;
+        }
+    }
+    return admitted;
+}
+
 // Every LC57 operation checks the supplied facts against the target binding,
 // then takes the declared qualification and caps the evidence age at the
-// owner's limit (5 s here).
+// owner's limit (5 s here). A stale coordinate or read binding is refused;
+// caller evidence without an owner declaration does not count.
 void prerequisiteBinding() {
-    using Kind = Probe::Lc57SettingsKind;
     for (unsigned operation = 0; operation < 4; ++operation) {
+        uint32_t id = 777;
+        const LC57::ReadQualification* qualification = nullptr;
+        uint64_t age = 0;
+        fresh(); changeBaud(38400); writeResponseConfirmed = true;
+        const auto undeclared = submitBound(operation, 0, FactChange::UNDECLARED, id, qualification, age);
+        assert(!undeclared && id == 777 && !hardware.writes);
+        assert(undeclared.detail == (operation == 1 ? static_cast<int32_t>(VelocityError::READINESS) :
+                                                      static_cast<int32_t>(MoveError::READINESS)));
         for (uint64_t requested : {uint64_t(0), uint64_t(3000000), uint64_t(9000000)}) {
             fresh(); changeBaud(38400); writeResponseConfirmed = true;
             app->options.observationMaxAgeMs = 5000;
             command("@510 lc57 qualify 2 status set"); contains("\"status_word_qualified\":true");
             command("@511 lc57 qualify 2 stationary set"); contains("\"stationary_qualified\":true");
-            const auto selected = target(2);
             const uint64_t expected = requested && requested < 5000000 ? requested : 5000000;
-            uint32_t id = 777;
-            MotorControlRS::Status stale, admitted;
-            const LC57::ReadQualification* qualification = nullptr;
-            uint64_t age = 0;
-            if (operation == 0) {
-                auto request = positionCommand();
-                LC57::MovePrerequisites current;
-                assert(inspectLc57PositionPrerequisites(selected, current));
-                request.facts.binding = current.binding;
-                request.facts.maximumAgeUs = requested;
-                auto old = request; ++old.facts.binding.coordinateGeneration;
-                stale = submitLc57Position(selected, old, id);
-                assert(stale.detail == static_cast<int32_t>(MoveError::STALE_CONFIGURATION));
-                admitted = submitLc57Position(selected, request, id);
-                if (admitted) {
-                    qualification = &lc57Record(*app, id)->position->move.prerequisites.qualification;
-                    age = lc57Record(*app, id)->position->move.prerequisites.maximumAgeUs;
-                }
-            } else if (operation == 1) {
-                auto request = jogCommand();
-                LC57::VelocityPrerequisites current;
-                assert(inspectLc57VelocityPrerequisites(selected, current));
-                request.facts.binding = current.binding;
-                request.facts.maximumAgeUs = requested;
-                auto old = request; ++old.facts.binding.coordinateGeneration;
-                stale = submitLc57Velocity(selected, old, id);
-                assert(stale.detail == static_cast<int32_t>(VelocityError::STALE_CONFIGURATION));
-                admitted = submitLc57Velocity(selected, request, id);
-                if (admitted) {
-                    qualification = &jogContext(id).prerequisites.qualification;
-                    age = jogContext(id).prerequisites.maximumAgeUs;
-                }
-            } else if (operation == 2) {
-                Probe::Lc57HomeCommand request;
-                assert(inspectLc57HomePrerequisites(selected, request.facts));
-                auto& p = request.home.parameters;
-                p.method = LC57::HomeMethod::NEGATIVE_ORIGIN; p.positionBits = 0x12345;
-                p.searchSpeedRpm = 100; p.returnSpeedRpm = 10; p.accelerationMs = p.decelerationMs = 100;
-                request.home.completion = LC57::HomeCompletion::STAGE_ONLY;
-                request.facts.fixtureQualified = request.facts.settings.inputTriggerInhibited = true;
-                request.facts.originTerminal = LC57::InputTerminal::DI1;
-                request.facts.settings.inputMask = request.facts.normallyOpenMask = 1;
-                request.facts.settings.maximumAgeUs = requested;
-                auto old = request; ++old.facts.settings.binding.coordinateGeneration;
-                stale = submitLc57Home(selected, old, id);
-                admitted = submitLc57Home(selected, request, id);
-                if (admitted) {
-                    qualification = &lc57Record(*app, id)->home->home.prerequisites.settings.qualification;
-                    age = lc57Record(*app, id)->home->home.prerequisites.settings.maximumAgeUs;
-                }
-            } else {
-                Probe::Lc57SettingsCommand request;
-                request.kind = Kind::NATIVE;
-                request.native.field = LC57::NativeSetting::HALF_CURRENT_RATIO;
-                request.native.readOnly = false; // A write keeps the admitted facts in the context.
-                request.native.value = 50;
-                assert(inspectLc57SettingsPrerequisites(selected, request.facts));
-                request.facts.inputTriggerInhibited = true;
-                request.facts.maximumAgeUs = requested;
-                auto old = request; ++old.facts.binding.coordinateGeneration;
-                stale = submitLc57Settings(selected, old, id);
-                admitted = submitLc57Settings(selected, request, id);
-                if (admitted) {
-                    qualification = &lc57Record(*app, id)->settings->settings.prerequisites.qualification;
-                    age = lc57Record(*app, id)->settings->settings.prerequisites.maximumAgeUs;
-                }
+            for (const auto change : {FactChange::COORDINATE, FactChange::READ}) {
+                const auto stale = submitBound(operation, requested, change, id, qualification, age);
+                assert(!stale && id == 777);
+                if (operation == 0) assert(stale.detail == static_cast<int32_t>(MoveError::STALE_CONFIGURATION));
+                if (operation == 1) assert(stale.detail == static_cast<int32_t>(VelocityError::STALE_CONFIGURATION));
             }
-            assert(!stale && admitted && id != 777);
+            assert(!hardware.writes);
+            assert(submitBound(operation, requested, FactChange::NONE, id, qualification, age) && id != 777);
             assert(qualification->stationaryQualified && qualification->statusWordQualified);
-            assert(LC57::sameReadBinding(qualification->binding, lc57ReadBinding(selected)));
+            assert(LC57::sameReadBinding(qualification->binding, lc57ReadBinding(target(2))));
             assert(age == expected);
+            id = 777;
         }
     }
 }

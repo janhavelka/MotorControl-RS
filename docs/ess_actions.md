@@ -417,11 +417,13 @@ constant position. RUNNING stayed set, so no `stop fast` observed completion
 application refused `alarm-clear` with `axis_conflict` until a controller
 restart. Since then `alarm-clear` is admitted against the historical conflict
 only in that witnessed state, on the selected axis: a fresh motion read taken
-after the conflict began shows the alarm and RELEASED, a fresh feedback read
-shows speed 0, and the feedback read before it (also after the conflict began)
-shows the same position. Otherwise, and while work is active on the address,
-the conflict refuses it as before; a failed stop with no alarm keeps the old
-rule. After it the drive read motion word 0 and alarm 0; the conflict and any
+after the conflict began shows alarm 5 and motion word exactly 28, a fresh
+feedback read shows speed 0, the feedback read before it (also after the
+conflict began) shows the same position, and an uncertain finite move is among
+the open conflict's causes. Otherwise, and while work is active on the address,
+the conflict refuses it as before; a conflict left only by a failed stop or
+another action keeps the old rule (narrowed 14 December 2026, wired bench 20
+F1). After it the drive read motion word 0 and alarm 0; the conflict and any
 failed-stop result stay until a following `stop fast` observes completion and
 reconciles them. Other actions still refuse while the conflict is held.
 
@@ -458,4 +460,4 @@ observation scheduling and application reservation/stop path. An admitted stop
 settles the current move frame and invalidates unsent staging/trigger/observation
 continuations; retained partial setup/trigger uncertainty stays unchanged.
 
-The `alarm-clear` exception for a historical axis conflict (wired bench 15 F3) is deliberate and tested: it is admitted on the selected axis only with fresh reads, after the conflict began, that show the alarm, RELEASED, speed 0 and the same position in two consecutive feedback samples. The witness accepts any alarm in that state; narrowing it to the measured state and excluding conflicts left by a failed stop is a backlog item (wired bench 20 review F1).
+The `alarm-clear` exception for a historical axis conflict (wired bench 15 F3) is deliberate and tested: it is admitted on the selected axis only with fresh reads, after the conflict began, that show alarm 5, motion word 28, speed 0 and the same position in two consecutive feedback samples, and only when an uncertain finite move is among the conflict's causes. Wired bench 20 review F1 narrowed it to that measured state on 14 December 2026; a conflict left only by a failed stop is refused.

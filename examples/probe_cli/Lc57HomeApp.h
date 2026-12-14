@@ -50,9 +50,7 @@ Probe::Action startLc57Home(void* context, uint32_t command, uint8_t address, co
 void invalidateLc57HomeCoordinate(App& a, App::Lc57Record& record) {
     auto& result = *record.home;
     if (result.coordinateInvalidated) return;
-    auto generation = lc57Coordinate(a, record.address);
-    if (generation != UINT32_MAX) ++generation;
-    a.lc57Coordinates[record.address] = generation;
+    const auto generation = advanceLc57Coordinate(a, record.address);
     record.coordinateGeneration = result.coordinateGenerationAfter = generation;
     result.coordinateInvalidated = true;
     revokeLc57Stationary(a, record.address);

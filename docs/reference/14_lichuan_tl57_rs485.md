@@ -2,9 +2,9 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Stages 01-06 are software complete (codecs, probe, reads, actions, finite
-positioning, finite JOG and velocity); stages 07-12 are not started. Hardware
-testing remains open.** Physical PDF page numbers below start at 1, not at
+**Stages 01-07 are software complete (codecs, probe, reads, actions, finite
+positioning, finite JOG and velocity, stored path configuration); stages 08-12
+are not started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The
@@ -425,6 +425,32 @@ completion, including interruption and a missed running transition, requires
 an established endpoint comparison. Unknown comparison remains unsupported
 before a request that promises target completion; do not silently weaken the
 common contract. This narrows the audit's proposed status-only success rule.
+
+Stored paths (stage 07) use one settings context in
+[Settings.h](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h).
+It covers the path policy (`0x0026` busy, `0x004A` coordinate), position slot
+n at `0x0050 + 6n` (five words; the sixth word is never read or written) and
+speed slot n at `0x00B0 + 3n`. An edit reads a checked prior snapshot, writes
+only changed fields (FC10 for the whole target pair, FC06 for each scalar) and
+reads them back. Each write keeps its own ACK disposition. The result is
+`NOT_WRITTEN`, `UNCHANGED`, `PARTIAL`, `UNKNOWN`, `WRITTEN` or `VERIFIED`.
+An edit needs a stationary state sample bound to the same configuration
+generation and a caller-owned `TriggerInhibition` for the exact candidate that
+lasts through the readback deadline. `revokeInhibition` ends the edit before
+the next step; an in-flight write settles first and nothing is replayed. A
+plain read needs neither.
+
+Configured, armed and executed stay separate. A settings result reports stored
+words only. `getPathArming` derives from a configuration snapshot which inputs
+carry functions 12..17 and which slots the assigned selectors reach;
+`pathArmed` says whether a trigger input and the slot's selectors are
+assigned. Neither reports input state, wiring or that a path ran. Execution is
+visible only through later state reads. The library sends no path trigger and
+no `0x004E`/`0x004F` word for a path. The `0x0010` polarity method stays
+UNRESOLVED (`polarity_trigger`) and a serial path start stays UNSUPPORTED
+(`direct_serial_path`). TL-EX p. 8's DI5/6 words and its `0x0011` write to
+`0x0010` remain flawed evidence. Physical external-trigger qualification is
+not performed; no TL57 input fixture exists.
 
 ## Questions for a future TL57 fixture
 

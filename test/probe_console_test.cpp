@@ -283,6 +283,49 @@ void testDebugTranslationAndOutputIsolation() {
     fake.untouched();
 }
 
+// The exception examples stay outside the read policy: the decoder still
+// refuses them and publishes nothing. The console names the example on its
+// own TX and on the RX correlated with it; raw bytes stay as copied.
+void testExceptionExampleTrafficLabel() {
+    Fake fake; auto host=fake.host(); Probe::Console console(host, Probe::Format::JSON);
+    const auto lacksLabel=[&] { assert(fake.lines.back().find("exception_example")==std::string::npos); };
+    const struct { Ess::ExceptionRead read; const char* name; const char* tx; const char* rx; } cases[] = {
+        {Ess::ExceptionRead::EMPTY_ADDRESS, "empty_address", "0203001C000145FF", "028303F131"},
+        {Ess::ExceptionRead::READ_COUNT, "read_count", "020300200020" "45EB", "0283057133"},
+        {Ess::ExceptionRead::WRITE_ONLY, "write_only", "020300270001" "3432", "0283063132"},
+    };
+    uint64_t sequence=0;
+    for (const auto& c : cases) {
+        MotorControlRS::TrafficRecord tx; tx.profile=MotorControlRS::DriveProfile::ESS_RS; tx.kind=MotorControlRS::TrafficKind::TX;
+        tx.sequence=++sequence; tx.transaction=sequence; tx.atUs=100; tx.complete=true;
+        tx.length=static_cast<uint16_t>(Ess::buildExceptionRead(2,c.read,tx.bytes,sizeof(tx.bytes)));
+        assert(tx.length==8);
+        assert(console.reportTraffic(tx,Probe::DebugMode::DECODED));
+        fake.contains((std::string("\"raw_hex\":\"")+c.tx+"\"").c_str());
+        fake.contains((std::string("\"decoded\":null,\"exception_example\":\"")+c.name+"\"}").c_str());
+        assert(fake.lines.back().find("\"decode_status\":\"OK\"")==std::string::npos);
+        auto rx=tx; rx.kind=MotorControlRS::TrafficKind::RX; rx.sequence=++sequence; rx.atUs=rx.endUs=200; rx.startUs=150;
+        rx.bytes[0]=2; rx.bytes[1]=0x83; rx.bytes[2]=static_cast<uint8_t>(c.read); rx.length=5;
+        const auto crc=Ess::calcCrc16(rx.bytes,3); rx.bytes[3]=crc; rx.bytes[4]=crc>>8;
+        assert(console.reportTraffic(rx,Probe::DebugMode::DECODED,&tx));
+        fake.contains((std::string("\"raw_hex\":\"")+c.rx+"\",\"expected_request_hex\":\""+c.tx+"\"").c_str());
+        fake.contains((std::string("\"decoded\":null,\"exception_example\":\"")+c.name+"\"}").c_str());
+        // Raw mode translates nothing; an RX without its request is not bound.
+        rx.sequence=++sequence; assert(console.reportTraffic(rx,Probe::DebugMode::RAW,&tx)); lacksLabel();
+        rx.sequence=++sequence; assert(console.reportTraffic(rx,Probe::DebugMode::DECODED)); lacksLabel();
+        tx.sequence=++sequence; assert(console.reportTraffic(tx,Probe::DebugMode::RAW)); lacksLabel();
+    }
+    // A neighbouring window or an ordinary read is not an example.
+    MotorControlRS::TrafficRecord tx; tx.profile=MotorControlRS::DriveProfile::ESS_RS; tx.kind=MotorControlRS::TrafficKind::TX;
+    tx.sequence=++sequence; tx.transaction=sequence; tx.atUs=100; tx.complete=true;
+    const uint8_t other[] = {2, 3, 0, 0x1C, 0, 2};
+    std::memcpy(tx.bytes,other,sizeof(other)); const auto crc=Ess::calcCrc16(tx.bytes,6); tx.bytes[6]=crc; tx.bytes[7]=crc>>8; tx.length=8;
+    assert(console.reportTraffic(tx,Probe::DebugMode::DECODED)); fake.contains("\"decoded\":null}"); lacksLabel();
+    tx.sequence=++sequence; tx.length=static_cast<uint16_t>(Ess::buildReadRegisters(2,0,1,tx.bytes,sizeof(tx.bytes)));
+    assert(console.reportTraffic(tx,Probe::DebugMode::DECODED)); fake.contains("\"decode_status\":\"OK\""); lacksLabel();
+    fake.untouched();
+}
+
 void report(Probe::Console& console, Fake& fake, uint32_t id, uint8_t address,
             uint32_t operation, const Probe::ProbeResult& result) {
     fake.nextOperation = operation;
@@ -648,17 +691,27 @@ void testTrackedAdmissionBusy() {
         fake.contains(("\"command\":\"" + std::string(form.command) + "\"").c_str());
         fake.contains(("\"address\":" + std::to_string(form.address) + ",\"operation_id\":0").c_str());
         assert(!fake.typedReads && !fake.drivers && !fake.homes && !fake.velocities && !fake.moves && !trackedStarts);
-        // A freed slot admits the same line once.
+        // A freed slot admits the same line once, with the host's operation id.
         Probe::ProbeResult result;
         assert(console.reportProbe(1, 5, 100, result));
+        const uint32_t next = fake.nextOperation;
         send(console, std::string("@51 ") + form.line + "\n");
-        fake.contains("\"ok\":true");
         assert(fake.typedReads + fake.drivers + fake.homes + fake.velocities + fake.moves + trackedStarts == 1);
+        if (!trackedStarts) assert(fake.id == 51 && fake.address == form.address);
+        const uint32_t operation = trackedStarts ? 900 : next;
+        fake.contains(("\"id\":51,\"command\":\"" + std::string(form.command) + "\",\"ok\":true,\"result\":\"accepted\","
+                       "\"address\":" + std::to_string(form.address) + ",\"operation_id\":" +
+                       std::to_string(operation)).c_str());
     }
 }
 
 // LC57 and TL57 routes share one trailing-address rule: no token takes the
 // selected axis; otherwise exactly one number from 1 to 247.
+unsigned forwardedAddress = 0, forwardedCalls = 0;
+template <typename... Rest>
+Probe::Action recordForwarded(void*, uint32_t, uint8_t address, Rest...) {
+    forwardedAddress = address; ++forwardedCalls; return Probe::Action::UNAVAILABLE;
+}
 void testFamilyTrailingAddress() {
     struct Route { const char* line; const char* command; const char* profile; };
     const char* lc = "lichuan_lc57bk_rs485";
@@ -695,6 +748,28 @@ void testFamilyTrailingAddress() {
         for (const char* suffix : {" 247", ""}) {
             send(console, std::string("@7 ") + route.line + suffix + "\n");
             assert(fake.lines.back() == reply("unavailable"));
+        }
+        fake.untouched();
+        // With the hooks present, an invalid suffix makes no call and a valid
+        // one forwards exactly the named or selected address.
+        auto host = fake.host();
+        host.startLc57Read = recordForwarded; host.startLc57Action = recordForwarded;
+        host.startLc57Position = recordForwarded; host.startLc57Velocity = recordForwarded;
+        host.startLc57Settings = recordForwarded; host.startLc57Home = recordForwarded;
+        host.startTl57Move = recordForwarded; host.startTl57Action = recordForwarded;
+        Probe::Console forwarding(host, Probe::Format::JSON);
+        forwardedAddress = forwardedCalls = 0;
+        for (const char* suffix : {" 0", " 248", " x", " 2 3"}) {
+            send(forwarding, std::string("@7 ") + route.line + suffix + "\n");
+            assert(fake.lines.back() == reply("invalid_address") && forwardedCalls == 0);
+        }
+        const struct { const char* suffix; unsigned address; } valid[] = {{" 247", 247}, {"", 5}};
+        for (const auto& item : valid) {
+            send(forwarding, std::string("@7 ") + route.line + item.suffix + "\n");
+            std::string refused = reply("unavailable");
+            refused.insert(refused.size() - 1, ",\"address\":" + std::to_string(item.address) + ",\"operation_id\":0");
+            assert(fake.lines.back() == refused && forwardedCalls == 1 && forwardedAddress == item.address);
+            forwardedAddress = forwardedCalls = 0;
         }
         fake.untouched();
     }
@@ -3113,6 +3188,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::strcmp(argv[1], "--io-fixtures") == 0) { driverFixtures(true); return 0; }
     testSetterCapabilities(); testMotionProfileHelpAvailability(); testParameterFamilyHelpAvailability(); testHomeReadGrammar(); homeReadFixtures(); testVelocityReadGrammar(); velocityReadFixtures();
     testDebugTranslationAndOutputIsolation();
+    testExceptionExampleTrafficLabel();
     testSimpleMotionGrammarAndReports();
     testIndependentLocalHooksAndRemovedAliases();
     testWiringAndProfileRoutes();

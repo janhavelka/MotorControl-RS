@@ -4,13 +4,14 @@
 #include "Access.h"
 #include "ActionEvidence.h"
 #include "InputPolicy.h"
+#include "StepFrame.h"
 #include "../../ProbeEvidence.h"
 #include <cstring>
 
 namespace MotorControlRS { namespace Lichuan_LC57BK_RS485 {
 namespace {
 
-struct Step { uint8_t function; uint16_t reg, count, value; };
+using Detail::Step;
 
 Step stepFor(const SettingsContext& settings) {
     switch (settings.phase) {
@@ -240,13 +241,8 @@ Status nextSettings(const SettingsContext& settings, uint64_t now, PreparedSetti
     work.value = step.value;
     work.deadlineUs = dispatchDeadline(settings);
     work.singleWrite = settings.singleWrite;
-    const auto address = work.binding.read.target.address;
-    if (step.function == 3)
-        work.length = buildReadRegisters(address, step.reg, step.count, work.bytes, sizeof(work.bytes));
-    else if (step.function == 6)
-        work.length = buildWriteSingleRegister(address, step.reg, step.value, work.singleWrite, work.bytes, sizeof(work.bytes));
-    else if (step.function == 0x10)
-        work.length = buildWriteMultipleRegisters(address, step.reg, settings.candidate, step.count, work.bytes, sizeof(work.bytes));
+    work.length = Detail::buildStep(work.binding.read.target.address, step, settings.candidate, work.singleWrite,
+                                    work.bytes, sizeof(work.bytes));
     if (!work.length) return Status(Err::INVALID_CONFIG, 0, "invalid LC57BK settings step");
     output = work;
     return Ok();
@@ -274,22 +270,13 @@ Status advanceSettings(SettingsContext& settings, const ActionResponse& response
 
     auto evidence = Detail::actionEvidence(step.reg, step.value, step.function != 3, supplied, now);
     uint16_t words[Detail::INPUT_CONFIGURATION_WORDS] = {};
-    const auto address = binding.read.target.address;
     const bool onTime = event.qualified && event.latestUs <= dispatchDeadline(settings);
     const bool confirmed = frame && onTime && supplied.responseConfirmed && !event.executionUnknown;
-    if (frame && step.function == 6)
-        evidence.status = parseWriteSingleRegister(event.frame, event.length, address, step.reg, step.value,
-                                                   settings.singleWrite, &evidence.frameError);
-    else if (frame && step.function == 0x10)
-        evidence.status = parseWriteMultipleRegisters(event.frame, event.length, address, step.reg, settings.candidate,
-                                                       step.count, &evidence.frameError);
-    else if (frame) {
-        std::size_t count = 0;
-        evidence.status = parseRegisters(event.frame, event.length, address, step.reg, step.count, words,
-                                         Detail::INPUT_CONFIGURATION_WORDS, count, &evidence.frameError);
-    } else {
+    if (frame)
+        evidence.status = Detail::parseStep(binding.read.target.address, step, settings.candidate, settings.singleWrite,
+                                            event, words, Detail::INPUT_CONFIGURATION_WORDS, evidence.frameError);
+    else
         evidence.status = Status(Err::ILLEGAL_VALUE, 0, "LC57BK settings exchange did not return a frame");
-    }
     if (evidence.write) {
         evidence.execution = Detail::writeExecution(evidence, confirmed);
         settings.writeEvidence = evidence;

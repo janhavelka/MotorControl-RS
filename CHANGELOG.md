@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- TL57 stage 07, stored path configuration (software only; no TL57 hardware
+  tested). `Settings.h` adds one settings context for the path policy
+  (`0x0026`, `0x004A`), position slots 0..15 (`0x0050 + 6n`, gap word never
+  touched) and speed slots 0..15 (`0x00B0 + 3n`): checked prior read, writes of
+  changed fields only (FC10 target pair, FC06 scalars), readback and an explicit
+  effect (`not_written` to `verified`). Edits need a stationary state sample of
+  the same configuration generation and a caller inhibition bound to the exact
+  candidate; `revokeInhibition` stops an edit without replay. `getPathArming`
+  and `pathArmed` report the configured trigger/selector mapping only. No
+  serial path trigger is sent. Console: `tl57 path read|policy|position|speed`,
+  `tl57_path` in `caps`, and `path_arming` in `tl57 read config`; app API
+  `submitTl57Settings` and `submitTl57SettingsRead`.
+
 ### Changed
 
 - `caps` lists only `save` under `persistence_operations` and adds
@@ -22,6 +37,54 @@
   `read_first` now appears only when a fresh read could change the answer,
   and input refusals add `terminal` (`x0`-`x3`). Admission is unchanged
   (backlog R-13).
+- D21: a stop to a configured address (the selected axis, a `group set`
+  member or a board-table address) is admitted without a checked reply since
+  the last selection change or restart. It was refused `unavailable` before
+  TX unless the address was selected or a group-stop child. Other actions and
+  other addresses keep that gate; the stop is still never replayed.
+- `io set` refused on a connected terminal now names the cause: `reason`
+  `wiring_unknown`, `assign_facts_required`, `assign_facts_stale` or
+  `assign_facts_differ`, with `purpose` `assign`, `read_first` and
+  `terminal` (`x0`-`x3`, `y0`, `y1`). The result stays `invalid` (wired
+  bench 02 W05).
+- A move, `velocity` or `home` refused `busy` inside the 1 s enable or
+  alarm-clear wait adds `reason` `enable_settling`, `purpose` `motion`,
+  `read_first` `none`. `position-clear` to an address other than the
+  selected axis adds `reason` `not_selected`, `purpose` `action`,
+  `read_first` `useaddr` (standalone 18 G2).
+- The `alarm-clear` exception for a historical axis conflict (wired bench 15
+  F3) is narrowed to the measured state: alarm 5, motion word exactly 28,
+  speed 0, two equal positions, and an uncertain finite move among the
+  conflict's causes. A conflict left only by a failed stop or another action
+  stays `axis_conflict` (wired bench 20 F1).
+- `debug decoded` adds `exception_example` to an ESS TX that is exactly one
+  `read exception` frame and to its correlated RX. The decoder status,
+  `decoded` null and raw bytes are unchanged. `scripts/bench_probe.py` adds the
+  `read-exception CODE` mode and checks the `exception_read` reply and the
+  new traffic key (standalone 09).
+- ESS cleanup, no behavior change: one segment-cache check for the position
+  and PV record reads, one programmatic settings helper for the start-speed
+  and homing auxiliary writes, `routeStatus` for matching refusals, one
+  `motion-profile` reply chain and `ProbeDetail::sameTuple` in the ESS
+  communication and persistence code. Traffic and stop-recovery replies hex
+  their raw bytes straight into the output: `reportTraffic` 1,600 to 528
+  bytes of stack, `stopRecoveryEvidence` 928 to 256 (native `-Os`); the
+  replies are byte-identical.
+- LC57BK 12B software closeout, without hardware (D23): the
+  [report](docs/reports/2026-12-14_lc57bk_12b_software_closeout.md) matches the
+  operation ledger with the callable API, console routes and tests. No LC57BK
+  hardware was tested; physical qualification stays open.
+- LC57BK coordinate generation after an acknowledged `position zero` clear now
+  saturates at `UINT32_MAX`, as home and settings already did. Before, it
+  wrapped to generation 1 and could match an old binding; now later clears and
+  homes are refused `ids_exhausted`. Only the wrap edge changes.
+- LC57BK reuse cleanup: one FC03/FC06/FC10 step build and reply check for
+  position, velocity and settings, one origin/limit input coverage check for
+  homing and the power-on home setting, and shared application helpers for stop
+  settling, prerequisite inspection and the 21 programmatic copy, acknowledge
+  and cancel functions. No behavior change; console transcripts are unchanged.
+  The LC57 binding test now also covers a stale read binding and a missing
+  owner declaration, and the homing test pins the first DETECT poll interval.
 
 ### Fixed
 
@@ -30,6 +93,10 @@
   offer up to 1024 bytes per loop in writes of at most 64 bytes and stop the
   turn at the first short or refused write. See the
   [report](docs/reports/2026-12-11_debug_drops.md).
+- The `bench_motion.py` motion phases (the legacy `position` and `stop`
+  scenarios) state the start-speed relation from their own profile read.
+  After an earlier profile stage in the controller session their moves were
+  refused before TX (standalone 18 G2).
 
 ## 1.1.0 - Wired bench features and Lichuan profiles
 

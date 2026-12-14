@@ -259,6 +259,79 @@ def check_experiment_read(item: dict, address: int | None) -> None:
         raise BenchError("experiment-read raw frame evidence is inconsistent") from exc
 
 
+# Function manual p11 FC03 exception examples (`read exception 3|5|6`): the
+# request name, documented code and window. The ordinary read policy refuses them.
+EXCEPTION_READS = {"empty_address": (3, 0x001C, 1), "read_count": (5, 0x0020, 32), "write_only": (6, 0x0027, 1)}
+
+
+def exception_read_request(address: int, name: str) -> bytes:
+    """The exact FC03 request of one exception example, CRC included."""
+    _, first, count = EXCEPTION_READS[name]
+    frame = bytes((address, 3, first >> 8, first & 0xFF, 0, count))
+    return frame + wire_crc(frame).to_bytes(2, "little")
+
+
+def check_exception_read(item: dict, address: int | None, code: int | None = None) -> None:
+    """One `read exception` terminal: the example's window and request frame, and a
+    classified reply (exception or a normal reply of the requested size) exactly
+    when ok. A normal reply's register values are not interpreted."""
+    name = item.get("request")
+    if (item.get("exception_read") is not True or name not in EXCEPTION_READS
+            or item.get("capture_read", False) is not False or item.get("experiment_read", False) is not False
+            or item.get("recovery", False) is not False or item.get("read_kind") is not None
+            or "raw_model" not in item or item["raw_model"] is not None
+            or item.get("identity") != "not_requested" or item.get("confidence") != "not_requested"
+            or any(item.get(key) is not False for key in
+                   ("manufacturer_confirmed", "exact_model_confirmed", "collision_excluded"))):
+        raise BenchError("read-exception result kind is inconsistent")
+    documented, first, count = EXCEPTION_READS[name]
+    if (type(item.get("documented_code")) is not int or item["documented_code"] != documented
+            or (code is not None and code != documented)
+            or type(item.get("register_start")) is not int or item["register_start"] != first
+            or type(item.get("register_count")) is not int or item["register_count"] != count):
+        raise BenchError("read-exception request or window differs")
+    actual = item.get("address")
+    if type(actual) is not int or not 1 <= actual <= 247 or (address is not None and actual != address):
+        raise BenchError("probe terminal address does not match acceptance")
+    reply, value = item.get("reply"), item.get("exception_code")
+    normal_length = 5 + 2 * count
+    exception = reply == "exception"
+    if (reply not in ("exception", "normal_reply", "none") or (reply != "none") != item["ok"]
+            or (value is not None) != exception
+            or (exception and (type(value) is not int or not 0 <= value <= 255
+                               or item.get("documented") is not (value == documented)))
+            or (not exception and item.get("documented") is not None)
+            or item.get("byte_count") != (2 * count if reply == "normal_reply" else None)):
+        raise BenchError("read-exception reply classification is inconsistent")
+    if not item["ok"]:
+        return
+    if (item.get("transport") != "FRAME" or item.get("codec") != ("EXCEPTION" if exception else "OK")
+            or item.get("detail") != (value if exception else 0) or item.get("frame_error") != 0
+            or item.get("outcome") != ("device_rejected" if exception else "success")
+            or item.get("execution_unknown") is not False
+            or item.get("tx_bytes") != 8 or item.get("rx_bytes") != (5 if exception else normal_length)
+            or item.get("timing_valid") is not True or item.get("raw_truncated") is not False):
+        raise BenchError("read-exception result evidence is inconsistent")
+    check_counts(item, ("observed_earliest_us", "observed_latest_us", "delivered_us"), "read-exception")
+    if not item["observed_earliest_us"] <= item["observed_latest_us"] <= item["delivered_us"]:
+        raise BenchError("read-exception observation and delivery bounds are inconsistent")
+    try:
+        raw = {}
+        for key in ("tx_hex", "rx_hex"):
+            text = item.get(key)
+            if not isinstance(text, str) or re.fullmatch(r"(?:[0-9A-Fa-f]{2})*", text) is None:
+                raise ValueError("invalid raw frame")
+            raw[key] = bytes.fromhex(text)
+        tx, rx = raw["tx_hex"], raw["rx_hex"]
+        if tx != exception_read_request(actual, name):
+            raise ValueError("wrong request")
+        status = _reply_status(rx, len(rx), actual, 3, normal_length)
+        if status != (("EXCEPTION", value, 10) if exception else ("OK", 0, 0)):
+            raise ValueError("wrong reply frame")
+    except ValueError as exc:
+        raise BenchError("read-exception raw frame evidence is inconsistent") from exc
+
+
 def check_typed_read(item: dict, kind: str, address: int | None) -> None:
     """Check retained FC03 provenance and decoded fields independently."""
     def require(condition, message):
