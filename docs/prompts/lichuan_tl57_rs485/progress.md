@@ -10,8 +10,9 @@
 | 05 | SOFTWARE COMPLETE | NOT RUN |
 | 06 | SOFTWARE COMPLETE | NOT RUN |
 | 07 | SOFTWARE COMPLETE (`07b0f65`, CI 49340665826 PASS) | NOT RUN |
-| 08 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
-| 09–12 | NOT STARTED | NOT RUN |
+| 08 | SOFTWARE COMPLETE (`1abafb8`, CI 49357496727 PASS) | NOT RUN |
+| 09 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
+| 10–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -627,3 +628,119 @@ invalidate while a home or path is reserved and must not reassign DI0/1/2
 silently. `Binding.h` now names `INPUT_FIRST/INPUT_WORDS` for that window.
 `SETTINGS_MAX_FIELDS` is 6; an I/O record wider than that needs it raised and
 the reply kept within the nine-word `MoveStep`.
+
+## Stage 09 handoff
+
+Recorded on 14 December 2026 under owner decision D23: software only, no
+fixture, no COM port opened, no firmware built or flashed. The work was
+uncommitted at handoff; the lead commits it and runs exact-commit CI. Stage
+08's prompt moved to the archive first.
+
+Checked against the preserved TL-USER text extract, pp. 8 (factory defaults,
+DO forced-output functions 9/10/11, 0 open / 1 closed), 16 (PA_010 contact
+bits 0..4, range 0~127; PA_011..015 functions 0..6, 9..17), 17 (PA_01A filter
+0~1024, PA_01B bits 0/1, PA_01C/01D printed 0~3 listing 0..5, PA_01F force
+bits for functions 0x09/0x0A with "set the function first", PA_022 direction,
+PA_023 400~51200, PA_024) and 22-23 (factory words, `0x0108` gap, speed node 2
+text), plus TL-EX p. 4 (subdivision 1000 example). The PDF page images were
+not re-rendered. FieldCore was not changed; this stage adds no type FieldCore
+consumes.
+
+[Settings.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h)
+adds four kinds to the stage 07 context; `SETTINGS_MAX_FIELDS` stays 6 and
+every window fits the nine-word `MoveStep`:
+
+- `INPUTS`: `0x0010/6`, one window, FC06 per changed word. `InputSettings`
+  holds contact bits and five `InputFunction` values.
+- `INPUT_FILTER`: `0x001A`, raw coefficient 0..1024.
+- `OUTPUTS`: windows `0x001B/3` and `0x001F/1`; polarity and functions are
+  written before the force word. `OutputFunction` is the host whitelist 0..5,
+  9, 10. `0x001F` uses the OUTPUT write class (0..3).
+- `DIRECTION_SCALE`: `0x0022/2`; `DirectionScale` holds reversed and
+  400..51200 pulses per revolution.
+
+`checkSettings` refuses before TX: input functions 7, 8, 18+; output functions
+6..8, 11+; contact bits for DI5..7 or DO2+; force bit 2+; a nonzero function
+on two ports; a force bit whose function 9/10 is not on an output of the same
+candidate; a filter above 1024; a subdivision outside 400..51200. After the
+prior read the context keeps stored contact bits 5..15 (inputs) and 2..15
+(outputs) and stored force bit 2, then may stop before any write with a
+`SettingsCheck`: `TRIGGER_POLARITY` for a contact change on an input whose
+stored or new function is 9..13 (always refused), `PROTECTED_CHANGE` for moving,
+removing or inverting functions 1..6 or a brake output without
+`SettingsPrerequisites::protectedChange`, and `RESERVED_BITS` for a force write
+that would carry stored bit 2. `prepareSettings` also needs
+`outputLoadsQualified` for every `OUTPUTS` edit. Getters `getInputSettings`,
+`getInputFilter`, `getOutputSettings` and `getDirectionScale` refuse stored
+values outside the reviewed domains. `referenceMayHaveChanged` is true once a
+direction or subdivision write was acknowledged or is unknown.
+
+The limit stop `0x0024` stays in `SOFT_LIMITS`, its only writer. No edit saves,
+writes loop mode or touches `0x0100..0x0119`. [Reads.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h)
+adds `FactoryWords` and `getFactoryWords`, which name the raw manufacturer
+words of a completed configuration snapshot without units or domains (only
+`0x0102` is printed in mA). The operation ledger keeps the three factory
+operations UNRESOLVED and gives each word its own `guards` text; the check
+script requires one guard per field for every RAW_ONLY operation.
+
+Application and console: the existing `startTl57Settings` path now passes
+`protectedChange` and `outputLoadsQualified`, and `queueTl57` writes `0x001F`
+in the OUTPUT class. The axis reservation already refuses any settings edit
+while a home, move or other edit holds the address (`axis_conflict`), and
+every TL57 write expires the address's configuration and coordinate
+generation. New [console routes](../../cli_contract.md#tl57-io-direction-and-subdivision):
+`tl57 io read|inputs|filter|outputs` and `tl57 direction read|normal|reversed`
+on Arduino and IDF. Edits need `triggers-inhibited`; outputs also need
+`loads-qualified`; `protected-change` is optional and explicit. Settings
+terminals add `check` and `reference_may_have_changed`; `caps` adds `tl57_io`
+and `tl57_direction`. The bench validator checks both keys, the new layouts
+and typed values.
+
+The ledger now records 34 implemented, 8 unstarted, five unresolved and three
+unsupported operations (before: 27, 15, 5, 3). Implemented in stage 09:
+`input_polarity`, `input_functions`, `input_filter`, `output_polarity`,
+`output_function`, `direction_scale` (CONFIG) and `forced_output` (OUTPUT).
+`configuration_snapshot` adds `getFactoryWords`. All 50 stay
+`hardware: NOT_TESTED`. TL-D04: no DI5/6 or DO2, whitelisted functions, raw
+bits kept. TL-D07: polarity is never a trigger; limit and stop assignments
+change only by declaration. TL-D08: path functions stay configuration facts.
+TL-D09: direction and subdivision change no host scale; they expire the
+references. TL-D12: no factory setter; every word guarded.
+
+Tests: `tl57_settings_test` covers the sparse input and output maps across
+0..31, port masks, duplicates, force bits without functions, filter and
+subdivision bounds, codec refusal of every factory word and of `0x001F` as a
+setting or above 3, single-word input writes with kept reserved bits, trigger
+polarity refusals (stored and new start function, even when declared),
+protected input and brake changes with and without declaration, stale
+generation and inhibition mismatch, readback mismatch, a partial output edit,
+the force-bit 2 refusal, unknown stored values and `referenceMayHaveChanged`
+for acknowledged, unchanged, unknown and read-only cases. `tl57_reads_test`
+covers `getFactoryWords`. The Arduino and IDF app tests cover the CLI
+refusals, an input edit, an undeclared origin removal stopped after the prior
+read, an output edit with the OUTPUT-class force write, a direction edit that
+expires the coordinate generation, a direction read and `axis_conflict` for
+I/O and direction edits during a reserved home. The parity test compares the
+new I/O transcript and rejects forged check, reference, value and step
+evidence. On the x64 host `SettingsContext` is 2,864 bytes (was 2,840),
+`SettingsCandidate` 64 and `Tl57SettingsResult` 2,880. No firmware image was
+built, so App size is not measured.
+
+Hardware: **NOT RUN**. No TL57 fixture exists. Open physical checks: input
+functions 4/5/6/9/10/11 with real wiring (edge or level, release behavior) and
+the drive's handling of duplicate functions; contact-type changes with wired
+inputs; the `0x001A` filter unit and debounce; output functions with real loads,
+including brake release; the force-bit sense (p. 8 open/closed against p. 17
+NO/NC) and the meaning of stored bit 2; when direction and subdivision writes
+take effect, their effect on soft limits and homing, and the SW1..4 subdivision
+clue; restart survival of every stage 09 word; the raw factory words of a real
+drive.
+
+Stage 10 notes. Save (`0x004F = 0x0200`) is the only persistence path; no stage
+09 edit saves, so a save must name what it persists and when. A restart test
+needs the owner (no remote power control). `software_serial` (`0x0020/21`,
+`0x0028`) changes the reply tuple: reuse the generation expiry above and the
+settings context's prior/readback evidence, but keep the communication change
+a separate, explicit operation. Factory restore also resets the I/O,
+direction and limit words: record a backup with the stage 09 reads first and
+expire the generations after it.

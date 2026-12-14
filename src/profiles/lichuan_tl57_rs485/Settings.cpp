@@ -20,6 +20,13 @@ constexpr uint16_t FUNCTION_POSITION_PATH = 12, FUNCTION_SPEED_PATH = 13, FUNCTI
 constexpr uint16_t LIMIT_STOP_MODE = 0x0024, SOFT_LIMIT_ENABLE = 0x0025;
 constexpr uint16_t HOME_METHOD = 0x0040, HOME_OFFSET = 0x0044;
 constexpr uint16_t POSITIVE_SOFT_LIMIT = 0x0046, NEGATIVE_SOFT_LIMIT = 0x0048;
+// I/O, direction and subdivision words (TL-USER pp. 8, 16-17).
+constexpr uint16_t INPUT_POLARITY = 0x0010, INPUT_FUNCTION = 0x0011, INPUT_FILTER = 0x001A;
+constexpr uint16_t OUTPUT_POLARITY = 0x001B, OUTPUT_FUNCTION = 0x001C, FORCED_OUTPUT = 0x001F;
+constexpr uint16_t DIRECTION = 0x0022, SUBDIVISION = 0x0023;
+constexpr uint16_t INPUT_PORTS = 0x001F, OUTPUT_PORTS = 0x0003; // DI0..DI4, DO0/DO1 and force bits 0/1.
+constexpr uint16_t MAX_INPUT_FILTER = 1024, MIN_SUBDIVISION = 400, MAX_SUBDIVISION = 51200;
+constexpr uint16_t OUTPUT_BRAKE = 5, OUTPUT_FORCED_FIRST = 9;
 // One window must fit the retained reply bytes of a step.
 constexpr uint16_t MAX_WINDOW_WORDS = (sizeof(MoveStep::raw) - 5) / 2;
 
@@ -38,6 +45,20 @@ void pair(SettingsField& f, uint16_t reg, int32_t value) {
 bool documentedMethod(uint16_t raw) {
     return raw == 17 || raw == 18 || raw == 24 || raw == 29 || raw == 35;
 }
+bool inputFunction(uint16_t f) { return f <= 6 || (f >= 9 && f <= 17); }
+bool outputFunction(uint16_t f) { return f <= 5 || f == 9 || f == 10; }
+bool protectedInput(uint16_t f) { return f >= 1 && f <= 6; }  // Origin, limits, release, stop, emergency stop.
+bool startInput(uint16_t f) { return f >= 9 && f <= 13; }     // JOG, home, position and speed path.
+// Every value admitted and no nonzero function on two ports.
+template<std::size_t N>
+bool checkedFunctions(const uint16_t (&f)[N], bool (*admitted)(uint16_t)) {
+    for (std::size_t i = 0; i < N; ++i) {
+        if (!admitted(f[i])) return false;
+        for (std::size_t j = 0; j < i; ++j) if (f[i] && f[i] == f[j]) return false;
+    }
+    return true;
+}
+SingleWrite writeKind(uint16_t reg) { return reg == FORCED_OUTPUT ? SingleWrite::OUTPUT : SingleWrite::SETTING; }
 // Typed candidate to wire fields. Fields of one window are adjacent and in address order.
 Status layout(const SettingsCandidate& c, SettingsField (&fields)[SETTINGS_MAX_FIELDS], uint8_t& count) {
     for (auto& f : fields) f = SettingsField();
@@ -99,6 +120,45 @@ Status layout(const SettingsCandidate& c, SettingsField (&fields)[SETTINGS_MAX_F
         count = 4;
         return Ok();
     }
+    case SettingsKind::INPUTS: {
+        uint16_t f[INPUT_COUNT];
+        for (uint8_t i = 0; i < INPUT_COUNT; ++i) f[i] = static_cast<uint16_t>(c.inputs.functions[i]);
+        if (c.slot || (c.inputs.normallyClosed & ~INPUT_PORTS) || !checkedFunctions(f, inputFunction))
+            return failure(MoveError::INVALID_REQUEST, "TL57 input settings outside the reviewed functions or ports");
+        single(fields[0], INPUT_POLARITY, c.inputs.normallyClosed);
+        for (uint8_t i = 0; i < INPUT_COUNT; ++i) single(fields[1 + i], INPUT_FUNCTION + i, f[i]);
+        count = 1 + INPUT_COUNT;
+        return Ok();
+    }
+    case SettingsKind::INPUT_FILTER:
+        if (c.slot || c.inputFilter > MAX_INPUT_FILTER)
+            return failure(MoveError::INVALID_REQUEST, "TL57 input filter outside 0..1024");
+        single(fields[0], INPUT_FILTER, c.inputFilter);
+        count = 1;
+        return Ok();
+    case SettingsKind::OUTPUTS: {
+        const auto& o = c.outputs;
+        uint16_t f[OUTPUT_COUNT];
+        for (uint8_t i = 0; i < OUTPUT_COUNT; ++i) f[i] = static_cast<uint16_t>(o.functions[i]);
+        if (c.slot || (o.normallyClosed & ~OUTPUT_PORTS) || (o.forced & ~OUTPUT_PORTS) || !checkedFunctions(f, outputFunction))
+            return failure(MoveError::INVALID_REQUEST, "TL57 output settings outside the reviewed functions or ports");
+        for (uint8_t bit = 0; bit < OUTPUT_COUNT; ++bit)
+            if ((o.forced >> bit & 1) && f[0] != OUTPUT_FORCED_FIRST + bit && f[1] != OUTPUT_FORCED_FIRST + bit)
+                return failure(MoveError::INVALID_REQUEST, "TL57 force bit without its output function");
+        // Functions before the force word (TL-USER p. 17 note).
+        single(fields[0], OUTPUT_POLARITY, o.normallyClosed);
+        for (uint8_t i = 0; i < OUTPUT_COUNT; ++i) single(fields[1 + i], OUTPUT_FUNCTION + i, f[i]);
+        single(fields[3], FORCED_OUTPUT, o.forced);
+        count = 4;
+        return Ok();
+    }
+    case SettingsKind::DIRECTION_SCALE:
+        if (c.slot || c.direction.subdivision < MIN_SUBDIVISION || c.direction.subdivision > MAX_SUBDIVISION)
+            return failure(MoveError::INVALID_REQUEST, "TL57 subdivision outside 400..51200");
+        single(fields[0], DIRECTION, c.direction.reversed ? 1 : 0);
+        single(fields[1], SUBDIVISION, c.direction.subdivision);
+        count = 2;
+        return Ok();
     case SettingsKind::NONE: break;
     }
     return failure(MoveError::INVALID_REQUEST, "unknown TL57 settings kind");
@@ -134,7 +194,7 @@ Status build(uint8_t address, const SettingsField* fields, uint8_t count, uint8_
         w.length = buildWriteMultipleRegisters({address, w.reg, 2}, f.desired, w.bytes, sizeof(w.bytes));
     } else {
         w.function = 6; w.count = 1; w.value = f.desired[0];
-        w.length = buildWriteSingleRegister({address, w.reg, w.value, SingleWrite::SETTING}, w.bytes, sizeof(w.bytes));
+        w.length = buildWriteSingleRegister({address, w.reg, w.value, writeKind(w.reg)}, w.bytes, sizeof(w.bytes));
     }
     return w.length ? Ok() : failure(MoveError::INVALID_STATE, "invalid TL57 settings step");
 }
@@ -158,6 +218,40 @@ bool readbackMatches(const SettingsContext& s) {
         if (!std::equal(s.fields[i].desired, s.fields[i].desired + s.fields[i].count, s.fields[i].readback)) return false;
     return true;
 }
+// Contact-type change of port i between the prior and desired words.
+bool flips(const SettingsField& polarity, uint8_t i) { return ((polarity.prior[0] ^ polarity.desired[0]) >> i) & 1; }
+// After the prior read: keep stored bits that name no port, then refuse a
+// change the caller did not declare. Writes have not started.
+SettingsCheck admitPrior(SettingsContext& s) {
+    auto& polarity = s.fields[0];
+    if (s.candidate.kind == SettingsKind::INPUTS) {
+        polarity.desired[0] = static_cast<uint16_t>((polarity.desired[0] & INPUT_PORTS) | (polarity.prior[0] & ~INPUT_PORTS));
+        for (uint8_t i = 0; i < INPUT_COUNT; ++i)
+            if (flips(polarity, i) && (startInput(s.fields[1 + i].prior[0]) || startInput(s.fields[1 + i].desired[0])))
+                return SettingsCheck::TRIGGER_POLARITY;
+        for (uint8_t i = 0; i < INPUT_COUNT && !s.protectedChange; ++i) {
+            const uint16_t before = s.fields[1 + i].prior[0], after = s.fields[1 + i].desired[0];
+            if ((flips(polarity, i) || before != after) && (protectedInput(before) || protectedInput(after)))
+                return SettingsCheck::PROTECTED_CHANGE;
+        }
+    } else if (s.candidate.kind == SettingsKind::OUTPUTS) {
+        polarity.desired[0] = static_cast<uint16_t>((polarity.desired[0] & OUTPUT_PORTS) | (polarity.prior[0] & ~OUTPUT_PORTS));
+        auto& force = s.fields[3];
+        force.desired[0] = static_cast<uint16_t>((force.desired[0] & OUTPUT_PORTS) | (force.prior[0] & ~OUTPUT_PORTS));
+        for (uint8_t i = 0; i < OUTPUT_COUNT && !s.protectedChange; ++i) {
+            const uint16_t before = s.fields[1 + i].prior[0], after = s.fields[1 + i].desired[0];
+            if ((flips(polarity, i) || before != after) && (before == OUTPUT_BRAKE || after == OUTPUT_BRAKE))
+                return SettingsCheck::PROTECTED_CHANGE;
+        }
+        if (force.desired[0] != force.prior[0] && force.desired[0] > OUTPUT_PORTS) return SettingsCheck::RESERVED_BITS;
+    }
+    return SettingsCheck::NONE;
+}
+const char* checkMessage(SettingsCheck check) {
+    return check == SettingsCheck::TRIGGER_POLARITY ? "TL57 contact change on a start input" :
+        check == SettingsCheck::PROTECTED_CHANGE ? "undeclared TL57 protected input or brake change" :
+        "kept TL57 stored bit outside the write domain";
+}
 // Store one checked window, then select the next window, write or result.
 void advanceWindow(SettingsContext& s, const uint16_t* words) {
     uint16_t count = 0;
@@ -178,9 +272,16 @@ void advanceWindow(SettingsContext& s, const uint16_t* words) {
         return;
     }
     s.priorKnown = true;
+    const auto check = s.readOnly ? SettingsCheck::NONE : admitPrior(s);
     for (uint8_t i = 0; i < s.fieldCount && !s.readOnly; ++i) {
         auto& f = s.fields[i];
         f.changed = !std::equal(f.desired, f.desired + f.count, f.prior);
+    }
+    if (check != SettingsCheck::NONE) {
+        s.check = check;
+        finish(s, ActionOutcome::REPLY_ERROR, failure(check == SettingsCheck::RESERVED_BITS ?
+            MoveError::INVALID_REQUEST : MoveError::READINESS, checkMessage(check)));
+        return;
     }
     s.field = nextChanged(s, 0);
     if (s.field < s.fieldCount) s.phase = SettingsPhase::WRITE;
@@ -213,6 +314,8 @@ Status prepareSettings(SettingsContext& output, const SettingsCandidate& candida
     if (!sameReadBinding(inhibition.binding, p.binding) || !sameCandidate(inhibition.candidate, candidate) ||
         inhibition.untilUs < deadline)
         return failure(MoveError::READINESS, "trigger inhibition does not cover this candidate, binding and interval");
+    if (candidate.kind == SettingsKind::OUTPUTS && !p.outputLoadsQualified)
+        return failure(MoveError::READINESS, "TL57 output edit needs qualified loads");
     const uint64_t writeDeadline = std::min(deadline, Detail::saturatingAdd(p.state.earliestUs, p.maximumAgeUs));
     if (writeDeadline <= now) return failure(MoveError::STALE_CONFIGURATION, "expired stationary evidence");
     SettingsField fields[SETTINGS_MAX_FIELDS];
@@ -226,7 +329,7 @@ Status prepareSettings(SettingsContext& output, const SettingsCandidate& candida
     output.binding = p.binding; output.candidate = copy; output.operationId = operationId;
     output.fieldCount = count; std::copy(fields, fields + count, output.fields);
     output.servicedUs = now; output.writeDeadlineUs = writeDeadline; output.deadlineUs = deadline;
-    output.state = ActionState::ACTIVE;
+    output.protectedChange = p.protectedChange; output.state = ActionState::ACTIVE;
     return Ok();
 }
 
@@ -291,7 +394,7 @@ Status advanceSettings(SettingsContext& s, const ActionResponse& response, uint6
         std::size_t n = 0;
         seen.status = work.function == 3 ? parseRegisters(e.frame, e.length, {address, work.reg, work.count}, words, MAX_WINDOW_WORDS, n) :
             work.function == 16 ? parseWriteMultipleRegisters(e.frame, e.length, {address, work.reg, 2}) :
-            parseWriteSingleRegister(e.frame, e.length, {address, work.reg, work.value, SingleWrite::SETTING});
+            parseWriteSingleRegister(e.frame, e.length, {address, work.reg, work.value, writeKind(work.reg)});
     }
     if (seen.write) s.fields[s.field].execution = seen.execution = ActionDetail::writeExecution(seen, confirmed, isDocumentedRejection);
     s.servicedUs = now;
@@ -400,6 +503,60 @@ Status getSoftLimits(const SettingsContext& s, SoftLimits& output) noexcept {
     value.enabled = enabled != 0;
     output = value;
     return Ok();
+}
+
+Status getInputSettings(const SettingsContext& s, InputSettings& output) noexcept {
+    const auto ok = published(s, SettingsKind::INPUTS);
+    if (!ok) return ok;
+    uint16_t f[INPUT_COUNT];
+    for (uint8_t i = 0; i < INPUT_COUNT; ++i) f[i] = observed(s, 1 + i)[0];
+    if (!checkedFunctions(f, inputFunction))
+        return failure(MoveError::INVALID_REQUEST, "TL57 input function outside the reviewed set", Err::ILLEGAL_VALUE);
+    output.normallyClosed = static_cast<uint8_t>(observed(s, 0)[0] & INPUT_PORTS);
+    for (uint8_t i = 0; i < INPUT_COUNT; ++i) output.functions[i] = static_cast<InputFunction>(f[i]);
+    return Ok();
+}
+
+Status getInputFilter(const SettingsContext& s, uint16_t& coefficient) noexcept {
+    const auto ok = published(s, SettingsKind::INPUT_FILTER);
+    if (!ok) return ok;
+    if (observed(s, 0)[0] > MAX_INPUT_FILTER)
+        return failure(MoveError::INVALID_REQUEST, "TL57 input filter outside 0..1024", Err::ILLEGAL_VALUE);
+    coefficient = observed(s, 0)[0];
+    return Ok();
+}
+
+Status getOutputSettings(const SettingsContext& s, OutputSettings& output) noexcept {
+    const auto ok = published(s, SettingsKind::OUTPUTS);
+    if (!ok) return ok;
+    uint16_t f[OUTPUT_COUNT];
+    for (uint8_t i = 0; i < OUTPUT_COUNT; ++i) f[i] = observed(s, 1 + i)[0];
+    const uint16_t forced = observed(s, 3)[0];
+    if (!checkedFunctions(f, outputFunction) || forced > OUTPUT_PORTS)
+        return failure(MoveError::INVALID_REQUEST, "TL57 output word outside the reviewed set", Err::ILLEGAL_VALUE);
+    output.normallyClosed = static_cast<uint8_t>(observed(s, 0)[0] & OUTPUT_PORTS);
+    for (uint8_t i = 0; i < OUTPUT_COUNT; ++i) output.functions[i] = static_cast<OutputFunction>(f[i]);
+    output.forced = static_cast<uint8_t>(forced);
+    return Ok();
+}
+
+Status getDirectionScale(const SettingsContext& s, DirectionScale& output) noexcept {
+    const auto ok = published(s, SettingsKind::DIRECTION_SCALE);
+    if (!ok) return ok;
+    const uint16_t direction = observed(s, 0)[0], subdivision = observed(s, 1)[0];
+    if (direction > 1 || subdivision < MIN_SUBDIVISION || subdivision > MAX_SUBDIVISION)
+        return failure(MoveError::INVALID_REQUEST, "TL57 direction or subdivision outside its domain", Err::ILLEGAL_VALUE);
+    output.reversed = direction != 0;
+    output.subdivision = subdivision;
+    return Ok();
+}
+
+bool referenceMayHaveChanged(const SettingsContext& s) noexcept {
+    if (s.candidate.kind != SettingsKind::DIRECTION_SCALE) return false;
+    for (uint8_t i = 0; i < s.fieldCount; ++i)
+        if (s.fields[i].execution == ActionExecution::ACKNOWLEDGED || s.fields[i].execution == ActionExecution::UNKNOWN)
+            return true;
+    return false;
 }
 
 Status getPathArming(const ConfigurationObservation& config, PathArming& output) noexcept {

@@ -2,6 +2,7 @@
 // These helpers run in the same standalone owner task as ESS and LC57BK.
 // TL57 command words (docs/reference/14_lichuan_tl57_rs485.md).
 constexpr uint16_t TL57_CONTROL_WORD = 0x004E, TL57_AUXILIARY_COMMAND = 0x004F, TL57_CONTROL_JOG = 0x0008;
+constexpr uint16_t TL57_FORCED_OUTPUT = 0x001F; // The only OUTPUT-class FC06 word.
 // LC57BK factory restore trigger and stored node address.
 constexpr uint16_t LC57_FACTORY_RESTORE = 0x03F1, LC57_NODE_ADDRESS = 0x0036;
 
@@ -293,8 +294,8 @@ MotorControlRS::Status nextWire(const Context& sequence, uint64_t now, TL57::Pre
 template<class Context>
 Rtu::BusAdmission queueTl57(App& a, const Context& sequence, const TL57::PreparedMove& work,
         const HostTiming& timing, uint64_t now, Rtu::RequestId& id) {
-    const auto kind = work.reg == TL57_CONTROL_WORD || work.reg == TL57_AUXILIARY_COMMAND ?
-        TL57::SingleWrite::ACTION : TL57::SingleWrite::SETTING;
+    const auto kind = work.reg == TL57_CONTROL_WORD || work.reg == TL57_AUXILIARY_COMMAND ? TL57::SingleWrite::ACTION :
+        work.reg == TL57_FORCED_OUTPUT ? TL57::SingleWrite::OUTPUT : TL57::SingleWrite::SETTING;
     return admitProfileWireStep(a, wireBinding(sequence).target, work.function, work.reg, work.count, work.value,
         work.bytes, work.length, timing, sequence.deadlineUs, dispatchDeadline(sequence), now, id,
         urgent(sequence), 0, MotorControlRS::DriveProfile::LICHUAN_TL57, TL57_PRODUCER, Rtu::tl57Validator(kind));
@@ -480,6 +481,7 @@ Probe::Action startTl57Settings(void* ctx, uint32_t command, uint8_t address, co
     // The required CLI declaration covers this exact candidate through readback.
     facts.inhibition.binding = facts.binding; facts.inhibition.candidate = cli.candidate;
     facts.inhibition.untilUs = UINT64_MAX;
+    facts.protectedChange = cli.protectedChange; facts.outputLoadsQualified = cli.loadsQualified;
     return admitTl57Settings(a, command, target, cli.candidate, &facts, false, operation);
 }
 

@@ -471,7 +471,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 27, "NOT_STARTED": 15, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 34, "NOT_STARTED": 8, "UNRESOLVED": 5, "UNSUPPORTED": 3})
         paths = {o["id"]: o for o in self.ledger["operations"] if o["stage"] == "07"}
         installed = {k: ("IMPLEMENTED", "NOT_TESTED", "test/tl57_settings_test.cpp") for k in
                      ("path_policy", "position_slots", "speed_slots", "position_di_start", "speed_di_start")}
@@ -479,6 +479,18 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
                          dict(installed, polarity_trigger=("UNRESOLVED", "NOT_TESTED", None),
                               direct_serial_path=("UNSUPPORTED", "NOT_TESTED", None)))
         for operation in (paths[k] for k in installed):
+            with self.subTest(operation=operation["id"]), patch.dict(operation, hardware="PASS"):
+                with self.assertRaises(ValueError):
+                    self.check(self.ledger)
+        io = {o["id"]: o for o in self.ledger["operations"] if o["stage"] == "09"}
+        settings = {k: ("IMPLEMENTED", "NOT_TESTED", "test/tl57_settings_test.cpp") for k in
+                    ("input_polarity", "input_functions", "input_filter", "output_polarity", "output_function",
+                     "forced_output", "direction_scale")}
+        self.assertEqual({k: (o["availability"], o["hardware"], o.get("api", {}).get("test")) for k, o in io.items()},
+                         dict(settings, torque_control=("UNSUPPORTED", "NOT_TESTED", None),
+                              **{k: ("UNRESOLVED", "NOT_TESTED", None) for k in
+                                 ("factory_loop_mode", "factory_encoder_current_hold", "factory_filters_gains")}))
+        for operation in (io[k] for k in settings):
             with self.subTest(operation=operation["id"]), patch.dict(operation, hardware="PASS"):
                 with self.assertRaises(ValueError):
                     self.check(self.ledger)
@@ -517,6 +529,21 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fixture"):
                 self.check(self.ledger)
 
+    def test_tl57_factory_words_keep_individual_guards(self):
+        factory = next(o for o in self.ledger["operations"] if o["id"] == "factory_filters_gains")
+        guards = dict(factory["guards"])
+        guards.pop("0x0117")
+        output = next(o for o in self.ledger["operations"] if o["id"] == "forced_output")
+        for item, update in ((factory, {"guards": guards}), (factory, {"guards": dict(factory["guards"], **{"0x0117": " "})}),
+                             (output, {"guards": {"0x001F": "not a factory word"}})):
+            with self.subTest(operation=item["id"]), patch.dict(item, update):
+                with self.assertRaisesRegex(ValueError, "guards"):
+                    self.check(self.ledger)
+        with patch.dict(factory):
+            del factory["guards"]
+            with self.assertRaisesRegex(ValueError, "guards"):
+                self.check(self.ledger)
+
     def test_tl57_installed_functions_require_matching_ledger(self):
         header = tl57_operations.ROOT / tl57_operations.CODEC_HEADER
         read_text = Path.read_text
@@ -534,7 +561,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
                 self.check(self.ledger)
 
     def test_tl57_configuration_observations_do_not_claim_setters(self):
-        controls = next(o for o in self.ledger["operations"] if o["id"] == "direction_scale")
+        controls = next(o for o in self.ledger["operations"] if o["id"] == "software_serial")
         for update in ({"observation": None}, {"implementation": "IMPLEMENTED"}):
             with patch.dict(controls, update), self.assertRaises(ValueError):
                 self.check(self.ledger)

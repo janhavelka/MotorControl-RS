@@ -1041,6 +1041,119 @@ void homeRoutes(bool cli, bool print) {
         assert(!tl57Record(*app,id));
     } else assert(acknowledgeTl57HomeDelivery(id) && releaseOperation(id));
 }
+// Inputs, outputs and direction through the settings context; no path, home or save command.
+void ioRoutes(bool cli, bool print) {
+    auto v=moveInput(); uint32_t id=0;
+    TL57::SettingsCandidate c;
+    c.kind=TL57::SettingsKind::INPUTS; c.inputs.functions[3]=TL57::InputFunction::SELECT_0;
+    if (cli) {
+        command("@500 tl57 io help"); contains("loads-qualified");
+        command("@501 tl57 io inputs 32 1 2 3 14 0 triggers-inhibited 2"); contains("invalid_io_parameters");
+        command("@502 tl57 io inputs 0 1 2 3 7 0 triggers-inhibited 2"); contains("invalid_io_parameters");
+        command("@503 tl57 io inputs 0 1 1 3 14 0 triggers-inhibited 2"); contains("invalid_io_parameters");
+        command("@504 tl57 io outputs 0 1 11 0 loads-qualified triggers-inhibited 2"); contains("invalid_io_parameters");
+        command("@505 tl57 io outputs 0 1 10 2 triggers-inhibited 2"); contains("qualification_required");
+        command("@506 tl57 io filter 1025 triggers-inhibited 2"); contains("invalid_io_parameters");
+        command("@507 tl57 io dip 2"); contains("invalid_kind");
+        command("@508 tl57 io inputs 0 1 2 3 14 0 2"); contains("qualification_required");
+        command("@509 tl57 direction sideways 1000 triggers-inhibited 2"); contains("invalid_direction_parameters");
+        command("@510 tl57 direction normal 399 triggers-inhibited 2"); contains("invalid_direction_parameters");
+        command("@511 tl57 direction help"); contains("400..51200");
+        assert(hardware.writes==1);
+        command("@512 tl57 io inputs 0 1 2 3 14 0 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    otherKindsRefuse(id, K_SETTINGS);
+    readReply(1,0x10,6,{0xE0,1,2,3,0,0});
+    writeFrame(2,2,0x14,14); actionReply(hardware.tx);
+    readReply(3,0x10,6,{0xE0,1,2,3,14,0});
+    auto r=finishSettings(id);
+    TL57::InputSettings inputs;
+    assert(TL57::settingsEffect(r.settings)==TL57::SettingsEffect::VERIFIED && TL57::getInputSettings(r.settings,inputs) &&
+        inputs.functions[3]==TL57::InputFunction::SELECT_0 && inputs.normallyClosed==0 && hardware.writes==4);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"settings_kind\":\"inputs\""); contains("\"functions\":[1,2,3,14,0]"); printOutput(print);
+        command("@513 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // Removing the origin function needs a declaration; the edit stops after the prior read.
+    v=moveInput(); c.inputs.functions[0]=TL57::InputFunction::UNASSIGNED;
+    if (cli) {
+        command("@514 tl57 io inputs 0 0 2 3 14 0 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    readReply(1,0x10,6,{0,1,2,3,14,0});
+    r=finishSettings(id);
+    assert(r.settings.check==TL57::SettingsCheck::PROTECTED_CHANGE && r.settings.state==ActionState::FAILED &&
+        TL57::settingsEffect(r.settings)==TL57::SettingsEffect::NOT_WRITTEN && hardware.writes==2);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"check\":\"protected_change\""); printOutput(print);
+        command("@515 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // Outputs: the function before the force word, which is an FC06 output write.
+    v=moveInput(); c=TL57::SettingsCandidate();
+    c.kind=TL57::SettingsKind::OUTPUTS; c.outputs.functions[1]=TL57::OutputFunction::FORCED_2; c.outputs.forced=2;
+    if (cli) {
+        command("@516 tl57 io outputs 0 1 10 2 loads-qualified triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        auto facts=pathFacts(v,c); facts.outputLoadsQualified=true;
+        assert(submitTl57Settings(v.target,c,facts,id));
+    }
+    readReply(1,0x1B,3,{0,1,0});
+    readReply(2,0x1F,1,{0});
+    writeFrame(3,2,0x1D,10); actionReply(hardware.tx);
+    writeFrame(4,2,0x1F,2); actionReply(hardware.tx);
+    readReply(5,0x1B,3,{0,1,10});
+    readReply(6,0x1F,1,{2});
+    r=finishSettings(id);
+    TL57::OutputSettings outputs;
+    assert(TL57::settingsEffect(r.settings)==TL57::SettingsEffect::VERIFIED && TL57::getOutputSettings(r.settings,outputs) &&
+        outputs.forced==2 && outputs.functions[1]==TL57::OutputFunction::FORCED_2 && hardware.writes==7);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"settings_kind\":\"outputs\""); contains("\"forced\":2"); printOutput(print);
+        command("@517 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // Direction: a written change may move the reference; the coordinate generation expires.
+    v=moveInput(); c=TL57::SettingsCandidate();
+    c.kind=TL57::SettingsKind::DIRECTION_SCALE; c.direction.reversed=true;
+    if (cli) {
+        command("@518 tl57 direction reversed 1000 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    readReply(1,0x22,2,{0,1000});
+    writeFrame(2,2,0x22,1); actionReply(hardware.tx);
+    readReply(3,0x22,2,{1,1000});
+    r=finishSettings(id);
+    Tl57ProbeTarget current;
+    assert(TL57::settingsEffect(r.settings)==TL57::SettingsEffect::VERIFIED && TL57::referenceMayHaveChanged(r.settings) &&
+        inspectTl57ProbeTarget(2,current) && current.coordinateGeneration!=v.target.coordinateGeneration && hardware.writes==4);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"reference_may_have_changed\":true"); printOutput(print);
+        command("@519 release "+std::to_string(id)); printOutput(print);
+        command("@520 tl57 direction read 2"); contains("accepted"); printOutput(print);
+        id=app->latestOperationId;
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        assert(submitTl57SettingsRead(current,TL57::SettingsKind::DIRECTION_SCALE,0,id));
+    }
+    readReply(4,0x22,2,{1,1000});
+    r=finishSettings(id);
+    TL57::DirectionScale direction;
+    assert(r.settings.readOnly && TL57::getDirectionScale(r.settings,direction) && direction.reversed &&
+        direction.subdivision==1000 && !TL57::referenceMayHaveChanged(r.settings) && hardware.writes==5);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"subdivision\":1000"); printOutput(print);
+        command("@521 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+}
 // Switched homes: a stale homed bit, stop at each phase, a lost start and a refused check.
 void switchedHome() {
     // Completion needs a fresh homed indication; the reserved axis waits for a stop.
@@ -1058,6 +1171,10 @@ void switchedHome() {
     AxisReference unused;
     assert(!TL57::getHomeReference(r.home,r.referenceGeneration,r.home.servicedUs,0,unused));
     assert(tl57Record(*app,id)->axisReserved && acknowledgeTl57HomeDelivery(id) && !releaseOperation(id));
+    // Input and direction edits wait for the stop; nothing is sent.
+    command("@600 tl57 io inputs 0 0 2 3 0 0 protected-change triggers-inhibited 2"); contains("axis_conflict");
+    command("@601 tl57 direction reversed 1000 triggers-inhibited 2"); contains("axis_conflict");
+    assert(hardware.writes==8);
     uint32_t stop=submitAction(actionRequest(ActionKind::STOP,true));
     writeFrame(8,2,78,64); actionReply(hardware.tx);
     readReply(9,4,7,{1,0,0,0,0,0,0});
@@ -1120,6 +1237,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--jog-transcript") { jogRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--path-transcript") { pathRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--home-transcript") { homeRoutes(true,true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--io-transcript") { ioRoutes(true,true); return 0; }
     for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
     jogRoutes(true,false);
     interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
@@ -1130,6 +1248,7 @@ int main(int argc, char** argv) {
     interruptPath();
     homeRoutes(false,false); homeRoutes(true,false);
     switchedHome();
+    ioRoutes(false,false); ioRoutes(true,false);
     actionRoutes(false, false);
     actionRoutes(true, false);
     stopInterruption();

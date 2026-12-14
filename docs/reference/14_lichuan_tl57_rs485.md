@@ -2,9 +2,10 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Stages 01-08 are software complete (codecs, probe, reads, actions, finite
+**Stages 01-09 are software complete (codecs, probe, reads, actions, finite
 positioning, finite JOG and velocity, stored path configuration, homing and
-soft limits); stages 09-12 are not started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
+soft limits, I/O, direction and subdivision settings); stages 10-12 are not
+started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The
@@ -491,6 +492,56 @@ a moving method may have started, the axis stays reserved until a later state
 shows completion or a separate stop settles it. A timeout or cancel does not
 stop the drive.
 
+I/O, direction and subdivision (stage 09) add four settings kinds to the same
+context. `INPUTS` reads `0x0010/6` and writes each changed word with FC06.
+DI0..DI4 take functions 0..6 and 9..17 only; 7, 8 and 18+ are refused before
+TX, as are contact bits 5..7 (DI5/6 do not exist). A nonzero function may sit
+on one input only (host policy). Function 0 is the documented no-function
+value; it says nothing about wiring. Stored contact bits 5..15 are written back
+unchanged. `INPUT_FILTER` writes the raw `0x001A` coefficient 0..1024; its time
+unit is not documented. `OUTPUTS` reads `0x001B/3` and `0x001F/1` (`0x001E` is a
+gap) and writes polarity and functions before the force word. DO0/DO1 take the
+host whitelist 0..5, 9, 10; function 11 has no force bit and is refused. A
+force bit needs its function (9 for bit 0, 10 for bit 1) on an output in the
+same candidate. `0x001F` is written in the OUTPUT class, values 0..3; a stored
+bit 2 is kept and a write that would carry it is refused. Page 8 reads force 0
+open / 1 closed, p. 17 NO/NC; both stay recorded. `DIRECTION_SCALE` reads
+`0x0022/2`: 0 default or 1 reversed, and 400..51200 pulses per revolution.
+
+The prior read decides what may be written. A contact change on an input whose
+stored or new function is 9..13 (JOG, home, path start) is refused
+(`TRIGGER_POLARITY`): polarity is not a trigger API, even when declared. Moving,
+removing or inverting functions 1..6 (origin, limits, release, stop, forced
+stop) or a brake output (function 5) needs the caller's `protectedChange`
+declaration; otherwise the edit stops before any write (`PROTECTED_CHANGE`).
+Every output edit needs `outputLoadsQualified`. The application refuses any
+settings edit while a home, move or other edit holds the axis, and every TL57
+write expires its configuration and coordinate generation. A direction or
+subdivision write that may have executed sets `referenceMayHaveChanged`:
+prepared moves, stored targets, soft limits and homed references were in the
+old direction or scale. No edit saves. The limit stop `0x0024` stays in
+`SOFT_LIMITS`, its only writer. Loop mode is never written.
+
+The manufacturer words have no setter; the codec gives them no write class.
+`getFactoryWords` names the raw words of a configuration snapshot. Each stays
+guarded in the operation ledger with its missing evidence:
+
+| Word | Name | Missing evidence |
+| --- | --- | --- |
+| `0x0100` | Loop mode (1 open, 2 closed) | Write admission, encoder support, restart activation |
+| `0x0101` | Encoder resolution | Unit; whether it must match the fitted encoder |
+| `0x0102` | Maximum effective current (mA) | Safe range for the fitted motor, activation |
+| `0x0103..05` | Closed-loop, base and open-loop current ratios | Ratio base, scale, range |
+| `0x0106/07` | Holding-current ratio, holding time | Base, scale, time unit, range; names only |
+| `0x0108` | Gap | Not a register |
+| `0x0109`, `0x010D` | Low-pass and mean filter | Unit, range |
+| `0x010A` | Following-error threshold | Unit (pulses or counts), range; name only |
+| `0x010B/0C` | In-position threshold and time | Units, range; names only |
+| `0x010E..11` | Current-loop gain ratio, Kp, Ki, Kc | Scale, stable range; tuning fixture |
+| `0x0112..16` | Speed Kp1/Kv1, node 1, Kp2/Kv2 | Scale, unit, stable range; tuning fixture |
+| `0x0117` | Speed node 2 | p. 23 text repeats node 1; meaning, unit, range |
+| `0x0118/19` | Velocity feedforward, position integral | Scale, range |
+
 ## Questions for a future TL57 fixture
 
 These questions are qualification work, not blanket gates on software. Stage 12
@@ -513,3 +564,10 @@ moves. I/O, JOG and restart experiments need their applicable fixture and scope.
     creep with real switches; repeated or busy home starts.
 13. Soft-limit effect after homing, whether `0x0024` governs soft limits, and
     survival of homing and limit settings over restart.
+14. Input functions 4, 5, 6, 9, 10 and 11 with real wiring: edge or level,
+    release behavior, and what a duplicate assignment does.
+15. The `0x001A` filter unit and debounce effect.
+16. Output functions with real loads, including brake release; the force-bit
+    sense (p. 8 open/closed against p. 17 NO/NC) and what stored bit 2 means.
+17. When a direction or subdivision write takes effect, its effect on limits
+    and homing, and the SW1..4 subdivision clue.

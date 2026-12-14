@@ -131,6 +131,25 @@ struct ConfigurationObservation : ObservationHeader {
     LoopMode configuredLoop = LoopMode::UNKNOWN;
     uint16_t factory0100[8] = {}, factory0109[17] = {}; ///< Raw, including loop word and encoder setting.
 };
+/** Manufacturer words 0x0100..0x0107 and 0x0109..0x0119 by their TL-USER
+ * pp. 22-23 names. Every value is raw: the pages give no unit (except mA for
+ * maxCurrentMa), domain, scale or activation rule, and names do not resolve
+ * them. 0x0108 is an undocumented gap and is never read. The 0x0117 entry is
+ * described as "speed node 1" in the source, a conflict kept here as
+ * speedNode2. Only loopMode has a documented domain (1 open, 2 closed,
+ * restart required; see configuredLoop). No setter exists for any of them.
+ */
+struct FactoryWords {
+    uint16_t loopMode = 0, encoderResolution = 0, maxCurrentMa = 0;        // 0x0100..0x0102
+    uint16_t closedLoopCurrentRatio = 0, baseCurrentRatio = 0;              // 0x0103, 0x0104
+    uint16_t openLoopCurrentRatio = 0, holdingCurrentRatio = 0, holdingTime = 0; // 0x0105..0x0107
+    uint16_t lowPassFilter = 0, followingErrorThreshold = 0;                // 0x0109, 0x010A
+    uint16_t inPositionThreshold = 0, inPositionTime = 0, meanFilter = 0;   // 0x010B..0x010D
+    uint16_t currentLoopGainRatio = 0, currentKp = 0, currentKi = 0, currentKc = 0; // 0x010E..0x0111
+    uint16_t speedKp1 = 0, speedKv1 = 0, speedNode1 = 0;                    // 0x0112..0x0114
+    uint16_t speedKp2 = 0, speedKv2 = 0, speedNode2 = 0;                    // 0x0115..0x0117
+    uint16_t velocityFeedforward = 0, positionIntegral = 0;                 // 0x0118, 0x0119
+};
 
 bool sameReadBinding(const ReadBinding&, const ReadBinding&) noexcept;
 /** Prepare and yield only checked FC03 windows. Outputs stay unchanged on failure. */
@@ -145,6 +164,8 @@ Status advanceRead(ReadContext&, const ReadResponse&, uint64_t nowUs) noexcept;
 Status getVersions(const ReadContext&, VersionObservation&) noexcept;
 Status getState(const ReadContext&, StateObservation&) noexcept;
 Status getConfiguration(const ReadContext&, ConfigurationObservation&) noexcept;
+/** Name the raw manufacturer words of a completed configuration observation. */
+Status getFactoryWords(const ConfigurationObservation&, FactoryWords&) noexcept;
 /** Fresh native stationary evidence, aged from the earliest acquisition bound.
  * Supply a positive application age budget and the current binding. Revoke
  * after possible motion. This evidence confers no external-trigger inhibition.

@@ -250,6 +250,42 @@ def home_transcript(executable):
     return settings, homes
 
 
+def io_transcript(executable):
+    console = bench.Console(None, clock=lambda: 0)
+    lines = subprocess.check_output([executable, "--io-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    settings = []
+    for item in events:
+        assert item["profile"] == bench.tl57.PROFILE
+        if "settings_kind" not in item:
+            continue
+        console._check_operation_payload(item, None, pending=item["pending"])
+        if item["type"] == "tl57_settings":
+            settings.append(item)
+    assert [(t["command"], t["settings_kind"], t["read_only"], t["effect"], t["check"]) for t in settings] == [
+        ("tl57-io", "inputs", False, "verified", "none"), ("tl57-io", "inputs", False, "not_written", "protected_change"),
+        ("tl57-io", "outputs", False, "verified", "none"), ("tl57-direction", "direction", False, "verified", "none"),
+        ("tl57-direction", "direction", True, "not_written", "none")]
+    inputs, refused, outputs, direction, read = settings
+    assert inputs["functions"] == [1, 2, 3, 14, 0] and inputs["fields"][0]["desired"] == [0xE0]
+    assert [s["function"] for s in refused["steps"]] == [3] and not refused["value_known"]
+    assert [(s["function"], s["reg"]) for s in outputs["steps"]] == [(3, 0x1B), (3, 0x1F), (6, 0x1D), (6, 0x1F), (3, 0x1B), (3, 0x1F)]
+    assert outputs["forced"] == 2 and outputs["functions"] == [1, 10]
+    assert direction["reference_may_have_changed"] and direction["reversed"] is True
+    assert not read["reference_may_have_changed"] and read["subdivision"] == 1000
+    assert all(s["reg"] not in (78, 79) for t in settings for s in t["steps"])
+    for forged in (dict(refused, check="none"), dict(read, check="trigger_polarity"), dict(direction, reference_may_have_changed=False),
+                   dict(outputs, forced=3), dict(inputs, functions=[1, 2, 3, 7, 0]), dict(inputs, settings_kind="outputs"),
+                   dict(outputs, steps=outputs["steps"][:2] + outputs["steps"][3:])):
+        try:
+            bench.tl57.check_path(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("invalid TL57 I/O or direction evidence accepted")
+    return settings
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
@@ -258,3 +294,4 @@ if __name__ == "__main__":
     assert move_transcript(sys.argv[1]) == move_transcript(sys.argv[2])
     assert path_transcript(sys.argv[1]) == path_transcript(sys.argv[2])
     assert home_transcript(sys.argv[1]) == home_transcript(sys.argv[2])
+    assert io_transcript(sys.argv[1]) == io_transcript(sys.argv[2])

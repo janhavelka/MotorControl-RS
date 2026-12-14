@@ -1,6 +1,6 @@
 # 08 — Implement homing and soft limits with explicit references
 
-Follow the [execution contract](execution_contract.md). Depends on stages 04/05/07.
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stages 04/05/07.
 Review TL-USER pp. 13-18 and its path diagrams, not just numeric method names.
 
 1. Support only documented methods 17, 18, 24, 29, 35 at 0x0040. Define search/creep rpm,

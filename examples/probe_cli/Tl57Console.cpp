@@ -77,9 +77,34 @@ const char* settingsKind(Tl::SettingsKind kind) {
     case Tl::SettingsKind::SPEED_SLOT: return "speed";
     case Tl::SettingsKind::HOMING: return "homing";
     case Tl::SettingsKind::SOFT_LIMITS: return "soft_limits";
+    case Tl::SettingsKind::INPUTS: return "inputs";
+    case Tl::SettingsKind::INPUT_FILTER: return "input_filter";
+    case Tl::SettingsKind::OUTPUTS: return "outputs";
+    case Tl::SettingsKind::DIRECTION_SCALE: return "direction";
     case Tl::SettingsKind::NONE: break;
     }
     return "none";
+}
+
+const char* settingsCheck(Tl::SettingsCheck check) {
+    switch (check) {
+    case Tl::SettingsCheck::NONE: return "none";
+    case Tl::SettingsCheck::TRIGGER_POLARITY: return "trigger_polarity";
+    case Tl::SettingsCheck::PROTECTED_CHANGE: return "protected_change";
+    case Tl::SettingsCheck::RESERVED_BITS: return "reserved_bits";
+    }
+    return "unknown";
+}
+
+// Console command of a settings kind: stored paths, homing, limits, I/O or direction.
+const char* settingsCommand(Tl::SettingsKind kind) {
+    switch (kind) {
+    case Tl::SettingsKind::HOMING: return "tl57-home";
+    case Tl::SettingsKind::SOFT_LIMITS: return "tl57-limits";
+    case Tl::SettingsKind::INPUTS: case Tl::SettingsKind::INPUT_FILTER: case Tl::SettingsKind::OUTPUTS: return "tl57-io";
+    case Tl::SettingsKind::DIRECTION_SCALE: return "tl57-direction";
+    default: return "tl57-path";
+    }
 }
 
 const char* settingsEffect(Tl::SettingsEffect effect) {
@@ -182,6 +207,24 @@ bool formatSettingsValue(char* out, std::size_t capacity, std::size_t& used, con
             limits.stop == Tl::LimitStop::EMERGENCY_STOP ? "emergency" : "stop", boolean(limits.enabled),
             static_cast<long>(limits.positive), static_cast<long>(limits.negative),
             boolean(limits.positive >= limits.negative));
+    Tl::InputSettings inputs;
+    Tl::OutputSettings outputs;
+    Tl::DirectionScale direction;
+    uint16_t filter = 0;
+    if (s.candidate.kind == Tl::SettingsKind::INPUTS && Tl::getInputSettings(s, inputs))
+        return append(out, capacity, used, ",\"value_known\":true,\"normally_closed\":%u,\"functions\":[%u,%u,%u,%u,%u]",
+            inputs.normallyClosed, static_cast<unsigned>(inputs.functions[0]), static_cast<unsigned>(inputs.functions[1]),
+            static_cast<unsigned>(inputs.functions[2]), static_cast<unsigned>(inputs.functions[3]),
+            static_cast<unsigned>(inputs.functions[4]));
+    if (s.candidate.kind == Tl::SettingsKind::INPUT_FILTER && Tl::getInputFilter(s, filter))
+        return append(out, capacity, used, ",\"value_known\":true,\"filter\":%u", filter);
+    if (s.candidate.kind == Tl::SettingsKind::OUTPUTS && Tl::getOutputSettings(s, outputs))
+        return append(out, capacity, used, ",\"value_known\":true,\"normally_closed\":%u,\"functions\":[%u,%u],\"forced\":%u",
+            outputs.normallyClosed, static_cast<unsigned>(outputs.functions[0]), static_cast<unsigned>(outputs.functions[1]),
+            outputs.forced);
+    if (s.candidate.kind == Tl::SettingsKind::DIRECTION_SCALE && Tl::getDirectionScale(s, direction))
+        return append(out, capacity, used, ",\"value_known\":true,\"reversed\":%s,\"subdivision\":%u",
+            boolean(direction.reversed), direction.subdivision);
     return append(out, capacity, used, ",\"value_known\":false");
 }
 
@@ -234,6 +277,8 @@ void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     if (count && !std::strcmp(args[0], "path")) { tl57PathRoute(id, args, count); return; }
     if (count && !std::strcmp(args[0], "home")) { tl57HomeRoute(id, args, count); return; }
     if (count && !std::strcmp(args[0], "limits")) { tl57LimitsRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "io")) { tl57IoRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "direction")) { tl57DirectionRoute(id, args, count); return; }
     if (count && (stop || !std::strcmp(args[0], "enable") || !std::strcmp(args[0], "release") ||
         !std::strcmp(args[0], "clear-alarm") || !std::strcmp(args[0], "clear-position"))) {
         tl57ActionRoute(id, args, count);
@@ -672,6 +717,91 @@ void Console::tl57LimitsRoute(uint32_t id, char** args, std::size_t count) noexc
     tl57SettingsStart(id,name,cli,args,count,5);
 }
 
+void Console::tl57IoRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-io";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-io\",\"ok\":true,"
+            "\"usage\":\"tl57 io read inputs|filter|outputs [ADDRESS]; "
+            "tl57 io inputs NC_MASK F0 F1 F2 F3 F4 [protected-change] triggers-inhibited [ADDRESS]; "
+            "tl57 io filter COEFFICIENT triggers-inhibited [ADDRESS]; "
+            "tl57 io outputs NC_MASK F0 F1 FORCE_MASK [protected-change] loads-qualified triggers-inhibited [ADDRESS]. "
+            "Inputs DI0..DI4: functions 0..6, 9..17. Outputs DO0/DO1: functions 0..5, 9, 10. "
+            "No edit triggers motion or saves.\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    Tl57SettingsCommand cli;
+    auto& c = cli.candidate;
+    cli.readOnly = count > 1 && !std::strcmp(args[1],"read");
+    std::size_t next = cli.readOnly ? 2 : 1;
+    const char* kind = count > next ? args[next++] : "";
+    uint32_t value[Tl::INPUT_COUNT + 1] = {};
+    std::size_t words = 0;
+    if (!std::strcmp(kind,"inputs")) { c.kind = Tl::SettingsKind::INPUTS; words = Tl::INPUT_COUNT + 1; }
+    else if (!std::strcmp(kind,"filter")) { c.kind = Tl::SettingsKind::INPUT_FILTER; words = 1; }
+    else if (!std::strcmp(kind,"outputs")) { c.kind = Tl::SettingsKind::OUTPUTS; words = Tl::OUTPUT_COUNT + 2; }
+    else { error(id,name,"invalid_kind",TL57_PROFILE_ID); return; }
+    if (!cli.readOnly) {
+        bool valid = count >= next + words;
+        for (std::size_t i = 0; valid && i < words; ++i)
+            valid = ConsoleNumbers::number(args[next+i],value[i]) && value[i] <= UINT16_MAX;
+        if (valid && c.kind == Tl::SettingsKind::INPUTS) {
+            valid = value[0] <= UINT8_MAX;
+            c.inputs.normallyClosed = static_cast<uint8_t>(value[0]);
+            for (uint8_t i = 0; i < Tl::INPUT_COUNT; ++i) {
+                valid = valid && value[1+i] <= UINT8_MAX;
+                c.inputs.functions[i] = static_cast<Tl::InputFunction>(value[1+i]);
+            }
+        } else if (valid && c.kind == Tl::SettingsKind::OUTPUTS) {
+            valid = value[0] <= UINT8_MAX && value[3] <= UINT8_MAX;
+            c.outputs.normallyClosed = static_cast<uint8_t>(value[0]); c.outputs.forced = static_cast<uint8_t>(value[3]);
+            for (uint8_t i = 0; i < Tl::OUTPUT_COUNT; ++i) {
+                valid = valid && value[1+i] <= UINT8_MAX;
+                c.outputs.functions[i] = static_cast<Tl::OutputFunction>(value[1+i]);
+            }
+        } else if (valid) c.inputFilter = static_cast<uint16_t>(value[0]);
+        if (!valid || !Tl::checkSettings(c)) { error(id,name,"invalid_io_parameters",TL57_PROFILE_ID); return; }
+        next += words;
+        if (c.kind != Tl::SettingsKind::INPUT_FILTER && count > next && !std::strcmp(args[next],"protected-change")) {
+            cli.protectedChange = true; ++next;
+        }
+        if (c.kind == Tl::SettingsKind::OUTPUTS) {
+            if (count <= next || std::strcmp(args[next++],"loads-qualified")) {
+                error(id,name,"qualification_required",TL57_PROFILE_ID); return;
+            }
+            cli.loadsQualified = true;
+        }
+    }
+    tl57SettingsStart(id,name,cli,args,count,next);
+}
+
+void Console::tl57DirectionRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-direction";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-direction\",\"ok\":true,"
+            "\"usage\":\"tl57 direction read [ADDRESS]; "
+            "tl57 direction normal|reversed SUBDIVISION triggers-inhibited [ADDRESS]. "
+            "SUBDIVISION is 400..51200 pulses per motor revolution. A change expires prepared moves and references.\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    Tl57SettingsCommand cli;
+    auto& c = cli.candidate;
+    c.kind = Tl::SettingsKind::DIRECTION_SCALE;
+    if (count > 1 && !std::strcmp(args[1],"read")) { cli.readOnly = true; tl57SettingsStart(id,name,cli,args,count,2); return; }
+    uint32_t subdivision = 0;
+    const bool valid = count >= 3 && (!std::strcmp(args[1],"normal") || !std::strcmp(args[1],"reversed")) &&
+        ConsoleNumbers::number(args[2],subdivision) && subdivision <= UINT16_MAX;
+    if (valid) {
+        c.direction.reversed = !std::strcmp(args[1],"reversed");
+        c.direction.subdivision = static_cast<uint16_t>(subdivision);
+    }
+    if (!valid || !Tl::checkSettings(c)) { error(id,name,"invalid_direction_parameters",TL57_PROFILE_ID); return; }
+    tl57SettingsStart(id,name,cli,args,count,3);
+}
+
 bool Console::reportTl57Settings(uint32_t id, uint8_t address, uint32_t operationId, const Tl57SettingsResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
     return reportFamilyResult(id,address,operationId,result,serial,generation,&Console::formatTl57Settings);
@@ -681,11 +811,11 @@ bool Console::formatTl57Settings(uint32_t id, uint32_t commandId, uint8_t addres
         const Tl57SettingsResult& result, bool inspection, bool pending) noexcept {
     const auto& s = result.settings;
     std::size_t used = 0;
-    // Stored paths keep their path report; homing and soft limits name their own command.
-    const bool home = s.candidate.kind == Tl::SettingsKind::HOMING;
-    const bool path = !home && s.candidate.kind != Tl::SettingsKind::SOFT_LIMITS;
+    // Stored paths keep their path report; the other kinds name their own command.
+    const char* command = settingsCommand(s.candidate.kind);
+    const bool path = !std::strcmp(command,"tl57-path");
     if (!familyHead(used,id,commandId,address,operationId,inspection,pending,TL57_PROFILE_ID,
-            path ? "tl57-path" : home ? "tl57-home" : "tl57-limits",path ? "tl57_path" : "tl57_settings") ||
+            command,path ? "tl57_path" : "tl57_settings") ||
         !append(output_,sizeof(output_),used,
         ",\"%s\":\"%s\",\"slot\":%u,\"read_only\":%s,\"configuration_generation\":%lu,\"interrupting_stop_id\":%lu",
         path ? "path_kind" : "settings_kind",settingsKind(s.candidate.kind),s.candidate.slot,boolean(s.readOnly),
@@ -693,11 +823,13 @@ bool Console::formatTl57Settings(uint32_t id, uint32_t commandId, uint8_t addres
     if (pending) return familyTail(used,operationId,inspection,true);
     if (!append(output_,sizeof(output_),used,
         ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"effect\":\"%s\",\"status\":\"%s\",\"detail\":%ld,"
-        "\"owner_outcome\":\"%s\",\"reason\":\"%s\",\"cancellation\":\"%s\",\"prior_known\":%s,\"readback_known\":%s",
+        "\"owner_outcome\":\"%s\",\"reason\":\"%s\",\"cancellation\":\"%s\",\"prior_known\":%s,\"readback_known\":%s,"
+        "\"check\":\"%s\",\"reference_may_have_changed\":%s",
         boolean(!result.stale && s.state == MotorControlRS::ActionState::SUCCEEDED),boolean(result.stale),
         motorOutcome(s.outcome),settingsEffect(Tl::settingsEffect(s)),MotorControlRS::errToString(s.status.code),
         static_cast<long>(s.status.detail),outcomeName(result.outcome),Rtu::reasonName(result.reason),
-        cancellationName(result.cancellation),boolean(s.priorKnown),boolean(s.readbackKnown)) ||
+        cancellationName(result.cancellation),boolean(s.priorKnown),boolean(s.readbackKnown),settingsCheck(s.check),
+        boolean(Tl::referenceMayHaveChanged(s))) ||
         !formatSettingsValue(output_,sizeof(output_),used,s) || !append(output_,sizeof(output_),used,",\"fields\":[")) return false;
     for (uint8_t i = 0; i < s.fieldCount; ++i) {
         const auto& f = s.fields[i];

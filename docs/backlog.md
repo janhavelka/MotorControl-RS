@@ -1473,7 +1473,18 @@ more drives (now addresses 1, 2 and 4, star wiring).
 - [x] Deliver [TL57 homing and soft limits](prompts/lichuan_tl57_rs485/progress.md#stage-08-handoff) in software:
   methods 17/18/24/29/35 and the signed offset pair, soft-limit pairs by FC10 only, and one home start
   (`0x004E = 0x0010`, no pre-clear, never resent) with method-specific switch checks, a renewed homed bit and a
-  method 35 native zero under a new generation. Hardware NOT RUN. Exact-commit CI pending.
+  method 35 native zero under a new generation. Hardware NOT RUN. Commit `1abafb8`, CI 49357496727 PASS.
+- [x] Deliver [TL57 I/O, direction and subdivision settings](prompts/lichuan_tl57_rs485/progress.md#stage-09-handoff)
+  in software: sparse DI0..DI4 functions and contact bits, the raw input filter, DO0/DO1 whitelisted functions,
+  contact bits and force bits (OUTPUT class), direction and 400..51200 pulses/rev. Polarity on start inputs is
+  refused; limit, stop and brake changes need a declaration; outputs need a load declaration; direction or
+  subdivision writes report a possible reference change. Factory words are named raw and stay guarded per word.
+  Hardware NOT RUN. Exact-commit CI pending.
+- [ ] Qualify TL57 I/O on an identified fixture with wired inputs and output loads: input functions 4/5/6/9/10/11
+  (edge or level), duplicate assignments, contact changes, the `0x001A` filter unit, output functions including
+  brake release, the force-bit sense (p. 8 open/closed against p. 17 NO/NC) and stored bit 2. Needs a TL57 I/O fixture.
+- [ ] Qualify TL57 direction and subdivision: when a write takes effect, its effect on soft limits and homing,
+  the SW1..4 subdivision clue and restart survival. Factory words stay read-only until their domains are known.
 - [ ] Qualify TL57 homing on an identified fixture: method 35 zeroing and its homed bit; switched methods with
   real switches, including search travel, back-off and creep bounds; repeated or busy starts; the offset effect
   on the final reference. Needs a TL57 fixture with wired switches.

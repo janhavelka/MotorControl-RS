@@ -1,10 +1,11 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-**Stages 01, 02, 02b, 03, 04, 05, 06 and 07 are software complete and archived.
-Stage 08 software is complete; its exact-commit CI and archiving are pending.**
-The checked codec, ordinary responder probe, typed observations, explicit
-actions, finite signed moves, finite JOG, stored path configuration, homing
-and soft limits are available. Stages 09–12 are NOT STARTED.
+**Stages 01, 02, 02b, 03, 04, 05, 06, 07 and 08 are software complete and
+archived. Stage 09 software is complete; its exact-commit CI and archiving are
+pending.** The checked codec, ordinary responder probe, typed observations,
+explicit actions, finite signed moves, finite JOG, stored path configuration,
+homing, soft limits, I/O, direction and subdivision settings are available.
+Stages 10–12 are NOT STARTED.
 Hardware is NOT TESTED and no TL57 fixture has been identified.
 See the [stage handoff](progress.md).
 
@@ -35,8 +36,8 @@ existing branch.
 | 05 | [Finite signed positioning](../../archive/prompts/lichuan_tl57_rs485/05_finite_position.md) | 04; reference/scale and fresh completion evidence |
 | 06 | [JOG and velocity contract](../../archive/prompts/lichuan_tl57_rs485/06_jog_and_velocity.md) | 04; native JOG bit, stop semantics and service policy |
 | 07 | [Stored position/speed paths](../../archive/prompts/lichuan_tl57_rs485/07_segments.md) | 02b/03; shared settings context, 16 slots and explicit trigger restrictions |
-| 08 | [Homing and limits](08_homing_and_limits.md) | 04/05/07; method-specific prerequisites and origin effects. Software complete; hardware NOT RUN |
-| 09 | [I/O and native settings](09_io_and_settings.md) | 03/07; reviewed exact values; unresolved tuning stays guarded |
+| 08 | [Homing and limits](../../archive/prompts/lichuan_tl57_rs485/08_homing_and_limits.md) | 04/05/07; method-specific prerequisites and origin effects. Software complete; hardware NOT RUN |
+| 09 | [I/O and native settings](09_io_and_settings.md) | 03/07; reviewed exact values; unresolved tuning stays guarded. Software complete; hardware NOT RUN |
 | 10 | [Communication and persistence](10_commissioning_and_persistence.md) | 03/04/07/09; backup/activation/uncertainty; restart qualification separate |
 | 11 | [Shared console and profile integration](11_console_and_integration.md) | Landed supported stages; same API on Arduino/IDF |
 | 12 | [Qualification and release scope](12_qualification_and_release.md) | Exact fixture/firmware and all retained implementation evidence |

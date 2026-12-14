@@ -21,6 +21,10 @@ READS = {"versions", "working_status", "alarm_code", "terminal_states", "positio
 CONFIG_WINDOWS = [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]]
 NATIVE_ACTIONS = {"normal_stop", "emergency_stop", "enable", "release", "clear_alarm", "clear_position"}
 IMPLEMENTED = {
+    **{name: ("09", access, f"include/MotorControlRS/profiles/{PROFILE}/Settings.h", "test/tl57_settings_test.cpp")
+       for name, access in (("input_polarity", "CONFIG"), ("input_functions", "CONFIG"), ("input_filter", "CONFIG"),
+                            ("output_polarity", "CONFIG"), ("output_function", "CONFIG"),
+                            ("forced_output", "OUTPUT"), ("direction_scale", "CONFIG"))},
     **{name: ("08", access, f"include/MotorControlRS/profiles/{PROFILE}/{header}.h", f"test/tl57_{test}_test.cpp")
        for name, access, header, test in (("homing_setup", "CONFIG", "Settings", "settings"),
                                           ("limit_settings", "CONFIG", "Settings", "settings"),
@@ -116,7 +120,7 @@ def check_operations(ledger, registers, vectors, by_id, issues):
         raise ValueError("invalid TL57 operations list")
     expected_api = set()
     for operation in ledger["operations"]:
-        check_fields(operation, OP_FIELDS, {"command", "api", "observation", "windows"}, "operation")
+        check_fields(operation, OP_FIELDS, {"command", "api", "observation", "windows", "guards"}, "operation")
         id_ = operation["id"]
         if not isinstance(id_, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", id_) or id_ in operations:
             raise ValueError("invalid or duplicate TL57 operation ID")
@@ -137,6 +141,12 @@ def check_operations(ledger, registers, vectors, by_id, issues):
                 raise ValueError(f"unstarted operation claims an installed API: {id_}")
         if not all(has_text(operation[key]) for key in ("api_plan", "read_effect", "behavior", "activation", "failure_evidence")):
             raise ValueError(f"missing operation semantics: {id_}")
+        # Each guarded factory word names its own missing evidence.
+        guards = operation.get("guards")
+        if (operation["access"] == "RAW_ONLY") != (guards is not None) or guards is not None and (
+                not isinstance(guards, dict) or list(guards) != [f"0x{a:04X}" for a in operation["fields"]] or
+                not all(has_text(text) for text in guards.values())):
+            raise ValueError(f"invalid factory field guards: {id_}")
         check_citations(operation["sources"], by_id)
         check_issue_ids(operation["issues"], issues)
         citations = {(c["source_id"], c["pdf_page"]) for c in operation["sources"]}

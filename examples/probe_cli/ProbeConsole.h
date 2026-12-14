@@ -715,6 +715,8 @@ private:
     void tl57SettingsStart(uint32_t id, const char* name, const Tl57SettingsCommand&, char** args,
                            std::size_t count, std::size_t next) noexcept;
     void tl57LimitsRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57IoRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57DirectionRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;

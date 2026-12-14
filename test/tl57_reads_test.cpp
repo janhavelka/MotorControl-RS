@@ -165,6 +165,16 @@ void testConfiguration() {
     assert(c.jogSpeedRpm == -1 && c.positionTarget == -1000 && c.rawPathCoordinateMode == 1);
     assert(c.homeOffset == std::numeric_limits<int32_t>::min() && c.positiveLimit == std::numeric_limits<int32_t>::max() &&
            c.negativeLimit == -1);
+    // Factory words are named raw words; 0x0108 is a gap, so 0x0109 follows 0x0107.
+    Tl::FactoryWords f;
+    assert(Tl::getFactoryWords(c, f) && f.loopMode == 2 && f.encoderResolution == 0xFFFF && f.maxCurrentMa == 1200);
+    assert(f.holdingCurrentRatio == 6 && f.holdingTime == 7 && f.lowPassFilter == 1 && f.followingErrorThreshold == 2);
+    assert(f.inPositionThreshold == 3 && f.inPositionTime == 4 && f.speedNode1 == 12 && f.speedNode2 == 15);
+    assert(f.velocityFeedforward == 16 && f.positionIntegral == 0xFFFF);
+    // No completed observation publishes nothing.
+    Tl::FactoryWords sentinel;
+    sentinel.maxCurrentMa = 9;
+    assert(!Tl::getFactoryWords(Tl::ConfigurationObservation(), sentinel) && sentinel.maxCurrentMa == 9);
 }
 
 void testPartialAndUnqualified() {

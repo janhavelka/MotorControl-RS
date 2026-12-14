@@ -326,8 +326,18 @@ def path_arming(functions):
             "reachable_slots": reachable}
 
 
-SETTINGS_KINDS = {"path_kind": ("policy", "position", "speed"), "settings_kind": ("homing", "soft_limits")}
+SETTINGS_KINDS = {"path_kind": ("policy", "position", "speed"),
+                  "settings_kind": ("homing", "soft_limits", "inputs", "input_filter", "outputs", "direction")}
 HOME_METHODS = (17, 18, 24, 29, 35)
+# Reviewed DI and DO function codes (TL-USER pp. 16-17; host whitelist for outputs).
+INPUT_FUNCTIONS = set(range(7)) | set(range(9, 18))
+OUTPUT_FUNCTIONS = set(range(6)) | {9, 10}
+SETTINGS_CHECKS = ("none", "trigger_polarity", "protected_change", "reserved_bits")
+
+
+def reviewed_functions(functions, allowed):
+    nonzero = [f for f in functions if f]
+    return all(f in allowed for f in functions) and len(nonzero) == len(set(nonzero))
 
 
 def path_layout(kind, slot):
@@ -338,6 +348,14 @@ def path_layout(kind, slot):
         return [(0x40, 1), (0x41, 1), (0x42, 1), (0x43, 1), (0x44, 2)], [(0x40, 6)]
     if kind == "soft_limits":
         return [(0x46, 2), (0x48, 2), (0x24, 1), (0x25, 1)], [(0x46, 4), (0x24, 2)]
+    if kind == "inputs":
+        return [(0x10 + i, 1) for i in range(6)], [(0x10, 6)]
+    if kind == "input_filter":
+        return [(0x1A, 1)], [(0x1A, 1)]
+    if kind == "outputs":
+        return [(0x1B, 1), (0x1C, 1), (0x1D, 1), (0x1F, 1)], [(0x1B, 3), (0x1F, 1)]
+    if kind == "direction":
+        return [(0x22, 1), (0x23, 1)], [(0x22, 2)]
     if kind == "position":
         base = 0x50 + 6 * slot
         return [(base, 2), (base + 2, 1), (base + 3, 1), (base + 4, 1)], [(base, 5)]
@@ -455,6 +473,14 @@ def check_path(item, pending):
     if outcome == "observed":
         require(prior_known and effect in (("not_written",) if read_only else ("unchanged", "verified")),
                 "observed path without verified words")
+    # An I/O refusal follows the complete prior read and precedes every write.
+    check = item.get("check")
+    require(check in SETTINGS_CHECKS and (check != "none") is (
+        kind in ("inputs", "outputs") and not read_only and prior_known and not written and outcome == "reply_error"),
+        "invalid settings check")
+    require(item.get("reference_may_have_changed") is (
+        kind == "direction" and any(f.get("execution") in ("acknowledged", "unknown") for f in fields)),
+        "reference change differs from write evidence")
     words = readback if readback_known else prior
     base = layout[0][0]
     if kind == "policy":
@@ -476,6 +502,19 @@ def check_path(item, pending):
         value = ({"limit_stop": "emergency" if words[0x24] else "stop", "enabled": words[0x25] == 1,
                   "positive": positive, "negative": negative, "ordered": positive >= negative}
                  if words[0x24] <= 1 and words[0x25] <= 1 else None)
+    elif kind == "inputs" and prior_known:
+        functions = [words[0x11 + i] for i in range(5)]
+        value = ({"normally_closed": words[0x10] & 0x1F, "functions": functions}
+                 if reviewed_functions(functions, INPUT_FUNCTIONS) else None)
+    elif kind == "input_filter" and prior_known:
+        value = {"filter": words[0x1A]} if words[0x1A] <= 1024 else None
+    elif kind == "outputs" and prior_known:
+        functions = [words[0x1C], words[0x1D]]
+        value = ({"normally_closed": words[0x1B] & 3, "functions": functions, "forced": words[0x1F]}
+                 if reviewed_functions(functions, OUTPUT_FUNCTIONS) and words[0x1F] <= 3 else None)
+    elif kind == "direction" and prior_known:
+        value = ({"reversed": words[0x22] == 1, "subdivision": words[0x23]}
+                 if words[0x22] <= 1 and 400 <= words[0x23] <= 51200 else None)
     elif kind == "speed" and prior_known:
         rpm = words[base] - (0x10000 if words[base] & 0x8000 else 0)
         value = {"rpm": rpm, "acceleration_ms": words[base + 1], "deceleration_ms": words[base + 2]}

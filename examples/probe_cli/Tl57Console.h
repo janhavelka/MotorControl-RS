@@ -69,11 +69,13 @@ struct Tl57SettingsResult {
     uint32_t interruptingStopId = 0;
     bool stale = false;
 };
-/** A settings edit (stored path, homing parameters or soft limits), or a read
- * of the same kind and slot when readOnly. */
+/** A settings edit (stored path, homing parameters, soft limits, I/O or
+ * direction and subdivision), or a read of the same kind and slot when readOnly. */
 struct Tl57SettingsCommand {
     MotorControlRS::Lichuan_TL57_RS485::SettingsCandidate candidate;
     bool readOnly = false;
+    bool protectedChange = false; ///< `protected-change` declaration of an I/O edit.
+    bool loadsQualified = false;  ///< `loads-qualified` declaration of an output edit.
 };
 /** A native home start. referenceGeneration is the record's coordinate
  * generation when it settled; a completed method 35 home publishes its native

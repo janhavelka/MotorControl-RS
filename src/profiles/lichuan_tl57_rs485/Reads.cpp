@@ -262,6 +262,21 @@ Status getConfiguration(const ReadContext& read, ConfigurationObservation& outpu
     return Ok();
 }
 
+Status getFactoryWords(const ConfigurationObservation& c, FactoryWords& output) noexcept {
+    if (!c.operationId) return invalid(ReadError::NOT_COMPLETE, "no completed TL57 configuration observation");
+    const uint16_t* a = c.factory0100; // 0x0100..0x0107
+    const uint16_t* b = c.factory0109; // 0x0109..0x0119; 0x0108 is a gap.
+    FactoryWords w;
+    w.loopMode = a[0]; w.encoderResolution = a[1]; w.maxCurrentMa = a[2]; w.closedLoopCurrentRatio = a[3];
+    w.baseCurrentRatio = a[4]; w.openLoopCurrentRatio = a[5]; w.holdingCurrentRatio = a[6]; w.holdingTime = a[7];
+    w.lowPassFilter = b[0]; w.followingErrorThreshold = b[1]; w.inPositionThreshold = b[2]; w.inPositionTime = b[3];
+    w.meanFilter = b[4]; w.currentLoopGainRatio = b[5]; w.currentKp = b[6]; w.currentKi = b[7]; w.currentKc = b[8];
+    w.speedKp1 = b[9]; w.speedKv1 = b[10]; w.speedNode1 = b[11]; w.speedKp2 = b[12]; w.speedKv2 = b[13];
+    w.speedNode2 = b[14]; w.velocityFeedforward = b[15]; w.positionIntegral = b[16];
+    output = w;
+    return Ok();
+}
+
 bool stationaryEvidence(const StateObservation& observed, const ReadBinding& binding,
                         uint64_t nowUs, uint64_t maximumAgeUs) noexcept {
     return observed.operationId && maximumAgeUs && Detail::validBinding(binding) && sameReadBinding(observed.binding, binding) &&

@@ -29,6 +29,22 @@
   until completion or a separate stop. Console: `tl57 home read|config|start`,
   `tl57 limits read|stop|emergency`, `tl57_home` and `tl57_limits` in `caps`;
   app API `submitTl57Home` and its copy, acknowledge and cancel calls.
+- TL57 stage 09, I/O, direction and subdivision (software only; no TL57
+  hardware tested). The settings context adds `INPUTS` (DI0..DI4 functions
+  0..6 and 9..17, contact bits 0..4), `INPUT_FILTER` (raw 0..1024), `OUTPUTS`
+  (DO0/DO1 functions 0..5, 9, 10, contact bits and force bits 0/1 written in
+  the OUTPUT class) and `DIRECTION_SCALE` (direction, 400..51200 pulses/rev).
+  Stored bits that name no port are kept. After the prior read an edit stops
+  before any write for a contact change on a JOG, home or path start input,
+  an undeclared change of an origin, limit, release, stop or brake function,
+  or a force write that would carry stored bit 2 (`SettingsCheck`). Output
+  edits need `outputLoadsQualified`. `referenceMayHaveChanged` reports a
+  direction or subdivision write that may have executed. `getFactoryWords`
+  names the raw manufacturer words; they have no setter and each stays
+  guarded in the operation ledger. Console: `tl57 io read|inputs|filter|outputs`,
+  `tl57 direction read|normal|reversed`, `check` and
+  `reference_may_have_changed` in settings terminals, `tl57_io` and
+  `tl57_direction` in `caps`.
 
 ### Changed
 

@@ -219,6 +219,51 @@ or lost acknowledgement. `tl57 stop normal|emergency` interrupts every phase
 and settles that obligation; `cancel` does not stop the drive. Hardware is not
 run: no TL57 fixture exists.
 
+## TL57 I/O, direction and subdivision
+
+`tl57 io help` and `tl57 direction help` print the syntax. Reads and edits use
+the stored-path rules above. The JSON terminal is `tl57_settings` with
+`settings_kind` `inputs`, `input_filter`, `outputs` or `direction`.
+
+```text
+tl57 io read inputs|filter|outputs [ADDRESS]
+tl57 io inputs NC_MASK F0 F1 F2 F3 F4 [protected-change] triggers-inhibited [ADDRESS]
+tl57 io filter COEFFICIENT triggers-inhibited [ADDRESS]
+tl57 io outputs NC_MASK F0 F1 FORCE_MASK [protected-change] loads-qualified triggers-inhibited [ADDRESS]
+tl57 direction read [ADDRESS]
+tl57 direction normal|reversed SUBDIVISION triggers-inhibited [ADDRESS]
+```
+
+Inputs DI0..DI4 take functions 0..6 and 9..17; NC_MASK bit n is DI n (0 NO,
+1 NC), bits 0..4 only. Outputs DO0/DO1 take functions 0..5, 9 and 10; NC_MASK
+and FORCE_MASK use bits 0 and 1, and a force bit needs function 9 (bit 0) or
+10 (bit 1) on an output of the same command. A nonzero function may appear on
+one port only. COEFFICIENT is 0..1024 and SUBDIVISION 400..51200 pulses per
+revolution. Other values return `invalid_io_parameters` or
+`invalid_direction_parameters`, an unknown kind `invalid_kind`, all before any
+request. Function 0 means no function, not an unwired terminal.
+
+`loads-qualified` declares that every load on DO0/DO1 may switch from
+admission through readback; without it an output edit returns
+`qualification_required`. `protected-change` declares an intended move,
+removal or contact change of functions 1..6 (origin, limits, release, stop,
+forced stop) or of a brake output (function 5). Without it such an edit reads
+the record and stops before any write with `check` `protected_change`. A
+contact change on an input whose stored or new function is 9..13 (JOG, home,
+path start) always stops with `trigger_polarity`; polarity is not a trigger.
+A force write that would carry a stored bit 2 stops with `reserved_bits`.
+Stored bits that name no port are written back unchanged. The force word is
+written last.
+
+Every settings terminal reports `check` (`none` unless an edit stopped after
+the prior read) and `reference_may_have_changed`, true once a direction or
+subdivision write was acknowledged or is unknown. Every TL57 write expires the
+address's configuration and coordinate generations, so prepared moves and
+references must be rebuilt. An edit is refused with `axis_conflict` while a
+home, move or other edit holds the axis. No command saves, changes loop mode or
+writes a manufacturer word; `tl57 read config` reports those raw. The limit
+stop stays in `tl57 limits`. Hardware is not run: no TL57 fixture exists.
+
 ## LC57BK reads and fixture facts
 
 | Command | Effect |

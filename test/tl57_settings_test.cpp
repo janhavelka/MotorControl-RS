@@ -470,6 +470,271 @@ void softLimits() {
     for (uint16_t reg : {0x0044, 0x0045, 0x0046, 0x0047, 0x0048, 0x0049})
         assert(!Tl::buildWriteSingleRegister({1, reg, 0, Tl::SingleWrite::SETTING}, bytes, sizeof(bytes)));
 }
+
+Tl::SettingsCandidate inputs(uint8_t normallyClosed, std::vector<uint8_t> functions) {
+    Tl::SettingsCandidate c;
+    c.kind = Tl::SettingsKind::INPUTS; c.inputs.normallyClosed = normallyClosed;
+    for (uint8_t i = 0; i < Tl::INPUT_COUNT; ++i) c.inputs.functions[i] = static_cast<Tl::InputFunction>(functions[i]);
+    return c;
+}
+Tl::SettingsCandidate outputs(uint8_t normallyClosed, uint8_t first, uint8_t second, uint8_t forced) {
+    Tl::SettingsCandidate c;
+    c.kind = Tl::SettingsKind::OUTPUTS; c.outputs.normallyClosed = normallyClosed; c.outputs.forced = forced;
+    c.outputs.functions[0] = static_cast<Tl::OutputFunction>(first);
+    c.outputs.functions[1] = static_cast<Tl::OutputFunction>(second);
+    return c;
+}
+Tl::SettingsCandidate direction(bool reversed, uint16_t subdivision) {
+    Tl::SettingsCandidate c;
+    c.kind = Tl::SettingsKind::DIRECTION_SCALE; c.direction.reversed = reversed; c.direction.subdivision = subdivision;
+    return c;
+}
+Tl::SettingsPrerequisites ioFacts(const Tl::SettingsCandidate& c, bool protectedChange = false) {
+    auto p = facts(c);
+    p.protectedChange = protectedChange; p.outputLoadsQualified = true;
+    return p;
+}
+// A refused edit stops after the prior read: nothing was written.
+void refusedAfterPrior(const Tl::SettingsContext& s, Tl::SettingsCheck check) {
+    assert(s.state == ActionState::FAILED && s.outcome == ActionOutcome::REPLY_ERROR && s.check == check);
+    assert(s.priorKnown && !s.readbackKnown && Tl::settingsEffect(s) == Tl::SettingsEffect::NOT_WRITTEN);
+    for (uint8_t i = 0; i < s.attempts; ++i) assert(s.steps[i].function == 3);
+}
+
+void ioDomains() {
+    // Sparse input map: 0..6 and 9..17 on DI0..DI4 only; 7, 8 and 18+ are refused.
+    for (unsigned f = 0; f < 32; ++f)
+        assert(static_cast<bool>(Tl::checkSettings(inputs(0, {0, 0, 0, static_cast<uint8_t>(f), 0}))) ==
+               (f <= 6 || (f >= 9 && f <= 17)));
+    // DI5/DI6 and the other printed mask bits are no ports.
+    assert(Tl::checkSettings(inputs(0x1F, {1, 2, 3, 0, 0})));
+    for (uint8_t bit : {0x20, 0x40, 0x80}) assert(!Tl::checkSettings(inputs(bit, {1, 2, 3, 0, 0})));
+    // No function (0) may repeat; another function may not.
+    assert(Tl::checkSettings(inputs(0, {0, 0, 0, 0, 0})) && !Tl::checkSettings(inputs(0, {2, 2, 0, 0, 0})));
+    assert(!Tl::checkSettings(inputs(0, {12, 0, 0, 0, 12})));
+    // Output host whitelist 0..5, 9, 10; DO2 polarity or force bit 2 is refused.
+    for (unsigned f = 0; f < 32; ++f)
+        assert(static_cast<bool>(Tl::checkSettings(outputs(0, static_cast<uint8_t>(f), 0, 0))) ==
+               (f <= 5 || f == 9 || f == 10));
+    assert(!Tl::checkSettings(outputs(4, 1, 0, 0)) && !Tl::checkSettings(outputs(0, 9, 10, 4)));
+    assert(!Tl::checkSettings(outputs(0, 9, 9, 0)) && Tl::checkSettings(outputs(3, 0, 0, 0)));
+    // A force bit needs its function (9 or 10) on either output of the same candidate.
+    assert(!Tl::checkSettings(outputs(0, 1, 0, 1)) && Tl::checkSettings(outputs(0, 9, 0, 1)));
+    assert(Tl::checkSettings(outputs(0, 0, 9, 1)) && !Tl::checkSettings(outputs(0, 9, 0, 2)));
+    assert(Tl::checkSettings(outputs(0, 10, 9, 3)));
+    // Filter 0..1024 and subdivision 400..51200.
+    Tl::SettingsCandidate filter;
+    filter.kind = Tl::SettingsKind::INPUT_FILTER; filter.inputFilter = 1024;
+    assert(Tl::checkSettings(filter));
+    filter.inputFilter = 1025; assert(!Tl::checkSettings(filter));
+    assert(Tl::checkSettings(direction(false, 400)) && Tl::checkSettings(direction(true, 51200)));
+    assert(!Tl::checkSettings(direction(false, 399)) && !Tl::checkSettings(direction(false, 51201)));
+    auto slotted = direction(false, 1000); slotted.slot = 1; assert(!Tl::checkSettings(slotted));
+    // Factory words have no write class: no setter can reach them.
+    uint8_t bytes[Tl::MAX_REQUEST_LEN];
+    for (uint16_t reg = 0x0100; reg <= 0x0119; ++reg)
+        for (auto kind : {Tl::SingleWrite::SETTING, Tl::SingleWrite::OUTPUT, Tl::SingleWrite::COMMISSIONING})
+            assert(!Tl::buildWriteSingleRegister({1, reg, 1, kind}, bytes, sizeof(bytes)));
+    // The force word is an output write 0..3, not a setting.
+    assert(!Tl::buildWriteSingleRegister({1, 0x001F, 1, Tl::SingleWrite::SETTING}, bytes, sizeof(bytes)));
+    assert(!Tl::buildWriteSingleRegister({1, 0x001F, 4, Tl::SingleWrite::OUTPUT}, bytes, sizeof(bytes)));
+    assert(Tl::buildWriteSingleRegister({1, 0x001F, 3, Tl::SingleWrite::OUTPUT}, bytes, sizeof(bytes)));
+}
+
+void inputEdits() {
+    // One window 0x0010/6; only the changed function word is written; stored bits 5..7 stay.
+    auto c = inputs(0, {1, 2, 3, 14, 0});
+    Tl::SettingsContext s;
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    std::vector<uint8_t> functions;
+    runEdit(s, {{0x00E0, 1, 2, 3, 0, 0}}, &functions);
+    assert((functions == std::vector<uint8_t>{3, 6, 3}) && s.steps[0].reg == 0x0010 && s.steps[0].count == 6);
+    assert(s.steps[1].reg == 0x0014 && s.steps[1].value == 14 && s.fields[0].desired[0] == 0x00E0);
+    assert(s.state == ActionState::SUCCEEDED && s.check == Tl::SettingsCheck::NONE);
+    assert(Tl::settingsEffect(s) == Tl::SettingsEffect::VERIFIED && !Tl::referenceMayHaveChanged(s));
+    Tl::InputSettings value;
+    assert(Tl::getInputSettings(s, value) && value.normallyClosed == 0 &&
+           value.functions[3] == Tl::InputFunction::SELECT_0 && value.functions[4] == Tl::InputFunction::UNASSIGNED);
+    // A contact change on an unprotected, non-start input writes the merged word.
+    c = inputs(0x08, {1, 2, 3, 14, 0});
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    runEdit(s, {{0x00E0, 1, 2, 3, 14, 0}});
+    assert(s.state == ActionState::SUCCEEDED && s.steps[1].reg == 0x0010 && s.steps[1].value == 0x00E8);
+    // Polarity is no trigger: a contact change on a JOG, home or path start input is refused,
+    // even when a protected change is declared.
+    for (uint8_t start : {9, 10, 11, 12, 13}) {
+        c = inputs(0x10, {1, 2, 3, 0, start});
+        assert(Tl::prepareSettings(s, c, ioFacts(c, true), 2, 10, DEADLINE));
+        runEdit(s, {{0, 1, 2, 3, 0, start}});
+        refusedAfterPrior(s, Tl::SettingsCheck::TRIGGER_POLARITY);
+        assert(s.status.detail == static_cast<int32_t>(MoveError::READINESS) && !Tl::getInputSettings(s, value));
+    }
+    // The same holds when the start function is only in the stored word or only in the candidate.
+    c = inputs(0x10, {1, 2, 3, 0, 0});
+    assert(Tl::prepareSettings(s, c, ioFacts(c, true), 2, 10, DEADLINE));
+    runEdit(s, {{0, 1, 2, 3, 0, 11}});
+    refusedAfterPrior(s, Tl::SettingsCheck::TRIGGER_POLARITY);
+    c = inputs(0x10, {1, 2, 3, 0, 9});
+    assert(Tl::prepareSettings(s, c, ioFacts(c, true), 2, 10, DEADLINE));
+    runEdit(s, {{0, 1, 2, 3, 0, 0}});
+    refusedAfterPrior(s, Tl::SettingsCheck::TRIGGER_POLARITY);
+    // A start function assigned without a contact change is an ordinary edit.
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    runEdit(s, {{0x10, 1, 2, 3, 0, 0}});
+    assert(s.state == ActionState::SUCCEEDED);
+    // Origin, limits, release and stops are never removed, moved or inverted silently.
+    for (const auto& prior : std::vector<std::vector<uint16_t>>{{0, 1, 2, 3, 0, 0}, {0, 0, 2, 3, 0, 6}, {0, 0, 0, 0, 4, 5}}) {
+        for (const auto& candidate : {inputs(0, {0, 0, 0, 0, 0}), inputs(0x1F, {1, 2, 3, 0, 0}), inputs(0, {0, 0, 0, 5, 4})}) {
+            assert(Tl::prepareSettings(s, candidate, ioFacts(candidate), 2, 10, DEADLINE));
+            runEdit(s, {prior});
+            const bool same = std::equal(prior.begin(), prior.end(), std::vector<uint16_t>{
+                candidate.inputs.normallyClosed, static_cast<uint16_t>(candidate.inputs.functions[0]),
+                static_cast<uint16_t>(candidate.inputs.functions[1]), static_cast<uint16_t>(candidate.inputs.functions[2]),
+                static_cast<uint16_t>(candidate.inputs.functions[3]), static_cast<uint16_t>(candidate.inputs.functions[4])}.begin());
+            if (same) assert(s.state == ActionState::SUCCEEDED && Tl::settingsEffect(s) == Tl::SettingsEffect::UNCHANGED);
+            else refusedAfterPrior(s, Tl::SettingsCheck::PROTECTED_CHANGE);
+        }
+    }
+    // A declared protected change proceeds; 0 is the documented no-function value, not a wiring claim.
+    c = inputs(0, {0, 0, 0, 0, 0});
+    assert(Tl::prepareSettings(s, c, ioFacts(c, true), 2, 10, DEADLINE) && s.protectedChange);
+    runEdit(s, {{0, 1, 2, 3, 0, 0}});
+    assert(s.state == ActionState::SUCCEEDED && s.attempts == 5 && Tl::getInputSettings(s, value));
+    for (auto f : value.functions) assert(f == Tl::InputFunction::UNASSIGNED);
+    // Stale configuration generation, a different inhibited candidate or a short inhibition is refused before TX.
+    c = inputs(0, {1, 2, 3, 14, 0});
+    auto p = ioFacts(c); p.inhibition.binding.configurationGeneration = 2;
+    assert(!Tl::prepareSettings(s, c, p, 3, 10, DEADLINE));
+    p = ioFacts(c); p.state.binding.configurationGeneration = 4;
+    assert(!Tl::prepareSettings(s, c, p, 3, 10, DEADLINE));
+    p = ioFacts(c); p.inhibition.candidate = inputs(0, {1, 2, 3, 15, 0});
+    assert(!Tl::prepareSettings(s, c, p, 3, 10, DEADLINE));
+    p = ioFacts(c); p.inhibition.untilUs = DEADLINE - 1;
+    assert(!Tl::prepareSettings(s, c, p, 3, 10, DEADLINE) && s.operationId == 2);
+    // A readback that differs from the written word is reported with the acknowledged write.
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    consume(s, reply({0, 1, 2, 3, 0, 0}));
+    consume(s, echo(next(s)));
+    consume(s, reply({0, 1, 2, 3, 15, 0}));
+    assert(s.state == ActionState::FAILED && s.readbackKnown && Tl::settingsEffect(s) == Tl::SettingsEffect::WRITTEN);
+    assert(s.status.detail == static_cast<int32_t>(MoveError::STALE_CONFIGURATION) && !Tl::getInputSettings(s, value));
+    // Read-only: masked contact bits; a stored unreviewed function is not published.
+    Tl::SettingsContext read;
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::INPUTS, 0, 2, 10, DEADLINE));
+    consume(read, reply({0x00E3, 1, 2, 3, 0, 0}));
+    assert(Tl::getInputSettings(read, value) && value.normallyClosed == 3 && read.attempts == 1);
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::INPUTS, 0, 2, 10, DEADLINE));
+    consume(read, reply({0, 1, 2, 3, 7, 0}));
+    assert(read.state == ActionState::SUCCEEDED && !Tl::getInputSettings(read, value));
+    // Filter: one word, written raw.
+    Tl::SettingsCandidate filter;
+    filter.kind = Tl::SettingsKind::INPUT_FILTER; filter.inputFilter = 1024;
+    assert(Tl::prepareSettings(s, filter, ioFacts(filter), 2, 10, DEADLINE));
+    functions.clear();
+    runEdit(s, {{2}}, &functions);
+    uint16_t coefficient = 0;
+    assert((functions == std::vector<uint8_t>{3, 6, 3}) && s.steps[1].reg == 0x001A && s.steps[1].value == 1024);
+    assert(Tl::getInputFilter(s, coefficient) && coefficient == 1024);
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::INPUT_FILTER, 0, 2, 10, DEADLINE));
+    consume(read, reply({1025}));
+    assert(read.state == ActionState::SUCCEEDED && !Tl::getInputFilter(read, coefficient));
+}
+
+void outputEdits() {
+    // Outputs need a qualified-load declaration before TX.
+    auto c = outputs(0, 1, 10, 2);
+    Tl::SettingsContext s;
+    auto p = ioFacts(c); p.outputLoadsQualified = false;
+    assert(!Tl::prepareSettings(s, c, p, 2, 10, DEADLINE));
+    // Windows 0x001B/3 and 0x001F/1 (0x001E is a gap); the function is written before the force word.
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    std::vector<uint8_t> functions;
+    runEdit(s, {{0, 1, 0}, {0}}, &functions);
+    assert((functions == std::vector<uint8_t>{3, 3, 6, 6, 3, 3}));
+    assert(s.steps[0].reg == 0x001B && s.steps[0].count == 3 && s.steps[1].reg == 0x001F && s.steps[1].count == 1);
+    assert(s.steps[2].reg == 0x001D && s.steps[2].value == 10 && s.steps[3].reg == 0x001F && s.steps[3].value == 2);
+    Tl::OutputSettings value;
+    assert(Tl::getOutputSettings(s, value) && value.forced == 2 && value.functions[1] == Tl::OutputFunction::FORCED_2);
+    // A brake output is never reassigned or inverted silently.
+    for (const auto& candidate : {outputs(0, 1, 0, 0), outputs(2, 1, 5, 0)}) {
+        assert(Tl::prepareSettings(s, candidate, ioFacts(candidate), 2, 10, DEADLINE));
+        runEdit(s, {{0, 1, 5}, {0}});
+        refusedAfterPrior(s, Tl::SettingsCheck::PROTECTED_CHANGE);
+        assert(Tl::prepareSettings(s, candidate, ioFacts(candidate, true), 2, 10, DEADLINE));
+        runEdit(s, {{0, 1, 5}, {0}});
+        assert(s.state == ActionState::SUCCEEDED && Tl::settingsEffect(s) == Tl::SettingsEffect::VERIFIED);
+    }
+    // Stored polarity bit 2 is kept in the written word.
+    c = outputs(1, 1, 0, 0);
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    runEdit(s, {{4, 1, 0}, {0}});
+    assert(s.state == ActionState::SUCCEEDED && s.steps[2].reg == 0x001B && s.steps[2].value == 5);
+    assert(Tl::getOutputSettings(s, value) && value.normallyClosed == 1);
+    // A stored force bit 2 is kept, but a write above 3 is refused before any write.
+    c = outputs(0, 9, 0, 1);
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    runEdit(s, {{0, 9, 0}, {4}});
+    refusedAfterPrior(s, Tl::SettingsCheck::RESERVED_BITS);
+    assert(s.status.detail == static_cast<int32_t>(MoveError::INVALID_REQUEST));
+    c = outputs(0, 9, 0, 0);
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    runEdit(s, {{0, 9, 0}, {4}});
+    assert(s.state == ActionState::SUCCEEDED && Tl::settingsEffect(s) == Tl::SettingsEffect::UNCHANGED);
+    assert(!Tl::getOutputSettings(s, value));
+    // A rejected force write after an acknowledged function write is a partial edit.
+    c = outputs(0, 1, 10, 2);
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    consume(s, reply({0, 1, 0}));
+    consume(s, reply({0}));
+    consume(s, echo(next(s)));
+    consume(s, frame({1, 0x86, 3}));
+    assert(s.state == ActionState::FAILED && s.fields[2].execution == ActionExecution::ACKNOWLEDGED);
+    assert(s.fields[3].execution == ActionExecution::REJECTED && Tl::settingsEffect(s) == Tl::SettingsEffect::PARTIAL);
+    assert(!Tl::getOutputSettings(s, value));
+}
+
+void directionScale() {
+    // One window 0x0022/2; only the changed word is written.
+    auto c = direction(true, 1000);
+    Tl::SettingsContext s;
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    std::vector<uint8_t> functions;
+    runEdit(s, {{0, 1000}}, &functions);
+    assert((functions == std::vector<uint8_t>{3, 6, 3}) && s.steps[0].reg == 0x0022 && s.steps[0].count == 2);
+    assert(s.steps[1].reg == 0x0022 && s.steps[1].value == 1);
+    Tl::DirectionScale value;
+    assert(Tl::getDirectionScale(s, value) && value.reversed && value.subdivision == 1000);
+    // Any acknowledged or unknown write may move the reference; an unchanged edit or a read does not.
+    assert(Tl::referenceMayHaveChanged(s));
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    runEdit(s, {{1, 1000}});
+    assert(s.state == ActionState::SUCCEEDED && !Tl::referenceMayHaveChanged(s));
+    c = direction(false, 51200);
+    assert(Tl::prepareSettings(s, c, ioFacts(c), 2, 10, DEADLINE));
+    consume(s, reply({0, 1000}));
+    auto w = next(s);
+    auto bytes = echo(w);
+    auto r = event(s, bytes, w.length);
+    r.wire.responseConfirmed = false;
+    assert(Tl::advanceSettings(s, r, r.wire.transport.latestUs));
+    assert(s.fields[1].execution == ActionExecution::UNKNOWN && Tl::referenceMayHaveChanged(s));
+    assert(!Tl::getDirectionScale(s, value));
+    Tl::SettingsContext read;
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::DIRECTION_SCALE, 0, 2, 10, DEADLINE));
+    consume(read, reply({1, 51200}));
+    assert(Tl::getDirectionScale(read, value) && value.reversed && value.subdivision == 51200);
+    assert(!Tl::referenceMayHaveChanged(read));
+    for (const auto& stored : std::vector<std::vector<uint16_t>>{{2, 1000}, {0, 399}, {0, 51201}}) {
+        assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::DIRECTION_SCALE, 0, 2, 10, DEADLINE));
+        consume(read, reply(stored));
+        assert(read.state == ActionState::SUCCEEDED && !Tl::getDirectionScale(read, value));
+    }
+    // Other kinds never report a reference change.
+    auto limitsEdit = limits(5, -5);
+    assert(Tl::prepareSettings(s, limitsEdit, facts(limitsEdit), 2, 10, DEADLINE));
+    runEdit(s, {{0, 0, 0, 0}, {0, 0}});
+    assert(s.state == ActionState::SUCCEEDED && !Tl::referenceMayHaveChanged(s));
+}
 } // namespace
 
 int main() {
@@ -482,5 +747,9 @@ int main() {
     arming();
     homingSettings();
     softLimits();
+    ioDomains();
+    inputEdits();
+    outputEdits();
+    directionScale();
     return 0;
 }

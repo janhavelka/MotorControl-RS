@@ -1,11 +1,14 @@
 /** @file Settings.h
- * @brief Checked TL57 settings edits: stored paths, homing parameters and soft limits.
+ * @brief Checked TL57 settings edits: stored paths, homing parameters, soft
+ * limits, I/O assignments, direction and subdivision.
  *
  * One settings context reads a checked prior snapshot, admits the whole typed
  * candidate before any write, writes only changed fields with per-write
  * evidence, reads the same windows back and reports an explicit partial effect.
  * Stored paths start only from external inputs; no serial path trigger exists.
- * Homing starts are separate (Homing.h); an edit never starts homing.
+ * Homing starts are separate (Homing.h); an edit never starts homing. No edit
+ * saves: runtime values stay separate from the explicit save action.
+ * Manufacturer words 0x0100..0x0119 have no setter (Reads.h getFactoryWords).
  * SPDX-License-Identifier: MIT
  */
 #pragma once
@@ -77,9 +80,68 @@ struct SoftLimits {
     bool enabled = false;
     int32_t positive = 0, negative = 0;
 };
-enum class SettingsKind : uint8_t { NONE, PATH_POLICY, POSITION_SLOT, SPEED_SLOT, HOMING, SOFT_LIMITS };
+/** PA_011..015 (0x0011..0x0015) DI0..DI4 functions and PA_010 (0x0010)
+ * contact types, TL-USER pp. 8 and 16. Functions are 0..6 and 9..17 (the
+ * InputFunction values); 7, 8 and values above 17 are not functions. A nonzero
+ * function may be held by one input only (host policy; the drive's handling of
+ * a duplicate is not documented). Function 0 disables the assignment; it says
+ * nothing about wiring, and an unwired input keeps its stored function.
+ * normallyClosed bit n is DI n (0 NO, 1 NC); bits 5..7 name no port and are
+ * refused. The stored word's bits 5..15 are kept as read. Defaults are the
+ * p. 8 factory values. Only the printed names are documented for functions
+ * 4, 5, 6, 9, 10 and 11; their edge or level behavior is unqualified.
+ */
+struct InputSettings {
+    uint8_t normallyClosed = 0;
+    InputFunction functions[INPUT_COUNT] = {InputFunction::ORIGIN, InputFunction::POSITIVE_LIMIT,
+                                            InputFunction::NEGATIVE_LIMIT, InputFunction::UNASSIGNED,
+                                            InputFunction::UNASSIGNED};
+};
+/** PA_01C/01D (0x001C/0x001D) output functions admitted by host policy,
+ * TL-USER pp. 8 and 17. p. 17 prints range 0~3 but lists 0..5; p. 8 adds 9, 10
+ * and 11. Function 11 has no documented force bit and is refused.
+ */
+enum class OutputFunction : uint8_t {
+    UNASSIGNED, ALARM, RUNNING, HOME_COMPLETE, IN_POSITION,
+    BRAKE_RELEASE,  ///< Brake signal; a change needs SettingsPrerequisites::protectedChange.
+    FORCED_1 = 9,   ///< Driven by force bit 0 of PA_01F.
+    FORCED_2 = 10   ///< Driven by force bit 1 of PA_01F.
+};
+/** PA_01B (0x001B) DO0/DO1 contact types (bit n is DO n, 0 NO, 1 NC), the two
+ * functions and the PA_01F (0x001F) force mask. Force bit 0 drives the output
+ * assigned FORCED_1 and bit 1 the one assigned FORCED_2; p. 8 reads 0 open,
+ * 1 closed, while p. 17 prints NO/NC for the same bits. A set force bit needs
+ * its function on an output of the same candidate, which is written first.
+ * Stored polarity bits 2..15 are kept as read. A stored force bit 2 is kept
+ * too, so a force write that would carry it is refused (RESERVED_BITS).
+ * Defaults are the p. 8 factory values.
+ */
+struct OutputSettings {
+    uint8_t normallyClosed = 0;
+    OutputFunction functions[OUTPUT_COUNT] = {OutputFunction::ALARM, OutputFunction::UNASSIGNED};
+    uint8_t forced = 0;
+};
+/** PA_022 (0x0022) direction, 0 default or 1 reversed, and PA_023 (0x0023)
+ * command pulses per motor revolution, 400..51200 (TL-USER p. 17; TL-EX p. 4
+ * writes 1000). Either change moves the meaning of every native position,
+ * stored target and soft limit: see referenceMayHaveChanged. Activation timing,
+ * the accepted step within the range and the closed-loop feedback scale are
+ * not documented.
+ */
+struct DirectionScale {
+    bool reversed = false;
+    uint16_t subdivision = 1000;
+};
+enum class SettingsKind : uint8_t {
+    NONE, PATH_POLICY, POSITION_SLOT, SPEED_SLOT, HOMING, SOFT_LIMITS,
+    INPUTS,          ///< 0x0010..0x0015: one window.
+    INPUT_FILTER,    ///< 0x001A: native coefficient 0..1024, unit and debounce behavior undocumented.
+    OUTPUTS,         ///< 0x001B..0x001D and 0x001F: two windows.
+    DIRECTION_SCALE  ///< 0x0022/0x0023: one window.
+};
 /** One typed candidate. Only the member named by kind is used. Slot is 0..15
- * for the slot kinds and 0 otherwise.
+ * for the slot kinds and 0 otherwise. PA_024 limit stop is part of SOFT_LIMITS,
+ * its only writer.
  */
 struct SettingsCandidate {
     SettingsKind kind = SettingsKind::NONE;
@@ -89,6 +151,10 @@ struct SettingsCandidate {
     SpeedSlot speed;
     HomingSettings homing;
     SoftLimits limits;
+    InputSettings inputs;
+    uint16_t inputFilter = 2; ///< PA_01A factory value 2.
+    OutputSettings outputs;
+    DirectionScale direction;
 };
 /** The application's guarantee that every external input able to start a
  * stored path, JOG or home stays inhibited from admission until untilUs. It is
@@ -106,8 +172,25 @@ struct SettingsPrerequisites {
     StateObservation state;    ///< Checked stationary FC03 state of this binding (stage 03).
     uint64_t maximumAgeUs = 0; ///< Age budget of state; the prior reads and writes are dispatched within it.
     TriggerInhibition inhibition;
+    /** Declared intent to move, remove or change the contact type of an input
+     * holding or receiving function 1..6 (origin, limits, release, stop,
+     * emergency stop) or of an output holding or receiving BRAKE_RELEASE.
+     * Without it such an edit stops after the prior read (PROTECTED_CHANGE).
+     */
+    bool protectedChange = false;
+    /** OUTPUTS edits only: every load on DO0/DO1 may switch at any time from
+     * admission through readback. Required before any OUTPUTS write.
+     */
+    bool outputLoadsQualified = false;
 };
 enum class SettingsPhase : uint8_t { PRIOR, WRITE, READBACK };
+/** Refusal from the prior snapshot, before any write. */
+enum class SettingsCheck : uint8_t {
+    NONE,
+    TRIGGER_POLARITY, ///< Contact-type change on an input holding or receiving function 9..13 (JOG, home, path).
+    PROTECTED_CHANGE, ///< Protected input or brake output change without protectedChange.
+    RESERVED_BITS     ///< A kept stored bit is outside the reviewed write domain.
+};
 /** What an edit left in the drive, from per-write evidence and readback. */
 enum class SettingsEffect : uint8_t {
     NOT_WRITTEN, ///< No write was transmitted; the prior values stand.
@@ -138,18 +221,23 @@ struct SettingsContext {
     ActionState state = ActionState::EMPTY;
     ActionOutcome outcome = ActionOutcome::NONE;
     Status status;
+    SettingsCheck check = SettingsCheck::NONE;
     bool readOnly = false, revoked = false, priorKnown = false, readbackKnown = false;
+    bool protectedChange = false; ///< Copied from the prerequisites.
     SettingsField fields[SETTINGS_MAX_FIELDS];
     MoveStep steps[SETTINGS_MAX_STEPS];
 };
 
 /** Check a typed candidate: slot range, known enums, documented value domains,
- * one of the five homing methods and ordered soft limits. */
+ * one of the five homing methods, ordered soft limits, port masks, unique
+ * nonzero I/O functions and force bits backed by an assigned output. */
 Status checkSettings(const SettingsCandidate&) noexcept;
 /** Admit a whole-candidate edit. Requires checked stationary evidence of this
  * binding within maximumAgeUs and an inhibition guarantee for this binding and
- * candidate lasting at least until deadlineUs. No trigger, enable or save is
- * part of the edit. Outputs stay unchanged on failure.
+ * candidate lasting at least until deadlineUs; an OUTPUTS edit also needs
+ * outputLoadsQualified. No trigger, enable or save is part of the edit.
+ * After the prior read an I/O edit keeps reserved stored bits and may stop
+ * with a SettingsCheck before any write. Outputs stay unchanged on failure.
  */
 Status prepareSettings(SettingsContext&, const SettingsCandidate&, const SettingsPrerequisites&,
                        uint32_t operationId, uint64_t nowUs, uint64_t deadlineUs) noexcept;
@@ -183,6 +271,21 @@ Status getHomingSettings(const SettingsContext&, HomingSettings&) noexcept;
 /** Unknown stop or enable words fail. Stored limits are published as read,
  * even when positive < negative. */
 Status getSoftLimits(const SettingsContext&, SoftLimits&) noexcept;
+/** Contact bits 0..4 and the five functions. A stored value outside 0..6,
+ * 9..17 or a duplicated nonzero function fails. */
+Status getInputSettings(const SettingsContext&, InputSettings&) noexcept;
+/** A stored coefficient above 1024 fails. */
+Status getInputFilter(const SettingsContext&, uint16_t& coefficient) noexcept;
+/** Contact bits 0..1, both functions and force bits 0..1. A stored function
+ * outside the host whitelist or a stored force bit 2 fails. */
+Status getOutputSettings(const SettingsContext&, OutputSettings&) noexcept;
+/** A direction word above 1 or a subdivision outside 400..51200 fails. */
+Status getDirectionScale(const SettingsContext&, DirectionScale&) noexcept;
+/** True once a DIRECTION_SCALE write may have executed (acknowledged or
+ * unknown). The caller must then start new configuration and reference
+ * generations: prepared moves, stored targets, soft limits and any homed
+ * reference were expressed in the old direction or scale. */
+bool referenceMayHaveChanged(const SettingsContext&) noexcept;
 
 /** External stored-path triggers (TL-USER pp. 11-13). Function 12 on an input
  * starts the selected position slot on a rising edge; function 13 runs the
