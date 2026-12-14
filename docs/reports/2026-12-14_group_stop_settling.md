@@ -94,8 +94,28 @@ regressions:
 
 ## Verification
 
-Pending: native suite, full verify, the fixed image on COM13, the rerun of
-`group_stop_fast` and `group_stop_normal`, a short regression and the K1 soak.
+Commit `3864f98`:
+
+- Native suite 171/171; full `verify.py` (package, four Arduino and four IDF
+  builds) PASS; CI run 49353605882 PASS.
+- Arduino image SHA-256 `DC1A8015…EB89DC` flashed to COM13.
+- Rerun `2026-12-14_wb20_settlegsf` (`--only group_stop_fast group_stop_normal`,
+  20 cases, controller restarted first): 20 completed (11 normal, 9 fast), ended
+  by the case limit, 0 anomalies, 0 stale reads, 0 refusals, 0 stop problems.
+  The drive-reported and controller-timestamped checks passed. 42
+  one-increment position changes after moves occurred; none revoked a
+  coordinate. No relay use (totals stay relay1=220, relay2=730).
+- Short regression: `quick` on drives 1, 2 and 4, `bench_motion` forward and
+  normal stop on drive 1, all exit 0.
+- Ending state `2026-12-14_wb21_settleend`: 573 values compared, 0 differ,
+  0 unknown.
+
+The K1 soak was not repeated on this image. It runs on the next image, which
+also carries TL57 stage 08 (separate record).
+
+Evidence: [2026-12-14_group_stop_settling_evidence.zip](2026-12-14_group_stop_settling_evidence.zip)
+(K1 run, both reruns, the regression, the ending state and the group-stop
+analysis; flash images left out).
 
 ## Not measured
 

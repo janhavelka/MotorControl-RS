@@ -104,6 +104,13 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Group stop settling fix (14 December 2026, [report](reports/2026-12-14_group_stop_settling.md)):
+Arduino image `3864f98` (SHA-256 `DC1A8015…EB89DC`) is flashed. Writes: the
+group and single moves and stops of 20 `group_stop_fast`/`group_stop_normal`
+cases and one forward move and normal stop on drive 1. No save or communication
+write; no relay use. Ending state: baseline, 573/573 equal; drives 1, 2 and 4 at
+addresses 1, 2 and 4, 115200 8N1, enabled, stopped and alarm-free; outputs off.
+
 Configured stops and named refusals (14 December 2026, [report](reports/2026-12-14_d21_named_refusals_bench.md)):
 Arduino image `07b0f65` (SHA-256 `A8BD6229…7FD1B5`) is flashed. Writes: stops
 to 2 and 4, enable and two finite moves on drive 1 (profile restored), the G1
