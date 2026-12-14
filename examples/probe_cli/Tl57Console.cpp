@@ -81,6 +81,8 @@ const char* settingsKind(Tl::SettingsKind kind) {
     case Tl::SettingsKind::INPUT_FILTER: return "input_filter";
     case Tl::SettingsKind::OUTPUTS: return "outputs";
     case Tl::SettingsKind::DIRECTION_SCALE: return "direction";
+    case Tl::SettingsKind::SERIAL: return "serial";
+    case Tl::SettingsKind::SAVE: return "save";
     case Tl::SettingsKind::NONE: break;
     }
     return "none";
@@ -92,19 +94,77 @@ const char* settingsCheck(Tl::SettingsCheck check) {
     case Tl::SettingsCheck::TRIGGER_POLARITY: return "trigger_polarity";
     case Tl::SettingsCheck::PROTECTED_CHANGE: return "protected_change";
     case Tl::SettingsCheck::RESERVED_BITS: return "reserved_bits";
+    case Tl::SettingsCheck::SERIAL_SOURCE: return "serial_source";
     }
     return "unknown";
 }
 
-// Console command of a settings kind: stored paths, homing, limits, I/O or direction.
+// Console command of a settings kind: stored paths, homing, limits, I/O,
+// direction, serial words or save.
 const char* settingsCommand(Tl::SettingsKind kind) {
     switch (kind) {
     case Tl::SettingsKind::HOMING: return "tl57-home";
     case Tl::SettingsKind::SOFT_LIMITS: return "tl57-limits";
     case Tl::SettingsKind::INPUTS: case Tl::SettingsKind::INPUT_FILTER: case Tl::SettingsKind::OUTPUTS: return "tl57-io";
     case Tl::SettingsKind::DIRECTION_SCALE: return "tl57-direction";
+    case Tl::SettingsKind::SERIAL: return "tl57-serial";
+    case Tl::SettingsKind::SAVE: return "tl57-persistence";
     default: return "tl57-path";
     }
+}
+
+const char* serialField(Tl::SerialField field) {
+    switch (field) {
+    case Tl::SerialField::ADDRESS: return "address";
+    case Tl::SerialField::FORMAT: return "format";
+    case Tl::SerialField::BAUD: return "baud";
+    }
+    return "unknown";
+}
+
+const char* serialActivation(Tl::SerialActivation activation) {
+    switch (activation) {
+    case Tl::SerialActivation::UNOBSERVED: return "unobserved";
+    case Tl::SerialActivation::STORED_UNCHANGED: return "stored_unchanged";
+    case Tl::SerialActivation::STORED_INACTIVE: return "stored_inactive";
+    case Tl::SerialActivation::ACTIVE: return "active";
+    case Tl::SerialActivation::CONFLICT: return "conflict";
+    }
+    return "unknown";
+}
+
+const char* actionState(MotorControlRS::ActionState state) {
+    switch (state) {
+    case MotorControlRS::ActionState::EMPTY: return "none";
+    case MotorControlRS::ActionState::ACTIVE: return "active";
+    case MotorControlRS::ActionState::SUCCEEDED: return "succeeded";
+    case MotorControlRS::ActionState::FAILED: return "failed";
+    }
+    return "unknown";
+}
+
+const char* saveDurability(Tl::SaveDurability durability) {
+    switch (durability) {
+    case Tl::SaveDurability::NOT_SAVED: return "not_saved";
+    case Tl::SaveDurability::UNKNOWN: return "unknown";
+    case Tl::SaveDurability::UNVERIFIED: return "unverified";
+    }
+    return "unknown";
+}
+
+const char* parityName(MotorControlRS::SerialParity parity) {
+    return parity == MotorControlRS::SerialParity::NONE ? "none" : parity == MotorControlRS::SerialParity::EVEN ? "even" :
+        parity == MotorControlRS::SerialParity::ODD ? "odd" : "unknown";
+}
+
+bool formatRoute(char* out, std::size_t capacity, std::size_t& used, const char* key, const Tl::SerialRouteEvidence& e) {
+    return append(out, capacity, used,
+        ",\"%s\":{\"address\":%u,\"baud\":%lu,\"data_bits\":%u,\"parity\":\"%s\",\"stop_bits\":%u,\"checks\":%u,"
+        "\"answered\":%s,\"word\":%u,\"operation_id\":%lu,\"earliest_us\":%llu,\"latest_us\":%llu}",
+        key, e.route.address, static_cast<unsigned long>(e.route.serial.baud), e.route.serial.dataBits,
+        parityName(e.route.serial.parity), e.route.serial.stopBits, e.checks, boolean(e.answered), e.word,
+        static_cast<unsigned long>(e.operationId), static_cast<unsigned long long>(e.earliestUs),
+        static_cast<unsigned long long>(e.latestUs));
 }
 
 const char* settingsEffect(Tl::SettingsEffect effect) {
@@ -225,6 +285,9 @@ bool formatSettingsValue(char* out, std::size_t capacity, std::size_t& used, con
     if (s.candidate.kind == Tl::SettingsKind::DIRECTION_SCALE && Tl::getDirectionScale(s, direction))
         return append(out, capacity, used, ",\"value_known\":true,\"reversed\":%s,\"subdivision\":%u",
             boolean(direction.reversed), direction.subdivision);
+    Tl::SerialSetting serial;
+    if (s.candidate.kind == Tl::SettingsKind::SERIAL && Tl::getSerialSetting(s, serial))
+        return append(out, capacity, used, ",\"value_known\":true,\"stored\":%u", serial.value);
     return append(out, capacity, used, ",\"value_known\":false");
 }
 
@@ -279,6 +342,8 @@ void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     if (count && !std::strcmp(args[0], "limits")) { tl57LimitsRoute(id, args, count); return; }
     if (count && !std::strcmp(args[0], "io")) { tl57IoRoute(id, args, count); return; }
     if (count && !std::strcmp(args[0], "direction")) { tl57DirectionRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "serial")) { tl57SerialRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "persistence")) { tl57PersistenceRoute(id, args, count); return; }
     if (count && (stop || !std::strcmp(args[0], "enable") || !std::strcmp(args[0], "release") ||
         !std::strcmp(args[0], "clear-alarm") || !std::strcmp(args[0], "clear-position"))) {
         tl57ActionRoute(id, args, count);
@@ -802,6 +867,131 @@ void Console::tl57DirectionRoute(uint32_t id, char** args, std::size_t count) no
     tl57SettingsStart(id,name,cli,args,count,3);
 }
 
+// Serial words: a change writes once and ends; checks are separate explicit reads.
+void Console::tl57SerialRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-serial";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-serial\",\"ok\":true,"
+            "\"usage\":\"tl57 serial read address|format|baud [ADDRESS]; "
+            "tl57 serial address NEW CHECKS DELAY_MS WINDOW_MS sw1-4-off endpoint-vacant route-back triggers-inhibited [ADDRESS]; "
+            "tl57 serial format 8N1|8N2|8E1|8O1 CHECKS DELAY_MS WINDOW_MS route-back triggers-inhibited [ADDRESS]; "
+            "tl57 serial baud 9600|19200|38400|115200 CHECKS DELAY_MS WINDOW_MS sw5-on route-back triggers-inhibited [ADDRESS]; "
+            "tl57 serial check [ADDRESS]; tl57 serial status. NEW is 1..247. A change reads the stored word, writes it "
+            "once at the current route and ends; it never saves, restarts, retries or switches the host. "
+            "CHECKS (1..4) reads may follow with tl57 serial check, none before DELAY_MS after the write "
+            "and none after WINDOW_MS more; set the host tuple first with host baud/fmt. "
+            "Activation timing and the restart rule are undocumented.\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    if (count == 2 && !std::strcmp(args[1],"status")) {
+        Tl::SerialTransition t;
+        if (!host_.tl57SerialTransition) { error(id,name,"unavailable",TL57_PROFILE_ID); return; }
+        std::size_t used = 0;
+        const bool open = host_.tl57SerialTransition(host_.context,t);
+        // A change still in flight has no transition yet.
+        const bool written = open && t.state != MotorControlRS::ActionState::EMPTY;
+        bool ok = append(output_,sizeof(output_),used,
+                "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-serial\",\"ok\":true,"
+                "\"transition\":%s,\"change_pending\":%s",TL57_PROFILE_ID,static_cast<unsigned long>(id),boolean(written),
+                boolean(open && !written));
+        if (ok && written)
+            ok = append(output_,sizeof(output_),used,
+                ",\"field\":\"%s\",\"requested\":%u,\"before\":%u,\"execution\":\"%s\",\"operation_id\":%lu,"
+                "\"eligible_us\":%llu,\"deadline_us\":%llu,\"max_checks\":%u,\"checks\":%u,\"pending_operation_id\":%lu,"
+                "\"state\":\"%s\",\"activation\":\"%s\"",
+                serialField(t.requested.field),t.requested.value,t.before,executionName(t.execution),
+                static_cast<unsigned long>(t.operationId),static_cast<unsigned long long>(t.eligibleUs),
+                static_cast<unsigned long long>(t.deadlineUs),t.maxChecks,t.checks,
+                static_cast<unsigned long>(t.pendingOperationId),actionState(t.state),
+                serialActivation(Tl::serialActivation(t))) &&
+                formatRoute(output_,sizeof(output_),used,"before_route",t.beforeRoute) &&
+                formatRoute(output_,sizeof(output_),used,"requested_route",t.requestedRoute);
+        if (!ok || !append(output_,sizeof(output_),used,",\"restart\":\"not_performed\",\"save\":\"not_sent\"}")) {
+            error(id,name,"output_capacity",TL57_PROFILE_ID); return;
+        }
+        emit(); return;
+    }
+    Tl57SettingsCommand cli;
+    auto& c = cli.candidate;
+    c.kind = Tl::SettingsKind::SERIAL;
+    auto& setting = cli.serial.setting;
+    const auto field = [&](const char* text) -> bool {
+        if (!std::strcmp(text,"address")) setting.field = Tl::SerialField::ADDRESS;
+        else if (!std::strcmp(text,"format")) setting.field = Tl::SerialField::FORMAT;
+        else if (!std::strcmp(text,"baud")) setting.field = Tl::SerialField::BAUD;
+        else return false;
+        return true;
+    };
+    if (count > 1 && !std::strcmp(args[1],"check")) {
+        cli.serialCheck = true; cli.readOnly = true;
+        tl57SettingsStart(id,name,cli,args,count,2); return;
+    }
+    if (count > 1 && !std::strcmp(args[1],"read")) {
+        if (count < 3 || !field(args[2])) { error(id,name,"invalid_kind",TL57_PROFILE_ID); return; }
+        cli.readOnly = true; c.serial = setting;
+        tl57SettingsStart(id,name,cli,args,count,3); return;
+    }
+    if (count < 2 || !field(args[1])) { error(id,name,"invalid_kind",TL57_PROFILE_ID); return; }
+    static const char* const FORMATS[] = {"8N1","8N2","8E1","8O1"};       // 0x0021 codes 0..3
+    static const char* const BAUDS[] = {"115200","38400","19200","9600"}; // 0x0028 codes 0..3
+    uint32_t value = 0, checks = 0, delayMs = 0, windowMs = 0;
+    bool valid = count >= 6;
+    if (valid && setting.field == Tl::SerialField::ADDRESS) valid = ConsoleNumbers::number(args[2],value) && value <= UINT8_MAX;
+    else if (valid) {
+        const char* const* names = setting.field == Tl::SerialField::FORMAT ? FORMATS : BAUDS;
+        value = 4;
+        for (uint32_t i = 0; i < 4; ++i) if (!std::strcmp(args[2],names[i])) value = i;
+        valid = value < 4;
+    }
+    valid = valid && ConsoleNumbers::number(args[3],checks) && checks >= 1 && checks <= Tl::SERIAL_MAX_CHECKS &&
+        ConsoleNumbers::number(args[4],delayMs) && delayMs <= 600000 &&
+        ConsoleNumbers::number(args[5],windowMs) && windowMs >= 1 && windowMs <= 600000;
+    setting.value = static_cast<uint16_t>(value);
+    c.serial = setting;
+    if (!valid || !Tl::checkSettings(c)) { error(id,name,"invalid_serial_parameters",TL57_PROFILE_ID); return; }
+    cli.plan.checks = static_cast<uint8_t>(checks);
+    cli.plan.delayUs = uint64_t(delayMs) * 1000u; cli.plan.windowUs = uint64_t(windowMs) * 1000u;
+    // Declarations in fixed order: switches, endpoint, then the route back.
+    std::size_t next = 6;
+    const auto declared = [&](const char* word) -> bool { return count > next && !std::strcmp(args[next++],word); };
+    bool declarations = true;
+    if (setting.field == Tl::SerialField::ADDRESS) {
+        declarations = declared("sw1-4-off") && declared("endpoint-vacant");
+        cli.serial.addressSwitchesOff = cli.serial.endpointVacant = declarations;
+    } else if (setting.field == Tl::SerialField::BAUD) {
+        declarations = declared("sw5-on");
+        cli.serial.baudSwitchOn = declarations;
+    }
+    declarations = declarations && declared("route-back");
+    cli.serial.routeBackQualified = declarations;
+    if (!declarations) { error(id,name,"qualification_required",TL57_PROFILE_ID); return; }
+    tl57SettingsStart(id,name,cli,args,count,next);
+}
+
+// Save only. Factory restore is refused before any TX.
+void Console::tl57PersistenceRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-persistence";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-persistence\",\"ok\":true,"
+            "\"usage\":\"tl57 persistence save [serial-route-change] triggers-inhibited [ADDRESS]. "
+            "Run tl57 read config first: that read is the backup. The save writes 0x004F=0x0200 once; "
+            "an acknowledgement is not durability, which needs a read after an owner restart. The stored path slots "
+            "0x0050..0x00DF are not in the backup. tl57 persistence factory-restore is unsupported.\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    if (count > 1 && !std::strcmp(args[1],"factory-restore")) { error(id,name,"unsupported",TL57_PROFILE_ID); return; }
+    if (count < 2 || std::strcmp(args[1],"save")) { error(id,name,"invalid_kind",TL57_PROFILE_ID); return; }
+    Tl57SettingsCommand cli;
+    cli.candidate.kind = Tl::SettingsKind::SAVE;
+    std::size_t next = 2;
+    if (count > next && !std::strcmp(args[next],"serial-route-change")) { cli.serialRouteChange = true; ++next; }
+    tl57SettingsStart(id,name,cli,args,count,next);
+}
+
 bool Console::reportTl57Settings(uint32_t id, uint8_t address, uint32_t operationId, const Tl57SettingsResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
     return reportFamilyResult(id,address,operationId,result,serial,generation,&Console::formatTl57Settings);
@@ -830,7 +1020,23 @@ bool Console::formatTl57Settings(uint32_t id, uint32_t commandId, uint8_t addres
         static_cast<long>(s.status.detail),outcomeName(result.outcome),Rtu::reasonName(result.reason),
         cancellationName(result.cancellation),boolean(s.priorKnown),boolean(s.readbackKnown),settingsCheck(s.check),
         boolean(Tl::referenceMayHaveChanged(s))) ||
-        !formatSettingsValue(output_,sizeof(output_),used,s) || !append(output_,sizeof(output_),used,",\"fields\":[")) return false;
+        !formatSettingsValue(output_,sizeof(output_),used,s)) return false;
+    // A serial change or check reports the transition when it settled; a save its backup.
+    if (s.candidate.kind == Tl::SettingsKind::SERIAL &&
+        !append(output_,sizeof(output_),used,
+            ",\"serial_field\":\"%s\",\"serial_check\":%s,\"activation\":\"%s\",\"transition_state\":\"%s\","
+            "\"restart\":\"not_performed\",\"save\":\"not_sent\"",
+            serialField(s.candidate.serial.field),boolean(result.serialCheck),serialActivation(result.activation),
+            actionState(result.transitionState))) return false;
+    if (s.candidate.kind == Tl::SettingsKind::SAVE &&
+        !append(output_,sizeof(output_),used,
+            ",\"durability\":\"%s\",\"backup_operation_id\":%lu,\"backup_latest_us\":%llu,\"stored_address\":%u,"
+            "\"stored_format\":%u,\"stored_baud\":%u,\"serial_route_change\":%s,\"uncovered\":\"0x%04X..0x%04X\","
+            "\"restart\":\"not_performed\"",
+            saveDurability(Tl::saveDurability(s)),static_cast<unsigned long>(s.backup.operationId),
+            static_cast<unsigned long long>(s.backup.latestUs),s.backup.storedAddress,s.backup.storedSerialFormat,
+            s.backup.storedBaud,boolean(s.backup.serialRouteChange),Tl::SAVE_UNCOVERED_FIRST,Tl::SAVE_UNCOVERED_LAST)) return false;
+    if (!append(output_,sizeof(output_),used,",\"fields\":[")) return false;
     for (uint8_t i = 0; i < s.fieldCount; ++i) {
         const auto& f = s.fields[i];
         if (!append(output_,sizeof(output_),used,"%s{\"reg\":%u,\"count\":%u",i ? "," : "",f.reg,f.count) ||

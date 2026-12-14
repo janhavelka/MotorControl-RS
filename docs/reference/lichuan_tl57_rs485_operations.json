@@ -197,7 +197,7 @@
         {"source_id": "TL-USER", "pdf_page": 11}
       ],
       "read_effect": "No consuming effect documented in the admitted read windows.",
-      "behavior": "Bits 0?6 describe in-position, homed, running, fault, enabled and two limits. Other bits stay raw.",
+      "behavior": "Bits 0-6 describe in-position, homed, running, fault, enabled and two limits. Other bits stay raw.",
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed state",
@@ -216,7 +216,7 @@
         {"source_id": "TL-USER", "pdf_page": 15}
       ],
       "read_effect": "No consuming effect documented in the admitted read windows.",
-      "behavior": "Codes 1?3 are overcurrent, overvoltage and undervoltage. Other codes stay raw. LED blink counts are separate.",
+      "behavior": "Codes 1-3 are overcurrent, overvoltage and undervoltage. Other codes stay raw. LED blink counts are separate.",
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed alarm observation",
@@ -235,7 +235,7 @@
         {"source_id": "TL-USER", "pdf_page": 16}
       ],
       "read_effect": "No consuming effect documented in the admitted read windows.",
-      "behavior": "DI0?4 and DO0?1 only. Preserve reported DO bit2 raw.",
+      "behavior": "DI0-4 and DO0-1 only. Preserve reported DO bit2 raw.",
       "activation": "A fresh checked observation describes the admitted binding. No latch or atomic sampling is established.",
       "failure_evidence": "Preserve raw reply and binding. A failed, stale, or mismatched reply cannot update the observation.",
       "api_plan": "Typed terminals",
@@ -440,12 +440,13 @@
       ],
       "observation": "configuration_snapshot",
       "read_effect": "No consuming effect documented in the admitted read windows.",
-      "behavior": "Address, format and baud. Stored software words do not prove the active route.",
-      "activation": "Require declared old/new tuple, reservation and bounded explicit reconciliation. No implicit save or restart.",
-      "failure_evidence": "A lost reply leaves activation unknown. Preserve routes, deadlines and raw evidence without replay.",
+      "behavior": "Address 0x0020 (writes 1..247; reads 0..254), format 0x0021 (0 8N1, 1 8N2, 2 8E1, 3 8O1) and baud code 0x0028 (0 115200, 1 38400, 2 19200, 3 9600). A change needs the edit prerequisites and caller declarations: route back for all, SW1..SW4 OFF and a vacant reserved address for 0x0020, SW5 ON for 0x0028. It reads the word, refuses with SERIAL_SOURCE when the stored word is not the active route's value, then sends one FC06 at the active route and ends there: ACKNOWLEDGED, a documented rejection or unknown execution. Stored words do not prove the active route. Hardware NOT RUN.",
+      "activation": "Activation timing, the acknowledging route and any restart or save requirement are undocumented. A separate bounded transition records at most four caller-timed check reads at the before or requested route, none before the declared delay and none after the deadline; old and new evidence stay separate. No save, restart, host switch, scan or retry.",
+      "failure_evidence": "A lost reply leaves execution and activation unknown; the transition may still check. A wrong-route or stale reply does not count. A word that is neither value reports CONFLICT. Exhausted checks or a passed deadline end FAILED. The write is never replayed.",
       "api_plan": "Scoped serial commissioning",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Communication.h", "symbols": ["prepareSerialChange", "prepareSerialRead", "getSerialSetting", "beginSerialTransition", "prepareSerialCheck", "recordSerialCheck", "serialActivation"], "test": "test/tl57_commissioning_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D02", "TL-D11"]
     },
@@ -610,7 +611,7 @@
         {"source_id": "TL-EX", "pdf_page": 12}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Named whole-word opcodes 0x0100?0x0600. 0x0000 documented ineffective and excluded.",
+      "behavior": "Named whole-word opcodes 0x0100-0x0600. 0x0000 documented ineffective and excluded.",
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "Explicit native auxiliary operations",
@@ -632,7 +633,7 @@
         {"source_id": "TL-USER", "pdf_page": 12}
       ],
       "read_effect": "No consuming effect documented in the admitted read windows.",
-      "behavior": "Slots 0?15. Each has a target pair and three scalars. Sixth stride word is a gap.",
+      "behavior": "Slots 0-15. Each has a target pair and three scalars. Sixth stride word is a gap.",
       "activation": "Require stationary and independently inhibited external triggers throughout update. No implicit save or start.",
       "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
       "api_plan": "Indexed position record",
@@ -654,7 +655,7 @@
         {"source_id": "TL-USER", "pdf_page": 13}
       ],
       "read_effect": "No consuming effect documented in the admitted read windows.",
-      "behavior": "Slots 0?15, each with signed RPM and two time words. Raw FC03 may span slots.",
+      "behavior": "Slots 0-15, each with signed RPM and two time words. Raw FC03 may span slots.",
       "activation": "Require stationary and independently inhibited external triggers throughout update. Active input can sustain motion.",
       "failure_evidence": "Retain ACK and checked readback separately. A failure may leave partial configuration. Do not replay.",
       "api_plan": "Indexed speed record",
@@ -854,11 +855,11 @@
         {"source_id": "TL-EX", "pdf_page": 12}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Explicit destructive restore with independent backup, route back, safeguards and restart control.",
-      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
-      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "behavior": "Refused with UNSUPPORTED before any write. The restored set, the route after it and its restart rule are undocumented, and the manufacturer words it may reset have no reviewed setter for restoration. Clear alarm 0x0300 is separate and is neither a restart nor a restore.",
+      "activation": "Would need documented restored words, route after restore, restart rule and an exact-domain backup and restoration path. None exists.",
+      "failure_evidence": "Nothing is sent. Never used as transport recovery.",
       "api_plan": "factory restore",
-      "availability": "NOT_STARTED",
+      "availability": "UNSUPPORTED",
       "implementation": "NOT_IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D02", "TL-D11"],
@@ -877,12 +878,13 @@
         {"source_id": "TL-EX", "pdf_page": 12}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Explicit save excludes auto-zero words. Scope, time, endurance and restart survival unresolved.",
-      "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
-      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
+      "behavior": "One FC06 0x004F = 0x0200 with no read before or after. Needs the edit prerequisites, a completed configuration read of the same binding as backup and, when its stored serial words differ from the active route, a declared serial route change. Saved scope (the backup excludes path slots 0x0050..0x00DF), duration, reply timing, endurance and restart survival are undocumented; auto-zero words are excluded. Hardware NOT RUN.",
+      "activation": "Ends at the write. Durability is UNVERIFIED after an acknowledgement, UNKNOWN after an uncertain send and NOT_SAVED otherwise; only a read after an owner restart could verify it. No implicit companion command or restart.",
+      "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish completion.",
       "api_plan": "save",
-      "availability": "NOT_STARTED",
-      "implementation": "NOT_IMPLEMENTED",
+      "availability": "IMPLEMENTED",
+      "implementation": "IMPLEMENTED",
+      "api": {"header": "include/MotorControlRS/profiles/lichuan_tl57_rs485/Persistence.h", "symbols": ["preparePersistence", "saveDurability"], "test": "test/tl57_commissioning_test.cpp"},
       "hardware": "NOT_TESTED",
       "issues": ["TL-D11"],
       "command": {
@@ -900,7 +902,7 @@
         {"source_id": "TL-USER", "pdf_page": 23}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Explicit alarm clear. Check fresh raw alarm and status. LED counts 1?3 require restart according to source.",
+      "behavior": "Explicit alarm clear. Check fresh raw alarm and status. LED counts 1-3 require restart according to source.",
       "activation": "No implicit companion command or save. Retain acknowledgement independently of activation, completion and durability.",
       "failure_evidence": "An uncertain transmission is never replayed. Cancellation and timeout do not establish stop.",
       "api_plan": "clear alarm",
@@ -995,11 +997,11 @@
         {"source_id": "TL-USER", "pdf_page": 9}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "SW1?4 station, SW5 baud, SW6 120 ohm termination.",
-      "activation": "Requires applicable physical fixture and independently observed wiring or state.",
+      "behavior": "SW1-4 station, SW5 baud, SW6 120 ohm termination.",
+      "activation": "No serial word reads or sets a switch. Serial changes take the caller's switch declarations instead; observing the switches needs a fixture.",
       "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
       "api_plan": "physical dip",
-      "availability": "NOT_STARTED",
+      "availability": "UNSUPPORTED",
       "implementation": "NOT_IMPLEMENTED",
       "hardware": "NOT_TESTED",
       "issues": ["TL-D02"]
@@ -1013,7 +1015,7 @@
         {"source_id": "TL-USER", "pdf_page": 23}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "Blink counts 1?5 in five-second groups. Codes 4?5 are resettable per LED table.",
+      "behavior": "Blink counts 1-5 in five-second groups. Codes 4-5 are resettable per LED table.",
       "activation": "Requires applicable physical fixture and independently observed wiring or state.",
       "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
       "api_plan": "alarm led",
@@ -1032,7 +1034,7 @@
         {"source_id": "TL-USER", "pdf_page": 12}
       ],
       "read_effect": "No operation readback or scan of action words.",
-      "behavior": "DI0 function 12, DI1?4 selectors 14?17, rising edge.",
+      "behavior": "DI0 function 12, DI1-4 selectors 14-17, rising edge.",
       "activation": "Requires applicable physical fixture and independently observed wiring or state.",
       "failure_evidence": "A serial acknowledgement provides no evidence of a physical edge, state or load.",
       "api_plan": "position di start",
@@ -1190,7 +1192,7 @@
         {"source_id": "TL-USER", "pdf_page": 9},
         {"source_id": "TL-USER", "pdf_page": 17}
       ],
-      "reviewed": "DIP 1?15 or software mode. Stored range 0?254. Host unicast is 1?247. Activation, ACK route and restart unqualified.",
+      "reviewed": "DIP 1..15 or software mode. Stored range 0..254. Host unicast is 1..247. Stage 10: changes require caller switch, vacancy and route-back declarations, write once at the active route and leave activation to bounded check reads at the before or requested route. Activation timing, ACK route and restart unqualified; hardware NOT RUN.",
       "qualification": "OPEN"
     },
     "TL-D03": {
@@ -1212,7 +1214,7 @@
         {"source_id": "TL-USER", "pdf_page": 17},
         {"source_id": "TL-EX", "pdf_page": 8}
       ],
-      "reviewed": "Five DI and two DO. Preserve surplus mask bits. Functions 0?5, 9, 10 by host policy. Printed 0?3 and listed function 11 remain a conflict.",
+      "reviewed": "Five DI and two DO. Preserve surplus mask bits. Functions 0-5, 9, 10 by host policy. Printed 0-3 and listed function 11 remain a conflict.",
       "qualification": "OPEN"
     },
     "TL-D05": {
@@ -1273,7 +1275,7 @@
         {"source_id": "TL-USER", "pdf_page": 19},
         {"source_id": "TL-USER", "pdf_page": 23}
       ],
-      "reviewed": "Alarm codes 1?3 differ from LED counts. Clear acknowledgement does not independently prove a fault removed.",
+      "reviewed": "Alarm codes 1-3 differ from LED counts. Clear acknowledgement does not independently prove a fault removed.",
       "qualification": "OPEN"
     },
     "TL-D11": {
@@ -1284,7 +1286,7 @@
         {"source_id": "TL-OP", "pdf_page": 10},
         {"source_id": "TL-EX", "pdf_page": 12}
       ],
-      "reviewed": "Explicit save and restore. Auto-zero words excluded. Durability, timing, saved scope and restart effects unqualified.",
+      "reviewed": "Explicit save and restore. Auto-zero words excluded. Stage 10: save is one write with a configuration backup and UNVERIFIED durability after an acknowledgement; factory restore is refused before any write. Durability, timing, saved scope and restart effects unqualified; hardware NOT RUN.",
       "qualification": "OPEN"
     },
     "TL-D12": {

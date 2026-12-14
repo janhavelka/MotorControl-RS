@@ -433,6 +433,8 @@ struct Host {
     Action (*startTl57Jog)(void*, uint32_t, uint8_t, const Tl57JogCommand&, uint32_t&) = nullptr;
     Action (*startTl57Move)(void*, uint32_t, uint8_t, const Tl57MoveCommand&, uint32_t&) = nullptr;
     Action (*startTl57Settings)(void*, uint32_t, uint8_t, const Tl57SettingsCommand&, uint32_t&) = nullptr;
+    /** Copy the open or last TL57 serial transition; false when there is none. */
+    bool (*tl57SerialTransition)(void*, MotorControlRS::Lichuan_TL57_RS485::SerialTransition&) = nullptr;
     Action (*startTl57Home)(void*, uint32_t, uint8_t, const Tl57HomeCommand&, uint32_t&) = nullptr;
     Action (*startTl57Action)(void*, uint32_t, uint8_t, const MotorControlRS::ActionRequest&, uint32_t&) = nullptr;
     Action (*startTl57Read)(void*, uint32_t commandId, uint8_t address,
@@ -717,6 +719,8 @@ private:
     void tl57LimitsRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void tl57IoRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void tl57DirectionRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57SerialRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57PersistenceRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;

@@ -11,8 +11,9 @@
 | 06 | SOFTWARE COMPLETE | NOT RUN |
 | 07 | SOFTWARE COMPLETE (`07b0f65`, CI 49340665826 PASS) | NOT RUN |
 | 08 | SOFTWARE COMPLETE (`1abafb8`, CI 49357496727 PASS) | NOT RUN |
-| 09 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
-| 10–12 | NOT STARTED | NOT RUN |
+| 09 | SOFTWARE COMPLETE (`cf6d74f`, CI 49366334002 PASS) | NOT RUN |
+| 10 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
+| 11–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -744,3 +745,121 @@ settings context's prior/readback evidence, but keep the communication change
 a separate, explicit operation. Factory restore also resets the I/O,
 direction and limit words: record a backup with the stage 09 reads first and
 expire the generations after it.
+
+## Stage 10 handoff
+
+Recorded on 14 December 2026 under owner decision D23: software only, no
+fixture, no COM port opened, no firmware built or flashed. The work was
+uncommitted at handoff; the lead commits it and runs exact-commit CI. Stage
+09's prompt moved to the archive first.
+
+Checked against the preserved TL-USER text extract, pp. 4 (intro: address
+1..31 by SW1..SW4, baud by SW5), 9 (DIP table: SW1..SW4 give 1..15 and all OFF
+the software address; SW5 OFF 115200, ON `0x0028` codes 0..3; SW6 termination),
+17 (`0x0020` 0..254, `0x0021` codes 0..3 = 8N1/8N2/8E1/8O1, `0x0028`) and 19
+(`0x004F`: `0x0100` restore, `0x0200` save, `0x0300` clear alarm), and TL-EX
+p. 12 (frame `01 06 00 4F 02 00 B9 7D`; written communication-control values
+are lost at power-off without the save; auto-zeroing words cannot be saved).
+The intro's 1..31 is not used. The PDF page images were not re-rendered.
+FieldCore was not changed; this stage adds no type FieldCore consumes.
+
+[Communication.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Communication.h)
+adds serial commissioning, [Persistence.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Persistence.h)
+the save. Both reuse the stage 07 `SettingsContext` with two new kinds,
+`SERIAL` and `SAVE`; `prepareSettings` and `prepareSettingsRead` refuse both.
+
+- `prepareSerialChange`: one `SerialSetting` (address writes 1..247, format or
+  baud code 0..3). Needs the edit prerequisites and `SerialChange`
+  declarations: `routeBackQualified` always, `addressSwitchesOff` and
+  `endpointVacant` for the address, `baudSwitchOn` for the baud. The value of
+  the active route (address, or the host tuple's format/baud code) is refused
+  before TX. The context reads the word, stops with `SERIAL_SOURCE` when the
+  stored word is not the active route's value, then sends one FC06
+  (COMMISSIONING class) at the active route and ends: ACKNOWLEDGED, a
+  documented rejection or unknown execution. No readback, save or restart.
+- `prepareSerialRead` and `getSerialSetting`: one FC03 word; address 0..254 and
+  codes 0..3 are published as stored, other values fail.
+- `SerialTransition`, `beginSerialTransition`, `prepareSerialCheck`,
+  `recordSerialCheck`, `serialActivation`: fixed caller-owned state after an
+  acknowledged or unknown write. At most `SERIAL_MAX_CHECKS` (4) checks, none
+  before the declared delay, none after the deadline, one pending at a time,
+  each at the before or the requested route. Before and requested evidence stay
+  separate; a reply acquired before the delay records no word. Activation is
+  UNOBSERVED, STORED_UNCHANGED, STORED_INACTIVE, ACTIVE or CONFLICT; ACTIVE ends
+  SUCCEEDED, exhausted checks or the deadline FAILED.
+- `preparePersistence` (SAVE): one FC06 `0x004F = 0x0200` with no read. Needs
+  the edit prerequisites and a completed configuration read of the same
+  binding, generations included and acquired before the save, as backup. When
+  the backup's stored serial words differ from the active route,
+  `serialRouteChange` must be declared. `SaveBackup` keeps the backup's
+  operation, time bounds and stored serial words; `SAVE_UNCOVERED_FIRST/LAST`
+  name the path slots `0x0050..0x00DF` that are not in it. `saveDurability` is
+  UNVERIFIED after an acknowledgement, UNKNOWN after an uncertain send and
+  NOT_SAVED otherwise. FACTORY_RESTORE returns UNSUPPORTED before any write.
+
+Application and console: `submitTl57SerialChange`, `submitTl57SerialRead`,
+`submitTl57SerialCheck`, `copyTl57SerialTransition` and `submitTl57Persistence`
+call the same library path as the new [console routes](../../cli_contract.md#tl57-serial-commissioning-and-save)
+`tl57 serial ...` and `tl57 persistence save|factory-restore`, on Arduino and
+IDF. The app keeps one transition: a change is refused while one is active and
+before its deadline, and a check while a change is in flight. Checks use the
+host tuple current at submission; the caller switches it with `host baud` or
+`host fmt`. A save takes the app's last successful configuration read as its
+backup; the library refuses it unless it matches the binding. A TL57 write of
+`0x0020` also expires the requested address's cached ESS, LC57BK and TL57
+facts. `caps` adds `tl57_serial`, `tl57_persistence` and
+`tl57_factory_restore` `unsupported`. Serial terminals add `serial_field`, `serial_check`,
+`activation`, `transition_state`, `restart` `not_performed` and `save`
+`not_sent`; the save terminal adds `durability`, the backup fields,
+`serial_route_change` and `uncovered`. The bench validator accepts the
+acknowledged outcome only for a serial change or save and checks the new
+fields.
+
+The ledger now records 36 implemented, 4 unstarted, five unresolved and five
+unsupported operations (before: 34, 8, 5, 3). Implemented: `software_serial`
+(COMMISSIONING) and `save` (ACTION). `factory_restore` and `physical_dip` are
+UNSUPPORTED. All 50 stay `hardware: NOT_TESTED`. TL-D02: switch, vacancy and
+route-back declarations, write at the active route, bounded checks; the
+intro's 1..31 is not used. TL-D11: save with backup and unverified durability,
+restore refused. TL-D10: clear alarm stays the stage 04 action, neither a
+restart nor a restore. TL-D14: serial words and save are single FC06 writes;
+no pair rule applies.
+
+Tests: `tl57_commissioning_test` covers the domains, the refused generic
+paths, serial reads at each word with out-of-domain stored values, every
+missing declaration, the active route's own value, foreign inhibition and
+missing stationary state, the acknowledged writes and their frames,
+`SERIAL_SOURCE` for each field, ACK loss, an unconfirmed echo and a documented
+rejection with no replay, transitions refused for rejected, unsettled and read
+contexts, checks refused too early, at a third route, at a wrong tuple, with a
+late deadline and while one is pending, stored-inactive then active evidence,
+exhausted checks, the deadline, both conflict cases, a stale reply before the
+delay, the save frame, its ACK loss and rejection, backup mismatch (binding,
+generation, time and serial route), missing prerequisites, the unsupported
+restore and the separate clear-alarm action. The Arduino and IDF app tests run
+the CLI and API: refusals, an address change 2 to 5, a too-early check, a
+check at 2 (stored_inactive) and 5 (active), refusal after success, status, a
+save with a configuration backup and `serial-route-change`, a baud read, a
+format change stopped by `SERIAL_SOURCE`, and a lost echo that leaves the
+write unknown and is never resent. The parity test compares the serial
+transcript and rejects forged activation, durability, restart and step
+evidence. On the x64 host `SettingsContext` is 2,904 bytes (was 2,864),
+`SettingsCandidate` 68, `SerialTransition` 136, `PersistenceRequest` 216 and `Tl57SettingsResult`
+2,920 (was 2,880). No firmware image was built, so App size is not measured.
+
+Hardware: **NOT RUN**. No TL57 fixture exists. Open physical checks: when a
+written address, format or baud takes effect; which route acknowledges the
+write; whether a restart or save is needed; how SW1..SW5 override the stored
+words; a format change, which has no switch; stored address 0 and 248..254;
+save completion, duration and reply timing; the saved set, including the path
+slots `0x0050..0x00DF`; durability over an owner restart; what factory restore
+resets and the route after it. Remote power control does not exist; a
+restart needs the owner.
+
+Stage 11 notes. `bounded_scan` (stage 11) is the only remaining route search:
+keep it separate from serial checks, which stay at two declared routes, and
+never fold a scan or retry into a transition. The app's single transition and
+the save's last-read backup are console conveniences; a consumer that needs
+several drives or an explicit backup should hold its own `SerialTransition`
+and `PersistenceRequest`. FieldCore admits 8N1 only, so formats 8N2, 8E1 and
+8O1 remain consumer work.

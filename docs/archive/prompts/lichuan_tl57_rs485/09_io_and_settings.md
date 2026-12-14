@@ -1,6 +1,6 @@
 # 09 — Complete reviewed I/O and native settings coverage
 
-Follow the [execution contract](execution_contract.md). Depends on stage 01 policy
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stage 01 policy
 and stages 03/07 checked observations/settings. Inspect TL-USER pp. 8, 16-23 and the native-field ledger.
 
 1. Add typed five-input function/polarity/filter settings and two-output function/

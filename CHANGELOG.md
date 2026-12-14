@@ -45,6 +45,23 @@
   `tl57 direction read|normal|reversed`, `check` and
   `reference_may_have_changed` in settings terminals, `tl57_io` and
   `tl57_direction` in `caps`.
+- TL57 stage 10, serial commissioning and save (software only; no TL57
+  hardware tested). `Communication.h` changes one serial word (address
+  `0x0020` 1..247, format `0x0021` or baud code `0x0028` 0..3) with caller
+  declarations for SW1..SW4 OFF, SW5 ON, a vacant endpoint and a route back.
+  It reads the word, stops with `SERIAL_SOURCE` when the stored word is not
+  the active route's value, then writes once at the active route and ends.
+  `SerialTransition` bounds at most four check reads at the before or
+  requested route, after a declared delay and before a deadline, and reports
+  stored-unchanged, stored-inactive, active or conflict. `Persistence.h` sends
+  save `0x004F = 0x0200` once with a configuration backup of the same binding;
+  `saveDurability` stays unverified after an acknowledgement. Factory restore
+  returns unsupported before any write. Console: `tl57 serial
+  read|address|format|baud|check|status`, `tl57 persistence
+  save|factory-restore`, `tl57_serial`, `tl57_persistence` and
+  `tl57_factory_restore` in `caps`; app API `submitTl57SerialChange`,
+  `submitTl57SerialRead`, `submitTl57SerialCheck`, `copyTl57SerialTransition`
+  and `submitTl57Persistence`.
 
 ### Changed
 

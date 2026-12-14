@@ -240,6 +240,10 @@ struct App {
     Probe::Tl57SettingsResult tl57Settings[TL57_RECORDS];
     Probe::Tl57HomeResult tl57Homes[TL57_RECORDS];
     TL57::StateObservation tl57LastState;
+    TL57::ConfigurationObservation tl57LastConfiguration; ///< Last checked configuration read: the console save backup.
+    TL57::SerialTransition tl57Serial; ///< One serial transition at a time.
+    uint32_t tl57SerialChangeId = 0;   ///< The serial change that may begin it.
+    Probe::Tl57SerialPlan tl57SerialPlan;
     uint32_t tl57Generations[248] = {};
     struct Lc57Record : OperationHeader {
         LC57::PreparedProbe prepared;
@@ -4211,6 +4215,9 @@ MotorControlRS::ProbeOutcome probeTransportOutcome(const Rtu::Completion& result
     return ProbeOutcome::TRANSPORT_ERROR;
 }
 void invalidateTl57ForWrite(App&, const Rtu::Expectation&);
+// TL57 serial commissioning words (TL-USER p. 17): software address, format and
+// baud code. Lc57App.h and Tl57App.h both use them.
+constexpr uint16_t TL57_SOFTWARE_ADDRESS = 0x0020, TL57_SERIAL_FORMAT = 0x0021, TL57_BAUD_CODE = 0x0028;
 #include "Lc57App.h"
 #include "Tl57App.h"
 
@@ -4801,6 +4808,7 @@ Probe::Host host(App* a) {
     h.startTl57Jog = startTl57Jog;
     h.startTl57Move = startTl57Move;
     h.startTl57Settings = startTl57Settings;
+    h.tl57SerialTransition = tl57SerialTransition;
     h.startTl57Home = startTl57Home;
     h.startLc57Probe = startLc57Probe;
     h.startLc57Read = startLc57Read;
@@ -5250,6 +5258,25 @@ MotorControlRS::Status submitTl57SettingsRead(const Tl57ProbeTarget& target, TL5
     candidate.kind = kind; candidate.slot = slot;
     const auto admission = app ? admitTl57Settings(*app,0,target,candidate,nullptr,true,operationId) : Probe::Action::UNAVAILABLE;
     return profileAdmissionStatus(admission, "TL57 settings read not admitted");
+}
+MotorControlRS::Status submitTl57SerialChange(const Tl57ProbeTarget& target, const TL57::SerialChange& change,
+        const TL57::SettingsPrerequisites& facts, const Probe::Tl57SerialPlan& plan, uint32_t& operationId) {
+    const auto admission = app ? admitTl57SerialChange(*app,0,target,change,facts,plan,true,operationId) : Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission, "TL57 serial change not admitted");
+}
+MotorControlRS::Status submitTl57SerialRead(const Tl57ProbeTarget& target, TL57::SerialField field, uint32_t& operationId) {
+    const auto admission = app ? admitTl57SerialRead(*app,0,target,field,true,operationId) : Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission, "TL57 serial read not admitted");
+}
+MotorControlRS::Status submitTl57SerialCheck(const Tl57ProbeTarget& target, uint32_t& operationId) {
+    const auto admission = app ? admitTl57SerialCheck(*app,0,target,true,operationId) : Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission, "TL57 serial check not admitted");
+}
+bool copyTl57SerialTransition(TL57::SerialTransition& output) { return app && tl57SerialTransition(app, output); }
+MotorControlRS::Status submitTl57Persistence(const Tl57ProbeTarget& target, const TL57::PersistenceRequest& request,
+        const TL57::SettingsPrerequisites& facts, uint32_t& operationId) {
+    const auto admission = app ? admitTl57Persistence(*app,0,target,request,facts,true,operationId) : Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission, "TL57 persistence not admitted");
 }
 bool copyTl57SettingsResult(uint32_t operationId, Probe::Tl57SettingsResult& output) { return copyTl57(operationId, tl57SettingsResult, output); }
 bool acknowledgeTl57SettingsDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57SettingsResult); }

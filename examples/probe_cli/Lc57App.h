@@ -327,8 +327,16 @@ void invalidateFactsForWrite(App& a, const Rtu::Expectation* previous, uint64_t 
     if (expected != previous) invalidateTl57ForWrite(a, *expected);
     if (expected->profile != MotorControlRS::DriveProfile::LICHUAN_LC57BK) {
         if (expected == previous) return;
-        if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_TL57)
+        if (expected->profile == MotorControlRS::DriveProfile::LICHUAN_TL57) {
             invalidateDriverAssumptions(a, expected->address, UINT32_MAX, now);
+            // A TL57 software address write may also make the destination answer.
+            const auto destination = expected->value;
+            if (expected->function == 6 && expected->first == TL57_SOFTWARE_ADDRESS && destination &&
+                destination <= 247 && destination != expected->address) {
+                invalidateDriverAssumptions(a, static_cast<uint8_t>(destination), UINT32_MAX, now);
+                invalidateLc57Configuration(a, static_cast<uint8_t>(destination));
+            }
+        }
         if (expected->address) invalidateLc57Configuration(a, expected->address);
         else for (uint8_t address = 1; address <= 247; ++address)
             invalidateLc57Configuration(a, address);

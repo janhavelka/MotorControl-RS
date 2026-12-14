@@ -286,6 +286,59 @@ def io_transcript(executable):
     return settings
 
 
+def serial_transcript(executable):
+    console = bench.Console(None, clock=lambda: 0)
+    lines = subprocess.check_output([executable, "--serial-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    settings, status = [], []
+    for item in events:
+        assert item["profile"] == bench.tl57.PROFILE
+        if item.get("command") == "tl57-serial" and "transition" in item:
+            status.append(item)
+        if "settings_kind" not in item:
+            continue
+        console._check_operation_payload(item, None, pending=item["pending"])
+        if item["type"] == "tl57_settings":
+            settings.append(item)
+    assert [(t["command"], t["settings_kind"], t["read_only"], t["outcome"], t["effect"], t["check"]) for t in settings] == [
+        ("tl57-serial", "serial", False, "acknowledged", "written", "none"),
+        ("tl57-serial", "serial", True, "observed", "not_written", "none"),
+        ("tl57-serial", "serial", True, "observed", "not_written", "none"),
+        ("tl57-persistence", "save", False, "acknowledged", "written", "none"),
+        ("tl57-serial", "serial", True, "observed", "not_written", "none"),
+        ("tl57-serial", "serial", False, "reply_error", "not_written", "serial_source")]
+    change, before, after, save, read, refused = settings
+    assert [(s["function"], s["reg"]) for s in change["steps"]] == [(3, 0x20), (6, 0x20)]
+    assert change["fields"][0]["desired"] == [5] and change["transition_state"] == "active"
+    assert (before["address"], before["activation"], after["address"], after["activation"]) == (2, "stored_inactive", 5, "active")
+    assert before["serial_check"] and after["serial_check"] and after["transition_state"] == "succeeded"
+    assert [(s["function"], s["reg"]) for s in save["steps"]] == [(6, 0x4F)] and save["fields"][0]["desired"] == [0x200]
+    assert (save["durability"], save["stored_format"], save["serial_route_change"]) == ("unverified", 1, True)
+    assert read["serial_field"] == "baud" and read["stored"] == 1 and not read["serial_check"]
+    assert [s["function"] for s in refused["steps"]] == [3] and refused["serial_field"] == "format"
+    assert [t["transition"] for t in status] == [False, True] and status[1]["activation"] == "active"
+
+    def framed(head):
+        return (head + bench.wire_crc(head).to_bytes(2, "little")).hex().upper()
+
+    restore = dict(save["steps"][0], tx_hex=framed(bytes((2, 6, 0, 0x4F, 1, 0))),
+                   rx_hex=framed(bytes((2, 6, 0, 0x4F, 1, 0))))
+    for forged in (dict(save, durability="unknown"), dict(save, steps=[restore]),
+                   dict(save, fields=[dict(save["fields"][0], desired=[0x100])]),
+                   dict(change, outcome="observed"), dict(change, check="serial_source"),
+                   dict(change, steps=change["steps"] + [before["steps"][0]]), dict(change, serial_field="baud"),
+                   dict(read, serial_check=True, read_only=False), dict(read, activation="active"),
+                   dict(before, activation="bogus"), dict(refused, check="protected_change"),
+                   dict(save, restart="performed"), dict(read, stored=2)):
+        try:
+            bench.tl57.check_path(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("invalid TL57 serial or save evidence accepted")
+    return settings, status
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
@@ -295,3 +348,4 @@ if __name__ == "__main__":
     assert path_transcript(sys.argv[1]) == path_transcript(sys.argv[2])
     assert home_transcript(sys.argv[1]) == home_transcript(sys.argv[2])
     assert io_transcript(sys.argv[1]) == io_transcript(sys.argv[2])
+    assert serial_transcript(sys.argv[1]) == serial_transcript(sys.argv[2])

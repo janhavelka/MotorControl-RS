@@ -471,7 +471,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 34, "NOT_STARTED": 8, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 36, "NOT_STARTED": 4, "UNRESOLVED": 5, "UNSUPPORTED": 5})
         paths = {o["id"]: o for o in self.ledger["operations"] if o["stage"] == "07"}
         installed = {k: ("IMPLEMENTED", "NOT_TESTED", "test/tl57_settings_test.cpp") for k in
                      ("path_policy", "position_slots", "speed_slots", "position_di_start", "speed_di_start")}
@@ -494,6 +494,20 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
             with self.subTest(operation=operation["id"]), patch.dict(operation, hardware="PASS"):
                 with self.assertRaises(ValueError):
                     self.check(self.ledger)
+        commissioning = {o["id"]: o for o in self.ledger["operations"] if o["stage"] == "10"}
+        installed = {k: ("IMPLEMENTED", "NOT_TESTED", "test/tl57_commissioning_test.cpp")
+                     for k in ("software_serial", "save")}
+        self.assertEqual({k: (o["availability"], o["hardware"], o.get("api", {}).get("test"))
+                          for k, o in commissioning.items()},
+                         dict(installed, **{k: ("UNSUPPORTED", "NOT_TESTED", None)
+                                            for k in ("factory_restore", "physical_dip")}))
+        for operation in (commissioning[k] for k in installed):
+            with self.subTest(operation=operation["id"]), patch.dict(operation, hardware="PASS"):
+                with self.assertRaises(ValueError):
+                    self.check(self.ledger)
+        # Factory restore is refused before any write; it must not claim an API.
+        with patch.dict(commissioning["factory_restore"], availability="IMPLEMENTED"), self.assertRaises(ValueError):
+            self.check(self.ledger)
         policy = self.ledger["wire_policy"]
         self.assertIn([176, 48], policy["fc03_runs"])
         self.assertIn([8, 2], policy["typed_pairs"])
@@ -561,7 +575,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
                 self.check(self.ledger)
 
     def test_tl57_configuration_observations_do_not_claim_setters(self):
-        controls = next(o for o in self.ledger["operations"] if o["id"] == "software_serial")
+        controls = next(o for o in self.ledger["operations"] if o["id"] == "factory_loop_mode")
         for update in ({"observation": None}, {"implementation": "IMPLEMENTED"}):
             with patch.dict(controls, update), self.assertRaises(ValueError):
                 self.check(self.ledger)

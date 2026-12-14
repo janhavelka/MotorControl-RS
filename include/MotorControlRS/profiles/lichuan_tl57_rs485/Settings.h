@@ -7,7 +7,8 @@
  * evidence, reads the same windows back and reports an explicit partial effect.
  * Stored paths start only from external inputs; no serial path trigger exists.
  * Homing starts are separate (Homing.h); an edit never starts homing. No edit
- * saves: runtime values stay separate from the explicit save action.
+ * saves: runtime values stay separate from the explicit save (Persistence.h).
+ * Serial words use their own sequence (Communication.h).
  * Manufacturer words 0x0100..0x0119 have no setter (Reads.h getFactoryWords).
  * SPDX-License-Identifier: MIT
  */
@@ -132,12 +133,25 @@ struct DirectionScale {
     bool reversed = false;
     uint16_t subdivision = 1000;
 };
+/** Serial words (TL-USER pp. 9, 17): software address 0x0020, frame format
+ * 0x0021 and baud code 0x0028. Changes go through Communication.h.
+ */
+enum class SerialField : uint8_t { ADDRESS, FORMAT, BAUD };
+/** ADDRESS 1..247 (host unicast policy; the table prints 0..254). FORMAT
+ * 0 8N1, 1 8N2, 2 8E1, 3 8O1. BAUD 0 115200, 1 38400, 2 19200, 3 9600.
+ */
+struct SerialSetting {
+    SerialField field = SerialField::ADDRESS;
+    uint16_t value = 0;
+};
 enum class SettingsKind : uint8_t {
     NONE, PATH_POLICY, POSITION_SLOT, SPEED_SLOT, HOMING, SOFT_LIMITS,
     INPUTS,          ///< 0x0010..0x0015: one window.
     INPUT_FILTER,    ///< 0x001A: native coefficient 0..1024, unit and debounce behavior undocumented.
     OUTPUTS,         ///< 0x001B..0x001D and 0x001F: two windows.
-    DIRECTION_SCALE  ///< 0x0022/0x0023: one window.
+    DIRECTION_SCALE, ///< 0x0022/0x0023: one window.
+    SERIAL,          ///< One serial word; prepareSerialChange and prepareSerialRead (Communication.h).
+    SAVE             ///< 0x004F = 0x0200 without reads; preparePersistence (Persistence.h).
 };
 /** One typed candidate. Only the member named by kind is used. Slot is 0..15
  * for the slot kinds and 0 otherwise. PA_024 limit stop is part of SOFT_LIMITS,
@@ -155,6 +169,7 @@ struct SettingsCandidate {
     uint16_t inputFilter = 2; ///< PA_01A factory value 2.
     OutputSettings outputs;
     DirectionScale direction;
+    SerialSetting serial;
 };
 /** The application's guarantee that every external input able to start a
  * stored path, JOG or home stays inhibited from admission until untilUs. It is
@@ -189,7 +204,8 @@ enum class SettingsCheck : uint8_t {
     NONE,
     TRIGGER_POLARITY, ///< Contact-type change on an input holding or receiving function 9..13 (JOG, home, path).
     PROTECTED_CHANGE, ///< Protected input or brake output change without protectedChange.
-    RESERVED_BITS     ///< A kept stored bit is outside the reviewed write domain.
+    RESERVED_BITS,    ///< A kept stored bit is outside the reviewed write domain.
+    SERIAL_SOURCE     ///< The stored serial word is not the value of the active route.
 };
 /** What an edit left in the drive, from per-write evidence and readback. */
 enum class SettingsEffect : uint8_t {
@@ -206,6 +222,16 @@ struct SettingsField {
     uint16_t desired[2] = {}, prior[2] = {}, readback[2] = {};
     bool changed = false;
     ActionExecution execution = ActionExecution::NOT_TRANSMITTED;
+};
+/** SAVE only: the checked configuration snapshot that preceded the save.
+ * It holds every word the save could persist except the stored path slots
+ * 0x0050..0x00DF; the set the drive actually saves is not documented.
+ */
+struct SaveBackup {
+    uint32_t operationId = 0;              ///< Configuration read operation.
+    uint64_t earliestUs = 0, latestUs = 0; ///< Its acquisition bounds.
+    uint16_t storedAddress = 0, storedSerialFormat = 0, storedBaud = 0;
+    bool serialRouteChange = false;        ///< Stored serial words differ from the active route; declared by the caller.
 };
 /** Fixed caller-owned context. Adjacent fields share one read window; the
  * windows never include an undocumented word.
@@ -226,6 +252,7 @@ struct SettingsContext {
     bool protectedChange = false; ///< Copied from the prerequisites.
     SettingsField fields[SETTINGS_MAX_FIELDS];
     MoveStep steps[SETTINGS_MAX_STEPS];
+    SaveBackup backup; ///< SAVE only.
 };
 
 /** Check a typed candidate: slot range, known enums, documented value domains,
@@ -237,11 +264,13 @@ Status checkSettings(const SettingsCandidate&) noexcept;
  * candidate lasting at least until deadlineUs; an OUTPUTS edit also needs
  * outputLoadsQualified. No trigger, enable or save is part of the edit.
  * After the prior read an I/O edit keeps reserved stored bits and may stop
- * with a SettingsCheck before any write. Outputs stay unchanged on failure.
+ * with a SettingsCheck before any write. SERIAL and SAVE are refused here.
+ * Outputs stay unchanged on failure.
  */
 Status prepareSettings(SettingsContext&, const SettingsCandidate&, const SettingsPrerequisites&,
                        uint32_t operationId, uint64_t nowUs, uint64_t deadlineUs) noexcept;
-/** Read the windows of one kind and slot without writes or motion prerequisites. */
+/** Read the windows of one kind and slot without writes or motion
+ * prerequisites. SERIAL (prepareSerialRead) and SAVE are refused. */
 Status prepareSettingsRead(SettingsContext&, const ReadBinding&, SettingsKind, uint8_t slot,
                            uint32_t operationId, uint64_t nowUs, uint64_t deadlineUs) noexcept;
 /** Yield the next FC03, FC06 or FC10 step. A revoked edit yields nothing. */

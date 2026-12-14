@@ -21,6 +21,9 @@ READS = {"versions", "working_status", "alarm_code", "terminal_states", "positio
 CONFIG_WINDOWS = [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]]
 NATIVE_ACTIONS = {"normal_stop", "emergency_stop", "enable", "release", "clear_alarm", "clear_position"}
 IMPLEMENTED = {
+    "software_serial": ("10", "COMMISSIONING", f"include/MotorControlRS/profiles/{PROFILE}/Communication.h",
+                        "test/tl57_commissioning_test.cpp"),
+    "save": ("10", "ACTION", f"include/MotorControlRS/profiles/{PROFILE}/Persistence.h", "test/tl57_commissioning_test.cpp"),
     **{name: ("09", access, f"include/MotorControlRS/profiles/{PROFILE}/Settings.h", "test/tl57_settings_test.cpp")
        for name, access in (("input_polarity", "CONFIG"), ("input_functions", "CONFIG"), ("input_filter", "CONFIG"),
                             ("output_polarity", "CONFIG"), ("output_function", "CONFIG"),

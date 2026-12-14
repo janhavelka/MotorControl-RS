@@ -1479,7 +1479,17 @@ more drives (now addresses 1, 2 and 4, star wiring).
   contact bits and force bits (OUTPUT class), direction and 400..51200 pulses/rev. Polarity on start inputs is
   refused; limit, stop and brake changes need a declaration; outputs need a load declaration; direction or
   subdivision writes report a possible reference change. Factory words are named raw and stay guarded per word.
-  Hardware NOT RUN. Exact-commit CI pending.
+  Hardware NOT RUN. Commit `cf6d74f`, CI 49366334002 PASS.
+- [x] Deliver [TL57 serial commissioning and save](prompts/lichuan_tl57_rs485/progress.md#stage-10-handoff)
+  in software: one address, format or baud word per change with switch, vacancy and route-back declarations,
+  written once at the active route after a `SERIAL_SOURCE` check, then a bounded transition of at most four check
+  reads at the before or requested route; save `0x004F = 0x0200` with a configuration backup and UNVERIFIED
+  durability. Factory restore is refused before any write. Hardware NOT RUN. Exact-commit CI pending.
+- [ ] Qualify TL57 serial commissioning and save on an identified fixture with owner restarts: when a written
+  address, format or baud takes effect, which route acknowledges it, whether a restart or save is needed, how
+  SW1..SW5 override the stored words, stored address 0 and 248..254; save completion, duration and reply timing,
+  the saved set including path slots `0x0050..0x00DF`, and durability over a restart. Factory restore stays
+  unsupported until its restored set, route and restart rule are known.
 - [ ] Qualify TL57 I/O on an identified fixture with wired inputs and output loads: input functions 4/5/6/9/10/11
   (edge or level), duplicate assignments, contact changes, the `0x001A` filter unit, output functions including
   brake release, the force-bit sense (p. 8 open/closed against p. 17 NO/NC) and stored bit 2. Needs a TL57 I/O fixture.

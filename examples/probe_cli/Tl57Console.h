@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "../common/RtuBusOwner.h"
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Communication.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Homing.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Persistence.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h>
@@ -61,6 +63,8 @@ struct Tl57MoveCommand {
     uint16_t maximumRpm = 0, minimumRampMs = 0;
     uint32_t maximumTravel = 0;
 };
+/** A settings, serial or save result. A serial change or check also records
+ * the application's serial transition after it settled. */
 struct Tl57SettingsResult {
     MotorControlRS::Lichuan_TL57_RS485::SettingsContext settings;
     Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT;
@@ -68,14 +72,31 @@ struct Tl57SettingsResult {
     Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
     uint32_t interruptingStopId = 0;
     bool stale = false;
+    bool serialCheck = false; ///< A check read of the serial transition.
+    MotorControlRS::Lichuan_TL57_RS485::SerialActivation activation =
+        MotorControlRS::Lichuan_TL57_RS485::SerialActivation::UNOBSERVED;
+    MotorControlRS::ActionState transitionState = MotorControlRS::ActionState::EMPTY;
+};
+/** Host policy for the checks after one serial write: at most checks reads,
+ * none before delayUs after the write settled and none after windowUs more. */
+struct Tl57SerialPlan {
+    uint8_t checks = 0;
+    uint64_t delayUs = 0, windowUs = 0;
 };
 /** A settings edit (stored path, homing parameters, soft limits, I/O or
- * direction and subdivision), or a read of the same kind and slot when readOnly. */
+ * direction and subdivision), or a read of the same kind and slot when readOnly.
+ * SERIAL: a change with serial and plan, a read when readOnly, or a check of
+ * the open transition when serialCheck. SAVE: one save of the last
+ * configuration read. */
 struct Tl57SettingsCommand {
     MotorControlRS::Lichuan_TL57_RS485::SettingsCandidate candidate;
     bool readOnly = false;
     bool protectedChange = false; ///< `protected-change` declaration of an I/O edit.
     bool loadsQualified = false;  ///< `loads-qualified` declaration of an output edit.
+    MotorControlRS::Lichuan_TL57_RS485::SerialChange serial; ///< Switch, endpoint and route-back declarations.
+    Tl57SerialPlan plan;
+    bool serialCheck = false;
+    bool serialRouteChange = false; ///< `serial-route-change` declaration of a save.
 };
 /** A native home start. referenceGeneration is the record's coordinate
  * generation when it settled; a completed method 35 home publishes its native

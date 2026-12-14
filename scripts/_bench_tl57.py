@@ -327,12 +327,18 @@ def path_arming(functions):
 
 
 SETTINGS_KINDS = {"path_kind": ("policy", "position", "speed"),
-                  "settings_kind": ("homing", "soft_limits", "inputs", "input_filter", "outputs", "direction")}
+                  "settings_kind": ("homing", "soft_limits", "inputs", "input_filter", "outputs", "direction",
+                                    "serial", "save")}
 HOME_METHODS = (17, 18, 24, 29, 35)
 # Reviewed DI and DO function codes (TL-USER pp. 16-17; host whitelist for outputs).
 INPUT_FUNCTIONS = set(range(7)) | set(range(9, 18))
 OUTPUT_FUNCTIONS = set(range(6)) | {9, 10}
-SETTINGS_CHECKS = ("none", "trigger_polarity", "protected_change", "reserved_bits")
+SETTINGS_CHECKS = ("none", "trigger_polarity", "protected_change", "reserved_bits", "serial_source")
+# Serial words (TL-USER p. 17) and the save command word (0x004F = 0x0200).
+SERIAL_WORDS = {"address": 0x20, "format": 0x21, "baud": 0x28}
+SERIAL_ACTIVATIONS = ("unobserved", "stored_unchanged", "stored_inactive", "active", "conflict")
+TRANSITION_STATES = ("none", "active", "succeeded", "failed")
+SAVE_WORD, SAVE_COMMAND = 0x4F, 0x0200
 
 
 def reviewed_functions(functions, allowed):
@@ -340,8 +346,13 @@ def reviewed_functions(functions, allowed):
     return all(f in allowed for f in functions) and len(nonzero) == len(set(nonzero))
 
 
-def path_layout(kind, slot):
+def path_layout(kind, slot, serial_field=None):
     """Return the (register, count) fields and read windows of one settings record."""
+    if kind == "serial":
+        reg = SERIAL_WORDS[serial_field]
+        return [(reg, 1)], [(reg, 1)]
+    if kind == "save":
+        return [(SAVE_WORD, 1)], []
     if kind == "policy":
         return [(38, 1), (74, 1)], [(38, 1), (74, 1)]
     if kind == "homing":
@@ -368,8 +379,33 @@ def signed32(high, low):
     return value - (1 << 32 if value & 1 << 31 else 0)
 
 
+def check_serial_extras(item, kind, read_only, fields):
+    """Check the serial transition fields or the save backup and durability of a terminal record."""
+    def require(ok, message):
+        if not ok:
+            raise BenchError("tl57 path: " + message)
+
+    if kind == "serial":
+        check = item.get("serial_check")
+        require(type(check) is bool and (read_only or not check) and
+                item.get("activation") in SERIAL_ACTIVATIONS and item.get("transition_state") in TRANSITION_STATES and
+                item.get("restart") == "not_performed" and item.get("save") == "not_sent", "invalid serial transition")
+        # A plain read never belongs to a transition.
+        require(check or not read_only or (item["activation"], item["transition_state"]) == ("unobserved", "none"),
+                "serial read claims a transition")
+        return
+    execution = fields[0].get("execution") if fields else None
+    durability = {"acknowledged": "unverified", "unknown": "unknown"}.get(execution, "not_saved")
+    require(item.get("durability") == durability and item.get("uncovered") == "0x0050..0x00DF" and
+            item.get("restart") == "not_performed" and type(item.get("backup_operation_id")) is int and
+            item["backup_operation_id"] > 0 and type(item.get("serial_route_change")) is bool and
+            all(type(item.get(k)) is int for k in ("stored_address", "stored_format", "stored_baud")),
+            "invalid save evidence")
+
+
 def check_path(item, pending):
-    """Match a stored path, homing or soft-limit read or edit to its retained frames."""
+    """Match a stored path, homing, soft-limit, I/O, direction or serial read or edit, or a
+    save, to its retained frames."""
     def require(ok, message):
         if not ok:
             raise BenchError("tl57 path: " + message)
@@ -388,12 +424,19 @@ def check_path(item, pending):
     if pending:
         require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item, "invalid pending path")
         return
-    layout, windows = path_layout(kind, slot)
+    serial_field = item.get("serial_field")
+    require((kind == "serial") is (serial_field is not None) and (kind == "serial") is ("serial_check" in item) and
+            (kind != "serial" or serial_field in SERIAL_WORDS) and (kind == "save") is ("durability" in item) and
+            (kind != "save" or not read_only), "invalid serial or save record")
+    layout, windows = path_layout(kind, slot, serial_field)
     fields, steps, outcome, stale = (item.get(k) for k in ("fields", "steps", "outcome", "stale"))
     require(isinstance(fields, list) and all(isinstance(f, dict) for f in fields) and
             [(f.get("reg"), f.get("count")) for f in fields] == layout, "wrong path fields")
+    # A serial change and a save end at their write: acknowledged is their success.
+    ends_at_write = kind in ("serial", "save") and not read_only
     require(isinstance(steps, list) and len(steps) <= 18 and type(stale) is bool and
-            item.get("ok") is (outcome == "observed" and not stale), "invalid terminal state")
+            (outcome != "acknowledged" or ends_at_write) and
+            item.get("ok") is (outcome in ("observed", "acknowledged") and not stale), "invalid terminal state")
     prior, readback, written = {}, {}, {}
     reads, last = 0, 0
     for step in steps:
@@ -425,6 +468,9 @@ def check_path(item, pending):
         else:
             require(fc == 6 and (reg, 1) in layout, "unexpected scalar write")
             words = [int.from_bytes(tx[4:6], "big")]
+            # Only the save word: never factory restore 0x0100 or clear alarm 0x0300.
+            require(kind != "save" or words == [SAVE_COMMAND], "save writes another command")
+            require(not ends_at_write or len(steps) == len(windows) + 1, "serial or save continues after its write")
         execution = step.get("execution")
         if execution == "acknowledged":
             require(replied and len(rx) == 8 and rx[:6] == tx[:6], "wrong write echo")
@@ -449,7 +495,9 @@ def check_path(item, pending):
         require(("desired" not in field) if read_only else
                 (isinstance(desired, list) and len(desired) == count and
                  all(type(w) is int and 0 <= w <= 0xFFFF for w in desired)), "invalid desired words")
-        require(field.get("changed") is (not read_only and prior_known and field["prior"] != desired), "wrong change flag")
+        # A save has no prior read: its one field is always a change.
+        require(field.get("changed") is (not read_only and (kind == "save" or (prior_known and field["prior"] != desired))),
+                "wrong change flag")
         execution = field.get("execution")
         if reg in written:
             require(field["changed"] and written[reg] == (desired, execution), "write differs from its field")
@@ -473,11 +521,17 @@ def check_path(item, pending):
     if outcome == "observed":
         require(prior_known and effect in (("not_written",) if read_only else ("unchanged", "verified")),
                 "observed path without verified words")
-    # An I/O refusal follows the complete prior read and precedes every write.
+    if outcome == "acknowledged":
+        require(effect == "written" and prior_known is (kind == "serial") and not readback_known,
+                "acknowledged serial or save without its write")
+    # An I/O or serial refusal follows the complete prior read and precedes every write.
     check = item.get("check")
     require(check in SETTINGS_CHECKS and (check != "none") is (
-        kind in ("inputs", "outputs") and not read_only and prior_known and not written and outcome == "reply_error"),
-        "invalid settings check")
+        kind in ("inputs", "outputs", "serial") and not read_only and prior_known and not written and
+        outcome == "reply_error") and (check != "serial_source" or kind == "serial") and
+        (kind != "serial" or check in ("none", "serial_source")), "invalid settings check")
+    if kind in ("serial", "save"):
+        check_serial_extras(item, kind, read_only, fields)
     require(item.get("reference_may_have_changed") is (
         kind == "direction" and any(f.get("execution") in ("acknowledged", "unknown") for f in fields)),
         "reference change differs from write evidence")
@@ -515,6 +569,9 @@ def check_path(item, pending):
     elif kind == "direction" and prior_known:
         value = ({"reversed": words[0x22] == 1, "subdivision": words[0x23]}
                  if words[0x22] <= 1 and 400 <= words[0x23] <= 51200 else None)
+    elif kind == "serial" and prior_known:
+        word = words[layout[0][0]]
+        value = {"stored": word} if word <= (254 if serial_field == "address" else 3) else None
     elif kind == "speed" and prior_known:
         rpm = words[base] - (0x10000 if words[base] & 0x8000 else 0)
         value = {"rpm": rpm, "acceleration_ms": words[base + 1], "deceleration_ms": words[base + 2]}

@@ -2,10 +2,10 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Stages 01-09 are software complete (codecs, probe, reads, actions, finite
+**Stages 01-10 are software complete (codecs, probe, reads, actions, finite
 positioning, finite JOG and velocity, stored path configuration, homing and
-soft limits, I/O, direction and subdivision settings); stages 10-12 are not
-started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
+soft limits, I/O, direction and subdivision settings, serial commissioning and
+save); stages 11-12 are not started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The
@@ -542,6 +542,47 @@ guarded in the operation ledger with its missing evidence:
 | `0x0117` | Speed node 2 | p. 23 text repeats node 1; meaning, unit, range |
 | `0x0118/19` | Velocity feedforward, position integral | Scale, range |
 
+Serial commissioning and save (stage 10) are separate explicit operations in
+[Communication.h](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Communication.h)
+and [Persistence.h](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Persistence.h);
+the generic settings paths refuse both kinds. A serial change takes one field:
+address `0x0020` (writes 1..247), format `0x0021` or baud code `0x0028` (codes
+0..3). It needs the edit prerequisites (stationary state, trigger inhibition)
+and caller declarations the drive cannot report: a manual route back, SW1..SW4
+all OFF and a vacant reserved endpoint for the address, SW5 ON for the baud. No
+switch selects the format. The context reads the word at the active route and
+stops with `SERIAL_SOURCE` when it is not that route's value, so a change never
+starts from a word the switches override. Otherwise it sends one FC06 at the
+active route and ends there; no readback follows, because the reply route after
+the write is undocumented.
+
+An acknowledged or unknown write may start a `SerialTransition`: fixed
+caller-owned state with at most four check reads, none before the declared delay
+and none after the deadline. Each check is one FC03 of the changed word at the
+before or the requested route; the application settles the bus and switches
+its host tuple first. Before and requested evidence stay separate, and a reply
+acquired before the delay is stale. `serialActivation` reports UNOBSERVED,
+STORED_UNCHANGED, STORED_INACTIVE (old route, new word), ACTIVE (requested route,
+new word) or CONFLICT. ACTIVE ends the transition SUCCEEDED; exhausted checks or
+the deadline end it FAILED. A check is never a write, retry or scan; no save or
+restart is part of it. A TL57 write of `0x0020` also expires the requested
+address's cached facts in the application.
+
+Save is one FC06 `0x004F = 0x0200` with no read before or after. It needs the
+edit prerequisites and a completed configuration read of the same binding,
+generations included, as its backup. When the backup's stored serial words
+differ from the active route, the caller must declare the serial route change:
+after a restart they may select another route. The backup excludes the stored
+path slots `0x0050..0x00DF`; the saved set, duration and reply timing are
+undocumented. `saveDurability` is UNVERIFIED after an acknowledgement, UNKNOWN
+after an uncertain send and NOT_SAVED otherwise; only a read after an owner
+restart could verify it. Factory restore `0x0100` returns UNSUPPORTED before any
+write: its restored set, the route after it and its restart rule are
+undocumented, and the manufacturer words it may reset have no setter for
+restoration. Clear alarm `0x0300` stays the stage 04 action; it is neither a
+restart nor a restore, and nothing resets defaults as transport recovery.
+Physical DIP state has no serial read or setter (`physical_dip` UNSUPPORTED).
+
 ## Questions for a future TL57 fixture
 
 These questions are qualification work, not blanket gates on software. Stage 12
@@ -555,8 +596,10 @@ moves. I/O, JOG and restart experiments need their applicable fixture and scope.
 4. Ignore-mode busy reply: echo or exception 04; never replay an uncertain start.
 5. Homed state over restart, offset effect and clear-position effect on bit 1.
 6. Closed-loop position scale, tolerance and zero-speed observations at rest.
-7. Pair coherence/atomicity and serial-setting activation/reply tuple.
-8. Save completion, exact saved set and durability with controlled restart.
+7. Pair coherence/atomicity; when a serial write takes effect, which route
+   acknowledges it and whether a restart or save is needed.
+8. Save completion, duration, reply timing, exact saved set (including the
+   path slots `0x0050..0x00DF`) and durability with controlled restart.
 9. Input-polarity triggering with actual wiring, explicit effects and restoration.
 10. Whether `0x0033` affects stored position paths.
 11. Whether subdivision depends on SW1..4 all OFF; the TL-P screenshot is a clue only.
@@ -571,3 +614,6 @@ moves. I/O, JOG and restart experiments need their applicable fixture and scope.
     sense (p. 8 open/closed against p. 17 NO/NC) and what stored bit 2 means.
 17. When a direction or subdivision write takes effect, its effect on limits
     and homing, and the SW1..4 subdivision clue.
+18. Stored address 0 and 248..254 behavior; whether a format change needs no
+    switch; how SW1..SW5 override the stored serial words.
+19. What factory restore resets, the route after it and its restart rule.

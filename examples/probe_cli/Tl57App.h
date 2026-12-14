@@ -44,7 +44,9 @@ void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
         }
     }
     // A changed node address can also invalidate a previously seen responder at the destination.
-    if (single && ((ess && expected.first == ESS::Registers::CUSTOM_NODE) || (lc && expected.first == LC57_NODE_ADDRESS)) &&
+    const bool tl = expected.profile == DriveProfile::LICHUAN_TL57;
+    if (single && ((ess && expected.first == ESS::Registers::CUSTOM_NODE) || (lc && expected.first == LC57_NODE_ADDRESS) ||
+            (tl && expected.first == TL57_SOFTWARE_ADDRESS)) &&
         expected.value && expected.value <= 247 && expected.value != expected.address)
         expire(static_cast<uint8_t>(expected.value));
 }
@@ -240,6 +242,11 @@ void serviceTl57Read(App& a, App::Tl57Record& r, uint64_t now) {
     if (read.state != ReadState::ACTIVE) {
         if (!result.stale && read.kind == TL57::ReadKind::STATE && read.state == ReadState::SUCCEEDED)
             TL57::getState(read, a.tl57LastState);
+        // The last checked configuration is the console's save backup.
+        if (!result.stale && read.kind == TL57::ReadKind::CONFIGURATION && read.state == ReadState::SUCCEEDED) {
+            a.tl57LastConfiguration = TL57::ConfigurationObservation();
+            TL57::getConfiguration(read, a.tl57LastConfiguration);
+        }
         r.axisReserved = false; r.settled = true;
     }
 }
@@ -295,7 +302,9 @@ template<class Context>
 Rtu::BusAdmission queueTl57(App& a, const Context& sequence, const TL57::PreparedMove& work,
         const HostTiming& timing, uint64_t now, Rtu::RequestId& id) {
     const auto kind = work.reg == TL57_CONTROL_WORD || work.reg == TL57_AUXILIARY_COMMAND ? TL57::SingleWrite::ACTION :
-        work.reg == TL57_FORCED_OUTPUT ? TL57::SingleWrite::OUTPUT : TL57::SingleWrite::SETTING;
+        work.reg == TL57_FORCED_OUTPUT ? TL57::SingleWrite::OUTPUT :
+        work.reg == TL57_SOFTWARE_ADDRESS || work.reg == TL57_SERIAL_FORMAT || work.reg == TL57_BAUD_CODE ?
+        TL57::SingleWrite::COMMISSIONING : TL57::SingleWrite::SETTING;
     return admitProfileWireStep(a, wireBinding(sequence).target, work.function, work.reg, work.count, work.value,
         work.bytes, work.length, timing, sequence.deadlineUs, dispatchDeadline(sequence), now, id,
         urgent(sequence), 0, MotorControlRS::DriveProfile::LICHUAN_TL57, TL57_PRODUCER, Rtu::tl57Validator(kind));
@@ -398,23 +407,22 @@ Probe::Action startTl57Move(void* ctx, uint32_t command, uint8_t address, const 
     return admitTl57Move(a,command,target,request,axis,reference,facts,false,operation);
 }
 
-Probe::Action admitTl57Settings(App& a, uint32_t command, const Tl57ProbeTarget& target,
-        const TL57::SettingsCandidate& candidate, const TL57::SettingsPrerequisites* facts, bool programmatic,
-        uint32_t& operation) {
+// Shared admission of every settings-context operation: edits, reads, serial
+// changes, serial checks and the save. prepare(context, now, deadline) fills
+// the context with operation id a.nextOperationId, which the record takes.
+template<class Prepare>
+Probe::Action admitTl57SettingsWith(App& a, uint32_t command, const Tl57ProbeTarget& target,
+        const TL57::SettingsPrerequisites* facts, bool programmatic, bool serialCheck, uint32_t& operation, Prepare prepare) {
     HostTiming timing;
     App::Tl57Record* slot = nullptr;
     const auto admission = tl57Admission(a, target, timing, slot);
     if (admission != Probe::Action::OK) return admission;
-    const auto binding = tl57ReadBinding(target);
-    if (facts && !TL57::sameReadBinding(facts->binding, binding)) return Probe::Action::INVALID;
+    if (facts && !TL57::sameReadBinding(facts->binding, tl57ReadBinding(target))) return Probe::Action::INVALID;
     auto& result = a.tl57Settings[slot - a.tl57];
     const uint64_t now = uart.sample();
     const uint64_t budget = TL57::SETTINGS_MAX_STEPS * uint64_t(REQUEST_US);
     if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
-    // Prerequisites select an edit; without them the route only reads.
-    const auto prepared = facts ?
-        TL57::prepareSettings(result.settings, candidate, *facts, a.nextOperationId, now, now + budget) :
-        TL57::prepareSettingsRead(result.settings, binding, candidate.kind, candidate.slot, a.nextOperationId, now, now + budget);
+    const MotorControlRS::Status prepared = prepare(result.settings, now, now + budget);
     if (!prepared) return prepared.code == MotorControlRS::Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
     if (!nextWire(result.settings, now, slot->wire)) return Probe::Action::INVALID;
     Rtu::RequestId id;
@@ -424,8 +432,110 @@ Probe::Action admitTl57Settings(App& a, uint32_t command, const Tl57ProbeTarget&
         result.settings.deadlineUs, id, operation);
     result.outcome = Rtu::Outcome::TRANSPORT; result.reason = Rtu::Reason::NONE;
     result.stale = false; result.interruptingStopId = 0; result.cancellation = Rtu::Cancellation::NONE;
+    result.serialCheck = serialCheck; result.activation = TL57::SerialActivation::UNOBSERVED;
+    result.transitionState = MotorControlRS::ActionState::EMPTY;
     slot->settings = &result;
     return Probe::Action::OK;
+}
+
+Probe::Action admitTl57Settings(App& a, uint32_t command, const Tl57ProbeTarget& target,
+        const TL57::SettingsCandidate& candidate, const TL57::SettingsPrerequisites* facts, bool programmatic,
+        uint32_t& operation) {
+    const auto binding = tl57ReadBinding(target);
+    const uint32_t id = a.nextOperationId;
+    // Prerequisites select an edit; without them the route only reads.
+    return admitTl57SettingsWith(a, command, target, facts, programmatic, false, operation,
+        [&](TL57::SettingsContext& c, uint64_t now, uint64_t deadline) -> MotorControlRS::Status {
+            return facts ? TL57::prepareSettings(c, candidate, *facts, id, now, deadline) :
+                TL57::prepareSettingsRead(c, binding, candidate.kind, candidate.slot, id, now, deadline);
+        });
+}
+
+// One serial transition at a time: a new change waits until the open one has
+// no check in flight and is past its window.
+bool tl57SerialOpen(const App& a, uint64_t now) {
+    const auto& t = a.tl57Serial;
+    return a.tl57SerialChangeId || t.pendingOperationId ||
+        (t.state == MotorControlRS::ActionState::ACTIVE && now < t.deadlineUs);
+}
+
+Probe::Action admitTl57SerialChange(App& a, uint32_t command, const Tl57ProbeTarget& target,
+        const TL57::SerialChange& change, const TL57::SettingsPrerequisites& facts, const Probe::Tl57SerialPlan& plan,
+        bool programmatic, uint32_t& operation) {
+    if (tl57SerialOpen(a, uart.sample())) return Probe::Action::BUSY;
+    if (!plan.checks || plan.checks > TL57::SERIAL_MAX_CHECKS || !plan.windowUs ||
+        plan.delayUs > UINT64_MAX / 4 || plan.windowUs > UINT64_MAX / 4) return Probe::Action::INVALID;
+    const uint32_t id = a.nextOperationId;
+    const auto admitted = admitTl57SettingsWith(a, command, target, &facts, programmatic, false, operation,
+        [&](TL57::SettingsContext& c, uint64_t now, uint64_t deadline) -> MotorControlRS::Status {
+            return TL57::prepareSerialChange(c, change, facts, id, now, deadline);
+        });
+    if (admitted != Probe::Action::OK) return admitted;
+    a.tl57Serial = TL57::SerialTransition();
+    a.tl57SerialChangeId = operation; a.tl57SerialPlan = plan;
+    return admitted;
+}
+
+Probe::Action admitTl57SerialRead(App& a, uint32_t command, const Tl57ProbeTarget& target, TL57::SerialField field,
+        bool programmatic, uint32_t& operation) {
+    const auto binding = tl57ReadBinding(target);
+    const uint32_t id = a.nextOperationId;
+    return admitTl57SettingsWith(a, command, target, nullptr, programmatic, false, operation,
+        [&](TL57::SettingsContext& c, uint64_t now, uint64_t deadline) -> MotorControlRS::Status {
+            return TL57::prepareSerialRead(c, binding, field, id, now, deadline);
+        });
+}
+
+// One check of the open transition at the target's route (the host's current
+// tuple). The application does not switch its own tuple.
+Probe::Action admitTl57SerialCheck(App& a, uint32_t command, const Tl57ProbeTarget& target, bool programmatic,
+        uint32_t& operation) {
+    if (a.tl57SerialChangeId) return Probe::Action::BUSY;
+    const auto saved = a.tl57Serial;
+    const auto route = tl57ReadBinding(target);
+    const uint32_t id = a.nextOperationId;
+    const auto admitted = admitTl57SettingsWith(a, command, target, nullptr, programmatic, true, operation,
+        [&](TL57::SettingsContext& c, uint64_t now, uint64_t deadline) -> MotorControlRS::Status {
+            return TL57::prepareSerialCheck(a.tl57Serial, c, route, id, now,
+                deadline < a.tl57Serial.deadlineUs ? deadline : a.tl57Serial.deadlineUs);
+        });
+    if (admitted != Probe::Action::OK) a.tl57Serial = saved;
+    return admitted;
+}
+
+Probe::Action admitTl57Persistence(App& a, uint32_t command, const Tl57ProbeTarget& target,
+        const TL57::PersistenceRequest& request, const TL57::SettingsPrerequisites& facts, bool programmatic,
+        uint32_t& operation) {
+    // Refused before any slot or TX; the library returns the same refusal.
+    if (request.kind == TL57::PersistenceKind::FACTORY_RESTORE) return Probe::Action::UNSUPPORTED;
+    const uint32_t id = a.nextOperationId;
+    return admitTl57SettingsWith(a, command, target, &facts, programmatic, false, operation,
+        [&](TL57::SettingsContext& c, uint64_t now, uint64_t deadline) -> MotorControlRS::Status {
+            return TL57::preparePersistence(c, request, facts, id, now, deadline);
+        });
+}
+
+// After a settled serial change or check: begin the transition or record the
+// check, then report the transition in the record's result.
+void settleTl57Serial(App& a, App::Tl57Record& r, uint64_t now) {
+    auto& result = *r.settings;
+    auto& t = a.tl57Serial;
+    if (a.tl57SerialChangeId && r.operationId == a.tl57SerialChangeId) {
+        a.tl57SerialChangeId = 0;
+        const auto& plan = a.tl57SerialPlan;
+        const auto serviced = result.settings.servicedUs;
+        // A write that was not sent or was rejected starts no transition.
+        if (serviced <= UINT64_MAX / 2)
+            TL57::beginSerialTransition(t, result.settings, plan.delayUs, plan.checks, now,
+                serviced + plan.delayUs + plan.windowUs);
+        a.tl57SerialPlan = Probe::Tl57SerialPlan();
+    } else if (result.serialCheck && t.pendingOperationId == r.operationId) {
+        TL57::recordSerialCheck(t, result.settings, now);
+    } else {
+        return;
+    }
+    result.activation = TL57::serialActivation(t);
+    result.transitionState = t.state;
 }
 
 Probe::Action admitTl57Home(App& a, uint32_t command, const Tl57ProbeTarget& target, const TL57::HomeCommand& request,
@@ -474,6 +584,9 @@ Probe::Action startTl57Settings(void* ctx, uint32_t command, uint8_t address, co
         uint32_t& operation) {
     auto& a = *static_cast<App*>(ctx);
     const auto target = tl57Target(a, address);
+    const bool serial = cli.candidate.kind == TL57::SettingsKind::SERIAL;
+    if (serial && cli.serialCheck) return admitTl57SerialCheck(a, command, target, false, operation);
+    if (serial && cli.readOnly) return admitTl57SerialRead(a, command, target, cli.serial.setting.field, false, operation);
     if (cli.readOnly) return admitTl57Settings(a, command, target, cli.candidate, nullptr, false, operation);
     TL57::SettingsPrerequisites facts;
     facts.binding = tl57ReadBinding(target); facts.state = a.tl57LastState;
@@ -482,7 +595,21 @@ Probe::Action startTl57Settings(void* ctx, uint32_t command, uint8_t address, co
     facts.inhibition.binding = facts.binding; facts.inhibition.candidate = cli.candidate;
     facts.inhibition.untilUs = UINT64_MAX;
     facts.protectedChange = cli.protectedChange; facts.outputLoadsQualified = cli.loadsQualified;
+    if (serial) return admitTl57SerialChange(a, command, target, cli.serial, facts, cli.plan, false, operation);
+    if (cli.candidate.kind == TL57::SettingsKind::SAVE) {
+        TL57::PersistenceRequest request;
+        request.kind = TL57::PersistenceKind::SAVE;
+        request.backup = a.tl57LastConfiguration; // The last checked configuration read.
+        request.serialRouteChange = cli.serialRouteChange;
+        return admitTl57Persistence(a, command, target, request, facts, false, operation);
+    }
     return admitTl57Settings(a, command, target, cli.candidate, &facts, false, operation);
+}
+
+bool tl57SerialTransition(void* ctx, TL57::SerialTransition& output) {
+    const auto& a = *static_cast<const App*>(ctx);
+    output = a.tl57Serial;
+    return output.state != MotorControlRS::ActionState::EMPTY || a.tl57SerialChangeId;
 }
 
 void uncertainWrite(TL57::ActionContext& action, const TL57::PreparedMove&) { action.execution = MotorControlRS::ActionExecution::UNKNOWN; }
@@ -619,7 +746,10 @@ void serviceTl57(App& a, uint64_t now) {
             continue;
         }
         if (r.settings) {
-            if (!r.settled) serviceTl57Sequence(a, r, *r.settings, r.settings->settings, now);
+            if (!r.settled) {
+                serviceTl57Sequence(a, r, *r.settings, r.settings->settings, now);
+                if (r.settled) settleTl57Serial(a, r, now);
+            }
             else r.settings->stale = !current;
             continue;
         }

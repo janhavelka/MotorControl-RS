@@ -124,6 +124,28 @@ MotorControlRS::Status submitTl57Settings(const Tl57ProbeTarget&, const MotorCon
  * stored position or speed slot. */
 MotorControlRS::Status submitTl57SettingsRead(const Tl57ProbeTarget&, MotorControlRS::Lichuan_TL57_RS485::SettingsKind,
     uint8_t slot, uint32_t& operationId);
+/** Change one TL57 serial word (prepareSerialChange) at the target's route.
+ * Requires the edit prerequisites for the SERIAL candidate and the change's
+ * switch, endpoint and route-back declarations. The plan bounds the checks
+ * that may follow: 1..SERIAL_MAX_CHECKS reads, none before delayUs after the
+ * write settled, none after windowUs more. One transition at a time; nothing
+ * saves, restarts or switches the host tuple.
+ */
+MotorControlRS::Status submitTl57SerialChange(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::SerialChange&,
+    const MotorControlRS::Lichuan_TL57_RS485::SettingsPrerequisites&, const Probe::Tl57SerialPlan&, uint32_t& operationId);
+/** Read one stored serial word at the target's route. */
+MotorControlRS::Status submitTl57SerialRead(const Tl57ProbeTarget&, MotorControlRS::Lichuan_TL57_RS485::SerialField,
+    uint32_t& operationId);
+/** One check read of the open transition at the target's route: its address
+ * and the host's current tuple. The caller switches the host tuple first. */
+MotorControlRS::Status submitTl57SerialCheck(const Tl57ProbeTarget&, uint32_t& operationId);
+/** Copy the open or last serial transition; false when there is none. */
+bool copyTl57SerialTransition(MotorControlRS::Lichuan_TL57_RS485::SerialTransition& output);
+/** Save (preparePersistence). The request carries the caller's configuration
+ * backup of this binding. FACTORY_RESTORE is refused before any TX. */
+MotorControlRS::Status submitTl57Persistence(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::PersistenceRequest&,
+    const MotorControlRS::Lichuan_TL57_RS485::SettingsPrerequisites&, uint32_t& operationId);
+/** Settings, serial and save results share these. */
 bool copyTl57SettingsResult(uint32_t operationId, Probe::Tl57SettingsResult& output);
 bool acknowledgeTl57SettingsDelivery(uint32_t operationId);
 bool cancelTl57Settings(uint32_t operationId);

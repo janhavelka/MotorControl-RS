@@ -264,6 +264,65 @@ home, move or other edit holds the axis. No command saves, changes loop mode or
 writes a manufacturer word; `tl57 read config` reports those raw. The limit
 stop stays in `tl57 limits`. Hardware is not run: no TL57 fixture exists.
 
+## TL57 serial commissioning and save
+
+`tl57 serial help` and `tl57 persistence help` print the syntax. The terminal
+is `tl57_settings` with `settings_kind` `serial` or `save`.
+
+```text
+tl57 serial read address|format|baud [ADDRESS]
+tl57 serial address NEW CHECKS DELAY_MS WINDOW_MS sw1-4-off endpoint-vacant route-back triggers-inhibited [ADDRESS]
+tl57 serial format 8N1|8N2|8E1|8O1 CHECKS DELAY_MS WINDOW_MS route-back triggers-inhibited [ADDRESS]
+tl57 serial baud 9600|19200|38400|115200 CHECKS DELAY_MS WINDOW_MS sw5-on route-back triggers-inhibited [ADDRESS]
+tl57 serial check [ADDRESS]
+tl57 serial status
+tl57 persistence save [serial-route-change] triggers-inhibited [ADDRESS]
+tl57 persistence factory-restore
+```
+
+`NEW` is 1..247, `CHECKS` 1..4, `DELAY_MS` 0..600000 and `WINDOW_MS`
+1..600000; other values return `invalid_serial_parameters`. The declarations
+come in the order shown; a missing one returns `qualification_required`.
+`sw1-4-off` declares that SW1..SW4 are all OFF, so `0x0020` is the active
+address; `sw5-on` that SW5 is ON, so `0x0028` selects the baud; no switch
+selects the format. `endpoint-vacant` declares that `NEW` is free and reserved
+by the caller; `route-back` that a manual route back (switches, restart)
+exists. The drive reports none of these.
+
+A change reads the stored word at the current route and stops with `check`
+`serial_source` when it is not the current route's value or code. Otherwise it
+sends one FC06 at the current route and ends there: outcome `acknowledged`
+with effect `written`, a documented rejection, or unknown execution. No
+readback, save, restart, retry, scan or host switch follows. An acknowledged
+or unknown write starts the transition; `transition_state` and `activation`
+report it. `tl57 serial check` reads the changed word once at `ADDRESS` with
+the current host tuple, which must be the route before the change or the
+requested route. Set the host tuple first with `host baud` and `host fmt`. A check is
+refused (`result` `invalid`) before `DELAY_MS` after the change, after the
+window, after `CHECKS` checks, while another check is pending and once the
+transition has ended. `activation` is `unobserved`, `stored_unchanged`,
+`stored_inactive` (the old route answered with the new word), `active` (the
+requested route answered with it) or `conflict`. `active` ends the transition
+`succeeded`; exhausted checks or the deadline end it `failed`. One transition
+exists at a time; a new change is refused while it is active and before its
+deadline. `tl57 serial status` prints it with both routes; `restart` stays
+`not_performed` and `save` `not_sent`. A write of `0x0020` also expires the
+requested address's cached facts.
+
+`tl57 persistence save` needs a completed `tl57 read config` of the same
+address and generations before it: that read is the backup. When its stored
+serial words differ from the current route, `serial-route-change` is
+required. The save sends `0x004F = 0x0200` once with no read before or after.
+The terminal reports `durability` (`unverified` after an acknowledgement,
+`unknown` after an uncertain send, `not_saved` otherwise), the backup
+operation, its stored serial words, `uncovered` `0x0050..0x00DF` (stored path
+slots not in the backup) and `restart` `not_performed`. Durability needs a
+read after an owner restart. `factory-restore` returns `unsupported` before
+any request: its restored set, route and restart rule are undocumented. Clear
+alarm (`tl57 clear-alarm`) is neither a restart nor a restore. `caps`
+reports `tl57_serial`, `tl57_persistence` and `tl57_factory_restore`
+`unsupported`. Hardware is not run: no TL57 fixture exists.
+
 ## LC57BK reads and fixture facts
 
 | Command | Effect |

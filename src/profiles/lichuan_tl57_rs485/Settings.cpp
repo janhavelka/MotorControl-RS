@@ -2,6 +2,7 @@
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h"
 #include "Binding.h"
+#include "SettingsDetail.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
 #include <algorithm>
@@ -27,6 +28,13 @@ constexpr uint16_t DIRECTION = 0x0022, SUBDIVISION = 0x0023;
 constexpr uint16_t INPUT_PORTS = 0x001F, OUTPUT_PORTS = 0x0003; // DI0..DI4, DO0/DO1 and force bits 0/1.
 constexpr uint16_t MAX_INPUT_FILTER = 1024, MIN_SUBDIVISION = 400, MAX_SUBDIVISION = 51200;
 constexpr uint16_t OUTPUT_BRAKE = 5, OUTPUT_FORCED_FIRST = 9;
+// Serial words (TL-USER pp. 9, 17) and the save command (TL-USER p. 18, TL-EX p. 12).
+constexpr uint16_t SOFTWARE_ADDRESS = 0x0020, SERIAL_FORMAT = 0x0021, BAUD_CODE = 0x0028;
+constexpr uint16_t MAX_UNICAST = 247, MAX_SERIAL_CODE = 3, SAVE_COMMAND = 0x0200;
+// Indexed by the 0x0028 code and the 0x0021 code.
+constexpr uint32_t BAUDS[] = {115200, 38400, 19200, 9600};
+constexpr SerialParity PARITIES[] = {SerialParity::NONE, SerialParity::NONE, SerialParity::EVEN, SerialParity::ODD};
+constexpr uint8_t STOP_BITS[] = {1, 2, 1, 1};
 // One window must fit the retained reply bytes of a step.
 constexpr uint16_t MAX_WINDOW_WORDS = (sizeof(MoveStep::raw) - 5) / 2;
 
@@ -58,7 +66,13 @@ bool checkedFunctions(const uint16_t (&f)[N], bool (*admitted)(uint16_t)) {
     }
     return true;
 }
-SingleWrite writeKind(uint16_t reg) { return reg == FORCED_OUTPUT ? SingleWrite::OUTPUT : SingleWrite::SETTING; }
+SingleWrite writeKind(uint16_t reg) {
+    return reg == FORCED_OUTPUT ? SingleWrite::OUTPUT :
+        reg == SOFTWARE_ADDRESS || reg == SERIAL_FORMAT || reg == BAUD_CODE ? SingleWrite::COMMISSIONING :
+        reg == Detail::AUXILIARY_COMMAND ? SingleWrite::ACTION : SingleWrite::SETTING;
+}
+// SERIAL and SAVE end at their write: no readback follows.
+bool endsAtWrite(SettingsKind kind) { return kind == SettingsKind::SERIAL || kind == SettingsKind::SAVE; }
 // Typed candidate to wire fields. Fields of one window are adjacent and in address order.
 Status layout(const SettingsCandidate& c, SettingsField (&fields)[SETTINGS_MAX_FIELDS], uint8_t& count) {
     for (auto& f : fields) f = SettingsField();
@@ -159,6 +173,20 @@ Status layout(const SettingsCandidate& c, SettingsField (&fields)[SETTINGS_MAX_F
         single(fields[1], SUBDIVISION, c.direction.subdivision);
         count = 2;
         return Ok();
+    case SettingsKind::SERIAL: {
+        const auto& v = c.serial;
+        const bool address = v.field == SerialField::ADDRESS;
+        if (c.slot || v.field > SerialField::BAUD || (address ? !v.value || v.value > MAX_UNICAST : v.value > MAX_SERIAL_CODE))
+            return failure(MoveError::INVALID_REQUEST, "TL57 serial setting outside its documented domain");
+        single(fields[0], address ? SOFTWARE_ADDRESS : v.field == SerialField::FORMAT ? SERIAL_FORMAT : BAUD_CODE, v.value);
+        count = 1;
+        return Ok();
+    }
+    case SettingsKind::SAVE:
+        if (c.slot) return failure(MoveError::INVALID_REQUEST, "TL57 save takes no slot");
+        single(fields[0], Detail::AUXILIARY_COMMAND, SAVE_COMMAND);
+        count = 1;
+        return Ok();
     case SettingsKind::NONE: break;
     }
     return failure(MoveError::INVALID_REQUEST, "unknown TL57 settings kind");
@@ -201,11 +229,12 @@ Status build(uint8_t address, const SettingsField* fields, uint8_t count, uint8_
 Status build(const SettingsContext& s, PreparedMove& w) {
     return build(s.binding.target.address, s.fields, s.fieldCount, s.field, s.phase == SettingsPhase::WRITE, w);
 }
-// Every window and write of the candidate must pass the reviewed wire policy before any TX.
-Status checkWire(uint8_t address, const SettingsField* fields, uint8_t count, bool writes) {
+// Every window and write of the candidate must pass the reviewed wire policy
+// before any TX. A save has no readable window.
+Status checkWire(uint8_t address, const SettingsField* fields, uint8_t count, bool writes, bool reads = true) {
     PreparedMove w;
     for (uint8_t i = 0; i < count; ++i)
-        if (!build(address, fields, count, i, false, w) || (writes && !build(address, fields, count, i, true, w)))
+        if ((reads && !build(address, fields, count, i, false, w)) || (writes && !build(address, fields, count, i, true, w)))
             return failure(MoveError::INVALID_REQUEST, "TL57 settings outside the reviewed wire policy", Err::UNSUPPORTED);
     return Ok();
 }
@@ -244,12 +273,19 @@ SettingsCheck admitPrior(SettingsContext& s) {
                 return SettingsCheck::PROTECTED_CHANGE;
         }
         if (force.desired[0] != force.prior[0] && force.desired[0] > OUTPUT_PORTS) return SettingsCheck::RESERVED_BITS;
+    } else if (s.candidate.kind == SettingsKind::SERIAL) {
+        // A stored word that differs from the active route means another source
+        // (a switch) selects the route, or an earlier change is not active yet.
+        uint16_t active = 0;
+        if (!Detail::routeValue(s.binding, s.candidate.serial.field, active) || polarity.prior[0] != active)
+            return SettingsCheck::SERIAL_SOURCE;
     }
     return SettingsCheck::NONE;
 }
 const char* checkMessage(SettingsCheck check) {
     return check == SettingsCheck::TRIGGER_POLARITY ? "TL57 contact change on a start input" :
         check == SettingsCheck::PROTECTED_CHANGE ? "undeclared TL57 protected input or brake change" :
+        check == SettingsCheck::SERIAL_SOURCE ? "TL57 stored serial word differs from the active route" :
         "kept TL57 stored bit outside the write domain";
 }
 // Store one checked window, then select the next window, write or result.
@@ -304,6 +340,13 @@ Status checkSettings(const SettingsCandidate& candidate) noexcept {
 
 Status prepareSettings(SettingsContext& output, const SettingsCandidate& candidate, const SettingsPrerequisites& p,
                        uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {
+    if (endsAtWrite(candidate.kind))
+        return failure(MoveError::INVALID_OPERATION, "TL57 serial and save edits use Communication.h and Persistence.h");
+    return Detail::prepareEdit(output, candidate, p, operationId, now, deadline);
+}
+
+Status Detail::prepareEdit(SettingsContext& output, const SettingsCandidate& candidate, const SettingsPrerequisites& p,
+                           uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {
     if (!operationId || !Detail::validBinding(p.binding)) return failure(MoveError::INVALID_TARGET, "invalid TL57 settings binding");
     if (deadline <= now) return failure(MoveError::INVALID_DEADLINE, "expired TL57 settings deadline");
     const auto checked = checkSettings(candidate);
@@ -321,7 +364,8 @@ Status prepareSettings(SettingsContext& output, const SettingsCandidate& candida
     SettingsField fields[SETTINGS_MAX_FIELDS];
     uint8_t count = 0;
     layout(candidate, fields, count);
-    const auto wire = checkWire(p.binding.target.address, fields, count, true);
+    const bool save = candidate.kind == SettingsKind::SAVE;
+    const auto wire = checkWire(p.binding.target.address, fields, count, true, !save);
     if (!wire) return wire;
     // All checks passed. Preserve a candidate supplied from the previous context.
     const SettingsCandidate copy = candidate;
@@ -330,15 +374,24 @@ Status prepareSettings(SettingsContext& output, const SettingsCandidate& candida
     output.fieldCount = count; std::copy(fields, fields + count, output.fields);
     output.servicedUs = now; output.writeDeadlineUs = writeDeadline; output.deadlineUs = deadline;
     output.protectedChange = p.protectedChange; output.state = ActionState::ACTIVE;
+    // A save is a command: it starts at its write, with no prior word to compare.
+    if (save) { output.phase = SettingsPhase::WRITE; output.fields[0].changed = true; }
     return Ok();
 }
 
 Status prepareSettingsRead(SettingsContext& output, const ReadBinding& binding, SettingsKind kind, uint8_t slot,
                            uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {
-    if (!operationId || !Detail::validBinding(binding)) return failure(MoveError::INVALID_TARGET, "invalid TL57 settings binding");
-    if (deadline <= now) return failure(MoveError::INVALID_DEADLINE, "expired TL57 settings deadline");
+    if (endsAtWrite(kind)) return failure(MoveError::INVALID_OPERATION, "TL57 serial reads use prepareSerialRead; a save has no read");
     SettingsCandidate candidate;
     candidate.kind = kind; candidate.slot = slot;
+    return Detail::prepareObservation(output, binding, candidate, operationId, now, deadline);
+}
+
+Status Detail::prepareObservation(SettingsContext& output, const ReadBinding& binding, const SettingsCandidate& candidate,
+                                  uint32_t operationId, uint64_t now, uint64_t deadline) noexcept {
+    if (!operationId || !Detail::validBinding(binding)) return failure(MoveError::INVALID_TARGET, "invalid TL57 settings binding");
+    if (deadline <= now) return failure(MoveError::INVALID_DEADLINE, "expired TL57 settings deadline");
+    if (candidate.kind == SettingsKind::SAVE) return failure(MoveError::INVALID_OPERATION, "TL57 save has no read");
     SettingsField fields[SETTINGS_MAX_FIELDS];
     uint8_t count = 0;
     const auto checked = layout(candidate, fields, count);
@@ -412,7 +465,10 @@ Status advanceSettings(SettingsContext& s, const ActionResponse& response, uint6
     else if (s.phase != SettingsPhase::WRITE) advanceWindow(s, words);
     else {
         s.field = nextChanged(s, static_cast<uint8_t>(s.field + 1));
-        if (s.field == s.fieldCount) { s.phase = SettingsPhase::READBACK; s.field = 0; }
+        if (s.field < s.fieldCount) return Ok();
+        // A serial write may move the route and a save has no readable word.
+        if (endsAtWrite(s.candidate.kind)) finish(s, ActionOutcome::ACKNOWLEDGED, Ok());
+        else { s.phase = SettingsPhase::READBACK; s.field = 0; }
     }
     return Ok();
 }
@@ -585,5 +641,30 @@ Status getPathArming(const ConfigurationObservation& config, PathArming& output)
 bool pathArmed(const PathArming& arming, PathTrigger trigger, uint8_t slot) noexcept {
     const uint8_t input = trigger == PathTrigger::POSITION_EDGE ? arming.positionTrigger : arming.speedTrigger;
     return slot < PATH_SLOTS && input != NO_INPUT && (arming.reachableSlots >> slot & 1);
+}
+
+bool Detail::routeValue(const ReadBinding& binding, SerialField field, uint16_t& value) noexcept {
+    const auto& t = binding.activeSerial;
+    if (field == SerialField::ADDRESS) { value = binding.target.address; return true; }
+    for (uint16_t code = 0; code <= MAX_SERIAL_CODE; ++code) {
+        const bool match = field == SerialField::BAUD ? t.baud == BAUDS[code] :
+            t.dataBits == 8 && t.parity == PARITIES[code] && t.stopBits == STOP_BITS[code];
+        if (match) { value = code; return true; }
+    }
+    return false;
+}
+
+bool Detail::applySerial(const SerialSetting& setting, uint8_t& address, ActiveSerialTuple& tuple) noexcept {
+    if (setting.field == SerialField::ADDRESS) {
+        if (!setting.value || setting.value > MAX_UNICAST) return false;
+        address = static_cast<uint8_t>(setting.value);
+    } else if (setting.value > MAX_SERIAL_CODE) {
+        return false;
+    } else if (setting.field == SerialField::BAUD) {
+        tuple.baud = BAUDS[setting.value];
+    } else {
+        tuple.dataBits = 8; tuple.parity = PARITIES[setting.value]; tuple.stopBits = STOP_BITS[setting.value];
+    }
+    return true;
 }
 }} // namespace MotorControlRS::Lichuan_TL57_RS485

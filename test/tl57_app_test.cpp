@@ -1154,6 +1154,198 @@ void ioRoutes(bool cli, bool print) {
         command("@521 release "+std::to_string(id)); printOutput(print);
     } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
 }
+// One FC03 word from another address; readReply answers only address 2.
+void readAt(unsigned previous, uint8_t address, uint16_t start, uint16_t word) {
+    waitReadTx(previous);
+    assert(hardware.tx == frame({address,3,static_cast<uint8_t>(start>>8),static_cast<uint8_t>(start),0,1}));
+    actionReply(frame({address,3,2,static_cast<uint8_t>(word>>8),static_cast<uint8_t>(word)}));
+}
+// Serial change, bounded checks and save through the settings context: each
+// writes once, never saves or restarts implicitly, and factory restore never sends.
+void serialRoutes(bool cli, bool print) {
+    auto v=moveInput(); uint32_t id=0, refused=0;
+    TL57::SerialChange change;
+    change.setting.field=TL57::SerialField::ADDRESS; change.setting.value=5;
+    change.addressSwitchesOff=change.endpointVacant=change.routeBackQualified=true;
+    TL57::SettingsCandidate c; c.kind=TL57::SettingsKind::SERIAL; c.serial=change.setting;
+    // An idle console step can take a millisecond: 5 s delay, 60 s window.
+    Probe::Tl57SerialPlan plan; plan.checks=2; plan.delayUs=5000000; plan.windowUs=60000000;
+    TL57::SerialTransition t;
+    if (cli) {
+        command("@700 tl57 serial help"); contains("sw1-4-off");
+        command("@701 tl57 serial address 5 2 5000 60000 endpoint-vacant route-back triggers-inhibited 2"); contains("qualification_required");
+        command("@702 tl57 serial address 248 2 5000 60000 sw1-4-off endpoint-vacant route-back triggers-inhibited 2"); contains("invalid_serial_parameters");
+        command("@703 tl57 serial address 5 5 5000 60000 sw1-4-off endpoint-vacant route-back triggers-inhibited 2"); contains("invalid_serial_parameters");
+        command("@704 tl57 serial baud 57600 2 5000 60000 sw5-on route-back triggers-inhibited 2"); contains("invalid_serial_parameters");
+        command("@705 tl57 serial baud 9600 2 5000 60000 route-back triggers-inhibited 2"); contains("qualification_required");
+        command("@706 tl57 serial address 5 2 5000 60000 sw1-4-off endpoint-vacant route-back 2"); contains("qualification_required");
+        command("@707 tl57 serial format 8N1 2 5000 60000 route-back triggers-inhibited 2"); contains("\"result\":\"invalid\"");
+        command("@708 tl57 serial check 2"); contains("\"result\":\"invalid\"");
+        command("@709 tl57 serial status"); contains("\"transition\":false"); printOutput(print);
+        assert(hardware.writes==1);
+        command("@710 tl57 serial address 5 2 5000 60000 sw1-4-off endpoint-vacant route-back triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        auto bad=plan; bad.checks=0;
+        assert(!submitTl57SerialChange(v.target,change,pathFacts(v,c),bad,refused) && !refused);
+        auto undeclared=change; undeclared.endpointVacant=false;
+        assert(!submitTl57SerialChange(v.target,undeclared,pathFacts(v,c),plan,refused) && !refused);
+        assert(!submitTl57SerialCheck(v.target,refused) && !refused && !copyTl57SerialTransition(t) && hardware.writes==1);
+        assert(submitTl57SerialChange(v.target,change,pathFacts(v,c),plan,id));
+        // One transition at a time.
+        assert(!submitTl57SerialChange(v.target,change,pathFacts(v,c),plan,refused) && !refused);
+    }
+    otherKindsRefuse(id, K_SETTINGS);
+    readReply(1,0x20,1,{2});
+    writeFrame(2,2,0x20,5); actionReply(hardware.tx);
+    auto r=finishSettings(id);
+    assert(r.settings.outcome==ActionOutcome::ACKNOWLEDGED && r.settings.fields[0].execution==ActionExecution::ACKNOWLEDGED &&
+        TL57::settingsEffect(r.settings)==TL57::SettingsEffect::WRITTEN && !r.settings.readbackKnown &&
+        r.transitionState==ActionState::ACTIVE && r.activation==TL57::SerialActivation::UNOBSERVED && hardware.writes==3);
+    assert(copyTl57SerialTransition(t) && t.before==2 && t.requested.value==5 && t.maxChecks==2 && !t.checks);
+    Tl57ProbeTarget before, after;
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"settings_kind\":\"serial\""); contains("\"transition_state\":\"active\""); printOutput(print);
+        command("@711 release "+std::to_string(id)); printOutput(print);
+        command("@712 tl57 serial check 5"); contains("\"result\":\"invalid\""); printOutput(print); // Before the delay.
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        assert(inspectTl57ProbeTarget(5,after) && !submitTl57SerialCheck(after,refused) && !refused);
+        assert(!submitTl57SerialChange(v.target,change,pathFacts(v,c),plan,refused) && !refused);
+    }
+    while (uart.sample() < t.eligibleUs) step();
+    // The before route still answers and holds the requested word: stored, not active there.
+    if (cli) {
+        command("@713 tl57 serial check 2"); contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        assert(inspectTl57ProbeTarget(2,before) && submitTl57SerialCheck(before,id));
+        assert(inspectTl57ProbeTarget(5,after) && !submitTl57SerialCheck(after,refused) && !refused); // One pending check.
+    }
+    readAt(3,2,0x20,5);
+    r=finishSettings(id);
+    assert(r.serialCheck && r.settings.readOnly && r.activation==TL57::SerialActivation::STORED_INACTIVE &&
+        r.transitionState==ActionState::ACTIVE && hardware.writes==4);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"activation\":\"stored_inactive\""); printOutput(print);
+        command("@714 release "+std::to_string(id)); printOutput(print);
+        command("@715 tl57 serial check 5"); contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        assert(inspectTl57ProbeTarget(5,after) && submitTl57SerialCheck(after,id));
+    }
+    readAt(4,5,0x20,5);
+    r=finishSettings(id);
+    TL57::SerialSetting stored;
+    assert(r.activation==TL57::SerialActivation::ACTIVE && r.transitionState==ActionState::SUCCEEDED &&
+        TL57::getSerialSetting(r.settings,stored) && stored.value==5 && hardware.writes==5);
+    assert(copyTl57SerialTransition(t) && t.checks==2 && t.beforeRoute.answered && t.requestedRoute.answered &&
+        TL57::serialActivation(t)==TL57::SerialActivation::ACTIVE);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"activation\":\"active\""); printOutput(print);
+        command("@716 release "+std::to_string(id)); printOutput(print);
+        command("@717 tl57 serial check 5"); contains("\"result\":\"invalid\""); printOutput(print);
+        command("@718 tl57 serial status"); contains("\"state\":\"succeeded\""); contains("\"requested_route\":{\"address\":5");
+        printOutput(print);
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        assert(!submitTl57SerialCheck(after,refused) && !refused);
+    }
+    assert(hardware.writes==5);
+
+    // Save: the last configuration read is the backup; its stored format differs from the route.
+    v=moveInput();
+    TL57::SettingsCandidate save; save.kind=TL57::SettingsKind::SAVE;
+    TL57::PersistenceRequest request;
+    if (cli) {
+        command("@720 tl57 persistence help"); contains("0x0050..0x00DF");
+        command("@721 tl57 persistence factory-restore 2"); contains("unsupported");
+        command("@722 tl57 persistence save triggers-inhibited 2"); contains("\"result\":\"invalid\"");
+        command("@723 tl57 read config 2"); contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        auto restore=request; restore.kind=TL57::PersistenceKind::FACTORY_RESTORE;
+        assert(!submitTl57Persistence(v.target,restore,pathFacts(v,save),refused) && !refused);
+        assert(!submitTl57Persistence(v.target,request,pathFacts(v,save),refused) && !refused);
+        assert(submitTl57Read(v.target,TL57::ReadKind::CONFIGURATION,id));
+    }
+    configurationReplies(1);
+    const auto configuration=finishRead(id);
+    assert(TL57::getConfiguration(configuration.read,request.backup) && request.backup.storedSerialFormat==1 &&
+        hardware.writes==9);
+    const uint32_t backup=id;
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        printOutput(print);
+        command("@724 release "+std::to_string(id)); printOutput(print);
+        command("@725 tl57 persistence save triggers-inhibited 2"); contains("\"result\":\"invalid\"");
+        command("@726 tl57 persistence save serial-route-change triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        assert(acknowledgeTl57ReadDelivery(id) && releaseOperation(id));
+        assert(!submitTl57Persistence(v.target,request,pathFacts(v,save),refused) && !refused);
+        request.serialRouteChange=true;
+        assert(submitTl57Persistence(v.target,request,pathFacts(v,save),id));
+    }
+    writeFrame(9,2,0x4F,0x200); actionReply(hardware.tx);
+    r=finishSettings(id);
+    assert(r.settings.outcome==ActionOutcome::ACKNOWLEDGED && TL57::saveDurability(r.settings)==TL57::SaveDurability::UNVERIFIED &&
+        r.settings.backup.operationId==backup && r.settings.backup.storedSerialFormat==1 && r.settings.backup.serialRouteChange &&
+        r.settings.attempts==1 && hardware.writes==10);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"durability\":\"unverified\""); contains("\"uncovered\":\"0x0050..0x00DF\""); printOutput(print);
+        command("@727 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // A serial read, then a change whose stored word does not select the active route.
+    v=moveInput();
+    if (cli) {
+        command("@730 tl57 serial read baud 2"); contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else assert(submitTl57SerialRead(v.target,TL57::SerialField::BAUD,id));
+    readReply(1,0x28,1,{1});
+    r=finishSettings(id);
+    assert(TL57::getSerialSetting(r.settings,stored) && stored.field==TL57::SerialField::BAUD && stored.value==1 &&
+        !r.serialCheck && r.transitionState==ActionState::EMPTY);
+    change=TL57::SerialChange();
+    change.setting.field=TL57::SerialField::FORMAT; change.setting.value=2; change.routeBackQualified=true;
+    c.serial=change.setting;
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"stored\":1"); printOutput(print);
+        command("@731 release "+std::to_string(id)); printOutput(print);
+        command("@732 tl57 serial format 8E1 1 0 100 route-back triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        plan.checks=1; plan.delayUs=0; plan.windowUs=100000;
+        assert(submitTl57SerialChange(v.target,change,pathFacts(v,c),plan,id));
+    }
+    readReply(2,0x21,1,{1});
+    r=finishSettings(id);
+    assert(r.settings.check==TL57::SettingsCheck::SERIAL_SOURCE && r.settings.fields[0].execution==ActionExecution::NOT_TRANSMITTED &&
+        r.transitionState==ActionState::EMPTY && hardware.writes==3);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"check\":\"serial_source\""); printOutput(print);
+        command("@733 release "+std::to_string(id)); printOutput(print);
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        // A lost echo leaves the write unknown; the transition still bounds the checks and nothing is resent.
+        v=moveInput();
+        change.setting.field=TL57::SerialField::BAUD; change.setting.value=3; change.baudSwitchOn=true;
+        c.serial=change.setting;
+        assert(submitTl57SerialChange(v.target,change,pathFacts(v,c),plan,id));
+        readReply(1,0x28,1,{1});
+        writeFrame(2,2,0x28,3);
+        r=finishSettings(id);
+        assert(r.settings.fields[0].execution==ActionExecution::UNKNOWN && r.transitionState==ActionState::ACTIVE &&
+            copyTl57SerialTransition(t) && t.execution==ActionExecution::UNKNOWN && app->owner.needsRecovery());
+        for (unsigned i=0;i<20000;++i) step();
+        assert(hardware.writes==3);
+    }
+}
 // Switched homes: a stale homed bit, stop at each phase, a lost start and a refused check.
 void switchedHome() {
     // Completion needs a fresh homed indication; the reserved axis waits for a stop.
@@ -1238,6 +1430,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--path-transcript") { pathRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--home-transcript") { homeRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--io-transcript") { ioRoutes(true,true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--serial-transcript") { serialRoutes(true,true); return 0; }
     for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
     jogRoutes(true,false);
     interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
@@ -1249,6 +1442,7 @@ int main(int argc, char** argv) {
     homeRoutes(false,false); homeRoutes(true,false);
     switchedHome();
     ioRoutes(false,false); ioRoutes(true,false);
+    serialRoutes(false,false); serialRoutes(true,false);
     actionRoutes(false, false);
     actionRoutes(true, false);
     stopInterruption();
