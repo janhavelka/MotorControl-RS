@@ -113,18 +113,28 @@ MotorControlRS::Status submitTl57Move(const Tl57ProbeTarget&, const MotorControl
 bool copyTl57MoveResult(uint32_t operationId, Probe::Tl57MoveResult& output);
 bool acknowledgeTl57MoveDelivery(uint32_t operationId);
 bool cancelTl57Move(uint32_t operationId);
-/** Submit a checked TL57 stored-path edit. The caller supplies this endpoint's
- * stationary state and a trigger inhibition for this exact candidate lasting
- * through the bounded edit and readback. No trigger, enable or save is sent.
+/** Submit a checked TL57 settings edit: stored path, homing parameters or soft
+ * limits. The caller supplies this endpoint's stationary state and a trigger
+ * inhibition for this exact candidate lasting through the bounded edit and
+ * readback. No trigger, enable or save is sent.
  */
 MotorControlRS::Status submitTl57Settings(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::SettingsCandidate&,
     const MotorControlRS::Lichuan_TL57_RS485::SettingsPrerequisites&, uint32_t& operationId);
-/** Read the path policy (slot 0) or one stored position or speed slot. */
+/** Read the path policy, homing parameters or soft limits (slot 0), or one
+ * stored position or speed slot. */
 MotorControlRS::Status submitTl57SettingsRead(const Tl57ProbeTarget&, MotorControlRS::Lichuan_TL57_RS485::SettingsKind,
     uint8_t slot, uint32_t& operationId);
 bool copyTl57SettingsResult(uint32_t operationId, Probe::Tl57SettingsResult& output);
 bool acknowledgeTl57SettingsDelivery(uint32_t operationId);
 bool cancelTl57Settings(uint32_t operationId);
+/** Start a checked native home (prepareHome). The application keeps the axis
+ * reserved after a possible start of a moving method until a stop settles it.
+ */
+MotorControlRS::Status submitTl57Home(const Tl57ProbeTarget&, const MotorControlRS::Lichuan_TL57_RS485::HomeCommand&,
+        const MotorControlRS::Lichuan_TL57_RS485::HomePrerequisites&, uint32_t& operationId);
+bool copyTl57HomeResult(uint32_t operationId, Probe::Tl57HomeResult& output);
+bool acknowledgeTl57HomeDelivery(uint32_t operationId);
+bool cancelTl57Home(uint32_t operationId);
 MotorControlRS::Status inspectLc57ProbeTarget(uint8_t address, Lc57ProbeTarget& output);
 MotorControlRS::Status submitLc57Probe(const Lc57ProbeTarget&, uint32_t& operationId);
 /** Copy historical terminal evidence without consuming it. Acknowledge delivery

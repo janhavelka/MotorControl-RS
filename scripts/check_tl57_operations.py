@@ -21,6 +21,10 @@ READS = {"versions", "working_status", "alarm_code", "terminal_states", "positio
 CONFIG_WINDOWS = [[16, 6], [26, 4], [31, 8], [40, 1], [48, 9], [64, 11], [256, 8], [265, 17]]
 NATIVE_ACTIONS = {"normal_stop", "emergency_stop", "enable", "release", "clear_alarm", "clear_position"}
 IMPLEMENTED = {
+    **{name: ("08", access, f"include/MotorControlRS/profiles/{PROFILE}/{header}.h", f"test/tl57_{test}_test.cpp")
+       for name, access, header, test in (("homing_setup", "CONFIG", "Settings", "settings"),
+                                          ("limit_settings", "CONFIG", "Settings", "settings"),
+                                          ("home_start", "ACTION", "Homing", "homing"))},
     **{name: ("07", access, f"include/MotorControlRS/profiles/{PROFILE}/Settings.h", "test/tl57_settings_test.cpp")
        for name, access in (("path_policy", "CONFIG"), ("position_slots", "CONFIG"), ("speed_slots", "CONFIG"),
                             ("position_di_start", "EXTERNAL"), ("speed_di_start", "EXTERNAL"))},

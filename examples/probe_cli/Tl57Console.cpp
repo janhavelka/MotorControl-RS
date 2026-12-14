@@ -75,6 +75,8 @@ const char* settingsKind(Tl::SettingsKind kind) {
     case Tl::SettingsKind::PATH_POLICY: return "policy";
     case Tl::SettingsKind::POSITION_SLOT: return "position";
     case Tl::SettingsKind::SPEED_SLOT: return "speed";
+    case Tl::SettingsKind::HOMING: return "homing";
+    case Tl::SettingsKind::SOFT_LIMITS: return "soft_limits";
     case Tl::SettingsKind::NONE: break;
     }
     return "none";
@@ -90,6 +92,42 @@ const char* settingsEffect(Tl::SettingsEffect effect) {
     case Tl::SettingsEffect::VERIFIED: return "verified";
     }
     return "unknown";
+}
+
+const char* homePhase(Tl::HomePhase phase) {
+    switch (phase) {
+    case Tl::HomePhase::CONFIG: return "config";
+    case Tl::HomePhase::INPUTS: return "inputs";
+    case Tl::HomePhase::STATE: return "state";
+    case Tl::HomePhase::START: return "start";
+    case Tl::HomePhase::POLL: return "poll";
+    }
+    return "unknown";
+}
+
+const char* homeCheck(Tl::HomeCheck check) {
+    switch (check) {
+    case Tl::HomeCheck::NONE: return "none";
+    case Tl::HomeCheck::METHOD_DIFFERS: return "method_differs";
+    case Tl::HomeCheck::SETTINGS_DOMAIN: return "settings_domain";
+    case Tl::HomeCheck::OFFSET_NONZERO: return "offset_nonzero";
+    case Tl::HomeCheck::SPEED_ENVELOPE: return "speed_envelope";
+    case Tl::HomeCheck::SWITCH_TERMINAL: return "switch_terminal";
+    case Tl::HomeCheck::PATH_TRIGGER: return "path_trigger";
+    case Tl::HomeCheck::SWITCH_DUPLICATED: return "switch_duplicated";
+    case Tl::HomeCheck::CONTACT_TYPE: return "contact_type";
+    case Tl::HomeCheck::FAULT: return "fault";
+    case Tl::HomeCheck::NOT_STATIONARY: return "not_stationary";
+    case Tl::HomeCheck::ALREADY_ZERO: return "already_zero";
+    case Tl::HomeCheck::HOMED_NOT_RENEWED: return "homed_not_renewed";
+    }
+    return "unknown";
+}
+
+constexpr uint8_t HOME_WORDS = 6; // Raw 0x0040/6 and 0x0010/6 windows of a home context.
+
+const char* loopName(Tl::LoopMode loop) {
+    return loop == Tl::LoopMode::OPEN ? "open" : loop == Tl::LoopMode::CLOSED ? "closed" : "unknown";
 }
 
 // Input index of a path function; -1 when no input is assigned.
@@ -130,6 +168,20 @@ bool formatSettingsValue(char* out, std::size_t capacity, std::size_t& used, con
     if (s.candidate.kind == Tl::SettingsKind::SPEED_SLOT && Tl::getSpeedSlot(s, speed))
         return append(out, capacity, used, ",\"value_known\":true,\"rpm\":%d,\"acceleration_ms\":%u,\"deceleration_ms\":%u",
             speed.speedRpm, speed.accelerationMs, speed.decelerationMs);
+    Tl::HomingSettings homing;
+    Tl::SoftLimits limits;
+    if (s.candidate.kind == Tl::SettingsKind::HOMING && Tl::getHomingSettings(s, homing))
+        return append(out, capacity, used,
+            ",\"value_known\":true,\"method\":%u,\"search_rpm\":%u,\"creep_rpm\":%u,\"ramp_ms\":%u,\"offset\":%ld",
+            static_cast<unsigned>(homing.method), homing.searchRpm, homing.creepRpm, homing.rampMs,
+            static_cast<long>(homing.offset));
+    // Stored limits are published as read, even when reversed.
+    if (s.candidate.kind == Tl::SettingsKind::SOFT_LIMITS && Tl::getSoftLimits(s, limits))
+        return append(out, capacity, used,
+            ",\"value_known\":true,\"limit_stop\":\"%s\",\"enabled\":%s,\"positive\":%ld,\"negative\":%ld,\"ordered\":%s",
+            limits.stop == Tl::LimitStop::EMERGENCY_STOP ? "emergency" : "stop", boolean(limits.enabled),
+            static_cast<long>(limits.positive), static_cast<long>(limits.negative),
+            boolean(limits.positive >= limits.negative));
     return append(out, capacity, used, ",\"value_known\":false");
 }
 
@@ -180,6 +232,8 @@ void Console::tl57Route(uint32_t id, char** args, std::size_t count) noexcept {
     }
     if (count && !std::strcmp(args[0], "move")) { tl57MoveRoute(id, args, count); return; }
     if (count && !std::strcmp(args[0], "path")) { tl57PathRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "home")) { tl57HomeRoute(id, args, count); return; }
+    if (count && !std::strcmp(args[0], "limits")) { tl57LimitsRoute(id, args, count); return; }
     if (count && (stop || !std::strcmp(args[0], "enable") || !std::strcmp(args[0], "release") ||
         !std::strcmp(args[0], "clear-alarm") || !std::strcmp(args[0], "clear-position"))) {
         tl57ActionRoute(id, args, count);
@@ -485,6 +539,12 @@ void Console::tl57PathRoute(uint32_t id, char** args, std::size_t count) noexcep
         }
     } else { error(id,name,"invalid_kind",TL57_PROFILE_ID); return; }
     if (!valid || !Tl::checkSettings(c)) { error(id,name,"invalid_path_parameters",TL57_PROFILE_ID); return; }
+    tl57SettingsStart(id,name,cli,args,count,next);
+}
+
+// An edit needs the trigger declaration; reads and edits take an optional address.
+void Console::tl57SettingsStart(uint32_t id, const char* name, const Tl57SettingsCommand& cli, char** args,
+        std::size_t count, std::size_t next) noexcept {
     if (!cli.readOnly && (count <= next || std::strcmp(args[next++],"triggers-inhibited"))) {
         error(id,name,"qualification_required",TL57_PROFILE_ID); return;
     }
@@ -500,6 +560,118 @@ void Console::tl57PathRoute(uint32_t id, char** args, std::size_t count) noexcep
     action(id,name,result,target,operation,false,0,false,TL57_PROFILE_ID);
 }
 
+void Console::tl57HomeRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-home";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-home\",\"ok\":true,"
+            "\"usage\":\"tl57 home read [ADDRESS]; "
+            "tl57 home config METHOD SEARCH_RPM CREEP_RPM RAMP_MS OFFSET triggers-inhibited [ADDRESS]; "
+            "tl57 home start 35 POLL_MS MAX_POLLS open|closed|unknown triggers-inhibited [ADDRESS]; "
+            "tl57 home start 17|18|24|29 POLL_MS MAX_POLLS open|closed|unknown MAX_RPM MIN_RAMP_MS no|nc "
+            "switch-qualified triggers-inhibited [ADDRESS]. METHOD is 17, 18, 24, 29 or 35. A start writes "
+            "0x004E=0x0010 once, is never resent and does not stop the drive on timeout or cancel.\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    if (count > 1 && !std::strcmp(args[1],"start")) {
+        Tl57HomeCommand cli;
+        uint32_t method = 0, pollMs = 0, polls = 0, rpm = 0, ramp = 0;
+        bool valid = count >= 6 && ConsoleNumbers::number(args[2],method) && method <= UINT8_MAX &&
+            ConsoleNumbers::number(args[3],pollMs) && pollMs && pollMs <= 60000 &&
+            ConsoleNumbers::number(args[4],polls) && polls && polls <= Tl::HOME_MAX_POLLS;
+        const auto* info = valid ? Tl::homeMethodInfo(static_cast<Tl::HomeMethod>(method)) : nullptr;
+        valid = info != nullptr;
+        if (valid) {
+            if (!std::strcmp(args[5],"open")) cli.loop = Tl::LoopMode::OPEN;
+            else if (!std::strcmp(args[5],"closed")) cli.loop = Tl::LoopMode::CLOSED;
+            else valid = !std::strcmp(args[5],"unknown");
+        }
+        std::size_t next = 6;
+        // Switched methods declare their envelope and switch; method 35 takes neither.
+        if (valid && info->moves) {
+            valid = count >= next + 4 && ConsoleNumbers::number(args[next],rpm) && rpm <= UINT16_MAX &&
+                ConsoleNumbers::number(args[next+1],ramp) && ramp <= UINT16_MAX &&
+                (!std::strcmp(args[next+2],"no") || !std::strcmp(args[next+2],"nc"));
+            if (valid && std::strcmp(args[next+3],"switch-qualified")) {
+                error(id,name,"qualification_required",TL57_PROFILE_ID); return;
+            }
+            cli.maximumRpm = static_cast<uint16_t>(rpm); cli.minimumRampMs = static_cast<uint16_t>(ramp);
+            cli.normallyClosed = valid && !std::strcmp(args[next+2],"nc"); cli.switchQualified = valid;
+            next += 4;
+        }
+        if (!valid) { error(id,name,"invalid_home_parameters",TL57_PROFILE_ID); return; }
+        if (count <= next || std::strcmp(args[next++],"triggers-inhibited")) {
+            error(id,name,"qualification_required",TL57_PROFILE_ID); return;
+        }
+        cli.command.method = info->method; cli.command.pollIntervalUs = pollMs * 1000u;
+        cli.command.maxPolls = static_cast<uint8_t>(polls);
+        uint32_t address = 0;
+        if (!trailingAddress(id, name, TL57_PROFILE_ID, args, count, next, address)) return;
+        if (!host_.startTl57Home) { error(id,name,"unavailable",TL57_PROFILE_ID); return; }
+        beginWork();
+        uint32_t operation = 0;
+        const auto target = static_cast<uint8_t>(address);
+        const auto result = availableSlot() == OUTSTANDING_SLOTS ? Action::BUSY :
+            host_.startTl57Home(host_.context,id,target,cli,operation);
+        if (result == Action::OK) track(id,operation);
+        action(id,name,result,target,operation,false,0,false,TL57_PROFILE_ID);
+        return;
+    }
+    Tl57SettingsCommand cli;
+    auto& c = cli.candidate;
+    c.kind = Tl::SettingsKind::HOMING;
+    if (count > 1 && !std::strcmp(args[1],"read")) { cli.readOnly = true; tl57SettingsStart(id,name,cli,args,count,2); return; }
+    if (count < 2 || std::strcmp(args[1],"config")) { error(id,name,"invalid_kind",TL57_PROFILE_ID); return; }
+    uint32_t method = 0, search = 0, creep = 0, ramp = 0;
+    MotorControlRS::Rational offset;
+    const bool valid = count >= 7 && ConsoleNumbers::number(args[2],method) && method <= UINT8_MAX &&
+        ConsoleNumbers::number(args[3],search) && search <= UINT16_MAX &&
+        ConsoleNumbers::number(args[4],creep) && creep <= UINT16_MAX &&
+        ConsoleNumbers::number(args[5],ramp) && ramp <= UINT16_MAX &&
+        parseExactNumber(args[6],offset) && offset.denominator == 1 &&
+        offset.numerator >= INT32_MIN && offset.numerator <= INT32_MAX;
+    if (valid) {
+        c.homing.method = static_cast<Tl::HomeMethod>(method);
+        c.homing.searchRpm = static_cast<uint16_t>(search); c.homing.creepRpm = static_cast<uint16_t>(creep);
+        c.homing.rampMs = static_cast<uint16_t>(ramp); c.homing.offset = static_cast<int32_t>(offset.numerator);
+    }
+    if (!valid || !Tl::checkSettings(c)) { error(id,name,"invalid_home_parameters",TL57_PROFILE_ID); return; }
+    tl57SettingsStart(id,name,cli,args,count,7);
+}
+
+void Console::tl57LimitsRoute(uint32_t id, char** args, std::size_t count) noexcept {
+    const char* name = "tl57-limits";
+    if (count == 2 && !std::strcmp(args[1],"help")) {
+        std::snprintf(output_,sizeof(output_),
+            "{\"type\":\"reply\",\"profile\":\"%s\",\"id\":%lu,\"command\":\"tl57-limits\",\"ok\":true,"
+            "\"usage\":\"tl57 limits read [ADDRESS]; "
+            "tl57 limits stop|emergency on|off POSITIVE NEGATIVE triggers-inhibited [ADDRESS]. "
+            "Native pulses, POSITIVE >= NEGATIVE. The drive applies them only after homing; host limits stay separate.\"}",
+            TL57_PROFILE_ID,static_cast<unsigned long>(id));
+        emit(); return;
+    }
+    Tl57SettingsCommand cli;
+    auto& c = cli.candidate;
+    c.kind = Tl::SettingsKind::SOFT_LIMITS;
+    if (count > 1 && !std::strcmp(args[1],"read")) { cli.readOnly = true; tl57SettingsStart(id,name,cli,args,count,2); return; }
+    MotorControlRS::Rational positive, negative;
+    const bool valid = count >= 5 && (!std::strcmp(args[1],"stop") || !std::strcmp(args[1],"emergency")) &&
+        (!std::strcmp(args[2],"on") || !std::strcmp(args[2],"off")) &&
+        parseExactNumber(args[3],positive) && positive.denominator == 1 &&
+        positive.numerator >= INT32_MIN && positive.numerator <= INT32_MAX &&
+        parseExactNumber(args[4],negative) && negative.denominator == 1 &&
+        negative.numerator >= INT32_MIN && negative.numerator <= INT32_MAX;
+    if (valid) {
+        c.limits.stop = !std::strcmp(args[1],"emergency") ? Tl::LimitStop::EMERGENCY_STOP : Tl::LimitStop::STOP;
+        c.limits.enabled = !std::strcmp(args[2],"on");
+        c.limits.positive = static_cast<int32_t>(positive.numerator);
+        c.limits.negative = static_cast<int32_t>(negative.numerator);
+    }
+    if (!valid || !Tl::checkSettings(c)) { error(id,name,"invalid_limit_parameters",TL57_PROFILE_ID); return; }
+    tl57SettingsStart(id,name,cli,args,count,5);
+}
+
 bool Console::reportTl57Settings(uint32_t id, uint8_t address, uint32_t operationId, const Tl57SettingsResult& result,
         const HostTuple* serial, uint32_t generation) noexcept {
     return reportFamilyResult(id,address,operationId,result,serial,generation,&Console::formatTl57Settings);
@@ -509,10 +681,14 @@ bool Console::formatTl57Settings(uint32_t id, uint32_t commandId, uint8_t addres
         const Tl57SettingsResult& result, bool inspection, bool pending) noexcept {
     const auto& s = result.settings;
     std::size_t used = 0;
-    if (!familyHead(used,id,commandId,address,operationId,inspection,pending,TL57_PROFILE_ID,"tl57-path","tl57_path") ||
+    // Stored paths keep their path report; homing and soft limits name their own command.
+    const bool home = s.candidate.kind == Tl::SettingsKind::HOMING;
+    const bool path = !home && s.candidate.kind != Tl::SettingsKind::SOFT_LIMITS;
+    if (!familyHead(used,id,commandId,address,operationId,inspection,pending,TL57_PROFILE_ID,
+            path ? "tl57-path" : home ? "tl57-home" : "tl57-limits",path ? "tl57_path" : "tl57_settings") ||
         !append(output_,sizeof(output_),used,
-        ",\"path_kind\":\"%s\",\"slot\":%u,\"read_only\":%s,\"configuration_generation\":%lu,\"interrupting_stop_id\":%lu",
-        settingsKind(s.candidate.kind),s.candidate.slot,boolean(s.readOnly),
+        ",\"%s\":\"%s\",\"slot\":%u,\"read_only\":%s,\"configuration_generation\":%lu,\"interrupting_stop_id\":%lu",
+        path ? "path_kind" : "settings_kind",settingsKind(s.candidate.kind),s.candidate.slot,boolean(s.readOnly),
         static_cast<unsigned long>(s.binding.configurationGeneration),static_cast<unsigned long>(result.interruptingStopId))) return false;
     if (pending) return familyTail(used,operationId,inspection,true);
     if (!append(output_,sizeof(output_),used,
@@ -543,6 +719,65 @@ bool Console::formatTl57Settings(uint32_t id, uint32_t commandId, uint8_t addres
             i ? "," : "",step.reg,step.function,step.count,tx,rx,static_cast<unsigned>(step.txAccepted),
             executionName(step.execution),boolean(step.qualified),boolean(step.responseConfirmed),
             static_cast<unsigned long long>(step.earliestUs),static_cast<unsigned long long>(step.latestUs))) return false;
+    }
+    if (!append(output_,sizeof(output_),used,"]}")) return false;
+    return familyTail(used,operationId,inspection);
+}
+
+bool Console::reportTl57Home(uint32_t id, uint8_t address, uint32_t operationId, const Tl57HomeResult& result,
+        const HostTuple* serial, uint32_t generation) noexcept {
+    return reportFamilyResult(id,address,operationId,result,serial,generation,&Console::formatTl57Home);
+}
+
+bool Console::formatTl57Home(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+        const Tl57HomeResult& result, bool inspection, bool pending) noexcept {
+    const auto& h = result.home;
+    std::size_t used = 0;
+    if (!familyHead(used,id,commandId,address,operationId,inspection,pending,TL57_PROFILE_ID,"tl57-home","tl57_home") ||
+        !append(output_,sizeof(output_),used,
+        ",\"home_kind\":\"start\",\"method\":%u,\"poll_interval_us\":%lu,\"max_polls\":%u,\"loop\":\"%s\",\"configuration_generation\":%lu,"
+        "\"interrupting_stop_id\":%lu,\"settled_stop_id\":%lu",
+        static_cast<unsigned>(h.command.method),static_cast<unsigned long>(h.command.pollIntervalUs),h.command.maxPolls,
+        loopName(h.prerequisites.loop),static_cast<unsigned long>(h.binding.configurationGeneration),
+        static_cast<unsigned long>(result.interruptingStopId),static_cast<unsigned long>(result.settledStopId))) return false;
+    if (pending) return familyTail(used,operationId,inspection,true);
+    // A native zero is published only from a completed method 35 home under the new generation.
+    MotorControlRS::AxisReference reference;
+    const bool zero = !result.stale && Tl::getHomeReference(h,result.referenceGeneration,h.servicedUs,0,reference);
+    const auto& s = h.lastState;
+    if (!append(output_,sizeof(output_),used,
+        ",\"ok\":%s,\"stale\":%s,\"outcome\":\"%s\",\"status\":\"%s\",\"detail\":%ld,\"owner_outcome\":\"%s\","
+        "\"reason\":\"%s\",\"cancellation\":\"%s\",\"phase\":\"%s\",\"check\":\"%s\",\"execution\":\"%s\","
+        "\"completed\":%s,\"needs_stop\":%s,\"coordinate_may_have_changed\":%s,\"homed_low_observed\":%s,"
+        "\"running_observed\":%s,\"polls\":%u,\"reference_generation\":%lu,\"native_zero_reference\":%s,"
+        "\"last_state\":{\"homed\":%s,\"running\":%s,\"fault\":%s,\"raw_alarm\":%u,\"raw_position\":%ld,"
+        "\"speed_rpm\":%d,\"earliest_us\":%llu}",
+        boolean(!result.stale && h.state == MotorControlRS::ActionState::SUCCEEDED),boolean(result.stale),
+        motorOutcome(h.outcome),MotorControlRS::errToString(h.status.code),static_cast<long>(h.status.detail),
+        outcomeName(result.outcome),Rtu::reasonName(result.reason),cancellationName(result.cancellation),
+        homePhase(h.phase),homeCheck(h.check),executionName(h.trigger),boolean(h.completed),
+        boolean(h.needsStop && !result.settledStopId),boolean(h.coordinateMayHaveChanged),boolean(h.homedLowObserved),
+        boolean(h.runningObserved),h.polls,static_cast<unsigned long>(result.referenceGeneration),boolean(zero),
+        boolean(s.flags.homed),boolean(s.flags.running),boolean(s.flags.fault),s.rawAlarm,static_cast<long>(s.rawPosition),
+        s.speedRpm,static_cast<unsigned long long>(s.earliestUs)) ||
+        !formatRegisterWords(output_,sizeof(output_),used,"config",h.config,h.configKnown ? HOME_WORDS : 0) ||
+        !formatRegisterWords(output_,sizeof(output_),used,"inputs",h.inputs,h.inputsKnown ? HOME_WORDS : 0) ||
+        !append(output_,sizeof(output_),used,",\"steps\":[")) return false;
+    bool first = true;
+    for (uint8_t i = 0; i < Tl::HOME_STEPS; ++i) {
+        const auto& step = h.steps[i];
+        if (!step.requestLength) continue;
+        char tx[2*sizeof(step.request)+1], rx[2*sizeof(step.raw)+1];
+        hex(step.request,step.requestLength,tx,sizeof(tx)); hex(step.raw,step.length,rx,sizeof(rx));
+        if (!append(output_,sizeof(output_),used,
+            "%s{\"phase\":\"%s\",\"reg\":%u,\"function\":%u,\"count\":%u,\"tx_hex\":\"%s\",\"rx_hex\":\"%s\","
+            "\"tx_accepted\":%u,\"execution\":\"%s\",\"qualified\":%s,\"response_confirmed\":%s,"
+            "\"earliest_us\":%llu,\"latest_us\":%llu}",
+            first ? "" : ",",homePhase(static_cast<Tl::HomePhase>(i)),step.reg,step.function,step.count,tx,rx,
+            static_cast<unsigned>(step.txAccepted),executionName(step.execution),boolean(step.qualified),
+            boolean(step.responseConfirmed),static_cast<unsigned long long>(step.earliestUs),
+            static_cast<unsigned long long>(step.latestUs))) return false;
+        first = false;
     }
     if (!append(output_,sizeof(output_),used,"]}")) return false;
     return familyTail(used,operationId,inspection);

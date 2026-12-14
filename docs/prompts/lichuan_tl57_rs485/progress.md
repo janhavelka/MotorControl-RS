@@ -9,8 +9,9 @@
 | 04 | SOFTWARE COMPLETE | NOT RUN |
 | 05 | SOFTWARE COMPLETE | NOT RUN |
 | 06 | SOFTWARE COMPLETE | NOT RUN |
-| 07 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
-| 08–12 | NOT STARTED | NOT RUN |
+| 07 | SOFTWARE COMPLETE (`07b0f65`, CI 49340665826 PASS) | NOT RUN |
+| 08 | SOFTWARE COMPLETE (CI pending) | NOT RUN |
+| 09–12 | NOT STARTED | NOT RUN |
 
 ## Stage 01 handoff
 
@@ -513,3 +514,116 @@ raise `SETTINGS_MAX_FIELDS` if needed, keep each read window within the
 nine-word `MoveStep` reply and use FC10 only for admitted pairs. Homing
 inputs must be checked against `getPathArming`, because a DI0 path trigger
 displaces the default origin input.
+
+## Stage 08 handoff
+
+Recorded on 14 December 2026 under owner decision D23: software only, no
+fixture, no COM port opened. The work was uncommitted at handoff; the lead
+commits it and runs exact-commit CI. Two cleanups came first: stage 07's
+prompt moved to the archive, and the LC57BK and TL57 read binding checks use
+`ProbeDetail::sameTuple` instead of inline tuple comparisons.
+
+Checked against the preserved TL-USER text extract (pp. 10, 13-18) and the
+register and operation ledgers: PA_040 methods 17, 18, 24, 29 and 35, search
+and creep speed 0..3000 rpm, ramp 0..2000 ms, signed offset pair `0x0044/45`
+(high word first), PA_024 0 stop / 1 forced emergency stop, PA_025 enable and
+the signed pairs `0x0046/47` and `0x0048/49`; start bit 4 of `0x004E`. The PDF
+page images were not re-rendered. FieldCore was not changed; this stage adds
+no type FieldCore consumes.
+
+[Settings.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h)
+adds two kinds to the stage 07 context. `HOMING` reads `0x0040/6`, writes the
+four scalars with FC06 and the offset pair with FC10. `SOFT_LIMITS` reads
+`0x0046/4` and `0x0024/2`, writes the pairs with FC10 first, then stop mode and
+enable with FC06. `checkSettings` refuses any method other than the five, a
+speed or ramp out of range, an unknown stop mode and positive < negative
+before TX. A stored undocumented method, speed, stop or enable word is not
+published; stored reversed limits are published as read. `getHomingSettings`
+and `getSoftLimits` publish from a completed context. No pair half is ever
+written alone; an uncertain pair write stops the edit as `UNKNOWN`.
+
+[Homing.h](../../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Homing.h)
+adds one home context: CONFIG `0x0040/6`, INPUTS `0x0010/6` (switched methods
+only), STATE `0x0004/7`, START `0x004E = 0x0010` with FC06, then POLL
+`0x0004/7`. `prepareHome` checks before TX: a documented method, a poll count
+1..200 and interval, a checked stationary state of the binding within the
+caller's age, external triggers inhibited and, for a switched method, a
+nonzero speed/ramp envelope and the switch declaration. The checked reads then
+require the stored method to equal the request, stored words in domain, for
+method 35 a zero offset, for switched methods speeds and ramp inside the
+envelope, the method's function (1 origin, 2 positive limit, 3 negative
+limit) on DI0/DI1/DI2, no path trigger or selector on that terminal, no
+duplicate assignment and a polarity bit matching the declared contact type.
+The pre-start state must show no fault or alarm and no motion. Each refusal
+names a `HomeCheck`.
+
+There is no pre-clear, setting, input or polarity write and no second start.
+A lost or rejected start reply settles once and is never replayed; an
+unanswered start is `UNKNOWN`. Moving methods complete on a homed bit seen low
+(pre-start or later) and then high while stopped without fault. Method 35
+completes on homed, stopped and position 0 after a low homed bit or from a
+nonzero start; a homed axis already at 0 is refused (`ALREADY_ZERO`). A homed
+bit already high is never completion. A fault or alarm ends the home;
+reaching the poll count ends it as `HOMED_NOT_RENEWED`. Caller time is budgeted
+explicitly: the state age bounds the start dispatch and the caller deadline
+bounds the polls. No ESS exact-zero check, ARRIVED gate or fixed poll budget is
+used.
+
+`needsStop` is set once a moving method may have started and cleared only by
+completion. A timeout, cancellation or lost acknowledgement does not stop the
+drive. `getHomeReference` publishes native position 0 only for a completed
+method 35 with an acknowledged start, zero offset and declared open loop, and
+only under a coordinate generation newer than admission. Switched methods
+publish native evidence only; their final coordinates and the offset effect
+are not documented. Clear-position `0x0400` stays a separate action.
+
+The ordinary owner path: `submitTl57Home`, `copyTl57HomeResult`,
+`acknowledgeTl57HomeDelivery` and `cancelTl57Home` on Arduino and IDF, and the
+console [`tl57 home` and `tl57 limits` routes](../../cli_contract.md#tl57-homing-and-soft-limits).
+The start write invalidates TL57 coordinates for that address (new
+generation). While `needsStop` holds, the axis stays reserved and release is
+refused; an observed `tl57 stop` settles the reservation (`settled_stop_id`).
+`tl57 stop` and `cancel` interrupt every phase. `caps` adds `tl57_home` and
+`tl57_limits`. The settings JSON terminals use `settings_kind` and the home
+terminal `home_kind`; the bench validators and the parity test check both.
+
+The ledger now records 27 implemented, 15 unstarted, five unresolved and
+three unsupported operations (before: 24, 18, 5, 3); 23 remain
+`NOT_IMPLEMENTED`. Implemented in stage 08: `homing_setup`, `limit_settings`
+(CONFIG) and `home_start` (ACTION). All 50 stay `hardware: NOT_TESTED`.
+TL-D05: documented start write only, no pre-clear or replay. TL-D06: stop
+kinds unchanged. TL-D09: no switched-method coordinate or scale claimed.
+TL-D14: no FC10 atomicity claim; partial and unknown writes stay explicit.
+
+Tests: `tl57_settings_test` covers the method whitelist across 17..35,
+signed offset extremes, the single read window, a partial edit after a
+rejected pair, undocumented stored words, reversed and equal limits, write
+order, changed-pair-only writes, an uncertain pair write and FC06 pair-half
+refusal. `tl57_homing_test` covers method facts, request frames,
+prerequisites, every config/input/state check, completion with old and renewed
+homed bits, method 35 position and `ALREADY_ZERO`, the reference generation
+and loop rules, cancellation in each phase, an unknown and a rejected start
+and dispatch deadlines. The Arduino and IDF app tests cover the CLI refusals,
+homing and limit edits, method 35 with a native zero, a switched method with
+a stale homed bit, stop in phases 0-5, cancel after the start, a lost start
+acknowledgement and a method mismatch. The console parity test compares both
+transcripts and rejects forged home and settings evidence. No firmware image
+was built, so App size is not measured. On the x64 host `HomeContext` is
+1,232 bytes, `SettingsContext` 2,840 (was 2,816) and `Tl57HomeResult` 1,256;
+the App holds two home results.
+
+Hardware: **NOT RUN**. No TL57 fixture exists. Open physical checks: method 35
+zeroing and its homed bit; switched methods 17/18/24/29 with real switches,
+including search travel, back-off and creep bounds (the manual gives none);
+repeated or busy home starts; the offset effect on the final reference;
+soft-limit effect after homing; whether `0x0024` governs soft limits; restart
+survival of homing and limit settings and of the homed state.
+
+Stage 09 notes. `0x0024` is already written by the `SOFT_LIMITS` kind; a
+stage 09 limit-stop setter must reuse that field or become its only writer,
+not add a second path. Input function or polarity edits change home
+admission: the home rechecks `0x0010/6` itself, but stage 09 must refuse or
+invalidate while a home or path is reserved and must not reassign DI0/1/2
+silently. `Binding.h` now names `INPUT_FIRST/INPUT_WORDS` for that window.
+`SETTINGS_MAX_FIELDS` is 6; an I/O record wider than that needs it raised and
+the reply kept within the nine-word `MoveStep`.

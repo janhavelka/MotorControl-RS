@@ -94,11 +94,8 @@ Status validateReadBinding(const ReadBinding& binding) noexcept {
     return Ok();
 }
 bool sameReadBinding(const ReadBinding& a, const ReadBinding& b) noexcept {
-    const auto& at = a.activeSerial;
-    const auto& bt = b.activeSerial;
     return ProbeDetail::sameTarget(a.target, b.target) && a.configurationGeneration == b.configurationGeneration &&
-        at.known == bt.known && at.baud == bt.baud && at.dataBits == bt.dataBits &&
-        at.parity == bt.parity && at.stopBits == bt.stopBits;
+        ProbeDetail::sameTuple(a.activeSerial, b.activeSerial);
 }
 bool stationaryEvidence(const ReadQualification& fact, const ReadBinding& binding, uint64_t nowUs,
                         uint64_t maximumAgeUs) noexcept {

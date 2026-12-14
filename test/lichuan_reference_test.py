@@ -471,7 +471,7 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
 
     def test_complete_source_join_and_typed_pair_policy(self):
         self.assertEqual(self.check(self.ledger),
-                         {"IMPLEMENTED": 24, "NOT_STARTED": 18, "UNRESOLVED": 5, "UNSUPPORTED": 3})
+                         {"IMPLEMENTED": 27, "NOT_STARTED": 15, "UNRESOLVED": 5, "UNSUPPORTED": 3})
         paths = {o["id"]: o for o in self.ledger["operations"] if o["stage"] == "07"}
         installed = {k: ("IMPLEMENTED", "NOT_TESTED", "test/tl57_settings_test.cpp") for k in
                      ("path_policy", "position_slots", "speed_slots", "position_di_start", "speed_di_start")}

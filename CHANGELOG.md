@@ -16,6 +16,19 @@
   serial path trigger is sent. Console: `tl57 path read|policy|position|speed`,
   `tl57_path` in `caps`, and `path_arming` in `tl57 read config`; app API
   `submitTl57Settings` and `submitTl57SettingsRead`.
+- TL57 stage 08, homing and soft limits (software only; no TL57 hardware
+  tested). The settings context adds `HOMING` (methods 17/18/24/29/35, search
+  and creep rpm, ramp, signed offset pair `0x0044/45`) and `SOFT_LIMITS`
+  (signed pairs `0x0046/47` and `0x0048/49` by FC10 only, `0x0024`, `0x0025`).
+  `Homing.h` adds one home start: checked config, input and state reads, one
+  `0x004E = 0x0010` write with no pre-clear and no resend, and bounded polls.
+  Completion needs a renewed homed bit; method 35 also needs position 0 and
+  publishes a native zero under a new generation. Switched methods need the
+  documented switch assignment and a wiring declaration and publish native
+  evidence only. A possibly started moving method keeps the axis reserved
+  until completion or a separate stop. Console: `tl57 home read|config|start`,
+  `tl57 limits read|stop|emergency`, `tl57_home` and `tl57_limits` in `caps`;
+  app API `submitTl57Home` and its copy, acknowledge and cancel calls.
 
 ### Changed
 

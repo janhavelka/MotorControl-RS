@@ -231,12 +231,14 @@ struct App {
         Probe::Tl57JogResult* jog = nullptr;
         Probe::Tl57MoveResult* move = nullptr;
         Probe::Tl57SettingsResult* settings = nullptr;
+        Probe::Tl57HomeResult* home = nullptr;
         TL57::PreparedMove wire;
         bool settled = false, programmatic = false, cancelRequested = false, interactive = false;
     } tl57[TL57_RECORDS + Probe::TL57_STOP_OPERATIONS];
     Probe::Tl57JogResult tl57Jogs[TL57_RECORDS];
     Probe::Tl57MoveResult tl57Moves[TL57_RECORDS];
     Probe::Tl57SettingsResult tl57Settings[TL57_RECORDS];
+    Probe::Tl57HomeResult tl57Homes[TL57_RECORDS];
     TL57::StateObservation tl57LastState;
     uint32_t tl57Generations[248] = {};
     struct Lc57Record : OperationHeader {
@@ -4223,6 +4225,7 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         if (record->jog) { record->jog->stale = stale; out.tl57Jog = record->jog; }
         else if (record->move) { record->move->stale = stale; out.tl57Move = record->move; }
         else if (record->settings) { record->settings->stale = stale; out.tl57Settings = record->settings; }
+        else if (record->home) { record->home->stale = stale; out.tl57Home = record->home; }
         else if (record->action.action.operationId) { record->action.stale = stale; out.tl57Action = &record->action; }
         else if (record->read.read.operationId) { record->read.stale = stale; out.tl57Read = &record->read; }
         else { record->result.stale = stale; out.tl57Probe = &record->result; }
@@ -4798,6 +4801,7 @@ Probe::Host host(App* a) {
     h.startTl57Jog = startTl57Jog;
     h.startTl57Move = startTl57Move;
     h.startTl57Settings = startTl57Settings;
+    h.startTl57Home = startTl57Home;
     h.startLc57Probe = startLc57Probe;
     h.startLc57Read = startLc57Read;
     h.startLc57Action = startLc57Action;
@@ -4860,7 +4864,7 @@ void recycleInteractiveResults(void* context) {
     // JSON/API results and failures remain explicitly retained.
     if (a.outputCount || a.console.outputPending()) return;
     for (auto& r : a.tl57) {
-        if (r.jog || r.move || r.settings) continue; // Keep the independent write dispositions.
+        if (r.jog || r.move || r.settings || r.home) continue; // Keep the independent write dispositions.
         const bool ok = r.action.action.operationId ? r.action.action.state == MotorControlRS::ActionState::SUCCEEDED :
             r.read.read.operationId ? r.read.read.state == ReadState::SUCCEEDED :
             r.result.observation.outcome == MotorControlRS::ProbeOutcome::RESPONDER;
@@ -4985,7 +4989,8 @@ void deliver(App& a) {
         const bool delivered = r.jog ?
             a.console.reportTl57Jog(r.commandId,r.address,r.operationId,*r.jog,&r.serialTuple,r.serialGeneration) : r.move ?
             a.console.reportTl57Move(r.commandId, r.address, r.operationId, *r.move, &r.serialTuple, r.serialGeneration) : r.settings ?
-            a.console.reportTl57Settings(r.commandId, r.address, r.operationId, *r.settings, &r.serialTuple, r.serialGeneration) :
+            a.console.reportTl57Settings(r.commandId, r.address, r.operationId, *r.settings, &r.serialTuple, r.serialGeneration) : r.home ?
+            a.console.reportTl57Home(r.commandId, r.address, r.operationId, *r.home, &r.serialTuple, r.serialGeneration) :
             r.action.action.operationId ?
             a.console.reportTl57Action(r.commandId, r.address, r.operationId, r.action, &r.serialTuple, r.serialGeneration) :
             r.read.read.operationId ?
@@ -5163,6 +5168,7 @@ static const Probe::Tl57ActionResult* tl57ActionResult(const App::Tl57Record& r)
 static const Probe::Tl57JogResult* tl57JogResult(const App::Tl57Record& r) { return r.jog; }
 static const Probe::Tl57MoveResult* tl57MoveResult(const App::Tl57Record& r) { return r.move; }
 static const Probe::Tl57SettingsResult* tl57SettingsResult(const App::Tl57Record& r) { return r.settings; }
+static const Probe::Tl57HomeResult* tl57HomeResult(const App::Tl57Record& r) { return r.home; }
 // Copy, acknowledge and cancel a programmatic TL57 operation of the kind `result` selects.
 template <typename Result>
 static bool copyTl57(uint32_t operationId, const Result* (*result)(const App::Tl57Record&), Result& output) {
@@ -5248,6 +5254,14 @@ MotorControlRS::Status submitTl57SettingsRead(const Tl57ProbeTarget& target, TL5
 bool copyTl57SettingsResult(uint32_t operationId, Probe::Tl57SettingsResult& output) { return copyTl57(operationId, tl57SettingsResult, output); }
 bool acknowledgeTl57SettingsDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57SettingsResult); }
 bool cancelTl57Settings(uint32_t operationId) { return cancelTl57(operationId, tl57SettingsResult); }
+MotorControlRS::Status submitTl57Home(const Tl57ProbeTarget& target, const TL57::HomeCommand& request,
+        const TL57::HomePrerequisites& facts, uint32_t& operationId) {
+    const auto admission = app ? admitTl57Home(*app,0,target,request,facts,true,operationId) : Probe::Action::UNAVAILABLE;
+    return profileAdmissionStatus(admission, "TL57 home not admitted");
+}
+bool copyTl57HomeResult(uint32_t operationId, Probe::Tl57HomeResult& output) { return copyTl57(operationId, tl57HomeResult, output); }
+bool acknowledgeTl57HomeDelivery(uint32_t operationId) { return acknowledgeTl57(operationId, tl57HomeResult); }
+bool cancelTl57Home(uint32_t operationId) { return cancelTl57(operationId, tl57HomeResult); }
 MotorControlRS::Status submitLc57Read(const Lc57ProbeTarget& target, const LC57::ReadRequest& request,
                                      uint32_t& operationId) {
     const auto action = app ? admitLc57Read(*app, 0, target, request, true, operationId) : Probe::Action::UNAVAILABLE;
@@ -6177,6 +6191,7 @@ void serviceApplication() {
         for (auto& r : a.tl57) {
             const bool expired = (r.move && sampled >= dispatchDeadline(r.move->move)) ||
                 (r.settings && sampled >= dispatchDeadline(r.settings->settings)) ||
+                (r.home && sampled >= dispatchDeadline(r.home->home)) ||
                 (r.jog && sampled >= dispatchDeadline(r.jog->jog));
             if (r.axisReserved && (expired || !currentTl57(a, r))) a.owner.cancelUnsent(r.requestId, sampled);
         }

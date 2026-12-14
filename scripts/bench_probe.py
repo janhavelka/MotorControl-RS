@@ -4216,13 +4216,20 @@ class Console:
         """
         if item.get("profile") == tl57.PROFILE:
             if "jog_rpm" in item:
-                if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind", "path_kind")):
+                if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind", "path_kind",
+                                                                   "settings_kind", "home_kind")):
                     raise BenchError("TL57 JOG result belongs to another operation")
                 tl57.check_jog(item, pending)
                 return
-            if "path_kind" in item:
+            if "home_kind" in item:
+                if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind", "path_kind",
+                                                                   "settings_kind")):
+                    raise BenchError("TL57 home result belongs to another operation")
+                tl57.check_home(item, pending)
+                return
+            if "path_kind" in item or "settings_kind" in item:
                 if original is not None or any(k in item for k in ("position_kind", "action_word", "read_kind")):
-                    raise BenchError("TL57 path result belongs to another operation")
+                    raise BenchError("TL57 settings result belongs to another operation")
                 tl57.check_path(item, pending)
                 return
             if "position_kind" in item:

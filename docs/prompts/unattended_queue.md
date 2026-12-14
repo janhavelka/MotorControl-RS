@@ -75,8 +75,8 @@ States: Pending, In progress, COMPLETE, SUPERSEDED, Blocked.
 | [39 TL57 04: actions and stop](../archive/prompts/lichuan_tl57_rs485/04_actions_and_stop.md) | D | Done: [stage 04 handoff](lichuan_tl57_rs485/progress.md#stage-04-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
 | [40 TL57 05: finite position moves](../archive/prompts/lichuan_tl57_rs485/05_finite_position.md) | D | Done: [stage 05 handoff](lichuan_tl57_rs485/progress.md#stage-05-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
 | [41 TL57 06: JOG and velocity](../archive/prompts/lichuan_tl57_rs485/06_jog_and_velocity.md) | D | Done: [stage 06 handoff](lichuan_tl57_rs485/progress.md#stage-06-handoff). Hardware NOT RUN. Archived 2026-12-08 | COMPLETE |
-| [42 TL57 07: stored paths](lichuan_tl57_rs485/07_segments.md) | D | | Pending |
-| [43 TL57 08: homing and soft limits](lichuan_tl57_rs485/08_homing_and_limits.md) | D | | Pending |
+| [42 TL57 07: stored paths](../archive/prompts/lichuan_tl57_rs485/07_segments.md) | D | Done: [stage 07 handoff](lichuan_tl57_rs485/progress.md#stage-07-handoff). Hardware NOT RUN. Archived 2026-12-14 | COMPLETE |
+| [43 TL57 08: homing and soft limits](lichuan_tl57_rs485/08_homing_and_limits.md) | D | Software done: [stage 08 handoff](lichuan_tl57_rs485/progress.md#stage-08-handoff). Hardware NOT RUN (method 35 zeroing, switched homing, soft-limit effect, restart persistence and `0x0024` scope open). Exact-commit CI and archiving pending | Software done |
 | [44 TL57 09: I/O and settings](lichuan_tl57_rs485/09_io_and_settings.md) | D | | Pending |
 | [45 TL57 10: commissioning and persistence](lichuan_tl57_rs485/10_commissioning_and_persistence.md) | D | | Pending |
 | [46 TL57 11: console and integration](lichuan_tl57_rs485/11_console_and_integration.md) | D | | Pending |

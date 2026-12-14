@@ -124,11 +124,9 @@ Status Detail::decodeState(const uint16_t* raw, StateObservation& state) noexcep
 }
 
 bool sameReadBinding(const ReadBinding& a, const ReadBinding& b) noexcept {
-    const auto& x = a.activeSerial;
-    const auto& y = b.activeSerial;
     return ProbeDetail::sameTarget(a.target, b.target) && a.configurationGeneration == b.configurationGeneration &&
-        a.referenceGeneration == b.referenceGeneration && a.serialGeneration == b.serialGeneration && x.known == y.known && x.baud == y.baud &&
-        x.dataBits == y.dataBits && x.parity == y.parity && x.stopBits == y.stopBits;
+        a.referenceGeneration == b.referenceGeneration && a.serialGeneration == b.serialGeneration &&
+        ProbeDetail::sameTuple(a.activeSerial, b.activeSerial);
 }
 
 Status prepareRead(ReadContext& output, const ReadBinding& binding, ReadKind kind, uint32_t operationId,

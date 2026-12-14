@@ -3,7 +3,7 @@
 
 namespace {
 
-enum ResultKind { K_PROBE, K_READ, K_ACTION, K_JOG, K_MOVE, K_SETTINGS };
+enum ResultKind { K_PROBE, K_READ, K_ACTION, K_JOG, K_MOVE, K_SETTINGS, K_HOME };
 // Every other kind refuses copy, acknowledge and cancel; outputs stay unchanged.
 void otherKindsRefuse(uint32_t id, ResultKind kind) {
     Probe::Tl57ProbeResult p; p.observation.operationId = 4242;
@@ -12,12 +12,14 @@ void otherKindsRefuse(uint32_t id, ResultKind kind) {
     Probe::Tl57JogResult j; j.jog.operationId = 4242;
     Probe::Tl57MoveResult m; m.move.operationId = 4242;
     Probe::Tl57SettingsResult s; s.settings.operationId = 4242;
+    Probe::Tl57HomeResult h; h.home.operationId = 4242;
     if (kind != K_PROBE) assert(!copyTl57ProbeResult(id, p) && p.observation.operationId == 4242 && !acknowledgeTl57ProbeDelivery(id) && !cancelTl57Probe(id));
     if (kind != K_READ) assert(!copyTl57ReadResult(id, r) && r.read.operationId == 4242 && !acknowledgeTl57ReadDelivery(id) && !cancelTl57Read(id));
     if (kind != K_ACTION) assert(!copyTl57ActionResult(id, a) && a.action.operationId == 4242 && !acknowledgeTl57ActionDelivery(id) && !cancelTl57Action(id));
     if (kind != K_JOG) assert(!copyTl57JogResult(id, j) && j.jog.operationId == 4242 && !acknowledgeTl57JogDelivery(id) && !cancelTl57Jog(id));
     if (kind != K_MOVE) assert(!copyTl57MoveResult(id, m) && m.move.operationId == 4242 && !acknowledgeTl57MoveDelivery(id) && !cancelTl57Move(id));
     if (kind != K_SETTINGS) assert(!copyTl57SettingsResult(id, s) && s.settings.operationId == 4242 && !acknowledgeTl57SettingsDelivery(id) && !cancelTl57Settings(id));
+    if (kind != K_HOME) assert(!copyTl57HomeResult(id, h) && h.home.operationId == 4242 && !acknowledgeTl57HomeDelivery(id) && !cancelTl57Home(id));
 }
 Probe::Tl57ProbeResult finishProbe(uint32_t operation) {
     Probe::Tl57ProbeResult result;
@@ -876,6 +878,239 @@ void interruptPath() {
         r.settings.fields[1].execution==ActionExecution::UNKNOWN && hardware.writes==4 && app->owner.needsRecovery());
 }
 
+// Homing parameters: method 35, 200/20 rpm, 100 ms ramp, zero offset.
+TL57::SettingsCandidate homingParameters() {
+    TL57::SettingsCandidate c;
+    c.kind = TL57::SettingsKind::HOMING;
+    c.homing.method = TL57::HomeMethod::CURRENT_POSITION; c.homing.searchRpm = 200; c.homing.creepRpm = 20;
+    c.homing.rampMs = 100;
+    return c;
+}
+TL57::SettingsCandidate softLimits() {
+    TL57::SettingsCandidate c;
+    c.kind = TL57::SettingsKind::SOFT_LIMITS;
+    c.limits.stop = TL57::LimitStop::EMERGENCY_STOP; c.limits.enabled = true;
+    c.limits.positive = 1000; c.limits.negative = -1000;
+    return c;
+}
+struct HomeInput {
+    MoveInput base;
+    TL57::HomeCommand cmd;
+    TL57::HomePrerequisites facts;
+};
+HomeInput homeInput(TL57::HomeMethod method) {
+    HomeInput v;
+    v.base = moveInput();
+    v.cmd.method = method; v.cmd.pollIntervalUs = 1000; v.cmd.maxPolls = 3;
+    v.facts.binding = v.base.facts.binding; v.facts.state = v.base.facts.state; v.facts.maximumAgeUs = 5000000;
+    v.facts.externalTriggersInhibited = true; v.facts.loop = TL57::LoopMode::OPEN;
+    if (method != TL57::HomeMethod::CURRENT_POSITION) {
+        v.facts.maximumRpm = 300; v.facts.minimumRampMs = 10; v.facts.switchQualified = true;
+    }
+    return v;
+}
+Probe::Tl57HomeResult finishHome(uint32_t id) {
+    Probe::Tl57HomeResult r;
+    for (unsigned i=0;i<60000;++i) {
+        if (copyTl57HomeResult(id,r)) return r;
+        step();
+    }
+    assert(false && "TL57 home did not settle"); return r;
+}
+// Method 17: config, inputs (DI2 negative limit, normally open), unhomed state, start, running, homed at 5.
+void homeReply(unsigned phase, unsigned before) {
+    switch (phase) {
+    case 0: readReply(before,0x40,6,{17,200,20,100,0,0}); break;
+    case 1: readReply(before,0x10,6,{0,1,2,3,0,0}); break;
+    case 2: readReply(before,4,7,{1,0,0,0,0,0,0}); break;
+    case 3: writeFrame(before,2,0x4E,0x10); actionReply(hardware.tx); break;
+    case 4: readReply(before,4,7,{4,0,0,0,0,0,50}); break;
+    case 5: readReply(before,4,7,{3,0,0,0,0,5,0}); break;
+    default: assert(false);
+    }
+}
+// Homing parameters and soft limits through the settings context; a method 35 start.
+void homeRoutes(bool cli, bool print) {
+    auto v=moveInput(); uint32_t id=0;
+    auto c=homingParameters();
+    if (cli) {
+        command("@400 tl57 home help"); contains("switch-qualified triggers-inhibited");
+        command("@401 tl57 home config 36 200 20 100 0 triggers-inhibited 2"); contains("invalid_home_parameters");
+        command("@402 tl57 home config 35 3001 20 100 0 triggers-inhibited 2"); contains("invalid_home_parameters");
+        command("@403 tl57 home config 35 200 20 100 0 2"); contains("qualification_required");
+        command("@404 tl57 limits emergency on -1 1 triggers-inhibited 2"); contains("invalid_limit_parameters");
+        command("@405 tl57 limits help"); contains("only after homing");
+        assert(hardware.writes==1);
+        command("@406 tl57 home config 35 200 20 100 0 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    otherKindsRefuse(id, K_SETTINGS);
+    readReply(1,0x40,6,{17,200,20,100,0,0});
+    writeFrame(2,2,0x40,35); actionReply(hardware.tx);
+    readReply(3,0x40,6,{35,200,20,100,0,0});
+    auto r=finishSettings(id);
+    TL57::HomingSettings homing;
+    assert(r.settings.outcome==ActionOutcome::OBSERVED && r.settings.attempts==3 &&
+        TL57::settingsEffect(r.settings)==TL57::SettingsEffect::VERIFIED && TL57::getHomingSettings(r.settings,homing) &&
+        homing.method==TL57::HomeMethod::CURRENT_POSITION && homing.offset==0 && hardware.writes==4);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"settings_kind\":\"homing\""); printOutput(print);
+        command("@407 result "+std::to_string(id)); contains("\"method\":35"); printOutput(print);
+        command("@408 release "+std::to_string(id)); printOutput(print);
+        command("@409 tl57 home read 2"); contains("accepted"); printOutput(print);
+        id=app->latestOperationId;
+    } else {
+        assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+        Tl57ProbeTarget current;
+        assert(inspectTl57ProbeTarget(2,current) && submitTl57SettingsRead(current,TL57::SettingsKind::HOMING,0,id));
+    }
+    readReply(4,0x40,6,{35,200,20,100,0xFFFF,0xFFFE});
+    r=finishSettings(id);
+    assert(r.settings.readOnly && TL57::getHomingSettings(r.settings,homing) && homing.offset==-2 &&
+        TL57::settingsEffect(r.settings)==TL57::SettingsEffect::NOT_WRITTEN && hardware.writes==5);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"offset\":-2"); printOutput(print);
+        command("@410 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // Soft limits: complete FC10 pairs, then the stop and enable words; no home or path command.
+    v=moveInput(); c=softLimits();
+    if (cli) {
+        command("@411 tl57 limits emergency on 1000 -1000 triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+    } else assert(submitTl57Settings(v.target,c,pathFacts(v,c),id));
+    readReply(1,0x46,4,{0,0,0,0});
+    readReply(2,0x24,2,{0,0});
+    waitReadTx(3);
+    assert(hardware.tx==frame({2,16,0,0x46,0,2,4,0,0,0x03,0xE8}));
+    actionReply(frame({2,16,0,0x46,0,2}));
+    waitReadTx(4);
+    assert(hardware.tx==frame({2,16,0,0x48,0,2,4,0xFF,0xFF,0xFC,0x18}));
+    actionReply(frame({2,16,0,0x48,0,2}));
+    writeFrame(5,2,0x24,1); actionReply(hardware.tx);
+    writeFrame(6,2,0x25,1); actionReply(hardware.tx);
+    readReply(7,0x46,4,{0,1000,0xFFFF,0xFC18});
+    readReply(8,0x24,2,{1,1});
+    r=finishSettings(id);
+    TL57::SoftLimits limits;
+    assert(TL57::settingsEffect(r.settings)==TL57::SettingsEffect::VERIFIED && TL57::getSoftLimits(r.settings,limits) &&
+        limits.positive==1000 && limits.negative==-1000 && limits.enabled &&
+        limits.stop==TL57::LimitStop::EMERGENCY_STOP && r.settings.attempts==8 && hardware.writes==9);
+    for (unsigned i=0;i<r.settings.attempts;++i) assert(r.settings.steps[i].reg!=0x4E && r.settings.steps[i].reg!=0x4F);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"settings_kind\":\"soft_limits\""); printOutput(print);
+        command("@412 release "+std::to_string(id)); printOutput(print);
+    } else assert(acknowledgeTl57SettingsDelivery(id) && releaseOperation(id));
+
+    // Method 35: no switch, a homed indication at position 0 after an unhomed state.
+    auto h=homeInput(TL57::HomeMethod::CURRENT_POSITION);
+    if (cli) {
+        command("@420 tl57 home start 36 1 3 open triggers-inhibited 2"); contains("invalid_home_parameters");
+        command("@421 tl57 home start 35 0 3 open triggers-inhibited 2"); contains("invalid_home_parameters");
+        command("@422 tl57 home start 35 1 3 open 2"); contains("qualification_required");
+        command("@423 tl57 home start 17 1 3 open 300 10 no triggers-inhibited 2"); contains("qualification_required");
+        assert(hardware.writes==1);
+        command("@424 tl57 home start 35 1 3 open triggers-inhibited 2");
+        contains("accepted"); printOutput(print); id=app->latestOperationId;
+        command("@425 result "+std::to_string(id)); contains("pending"); printOutput(print);
+    } else assert(submitTl57Home(h.base.target,h.cmd,h.facts,id));
+    otherKindsRefuse(id, K_HOME);
+    readReply(1,0x40,6,{35,0,0,0,0,0});
+    readReply(2,4,7,{1,0,0,0,0,16,0});
+    writeFrame(3,2,0x4E,0x10); actionReply(hardware.tx);
+    readReply(4,4,7,{3,0,0,0,0,0,0});
+    auto home=finishHome(id);
+    otherKindsRefuse(id, K_HOME);
+    Tl57ProbeTarget current;
+    AxisReference zero;
+    assert(inspectTl57ProbeTarget(2,current));
+    assert(!home.stale && home.home.outcome==ActionOutcome::OBSERVED && home.home.completed && !home.home.needsStop &&
+        home.home.trigger==ActionExecution::ACKNOWLEDGED && home.home.attempts==4 && hardware.writes==5 &&
+        home.referenceGeneration==current.coordinateGeneration &&
+        home.referenceGeneration!=h.base.target.coordinateGeneration);
+    assert(TL57::getHomeReference(home.home,home.referenceGeneration,home.home.servicedUs,0,zero) &&
+        zero.nativePosition==0 && zero.configurationGeneration==home.referenceGeneration);
+    if (cli) {
+        for (unsigned i=0;i<1000;++i) step();
+        contains("\"native_zero_reference\":true"); printOutput(print);
+        command("@426 result "+std::to_string(id)); contains("\"completed\":true"); printOutput(print);
+        command("@427 release "+std::to_string(id)); printOutput(print);
+        assert(!tl57Record(*app,id));
+    } else assert(acknowledgeTl57HomeDelivery(id) && releaseOperation(id));
+}
+// Switched homes: a stale homed bit, stop at each phase, a lost start and a refused check.
+void switchedHome() {
+    // Completion needs a fresh homed indication; the reserved axis waits for a stop.
+    auto h=homeInput(TL57::HomeMethod::NEGATIVE_LIMIT); uint32_t id=0, refused=0;
+    auto undeclared=h.facts; undeclared.switchQualified=false;
+    assert(!submitTl57Home(h.base.target,h.cmd,undeclared,refused) && !refused && hardware.writes==1);
+    assert(submitTl57Home(h.base.target,h.cmd,h.facts,id));
+    homeReply(0,1); homeReply(1,2);
+    readReply(3,4,7,{3,0,0,0,0,0,0}); // Homed before the start.
+    writeFrame(4,2,0x4E,0x10); actionReply(hardware.tx);
+    for (unsigned i=5;i<8;++i) readReply(i,4,7,{3,0,0,0,0,0,0});
+    auto r=finishHome(id);
+    assert(r.home.outcome==ActionOutcome::OBSERVATION_LIMIT && r.home.check==TL57::HomeCheck::HOMED_NOT_RENEWED &&
+        !r.home.completed && r.home.needsStop && hardware.writes==8);
+    AxisReference unused;
+    assert(!TL57::getHomeReference(r.home,r.referenceGeneration,r.home.servicedUs,0,unused));
+    assert(tl57Record(*app,id)->axisReserved && acknowledgeTl57HomeDelivery(id) && !releaseOperation(id));
+    uint32_t stop=submitAction(actionRequest(ActionKind::STOP,true));
+    writeFrame(8,2,78,64); actionReply(hardware.tx);
+    readReply(9,4,7,{1,0,0,0,0,0,0});
+    assert(finishAction(stop).interruptedOperationId==id);
+    r=finishHome(id);
+    assert(r.settledStopId==stop && r.interruptingStopId==stop && !tl57Record(*app,id)->axisReserved && releaseOperation(id));
+
+    // A stop at each phase settles the in-flight step; the start stays single.
+    for (unsigned phase=0;phase<=5;++phase) {
+        h=homeInput(TL57::HomeMethod::NEGATIVE_LIMIT);
+        assert(submitTl57Home(h.base.target,h.cmd,h.facts,id));
+        for (unsigned i=0;i<phase;++i) homeReply(i,i+1);
+        unsigned sent=1+phase;
+        waitReadTx(sent);
+        stop=submitAction(actionRequest(ActionKind::STOP,true));
+        homeReply(phase,sent++);
+        writeFrame(sent++,2,78,64); actionReply(hardware.tx);
+        readReply(sent++,4,7,{0,0,0,0,0,0,0});
+        const auto stopped=finishAction(stop);
+        r=finishHome(id);
+        assert(stopped.interruptedOperationId==id && stopped.action.outcome==ActionOutcome::OBSERVED);
+        assert(r.interruptingStopId==stop && r.settledStopId==stop && r.home.outcome==ActionOutcome::CANCELLED &&
+            !r.home.completed && hardware.writes==sent &&
+            r.home.trigger==(phase>=3 ? ActionExecution::ACKNOWLEDGED : ActionExecution::NOT_TRANSMITTED) &&
+            r.home.needsStop==(phase>=3) && !tl57Record(*app,id)->axisReserved);
+    }
+    // A local cancel after the start keeps the axis reserved; it is not a stop.
+    h=homeInput(TL57::HomeMethod::NEGATIVE_LIMIT);
+    assert(submitTl57Home(h.base.target,h.cmd,h.facts,id));
+    for (unsigned i=0;i<4;++i) homeReply(i,i+1);
+    waitReadTx(5);
+    assert(cancelTl57Home(id));
+    homeReply(4,5);
+    r=finishHome(id);
+    assert(r.home.outcome==ActionOutcome::CANCELLED && r.home.needsStop && hardware.writes==6 &&
+        tl57Record(*app,id)->axisReserved && acknowledgeTl57HomeDelivery(id) && !releaseOperation(id));
+    // A lost start acknowledgement leaves the start unknown and is never resent.
+    h=homeInput(TL57::HomeMethod::NEGATIVE_LIMIT);
+    assert(submitTl57Home(h.base.target,h.cmd,h.facts,id));
+    for (unsigned i=0;i<3;++i) homeReply(i,i+1);
+    writeFrame(4,2,0x4E,0x10); // Drop the acknowledgement.
+    r=finishHome(id);
+    assert(r.home.trigger==ActionExecution::UNKNOWN && r.home.needsStop && r.home.coordinateMayHaveChanged &&
+        hardware.writes==5 && app->owner.needsRecovery() && tl57Record(*app,id)->axisReserved);
+    // A differing stored method refuses before the start; nothing is written.
+    h=homeInput(TL57::HomeMethod::NEGATIVE_LIMIT);
+    assert(submitTl57Home(h.base.target,h.cmd,h.facts,id));
+    readReply(1,0x40,6,{18,200,20,100,0,0});
+    r=finishHome(id);
+    assert(r.home.check==TL57::HomeCheck::METHOD_DIFFERS && r.home.trigger==ActionExecution::NOT_TRANSMITTED &&
+        !r.home.needsStop && hardware.writes==2 && !tl57Record(*app,id)->axisReserved);
+}
+
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--transcript") { consoleProbes(true); return 0; }
@@ -884,6 +1119,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--move-transcript") { moveRoute(true,true); closedMoveRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--jog-transcript") { jogRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--path-transcript") { pathRoutes(true,true); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "--home-transcript") { homeRoutes(true,true); return 0; }
     for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
     jogRoutes(true,false);
     interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
@@ -892,6 +1128,8 @@ int main(int argc, char** argv) {
     interruptMove();
     pathRoutes(false,false); pathRoutes(true,false);
     interruptPath();
+    homeRoutes(false,false); homeRoutes(true,false);
+    switchedHome();
     actionRoutes(false, false);
     actionRoutes(true, false);
     stopInterruption();

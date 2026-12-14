@@ -202,6 +202,54 @@ def path_transcript(executable):
     return terminal
 
 
+def home_transcript(executable):
+    console = bench.Console(None, clock=lambda: 0)
+    lines = subprocess.check_output([executable, "--home-transcript"], text=True, timeout=30).splitlines()
+    events = [json.loads(line, object_pairs_hook=bench.unique_object) for line in lines]
+    settings, homes = [], []
+    for item in events:
+        assert item["profile"] == bench.tl57.PROFILE
+        if "settings_kind" not in item and "home_kind" not in item:
+            continue
+        console._check_operation_payload(item, None, pending=item["pending"])
+        if item["type"] == "tl57_settings":
+            settings.append(item)
+        elif item["type"] == "tl57_home":
+            homes.append(item)
+    assert [(t["settings_kind"], t["read_only"], t["effect"]) for t in settings] == [
+        ("homing", False, "verified"), ("homing", True, "not_written"), ("soft_limits", False, "verified")]
+    edit, read, limits = settings
+    assert edit["method"] == 35 and read["offset"] == -2
+    assert (limits["positive"], limits["negative"], limits["limit_stop"], limits["enabled"]) == (1000, -1000, "emergency", True)
+    assert [s["function"] for s in limits["steps"]] == [3, 3, 16, 16, 6, 6, 3, 3]
+    assert all(s["reg"] not in (78, 79) for t in settings for s in t["steps"])
+    assert len(homes) == 1
+    home = homes[0]
+    assert (home["method"], home["completed"], home["needs_stop"], home["native_zero_reference"]) == (35, True, False, True)
+    assert [s["phase"] for s in home["steps"]] == ["config", "state", "start", "poll"]
+
+    def framed(head):
+        return (head + bench.wire_crc(head).to_bytes(2, "little")).hex().upper()
+
+    half = dict(limits["steps"][2], function=6, tx_hex=framed(bytes((2, 6, 0, 0x46, 0, 0))))
+    unhomed = dict(home["steps"][3], rx_hex=framed(bytes((2, 3, 14, 0, 1) + (0,) * 12)))
+    for forged, check in ((dict(limits, positive=999), bench.tl57.check_path),
+                          (dict(limits, steps=limits["steps"][:2] + [half] + limits["steps"][3:]), bench.tl57.check_path),
+                          (dict(edit, offset=1), bench.tl57.check_path), (dict(read, settings_kind="limits"), bench.tl57.check_path),
+                          (dict(home, native_zero_reference=False), bench.tl57.check_home),
+                          (dict(home, needs_stop=True), bench.tl57.check_home),
+                          (dict(home, steps=home["steps"][:3] + [unhomed]), bench.tl57.check_home),
+                          (dict(home, steps=home["steps"][:2] + [home["steps"][2]] * 2), bench.tl57.check_home),
+                          (dict(home, execution="unknown"), bench.tl57.check_home)):
+        try:
+            check(forged, False)
+        except bench.BenchError:
+            pass
+        else:
+            raise AssertionError("invalid TL57 home or limit evidence accepted")
+    return settings, homes
+
+
 if __name__ == "__main__":
     assert len(sys.argv) == 3 and transcript(sys.argv[1]) == transcript(sys.argv[2])
     assert read_transcript(sys.argv[1]) == read_transcript(sys.argv[2])
@@ -209,3 +257,4 @@ if __name__ == "__main__":
     assert jog_transcript(sys.argv[1]) == jog_transcript(sys.argv[2])
     assert move_transcript(sys.argv[1]) == move_transcript(sys.argv[2])
     assert path_transcript(sys.argv[1]) == path_transcript(sys.argv[2])
+    assert home_transcript(sys.argv[1]) == home_transcript(sys.argv[2])

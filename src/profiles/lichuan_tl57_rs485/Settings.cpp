@@ -16,6 +16,10 @@ constexpr uint16_t POSITION_SLOT_BASE = 0x0050, POSITION_SLOT_STRIDE = 6; // Six
 constexpr uint16_t SPEED_SLOT_BASE = 0x00B0, SPEED_SLOT_STRIDE = 3;
 constexpr uint16_t MAX_RPM = 3000, MAX_RAMP_MS = 2000;
 constexpr uint16_t FUNCTION_POSITION_PATH = 12, FUNCTION_SPEED_PATH = 13, FUNCTION_SELECT_0 = 14;
+// Homing and soft-limit words (TL-USER pp. 13-18).
+constexpr uint16_t LIMIT_STOP_MODE = 0x0024, SOFT_LIMIT_ENABLE = 0x0025;
+constexpr uint16_t HOME_METHOD = 0x0040, HOME_OFFSET = 0x0044;
+constexpr uint16_t POSITIVE_SOFT_LIMIT = 0x0046, NEGATIVE_SOFT_LIMIT = 0x0048;
 // One window must fit the retained reply bytes of a step.
 constexpr uint16_t MAX_WINDOW_WORDS = (sizeof(MoveStep::raw) - 5) / 2;
 
@@ -27,6 +31,12 @@ void finish(SettingsContext& s, ActionOutcome outcome, Status status) {
 }
 void single(SettingsField& f, uint16_t reg, uint16_t value) {
     f.reg = reg; f.count = 1; f.desired[0] = value;
+}
+void pair(SettingsField& f, uint16_t reg, int32_t value) {
+    f.reg = reg; f.count = 2; encodeInt32(value, f.desired, 2);
+}
+bool documentedMethod(uint16_t raw) {
+    return raw == 17 || raw == 18 || raw == 24 || raw == 29 || raw == 35;
 }
 // Typed candidate to wire fields. Fields of one window are adjacent and in address order.
 Status layout(const SettingsCandidate& c, SettingsField (&fields)[SETTINGS_MAX_FIELDS], uint8_t& count) {
@@ -62,6 +72,31 @@ Status layout(const SettingsCandidate& c, SettingsField (&fields)[SETTINGS_MAX_F
         single(fields[1], base + 1, v.accelerationMs);
         single(fields[2], base + 2, v.decelerationMs);
         count = 3;
+        return Ok();
+    }
+    case SettingsKind::HOMING: {
+        const auto& h = c.homing;
+        if (c.slot || !documentedMethod(static_cast<uint16_t>(h.method)) || h.searchRpm > MAX_RPM ||
+            h.creepRpm > MAX_RPM || h.rampMs > MAX_RAMP_MS)
+            return failure(MoveError::INVALID_REQUEST, "TL57 homing settings outside documented domain");
+        single(fields[0], HOME_METHOD, static_cast<uint16_t>(h.method));
+        single(fields[1], HOME_METHOD + 1, h.searchRpm);
+        single(fields[2], HOME_METHOD + 2, h.creepRpm);
+        single(fields[3], HOME_METHOD + 3, h.rampMs);
+        pair(fields[4], HOME_OFFSET, h.offset);
+        count = 5;
+        return Ok();
+    }
+    case SettingsKind::SOFT_LIMITS: {
+        const auto& l = c.limits;
+        if (c.slot || l.stop > LimitStop::EMERGENCY_STOP || l.positive < l.negative)
+            return failure(MoveError::INVALID_REQUEST, "unknown TL57 limit stop or reversed soft limits");
+        // Bounds before stop mode and enable: enabling follows the new values.
+        pair(fields[0], POSITIVE_SOFT_LIMIT, l.positive);
+        pair(fields[1], NEGATIVE_SOFT_LIMIT, l.negative);
+        single(fields[2], LIMIT_STOP_MODE, l.stop == LimitStop::STOP ? 0 : 1);
+        single(fields[3], SOFT_LIMIT_ENABLE, l.enabled ? 1 : 0);
+        count = 4;
         return Ok();
     }
     case SettingsKind::NONE: break;
@@ -332,6 +367,37 @@ Status getSpeedSlot(const SettingsContext& s, SpeedSlot& output) noexcept {
     if (value.speedRpm > int16_t(MAX_RPM) || value.speedRpm < -int16_t(MAX_RPM) ||
         value.accelerationMs > MAX_RAMP_MS || value.decelerationMs > MAX_RAMP_MS)
         return failure(MoveError::INVALID_REQUEST, "TL57 speed slot outside documented domain", Err::ILLEGAL_VALUE);
+    output = value;
+    return Ok();
+}
+
+Status getHomingSettings(const SettingsContext& s, HomingSettings& output) noexcept {
+    const auto ok = published(s, SettingsKind::HOMING);
+    if (!ok) return ok;
+    HomingSettings value;
+    const uint16_t method = observed(s, 0)[0];
+    value.searchRpm = observed(s, 1)[0]; value.creepRpm = observed(s, 2)[0]; value.rampMs = observed(s, 3)[0];
+    const auto pair = decodeInt32(observed(s, 4), 2, value.offset);
+    if (!pair) return pair;
+    if (!documentedMethod(method) || value.searchRpm > MAX_RPM || value.creepRpm > MAX_RPM || value.rampMs > MAX_RAMP_MS)
+        return failure(MoveError::INVALID_REQUEST, "TL57 homing settings outside documented domain", Err::ILLEGAL_VALUE);
+    value.method = static_cast<HomeMethod>(method);
+    output = value;
+    return Ok();
+}
+
+Status getSoftLimits(const SettingsContext& s, SoftLimits& output) noexcept {
+    const auto ok = published(s, SettingsKind::SOFT_LIMITS);
+    if (!ok) return ok;
+    SoftLimits value;
+    const auto positive = decodeInt32(observed(s, 0), 2, value.positive);
+    if (!positive) return positive;
+    const auto negative = decodeInt32(observed(s, 1), 2, value.negative);
+    if (!negative) return negative;
+    const uint16_t stop = observed(s, 2)[0], enabled = observed(s, 3)[0];
+    if (stop > 1 || enabled > 1) return failure(MoveError::INVALID_REQUEST, "unknown TL57 limit word", Err::ILLEGAL_VALUE);
+    value.stop = stop ? LimitStop::EMERGENCY_STOP : LimitStop::STOP;
+    value.enabled = enabled != 0;
     output = value;
     return Ok();
 }

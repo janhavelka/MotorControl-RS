@@ -50,7 +50,7 @@ constexpr const char* ADMITTED[] = {
     "position-interrupt", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage", "enable",
     "motor-release", "alarm-clear", "position-clear", "stop", "velocity", "home", "driver", "io", "segment",
     "control", "tuning", "group-set", "group-move", "group-stop", "group-read-state", "tl57-jog", "tl57-move",
-    "tl57-path", "tl57-action", "lc57-action", "lc57-position", "lc57-velocity", "lc57-settings", "lc57-home", "probe",
+    "tl57-path", "tl57-home", "tl57-limits", "tl57-action", "lc57-action", "lc57-position", "lc57-velocity", "lc57-settings", "lc57-home", "probe",
     "lc57-probe", "tl57-probe", "tl57-read", "lc57-read", "capture-read", "experiment-read", "read-exception",
     "recover", "broadcast", "unconfirmed"};
 // Settings and motion commands whose refusal names its input-fact cause.
@@ -118,11 +118,12 @@ const Entry COMMANDS[] = {
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
-    {"tl57", Command::TL57, "tl57 probe|read|enable|release|clear-alarm|clear-position|stop|move|jog|velocity|path", "tl57_observations_and_actions", true,
+    {"tl57", Command::TL57, "tl57 probe|read|enable|release|clear-alarm|clear-position|stop|move|jog|velocity|path|home|limits", "tl57_observations_and_actions", true,
         "Use tl57 probe [address], tl57 read versions|state|config [address], tl57 enable|release|clear-alarm [address], "
         "tl57 clear-position triggers-inhibited [address], or tl57 stop normal|emergency [address]. "
         "Both stop kinds check running and speed. Use tl57 move help or tl57 jog help for finite motion syntax "
-        "and tl57 path help for stored paths."},
+        "and tl57 path help for stored paths. Use tl57 home help for homing parameters and starts, "
+        "and tl57 limits help for soft limits."},
     {"lc57", Command::LC57, "lc57 probe|read|qualify|caps|stop|alarm|position|segment|home|settings|jog|pause", "lc57_reads_facts_and_explicit_actions", true,
         "Use lc57 stop emergency [address], lc57 alarm reset [allow-enable-change] [address], or lc57 position zero [address]. "
         "Emergency stop is an RS485 command and leaves the drive enabled. Alarm reset may release holding torque. "
@@ -3221,7 +3222,7 @@ bool commandCallable(Command c, const Host& host) {
     case Command::RESULT: return host.result != nullptr;
     case Command::CANCEL: return host.cancel != nullptr;
     case Command::RELEASE: return host.release != nullptr;
-    case Command::TL57: return host.startTl57Probe || host.startTl57Read || host.startTl57Action || host.startTl57Move || host.startTl57Jog || host.startTl57Settings;
+    case Command::TL57: return host.startTl57Probe || host.startTl57Read || host.startTl57Action || host.startTl57Move || host.startTl57Jog || host.startTl57Settings || host.startTl57Home;
     case Command::LC57: return host.startLc57Probe != nullptr;
     case Command::PROBE: return host.startProbe != nullptr;
     case Command::RECOVER: return host.recover != nullptr;
@@ -3343,7 +3344,7 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
         const Action result = entry->command == Command::CANCEL ?
             host_.cancel(host_.context, operationId) : host_.release(host_.context, operationId);
         action(id, entry->name, result, 0, operationId, false, 0, false,
-            (target.tl57Probe || target.tl57Read || target.tl57Action || target.tl57Move || target.tl57Jog || target.tl57Settings) ? TL57_PROFILE_ID : lc ? LC57_PROFILE_ID : "ess_rs"); return;
+            (target.tl57Probe || target.tl57Read || target.tl57Action || target.tl57Move || target.tl57Jog || target.tl57Settings || target.tl57Home) ? TL57_PROFILE_ID : lc ? LC57_PROFILE_ID : "ess_rs"); return;
     }
     if (entry->command == Command::RESULT) {
         ResultView view;
@@ -3481,8 +3482,8 @@ void Console::capsRoute(uint32_t id, const Snapshot& snapshot) noexcept {
         boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
         boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
     std::size_t used=std::strlen(output_);if(used) --used;
-    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
-        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),boolean(host_.startTl57Settings != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
+    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"tl57_home\":%s,\"tl57_limits\":%s,\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
+        boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Home != nullptr),boolean(host_.startTl57Settings != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
         boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
         error(id,"caps","output_capacity");return;
     }
@@ -3529,6 +3530,11 @@ void Console::resultRoute(uint32_t id, const ResultView& view) noexcept {
     }
     if (view.tl57Settings) {
         if (!formatTl57Settings(id, view.commandId, view.address, view.operationId, *view.tl57Settings, true, view.pending))
+            error(id, "result", "output_full", TL57_PROFILE_ID);
+        return;
+    }
+    if (view.tl57Home) {
+        if (!formatTl57Home(id, view.commandId, view.address, view.operationId, *view.tl57Home, true, view.pending))
             error(id, "result", "output_full", TL57_PROFILE_ID);
         return;
     }

@@ -365,6 +365,7 @@ struct ResultView {
     const Tl57JogResult* tl57Jog = nullptr;
     const Tl57MoveResult* tl57Move = nullptr;
     const Tl57SettingsResult* tl57Settings = nullptr;
+    const Tl57HomeResult* tl57Home = nullptr;
     const Tl57ActionResult* tl57Action = nullptr;
     const Tl57ReadResult* tl57Read = nullptr;
     const Lc57ProbeResult* lc57Probe = nullptr; ///< Borrowed during inspection, including pending records.
@@ -432,6 +433,7 @@ struct Host {
     Action (*startTl57Jog)(void*, uint32_t, uint8_t, const Tl57JogCommand&, uint32_t&) = nullptr;
     Action (*startTl57Move)(void*, uint32_t, uint8_t, const Tl57MoveCommand&, uint32_t&) = nullptr;
     Action (*startTl57Settings)(void*, uint32_t, uint8_t, const Tl57SettingsCommand&, uint32_t&) = nullptr;
+    Action (*startTl57Home)(void*, uint32_t, uint8_t, const Tl57HomeCommand&, uint32_t&) = nullptr;
     Action (*startTl57Action)(void*, uint32_t, uint8_t, const MotorControlRS::ActionRequest&, uint32_t&) = nullptr;
     Action (*startTl57Read)(void*, uint32_t commandId, uint8_t address,
         MotorControlRS::Lichuan_TL57_RS485::ReadKind, uint32_t& operationId) = nullptr;
@@ -614,6 +616,8 @@ public:
                         const HostTuple* serial, uint32_t generation) noexcept;
     bool reportTl57Settings(uint32_t id, uint8_t address, uint32_t operationId, const Tl57SettingsResult& result,
                         const HostTuple* serial, uint32_t generation) noexcept;
+    bool reportTl57Home(uint32_t id, uint8_t address, uint32_t operationId, const Tl57HomeResult& result,
+                        const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Probe(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ProbeResult& result,
                          const HostTuple* serial, uint32_t generation) noexcept;
     bool reportLc57Read(uint32_t id, uint8_t address, uint32_t operationId, const Lc57ReadResult& result,
@@ -707,6 +711,10 @@ private:
     void tl57JogRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void tl57MoveRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void tl57PathRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57HomeRoute(uint32_t id, char** args, std::size_t count) noexcept;
+    void tl57SettingsStart(uint32_t id, const char* name, const Tl57SettingsCommand&, char** args,
+                           std::size_t count, std::size_t next) noexcept;
+    void tl57LimitsRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57Route(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ReadRoute(uint32_t id, char** args, std::size_t count) noexcept;
     void lc57ActionRoute(uint32_t id, char** args, std::size_t count) noexcept;
@@ -727,6 +735,8 @@ private:
                         const Tl57MoveResult&, bool inspection, bool pending) noexcept;
     bool formatTl57Settings(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                         const Tl57SettingsResult&, bool inspection, bool pending) noexcept;
+    bool formatTl57Home(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
+                        const Tl57HomeResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Probe(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,
                          const Lc57ProbeResult&, bool inspection, bool pending) noexcept;
     bool formatLc57Read(uint32_t id, uint32_t commandId, uint8_t address, uint32_t operationId,

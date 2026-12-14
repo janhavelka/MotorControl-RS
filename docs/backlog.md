@@ -1465,7 +1465,16 @@ more drives (now addresses 1, 2 and 4, star wiring).
   with staged signed RPM, native ramps, bounded stop recovery and checked post-stop state.
 - [x] Deliver [TL57 stored path configuration](prompts/lichuan_tl57_rs485/progress.md#stage-07-handoff):
   path policy, 16 position and 16 speed slots through one settings context with checked prior,
-  per-write evidence, readback and partial outcomes; configured trigger mapping only. Exact-commit CI pending.
+  per-write evidence, readback and partial outcomes; configured trigger mapping only. Commit `07b0f65`, CI 49340665826 PASS.
+- [x] Deliver [TL57 homing and soft limits](prompts/lichuan_tl57_rs485/progress.md#stage-08-handoff) in software:
+  methods 17/18/24/29/35 and the signed offset pair, soft-limit pairs by FC10 only, and one home start
+  (`0x004E = 0x0010`, no pre-clear, never resent) with method-specific switch checks, a renewed homed bit and a
+  method 35 native zero under a new generation. Hardware NOT RUN. Exact-commit CI pending.
+- [ ] Qualify TL57 homing on an identified fixture: method 35 zeroing and its homed bit; switched methods with
+  real switches, including search travel, back-off and creep bounds; repeated or busy starts; the offset effect
+  on the final reference. Needs a TL57 fixture with wired switches.
+- [ ] Qualify TL57 soft limits after homing: their effect, whether `0x0024` governs them, and restart survival
+  of homing and limit settings and of the homed state. Needs a TL57 fixture and restart control.
 - [ ] Qualify TL57 stored paths on an identified fixture with wired inputs: rising-edge position and
   level speed triggers, selector decoding, busy policy and coordinate mode. No serial path trigger exists;
   the `0x0010` polarity method (TL-D07) stays unresolved until wiring, effect and restoration are known.

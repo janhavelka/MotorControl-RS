@@ -326,10 +326,18 @@ def path_arming(functions):
             "reachable_slots": reachable}
 
 
+SETTINGS_KINDS = {"path_kind": ("policy", "position", "speed"), "settings_kind": ("homing", "soft_limits")}
+HOME_METHODS = (17, 18, 24, 29, 35)
+
+
 def path_layout(kind, slot):
-    """Return the (register, count) fields and read windows of one stored path record."""
+    """Return the (register, count) fields and read windows of one settings record."""
     if kind == "policy":
         return [(38, 1), (74, 1)], [(38, 1), (74, 1)]
+    if kind == "homing":
+        return [(0x40, 1), (0x41, 1), (0x42, 1), (0x43, 1), (0x44, 2)], [(0x40, 6)]
+    if kind == "soft_limits":
+        return [(0x46, 2), (0x48, 2), (0x24, 1), (0x25, 1)], [(0x46, 4), (0x24, 2)]
     if kind == "position":
         base = 0x50 + 6 * slot
         return [(base, 2), (base + 2, 1), (base + 3, 1), (base + 4, 1)], [(base, 5)]
@@ -337,8 +345,13 @@ def path_layout(kind, slot):
     return [(base, 1), (base + 1, 1), (base + 2, 1)], [(base, 3)]
 
 
+def signed32(high, low):
+    value = high << 16 | low
+    return value - (1 << 32 if value & 1 << 31 else 0)
+
+
 def check_path(item, pending):
-    """Match a stored path read or edit to its retained prior, write and readback frames."""
+    """Match a stored path, homing or soft-limit read or edit to its retained frames."""
     def require(ok, message):
         if not ok:
             raise BenchError("tl57 path: " + message)
@@ -347,10 +360,13 @@ def check_path(item, pending):
         require(isinstance(value, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,23}", value), "invalid wire hex")
         return bytes.fromhex(value)
 
-    address, kind, slot, read_only = (item.get(k) for k in ("address", "path_kind", "slot", "read_only"))
+    keys = [key for key in SETTINGS_KINDS if key in item]
+    kind = item.get(keys[0]) if len(keys) == 1 else None
+    address, slot, read_only = (item.get(k) for k in ("address", "slot", "read_only"))
     require(item.get("profile") == PROFILE and item.get("pending") is pending and type(address) is int and
-            1 <= address <= 247 and kind in ("policy", "position", "speed") and type(slot) is int and
-            0 <= slot < 16 and (kind != "policy" or slot == 0) and type(read_only) is bool, "invalid target or record")
+            1 <= address <= 247 and len(keys) == 1 and kind in SETTINGS_KINDS[keys[0]] and type(slot) is int and
+            0 <= slot < 16 and (kind in ("position", "speed") or slot == 0) and type(read_only) is bool,
+            "invalid target or record")
     if pending:
         require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item, "invalid pending path")
         return
@@ -386,8 +402,7 @@ def check_path(item, pending):
             continue
         require(not read_only and reads == len(windows) and reg not in written, "write outside the edit phase")
         if fc == 16:
-            require(kind == "position" and reg == layout[0][0] and len(tx) == 13 and tx[4:7] == bytes((0, 2, 4)),
-                    "unexpected pair write")
+            require((reg, 2) in layout and len(tx) == 13 and tx[4:7] == bytes((0, 2, 4)), "unexpected pair write")
             words = [int.from_bytes(tx[7:9], "big"), int.from_bytes(tx[9:11], "big")]
         else:
             require(fc == 6 and (reg, 1) in layout, "unexpected scalar write")
@@ -447,11 +462,21 @@ def check_path(item, pending):
                   "coordinate": "absolute" if words.get(74) else "relative"}
                  if prior_known and words[38] <= 1 and words[74] <= 1 else None)
     elif kind == "position" and prior_known:
-        target = words[base] << 16 | words[base + 1]
-        value = {"target": target - (1 << 32 if target & 1 << 31 else 0), "rpm": words[base + 2],
+        value = {"target": signed32(words[base], words[base + 1]), "rpm": words[base + 2],
                  "acceleration_ms": words[base + 3], "deceleration_ms": words[base + 4]}
         value = value if value["rpm"] <= 3000 and max(words[base + 3], words[base + 4]) <= 2000 else None
-    elif prior_known:
+    elif kind == "homing" and prior_known:
+        value = {"method": words[0x40], "search_rpm": words[0x41], "creep_rpm": words[0x42], "ramp_ms": words[0x43],
+                 "offset": signed32(words[0x44], words[0x45])}
+        value = (value if words[0x40] in HOME_METHODS and max(words[0x41], words[0x42]) <= 3000 and
+                 words[0x43] <= 2000 else None)
+    elif kind == "soft_limits" and prior_known:
+        # Stored limits are published as read, even when reversed.
+        positive, negative = signed32(words[0x46], words[0x47]), signed32(words[0x48], words[0x49])
+        value = ({"limit_stop": "emergency" if words[0x24] else "stop", "enabled": words[0x25] == 1,
+                  "positive": positive, "negative": negative, "ordered": positive >= negative}
+                 if words[0x24] <= 1 and words[0x25] <= 1 else None)
+    elif kind == "speed" and prior_known:
         rpm = words[base] - (0x10000 if words[base] & 0x8000 else 0)
         value = {"rpm": rpm, "acceleration_ms": words[base + 1], "deceleration_ms": words[base + 2]}
         value = value if abs(rpm) <= 3000 and max(words[base + 1], words[base + 2]) <= 2000 else None
@@ -460,6 +485,77 @@ def check_path(item, pending):
     known = outcome == "observed" and value is not None
     require(item.get("value_known") is known and (not known or all(item.get(k) == v for k, v in value.items())),
             "typed value differs from replies")
+
+
+HOME_STEPS = {"config": (3, 0x40, 6), "inputs": (3, 0x10, 6), "state": (3, 4, 7), "start": (6, 0x4E, 1), "poll": (3, 4, 7)}
+
+
+def check_home(item, pending):
+    """Match a native home start to its frames: one start word, fresh homed evidence and the stop obligation."""
+    def require(ok, message):
+        if not ok:
+            raise BenchError("tl57 home: " + message)
+
+    def wire(value):
+        require(isinstance(value, str) and re.fullmatch(r"(?:[a-fA-F0-9]{2}){0,23}", value), "invalid wire hex")
+        return bytes.fromhex(value)
+
+    address, method, loop = (item.get(k) for k in ("address", "method", "loop"))
+    require(item.get("profile") == PROFILE and item.get("pending") is pending and type(address) is int and
+            1 <= address <= 247 and item.get("home_kind") == "start" and method in HOME_METHODS and loop in ("open", "closed", "unknown") and
+            type(item.get("max_polls")) is int and 1 <= item["max_polls"] <= 200, "invalid target or record")
+    if pending:
+        require(item.get("ok") is True and item.get("result") == "pending" and "steps" not in item, "invalid pending home")
+        return
+    moves = method != 35
+    steps, outcome, stale, completed = (item.get(k) for k in ("steps", "outcome", "stale", "completed"))
+    require(isinstance(steps, list) and all(isinstance(s, dict) for s in steps) and type(stale) is bool and
+            completed is (outcome == "observed") and item.get("ok") is (completed and not stale), "invalid terminal state")
+    order = ["config"] + (["inputs"] if moves else []) + ["state", "start", "poll"]
+    require([s.get("phase") for s in steps] == order[:len(steps)], "steps out of order")
+    replies, last = {}, 0
+    for step in steps:
+        tx, rx = wire(step.get("tx_hex")), wire(step.get("rx_hex"))
+        fc, reg, count = HOME_STEPS[step["phase"]]
+        require(len(tx) == 8 and tx[0] == address and wire_crc(tx) == 0 and tx[1] == fc and
+                int.from_bytes(tx[2:4], "big") == reg and tx[4:6] == (count if fc == 3 else 0x10).to_bytes(2, "big") and
+                (step.get("function"), step.get("reg"), step.get("count")) == (fc, reg, count), "unexpected request")
+        replied = (step.get("qualified") is True and step.get("response_confirmed") is True and len(rx) >= 5 and
+                   rx[0] == address and rx[1] in (fc, fc | 0x80) and wire_crc(rx) == 0 and
+                   step.get("tx_accepted") == len(tx))
+        if replied:
+            lo, hi = step.get("earliest_us"), step.get("latest_us")
+            require(type(lo) is int and type(hi) is int and last <= lo <= hi, "unordered reply interval")
+            last = hi
+        execution = step.get("execution")
+        if fc == 3:
+            require(execution == "not_transmitted", "read claims execution")
+            if replied and rx[1] == 3 and len(rx) == 5 + 2 * count and rx[2] == 2 * count:
+                replies[step["phase"]] = [int.from_bytes(rx[3 + 2 * i:5 + 2 * i], "big") for i in range(count)]
+        elif execution == "acknowledged":
+            require(replied and rx == tx, "wrong start echo")
+        elif execution == "rejected":
+            require(replied and len(rx) == 5 and rx[1] == 0x86 and rx[2] in (1, 2, 3, 4), "invalid rejection")
+        else:
+            require(execution in ("not_transmitted", "unknown"), "invalid start execution")
+    trigger = steps[order.index("start")]["execution"] if len(steps) > order.index("start") else "not_transmitted"
+    started = trigger in ("acknowledged", "unknown")
+    config = item.get("config")
+    require(item.get("execution") == trigger and item.get("coordinate_may_have_changed") is started,
+            "start execution differs from its step")
+    require(config in ([], replies.get("config")) and item.get("inputs") in ([], replies.get("inputs")) and
+            (moves or item.get("inputs") == []), "words differ from replies")
+    poll = replies.get("poll")
+    if completed:
+        require(trigger == "acknowledged" and poll is not None and poll[0] & 2 and not poll[0] & 0x0C and
+                not poll[1] and not poll[6] and item.get("homed_low_observed") is True and
+                (moves or poll[4] == poll[5] == 0), "completion without fresh homed evidence")
+    require(item.get("needs_stop") is (moves and started and not completed and item.get("settled_stop_id") == 0),
+            "stop obligation differs from the start")
+    reference = item.get("reference_generation")
+    zero = (not moves and completed and trigger == "acknowledged" and config[4:6] == [0, 0] and loop == "open" and
+            not stale and type(reference) is int and reference not in (0, item.get("configuration_generation")))
+    require(item.get("native_zero_reference") is zero, "native zero without its evidence")
 
 
 def traffic_window(function, first, count, request):

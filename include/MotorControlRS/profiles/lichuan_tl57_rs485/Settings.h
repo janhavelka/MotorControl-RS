@@ -1,10 +1,11 @@
 /** @file Settings.h
- * @brief Checked TL57 settings edits and stored-path configuration.
+ * @brief Checked TL57 settings edits: stored paths, homing parameters and soft limits.
  *
  * One settings context reads a checked prior snapshot, admits the whole typed
  * candidate before any write, writes only changed fields with per-write
  * evidence, reads the same windows back and reports an explicit partial effect.
  * Stored paths start only from external inputs; no serial path trigger exists.
+ * Homing starts are separate (Homing.h); an edit never starts homing.
  * SPDX-License-Identifier: MIT
  */
 #pragma once
@@ -42,14 +43,52 @@ struct SpeedSlot {
     int16_t speedRpm = 0;
     uint16_t accelerationMs = 0, decelerationMs = 0;
 };
-enum class SettingsKind : uint8_t { NONE, PATH_POLICY, POSITION_SLOT, SPEED_SLOT };
-/** One typed candidate. Only the member named by kind is used; slot is 0..15. */
+/** The five documented PA_040 (0x0040) homing methods, TL-USER pp. 13-15. The
+ * p. 18 table prints a 17~35 range; the values between are not methods.
+ */
+enum class HomeMethod : uint8_t {
+    NEGATIVE_LIMIT = 17,   ///< Search negative to the negative limit, back off, creep back to it.
+    POSITIVE_LIMIT = 18,   ///< Search positive to the positive limit, back off, creep back to it.
+    POSITIVE_ORIGIN = 24,  ///< Search positive to the origin switch, back off, creep back to it.
+    ORIGIN_DEPARTURE = 29, ///< Travel negative until leaving the origin switch, then creep positive to it.
+    CURRENT_POSITION = 35  ///< Zero the current position, then report homed. No search, no switch.
+};
+/** PA_040..45: method, search and creep speed 0..3000 rpm, ramp 0..2000 ms and
+ * the signed offset pair (high word first). The offset's effect on the final
+ * coordinate is not documented.
+ */
+struct HomingSettings {
+    HomeMethod method = HomeMethod::CURRENT_POSITION;
+    uint16_t searchRpm = 0, creepRpm = 0, rampMs = 0;
+    int32_t offset = 0;
+};
+/** PA_024 (0x0024): 0 stop, 1 forced emergency stop at a limit. Whether it
+ * also governs the soft limits is not documented.
+ */
+enum class LimitStop : uint8_t { STOP, EMERGENCY_STOP };
+/** PA_024, PA_025 enable (0 off, 1 on) and the signed soft-limit pairs PA_046/47
+ * (positive) and PA_048/49 (negative), in native pulses. The drive applies
+ * them only after homing completes. A stored or enabled limit proves no homed
+ * reference, scale or host limit; host limits stay independent. A candidate
+ * needs positive >= negative.
+ */
+struct SoftLimits {
+    LimitStop stop = LimitStop::STOP;
+    bool enabled = false;
+    int32_t positive = 0, negative = 0;
+};
+enum class SettingsKind : uint8_t { NONE, PATH_POLICY, POSITION_SLOT, SPEED_SLOT, HOMING, SOFT_LIMITS };
+/** One typed candidate. Only the member named by kind is used. Slot is 0..15
+ * for the slot kinds and 0 otherwise.
+ */
 struct SettingsCandidate {
     SettingsKind kind = SettingsKind::NONE;
     uint8_t slot = 0;
     PathPolicy policy;
     PositionSlot position;
     SpeedSlot speed;
+    HomingSettings homing;
+    SoftLimits limits;
 };
 /** The application's guarantee that every external input able to start a
  * stored path, JOG or home stays inhibited from admission until untilUs. It is
@@ -104,7 +143,8 @@ struct SettingsContext {
     MoveStep steps[SETTINGS_MAX_STEPS];
 };
 
-/** Check a typed candidate: slot 0..15, known policy enums and documented value domains. */
+/** Check a typed candidate: slot range, known enums, documented value domains,
+ * one of the five homing methods and ordered soft limits. */
 Status checkSettings(const SettingsCandidate&) noexcept;
 /** Admit a whole-candidate edit. Requires checked stationary evidence of this
  * binding within maximumAgeUs and an inhibition guarantee for this binding and
@@ -138,6 +178,11 @@ SettingsEffect settingsEffect(const SettingsContext&) noexcept;
 Status getPathPolicy(const SettingsContext&, PathPolicy&) noexcept;
 Status getPositionSlot(const SettingsContext&, PositionSlot&) noexcept;
 Status getSpeedSlot(const SettingsContext&, SpeedSlot&) noexcept;
+/** An undocumented stored method or a value outside its domain fails. */
+Status getHomingSettings(const SettingsContext&, HomingSettings&) noexcept;
+/** Unknown stop or enable words fail. Stored limits are published as read,
+ * even when positive < negative. */
+Status getSoftLimits(const SettingsContext&, SoftLimits&) noexcept;
 
 /** External stored-path triggers (TL-USER pp. 11-13). Function 12 on an input
  * starts the selected position slot on a rising edge; function 13 runs the

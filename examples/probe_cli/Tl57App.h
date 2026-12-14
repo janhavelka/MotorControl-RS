@@ -35,7 +35,7 @@ void invalidateTl57ForWrite(App& a, const Rtu::Expectation& expected) {
     // Only the selected writer carries its reservation into the new generation.
     if (expected.profile == DriveProfile::LICHUAN_TL57) {
         for (auto& r : a.tl57) {
-            if ((!r.jog && !r.move && !r.settings && !r.action.action.operationId) || !r.requestId.owner || &a.results[r.requestId.slot].completion.expected != &expected) continue;
+            if ((!r.jog && !r.move && !r.settings && !r.home && !r.action.action.operationId) || !r.requestId.owner || &a.results[r.requestId.slot].completion.expected != &expected) continue;
             const auto generation = tl57Generation(a, r.address);
             r.configurationGeneration = r.coordinateGeneration = generation;
             if (r.action.action.operationId) r.action.action.binding.configurationGeneration = r.action.action.binding.referenceGeneration = generation;
@@ -96,10 +96,10 @@ Probe::Action tl57Admission(App& a, const Tl57ProbeTarget& target, HostTiming& t
     std::size_t available = 0;
     for (std::size_t i = first; i < end; ++i)
         if (!a.tl57[i].operationId) { ++available; if (!slot) slot = &a.tl57[i]; }
-    // Keep one stop record for each other running JOG without a held stop.
+    // Keep one stop record for each other running JOG or started home without a held stop.
     for (std::size_t i = 0; stop && i < TL57_RECORDS; ++i) {
         const auto& run = a.tl57[i];
-        if (run.jog && run.axisReserved && run.address != address && !stopHeld(run.address) && available) --available;
+        if ((run.jog || run.home) && run.axisReserved && run.address != address && !stopHeld(run.address) && available) --available;
     }
     return available && slot ? Probe::Action::OK : Probe::Action::RESULTS_FULL;
 }
@@ -260,6 +260,12 @@ bool urgent(const TL57::SettingsContext&) { return false; }
 MotorControlRS::Status nextWire(const TL57::SettingsContext& settings, uint64_t now, TL57::PreparedMove& wire) {
     return TL57::nextSettings(settings, now, wire);
 }
+uint64_t dispatchDeadline(const TL57::HomeContext& home) { return TL57::homeDispatchDeadline(home); }
+bool eligible(const TL57::HomeContext& home, uint64_t now) { return now >= home.eligibleUs; }
+bool urgent(const TL57::HomeContext&) { return false; }
+MotorControlRS::Status nextWire(const TL57::HomeContext& home, uint64_t now, TL57::PreparedMove& wire) {
+    return TL57::nextHome(home, now, wire);
+}
 uint64_t dispatchDeadline(const TL57::JogContext& jog) { return TL57::jogDispatchDeadline(jog); }
 bool eligible(const TL57::JogContext& jog, uint64_t now) { return now >= jog.eligibleUs; }
 bool urgent(const TL57::JogContext& jog) { return jog.phase == TL57::JogPhase::STOP; }
@@ -323,6 +329,7 @@ Probe::Action admitTl57Action(App& a, uint32_t command, const Tl57ProbeTarget& t
             if (other.jog) other.jog->interruptingStopId = operation;
             else if (other.move) other.move->interruptingStopId = operation;
             else if (other.settings) other.settings->interruptingStopId = operation;
+            else if (other.home) other.home->interruptingStopId = operation;
             else if (other.action.action.operationId) other.action.interruptingStopId = operation;
             else if (other.read.read.operationId) other.read.interruptingStopId = operation;
             else other.result.interruptingStopId = operation;
@@ -420,6 +427,48 @@ Probe::Action admitTl57Settings(App& a, uint32_t command, const Tl57ProbeTarget&
     return Probe::Action::OK;
 }
 
+Probe::Action admitTl57Home(App& a, uint32_t command, const Tl57ProbeTarget& target, const TL57::HomeCommand& request,
+        const TL57::HomePrerequisites& facts, bool programmatic, uint32_t& operation) {
+    HostTiming timing;
+    App::Tl57Record* slot = nullptr;
+    const auto admission = tl57Admission(a, target, timing, slot);
+    if (admission != Probe::Action::OK) return admission;
+    if (!TL57::sameReadBinding(facts.binding, tl57ReadBinding(target))) return Probe::Action::INVALID;
+    auto& result = a.tl57Homes[slot - a.tl57];
+    const uint64_t now = uart.sample();
+    // Config, inputs, state and start, then the caller's bounded polls.
+    const uint64_t budget = (TL57::HOME_STEPS - 1u + uint64_t(request.maxPolls)) * REQUEST_US +
+        uint64_t(request.maxPolls) * request.pollIntervalUs;
+    if (now > UINT64_MAX - budget) return Probe::Action::INVALID;
+    const auto prepared = TL57::prepareHome(result.home, request, facts, a.nextOperationId, now, now + budget);
+    if (!prepared) return prepared.code == MotorControlRS::Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
+    if (!nextWire(result.home, now, slot->wire)) return Probe::Action::INVALID;
+    Rtu::RequestId id;
+    const auto sent = admissionResult(queueTl57(a, result.home, slot->wire, timing, now, id));
+    if (sent != Probe::Action::OK) return sent;
+    bindProfileRecord(a, *slot, target, MotorControlRS::DriveProfile::LICHUAN_TL57, command, programmatic,
+        result.home.deadlineUs, id, operation);
+    result.outcome = Rtu::Outcome::TRANSPORT; result.reason = Rtu::Reason::NONE;
+    result.stale = false; result.interruptingStopId = result.settledStopId = result.referenceGeneration = 0;
+    result.cancellation = Rtu::Cancellation::NONE;
+    slot->home = &result;
+    return Probe::Action::OK;
+}
+
+Probe::Action startTl57Home(void* ctx, uint32_t command, uint8_t address, const Probe::Tl57HomeCommand& cli,
+        uint32_t& operation) {
+    auto& a = *static_cast<App*>(ctx);
+    const auto target = tl57Target(a, address);
+    TL57::HomePrerequisites facts;
+    facts.binding = tl57ReadBinding(target); facts.state = a.tl57LastState;
+    facts.maximumAgeUs = 5000000; // Standalone freshness policy in microseconds.
+    facts.externalTriggersInhibited = true; // Required CLI declaration.
+    facts.maximumRpm = cli.maximumRpm; facts.minimumRampMs = cli.minimumRampMs;
+    facts.switchQualified = cli.switchQualified; facts.normallyClosed = cli.normallyClosed;
+    facts.loop = cli.loop;
+    return admitTl57Home(a, command, target, cli.command, facts, false, operation);
+}
+
 Probe::Action startTl57Settings(void* ctx, uint32_t command, uint8_t address, const Probe::Tl57SettingsCommand& cli,
         uint32_t& operation) {
     auto& a = *static_cast<App*>(ctx);
@@ -450,6 +499,17 @@ MotorControlRS::Status advanceSequence(TL57::JogContext& j, const TL57::ActionRe
 MotorControlRS::Status advanceSequence(TL57::SettingsContext& c, const TL57::ActionResponse& r, uint64_t now) {
     return TL57::advanceSettings(c,r,now);
 }
+MotorControlRS::Status advanceSequence(TL57::HomeContext& c, const TL57::ActionResponse& r, uint64_t now) {
+    return TL57::advanceHome(c,r,now);
+}
+// A start the context could not retain may have begun the home and changed the coordinate.
+void uncertainWrite(TL57::HomeContext& home, const TL57::PreparedMove& wire) {
+    if (wire.reg != TL57_CONTROL_WORD) return;
+    const auto* info = TL57::homeMethodInfo(home.command.method);
+    home.trigger = MotorControlRS::ActionExecution::UNKNOWN;
+    home.coordinateMayHaveChanged = true;
+    home.needsStop = info && info->moves;
+}
 // The owner settled a transmitted settings write the context could not retain.
 void uncertainWrite(TL57::SettingsContext& settings, const TL57::PreparedMove&) {
     if (settings.phase == TL57::SettingsPhase::WRITE && settings.field < settings.fieldCount)
@@ -469,6 +529,7 @@ bool continueAfterInvalid(const TL57::JogContext& j) {
 }
 template<class Context> bool needsStop(const Context&) { return false; }
 bool needsStop(const TL57::JogContext& j) { return j.needsStop; }
+bool needsStop(const TL57::HomeContext& h) { return h.needsStop; }
 template<class Context> bool expiredCompletion(const Context& c, const Rtu::Completion&, uint64_t now) {
     return now >= dispatchDeadline(c);
 }
@@ -560,6 +621,16 @@ void serviceTl57(App& a, uint64_t now) {
             else r.settings->stale = !current;
             continue;
         }
+        if (r.home) {
+            if (!r.settled) {
+                serviceTl57Sequence(a, r, *r.home, r.home->home, now);
+                // A stop observed while the last step was in flight already settled the axis.
+                if (r.home->settledStopId) r.axisReserved = false;
+                if (r.settled) r.home->referenceGeneration = r.coordinateGeneration;
+            }
+            else r.home->stale = !current;
+            continue;
+        }
         if (r.action.action.operationId) {
             if (!r.settled) {
                 serviceTl57Sequence(a,r,r.action,r.action.action,now);
@@ -567,6 +638,9 @@ void serviceTl57(App& a, uint64_t now) {
                     auto* prior = tl57Record(a,r.action.interruptedOperationId);
                     if (prior && prior->jog && prior->jog->interruptingStopId == r.operationId) {
                         prior->jog->settledStopId = r.operationId;
+                        prior->axisReserved = false;
+                    } else if (prior && prior->home && prior->home->interruptingStopId == r.operationId) {
+                        prior->home->settledStopId = r.operationId;
                         prior->axisReserved = false;
                     }
                 }

@@ -2,6 +2,7 @@
 #pragma once
 #include "../common/RtuBusOwner.h"
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h>
+#include <MotorControlRS/profiles/lichuan_tl57_rs485/Homing.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Position.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Settings.h>
 #include <MotorControlRS/profiles/lichuan_tl57_rs485/Velocity.h>
@@ -68,10 +69,31 @@ struct Tl57SettingsResult {
     uint32_t interruptingStopId = 0;
     bool stale = false;
 };
-/** A stored-path edit, or a read of the same kind and slot when readOnly. */
+/** A settings edit (stored path, homing parameters or soft limits), or a read
+ * of the same kind and slot when readOnly. */
 struct Tl57SettingsCommand {
     MotorControlRS::Lichuan_TL57_RS485::SettingsCandidate candidate;
     bool readOnly = false;
+};
+/** A native home start. referenceGeneration is the record's coordinate
+ * generation when it settled; a completed method 35 home publishes its native
+ * zero only with that generation (getHomeReference).
+ */
+struct Tl57HomeResult {
+    MotorControlRS::Lichuan_TL57_RS485::HomeContext home;
+    Rtu::Outcome outcome = Rtu::Outcome::TRANSPORT;
+    Rtu::Reason reason = Rtu::Reason::NONE;
+    Rtu::Cancellation cancellation = Rtu::Cancellation::NONE;
+    uint32_t interruptingStopId = 0, settledStopId = 0, referenceGeneration = 0;
+    bool stale = false;
+};
+/** Console declarations for HomePrerequisites; the application supplies the
+ * binding and its last checked state. */
+struct Tl57HomeCommand {
+    MotorControlRS::Lichuan_TL57_RS485::HomeCommand command;
+    MotorControlRS::Lichuan_TL57_RS485::LoopMode loop = MotorControlRS::Lichuan_TL57_RS485::LoopMode::UNKNOWN;
+    uint16_t maximumRpm = 0, minimumRampMs = 0;
+    bool switchQualified = false, normallyClosed = false;
 };
 struct Tl57ActionResult {
     MotorControlRS::Lichuan_TL57_RS485::ActionContext action;

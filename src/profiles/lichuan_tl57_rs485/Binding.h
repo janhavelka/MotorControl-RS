@@ -18,7 +18,9 @@ constexpr uint16_t CONTROL_WORD = 0x004E, AUXILIARY_COMMAND = 0x004F;
 // Control word bits.
 constexpr uint16_t CONTROL_START_POSITION = 0x0001, CONTROL_ABSOLUTE = 0x0002;
 constexpr uint16_t CONTROL_INTERRUPT = 0x0004; // Interrupt instead of ignoring a busy position command.
-constexpr uint16_t CONTROL_JOG = 0x0008, CONTROL_STOP = 0x0020, CONTROL_EMERGENCY_STOP = 0x0040;
+constexpr uint16_t CONTROL_JOG = 0x0008, CONTROL_HOME = 0x0010, CONTROL_STOP = 0x0020, CONTROL_EMERGENCY_STOP = 0x0040;
+// DI polarity word then the five DI function words (0x0010/6), and the homing words (0x0040/6).
+constexpr uint16_t INPUT_FIRST = 0x0010, INPUT_WORDS = 6, HOME_FIRST = 0x0040, HOME_WORDS = 6;
 
 // Auxiliary commands are whole words, not flags.
 constexpr uint16_t AUXILIARY_CLEAR_ALARM = 0x0300, AUXILIARY_CLEAR_POSITION = 0x0400;

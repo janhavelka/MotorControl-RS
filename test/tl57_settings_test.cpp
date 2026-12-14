@@ -35,6 +35,18 @@ Tl::SettingsCandidate policy(Tl::BusyPolicy busy, Tl::PathCoordinate coordinate)
     c.kind = Tl::SettingsKind::PATH_POLICY; c.policy.busy = busy; c.policy.coordinate = coordinate;
     return c;
 }
+Tl::SettingsCandidate homing(Tl::HomeMethod method, int32_t offset) {
+    Tl::SettingsCandidate c;
+    c.kind = Tl::SettingsKind::HOMING; c.homing.method = method;
+    c.homing.searchRpm = 200; c.homing.creepRpm = 20; c.homing.rampMs = 100; c.homing.offset = offset;
+    return c;
+}
+Tl::SettingsCandidate limits(int32_t positive, int32_t negative) {
+    Tl::SettingsCandidate c;
+    c.kind = Tl::SettingsKind::SOFT_LIMITS; c.limits.positive = positive; c.limits.negative = negative;
+    c.limits.stop = Tl::LimitStop::EMERGENCY_STOP; c.limits.enabled = true;
+    return c;
+}
 Tl::SettingsPrerequisites facts(const Tl::SettingsCandidate& c) {
     Tl::SettingsPrerequisites p;
     p.binding = binding();
@@ -356,6 +368,108 @@ void arming() {
     assert(!Tl::getPathArming(config, armed) && armed.reachableSlots == before.reachableSlots);
     assert(!Tl::getPathArming(Tl::ConfigurationObservation(), armed));
 }
+void homingSettings() {
+    // Only the five documented methods; the other values of the printed 17~35 range are refused.
+    for (unsigned raw : {0u, 16u, 19u, 23u, 25u, 28u, 30u, 34u, 36u, 255u})
+        assert(!Tl::checkSettings(homing(static_cast<Tl::HomeMethod>(raw), 0)));
+    for (unsigned raw : {17u, 18u, 24u, 29u, 35u}) assert(Tl::checkSettings(homing(static_cast<Tl::HomeMethod>(raw), 0)));
+    auto bad = homing(Tl::HomeMethod::NEGATIVE_LIMIT, 0); bad.homing.searchRpm = 3001; assert(!Tl::checkSettings(bad));
+    bad = homing(Tl::HomeMethod::NEGATIVE_LIMIT, 0); bad.homing.creepRpm = 3001; assert(!Tl::checkSettings(bad));
+    bad = homing(Tl::HomeMethod::NEGATIVE_LIMIT, 0); bad.homing.rampMs = 2001; assert(!Tl::checkSettings(bad));
+    bad = homing(Tl::HomeMethod::NEGATIVE_LIMIT, 0); bad.slot = 1; assert(!Tl::checkSettings(bad));
+    // One 0x0040/6 window; four FC06 words and the signed offset pair with FC10 only.
+    for (int32_t offset : {INT32_MIN, INT32_MAX, -1}) {
+        auto c = homing(Tl::HomeMethod::ORIGIN_DEPARTURE, offset);
+        Tl::SettingsContext s;
+        assert(Tl::prepareSettings(s, c, facts(c), 2, 10, DEADLINE));
+        const auto w = next(s);
+        assert(w.function == 3 && w.reg == 0x0040 && w.count == 6 && s.fieldCount == 5);
+        std::vector<uint8_t> functions;
+        runEdit(s, {{35, 0, 0, 0, 0, 0}}, &functions);
+        assert((functions == std::vector<uint8_t>{3, 6, 6, 6, 6, 16, 3}));
+        const auto& pair = s.steps[5];
+        const auto bits = static_cast<uint32_t>(offset);
+        assert(pair.request[3] == 0x44 && pair.request[5] == 2 && pair.request[7] == (bits >> 24));
+        assert(pair.request[10] == (bits & 0xFF));
+        Tl::HomingSettings value;
+        assert(Tl::getHomingSettings(s, value) && value.method == Tl::HomeMethod::ORIGIN_DEPARTURE);
+        assert(value.offset == offset && value.searchRpm == 200 && value.creepRpm == 20 && value.rampMs == 100);
+        assert(Tl::settingsEffect(s) == Tl::SettingsEffect::VERIFIED);
+        Tl::SoftLimits wrongKind;
+        assert(!Tl::getSoftLimits(s, wrongKind));
+    }
+    // A rejected offset pair after acknowledged singles is a partial edit with nothing published.
+    auto c = homing(Tl::HomeMethod::CURRENT_POSITION, 5);
+    Tl::SettingsContext s;
+    assert(Tl::prepareSettings(s, c, facts(c), 2, 10, DEADLINE));
+    consume(s, reply({35, 0, 0, 0, 0, 0}));
+    while (next(s).function == 6) consume(s, echo(next(s)));
+    consume(s, frame({1, 0x90, 3}));
+    assert(s.state == ActionState::FAILED && s.fields[4].execution == ActionExecution::REJECTED);
+    assert(Tl::settingsEffect(s) == Tl::SettingsEffect::PARTIAL);
+    Tl::HomingSettings value;
+    assert(!Tl::getHomingSettings(s, value));
+    // A read of an undocumented stored method or speed is not published.
+    for (const auto& words : {std::vector<uint16_t>{30, 0, 0, 0, 0, 0}, std::vector<uint16_t>{17, 3001, 0, 0, 0, 0}}) {
+        Tl::SettingsContext read;
+        assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::HOMING, 0, 2, 10, DEADLINE));
+        consume(read, reply(words));
+        assert(read.state == ActionState::SUCCEEDED && !Tl::getHomingSettings(read, value));
+    }
+    Tl::SettingsContext read;
+    assert(!Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::HOMING, 1, 2, 10, DEADLINE));
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::HOMING, 0, 2, 10, DEADLINE));
+    consume(read, reply({18, 3000, 1, 2000, 0xFFFF, 0xFFFE}));
+    assert(Tl::getHomingSettings(read, value) && value.method == Tl::HomeMethod::POSITIVE_LIMIT && value.offset == -2);
+}
+
+void softLimits() {
+    // Reversed limits are refused before TX; equal limits are allowed.
+    assert(!Tl::checkSettings(limits(-1, 0)) && Tl::checkSettings(limits(7, 7)));
+    auto bad = limits(1, 0); bad.limits.stop = static_cast<Tl::LimitStop>(2); assert(!Tl::checkSettings(bad));
+    bad = limits(1, 0); bad.slot = 2; assert(!Tl::checkSettings(bad));
+    // Pairs first (0x0046/4), then stop mode and enable (0x0024/2); no isolated half word.
+    auto c = limits(INT32_MAX, INT32_MIN);
+    Tl::SettingsContext s;
+    assert(Tl::prepareSettings(s, c, facts(c), 2, 10, DEADLINE));
+    std::vector<uint8_t> functions;
+    runEdit(s, {{0, 0, 0, 0}, {0, 0}}, &functions);
+    assert((functions == std::vector<uint8_t>{3, 3, 16, 16, 6, 6, 3, 3}));
+    assert(s.steps[0].reg == 0x0046 && s.steps[0].count == 4 && s.steps[1].reg == 0x0024 && s.steps[1].count == 2);
+    assert(s.steps[2].reg == 0x0046 && s.steps[3].reg == 0x0048 && s.steps[4].reg == 0x0024 && s.steps[5].reg == 0x0025);
+    for (uint8_t i = 0; i < s.attempts; ++i) assert(s.steps[i].function != 6 || s.steps[i].reg < 0x0046);
+    Tl::SoftLimits value;
+    assert(Tl::getSoftLimits(s, value) && value.positive == INT32_MAX && value.negative == INT32_MIN);
+    assert(value.enabled && value.stop == Tl::LimitStop::EMERGENCY_STOP);
+    // Only the changed pair is written.
+    c = limits(100, -100);
+    assert(Tl::prepareSettings(s, c, facts(c), 2, 10, DEADLINE));
+    functions.clear();
+    runEdit(s, {{0, 100, 0, 0}, {1, 1}}, &functions);
+    assert((functions == std::vector<uint8_t>{3, 3, 16, 3, 3}) && s.steps[2].reg == 0x0048);
+    // An uncertain pair write stops the edit before enable; the stored pair is unknown.
+    assert(Tl::prepareSettings(s, c, facts(c), 2, 10, DEADLINE));
+    consume(s, reply({0, 0, 0, 0}));
+    consume(s, reply({0, 0}));
+    consume(s, frame({1, 16, 0, 0x46, 0, 1}));
+    assert(s.state == ActionState::FAILED && s.fields[0].execution == ActionExecution::UNKNOWN);
+    assert(s.fields[3].execution == ActionExecution::NOT_TRANSMITTED && Tl::settingsEffect(s) == Tl::SettingsEffect::UNKNOWN);
+    assert(!Tl::getSoftLimits(s, value));
+    // Stored reversed limits are published as read; unknown stop or enable words are not.
+    Tl::SettingsContext read;
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::SOFT_LIMITS, 0, 2, 10, DEADLINE));
+    consume(read, reply({0xFFFF, 0xFFFF, 0, 5}));
+    consume(read, reply({0, 0}));
+    assert(Tl::getSoftLimits(read, value) && value.positive == -1 && value.negative == 5 && !value.enabled);
+    assert(Tl::prepareSettingsRead(read, binding(), Tl::SettingsKind::SOFT_LIMITS, 0, 2, 10, DEADLINE));
+    consume(read, reply({0, 0, 0, 0}));
+    consume(read, reply({2, 0}));
+    assert(read.state == ActionState::SUCCEEDED && !Tl::getSoftLimits(read, value));
+    // The codec refuses an isolated FC06 half of either pair.
+    uint8_t bytes[Tl::MAX_REQUEST_LEN];
+    for (uint16_t reg : {0x0044, 0x0045, 0x0046, 0x0047, 0x0048, 0x0049})
+        assert(!Tl::buildWriteSingleRegister({1, reg, 0, Tl::SingleWrite::SETTING}, bytes, sizeof(bytes)));
+}
 } // namespace
 
 int main() {
@@ -366,5 +480,7 @@ int main() {
     partialOutcomes();
     revocation();
     arming();
+    homingSettings();
+    softLimits();
     return 0;
 }

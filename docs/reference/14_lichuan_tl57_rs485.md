@@ -2,9 +2,9 @@
 
 Prepared 23 October 2026 from the [original manufacturer bundle](../vendor/lichuan_tl57_rs485/README.md)
 for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/1005008320426474.html).
-**Stages 01-07 are software complete (codecs, probe, reads, actions, finite
-positioning, finite JOG and velocity, stored path configuration); stages 08-12
-are not started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
+**Stages 01-08 are software complete (codecs, probe, reads, actions, finite
+positioning, finite JOG and velocity, stored path configuration, homing and
+soft limits); stages 09-12 are not started. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
 the manuals' inconsistent printed page numbers.
 The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
 corrections against the originals and current source. The
@@ -452,6 +452,45 @@ UNRESOLVED (`polarity_trigger`) and a serial path start stays UNSUPPORTED
 `0x0010` remain flawed evidence. Physical external-trigger qualification is
 not performed; no TL57 input fixture exists.
 
+Homing and soft limits (stage 08) add two settings kinds and one home context
+in [Homing.h](../../include/MotorControlRS/profiles/lichuan_tl57_rs485/Homing.h).
+`HOMING` edits `0x0040..43` with FC06 and the signed offset pair `0x0044/45`
+with FC10. Only methods 17, 18, 24, 29 and 35 pass; the values between are
+refused before TX although the p. 18 table prints 17~35. Method 29 keeps its
+own departure path; it is not a mirrored 24. `SOFT_LIMITS` writes the signed
+pairs `0x0046/47` (positive) and `0x0048/49` (negative) whole with FC10, then
+`0x0024` and `0x0025` with FC06; a candidate with positive below negative is
+refused. No pair half is written alone. The drive applies the limits only
+after homing; a stored or enabled limit proves no homed reference, scale or
+host limit.
+
+A home reads `0x0040/6`, for a switched method `0x0010/6`, then `0x0004/7`,
+writes `0x004E = 0x0010` once and polls `0x0004/7`. There is no pre-clear,
+setting, input or polarity write and no second start, including after a lost
+acknowledgement. Admission needs the stored method to equal the request, a
+checked stationary state of the same binding within its age, external triggers
+inhibited, and a caller poll interval and count (1..200). Methods 17/18/24/29
+also need speeds and ramp inside the caller envelope, the method's function on
+its documented terminal (DI0 origin = 1, DI1 positive limit = 2, DI2 negative
+limit = 3), no path function on that terminal, no duplicate assignment, a
+polarity bit matching the declared contact type, and a caller declaration that
+the switch is wired and reachable. The manual gives no search or back-off
+distance. Method 35 needs no switch, but a zero stored offset.
+
+A moving method completes on a renewed homed bit: low in the pre-start or a
+later sample, then high while not running, at zero speed and without fault. A
+homed bit already high is never completion. Method 35 completes on homed,
+stopped and position 0 after a low homed bit or from a nonzero start position;
+a homed axis already at 0 is refused because a new zero could not be told apart.
+A fault or alarm ends the home; the poll count ends it without completion.
+Only a completed method 35 with an acknowledged start, zero offset and a
+declared open loop publishes a native zero reference, under the new coordinate
+generation. Clear-position `0x0400` stays a separate action. Switched methods
+publish native evidence only; their final coordinates are not documented. Once
+a moving method may have started, the axis stays reserved until a later state
+shows completion or a separate stop settles it. A timeout or cancel does not
+stop the drive.
+
 ## Questions for a future TL57 fixture
 
 These questions are qualification work, not blanket gates on software. Stage 12
@@ -470,3 +509,7 @@ moves. I/O, JOG and restart experiments need their applicable fixture and scope.
 9. Input-polarity triggering with actual wiring, explicit effects and restoration.
 10. Whether `0x0033` affects stored position paths.
 11. Whether subdivision depends on SW1..4 all OFF; the TL-P screenshot is a clue only.
+12. Method 35 zeroing and its homed bit; switched-method travel, back-off and
+    creep with real switches; repeated or busy home starts.
+13. Soft-limit effect after homing, whether `0x0024` governs soft limits, and
+    survival of homing and limit settings over restart.

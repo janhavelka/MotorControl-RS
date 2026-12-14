@@ -173,6 +173,52 @@ holding the position (12) and speed (13) triggers and selectors 0..3 (14..17),
 and the bit mask of slots those selectors reach, or `unresolved` when a
 function is assigned twice. Physical input state and wiring stay unobserved.
 
+## TL57 homing and soft limits
+
+`tl57 home help` and `tl57 limits help` print the syntax. Reads and edits use
+the stored-path rules above: the same state sample, `triggers-inhibited`
+declaration and `effect` values. Their JSON terminal is `tl57_settings` with
+`settings_kind` `homing` or `soft_limits`.
+
+```text
+tl57 home read [ADDRESS]
+tl57 home config METHOD SEARCH_RPM CREEP_RPM RAMP_MS OFFSET triggers-inhibited [ADDRESS]
+tl57 home start 35 POLL_MS MAX_POLLS open|closed|unknown triggers-inhibited [ADDRESS]
+tl57 home start 17|18|24|29 POLL_MS MAX_POLLS open|closed|unknown MAX_RPM MIN_RAMP_MS no|nc switch-qualified triggers-inhibited [ADDRESS]
+tl57 limits read [ADDRESS]
+tl57 limits stop|emergency on|off POSITIVE NEGATIVE triggers-inhibited [ADDRESS]
+```
+
+METHOD is 17, 18, 24, 29 or 35; any other value, speeds above 3000 rpm, ramps
+above 2000 ms or a non-integer offset return `invalid_home_parameters` before
+any request. Limits are signed native pulses with POSITIVE >= NEGATIVE, or
+`invalid_limit_parameters`. The offset pair and both limit pairs are written
+whole with FC10, never as FC06 halves. The drive applies soft limits only
+after homing; host limits stay separate.
+
+`tl57 home start` uses the latest checked state sample (at most five seconds
+old). It reads the homing record, for methods 17/18/24/29 the input
+assignments, then state, writes `0x004E = 0x0010` once and polls state every
+POLL_MS (1..60000) up to MAX_POLLS (1..200). It never writes a setting, input,
+polarity or pre-clear word and never resends the start. The stored method must
+equal METHOD. A switched method needs the stored speeds and ramp inside
+MAX_RPM/MIN_RAMP_MS, its function on DI0 (origin), DI1 (positive limit) or DI2
+(negative limit) with a polarity bit matching `no|nc`, and the
+`switch-qualified` declaration that the switch is wired and reachable. A
+missing declaration returns `qualification_required`. Method 35 needs a zero
+stored offset and refuses a homed axis already at 0.
+
+The JSON terminal is `tl57_home` with `home_kind` `start`. It reports `phase`,
+`check` (the first refusal, or `homed_not_renewed` when polls end), `execution`
+of the start, `completed`, `needs_stop`, `homed_low_observed`, `polls`,
+`last_state`, the raw `config` and `inputs` words and every step. A homed bit
+already high is not completion. `native_zero_reference` is true only for a
+completed method 35 with a zero offset and `open`. While `needs_stop` is true
+the axis stays reserved: a moving method may still run after a timeout, cancel
+or lost acknowledgement. `tl57 stop normal|emergency` interrupts every phase
+and settles that obligation; `cancel` does not stop the drive. Hardware is not
+run: no TL57 fixture exists.
+
 ## LC57BK reads and fixture facts
 
 | Command | Effect |

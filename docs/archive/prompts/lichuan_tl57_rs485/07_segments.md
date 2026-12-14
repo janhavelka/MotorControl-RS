@@ -1,6 +1,6 @@
 # 07 — Cover stored paths without inventing serial triggers
 
-Follow the [execution contract](execution_contract.md). Depends on stages 02b/03.
+Follow the [execution contract](../../../prompts/lichuan_tl57_rs485/execution_contract.md). Depends on stages 02b/03.
 Review TL-USER pp. 11-13, 19-22 and TL-EX pp. 8-10, including actual diagrams/tables.
 
 1. Add typed readback and reviewed configuration for position slots 0..15: signed target pair,
