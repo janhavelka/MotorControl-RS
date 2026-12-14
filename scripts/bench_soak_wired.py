@@ -256,10 +256,9 @@ class HostWatch:
     reply failed after the host stalled for 5 s or more inside an evidence write).
 
     A daemon thread wakes every 0.1 s. A gap it sees means the whole process
-    did not run (system suspension or a GC pause); an evidence host_stall
-    record with no gap here means the main thread was blocked in file I/O.
-    Full collections are timed through gc.callbacks. Only the largest KEEP
-    gaps and pauses are kept."""
+    did not run (system suspension or a GC pause). Full collections are timed
+    through gc.callbacks. Only the largest KEEP gaps and pauses are kept. The
+    evidence writer's slow disk writes are reported beside them."""
 
     PERIOD_S, GAP_S, GC_S, KEEP = 0.1, 0.5, 0.2, 16
 
@@ -463,17 +462,24 @@ class Soak:
         sample["bench"] = {o.get("name"): {k: o.get(k) for k in ("active", "ons", "off_reason")}
                            for o in view.get("outputs") or ()}
         sample["relay_ops"] = self.relays.totals()
-        sample["host"] = self.host.snapshot()
+        sample["host"] = self.host_snapshot()
         self.health.append(sample)
         with open(self.folder / "health.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(sample) + "\n")
+
+    def host_snapshot(self):
+        snapshot = self.host.snapshot()
+        console = getattr(self.live, "console", None)
+        stream = getattr(getattr(console, "evidence_budget", None), "stream", None)
+        snapshot["slow_writes"] = stream.slow_writes() if hasattr(stream, "slow_writes") else None
+        return snapshot
 
     def incident(self, name, detail, problems, error=None):
         """Written as it happens: the case, its problems and the recent session evidence."""
         index = len(self.anomalies) + 1
         path = self.folder / ("incident_%02d_%s.json" % (index, name))
         path.write_text(json.dumps({"case": name, "problems": problems, "error": error, "detail": detail,
-                                    "host": self.host.snapshot(),
+                                    "host": self.host_snapshot(),
                                     "events": self.live.events[-300:], "samples": self.live.samples[-300:]},
                                    default=str, indent=1), encoding="utf-8")
         entry = {"when": time.strftime("%H:%M:%S"), "case": name, "problems": problems, "error": error,
@@ -539,7 +545,7 @@ class Soak:
         return {"completed": self.completed, "counts": self.counts, "ended": self.ended, "anomalies": self.anomalies,
                 "relay_ops": self.relays.totals(), "health_samples": len(self.health), "seed": self.args.seed,
                 "case_limit": self.args.cases, "duration_s": self.args.duration, "cases": self.names,
-                "host": self.host.snapshot()}
+                "host": self.host_snapshot()}
 
 
 # --------------------------------------------------------------------------
@@ -668,11 +674,17 @@ def arguments(argv=None):
                         help="session evidence budget; about 2.5 MB per case, so 512 MiB is about 2 h")
     parser.add_argument("--relay-used", type=stress.relay_totals, required=True,
                         help="relay operations since prompt 01, relay1=N,relay2=N")
+    parser.add_argument("--recover", action="store_true",
+                        help="after a stopped run: start from I/O words that differ from the baseline (recorded "
+                             "as a deviation); the BASE entry and ending restoration return them. Needs "
+                             "--case-id smoke --cases 1; check with baseline-compare afterwards")
     args = parser.parse_args(argv)
     if args.port != records.FIXTURE["board"]["port"]:
         parser.error("the wired bench is on %s" % records.FIXTURE["board"]["port"])
     if args.cases is not None and args.cases < 1 or args.health_every < 1 or not 16 <= args.evidence_mib <= 2048:
         parser.error("--cases and --health-every need positive counts; --evidence-mib 16..2048")
+    if args.recover and (args.case_id != "smoke" or args.cases != 1):
+        parser.error("--recover runs one smoke case: --case-id smoke --cases 1")
     args.repetitions = 1  # One trial per start case (bench_input_starts.run_case).
     return args
 
@@ -706,7 +718,7 @@ def main(argv=None):
         nonlocal code
         live.console = vlive.console = ptlive.console = console
         live.detail["motion"] = True
-        multi.baseline_before(live)
+        multi.baseline_before(live, recovery=args.recover)
         revoked = revoked_relation(console, soak.names, live.timeout)
         if revoked:
             raise probe.BenchError("start-speed relation revoked on drives %s: an interlocked controller restart "

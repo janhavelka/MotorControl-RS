@@ -8,6 +8,8 @@ import math
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from contextlib import redirect_stderr
 from pathlib import Path
 import unittest
@@ -5657,6 +5659,73 @@ class Framing(unittest.TestCase):
         self.assertTrue(item["ok"])
         self.assertTrue(console.synchronized)
         self.assertEqual(self.events[-1]["event"], "complete")
+
+    def test_background_file_writes_in_order_without_waiting_for_the_disk(self):
+        release = threading.Event()
+
+        class BlockingStream(io.StringIO):
+            def write(self, text):
+                release.wait(5)
+                return super().write(text)
+
+        stream = BlockingStream()
+        out = bench.BackgroundFile(stream)
+        for index in range(100):
+            self.assertEqual(out.write("%d\n" % index), len("%d\n" % index))  # Returns while the disk blocks.
+            out.flush()
+        release.set()
+        out.close()
+        self.assertEqual(stream.getvalue(), "".join("%d\n" % index for index in range(100)))
+
+    def test_background_file_latches_a_failed_write(self):
+        class FailingStream(io.StringIO):
+            def write(self, text):
+                raise OSError("disk unavailable")
+
+        out = bench.BackgroundFile(FailingStream())
+        out.write("first\n")
+        while out.error is None:
+            time.sleep(0.001)
+        with self.assertRaisesRegex(bench.BenchError, "no further work"):
+            out.write("second\n")
+        with self.assertRaisesRegex(bench.BenchError, "no further work"):
+            out.close()
+        # Evidence stops at the next record, as with a synchronous stream.
+        evidence = bench.Evidence(out, Clock())
+        with self.assertRaises(bench.BenchError):
+            evidence("after_failure")
+        self.assertTrue(evidence.exhausted)
+
+    def test_background_file_keeps_slow_writes(self):
+        clock = Clock()
+
+        class SlowStream(io.StringIO):
+            def write(self, text):
+                clock.now += 2.0
+                return super().write(text)
+
+        out = bench.BackgroundFile(SlowStream(), clock=clock)
+        out.write("line\n")
+        out.close()
+        self.assertEqual([(w["seconds"], w["bytes"]) for w in out.slow_writes()], [(2.0, 5)])
+        with self.assertRaisesRegex(bench.BenchError, "closed"):
+            out.write("late\n")
+
+    def test_reply_read_in_time_survives_a_slow_line_record(self):
+        # Diagnostic soak of 14 December 2026: recording a console line took up
+        # to 4.7 s during parallel builds. Arrival is judged by the read.
+        console = self.session(fragment=65536)
+        recorded = console.emit
+
+        def slow(event, **fields):
+            recorded(event, **fields)
+            if event == "line":
+                self.clock.now += 1.0
+
+        console.emit = slow
+        item = console.command("status", timeout_s=0.1)
+        self.assertTrue(item["ok"])
+        self.assertTrue(console.synchronized)
 
     def test_late_reply_records_its_deadline_diagnostics(self):
         console = self.session()

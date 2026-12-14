@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import time
 
-from bench_probe import BenchError, Console, Evidence, debug_session, open_port
+from bench_probe import BackgroundFile, BenchError, Console, Evidence, debug_session, open_port
 
 CACHED = ('version', 'host', 'config', 'load', 'drv', 'memory', 'stats', 'status', 'health', 'wiring')
 
@@ -124,13 +124,16 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
             Path(paths['jsonl']).open('x', encoding='utf-8', newline='\n') as log, \
             (Path(paths['console']).open('x', encoding='utf-8', newline='\n')
              if paths.get('console') else open(os.devnull, 'w', encoding='utf-8')) as transcript:
-        evidence = Evidence(log, max_records=max_records, max_bytes=max_bytes)
+        # Disk writes run on background threads so a slow disk never delays
+        # serial reads or deadline checks (14 December 2026).
+        log_out, transcript_out = BackgroundFile(log), BackgroundFile(transcript)
+        evidence = Evidence(log_out, max_records=max_records, max_bytes=max_bytes)
         keep_transcript = bool(paths.get('console'))
 
         def emit(event, **fields):
             if keep_transcript and event == 'line':
-                transcript.write('< ' + fields.get('text', '') + '\n')
-                transcript.flush()
+                transcript_out.write('< ' + fields.get('text', '') + '\n')
+                transcript_out.flush()
             evidence(event, **fields)
             if event in ('summary', 'discovery_summary'):
                 record['campaigns_seen'] += 1
@@ -145,7 +148,7 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
             with port_opener(port, 115200, timeout_s) as connection:
                 console = None
                 if keep_transcript:
-                    connection = _Transcript(connection, transcript)
+                    connection = _Transcript(connection, transcript_out)
                 try:
                     console = Console(connection, on_event=emit)
                     console.evidence_budget = evidence  # Read-only headroom for long motion runs (wired bench 12).
@@ -180,10 +183,18 @@ def run_recorded(*, port, out=None, scenario, inputs, run, address=1, timeout_s=
                 raise primary_error from error
             raise
         finally:
+            for out in (log_out, transcript_out):
+                try:
+                    out.close()
+                except BenchError as error:
+                    record['ok'] = False
+                    record.setdefault('evidence_write_error', str(error.__cause__ or error))
             record['elapsed_s'] = time.monotonic() - started
             record['evidence'] = dict(records=evidence.records, bytes=evidence.bytes,
                                       exhausted=evidence.exhausted, max_records=max_records,
-                                      max_bytes=max_bytes)
+                                      max_bytes=max_bytes, slow_writes=log_out.slow_writes())
             summary.write(json.dumps(record, indent=2, allow_nan=False) + '\n')
             summary.flush()
+    if 'evidence_write_error' in record:
+        raise BenchError('evidence write failed: ' + record['evidence_write_error'])
     return record

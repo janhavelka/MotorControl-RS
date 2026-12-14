@@ -271,7 +271,11 @@ def session(folder, live, work, *, debug=None):
                         max_records=200000, max_bytes=64 * 1024 * 1024)
 
 
-def baseline_before(live):
+def baseline_before(live, recovery=False):
+    """Refuse unless every drive's I/O words equal the baseline and the declarations agree.
+
+    A recovery run records the difference as a deviation instead: its BASE entry and ending
+    restoration return the drives from a stopped run's state. Active bench outputs still refuse."""
     _preflight(live.console, live.run, live.timeout)
     declarations = records.check_declarations(live.console, timeout_s=live.timeout)
     before = {a: records.read_drive(live.console, a, ("io", "state", "config"), select=False, timeout_s=live.timeout)
@@ -279,7 +283,11 @@ def baseline_before(live):
     diff = records.diff_fields(live.baseline, {a: records.raws_from(r) for a, r in before.items()}, ("io",))
     live.run.folder.write_json("baseline_before.json", {"declarations": declarations, "diff": diff})
     if declarations["verdict"] != "PASS" or any(d["status"] != "equal" for d in diff):
-        raise probe.BenchError("I/O words differ from the baseline or declarations disagree; no write")
+        reason = "I/O words differ from the baseline or declarations disagree"
+        if not recovery:
+            raise probe.BenchError(reason + "; no write")
+        live.run.deviations.append("recovery run: started from a stopped run's state (%s); the BASE entry and "
+                                   "the ending restoration return it" % reason)
 
 
 def frames(live):

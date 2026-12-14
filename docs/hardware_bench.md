@@ -956,6 +956,13 @@ an acknowledgement is not completed motion. The [backlog](backlog.md) and
 
 1. Confirm the intended port, controller firmware and actual host-to-motor path.
    Use one process and one bus owner. Inspect before flashing or sending commands.
+   Keep the host quiet during soaks and other long runs: no parallel builds or
+   other heavy disk work. Single evidence writes have blocked for up to 8.5 s,
+   most during parallel native builds
+   ([soak host stall](reports/2026-12-14_soak_host_stall.md)). The harness now
+   writes evidence on a background thread, but a busy host still delays the
+   test process. `slow_writes` in the session summary and the soak's `host`
+   snapshot show such interference.
 2. Use the ordinary checked probe and relevant identity/configuration/state
    reads. Record target, serial tuple, word order, units/reference assumptions
    and the operation's actual command/stop prerequisites.
@@ -979,6 +986,11 @@ an acknowledgement is not completed motion. The [backlog](backlog.md) and
    (`baseline-compare`) and restore differences (`restore`); re-baseline only
    for an intended persistent change, a newly delivered route or an owner
    change to the fixture or drives. An unexplained difference is a deviation.
+   A soak stopped by a desynchronized console skips its restoration and leaves
+   the drives in the case's RAM I/O state; `restore` and an ordinary soak then
+   refuse. Run `bench_soak_wired.py --recover --case-id smoke --cases 1` (one
+   case whose BASE entry and ending restoration return the I/O words; the
+   difference is recorded as a deviation), then `baseline-compare`.
 
 The [board reference](reference/04_esp32_bench.md),
 [Arduino guide](esp32_probe.md) and [native-IDF guide](esp_idf_probe.md) describe

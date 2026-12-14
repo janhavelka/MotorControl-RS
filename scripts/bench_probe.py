@@ -21,8 +21,10 @@ from fractions import Fraction
 import json
 import math
 from pathlib import Path
+import queue
 import re
 import sys
+import threading
 import time
 
 import _bench_evidence as _evidence
@@ -1263,6 +1265,87 @@ def check_load_reply(response: dict, settings: tuple[int, int, int] | None) -> N
 HOST_STALL_S = 1.0  # An evidence record that took this long gets a host_stall record.
 
 
+class BackgroundFile:
+    """Write a text file from one background thread.
+
+    Single synchronous evidence and transcript writes blocked the harness for
+    up to 8.5 s on host disk I/O while replies were pending (14 December 2026).
+    write() and flush() only queue text, so serial reads and deadline checks
+    no longer wait for the disk. A failed write latches: the next write, flush
+    or close raises, so no further work follows lost evidence. close() writes
+    everything queued. The queue is bounded; a full queue makes write() wait.
+    The largest write times of SLOW_S or more are kept for diagnostics."""
+
+    SLOW_S, KEEP = 1.0, 16
+
+    def __init__(self, stream, *, capacity: int = 65536,
+                 clock: Callable[[], float] = time.monotonic):
+        self.stream, self.clock = stream, clock
+        self.queue: queue.Queue = queue.Queue(maxsize=capacity)
+        self.lock = threading.Lock()
+        self.error: BaseException | None = None
+        self.slow: list[dict] = []
+        self.closed = False
+        self.thread = threading.Thread(target=self._run, name="evidence-writer", daemon=True)
+        self.thread.start()
+
+    def _check(self) -> None:
+        if self.error is not None:
+            raise BenchError("evidence write failed; no further work permitted") from self.error
+        if self.closed:
+            raise BenchError("evidence file already closed")
+
+    def write(self, text: str) -> int:
+        self._check()
+        self.queue.put(text)
+        return len(text)
+
+    def flush(self) -> None:
+        self._check()  # The writer flushes after every batch.
+
+    def _run(self) -> None:
+        done = False
+        while not done:
+            batch = [self.queue.get()]
+            while True:  # Write what is already queued in one call.
+                try:
+                    batch.append(self.queue.get_nowait())
+                except queue.Empty:
+                    break
+            done = batch[-1] is None
+            text = "".join(t for t in batch if t is not None)
+            if not text or self.error is not None:
+                continue
+            began = self.clock()
+            try:
+                if self.stream.write(text) != len(text):
+                    raise OSError("short evidence write")
+                self.stream.flush()
+            except BaseException as exc:  # noqa: BLE001 - latched for the main thread.
+                self.error = exc
+                continue
+            took = self.clock() - began
+            if took >= self.SLOW_S:
+                with self.lock:
+                    self.slow.append({"utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                                      "seconds": round(took, 3), "bytes": len(text)})
+                    self.slow.sort(key=lambda e: -e["seconds"])
+                    del self.slow[self.KEEP:]
+
+    def slow_writes(self) -> list[dict]:
+        with self.lock:
+            return list(self.slow)
+
+    def close(self) -> None:
+        """Write everything queued and stop the thread; raise a latched failure."""
+        if not self.closed:
+            self.closed = True
+            self.queue.put(None)
+            self.thread.join()
+        if self.error is not None:
+            raise BenchError("evidence write failed; no further work permitted") from self.error
+
+
 class Evidence:
     """Stream evidence to an exclusive new file; do not retain a growing list."""
 
@@ -1380,7 +1463,7 @@ class Console:
         self.next_id = 1
         self.synchronized = True
         self.identified = False
-        self.last_input: float | None = None  # Host clock of the last bytes read; deadline diagnostics only.
+        self.last_input: float | None = None  # Host clock when the bytes being consumed were read.
         self.uptime_ms: int | None = None
         self.pending: dict[int, Command] = {}
         self.operations: dict[int, Command] = {}
@@ -4476,7 +4559,10 @@ class Console:
             raise BenchError("unsolicited reply ID, command, profile or result does not match request")
         if handle.terminal is not None:
             raise BenchError("duplicate or unsolicited terminal response")
-        if self.clock() >= handle.deadline:
+        # Judge arrival by the read that delivered the line. Recording earlier
+        # lines can block on disk I/O (14 December 2026: up to 4.7 s during
+        # parallel builds); that host time does not make the reply late.
+        if (self.clock() if self.last_input is None else self.last_input) >= handle.deadline:
             self._deadline_expired(handle, "reply")
         self.emit("reply", response=item)
         asynchronous = handle.command in (*READ_COMMANDS, *ACTION_COMMANDS, "recover", *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "motion-profile-stage", "motion-profile-start-speed", "home-auxiliary", "position-interrupt", *GROUP_OPERATIONS)

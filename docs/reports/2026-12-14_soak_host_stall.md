@@ -8,8 +8,15 @@ the controller met the deadline: the reply arrived 22 ms after the command. The
 host test process then did not run for at least 5 s while it recorded that
 reply. The harness checked the same deadline a second time after recording,
 and failed the command. The harness now judges the deadline when the reply
-arrives. It also records the measurements that can identify the stall next
-time. The cause of the stall itself is not established.
+arrives, and records the measurements that identify such a stall.
+
+A diagnostic K1 soak with those measurements stopped after 427 cases the same
+way. Writing one evidence line to disk blocked the test process for 8.5 s, so
+it read the next reply late. Thirteen writes took 1 s or more; ten of them fell
+during parallel native builds. The process itself kept running. The harness
+now writes evidence on a background thread and judges arrival by the time the
+bytes were read. What blocked the disk during the last stalls is not
+established.
 
 ## Failure
 
@@ -100,10 +107,110 @@ seen by the watch loop).
   (the failed run without its full session and console logs, whose last 3 MB
   are kept as `.tail` files; the rerun; the baseline compare; console output).
 
+## Diagnostic soak
+
+Run `2026-12-14_wb20_k1diag`: image `1abafb8`, harness `1dafb62`, K1,
+`--duration 5400 --evidence-mib 2048`, started 20:15 local time after a
+controller restart. It stopped after 427 cases at 21:21:10 local time, in
+the state entry of `start_relative` (I/O words written, no move pending), with
+the same deadline error on `read-config` (id 146753).
+
+The `deadline_expired` record shows phase `reply`, 8.516 s waited, timeout 5 s
+and 8.469 s since the last input read. The `host_stall` record before it shows
+one `line` evidence write of 8.469 s. The reply bytes were in the serial buffer
+in time; the process could not read them while it was blocked in that write.
+
+| UTC | Stalled record | Write (s) | Parallel work |
+| --- | --- | --- | --- |
+| 19:38:39 | reply | 1.27 | native build of stage 10 (19:31-19:42) |
+| 19:38:46 | reply | 4.73 | same |
+| 19:45:08 | reply | 1.39 | full verify, native build (19:45-19:53) |
+| 19:47:38 | reply | 1.14 | same |
+| 19:48:25 | line | 1.00 | same |
+| 19:49:27 | line | 1.92 | same |
+| 19:49:38 | line | 2.38 | same |
+| 19:49:49 | reply | 2.99 | same |
+| 19:50:16 | reply | 3.77 | same |
+| 19:50:20 | reply | 1.98 | same |
+| 20:19:25 | reply | 3.17 | none recorded |
+| 20:19:33 | reply | 1.13 | none recorded |
+| 20:21:10 | line | 8.47 | none recorded |
+
+Every stall was write time; JSON encoding took 0 s. `HostWatch` recorded no
+process gap and no long garbage collection, so the process kept running while
+its main thread waited for the disk. The firmware was clean throughout: 0
+failed transactions, 0 timeouts, 0 RX errors, maximum poll gap 69 us. The
+session file had reached 484 MB. Nothing in the run identifies the disk
+activity at 20:19-20:21 UTC.
+
+The console marked itself desynchronized and skipped the restoration, as
+designed. Drives 1 and 2 were left with `io.x0` = 0, drive 4 with `io.x0` = 7
+and `io.y0` = 2.
+
+## Second fix
+
+- `Console._dispatch` judges a reply by the host time at which its bytes were
+  read, not the time at which the line is processed. Host time spent recording
+  earlier lines no longer makes an in-time reply late. A reply read after its
+  deadline still fails.
+- `BackgroundFile` writes the session evidence and the console transcript on a
+  daemon thread. The test thread queues text and never waits for the disk. A
+  write failure is latched and stops the session at the next write or at close.
+  Writes of 1 s or more are kept as `slow_writes` in the session summary and
+  in the soak's `host` snapshot.
+- The bench notes ask for a quiet host during soaks.
+- `bench_soak_wired.py --recover` replaces the ad hoc wrapper used to recover
+  this run: one smoke case may start from differing I/O words, records that as
+  a deviation, and its BASE entry and ending restoration return the drives.
+  Active bench outputs still refuse.
+
+No timeout changed and nothing is retried. Regressions: an in-time reply read
+before a 1 s line-record stall completes; `BackgroundFile` keeps order without
+waiting, latches a failed write and keeps slow writes; `--recover` needs one
+smoke case; `baseline_before` refuses a difference unless recovering and always
+refuses an active output.
+
+## Recovery
+
+- `2026-12-14_wb20_writer` (smoke, ordinary preflight): refused before any
+  write, I/O words differ from the baseline.
+- `2026-12-14_wb21_restore1`, `restore2`, `restore4`: refused per drive, the
+  drive differs from the baseline before the case write; no write.
+- `2026-12-14_wb20_recover` (smoke, one `start_relative` case, with the
+  recovery behaviour now in `--recover`): 1 case, restoration clean, the
+  difference recorded as a deviation.
+- Baseline compare `2026-12-14_wb21_recoverend`: 573 compared, 0 differ, 0
+  unknown.
+
+## Verification of the second fix
+
+- Host tests: `bench_probe_test.py`, `bench_soak_wired_test.py`,
+  `bench_multi_test.py`, `bench_session` users (`bench_records_test.py`,
+  `bench_scenarios_test.py`) OK; `check_repository.py` PASS.
+- Load test `2026-12-14_wb20_k1load`: image `1abafb8`, the new harness, K1,
+  `--duration 3600 --evidence-mib 2048`, after a controller restart. A stage
+  11 full verify (native, package, consumer, Arduino and ESP-IDF builds) ran
+  in parallel from 21:28 to 21:46 local time, then a fresh native build and
+  ctest. Result: 403 cases, ended by duration, 0 anomalies, integrity and
+  session PASS. No `slow_writes`, process gap, long collection, `host_stall`
+  or `deadline_expired` record. Firmware: 162053 frames, 0 failed, 0
+  timeouts, 0 RX errors, maximum poll gap 71 us, free internal memory 336844
+  bytes. Relay 2 used 42 operations (total 850).
+- The parallel builds did not reproduce a write of 1 s or more. The load test
+  shows that the new harness runs a full K1 hour cleanly under that load; it
+  does not show the writer absorbing an actual multi-second stall. The unit
+  tests cover that path.
+- Baseline compare `2026-12-14_wb21_k1loadend`: 573 compared, 0 differ, 0
+  unknown.
+- Evidence: [second evidence archive](2026-12-14_soak_host_stall_evidence2.zip)
+  (the diagnostic soak and the load test without their full session and
+  console logs, whose last 3 MB are kept as `.tail` files; the refused and
+  recovery runs; the baseline compares; console output).
+
 ## Remaining
 
-- The cause of the stall is unmeasured. The next long soak records it with
-  the diagnostics above.
-- A host stall while a command is still waiting for its reply still ends the
-  run. That is correct: the reply time is then unknown. `deadline_expired`
-  now shows whether input was still flowing.
+- The source of the disk stalls at 20:19-20:21 UTC is unmeasured. The writer
+  thread now keeps any recurrence away from the reply deadlines and records it.
+- A host stall that delays the reading itself still ends the run. That is
+  correct: the reply time is then unknown. `deadline_expired` shows the phase
+  and input age.

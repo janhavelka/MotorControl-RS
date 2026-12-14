@@ -46,6 +46,13 @@ class PlanTests(unittest.TestCase):
             soak.arguments(base + ["--relay-used", "relay1=1,relay2=2", "--port", "COM15"])
         args = soak.arguments(base + ["--relay-used", "relay1=1,relay2=2", "--cases", "5"])
         self.assertEqual((args.repetitions, args.cases, args.relay_used), (1, 5, {"relay1": 1, "relay2": 2}))
+        self.assertFalse(args.recover)
+        for extra in (["--cases", "1"], ["--case-id", "smoke"], ["--case-id", "smoke", "--cases", "2"]):
+            with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                soak.arguments(base + ["--relay-used", "relay1=1,relay2=2", "--recover"] + extra)
+        args = soak.arguments(base + ["--relay-used", "relay1=1,relay2=2", "--recover", "--case-id", "smoke",
+                                      "--cases", "1"])
+        self.assertTrue(args.recover)
 
 
 class VerdictTests(unittest.TestCase):

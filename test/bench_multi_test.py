@@ -115,6 +115,43 @@ class MultiTests(unittest.TestCase):
         self.assertIn("past-silent", reads["commands"][0])
 
 
+class BaselineBeforeTests(unittest.TestCase):
+    """14 December 2026: a stopped soak left I/O words in a case state; only a recovery run may start there."""
+
+    def live(self):
+        run = types.SimpleNamespace(deviations=[], folder=mock.Mock())
+        return types.SimpleNamespace(console=object(), run=run, timeout=1.0, baseline={})
+
+    def check(self, live, status, recovery):
+        with mock.patch.object(multi, "_preflight"), \
+                mock.patch.object(multi.records, "check_declarations", return_value={"verdict": "PASS"}), \
+                mock.patch.object(multi.records, "read_drive", return_value={}), \
+                mock.patch.object(multi.records, "raws_from", return_value={}), \
+                mock.patch.object(multi.records, "diff_fields", return_value=[{"status": status}]):
+            multi.baseline_before(live, recovery=recovery)
+
+    def test_a_difference_refuses_an_ordinary_run(self):
+        live = self.live()
+        with self.assertRaisesRegex(multi.probe.BenchError, "differ from the baseline.*no write"):
+            self.check(live, "differs", recovery=False)
+        self.assertEqual(live.run.deviations, [])
+
+    def test_a_recovery_run_records_the_difference(self):
+        live = self.live()
+        self.check(live, "differs", recovery=True)
+        self.assertEqual(len(live.run.deviations), 1)
+        self.assertIn("recovery run", live.run.deviations[0])
+        live = self.live()
+        self.check(live, "equal", recovery=True)
+        self.assertEqual(live.run.deviations, [])
+
+    def test_an_active_output_refuses_a_recovery_run(self):
+        live = self.live()
+        with mock.patch.object(multi, "_preflight", side_effect=multi.probe.BenchError("a bench output is already on")):
+            with self.assertRaisesRegex(multi.probe.BenchError, "already on"):
+                multi.baseline_before(live, recovery=True)
+
+
 class EndpointErrorTests(unittest.TestCase):
     def test_a_member_crossing_zero_is_not_two_to_the_32_off(self):
         """Wired bench 20 K1 (image H): drive 2 moved 0 -> -800 and read back raw 4294966496."""
