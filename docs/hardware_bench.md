@@ -104,6 +104,20 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+TL57 stage 11 image (14 December 2026): Arduino image `9cc1c77` (SHA-256
+`89B1ED5A…85848B`) is flashed; later commits change no firmware source.
+Writes: one forward move and normal stop on drive 1. No save or communication
+write; no relay use. Quick on 1, 2 and 4 passed. Ending state: baseline,
+573/573 equal; drives 1, 2 and 4 at addresses 1, 2 and 4, 115200 8N1,
+enabled, stopped and alarm-free; outputs off; COM13 closed. The flash
+restarted the controller (start-speed relation reset). Relay totals: relay1
+220, relay2 850.
+
+Image `1abafb8` (14 December 2026, [soak host stall](reports/2026-12-14_soak_host_stall.md)):
+two K1 soaks stopped after 241 and 427 cases on host evidence-write stalls;
+each was returned to baseline by a rerun or recovery case and compared
+573/573 equal. A 60-minute K1 under build load then passed, 403 cases.
+
 Group stop settling fix (14 December 2026, [report](reports/2026-12-14_group_stop_settling.md)):
 Arduino image `3864f98` (SHA-256 `DC1A8015…EB89DC`) is flashed. Writes: the
 group and single moves and stops of 20 `group_stop_fast`/`group_stop_normal`
