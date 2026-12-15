@@ -1411,6 +1411,19 @@ class Evidence:
                  encode_s=round(encoded - began, 6), write_s=round(written - encoded, 6))
 
 
+def headroom_problem(console, min_bytes: int, min_records: int, what: str) -> str | None:
+    """Why the session evidence cannot hold ``what`` (``min_bytes`` and
+    ``min_records`` left), or None when the console has no evidence budget."""
+    budget = getattr(console, "evidence_budget", None)
+    if budget is None:
+        return None
+    left_bytes, left_records = budget.max_bytes - budget.bytes, budget.max_records - budget.records
+    if budget.exhausted or left_bytes < min_bytes or left_records < min_records:
+        return "evidence headroom %d bytes, %d records is below %s (%d, %d)" % (
+            left_bytes, left_records, what, min_bytes, min_records)
+    return None
+
+
 class Command:
     """One bounded Console.begin/wait handle; IDs are host correlation only."""
 

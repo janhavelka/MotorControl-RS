@@ -1831,6 +1831,25 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertEqual(live.calls, [])
         self.assertEqual(self.live(2).record['read_last'], 2)
 
+    def test_trials_need_evidence_headroom(self):
+        class Budget:
+            max_bytes, max_records, exhausted = 12 * 1024 * 1024, 20000, False
+            bytes, records = 1024, 15000  # 5000 records left: below one trial and the restoration.
+        live = self.live(1)
+        live.console = type('Console', (), {'evidence_budget': Budget()})()
+        with patch.object(limits.records, 'use_drive'), \
+                patch.object(limits.records, 'check_input_agreement', return_value={'verdict': 'PASS'}), \
+                patch.object(limits, 'set_over_limit', return_value=0), \
+                patch.object(limits.Live, 'view', return_value={}), \
+                patch.object(limits, 'move_trial') as move:
+            with self.assertRaisesRegex(probe.BenchError, 'evidence headroom .*no further trial'):
+                limits.run_cases(live, live.args, ['L1'])
+            move.assert_not_called()
+            Budget.records = 1000
+            move.return_value = {'continued_motion': False}
+            limits.run_cases(live, live.args, ['L1'])
+            self.assertTrue(move.called)
+
     def test_move_trial_addresses_the_run_drive(self):
         live = self.live(2)
         pre = {'state': None, 'io_read': {'ok': True, 'operation_id': 5, 'raw': [0, 1, 2, 3, 0, 0, 0, 0, 0]},

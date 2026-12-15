@@ -483,6 +483,22 @@ def set_over_limit(live, value):
     return live.checked("read-config", address=address)["config"]["raw"]["over_limit_stop"]
 
 
+# Evidence left before each trial or soft flow. On 15 December a polls-only
+# L1/L3 trial on drive 1 used about 2700 records and 1.6 MB; the default 20000
+# records ran out during the restoration (wired bench 11 rerun). The margin
+# keeps one trial, the restoration and the ending reads.
+TRIAL_EVIDENCE_BYTES = 4 * 1024 * 1024
+TRIAL_EVIDENCE_RECORDS = 6000
+
+
+def require_headroom(live):
+    """Refuse the next trial unless it and the run's restoration fit the evidence budget."""
+    problem = probe.headroom_problem(live.console, TRIAL_EVIDENCE_BYTES, TRIAL_EVIDENCE_RECORDS,
+                                     "one trial and the restoration")
+    if problem:
+        raise probe.BenchError(problem + "; no further trial")
+
+
 def run_cases(live, args, cases):
     if live.address != OWNER and (not args.polls_only or set(cases) - set(OTHER_DRIVE_CASES)):
         raise probe.BenchError("drive %d runs %s with polls only" % (live.address, ", ".join(OTHER_DRIVE_CASES)))
@@ -496,10 +512,12 @@ def run_cases(live, args, cases):
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     soft = [c for c in cases if CASES[c]["kind"] == "soft"]
     if soft:
+        require_headroom(live)
         detail["soft"] = live.partial_soft = {}
         detail["soft"].update(run_soft(live, soft))
     if "S4" in cases:
         over = args.over_limit if args.over_limit is not None else 0
+        require_headroom(live)
         detail["soft_velocity"] = run_soft_velocity(live, over)
     for cid in cases:
         if CASES[cid]["kind"] in ("soft", "soft-velocity"):
@@ -517,6 +535,7 @@ def run_cases(live, args, cases):
         try:
             for index in range(runs):
                 for limit, amount in case["trials"]:
+                    require_headroom(live)
                     if case["kind"] == "move":
                         trial = move_trial(live, limit, amount, case["hold_ms"], case["delay_s"])
                     elif case["kind"] == "recovery":

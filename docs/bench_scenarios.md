@@ -532,6 +532,9 @@ route, moves, the endpoint refusal, position clear and recovery, disable); S4
 runs ±60 rpm into the bound limits at the run's `0x0017`. Every flow restores
 `0x0018` first, then the pairs and auxiliary; the run's plan restores the
 homing, velocity and profile words from their pinned reads.
+Each trial and soft flow starts only with 4 MiB and 6000 records of evidence
+left. A full L1, L3 and S4 series uses about 20000 records, so run it with
+`--evidence-mib 64 --evidence-records 200000`.
 
 ## Switch homing with host-driven switches (wired bench 12)
 

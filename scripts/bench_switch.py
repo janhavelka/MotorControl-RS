@@ -584,14 +584,8 @@ def home_facts(method: int, *, reference=True, offset=False, soft_limits=False) 
 
 def headroom_problem(console) -> str | None:
     """Why the session evidence cannot hold one more trial and its restoration, or None."""
-    budget = getattr(console, "evidence_budget", None)
-    if budget is None:
-        return None
-    left_bytes, left_records = budget.max_bytes - budget.bytes, budget.max_records - budget.records
-    if budget.exhausted or left_bytes < TRIAL_EVIDENCE_BYTES or left_records < TRIAL_EVIDENCE_RECORDS:
-        return "evidence headroom %d bytes, %d records is below one trial (%d, %d); no further home" % (
-            left_bytes, left_records, TRIAL_EVIDENCE_BYTES, TRIAL_EVIDENCE_RECORDS)
-    return None
+    problem = probe.headroom_problem(console, TRIAL_EVIDENCE_BYTES, TRIAL_EVIDENCE_RECORDS, "one trial")
+    return problem and problem + "; no further home"
 
 
 def require_headroom(live):
