@@ -73,6 +73,11 @@
 
 ### Changed
 
+- TL57 cleanup without behavior change: one refusal helper and TL57-local
+  FC03/FC06/FC10 step helpers for position, homing and settings; the operation
+  ledger drops its top-level status and the checker refuses one; a console test
+  pins `tl57 velocity` to the common velocity request. The README profile table
+  lists ESS-RS, LC57BK and TL57 with their hardware state.
 - `discover manufacturer lichuan` is refused with `ambiguous_profile` before
   TX, in the firmware and the Python client, because it now names LC57BK and
   TL57. Select `profile lichuan_lc57bk_rs485` or `lichuan_tl57_rs485`.

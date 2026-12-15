@@ -533,6 +533,15 @@ class Tl57OperationPolicyChecks(unittest.TestCase):
         self.assertEqual(policy["fc10_pairs"][-1], [170, 2])
         self.assertEqual(len(policy["fc06_settings"]), 123)
 
+    def test_ledger_status_lives_on_each_operation(self):
+        # A top-level status would contradict the per-operation states.
+        self.assertNotIn("evidence_status", self.ledger)
+        for implementation in ("NOT_IMPLEMENTED", "IMPLEMENTED"):
+            status = {"implementation": implementation, "hardware": "NOT_TESTED"}
+            with self.subTest(implementation=implementation), patch.dict(self.ledger, evidence_status=status):
+                with self.assertRaisesRegex(ValueError, "TL57 operation ledger"):
+                    self.check(self.ledger)
+
     def test_access_policy_rejects_gaps_pairs_and_side_effect_promotion(self):
         for field, update in (
                 ("unicast", [0, 254]), ("fc03_max_words", 100), ("fc03_runs", [[176, 49]]),

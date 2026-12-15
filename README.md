@@ -28,7 +28,7 @@ verification completes. The `v1.0.0` tag (7 October 2026) and its
 | ESS wire protocol | Checked FC03/FC06/FC10 builders and parsers; raw exceptions and explicit pair order |
 | Operations | Typed reads/settings, position, velocity, actions/stop, selected homing, input-started motion, soft limits and limit inputs, commissioning and discovery |
 | Standalone firmware | Shared Arduino/native ESP-IDF S3 console, per-terminal qualification and unicast groups of up to 15 drives |
-| Lichuan profiles | LC57BK and TL57 codecs and owner-backed console routes; software only (see below) |
+| Lichuan profiles | LC57BK and TL57 codecs and owner-backed console routes; software only (see [drive profiles](#drive-profiles)) |
 | Packages | CMake source/install consumers and PlatformIO; C++11, plus C++17 with RTTI disabled |
 
 Typed native coverage is partial. The [API/CLI inventory](docs/ess_api_cli_coverage.md)
@@ -58,15 +58,16 @@ per-terminal I/O facts; installation itself sends no motor command. See the
 The [prompt index](docs/prompts/README.md) lists open work. Finished instructions
 and their evidence are indexed in the [archive](docs/archive/README.md).
 
-## Lichuan profiles (software only)
+## Drive profiles
 
-1.1.0 adds two independent Lichuan RS485 profiles. Neither has run on
-hardware, and no Lichuan fixture has been identified.
+Each profile is independent. The Lichuan profiles are software only: neither
+has run on hardware, and no Lichuan fixture has been identified.
 
-| Profile | JSON / console | Implemented | Not implemented |
+| Profile | JSON / console | Software | Hardware |
 | --- | --- | --- | --- |
-| LC57BK-R / RC | `lichuan_lc57bk_rs485` / `lc57` | FC03/FC06/FC10 codecs, probe, typed reads, emergency stop, alarm reset, position zero, finite segment positioning, bounded JOG and pause, stored segments, native homing, native settings, address commissioning, explicit save and factory restore, bounded discovery; 9600/19200/38400 8N1 | Identity, automatic path, resume, Position N, software baud, torque control; durability after restart and physical qualification (12A, 12B physical items; no LC57BK hardware tested) |
-| TLO57R / TLC57R | `lichuan_tl57_rs485` / `tl57` | FC03/FC06/FC10 codecs, probe, typed reads, enable/release, alarm and position clear, normal and emergency stop, finite signed positioning, finite JOG and velocity; 9600-115200 with 8N1/8N2/8E1/8O1. Unreleased (stages 07-11): stored path configuration with external start, native homing and soft limits, I/O, direction and subdivision settings, serial commissioning, explicit save, bounded discovery | Factory restore, word-level control/auxiliary writes, factory tuning words, polarity-triggered start, direct serial path, pause/resume queue, torque control, identity mapping; physical qualification (stage 12 physical items; no TL57 hardware tested) |
+| ESS-RS | `ess_rs` / top-level verbs | Implemented, four named native-family gaps ([inventory](docs/ess_api_cli_coverage.md)) | ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029`, for the [recorded cases](docs/releases/1.1.0.md#features-and-evidence); ESS23-RS10 not bench-qualified |
+| Lichuan LC57BK-R / RC | `lichuan_lc57bk_rs485` / `lc57` | 76 operations: 39 implemented, 20 partial, 17 not implemented ([closeout](docs/reports/2026-12-14_lc57bk_12b_software_closeout.md)); 9600/19200/38400 8N1 | NOT RUN: no fixture |
+| Lichuan TLO57R / TLC57R | `lichuan_tl57_rs485` / `tl57` | 50 operations: 37 implemented, 6 unresolved, 7 unsupported ([closeout](docs/reports/2026-12-14_tl57_12_software_closeout.md)); 9600-115200 8N1/8N2/8E1/8O1. Stages 01-06 are in 1.1.0; 07-12 are unreleased | NOT RUN: no fixture |
 
 The top-level `probe`, motion verbs and plain `discover` still address ESS.
 See the [TL57](docs/cli_contract.md#tl57-responder-probe-reads-and-actions) and

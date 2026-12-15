@@ -8,9 +8,7 @@ namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
 namespace {
 constexpr uint16_t MAX_STORED_ADDRESS = 254, MAX_SERIAL_CODE = 3; // TL-USER p. 17 printed ranges.
 
-Status failure(MoveError why, const char* message, Err code = Err::INVALID_CONFIG) {
-    return Status(code, static_cast<int32_t>(why), message);
-}
+using Detail::failure;
 SettingsCandidate serialCandidate(const SerialSetting& setting) {
     SettingsCandidate c;
     c.kind = SettingsKind::SERIAL; c.serial = setting;

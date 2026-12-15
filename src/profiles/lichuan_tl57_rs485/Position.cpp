@@ -2,17 +2,15 @@
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Position.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h"
 #include "Binding.h"
+#include "StepFrame.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
 #include <algorithm>
-#include <cstring>
 #include <new>
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
 namespace {
-Status failure(MoveError why, const char* message, Err code = Err::INVALID_CONFIG) {
-    return Status(code, static_cast<int32_t>(why), message);
-}
+using Detail::failure;
 void finish(MoveContext& m, ActionOutcome outcome, Status status) {
     m.status = status; m.outcome = outcome; m.state = status ? ActionState::SUCCEEDED : ActionState::FAILED;
 }
@@ -60,34 +58,24 @@ Status build(const MoveContext& m, PreparedMove& w) {
     if (m.phase == MovePhase::SNAPSHOT || m.phase == MovePhase::VERIFY ||
         m.phase == MovePhase::STATE || m.phase == MovePhase::POLL) {
         const bool setup = m.phase == MovePhase::SNAPSHOT || m.phase == MovePhase::VERIFY;
-        w.function = 3;
-        w.reg = setup ? Detail::MOTION_FIRST : Detail::STATE_FIRST;
-        w.count = setup ? Detail::MOTION_WORDS : Detail::STATE_WORDS;
-        w.length = buildReadRegisters({addr, w.reg, w.count}, w.bytes, sizeof(w.bytes));
+        w = Detail::readStep(addr, setup ? Detail::MOTION_FIRST : Detail::STATE_FIRST,
+                             setup ? Detail::MOTION_WORDS : Detail::STATE_WORDS);
     } else if (m.phase == MovePhase::START) {
-        w.function = 6; w.reg = Detail::CONTROL_WORD; w.count = 1;
-        w.value = Detail::CONTROL_START_POSITION | (m.command.move.position.relative ? 0 : Detail::CONTROL_ABSOLUTE) |
+        const uint16_t control = Detail::CONTROL_START_POSITION |
+            (m.command.move.position.relative ? 0 : Detail::CONTROL_ABSOLUTE) |
             (m.command.busy == BusyPolicy::INTERRUPT ? Detail::CONTROL_INTERRUPT : 0);
-        w.length = buildWriteSingleRegister({addr,w.reg,w.value,SingleWrite::ACTION}, w.bytes, sizeof(w.bytes));
+        w = Detail::singleStep(addr, Detail::CONTROL_WORD, control, SingleWrite::ACTION);
     } else {
         const auto& s = settings[unsigned(m.phase) - unsigned(MovePhase::TARGET)];
-        w.reg = Detail::POSITION_FIRST + s.offset; w.count = s.count;
-        if (s.count == 2) {
-            w.function = 16;
-            w.length = buildWriteMultipleRegisters({addr,w.reg,2}, m.desired + s.offset, w.bytes, sizeof(w.bytes));
-        } else {
-            w.function = 6; w.value = m.desired[s.offset];
-            w.length = buildWriteSingleRegister({addr,w.reg,w.value,SingleWrite::SETTING}, w.bytes, sizeof(w.bytes));
-        }
+        const uint16_t reg = Detail::POSITION_FIRST + s.offset;
+        w = s.count == 2 ? Detail::pairStep(addr, reg, m.desired + s.offset) :
+            Detail::singleStep(addr, reg, m.desired[s.offset], SingleWrite::SETTING);
     }
     return w.length ? Ok() : failure(MoveError::INVALID_STATE, "invalid position wire step");
 }
 Status parse(const PreparedMove& work, const ReadEvent& e, uint8_t addr, uint16_t (&words)[Detail::MOTION_WORDS]) {
-    std::size_t n = 0;
-    if (work.function == 3) return parseRegisters(e.frame,e.length,{addr,work.reg,work.count},words,Detail::MOTION_WORDS,n);
-    if (work.function == 16) return parseWriteMultipleRegisters(e.frame,e.length,{addr,work.reg,2});
     const auto kind = work.reg == Detail::CONTROL_WORD ? SingleWrite::ACTION : SingleWrite::SETTING;
-    return parseWriteSingleRegister(e.frame,e.length,{addr,work.reg,work.value,kind});
+    return Detail::parseStep(work, e, addr, kind, words, Detail::MOTION_WORDS);
 }
 Status advanceSetup(MoveContext& m, const uint16_t (&words)[Detail::MOTION_WORDS]) {
     if (m.phase != MovePhase::SNAPSHOT && m.phase != MovePhase::VERIFY) {
@@ -267,10 +255,7 @@ Status advanceMove(MoveContext& m, const ActionResponse& response, uint64_t now)
     if (Detail::invalidEnvelope(wire,work.length,m))
         return failure(MoveError::INVALID_EVENT, "invalid position response envelope");
     auto& seen = m.steps[m.attempts++];
-    seen.function = work.function; seen.reg = work.reg; seen.count = work.count; seen.value = work.value;
-    seen.write = work.function != 3; seen.requestLength = work.length;
-    std::memcpy(seen.request,work.bytes,work.length);
-    ActionDetail::copy(seen,wire,now);
+    Detail::recordStep(seen,work,wire,now);
     const bool timely = e.qualified && e.earliestUs >= m.eligibleUs && e.latestUs <= m.deadlineUs &&
         (m.attempts == 1 || e.earliestUs > m.steps[m.attempts-2].latestUs);
     const bool confirmed = e.kind == ReadEventKind::FRAME && timely && wire.responseConfirmed && !e.executionUnknown;

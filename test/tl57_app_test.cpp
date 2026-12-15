@@ -592,6 +592,61 @@ void refusedJog() {
     command("@231 tl57 jog -100 20 30 140 200 10 triggers-inhibited 2");
     contains("results_full"); assert(hardware.writes==writes);
 }
+// `tl57 velocity` shares the JOG parser and refusals but requests the common
+// finite VelocityRequest; `tl57 jog` keeps the native command.
+struct JogRouteHook {
+    std::vector<std::string> lines;
+    Probe::Tl57JogCommand cmd;
+    uint8_t address=0;
+    unsigned calls=0;
+};
+bool jogHookEmit(void* context, const char* line, std::size_t length) {
+    static_cast<JogRouteHook*>(context)->lines.emplace_back(line,length); return true;
+}
+void jogHookSnapshot(void*, Probe::Snapshot& data) { data.address=5; }
+Probe::Action jogHookStart(void* context, uint32_t, uint8_t address, const Probe::Tl57JogCommand& cmd, uint32_t&) {
+    auto& hook=*static_cast<JogRouteHook*>(context);
+    ++hook.calls; hook.address=address; hook.cmd=cmd;
+    return Probe::Action::UNAVAILABLE;
+}
+void velocityAlias() {
+    JogRouteHook hook;
+    Probe::Host host;
+    host.context=&hook; host.emitLine=jogHookEmit; host.snapshot=jogHookSnapshot; host.startTl57Jog=jogHookStart;
+    Probe::Console console(host,Probe::Format::JSON);
+    const auto send=[&](const std::string& line) {
+        for (char c : line+"\n") console.feed(c);
+        assert(!hook.lines.empty());
+        return hook.lines.back();
+    };
+    const auto has=[](const std::string& line, const char* text) { return line.find(text)!=std::string::npos; };
+    const auto help=send("@1 tl57 velocity help");
+    assert(has(help,"\"command\":\"tl57-jog\",\"ok\":true") && has(help,"tl57 jog|velocity SIGNED_RPM") && !hook.calls);
+    for (const bool common : {false,true}) {
+        const std::string verb=common ? "@2 tl57 velocity" : "@2 tl57 jog";
+        for (const char* address : {" 7",""}) {
+            hook.calls=0;
+            const auto reply=send(verb+" -100 20 30 140 200 10 triggers-inhibited"+address);
+            const auto& c=hook.cmd;
+            assert(hook.calls==1 && hook.address==(*address ? 7 : 5) && has(reply,"\"command\":\"tl57-jog\""));
+            assert(c.native.rpm==-100 && c.native.accelerationMs==20 && c.native.decelerationMs==30 &&
+                c.native.durationUs==140000 && c.maximumRpm==200 && c.minimumRampMs==10 &&
+                c.externalTriggersInhibited && c.common==common);
+            if (common) {
+                assert(c.velocity.value.numerator==-100 && c.velocity.value.denominator==1 &&
+                    c.velocity.durationUs==140000 && c.velocity.stop.behavior==StopBehavior::PROFILE_NORMAL &&
+                    c.velocity.ramp==VelocityRamp::VERIFIED_CONFIGURED);
+            } else {
+                assert(c.velocity.durationUs==0 && c.velocity.ramp==VelocityRamp::UNSPECIFIED);
+            }
+        }
+        hook.calls=0;
+        for (const char* bad : {" -0.5 20 30 140 200 10 triggers-inhibited", " -3001 20 30 140 200 10 triggers-inhibited",
+                                " -100 20 30 0 200 10 triggers-inhibited", " -100 20 30 140 200 10 triggers",
+                                " -100 20 30 140 200 10 triggers-inhibited 248", " -100 20 30 140 200 10 triggers-inhibited 7 8"})
+            assert(has(send(verb+bad),"\"result\":\"invalid_jog_parameters\"") && !hook.calls);
+    }
+}
 void jogStopWindow() {
     // Character noise delays the first stop write before any byte is accepted.
     for (bool loseStop : {false,true}) {
@@ -1433,7 +1488,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--io-transcript") { ioRoutes(true,true); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--serial-transcript") { serialRoutes(true,true); return 0; }
     for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
-    jogRoutes(true,false);
+    jogRoutes(true,false); velocityAlias();
     interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
     moveRoute(false,false); moveRoute(true,false);
     closedMoveRoutes(false,false); closedMoveRoutes(true,false);

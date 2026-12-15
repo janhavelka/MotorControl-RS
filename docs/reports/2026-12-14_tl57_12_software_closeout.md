@@ -93,7 +93,7 @@ qualification stays OPEN.
 | Isolated commands | The checker pins the 11 command words and the wire policy; `tl57_codec_test` checks every 16-bit value at `0x004E` and `0x004F` against the admitted set |
 | TL-D01..TL-D15 | All 15 stay OPEN and each is linked to the operations it limits (1 for TL-D13 and TL-D15 to 11 for TL-D04 and TL-D06). This closeout adds no device evidence |
 | Public API | 76 public functions in 10 headers equal the ledger's symbols |
-| Tests | Every cited test exists, is registered and passes. The TL57 app and scan suites run every console route word on Arduino and IDF, and the parity test compares the transcripts. Only the `tl57 velocity` alias of `tl57 jog` (same branch) has no case of its own |
+| Tests | Every cited test exists, is registered and passes. The TL57 app and scan suites run every console route word on Arduino and IDF, and the parity test compares the transcripts. Only the `tl57 velocity` alias of `tl57 jog` (same branch) has no case of its own; one was added on 15 December 2026 ([minor items](#minor-open-items)) |
 | Counts | Ledger, reference 14, promptset README, progress, backlog, roadmap and CHANGELOG agree: 37 implemented, 6 unresolved, 7 unsupported |
 
 ## Native status and target arrival
@@ -125,6 +125,8 @@ Two small duplicates remain and are listed as minor items, not refactored here:
   `Homing.cpp`, `Persistence.cpp`, `Position.cpp` and `Settings.cpp`.
 - The FC03/FC06/FC10 step builds in position, homing and settings are similar;
   LC57BK moved its equivalent into `StepFrame.h`.
+
+Both were removed on 15 December 2026; see [minor open items](#minor-open-items).
 
 ## Checks
 
@@ -188,6 +190,17 @@ Listed in the [backlog](../backlog.md); none changes behavior.
 - The ledger's top-level `evidence_status` reads `NOT_IMPLEMENTED`; it is the
   research default, and each operation carries its own implementation state.
 - The `tl57 velocity` alias of `tl57 jog` has no console test case of its own.
+
+Follow-up, 15 December 2026, without behavior change: one `Detail::failure`
+in `Binding.h` replaces the five local helpers; position, homing and settings
+build and check their steps through the TL57-local `StepFrame.h` (frames,
+refusals and results unchanged); the ledger has no top-level `evidence_status`
+and the checker refuses one; `velocityAlias` in `tl57_app_test.cpp` checks that
+`tl57 velocity` sends the common velocity request, `tl57 jog` the native
+command, and that both refuse the same bad input before any start. The scan's
+finding arrays stay separate: sharing them needs a union of three finding
+types with default member initializers and manual lifetime handling, which is
+not simpler than three bounded arrays.
 
 ## Remaining obligations
 

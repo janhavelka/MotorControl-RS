@@ -14,10 +14,6 @@
     "definitions_key": "definitions",
     "gap_key": "missing_addresses_through_0x0119"
   },
-  "evidence_status": {
-    "implementation": "NOT_IMPLEMENTED",
-    "hardware": "NOT_TESTED"
-  },
   "wire_policy": {
     "unicast": [1, 247],
     "fc03_max_words": 48,

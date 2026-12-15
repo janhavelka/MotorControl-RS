@@ -2,10 +2,10 @@
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Homing.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h"
 #include "Binding.h"
+#include "StepFrame.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
 #include <algorithm>
-#include <cstring>
 #include <new>
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
@@ -22,9 +22,7 @@ constexpr uint16_t MAX_RPM = 3000, MAX_RAMP_MS = 2000;
 static_assert(Detail::HOME_WORDS <= Detail::STATE_WORDS && Detail::INPUT_WORDS <= Detail::STATE_WORDS,
               "one reply buffer holds every home window");
 
-Status failure(MoveError why, const char* message, Err code = Err::INVALID_CONFIG) {
-    return Status(code, static_cast<int32_t>(why), message);
-}
+using Detail::failure;
 void finish(HomeContext& h, ActionOutcome outcome, Status status) {
     h.status = status; h.outcome = outcome; h.state = status ? ActionState::SUCCEEDED : ActionState::FAILED;
 }
@@ -39,17 +37,11 @@ bool moves(const HomeContext& h) {
 
 Status build(const HomeContext& h, PreparedMove& w) {
     const uint8_t address = h.binding.target.address;
-    if (h.phase == HomePhase::START) {
-        w.function = 6; w.reg = Detail::CONTROL_WORD; w.count = 1; w.value = Detail::CONTROL_HOME;
-        w.length = buildWriteSingleRegister({address, w.reg, w.value, SingleWrite::ACTION}, w.bytes, sizeof(w.bytes));
-    } else {
-        w.function = 3;
-        w.reg = h.phase == HomePhase::CONFIG ? Detail::HOME_FIRST :
-            h.phase == HomePhase::INPUTS ? Detail::INPUT_FIRST : Detail::STATE_FIRST;
-        w.count = h.phase == HomePhase::CONFIG ? Detail::HOME_WORDS :
-            h.phase == HomePhase::INPUTS ? Detail::INPUT_WORDS : Detail::STATE_WORDS;
-        w.length = buildReadRegisters({address, w.reg, w.count}, w.bytes, sizeof(w.bytes));
-    }
+    if (h.phase == HomePhase::START)
+        w = Detail::singleStep(address, Detail::CONTROL_WORD, Detail::CONTROL_HOME, SingleWrite::ACTION);
+    else if (h.phase == HomePhase::CONFIG) w = Detail::readStep(address, Detail::HOME_FIRST, Detail::HOME_WORDS);
+    else if (h.phase == HomePhase::INPUTS) w = Detail::readStep(address, Detail::INPUT_FIRST, Detail::INPUT_WORDS);
+    else w = Detail::readStep(address, Detail::STATE_FIRST, Detail::STATE_WORDS);
     return w.length ? Ok() : failure(MoveError::INVALID_STATE, "invalid TL57 home step");
 }
 
@@ -189,22 +181,14 @@ Status advanceHome(HomeContext& h, const ActionResponse& response, uint64_t now)
     if (Detail::invalidEnvelope(wire, work.length, h)) return failure(MoveError::INVALID_EVENT, "invalid TL57 home envelope");
     auto& seen = h.steps[static_cast<unsigned>(h.phase)];
     seen = MoveStep();
-    seen.function = work.function; seen.reg = work.reg; seen.count = work.count; seen.value = work.value;
-    seen.write = work.function != 3; seen.requestLength = work.length;
-    std::memcpy(seen.request, work.bytes, work.length);
-    ActionDetail::copy(seen, wire, now);
+    Detail::recordStep(seen, work, wire, now);
     const bool timely = e.qualified && e.earliestUs >= h.eligibleUs && e.latestUs <= h.deadlineUs &&
         (!h.attempts || e.earliestUs > h.lastLatestUs);
     ++h.attempts; h.lastLatestUs = e.latestUs;
     const bool confirmed = e.kind == ReadEventKind::FRAME && timely && wire.responseConfirmed && !e.executionUnknown;
     uint16_t words[Detail::STATE_WORDS] = {};
-    if (e.kind == ReadEventKind::FRAME) {
-        const uint8_t address = h.binding.target.address;
-        std::size_t n = 0;
-        seen.status = work.function == 3 ?
-            parseRegisters(e.frame, e.length, {address, work.reg, work.count}, words, Detail::STATE_WORDS, n) :
-            parseWriteSingleRegister(e.frame, e.length, {address, work.reg, work.value, SingleWrite::ACTION});
-    }
+    if (e.kind == ReadEventKind::FRAME)
+        seen.status = Detail::parseStep(work, e, h.binding.target.address, SingleWrite::ACTION, words, Detail::STATE_WORDS);
     if (seen.write) {
         h.trigger = seen.execution = ActionDetail::writeExecution(seen, confirmed, isDocumentedRejection);
         // A possible start may change the coordinate and may move the axis.

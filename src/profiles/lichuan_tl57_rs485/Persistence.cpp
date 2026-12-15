@@ -5,9 +5,7 @@
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
 namespace {
-Status failure(MoveError why, const char* message, Err code = Err::INVALID_CONFIG) {
-    return Status(code, static_cast<int32_t>(why), message);
-}
+using Detail::failure;
 // The backup's stored serial words select the active route.
 bool storedRouteActive(const ConfigurationObservation& backup, const ReadBinding& binding) {
     uint16_t address = 0, format = 0, baud = 0;

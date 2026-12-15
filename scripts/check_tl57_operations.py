@@ -99,7 +99,9 @@ def contiguous_runs(addresses):
 
 
 def check_operations(ledger, registers, vectors, by_id, issues):
-    check_fields(ledger, {"schema_version", "profile", "field_source", "evidence_status", "wire_policy",
+    # Each operation carries its own implementation and hardware state; the
+    # ledger has no top-level status.
+    check_fields(ledger, {"schema_version", "profile", "field_source", "wire_policy",
                           "fixture_policy", "operations", "issue_dispositions"}, set(), "TL57 operation ledger")
     prefix = PROFILE
     if ledger["profile"] != dict(id=prefix, namespace="MotorControlRS::Lichuan_TL57_RS485",
@@ -109,8 +111,6 @@ def check_operations(ledger, registers, vectors, by_id, issues):
     if ledger["field_source"] != dict(ledger=f"{prefix}_registers.json", join="address", columns=FIELD_COLUMNS,
                                       definitions_key="definitions", gap_key="missing_addresses_through_0x0119"):
         raise ValueError("invalid TL57 field source join")
-    check_fields(ledger["evidence_status"], {"implementation", "hardware"}, set(), "TL57 evidence status")
-    check_research_status(ledger["evidence_status"])
     dispositions = ledger["issue_dispositions"]
     if not isinstance(dispositions, dict) or set(dispositions) != issues:
         raise ValueError("missing TL57 issue disposition")

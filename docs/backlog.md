@@ -1510,12 +1510,13 @@ more drives (now addresses 1, 2 and 4, star wiring).
   reproduction with competing-cause diagnostics. Reference questions 1-7 plus the gated items
   below. Needs an identified TL57 fixture; deferred with the 11 December hardware direction.
   NOT RUN.
-- [ ] TL57 minor cleanup found in the stage 12 closeout: the local `failure()` helper is
-  repeated in five profile sources and the FC03/FC06/FC10 step builds in position, homing and
-  settings are similar (LC57BK shares them in `StepFrame.h`); the scan's per-profile finding
-  arrays could share storage; the ledger's top-level `evidence_status` still reads
-  `NOT_IMPLEMENTED` as the research default; the `tl57 velocity` alias of `tl57 jog`
-  has no console test case of its own. No behavior change needed.
+- [x] TL57 minor cleanup from the stage 12 closeout, done 15 December 2026 without behavior
+  change: one `Detail::failure` in `Binding.h`; position, homing and settings build and check
+  steps through the TL57-local `StepFrame.h`; the ledger's top-level `evidence_status` is removed
+  and the checker refuses it; `velocityAlias` in `tl57_app_test.cpp` pins that `tl57 velocity`
+  sends the common velocity request and shares the JOG refusals. Not done: shared scan finding
+  storage (a union of the three finding types needs manual lifetime handling; three bounded
+  arrays are simpler).
 - [ ] Qualify TL57 serial commissioning and save on an identified fixture with owner restarts: when a written
   address, format or baud takes effect, which route acknowledges it, whether a restart or save is needed, how
   SW1..SW5 override the stored words, stored address 0 and 248..254; save completion, duration and reply timing,

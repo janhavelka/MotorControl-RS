@@ -1052,3 +1052,13 @@ active for its physical items, with a status line, and its question count
 now points to the reference's 20 questions; stale TL57 status in the top
 README, `docs/README.md`, the prompt index, the archive index and the
 reference 14 header was updated.
+
+Minor items, 15 December 2026 (no behavior change): one `Detail::failure` in
+`Binding.h` replaces the five local helpers; position, homing and settings use
+the TL57-local `StepFrame.h` for step builds and reply checks; the ledger's
+top-level `evidence_status` is removed and the checker refuses it
+(`lichuan_reference_test.py`, 41 tests); `velocityAlias` in `tl57_app_test.cpp`
+checks the common request of `tl57 velocity` and the shared refusals. The
+scan's finding arrays stay separate: a shared union needs manual lifetime
+handling and is not simpler. The top README profile table now lists ESS-RS,
+LC57BK and TL57 with their hardware state.

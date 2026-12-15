@@ -3,10 +3,10 @@
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Discovery.h"
 #include "Binding.h"
 #include "SettingsDetail.h"
+#include "StepFrame.h"
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
 #include <algorithm>
-#include <cstring>
 #include <new>
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
@@ -38,9 +38,7 @@ constexpr uint8_t STOP_BITS[] = {1, 2, 1, 1};
 // One window must fit the retained reply bytes of a step.
 constexpr uint16_t MAX_WINDOW_WORDS = (sizeof(MoveStep::raw) - 5) / 2;
 
-Status failure(MoveError why, const char* message, Err code = Err::INVALID_CONFIG) {
-    return Status(code, static_cast<int32_t>(why), message);
-}
+using Detail::failure;
 void finish(SettingsContext& s, ActionOutcome outcome, Status status) {
     s.status = status; s.outcome = outcome; s.state = status ? ActionState::SUCCEEDED : ActionState::FAILED;
 }
@@ -212,17 +210,14 @@ uint8_t windowEnd(const SettingsField* fields, uint8_t count, uint8_t first, uin
 Status build(uint8_t address, const SettingsField* fields, uint8_t count, uint8_t field, bool write, PreparedMove& w) {
     if (field >= count) return failure(MoveError::INVALID_STATE, "TL57 settings has no pending step");
     const auto& f = fields[field];
-    w.reg = f.reg;
     if (!write) {
-        windowEnd(fields, count, field, w.count);
-        w.function = 3;
-        w.length = w.count <= MAX_WINDOW_WORDS ? buildReadRegisters({address, w.reg, w.count}, w.bytes, sizeof(w.bytes)) : 0;
-    } else if (f.count == 2) {
-        w.function = 16; w.count = 2;
-        w.length = buildWriteMultipleRegisters({address, w.reg, 2}, f.desired, w.bytes, sizeof(w.bytes));
+        uint16_t words = 0;
+        windowEnd(fields, count, field, words);
+        w = Detail::readStep(address, f.reg, words);
+        if (words > MAX_WINDOW_WORDS) w.length = 0;
     } else {
-        w.function = 6; w.count = 1; w.value = f.desired[0];
-        w.length = buildWriteSingleRegister({address, w.reg, w.value, writeKind(w.reg)}, w.bytes, sizeof(w.bytes));
+        w = f.count == 2 ? Detail::pairStep(address, f.reg, f.desired) :
+            Detail::singleStep(address, f.reg, f.desired[0], writeKind(f.reg));
     }
     return w.length ? Ok() : failure(MoveError::INVALID_STATE, "invalid TL57 settings step");
 }
@@ -434,21 +429,13 @@ Status advanceSettings(SettingsContext& s, const ActionResponse& response, uint6
     if (!checked) return checked;
     if (Detail::invalidEnvelope(wire, work.length, s)) return failure(MoveError::INVALID_EVENT, "invalid TL57 settings envelope");
     auto& seen = s.steps[s.attempts++];
-    seen.function = work.function; seen.reg = work.reg; seen.count = work.count; seen.value = work.value;
-    seen.write = work.function != 3; seen.requestLength = work.length;
-    std::memcpy(seen.request, work.bytes, work.length);
-    ActionDetail::copy(seen, wire, now);
+    Detail::recordStep(seen, work, wire, now);
     const bool timely = e.qualified && e.latestUs <= s.deadlineUs &&
         (s.attempts == 1 || e.earliestUs > s.steps[s.attempts - 2].latestUs);
     const bool confirmed = e.kind == ReadEventKind::FRAME && timely && wire.responseConfirmed && !e.executionUnknown;
     uint16_t words[MAX_WINDOW_WORDS] = {};
-    if (e.kind == ReadEventKind::FRAME) {
-        const uint8_t address = s.binding.target.address;
-        std::size_t n = 0;
-        seen.status = work.function == 3 ? parseRegisters(e.frame, e.length, {address, work.reg, work.count}, words, MAX_WINDOW_WORDS, n) :
-            work.function == 16 ? parseWriteMultipleRegisters(e.frame, e.length, {address, work.reg, 2}) :
-            parseWriteSingleRegister(e.frame, e.length, {address, work.reg, work.value, writeKind(work.reg)});
-    }
+    if (e.kind == ReadEventKind::FRAME)
+        seen.status = Detail::parseStep(work, e, s.binding.target.address, writeKind(work.reg), words, MAX_WINDOW_WORDS);
     if (seen.write) s.fields[s.field].execution = seen.execution = ActionDetail::writeExecution(seen, confirmed, isDocumentedRejection);
     s.servicedUs = now;
     if (s.revoked) finish(s, ActionOutcome::CANCELLED, failure(MoveError::READINESS, "TL57 trigger inhibition revoked"));

@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "MotorControlRS/ActionOperation.h"
+#include "MotorControlRS/MoveOperation.h"
 #include "MotorControlRS/profiles/lichuan_tl57_rs485/Reads.h"
 #include "../../rtu/Frame.h"
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 { namespace Detail {
+// Refusal of a position, homing, settings, serial or save step.
+inline Status failure(MoveError why, const char* message, Err code = Err::INVALID_CONFIG) {
+    return Status(code, static_cast<int32_t>(why), message);
+}
+
 // Registers used by the sequences (docs/reference/14_lichuan_tl57_rs485.md).
 // 0x0004/7: status, alarm, DI, DO, signed position pair and signed speed.
 constexpr uint16_t STATE_FIRST = 0x0004, STATE_WORDS = 7;
