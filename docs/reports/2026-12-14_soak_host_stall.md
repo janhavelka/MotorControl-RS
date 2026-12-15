@@ -18,6 +18,9 @@ now writes evidence on a background thread and judges arrival by the time the
 bytes were read. What blocked the disk during the last stalls is not
 established.
 
+With that harness, an overnight K1 soak on image `9cc1c77` ran 1776 cases in
+4.8 h with 0 anomalies and no slow write, and ended at baseline.
+
 ## Failure
 
 Run `2026-12-14_wb20_k1night2`: image `1abafb8` (Arduino, SHA-256
@@ -207,10 +210,58 @@ refuses an active output.
   console logs, whose last 3 MB are kept as `.tail` files; the refused and
   recovery runs; the baseline compares; console output).
 
+## Overnight soak on image 9cc1c77
+
+Image `9cc1c77` (SHA-256 `89B1ED5A…85848B`) was flashed at 22:29 local time
+and passed quick on 1, 2 and 4, a forward move and normal stop on drive 1, and
+a baseline compare (`2026-12-14_wb21_img9cc`, 573/573 equal).
+
+Stopped start. The first overnight start, `2026-12-14_wb20_k1img9cc`, was
+given a mistyped `--commit` value. It was stopped by hand at 22:31:25 after two
+complete cases (`start_absolute`, `velocity`), while the third case read drive
+4's configuration. The folder has no `soak.json` or result. Recovery, the first
+bench use of `--recover`:
+
+- Controller reset, then baseline compare `2026-12-14_wb21_stoppedbase`: 573
+  compared, 2 differ, both on drive 4: `io.y0` 2 (baseline 0) and
+  `profile.target` [23, 55877] (baseline [0, 5000]).
+- `2026-12-14_wb20_recover2`: `--recover --case-id smoke --cases 1 --only
+  start_absolute`. 1 case, both timing verdicts PASS, integrity and session
+  PASS; the difference is recorded as the recovery deviation.
+- Baseline compare `2026-12-14_wb21_recover2end`: 573 compared, 0 differ, 0
+  unknown. Controller reset before the soak.
+
+Soak `2026-12-14_wb20_k1img9c2`: commit `9cc1c77`, K1,
+`--duration 28800 --evidence-mib 2048`, 22:33 to 03:20 local time, no other
+work on the host.
+
+| Measure | Value |
+| --- | --- |
+| Cases | 1776, 14 case kinds, each 51 to 218 times |
+| End | Evidence headroom below one case (2048 MiB budget), after 4.8 h |
+| Anomalies | 0; integrity and session PASS |
+| Host | No `slow_writes`, process gap or long collection |
+| Frames | 780354; failed 2 = cancelled 2; 0 timeouts, 0 RX errors, 0 discarded |
+| Maximum poll gap | 67 us |
+| Internal memory | free 336844, minimum 331872 bytes, unchanged from the first sample |
+| Console input | 648609 lines, 0 dropped; USB stall count 0 |
+| Relay 2 | 248 operations (total 1098); relay 1 unused (total 220) |
+
+The two cancelled transactions match earlier K1 and K2 soaks, which counted 1
+or 2 per segment: urgent stops and disarms cancel queued runner work. Baseline
+compare `2026-12-15_wb21_k1img9c2end`: 573 compared, 0 differ, 0 unknown.
+
+Evidence: [third evidence archive](2026-12-14_soak_host_stall_evidence3.zip)
+(the stopped run, its recovery and compares, the soak with the last 3 MB of
+its session and console logs, the end compare, and the console output of the
+image checks).
+
 ## Remaining
 
 - The source of the disk stalls at 20:19-20:21 UTC is unmeasured. The writer
   thread now keeps any recurrence away from the reply deadlines and records it.
+  No soak since has had a write of 1 s or more, so the writer's behaviour
+  during a real multi-second stall is covered by unit tests only.
 - A host stall that delays the reading itself still ends the run. That is
   correct: the reply time is then unknown. `deadline_expired` shows the phase
   and input age.

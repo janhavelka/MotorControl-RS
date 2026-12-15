@@ -104,6 +104,15 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+K1 soak on image `9cc1c77` (14-15 December 2026, [report](reports/2026-12-14_soak_host_stall.md#overnight-soak-on-image-9cc1c77)):
+1776 cases in 4.8 h, ended by evidence headroom, 0 anomalies, no slow write.
+A first start with a mistyped commit was stopped by hand after two cases and
+returned to baseline with `--recover`. Writes: the soak's case moves, stops and
+restorations on drives 1, 2 and 4. No save or communication write. Ending
+state: baseline, 573/573 equal; drives 1, 2 and 4 at addresses 1, 2 and 4,
+115200 8N1, enabled, stopped and alarm-free; outputs off; COM13 closed. Relay
+totals: relay1 220, relay2 1098.
+
 TL57 stage 11 image (14 December 2026): Arduino image `9cc1c77` (SHA-256
 `89B1ED5A…85848B`) is flashed; later commits change no firmware source.
 Writes: one forward move and normal stop on drive 1. No save or communication
