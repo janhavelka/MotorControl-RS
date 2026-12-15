@@ -26,21 +26,25 @@ The host checks drive status at intervals. A short move can start and finish
 between two checks, leaving the host without a `RUNNING` report. For
 example, it commands +100 increments and first reads an idle drive at
 +99 with `ARRIVED` set and zero
-reported speed. Should that result count as completion? The drive's position
-unit and the relationship between its positioning-error setting and the
-reported endpoint still need independent measurement.
+reported speed. Should that result count as completion? The
+[camera campaign](reports/2026-12-15_camera_campaign.md#endpoint-offset-e1)
+measured it on a free shaft at subdivision 1000: the shaft travels the
+commanded distance (within 0.16 degrees, under half a step), while the
+reported position can differ by one step in either direction. Input-started
+moves differed by up to two.
 
 - **Keep exact matching for the missed-`RUNNING` path.** Easier to verify and
   less likely to accept stale feedback. A valid move one increment short can
   remain unconfirmed. This is today's policy where the fallback is enabled.
 - **Allow a measured tolerance on the applicable drive and configuration.**
   It could recognize short moves that finish within the verified window. It
-  needs independent position measurements, a settled position, and a minimum
-  displacement that separates arrival from the old endpoint. Keep the two
-  checked reports and report the observed position beside the requested one.
+  needs a settled position and a minimum displacement that separates arrival
+  from the old endpoint. Keep the two checked reports and report the observed
+  position beside the requested one. The free-shaft measurement now supports
+  one step at subdivision 1000; loaded axes need their own.
 
-Start with the [shaft measurement plan](prompts/standalone/08_motion_measurement.md)
-before changing the [completion rules](ess_position.md#exact-final-position-completion).
+The [completion rules](ess_position.md#exact-final-position-completion) stay
+exact until the owner chooses.
 
 ### Replacing a move already in progress (N05)
 
@@ -584,9 +588,11 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
 - [ ] Resolve K-01's endpoint/tolerance question through
   [standalone 08](prompts/standalone/08_motion_measurement.md). Exact matching is
   kept (2026-12-04); a one-increment-short missed-RUNNING move stays unconfirmed
-  with its last report visible (native test). Missing: an independent shaft
-  measurement to support a tolerance; the minimum instrument is in the
-  [standalone 08 disposition](reports/2026-12-10_standalone_08_disposition.md).
+  with its last report visible (native test). Measured 15 December 2026 with
+  the [bench camera](reports/2026-12-15_camera_campaign.md#endpoint-offset-e1):
+  the free shaft travels the commanded distance while the report can differ by
+  one step. Open: the owner's choice between exact matching and a one-step
+  tolerance (see K-01 above).
 - [x] Apply the bounded cleanup in [standalone 17](archive/prompts/standalone/17_application_cleanup.md).
   Done 10 December 2026 ([standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md)): blocks 1-6, no behavior change, bench regression
   on image Q PASS. Open items it left:
@@ -643,7 +649,9 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
 The bench is user-identified ESS23-RS20, model word 0x4EEA, firmware word 0x0029.
 This does not establish a universal model/firmware/DIP mapping. Small finite
 positioning, normal/fast stops, selected settings and discovery have recorded
-functional evidence; independent shaft calibration remains absent.
+functional evidence. Since 15 December 2026 a [bench camera](bench_camera.md)
+measures free-shaft angle independently of the drives; no loaded or
+calibrated-torque measurement exists.
 
 - [x] Run the short regression of delivered ESS software on the bench:
   [standalone stage 14](archive/prompts/standalone/14_bench_regression.md), finding Q16.
@@ -857,13 +865,26 @@ functional evidence; independent shaft calibration remains absent.
   stays (about 0.32 s margin)
   ([report](reports/2026-12-15_existing_bench_leftovers.md)). Open: home and
   velocity starts after an enable, other firmware. Owner: this backlog.
-- [ ] Establish algorithm 3, feedback sign/source/scale, arrival precision and
-  actual speed/ramp behavior using correlated independent shaft measurements.
-  Two requested 100-increment moves reported raw delta 99; do not change scale
-  or completion thresholds from that observation alone.
-  [Platform audit](archive/reports/ess_release_25_26_audit_2026-10-05.md).
+- [x] Establish feedback sign/source/scale, arrival precision and actual
+  speed/ramp behavior using correlated independent shaft measurements.
+  Measured 15 December 2026 with the bench camera on free shafts at subdivision
+  1000 ([camera campaign](reports/2026-12-15_camera_campaign.md)): +1000 steps
+  is one counter-clockwise turn facing the shaft (slope 0.9995-1.0004); the
+  reported position follows the shaft at release and enable; the shaft reaches
+  the commanded travel within half a step while the report can differ by one
+  step (the delta 99 of the
+  [platform audit](archive/reports/ess_release_25_26_audit_2026-10-05.md));
+  cruise speed 0.992-0.9998 of the command; the `0x0021` ramp word is the time
+  in ms from standstill to the commanded speed. Scale and completion rules are
+  unchanged. Not established: what raw algorithm 3 means (vendor).
+- [ ] Camera tests stopped at dusk on 15 December 2026; they need only the
+  camera and daylight: velocity-mode ramps (`0x001D`, needed before the
+  ACCELERATION policy), JOG and PV speed, creep and failed stops (HW-14, q05),
+  A11e, start spread of group moves and a soak.
 - [ ] Qualify physical angle/travel equivalence, origins/device clear
-  and loaded mechanisms separately from pure conversions. Direct-positioning
+  and loaded mechanisms separately from pure conversions. Free-shaft angle and
+  travel equivalence and the repeatability of homing methods 33 and 34 (within
+  0.66 degrees) are measured by the camera (15 December 2026). Direct-positioning
   negative targets and signed feedback are bench-verified on firmware `0x0029`
   (3 November 2026); stored segment targets stay open above, and home offsets
   are measured only for method 35 with auxiliary 6 at order 0 (wired bench 10).

@@ -305,8 +305,10 @@ its late-stop matrix was not rerun.
 
 The ACCELERATION policy stays UNSUPPORTED: the ramp word matched the time to
 full speed in these runs, but the fits resolve about 10 ms with 50-150 ms
-sampling and no shaft instrument confirms it. JOG and PV results are in the
-[input-start](ess_input_start.md) and [segments](ess_segments.md#pv-arm-wired-bench-14)
+sampling. The bench camera confirmed the same rule for the position ramp word
+`0x0021` (15 December 2026, [camera campaign](reports/2026-12-15_camera_campaign.md));
+the velocity ramp words `0x001D` have not been measured with it yet.
+JOG and PV results are in the [input-start](ess_input_start.md) and [segments](ess_segments.md#pv-arm-wired-bench-14)
 guides.
 
 ## Limit inputs and soft limits (wired bench 11)

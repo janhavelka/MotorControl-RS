@@ -4,6 +4,10 @@
 
 ### Added
 
+- Bench camera: `scripts/bench_camera.py` records the three shaft angles from
+  a USB camera and compares them with the drives' standstill reports
+  ([guide](docs/bench_camera.md), [campaign](docs/reports/2026-12-15_camera_campaign.md));
+  the analysis is tested without a camera (`test/bench_camera_test.py`).
 - Build-time post-enable wait `MOTORCONTROLRS_ENABLE_WAIT_MS` (100-2000 ms,
   default 1000; `ApplicationOptions::enableWaitMs`) on Arduino and ESP-IDF;
   `version` reports `enable_wait_ms`. Harness case `input-starts --cases E1S`
@@ -177,6 +181,10 @@
 
 ### Fixed
 
+- Input-start trigger: every member's mode and stored words are read before any
+  io or state read. Reading them row by row (since `c31eb41`) left drive 1's
+  pre-edge sample eight reads before the ON in a three-member group, and every
+  wired bench 09 B1 trial ended indeterminate on spacing.
 - Bench harness, from the 15 December runs
   ([report](docs/reports/2026-12-15_existing_bench_leftovers.md)):
   - The wired bench 16 F3 verdict checks the failed-stop member's own interlock

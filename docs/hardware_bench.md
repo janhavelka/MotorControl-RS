@@ -104,6 +104,17 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Camera campaign and input-start fix on image `b3571ab` (15 December 2026,
+[report](reports/2026-12-15_camera_campaign.md)): Arduino image SHA-256
+`080D0374…629D38` is flashed. Camera cases ran on `84db225`; D1-D3 and the
+first regression on `c31eb41` (`D6787680…C2A04681`). Writes: case moves,
+stops, profile and homing-word changes with their restorations, homing runs,
+`position-clear` on drive 4, input function installs and restorations on
+drives 1, 2 and 4. No save or communication write. One interlocked controller
+reset. Ending state: baseline, 573/573 equal; drives 1, 2 and 4 at addresses
+1, 2 and 4, 115200 8N1, enabled, stopped and alarm-free; outputs off; COM13
+closed. Relay totals: relay1 248, relay2 1138.
+
 Existing-bench leftovers on image `84db225` (15 December 2026,
 [report](reports/2026-12-15_existing_bench_leftovers.md)): Arduino image
 SHA-256 `B3077ACA…C2421F`, enable wait 1000 ms, is flashed. The 200 ms

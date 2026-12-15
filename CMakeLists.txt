@@ -227,7 +227,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             # Argument-free host-tool tests, named after test/<name>_test.py.
             foreach(name bench_scenarios bench_switch bench_pt bench_velocity bench_tuning bench_alarms
                          bench_persistence bench_records bench_outputs bench_stress coverage_matrix bench_soak_wired
-                         bench_link bench_multi motion_campaign communication_harness bench_input_starts)
+                         bench_link bench_multi motion_campaign communication_harness bench_input_starts bench_camera)
                 add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/${name}_test.py)
             endforeach()
             add_test(NAME discovery_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/discovery_harness_test.py $<TARGET_FILE:discovery_console_test>)
