@@ -965,9 +965,27 @@ void testGroupMembers() {
     const auto id = arm("x3 relative 400 60 group");
     assert(session().count == 2 && session().members[0].staged && session().members[1].staged);
     assert(app->group.members[0].storedKnown && app->group.members[1].storedKnown);
+    std::size_t onFrame = 0;
+    bench.rising = [&onFrame](uint8_t output) { onFrame = frames.size(); edge(output); };
+    const auto mark = frames.size();
     trigger(id);
+    bench.rising = edge;
     assert(session().rowCount == 4 && session().rows[0].address == 4 && session().rows[1].address == 5);
     assert(!std::strcmp(session().rows[2].row, "M") && !std::strcmp(session().rows[3].row, "M"));
+    // Wired bench 09 B1 on c31eb41: every member's mode and staged words are
+    // read before any io or state read, so only the last row's io and state
+    // reads separate drive 1's state read (its pre-edge sample) from the ON.
+    std::size_t firstIo = onFrame, lastStored = mark, lastState1 = mark;
+    for (std::size_t i = mark; i < onFrame; ++i) {
+        const auto& f = frames[i];
+        if (f.size() < 8 || f[1] != 3) continue;
+        const auto first = word(f, 2);
+        if (first == 0x0040 && firstIo == onFrame) firstIo = i;
+        if (first == 0x0050 || first == 0x0021) lastStored = i;
+        if (first == 0x0006 && f[0] == 1) lastState1 = i;
+    }
+    assert(onFrame > mark && lastStored < firstIo && firstIo < onFrame);
+    assert(onFrame - lastState1 == 3 && word(frames[onFrame - 1], 2) == 0x0006 && frames[onFrame - 1][0] == 2);
     done();
     for (uint8_t i = 0; i < 2; ++i) assert(result(i).outcome == Outcome::ATTRIBUTED && result(i).positionChange == 400);
     assert(!count(isStart) && bench.onCalls == 1);

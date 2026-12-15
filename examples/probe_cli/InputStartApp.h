@@ -1502,9 +1502,14 @@ void decideTrigger(App& a, uint64_t now) {
     }
     v.phase = Probe::InputStartPhase::OBSERVING;
 }
-// One interlock read of the trigger. Per participant, in row order: a member
-// first reads its mode word and the words its input runs, then every
-// participant 0x0040/5 and 0x0006/7, so each member's state read stays its last.
+// One interlock read of the trigger, in two passes. First every member, in row
+// order, reads its mode word and the words its input runs (velocity: the words
+// only). Then every participant, in row order, reads 0x0040/5 and 0x0006/7.
+// Each state read is its row's last, and only later rows' io and state reads
+// separate a member's state read (its pre-edge sample) from the ON. Reading the
+// stored words row by row put eight reads between drive 1's state read and the
+// ON in a three-member group, and its first sample after the ON broke the
+// 2 x poll spacing rule (wired bench 09 B1, image c31eb41, 15 December 2026).
 enum class TriggerReadKind : uint8_t { MODE, STORED, IO, STATE };
 struct TriggerRead {
     uint8_t row = 0;
@@ -1516,33 +1521,34 @@ bool triggerRead(const App& a, uint8_t step, TriggerRead& r) {
     using K = Probe::InputStartKind;
     using R = TriggerReadKind;
     const auto& v = a.inputStart.view;
-    for (uint8_t i = 0; i < v.rowCount; ++i) {
-        R plan[4] = {R::IO, R::STATE, R::IO, R::STATE};
-        uint8_t n = 2;
-        if (v.rows[i].member) {
-            const bool velocity = v.kind == K::VELOCITY;
-            plan[0] = velocity ? R::STORED : R::MODE; plan[1] = velocity ? R::IO : R::STORED;
-            plan[2] = velocity ? R::STATE : R::IO; n = velocity ? 3 : 4;
-        }
+    const bool velocity = v.kind == K::VELOCITY;
+    bool found = false;
+    for (uint8_t i = 0; i < v.rowCount && !found; ++i) {
+        if (!v.rows[i].member) continue;
+        const uint8_t n = velocity ? 1 : 2;
         if (step >= n) { step = static_cast<uint8_t>(step - n); continue; }
-        r.row = i; r.kind = plan[step];
-        const int8_t m = memberIndex(a, v.rows[i].address);
-        const uint8_t record = m < 0 ? 1 : v.members[m].record;
-        switch (r.kind) {
-        case R::MODE:
-            r.first = v.kind == K::PV ? ESS::Registers::PV_TRIGGER_MODE : ESS::Registers::EXTERNAL_POSITION_MODE; r.count = 1; break;
-        case R::STORED:
-            r.first = v.kind == K::POSITION ? ESS::Registers::POSITION_ACCELERATION_TIME :
-                      v.kind == K::VELOCITY ? ESS::Registers::JOG_SPEED :
-                      v.kind == K::SEGMENT ? static_cast<uint16_t>(ESS::Registers::POSITION_SEGMENT_01_PULSES + 6u * (record - 1u)) :
-                      static_cast<uint16_t>(ESS::Registers::SPEED_SEGMENT_01_SPEED + 3u * (record - 1u));
-            r.count = v.kind == K::POSITION || v.kind == K::SEGMENT ? 5 : 3; break;
-        case R::IO: r.first = INPUT_IO_FIRST; r.count = INPUT_IO_WORDS; break;
-        case R::STATE: r.first = ESS::Registers::ERROR_CODE; r.count = ESS::INPUT_START_SAMPLE_WORDS; break;
-        }
-        return true;
+        r.row = i; r.kind = velocity || step ? R::STORED : R::MODE; found = true;
     }
-    return false;
+    for (uint8_t i = 0; i < v.rowCount && !found; ++i) {
+        if (step >= 2) { step = static_cast<uint8_t>(step - 2); continue; }
+        r.row = i; r.kind = step ? R::STATE : R::IO; found = true;
+    }
+    if (!found) return false;
+    const int8_t m = memberIndex(a, v.rows[r.row].address);
+    const uint8_t record = m < 0 ? 1 : v.members[m].record;
+    switch (r.kind) {
+    case R::MODE:
+        r.first = v.kind == K::PV ? ESS::Registers::PV_TRIGGER_MODE : ESS::Registers::EXTERNAL_POSITION_MODE; r.count = 1; break;
+    case R::STORED:
+        r.first = v.kind == K::POSITION ? ESS::Registers::POSITION_ACCELERATION_TIME :
+                  velocity ? ESS::Registers::JOG_SPEED :
+                  v.kind == K::SEGMENT ? static_cast<uint16_t>(ESS::Registers::POSITION_SEGMENT_01_PULSES + 6u * (record - 1u)) :
+                  static_cast<uint16_t>(ESS::Registers::SPEED_SEGMENT_01_SPEED + 3u * (record - 1u));
+        r.count = v.kind == K::POSITION || v.kind == K::SEGMENT ? 5 : 3; break;
+    case R::IO: r.first = INPUT_IO_FIRST; r.count = INPUT_IO_WORDS; break;
+    case R::STATE: r.first = ESS::Registers::ERROR_CODE; r.count = ESS::INPUT_START_SAMPLE_WORDS; break;
+    }
+    return true;
 }
 void serviceInputTrigger(App& a, uint64_t now) {
     using R = TriggerReadKind;
