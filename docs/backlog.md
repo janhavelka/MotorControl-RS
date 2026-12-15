@@ -735,11 +735,14 @@ functional evidence; independent shaft calibration remains absent.
   Wired bench 15 T7 found that the brake edge does not track the lock time
   `0x0107`. Handed to wired bench 16, which did not run it; no later session
   did. Owner: this backlog.
-- [ ] Observe `home 35` completion from an already-homed state. The drive
+- [x] Observe `home 35` completion from an already-homed state. The drive
   clears HOMED for about 13 ms only (Y0 function 3 showed a 12.7 ms off
   pulse), so serial sampling cannot see the new completion (wired bench 06
-  O7, [report](reports/2026-11-19_wired_bench_06_outputs.md)). Handed from 06
-  and 10 to 12, then to 20; none ran it. Owner: this backlog.
+  O7, [report](reports/2026-11-19_wired_bench_06_outputs.md)). Done 15 December
+  2026 (O7h, drive 4, two runs of five homes): Y0 off pulse 12.70-12.74 ms in
+  every home, HOMED set and stationary at 0 after each; the serial terminal is
+  `observation_limit`, so Y0 is the completion witness
+  ([report](reports/2026-12-15_existing_bench_leftovers.md)).
 - [x] Declare the fixture wiring at boot ([wired bench 02](prompts/ess_wired_bench/02_fixture_wiring_declarations.md)).
   Implementation: done. A validated board table (`BoardPins.h`, menuconfig)
   applies at boot, after `useaddr` and to new group members, with visible
@@ -802,12 +805,15 @@ functional evidence; independent shaft calibration remains absent.
   ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)); the position
   ceiling stays 50,000 (its late-stop matrix was not rerun). Raising the ceiling needs a fix or a rerun of the
   late-stop matrix on the new firmware.
-- [ ] Wired bench 16 F3: end the HW-14 creep (a drive still moving after a
+- [x] Wired bench 16 F3: end the HW-14 creep (a drive still moving after a
   failed stop, with no pending operation) by an input stop, X3 = 6, then F1
-  again. Not run: the shared-output interlock has no row for a drive that moves
-  with no pending operation; it needs a named member keyed on the failed stop
-  ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)).
-  Owner: this backlog.
+  again ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)).
+  Done 15 December 2026 on drive 4 with the interlock's failed-stop row S: F1
+  reproduced the creep; in F3 the input stop ON 0.532 s after the failed
+  stop's terminal ended it (RUNNING clear and position held 6-7 ms after the
+  ON, rising 50-55 steps/s before it). A verdict defect (entry row instead of
+  the member's row) was fixed in `124fead`
+  ([report](reports/2026-12-15_existing_bench_leftovers.md)).
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
 - [x] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop. Done 14 December 2026: the witness needs alarm 5 and motion word exactly 28 (wired bench 15 and 16 G1), and an uncertain finite move among the open conflict's causes; a conflict left only by failed stops or other actions is refused `axis_conflict`. The measured order (uncertain move, then a failed `stop fast`) is still admitted. Tests: `testAlarmClearAgainstHistoricalConflict` (failed stop alone, alarm 1, motion 24 and 30 refused), `move_app_test`, `failedStopForRelease`. Bench on image `07b0f65`: the G1 sequence on drive 4 is still admitted after the second fresh read ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
@@ -822,7 +828,8 @@ functional evidence; independent shaft calibration remains absent.
   running-after-TX distributions (missing timing is indeterminate) and G2 PASS
   requires `invalid` before TX with the documented target; F3, R1 restores and
   reads back each drive's profile words before forgetting the snapshot and
-  selecting the next drive.
+  selecting the next drive. Bench 15 December 2026: G1, G2 and R1 (group move
+  first) PASS ([report](reports/2026-12-15_existing_bench_leftovers.md)).
 - [ ] Broadcast trial route and read-only link check (wired bench 19 items 5-6), then B1-B5 and K1 with the owner (multi-drive 07, lost first byte at address 3, fail-safe bias).
 - [ ] Measure the enable settling time (HW-15) beyond one drive's 0.6 s for
   position starts: home and velocity starts, other drives or firmware, an enable
@@ -838,10 +845,13 @@ functional evidence; independent shaft calibration remains absent.
   `version` `enable_wait_ms`. Harness case `input-starts --cases E1S` refuses
   before any write unless the image's wait is at most the smallest delay, then
   sweeps 0.2-1.0 s on drives 2 and 4 (released then enabled, and an enable to
-  an enabled drive). Open: the run on a measurement image (wait 200 ms) and the
-  default decision from it
-  ([report](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
-  Owner: this backlog.
+  an enabled drive). E1S ran 15 December 2026 on a 200 ms image: from released,
+  input-started position moves were ignored up to 588/581 ms after the enable
+  acknowledgement and started from 676/680 ms (drives 2/4); an enable to an
+  enabled drive started at every delay (smallest 368 ms). The 1000 ms default
+  stays (about 0.32 s margin)
+  ([report](reports/2026-12-15_existing_bench_leftovers.md)). Open: home and
+  velocity starts after an enable, other firmware. Owner: this backlog.
 - [ ] Establish algorithm 3, feedback sign/source/scale, arrival precision and
   actual speed/ramp behavior using correlated independent shaft measurements.
   Two requested 100-increment moves reported raw delta 99; do not change scale
@@ -874,12 +884,15 @@ functional evidence; independent shaft calibration remains absent.
   (emulated edges with a bounded position error; no real sensor) and L8. Open
   from it: the dead-man stop (D0) and the home start input (H10) were not run;
   physical switch qualification stays open.
-- [ ] Wired bench 11 on drives 1 and 2: bench step 1's repeats of L1, L3 and
+- [x] Wired bench 11 on drives 1 and 2: bench step 1's repeats of L1, L3 and
   S4 with polls only ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)).
   V-01 PASS on 9 December ([owner session 3](reports/2026-12-09_owner_session_3.md)):
   after a power cycle with no I/O write, X1's stored positive-limit function
-  stopped +4000-step moves at 1600 and 1610 with `LIMIT_INPUT`. Owner: this
-  backlog.
+  stopped +4000-step moves at 1600 and 1610 with `LIMIT_INPUT`. Done 15 December
+  2026: L1, L3 and S4 PASS on drives 1 and 2 (S4 also with `0x0017` = 1), after
+  an evidence-headroom fix (`4d26aeb`). After an L1 stop the drive ignores the
+  first PV trigger (PV6 below)
+  ([report](reports/2026-12-15_existing_bench_leftovers.md)).
 - [x] The shared-output interlock (`bench_records.interlock`) computes missing
   declaration and input-agreement reads at ON time. During an accepted move
   those reads are refused `busy`, so the relay stays off while the move runs on
@@ -1189,7 +1202,10 @@ more drives (now addresses 1, 2 and 4, star wiring).
 
 - [ ] Send the [vendor questions](reports/2026-11-12_broadcast_and_sync_review.md#questions-for-the-vendor):
   address 0 and broadcast, function 7 from standstill, edge-to-motion delay, and
-  I/O assignments at power-up. Owner action.
+  I/O assignments at power-up. Add (15 December 2026): why the first PV
+  trigger (function 13) after a positive-limit input stop does not start, and
+  what clears that state ([report](reports/2026-12-15_existing_bench_leftovers.md)).
+  Owner action.
 - [x] Decide D6 and D7 ([promptset](prompts/ess_multi_drive/README.md#owner-decisions)).
   Approved 12 November. D6 allows the bounded broadcast test. D7 sets the
   broadcast-start admission rule.
@@ -1320,10 +1336,17 @@ more drives (now addresses 1, 2 and 4, star wiring).
   dead-man layouts ended serial, JOG and edge-PV runs. Negative PV words ran in
   reverse at their speed (PV4, [wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)); an edge
   PV run of a -30 rpm record ended at the dead-man lapse on drives 1, 2 and 4
-  (PV3n). Open: a PIN change during a held run (PV2), the p29
-  mixed method (PV5), group PV (PV6), JOG precedence (J4), PV3's second edge
-  after `disarm` (an unarmed function 13 pulse has no named start member in the
-  interlock) and the unreproduced first R5 no-start. Home (12) staging still
+  (PV3n). Group PV (PV6) PASS on 15 December 2026 after its first run's cause
+  was found: after a positive-limit input stop (L1) the drive ignores the
+  first PV level trigger, the next runs; a serial stop, PT starts and a
+  controller reset do not clear it (reproduced 2/2 with drive 2 as control,
+  [report](reports/2026-12-15_existing_bench_leftovers.md)). Open: whether the
+  reverse direction, JOG, speed inputs, a negative-limit stop or a limit press
+  without motion behave the same, and the vendor's explanation; a PIN change
+  during a held run (PV2), the p29 mixed method (PV5), JOG precedence (J4),
+  PV3's second edge after `disarm` (an unarmed function 13 pulse has no named
+  start member in the interlock) and the unreproduced first R5 no-start
+  (after a dead-man stop; not linked to the limit case). Home (12) staging still
   refuses. Function 7
   does not need standalone 02's separate archive-import route. Source inhibition,
   intermediate writes and stop/disarm evidence stay explicit.
@@ -1335,13 +1358,20 @@ more drives (now addresses 1, 2 and 4, star wiring).
   (`armInputStart` and four more) were never defined and stay removed
   (`637d759`). Bench G2 on 10 December: A2 (arm, trigger, +500) and A9
   (disarm cases) PASS through the export on image U.
-- [ ] Wired bench 09 minor items, not run
+- [ ] Wired bench 09 minor items
   ([report](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)):
   A11, the fixed length of p29 method 1 (the drive switched to the staged
   positioning speed, but the velocity route's timed stop came first; it needs a
   pulse earlier than that stop or a longer run under prompt 14's limits);
   `poll-ms 20` with three armed members; trigger widths between 5 and 10 ms
-  (10 ms started 3/3, 5 ms 0/3). Owner: this backlog.
+  (10 ms started 3/3, 5 ms 0/3). Ran 15 December 2026
+  ([report](reports/2026-12-15_existing_bench_leftovers.md)): widths (A3n,
+  drive 4) 6 ms 0/10, 7 ms 0/10, 8 ms 3/10, 9 ms 5/10 single starts, the rest
+  no start; `poll-ms 20` (B1p) is not achievable with three members (median
+  spacing about 27.7 ms, late samples, every start moved). Open: A11e FAIL,
+  travel from the edge [104-105, 203-206] against the staged +100 in 3 of 3;
+  likely following error at the switch sample; missing: the command position
+  or following error at that sample. Owner: this backlog.
 - [ ] Wired bench 14 audit (aud-20261119-171053-5db43c) items left open
   ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md#after-the-audit)):
   tighten the JOG setter's prior-read predicate (F6, speculative); further

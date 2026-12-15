@@ -177,6 +177,15 @@
 
 ### Fixed
 
+- Bench harness, from the 15 December runs
+  ([report](docs/reports/2026-12-15_existing_bench_leftovers.md)):
+  - The wired bench 16 F3 verdict checks the failed-stop member's own interlock
+    row. Before, it checked the entry row, which names the first participant.
+  - Limits trials and soft flows each need 4 MiB and 6000 evidence records
+    left. Input-start trials and unarmed pulses each need 3 MiB and 5000. A
+    series no longer runs out of evidence during its restoration.
+  - The outputs restoration compares each homing field with its own ending
+    from the home window.
 - Input-start port failures: an ON that is not confirmed by a ready view
   showing the output on (also a failed ON whose view shows it on) ends the
   session `trigger_port_failed` with no second ON and expires the members'

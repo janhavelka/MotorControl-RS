@@ -104,6 +104,16 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Existing-bench leftovers on image `84db225` (15 December 2026,
+[report](reports/2026-12-15_existing_bench_leftovers.md)): Arduino image
+SHA-256 `B3077ACA…C2421F`, enable wait 1000 ms, is flashed. The 200 ms
+measurement image (`F17A69D0…2EEA37`) was used for E1S only. Later commits
+change harness and documentation only. Writes: case moves, stops, input
+function installs, record speeds and the restorations on drives 1, 2 and 4.
+No save or communication write. Ending state: baseline, 573/573 equal; drives
+1, 2 and 4 at addresses 1, 2 and 4, 115200 8N1, enabled, stopped and
+alarm-free; outputs off; COM13 closed. Relay totals: relay1 236, relay2 1122.
+
 K1 soak on image `9cc1c77` (14-15 December 2026, [report](reports/2026-12-14_soak_host_stall.md#overnight-soak-on-image-9cc1c77)):
 1776 cases in 4.8 h, ended by evidence headroom, 0 anomalies, no slow write.
 A first start with a mistyped commit was stopped by hand after two cases and
