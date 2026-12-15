@@ -156,7 +156,8 @@ class InputStopTest(unittest.TestCase):
         self.assertEqual(alarms.input_stop_outcome(rows, 150_000), "indeterminate")  # Only reads begun after the ON.
 
     def stop(self, **changes):
-        out = {"interlock": {"row": "S"}, "on_us": 5_000_000, "off_us": 5_200_000, "on_after_terminal_s": 0.52,
+        out = {"interlock": {"row": "L7"}, "member_row": {"address": 4, "row": "S", "decision": "admit"},
+               "on_us": 5_000_000, "off_us": 5_200_000, "on_after_terminal_s": 0.52,
                "stop_fast_after_terminal_s": 1.21, "stop_fast": "completed", "stopped": True, "outcome": "ended"}
         out.update(changes)
         return out
@@ -176,7 +177,10 @@ class InputStopTest(unittest.TestCase):
             self.assertEqual(alarms.f3_verdicts(self.out(self.stop(outcome=outcome)), None)["drive-reported"], "PASS")
         v = alarms.f3_verdicts(self.out(self.stop(outcome="indeterminate")), None)
         self.assertEqual((v["controller-timestamped"], v["drive-reported"]), ("PASS", "indeterminate"))
-        for changes in (dict(interlock={"row": "L4"}), dict(off_us=None), dict(stop_fast_after_terminal_s=2.01)):
+        # The entry row is the first participant's (L7 here); only the member's own row S counts.
+        for changes in (dict(member_row={"address": 4, "row": "L7", "decision": "admit"}),
+                        dict(interlock={"row": "S"}, member_row=None), dict(off_us=None),
+                        dict(stop_fast_after_terminal_s=2.01)):
             self.assertEqual(alarms.f3_verdicts(self.out(self.stop(**changes)), None)["controller-timestamped"], "FAIL",
                              changes)
         v = alarms.f3_verdicts(self.out(self.stop(stopped=False)), None)

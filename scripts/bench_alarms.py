@@ -1663,7 +1663,8 @@ def case_verdicts(run, cid, detail, error):
 
 def f3_verdicts(out: dict, error) -> dict:
     """F3 verdicts. Not reproduced: indeterminate (FAIL on a harness error). Reproduced:
-    controller-timestamped PASS when the interlock admitted the ON (row S), the
+    controller-timestamped PASS when the interlock admitted the ON with the
+    failed-stop member at row S (its participant row, not the entry row), the
     pulse has its own off time and the stop fast went out within 2 s of the
     failed stop's terminal; drive-reported PASS when the outcome is recorded
     (ended, frozen or creeping: either way), the stop fast observed standstill
@@ -1679,7 +1680,9 @@ def f3_verdicts(out: dict, error) -> dict:
         if error:
             reason += "; error: %s" % error
         return {"controller-timestamped": verdict, "drive-reported": verdict, "reason": reason}
-    row = (stop.get("interlock") or {}).get("row")
+    # The entry row names the first participant on admit; F3 needs its own member's row.
+    member = stop.get("member_row") or {}
+    row = member.get("row") if member.get("decision") == "admit" else None
     within = type(stop.get("stop_fast_after_terminal_s")) is float and stop["stop_fast_after_terminal_s"] <= 2.0
     timed = row == "S" and stop.get("on_us") is not None and stop.get("off_us") is not None and within
     recorded = stop.get("outcome") in ("ended", "frozen", "creeping") and stop.get("stopped") is True and x3_ok
