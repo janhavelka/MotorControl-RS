@@ -362,7 +362,9 @@ MotorControlRS::Status revokePositionLimits();
  * configuration and host serial generations and expires after
  * COMMISSIONING_FACTS_MAX_AGE_US; the next parsed `communication begin` takes
  * it before any check, refused or not, and a begin without a valid statement of the
- * same request is refused before TX. Refused while a commissioning lease or a
+ * same request is refused before TX. The begin's write is handed to the runner
+ * only before the statement expires; still queued at the expiry, it ends unsent
+ * (NOT_TRANSMITTED). Refused while a commissioning lease or a
  * discovery scan is held. Local, no traffic. Refusal detail is the
  * Probe::Action; output.reason names a specific cause. */
 MotorControlRS::Status installCommunicationFacts(const Probe::CommunicationFactsCommand& command,
@@ -374,7 +376,8 @@ MotorControlRS::Status revokeCommunicationFacts();
 /** State the facts of one save (wired bench 17), the console `persistence
  * qualification install KIND stationary effects route-back backup TOKEN
  * [complete-backup]`: bound and age-limited like installCommunicationFacts and
- * consumed by the next `persistence begin`. The statement binds the persistence
+ * consumed by the next `persistence begin`, whose save write likewise ends
+ * unsent if still queued when the statement expires. The statement binds the persistence
  * endpoint: the confirmed responding endpoint inside an open communication
  * session, else the selected axis; the begin needs it for the snapshot's
  * endpoint. TOKEN is nonzero, the first 32 bits of the SHA-256 of the harness
@@ -417,7 +420,8 @@ MotorControlRS::Status persistenceSession(const Probe::PersistenceCommand* comma
  * same drive: command.word and command.source must equal the record,
  * command.dipObserved states the operator's observation of SW2-SW5, and the
  * snapshot's identity read, at most COMMISSIONING_FACTS_MAX_AGE_US old, must
- * show `0x0002` equal to the drive's address with another word in `0x0013`.
+ * show `0x0002` equal to the drive's address with another word in `0x0013`,
+ * and the write is handed to the runner only before that read expires.
  * Any other request is refused before bus admission; the write is one attempt,
  * never resent. INSPECT copies the state. *reason names a refusal. */
 MotorControlRS::Status persistenceNode(const Probe::NodeCommand& command, Probe::NodeView& output,

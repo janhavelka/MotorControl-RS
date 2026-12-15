@@ -31,6 +31,13 @@ Probe::FactsValidity factsValidity(const App& a, const Facts& f, uint64_t now, c
     if (now < f.installedUs || now - f.installedUs > Probe::COMMISSIONING_FACTS_MAX_AGE_US) return V::EXPIRED;
     return V::VALID;
 }
+// A write admitted on an age-limited fact is handed to the runner only before
+// that fact expires (wired bench 17 audit): the owner's dispatch check ends a
+// write still queued at the expiry unsent, instead of letting it leave later.
+void capDispatch(Rtu::BusRequest& request, uint64_t expiresUs) {
+    const uint64_t dispatch = request.dispatchDeadlineUs ? request.dispatchDeadlineUs : request.wire.deadlineUs;
+    request.dispatchDeadlineUs = std::min(dispatch, expiresUs);
+}
 template <typename Facts>
 void bindFacts(const App& a, Facts& f, uint64_t now, const MotorControlRS::ReadTarget& target) {
     f.present = true; f.target = target; f.bindingGeneration = a.bindingGeneration;
@@ -96,11 +103,13 @@ Probe::QualificationReply communicationFactsCommand(void*, const Probe::Communic
     inspectCommunicationFacts(out);
     return Probe::QualificationReply(Probe::Action::OK);
 }
-Probe::Action submitCommunication(App& a, uint64_t now) {
+// factsExpiresUs: nonzero for the begin's write, the stated facts' expiry.
+Probe::Action submitCommunication(App& a, uint64_t now, uint64_t factsExpiresUs = 0) {
     ESS::PreparedCommunication work;
     if (!ESS::nextCommunication(a.commissioning, now, work) || work.kind != ESS::ActionWork::TRANSACTION)
         return Probe::Action::INVALID;
-    const auto request = essStepRequest(a, work, work.write ? 6 : 3, work.write ? 1 : work.count);
+    auto request = essStepRequest(a, work, work.write ? 6 : 3, work.write ? 1 : work.count);
+    if (factsExpiresUs) capDispatch(request, factsExpiresUs);
     const auto admitted = a.owner.admitCommissioning(request, a.commissioningLease, now, a.commissioningRequest);
     if (admitted == Rtu::BusAdmission::ACCEPTED) {
         a.commissioningRequestBinding = a.bindingGeneration;
@@ -181,7 +190,8 @@ Probe::Action communication(void* context, const Probe::CommunicationCommand* co
         a.persistenceBaselineKnown = false;
         a.commissioningInvalidated = false; a.commissioningConfirmedGeneration = 0;
         a.commissioningResponseQualified = writeResponseConfirmed;
-        const auto admitted = submitCommunication(a, now); communicationView(a, out); return admitted;
+        const auto admitted = submitCommunication(a, now, facts.installedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US);
+        communicationView(a, out); return admitted;
     }
     if (!a.owner.commissioningOwned()) return Probe::Action::INVALID;
     if (!a.persistenceParentSession || !a.commissioning.operationId) return Probe::Action::INVALID;

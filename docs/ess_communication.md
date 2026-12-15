@@ -131,7 +131,9 @@ for an address and refused for baud or format. The statement binds the selected
 target, its binding, configuration and host serial generations (recovery and
 `useaddr` advance the binding) and expires after 60 s. A parsed `begin` takes
 it before any check, refused or not; a begin without a valid statement of the same request is
-refused `unavailable` before TX. Statements are refused while a commissioning
+refused `unavailable` before TX. The begin's write is handed to the runner only
+before the statement expires; still queued at the expiry, it ends unsent
+(`not_transmitted`) and is not resent. Statements are refused while a commissioning
 lease or a discovery scan is held. The programmatic API is
 `installCommunicationFacts`, `inspectCommunicationFacts` and
 `revokeCommunicationFacts` ([ProbeApp.h](../examples/probe_cli/ProbeApp.h)).

@@ -527,6 +527,23 @@ void handoffLostSaveReplyAndReturn() {
 }
 // Audit F1 (item 8, D7): the node route back takes only the recorded S1 word
 // of the same drive, the stated DIP observation and a fresh identity read.
+// Wired bench 17 audit: a save admitted just inside the facts' 60 s age is
+// handed to the runner only before they expire. Still queued at the expiry,
+// the owner's dispatch check ends it unsent; nothing is resent.
+void saveNotDispatchedAfterFactsExpire() {
+    fresh(); baseline(); assert(qualify().result == Probe::Action::OK);
+    app->persistencePrerequisites.maxAgeUs = 0; // Observation age off: only the facts' age applies.
+    const auto expires = app->persistenceFacts.installedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US;
+    // Advance the sample clock without a service turn (loop() idles about 1 ms).
+    const auto until = [](uint64_t at) { advanceHardware(hardware.time + (at - uart.sample())); };
+    until(expires - 100);
+    const auto writes = hardware.writes;
+    assert(command(Kind::BEGIN) == Probe::Action::OK && app->persistenceRequest.owner); // Valid at begin.
+    until(expires); pump();
+    assert(hardware.writes == writes && !app->persistenceRequest.owner && !inspect().pending);
+    assert(app->persistence.execution == MotorControlRS::ActionExecution::NOT_TRANSMITTED && !app->persistence.effects);
+    assert(command(Kind::FINISH) == Probe::Action::OK && !app->owner.commissioningOwned() && hardware.writes == writes);
+}
 Probe::QualificationReply node(Probe::NodeCommandKind kind, uint16_t word = 0, uint32_t source = 0, bool dip = true) {
     Probe::NodeCommand c; c.kind = kind; c.word = word; c.source = source; c.dipObserved = dip;
     Probe::NodeView view; return host(app).persistenceNode(app, c, view);
@@ -632,5 +649,5 @@ int main() {
     failedHostSetupRepairNeedsFreshBaseline();
     readOnlySnapshotAndInvocationBudget();
     factsConsumedByAnyBegin(); saveFactsBoundToEndpoint(); communicationToPersistenceHandoff();
-    handoffLostSaveReplyAndReturn(); nodeRestoreD2(); nodeRestoreRefusals(); refusedRestoreKeepsPreviousResult();
+    handoffLostSaveReplyAndReturn(); saveNotDispatchedAfterFactsExpire(); nodeRestoreD2(); nodeRestoreRefusals(); refusedRestoreKeepsPreviousResult();
 }

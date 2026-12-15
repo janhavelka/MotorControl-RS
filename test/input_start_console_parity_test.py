@@ -51,7 +51,7 @@ for row in rows:
                           lambda r, i=index: r["session"]["members"][i]["result"].update(change_end_us=0),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(execution="not_observed"),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(start="unconfirmed"),
-                          lambda r, i=index: r["session"]["members"][i]["result"].update(position_change=999)]
+                          lambda r, i=index: r["session"]["members"][i]["result"].update(completed_change=999)]
         if result["outcome"] == "indeterminate":
             mutations += [lambda r, i=index: r["session"]["members"][i]["result"].update(missing=[]),
                           lambda r, i=index: r["session"]["members"][i]["result"].update(state="succeeded")]

@@ -284,10 +284,11 @@ void collisionExactRestore() {
     E::DriverRequest r; r.group=E::DriverGroup::COLLISION; r.configurationGeneration=17; r.fields=1; r.tuningValues[0]=0;
     auto p=prerequisites(r); p.previous=changed;
     reject(r,p); // Outside 200..4000 without the restore.
-    p.exactRestore=true; p.restoreSource=baseline;
+    p.exactRestore=true; p.restoreSource=baseline; p.restoreSourceId=baseline.operationId;
     E::DriverContext c; assert(E::prepareTuningSettings(c,target(),12,r,p,200,9000));
     assert(work(c).reg==E::Registers::COLLISION_THRESHOLD_0122&&work(c).value==0);
-    auto q=p; q.restoreSource=collisionRead(14,200,0); reject(r,q); // A source holding another word.
+    auto q=p; q.restoreSource=collisionRead(14,200,0); q.restoreSourceId=14; reject(r,q); // A source holding another word.
+    q=p; q.restoreSourceId=14; reject(r,q); // Audit F6: not the named read.
     q=p; q.restoreSource=snapshot(E::DriverGroup::FILTERS); reject(r,q); // Another group.
     auto two=r; two.fields=3; q=p; q.qualifiedTuning=two; q.tuningEffectsQualifiedFields=3; reject(two,q);
 }

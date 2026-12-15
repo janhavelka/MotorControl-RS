@@ -269,9 +269,14 @@ struct DriverPrerequisites {
      * (control slots 2..6), a prior-read algorithm word equal to the source's.
      * The source's raw words must match its retained frames. Which values an
      * application restores (for example only algorithm 3, a deviation
-     * threshold above 4000 only after its opt-in call) is its own policy. */
+     * threshold above 4000 only after its opt-in call) is its own policy.
+     * restoreSourceId names the read the application chose (wired bench 15
+     * audit F6): nonzero and equal to restoreSource.operationId. Each source
+     * step needs attempted <= earliest <= latest <= now; no age limit applies,
+     * since the source predates the writes it undoes. */
     bool exactRestore = false;
     DriverObservation restoreSource;
+    uint32_t restoreSourceId = 0;
 };
 /** Each selected field's exact progress. Active/persistence remain unknown:
  * checked echo and matching readback do not document activation or rollback. */

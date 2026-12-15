@@ -223,6 +223,8 @@ struct InputStartContext {
     uint64_t furtherStartUs = 0;
     bool settledAfterCompletion = false; ///< Position or speed changed after the completion without RUNNING.
     uint64_t settledUs = 0;
+    bool arrived = false;   ///< IN_POSITION in the completion sample or a later stopped one.
+    uint64_t arrivedUs = 0; ///< Request start of the first such sample.
     bool stopRequested = false, stoppedAfterStop = false;
     uint32_t stopId = 0;
     uint64_t stopUs = 0;
@@ -252,6 +254,18 @@ struct InputStartResult {
     uint32_t stopId = 0;
     bool positionKnown = false, expectedKnown = false, positionMatches = false;
     int64_t positionChange = 0, expectedChange = 0;
+    /** The completion (wired bench 13 F7): the first stopped sample after the
+     * change, its reply end and its position change from the baseline;
+     * positionMatches compares that change, positionChange the latest sample's.
+     * arrived: the drive's IN_POSITION bit (ARRIVED) in the completion sample or
+     * a later stopped one, first at arrivedUs (request start); evidence only,
+     * never a completion rule here. settled: the position or speed word changed
+     * after the completion without RUNNING, first at settledUs (further is then
+     * NOT_EXCLUDED). */
+    uint64_t completedUs = 0;
+    int64_t completedChange = 0;
+    bool arrived = false, settled = false;
+    uint64_t arrivedUs = 0, settledUs = 0;
     /** Bracket of the latest consumed sample (positionChange is from it): its
      * request start and reply end. A host path guard compares the position
      * with an expected path at these controller times (wired bench 13). */

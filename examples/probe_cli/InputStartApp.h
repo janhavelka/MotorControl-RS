@@ -873,7 +873,7 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
     }
     uint32_t stageId = 0;
     if (!r.group) {
-        const auto staged = startSelectedStage(a, r.members[0].move, stageId);
+        const auto staged = startSelectedStage(a, r.members[0].move, stageId, false); // Core defaults (wired bench 16).
         if (staged != Probe::Action::OK)
             return refuseInputStart(a, staged, a.settingsRefusal.reason ? a.settingsRefusal.reason : "stage_refused", r.members[0].address);
     }
@@ -1233,6 +1233,32 @@ const char* selectorRowProblem(const Probe::InputStartRow& row, const Probe::Inp
         return "member layout changed since arming";
     return nullptr;
 }
+// Audit A2-F2 and wired bench 13 F2: a member's mode word and the words its input
+// runs, read at the trigger, against the armed facts. D14 ownership excludes
+// host writes to a reserved drive, not a drive restart, which reloads stored
+// values without host traffic. Null when unchanged.
+const char* storedRowProblem(const App& a, const Probe::InputStartRow& row, uint8_t memberIndex) {
+    using K = Probe::InputStartKind;
+    const auto& s = a.inputStart;
+    const auto& mv = s.view.members[memberIndex];
+    if ((s.view.kind == K::POSITION || s.view.kind == K::SEGMENT) && row.mode != mv.positionMode)
+        return "member position mode changed since arming";
+    if (s.view.kind == K::PV && row.mode != s.members[memberIndex].prerequisites.pvTriggerMode)
+        return "member PV trigger mode changed since arming";
+    uint16_t armed[5] = {};
+    std::size_t count = 3;
+    if (s.view.kind == K::POSITION || s.view.kind == K::VELOCITY) std::memcpy(armed, mv.stagedWords, sizeof(armed));
+    if (s.view.kind == K::PV) std::memcpy(armed, mv.recordWords, sizeof(armed));
+    if (s.view.kind == K::POSITION) count = 5;
+    if (s.view.kind == K::SEGMENT) { // Armed order: speed, acceleration, deceleration, pulse pair.
+        const uint16_t wire[5] = {mv.recordWords[3], mv.recordWords[4], mv.recordWords[0], mv.recordWords[1], mv.recordWords[2]};
+        std::memcpy(armed, wire, sizeof(armed)); count = 5;
+    }
+    if (std::memcmp(row.stored, armed, count * sizeof(uint16_t)))
+        return s.view.kind == K::POSITION ? "member staged words changed since arming" :
+               s.view.kind == K::VELOCITY ? "member JOG words changed since arming" : "member record words changed since arming";
+    return nullptr;
+}
 void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64_t now, uint8_t memberIndex) {
     const auto set = [&](const char* name, bool admit, const char* reason) {
         row.row[0] = name[0]; row.row[1] = name[1]; row.row[2] = 0; row.admit = admit; row.reason = reason;
@@ -1241,7 +1267,9 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
     if (!row.ioKnown || !row.stateKnown) { set("L1", false, std::strcmp(row.reason, "silent") ? "unreadable" : "silent"); return; }
     row.ioAgeUs = static_cast<uint32_t>(std::min<uint64_t>(now - std::min(now, row.ioStartedUs), UINT32_MAX));
     row.stateAgeUs = static_cast<uint32_t>(std::min<uint64_t>(now - std::min(now, row.stateStartedUs), UINT32_MAX));
-    if (row.ioAgeUs > limit || row.stateAgeUs > limit) { set("L1", false, "read older than 1000 ms"); return; }
+    if (row.member && !row.storedKnown) { set("L1", false, "member stored words not read"); return; }
+    row.storedAgeUs = row.member ? static_cast<uint32_t>(std::min<uint64_t>(now - std::min(now, row.storedStartedUs), UINT32_MAX)) : 0;
+    if (row.ioAgeUs > limit || row.stateAgeUs > limit || row.storedAgeUs > limit) { set("L1", false, "read older than 1000 ms"); return; }
     for (uint8_t i = 1; i < 5; ++i) if (row.io[i] > 17) { set("L1", false, "input function outside 0..17"); return; }
     if (row.io[0] > 0xF) { set("L1", false, "input polarity bits unknown"); return; }
     if (row.state[0] || (row.state[1] & static_cast<uint16_t>(ESS::MotionStatusBit::ALARM))) { set("L2", false, "alarm"); return; }
@@ -1263,6 +1291,7 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         if ((row.state[2] ^ prerequisites.stopInputActiveLow) & prerequisites.stopInputMask & 15u) {
             set("L4", false, "member stop input active"); return;
         }
+        if (const char* problem = storedRowProblem(a, row, memberIndex)) { set("L4", false, problem); return; }
         if (s.view.kind == Probe::InputStartKind::VELOCITY || s.view.kind == Probe::InputStartKind::PV) {
             // Velocity or PV member: its function, layout and selector levels, and the read it armed on.
             if (function != mv.function || polarity != mv.polarity) { set("L4", false, "member assignment changed since arming"); return; }
@@ -1468,26 +1497,73 @@ void decideTrigger(App& a, uint64_t now) {
     for (uint8_t i = 0; i < v.rowCount; ++i) {
         v.rows[i].ioAgeUs = static_cast<uint32_t>(std::min<uint64_t>(v.onUs - std::min(v.onUs, v.rows[i].ioStartedUs), UINT32_MAX));
         v.rows[i].stateAgeUs = static_cast<uint32_t>(std::min<uint64_t>(v.onUs - std::min(v.onUs, v.rows[i].stateStartedUs), UINT32_MAX));
+        if (v.rows[i].member)
+            v.rows[i].storedAgeUs = static_cast<uint32_t>(std::min<uint64_t>(v.onUs - std::min(v.onUs, v.rows[i].storedStartedUs), UINT32_MAX));
     }
     v.phase = Probe::InputStartPhase::OBSERVING;
 }
+// One interlock read of the trigger. Per participant, in row order: a member
+// first reads its mode word and the words its input runs, then every
+// participant 0x0040/5 and 0x0006/7, so each member's state read stays its last.
+enum class TriggerReadKind : uint8_t { MODE, STORED, IO, STATE };
+struct TriggerRead {
+    uint8_t row = 0;
+    TriggerReadKind kind = TriggerReadKind::IO;
+    uint16_t first = 0, count = 0;
+};
+// The read at `step`; false past the last.
+bool triggerRead(const App& a, uint8_t step, TriggerRead& r) {
+    using K = Probe::InputStartKind;
+    using R = TriggerReadKind;
+    const auto& v = a.inputStart.view;
+    for (uint8_t i = 0; i < v.rowCount; ++i) {
+        R plan[4] = {R::IO, R::STATE, R::IO, R::STATE};
+        uint8_t n = 2;
+        if (v.rows[i].member) {
+            const bool velocity = v.kind == K::VELOCITY;
+            plan[0] = velocity ? R::STORED : R::MODE; plan[1] = velocity ? R::IO : R::STORED;
+            plan[2] = velocity ? R::STATE : R::IO; n = velocity ? 3 : 4;
+        }
+        if (step >= n) { step = static_cast<uint8_t>(step - n); continue; }
+        r.row = i; r.kind = plan[step];
+        const int8_t m = memberIndex(a, v.rows[i].address);
+        const uint8_t record = m < 0 ? 1 : v.members[m].record;
+        switch (r.kind) {
+        case R::MODE:
+            r.first = v.kind == K::PV ? ESS::Registers::PV_TRIGGER_MODE : ESS::Registers::EXTERNAL_POSITION_MODE; r.count = 1; break;
+        case R::STORED:
+            r.first = v.kind == K::POSITION ? ESS::Registers::POSITION_ACCELERATION_TIME :
+                      v.kind == K::VELOCITY ? ESS::Registers::JOG_SPEED :
+                      v.kind == K::SEGMENT ? static_cast<uint16_t>(ESS::Registers::POSITION_SEGMENT_01_PULSES + 6u * (record - 1u)) :
+                      static_cast<uint16_t>(ESS::Registers::SPEED_SEGMENT_01_SPEED + 3u * (record - 1u));
+            r.count = v.kind == K::POSITION || v.kind == K::SEGMENT ? 5 : 3; break;
+        case R::IO: r.first = INPUT_IO_FIRST; r.count = INPUT_IO_WORDS; break;
+        case R::STATE: r.first = ESS::Registers::ERROR_CODE; r.count = ESS::INPUT_START_SAMPLE_WORDS; break;
+        }
+        return true;
+    }
+    return false;
+}
 void serviceInputTrigger(App& a, uint64_t now) {
+    using R = TriggerReadKind;
     auto& s = a.inputStart;
     auto& v = s.view;
     for (uint8_t i = 0; i < v.count; ++i) if (s.members[i].sample.owner) return; // Own samples settle first.
+    TriggerRead read;
     if (s.triggerRequest.owner) {
         const auto* result = a.owner.result(s.triggerRequest);
         if (!result) return;
-        auto& row = v.rows[s.step / 2];
-        const bool io = s.step % 2 == 0;
+        triggerRead(a, s.step, read);
+        auto& row = v.rows[read.row];
         uint16_t words[7] = {};
         std::size_t count = 0;
         const auto& t = result->transport;
         const bool ok = result->outcome == Rtu::Outcome::SUCCESS && t.reason == Rtu::Reason::FRAME &&
-            ESS::parseRegisters(result->raw, t.rxLength, row.address, io ? INPUT_IO_WORDS : ESS::INPUT_START_SAMPLE_WORDS,
-                words, 7, count).isOk();
-        if (ok && io) { std::memcpy(row.io, words, sizeof(row.io)); row.ioKnown = true; }
-        if (ok && !io) {
+            ESS::parseRegisters(result->raw, t.rxLength, row.address, read.count, words, 7, count).isOk();
+        if (ok && read.kind == R::MODE) row.mode = words[0];
+        if (ok && read.kind == R::STORED) { std::memcpy(row.stored, words, read.count * sizeof(uint16_t)); row.storedKnown = true; }
+        if (ok && read.kind == R::IO) { std::memcpy(row.io, words, sizeof(row.io)); row.ioKnown = true; }
+        if (ok && read.kind == R::STATE) {
             std::memcpy(row.state, words, sizeof(row.state)); row.stateKnown = true;
             row.stateReplyUs = t.closureQualified ? t.closureLatestUs : now;
         }
@@ -1501,16 +1577,15 @@ void serviceInputTrigger(App& a, uint64_t now) {
         }
         ++s.step;
     }
-    if (s.step >= 2 * s.participantCount) { decideTrigger(a, now); return; }
-    if (a.owner.needsRecovery() || uart.needsRecovery()) { refuseTrigger(a, "L1", v.rows[s.step / 2].address, "unreadable"); return; }
-    auto& row = v.rows[s.step / 2];
-    const bool io = s.step % 2 == 0;
-    const auto admitted = admitInputRead(a, s.triggerRequest, s.triggerTx, row.address, io ? INPUT_IO_FIRST : ESS::Registers::ERROR_CODE,
-        io ? INPUT_IO_WORDS : ESS::INPUT_START_SAMPLE_WORDS, now);
+    if (!triggerRead(a, s.step, read)) { decideTrigger(a, now); return; }
+    auto& row = v.rows[read.row];
+    if (a.owner.needsRecovery() || uart.needsRecovery()) { refuseTrigger(a, "L1", row.address, "unreadable"); return; }
+    const auto admitted = admitInputRead(a, s.triggerRequest, s.triggerTx, row.address, read.first, read.count, now);
     if (admitted == Probe::Action::QUEUE_FULL || admitted == Probe::Action::RESULTS_FULL) return;
     if (admitted != Probe::Action::OK) { refuseTrigger(a, "L1", row.address, "interlock read not admitted"); return; }
-    if (io) { row.ioStartedUs = now; row.ioOperationId = s.step + 1u; }
-    else { row.stateStartedUs = now; row.stateOperationId = s.step + 1u; }
+    if (read.kind == R::MODE || (read.kind == R::STORED && v.kind == Probe::InputStartKind::VELOCITY)) row.storedStartedUs = now;
+    if (read.kind == R::IO) { row.ioStartedUs = now; row.ioOperationId = s.step + 1u; }
+    if (read.kind == R::STATE) { row.stateStartedUs = now; row.stateOperationId = s.step + 1u; }
 }
 void serviceInputStart(App& a, uint64_t now) {
     auto& s = a.inputStart;

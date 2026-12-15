@@ -199,7 +199,9 @@ void cancelPositionStages(App& a, uint8_t address, uint64_t now) {
 }
 // Selected axis: the same readiness and preparation as an ordinary move, then the
 // stage. The prepared context stays in App scratch storage, never on the stack.
-Probe::Action startSelectedStage(App& a, const MotorControlRS::MoveRequest& supplied, uint32_t& operationId) {
+// installedLimits is false for an input-started stage, which keeps the core defaults.
+Probe::Action startSelectedStage(App& a, const MotorControlRS::MoveRequest& supplied, uint32_t& operationId,
+                                 bool installedLimits) {
     using namespace MotorControlRS;
     const uint8_t address = a.axis.target.address;
     a.settingsRefusal = Probe::SettingsRefusal();
@@ -219,7 +221,7 @@ Probe::Action startSelectedStage(App& a, const MotorControlRS::MoveRequest& supp
     const uint64_t now = uart.sample();
     if (enableSettling(a, address, now)) return Probe::Action::BUSY;
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
-    const auto prepared = prepareSelectedMove(a, supplied, now, deadline, a.stagePrepared);
+    const auto prepared = prepareSelectedMove(a, supplied, now, deadline, a.stagePrepared, installedLimits);
     if (prepared != Probe::Action::OK) return prepared;
     ESS::PreparedMove work;
     if (!ESS::nextMove(a.stagePrepared, now, work)) return Probe::Action::INVALID;

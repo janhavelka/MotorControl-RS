@@ -3003,9 +3003,16 @@ class Console:
             if result["effect"] == "velocity_run":
                 require(result["completion"] != "finite_stopped" and result.get("expected_known") is False,
                         "velocity reported as a finite move")
+            # Wired bench 13 F7: the match is judged at the completion (the first
+            # stopped sample); position_change is the latest sample's.
+            if "completed_change" in result:
+                require(all(integer(result.get(k)) for k in ("completed_us", "arrived_us", "settled_us")) and
+                        type(result["completed_change"]) is int and type(result.get("arrived")) is bool and
+                        type(result.get("settled")) is bool, "invalid completion evidence")
             if result.get("position_matches"):
                 require(result.get("expected_known") is True and result["completion"] != "not_observed" and
-                        result.get("position_change") == result.get("expected_change"), "position match not shown")
+                        result.get("completed_change", result.get("position_change")) == result.get("expected_change"),
+                        "position match not shown")
             spacing = result.get("spacing_us")
             require(isinstance(spacing, dict) and all(integer(spacing.get(k)) for k in ("min", "median", "max", "count")) and
                     (not spacing["count"] or spacing["min"] <= spacing["median"] <= spacing["max"]), "invalid spacing")

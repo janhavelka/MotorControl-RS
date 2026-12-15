@@ -1474,14 +1474,16 @@ bool inputStartResult(char* out, std::size_t size, std::size_t& used, const Ess:
     for (std::size_t bit = 0; fits && bit < sizeof(INPUT_START_MISSING_NAMES) / sizeof(INPUT_START_MISSING_NAMES[0]); ++bit)
         if (r.missing & (1u << bit)) { fits = append(out, size, used, first ? "\"%s\"" : ",\"%s\"", INPUT_START_MISSING_NAMES[bit]); first = false; }
     return fits && append(out, size, used,
-        "],\"source_commanded\":%s,\"source_active\":%s,\"input_observed\":%s,\"stop_input_observed\":%s,\"stop_input_us\":%llu,\"on_us\":%llu,\"off_us\":%llu,\"change_observed\":%s,\"running_observed\":%s,\"change_start_us\":%llu,\"change_end_us\":%llu,\"stop_requested\":%s,\"stopped_after_stop\":%s,\"stop_id\":%lu,\"position_known\":%s,\"position_change\":%lld,\"last_request_us\":%llu,\"last_reply_us\":%llu,\"expected_known\":%s,\"expected_change\":%lld,\"position_matches\":%s,\"samples\":%lu,\"lost_samples\":%lu,\"late_samples\":%lu,\"spacing_us\":{\"min\":%lu,\"median\":%lu,\"max\":%lu,\"count\":%lu},\"code\":\"%s\",\"detail\":%ld}",
+        "],\"source_commanded\":%s,\"source_active\":%s,\"input_observed\":%s,\"stop_input_observed\":%s,\"stop_input_us\":%llu,\"on_us\":%llu,\"off_us\":%llu,\"change_observed\":%s,\"running_observed\":%s,\"change_start_us\":%llu,\"change_end_us\":%llu,\"stop_requested\":%s,\"stopped_after_stop\":%s,\"stop_id\":%lu,\"position_known\":%s,\"position_change\":%lld,\"last_request_us\":%llu,\"last_reply_us\":%llu,\"expected_known\":%s,\"expected_change\":%lld,\"position_matches\":%s,\"completed_us\":%llu,\"completed_change\":%lld,\"arrived\":%s,\"arrived_us\":%llu,\"settled\":%s,\"settled_us\":%llu,\"samples\":%lu,\"lost_samples\":%lu,\"late_samples\":%lu,\"spacing_us\":{\"min\":%lu,\"median\":%lu,\"max\":%lu,\"count\":%lu},\"code\":\"%s\",\"detail\":%ld}",
         boolean(r.sourceCommanded), boolean(r.sourceActive), boolean(r.inputObserved), boolean(r.stopInputObserved),
         static_cast<unsigned long long>(r.stopInputUs), static_cast<unsigned long long>(r.onUs), static_cast<unsigned long long>(r.offUs), boolean(r.changeObserved),
         boolean(r.runningObserved), static_cast<unsigned long long>(r.changeStartUs), static_cast<unsigned long long>(r.changeEndUs),
         boolean(r.stopRequested), boolean(r.stoppedAfterStop), static_cast<unsigned long>(r.stopId), boolean(r.positionKnown),
         static_cast<long long>(r.positionChange), static_cast<unsigned long long>(r.lastRequestUs),
         static_cast<unsigned long long>(r.lastReplyEndUs), boolean(r.expectedKnown), static_cast<long long>(r.expectedChange),
-        boolean(r.positionMatches), static_cast<unsigned long>(r.samples), static_cast<unsigned long>(r.lostSamples),
+        boolean(r.positionMatches), static_cast<unsigned long long>(r.completedUs), static_cast<long long>(r.completedChange),
+        boolean(r.arrived), static_cast<unsigned long long>(r.arrivedUs), boolean(r.settled), static_cast<unsigned long long>(r.settledUs),
+        static_cast<unsigned long>(r.samples), static_cast<unsigned long>(r.lostSamples),
         static_cast<unsigned long>(r.lateSamples), static_cast<unsigned long>(r.spacingMinUs), static_cast<unsigned long>(r.spacingMedianUs),
         static_cast<unsigned long>(r.spacingMaxUs), static_cast<unsigned long>(r.spacingCount), Core::errToString(r.status.code),
         static_cast<long>(r.status.detail));
@@ -1531,9 +1533,13 @@ void Console::inputStart(uint32_t id, const char* command, const InputStartComma
             "%s{\"address\":%u,\"member\":%s,\"row\":\"%s\",\"admit\":%s,\"reason\":\"%s\",\"io_known\":%s,\"state_known\":%s",
             i ? "," : "", row.address, boolean(row.member), row.row, boolean(row.admit), row.reason, boolean(row.ioKnown), boolean(row.stateKnown)) &&
             words(output_, sizeof(output_), used, "io", row.io, 5) && words(output_, sizeof(output_), used, "state", row.state, 7) &&
-            append(output_, sizeof(output_), used, ",\"io_started_us\":%llu,\"state_started_us\":%llu,\"state_reply_us\":%llu,\"io_age_us\":%lu,\"state_age_us\":%lu}",
+            append(output_, sizeof(output_), used, ",\"io_started_us\":%llu,\"state_started_us\":%llu,\"state_reply_us\":%llu,\"io_age_us\":%lu,\"state_age_us\":%lu",
                 static_cast<unsigned long long>(row.ioStartedUs), static_cast<unsigned long long>(row.stateStartedUs),
-                static_cast<unsigned long long>(row.stateReplyUs), static_cast<unsigned long>(row.ioAgeUs), static_cast<unsigned long>(row.stateAgeUs));
+                static_cast<unsigned long long>(row.stateReplyUs), static_cast<unsigned long>(row.ioAgeUs), static_cast<unsigned long>(row.stateAgeUs)) &&
+            append(output_, sizeof(output_), used, ",\"stored_known\":%s,\"mode\":%u", boolean(row.storedKnown), row.mode) &&
+            words(output_, sizeof(output_), used, "stored", row.stored, 5) &&
+            append(output_, sizeof(output_), used, ",\"stored_started_us\":%llu,\"stored_age_us\":%lu}",
+                static_cast<unsigned long long>(row.storedStartedUs), static_cast<unsigned long>(row.storedAgeUs));
     }
     fits = fits && append(output_, sizeof(output_), used,
         "]},\"capacity\":{\"debug_overwrites\":%lu,\"aux1_overwrites\":%lu,\"stop_service_delay_max_us\":%llu},\"members\":[",

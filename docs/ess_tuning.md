@@ -227,7 +227,8 @@ Every row also admits the D7 exact restore: the same field's word of the pinned
 read, the first complete checked read of that group on that drive in this host
 serial session, whatever its range (the bench's collision 0/0); a deviation
 threshold above 4000 still needs the D6 call. The core
-checks the source (`DriverPrerequisites::exactRestore`, `restoreSource`); the
+checks the source (`DriverPrerequisites::exactRestore`, `restoreSource`,
+`restoreSourceId` naming the pin's read); the
 update terminal names it (`exact_restore_source`). `tuning candidates check
 GROUP FIELD VALUE` runs the admission without a frame. Each group keeps pins
 for four drives per host serial session; a drive whose read found every slot

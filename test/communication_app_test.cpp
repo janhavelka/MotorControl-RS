@@ -396,6 +396,22 @@ void confirmationWaitsForRecoveryQuarantine() {
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
 
+// Wired bench 17 audit: a begin admitted just inside the facts' 60 s age is
+// handed to the runner only before they expire; still queued at the expiry,
+// its write ends unsent and the session finishes without a write.
+void beginNotDispatchedAfterFactsExpire() {
+    fresh(); configuration(); qualify(baudRequest());
+    const auto expires = app->communicationFacts.installedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US;
+    // Advance the sample clock without a service turn (loop() idles about 1 ms).
+    const auto until = [](uint64_t at) { advanceHardware(hardware.time + (at - uart.sample())); };
+    until(expires - 100);
+    const auto writes = hardware.writes; const auto serial = app->serial.generation;
+    assert(command(Kind::BEGIN) == Probe::Action::OK && app->commissioningRequest.owner); // Valid at begin.
+    until(expires); pump();
+    assert(hardware.writes == writes && !app->commissioningRequest.owner && app->serial.generation == serial);
+    assert(!app->commissioning.effects && app->commissioning.execution == MotorControlRS::ActionExecution::NOT_TRANSMITTED);
+    assert(command(Kind::FINISH) == Probe::Action::OK && !app->owner.commissioningOwned() && hardware.writes == writes);
+}
 // Wired bench 17 item 1: one exact stated request, bound and age-limited,
 // consumed by one begin; nothing is inferred from a register.
 void statedFactsBindingAndConsumption() {
@@ -463,5 +479,5 @@ int main() {
     recoveryExcludesUnharvestedConfirmation();
     unchangedHostSelectionPreservesConfirmation();
     confirmationWaitsForRecoveryQuarantine();
-    statedFactsBindingAndConsumption(); factsConsumedByAnyBegin();
+    statedFactsBindingAndConsumption(); factsConsumedByAnyBegin(); beginNotDispatchedAfterFactsExpire();
 }

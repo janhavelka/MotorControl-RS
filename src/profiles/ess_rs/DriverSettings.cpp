@@ -407,8 +407,9 @@ Status validateModelAndEffects(const ReadTarget& target, const DriverRequest& re
 }
 // D7 exact restore: one field, equal to the same field of a complete checked
 // read of the same group and drive, whose raw words match its retained frames.
+// The source is the read the caller named and closed before this call.
 Status validateExactRestore(const ReadTarget& target, const DriverRequest& request,
-                            const DriverPrerequisites& prerequisites) {
+                            const DriverPrerequisites& prerequisites, uint64_t nowUs) {
     const DriverObservation& source = prerequisites.restoreSource;
     const bool group = request.group == DriverGroup::CONTROL_SETTINGS || isTuningGroup(request.group);
     uint8_t slot = DRIVER_FIELD_COUNT;
@@ -419,6 +420,13 @@ Status validateExactRestore(const ReadTarget& target, const DriverRequest& reque
     if (!source.operationId || source.group != request.group || source.target.id != target.id ||
         source.target.address != target.address)
         return invalid(DriverError::RESTORE_SOURCE_REQUIRED, "exact restore needs a checked read of the same group and drive");
+    if (source.operationId != prerequisites.restoreSourceId)
+        return invalid(DriverError::RESTORE_SOURCE_REQUIRED, "exact restore source is not the named read");
+    for (uint8_t i = 0; i < readSteps(source.group); ++i) {
+        const DriverEvidence& e = source.provenance[i];
+        if (e.attemptedUs > e.earliestUs || e.earliestUs > e.latestUs || e.latestUs > nowUs)
+            return invalid(DriverError::RESTORE_SOURCE_REQUIRED, "exact restore source timing is malformed or later than now");
+    }
     DriverObservation checked;
     if (!decode(source.provenance, source.target, source.group, checked) ||
         std::memcmp(checked.raw, source.raw, sizeof(checked.raw)))
@@ -750,7 +758,7 @@ Status prepareDriverSettings(DriverContext& output, const ReadTarget& target, ui
     // then skips the documented range (the source may hold any raw word).
     const bool restoring = prerequisites.exactRestore;
     if (restoring) {
-        const Status source = validateExactRestore(target, request, prerequisites);
+        const Status source = validateExactRestore(target, request, prerequisites, nowUs);
         if (!source) return source;
     }
     for (uint8_t i = 0; i < DRIVER_FIELD_COUNT; ++i) {

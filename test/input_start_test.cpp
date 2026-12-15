@@ -448,7 +448,30 @@ void testStopInputObserved() {
     Run plain; armToEdge(plain); moveAndRelease(plain); plain.settle(1500);
     assert(!plain.result().stopInputObserved);
 }
+// Wired bench 13 F7: completion, ARRIVED and settling are reported apart. The
+// completion is the first standstill sample after the change, ARRIVED the first
+// standstill sample with IN_POSITION, settling a position change after the
+// completion. Evidence only: none of them changes the outcome rules.
+void testCompletionArrivedAndSettling() {
+    { Run r; armToEdge(r); moveAndRelease(r); r.settle(1500); // The completion sample carries IN_POSITION.
+      const auto x = r.result();
+      assert(x.completedUs && x.completedChange == 1000 && x.arrived && x.arrivedUs && !x.settled && !x.settledUs); }
+    { Run r; armToEdge(r); r.wait(40000); r.sample(RUNNING_WORD, 900);
+      r.wait(40000); const uint64_t done = r.now; r.sample(0, 1500); // Standstill without IN_POSITION.
+      assert(r.c.completed && !r.c.arrived);
+      r.wait(40000); const uint64_t drift = r.now; r.sample(0, 1502);
+      r.wait(40000); const uint64_t arrived = r.now; r.sample(STOPPED_WORD, 1502);
+      r.off(); r.settle(1502);
+      const auto x = r.result();
+      assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.further == InputStartFurther::NOT_EXCLUDED);
+      assert(x.completedUs == done + 10000 && x.completedChange == 1000 && x.positionMatches && x.positionChange == 1002);
+      assert(x.settled && x.settledUs == drift && x.arrived && x.arrivedUs == arrived); }
+    { Run r; armToEdge(r); r.wait(40000); r.sample(STOPPED_WORD, 500); r.off(); r.settle(500); // No start.
+      const auto x = r.result();
+      assert(x.outcome == InputStartOutcome::NO_START && !x.completedUs && !x.completedChange && !x.arrived && !x.settled); }
+}
 int main() {
+    testCompletionArrivedAndSettling();
     testStopInputObserved();
     testStopTailIsNotASecondStart();
     testPrepareRefusalsPreserveOutput();

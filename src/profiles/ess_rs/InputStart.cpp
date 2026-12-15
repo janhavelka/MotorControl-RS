@@ -8,6 +8,7 @@ namespace MotorControlRS { namespace ESS_RS {
 namespace {
 constexpr uint16_t RUNNING = static_cast<uint16_t>(MotionStatusBit::RUNNING);
 constexpr uint16_t HOMED = static_cast<uint16_t>(MotionStatusBit::HOMING_COMPLETE);
+constexpr uint16_t ARRIVED = static_cast<uint16_t>(MotionStatusBit::IN_POSITION);
 constexpr uint16_t FAULTS = static_cast<uint16_t>(MotionStatusBit::ALARM) |
     static_cast<uint16_t>(MotionStatusBit::RELEASED) |
     static_cast<uint16_t>(MotionStatusBit::POSITIVE_SOFT_LIMIT) |
@@ -133,15 +134,17 @@ void consume(InputStartContext& c, const InputStartSample& s, int32_t position, 
         if (running) {
             c.furtherStart = true; c.furtherStartUs = s.requestUs;
             finish(c, InputStartOutcome::SECOND_START, nowUs, "a further start after the completion");
-        } else if (changed && !c.settledAfterCompletion) {
-            c.settledAfterCompletion = true; c.settledUs = s.requestUs;
+            return;
         }
+        if (changed && !c.settledAfterCompletion) { c.settledAfterCompletion = true; c.settledUs = s.requestUs; }
+        if (!inMotion && (motion & ARRIVED) && !c.arrived) { c.arrived = true; c.arrivedUs = s.requestUs; }
         return;
     }
     if (inMotion) { if (running) c.runningObserved = true; return; }
     // At standstill after a change: a finite move may complete between samples (onset unknown).
     c.completed = true; c.completedUs = s.replyEndUs; c.completedPosition = position;
     c.homedObserved = (motion & HOMED) != 0;
+    if (motion & ARRIVED) { c.arrived = true; c.arrivedUs = s.requestUs; }
 }
 } // namespace
 
@@ -348,6 +351,11 @@ Status getInputStart(const InputStartContext& c, InputStartResult& out) noexcept
         static_cast<int64_t>(c.prerequisites.expectedEndpoint) - c.baselinePosition;
     r.positionMatches = c.completed && r.expectedKnown &&
         static_cast<int64_t>(c.completedPosition) - c.baselinePosition == r.expectedChange;
+    if (c.completed) {
+        r.completedUs = c.completedUs; r.completedChange = static_cast<int64_t>(c.completedPosition) - c.baselinePosition;
+    }
+    r.arrived = c.arrived; r.arrivedUs = c.arrivedUs;
+    r.settled = c.settledAfterCompletion; r.settledUs = c.settledUs;
     r.samples = c.samples; r.lostSamples = c.lostSamples; r.lateSamples = c.lateSamples;
     r.spacingMinUs = c.spacingMinUs; r.spacingMaxUs = c.spacingMaxUs; r.spacingCount = c.spacingCount;
     const std::size_t kept = c.spacingCount < INPUT_START_SPACING_RING ? c.spacingCount : INPUT_START_SPACING_RING;

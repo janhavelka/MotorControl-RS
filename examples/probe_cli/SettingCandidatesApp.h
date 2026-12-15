@@ -129,5 +129,5 @@ void applyCandidateDecision(ESS::DriverPrerequisites& p, const App::CandidateDec
         p.listedCurrentAlgorithm = Probe::candidateRow(r.group, p.listedCurrentField)->algorithm;
         p.listedCurrentSourceId = p.previous.operationId;
     }
-    if (d.restore) { p.exactRestore = true; p.restoreSource = *d.pin; }
+    if (d.restore) { p.exactRestore = true; p.restoreSource = *d.pin; p.restoreSourceId = d.pin->operationId; }
 }

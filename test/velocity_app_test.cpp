@@ -1392,6 +1392,95 @@ void jogSetter() {
     assert(Serial.output.find("\"command\":\"velocity-jog\"") != std::string::npos &&
            Serial.output.find("\"kind\":\"velocity_jog_set\"") != std::string::npos && Serial.output.find("\"words\":[30,100,100]") != std::string::npos);
 }
+// Wired bench 14 audit F7: the matching cell run goes through setup, start,
+// polls and the owned stop to its terminal on the fake bus; the cell stays
+// consumed and the same run then refuses before any frame.
+void velocityCellRunToTerminal() {
+    using K = Probe::VelocityLimitsCommandKind;
+    fresh(); qualify();
+    const auto cell = cellOf(120);
+    assert(limitsCall(K::QUALIFY, &cell).cellArmed);
+    uint32_t id = 0; assert(tryRun(120, 2000, id) == Probe::Action::OK);
+    const auto deadline = view(id).velocityContext->deadlineUs;
+    unsigned seen = hardware.writes, setups = 0, starts = 0, stops = 0;
+    while (view(id).pending && hardware.time <= deadline) {
+        step();
+        if (hardware.writes == seen) continue;
+        seen = hardware.writes;
+        const auto& tx = hardware.tx;
+        if (tx[1] == 16) ++setups;
+        if (tx[1] == 6 && tx[3] == 0x27 && tx[4] == 0 && tx[5] == 2) ++starts;
+        if (tx[1] == 6 && tx[3] == 0x27 && tx[4] == 1 && tx[5] == 0) ++stops;
+        const auto response = tx[1] == 3 ? registers(1, {0, static_cast<uint16_t>(stops ? 0 : 4)}) : acknowledgement();
+        scheduleReply(std::max(hardware.writeStarted + tx.size() * 87 + 1000, hardware.time + 1000), response);
+    }
+    const auto& c = *view(id).velocityContext;
+    assert(!view(id).pending && c.outcome == ActionOutcome::OBSERVED && !c.needsStop);
+    assert(setups == 1 && starts == 1 && stops == 1 && !app->owner.needsRecovery());
+    const auto v = limitsCall(K::SHOW);
+    assert(!v.cellArmed && v.source == Probe::VelocityLimitsSource::LEGACY && v.consumedOperationId == id);
+    qualify(); // The run expired the readiness observations; the fixture states them again.
+    const unsigned writes = hardware.writes; uint32_t again = 0;
+    assert(tryRun(120, 2000, again) == Probe::Action::INVALID && refusedFor("outside_velocity_limits"));
+    assert(hardware.writes == writes);
+    assert(tryRun(60, 1000, again) == Probe::Action::OK); dropRun(again); // The legacy limits still admit.
+}
+// Wired bench 14 audit F6: the setter's prior read must be the restore source
+// of the current host tuple and inside the age option. Zero frames on refusal.
+bool jogReadRequired(int16_t speed) {
+    uint32_t id = 77; const unsigned writes = hardware.writes;
+    const auto status = setJogParameters(speed, 100, 100, id);
+    return !status && status.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && id == 77 &&
+        hardware.writes == writes && refusedFor("velocity_read_required");
+}
+void jogSetWritten(int16_t speed) {
+    uint32_t id = 77; assert(setJogParameters(speed, 100, 100, id) && id != 77);
+    serveRestore(id, VELOCITY_RESTORE_ACK); serveRestore(id, registers(1, {static_cast<uint16_t>(speed), 100, 100}));
+    assert(restoreView(id).ok);
+}
+void jogSetterPriorRead() {
+    // A host tuple change keeps the cached read; it is no longer a restore source.
+    fresh(); restoreReads(); velocitySnapshot(120, 100, 100);
+    Probe::HostRequest change; change.tuple.baud = 9600; Probe::HostSnapshot serial;
+    assert(host(app).hostSerial(app, &change, serial) == Probe::Action::OK);
+    Probe::HostRequest back; back.restore = true;
+    assert(host(app).hostSerial(app, &back, serial) == Probe::Action::OK);
+    restoreReads();
+    const auto& prior = app->velocityParameters;
+    assert(prior.operationId && Probe::sameTarget(prior.target, app->axis.target) &&
+           prior.configurationGeneration == app->axis.generation); // The old predicate admitted this.
+    uint32_t refused = 77;
+    assert(!restoreVelocityParameters(prior.operationId, refused) && refused == 77);
+    assert(jogReadRequired(30));
+    velocitySnapshot(120, 100, 100); jogSetWritten(30);
+    // With the age option: a read older than the option refuses; a new read admits.
+    fresh(); app->options.observationMaxAgeMs = 1000; restoreReads(); velocitySnapshot(120, 100, 100);
+    advanceHardware(hardware.time + 1500000); restoreReads(); // Configuration and state fresh again.
+    assert(app->velocityParameters.configurationGeneration == app->axis.generation && jogReadRequired(30));
+    velocitySnapshot(120, 100, 100); jogSetWritten(30);
+}
+// Wired bench 14 audit F7: a JOG input (9) with its CONFIGURE record still
+// refuses while it reads active or its I/O read is stale. Zero frames.
+void jogSetterInputRefusals() {
+    fresh(); restoreReads(9);
+    command("@92 io qualification install 1 x0 9 0 configure unknown triggers-inhibited\n");
+    assert(Serial.output.find("\"ok\":true") != std::string::npos);
+    velocitySnapshot(120, 100, 100);
+    command("@93 read state\n"); const uint32_t state = app->latestOperationId;
+    typedReply(state, registers(1, {0, 1, 1, 0, 0, 0, 0})); pump(); assert(releaseOperation(state)); // X0 active.
+    uint32_t id = 77; unsigned writes = hardware.writes;
+    auto status = setJogParameters(30, 100, 100, id);
+    assert(!status && status.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && refusedFor("input_active"));
+    assert(id == 77 && hardware.writes == writes);
+    restoreReads(9); // X0 inactive again; the record stays current.
+    auto& io = app->stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
+    io.invalidatedUs = hardware.time; // As a later action TX leaves it.
+    writes = hardware.writes;
+    status = setJogParameters(30, 100, 100, id);
+    assert(!status && status.detail == static_cast<int32_t>(Probe::Action::UNAVAILABLE) && refusedFor("input_state_stale"));
+    assert(id == 77 && hardware.writes == writes);
+    restoreReads(9); velocitySnapshot(120, 100, 100); jogSetWritten(30); // Fresh, inactive, recorded: admitted.
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--emit-stop-input-results") { emitStopInputResults(); return 0; }
     if (argc == 2 && std::string(argv[1]) == "--emit-recovery-result") {
@@ -1426,4 +1515,7 @@ int main(int argc, char** argv) {
     velocityLimitsRoutes();
     velocityInputFunctions();
     jogSetter();
+    velocityCellRunToTerminal();
+    jogSetterPriorRead();
+    jogSetterInputRefusals();
 }

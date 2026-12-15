@@ -149,7 +149,7 @@ session. A recovery or `useaddr` does not replace the pin; a host tuple change
 or a restart does. Pins are kept for four drives per session; a drive read
 after every slot was taken has none, and its changes refuse `pin_required`
 before TX. The core checks it (`DriverPrerequisites::exactRestore`,
-`restoreSource`): one field, a complete checked read of the same group and
+`restoreSource`, `restoreSourceId` naming the pin's read): one field, a complete checked read of the same group and
 drive whose words match its frames, the value equal to the source word,
 whatever its range (a lowered current word). Stopped state, the prior read,
 identity, effects and a nonzero encoder word are still required, and a current

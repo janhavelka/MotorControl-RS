@@ -113,10 +113,18 @@ Probe::Action startParameterWrite(App& a, const Probe::ParameterWriteRequest& r,
     v.serialGeneration = a.serial.generation;
     const bool home = r.kind == Kind::HOME_RESTORE;
     if (r.kind == Kind::VELOCITY_SET) {
-        // The prior read: a checked velocity read of this binding and generation.
+        // The prior read (wired bench 14 audit F6): a checked, qualified velocity
+        // read of this binding and configuration generation, inside the age
+        // option, and the restore source of the current host tuple (`velocity
+        // restore` refuses a read from another tuple).
         const auto& prior = a.velocityParameters;
-        if (!prior.operationId || !Probe::sameTarget(prior.target, a.axis.target) ||
-            prior.configurationGeneration != a.axis.generation) {
+        const auto* source = findParameterSnapshot(a, false, prior.operationId);
+        if (!prior.operationId || !Probe::sameTarget(prior.target, a.axis.target) || !a.axis.generation ||
+            prior.configurationGeneration != a.axis.generation || !prior.provenance.qualified ||
+            !prior.provenance.status || prior.provenance.latestUs > now ||
+            !MotorControlRS::evidenceAgeValid(prior.provenance.attemptedUs, now, a.observationAgeUs()) ||
+            !source || !Probe::sameTarget(source->target, a.axis.target) ||
+            source->serialGeneration != a.serial.generation) {
             a.settingsRefusal.reason = "velocity_read_required"; a.settingsRefusal.readFirst = "velocity read";
             a.settingsRefusal.purpose = "configure"; a.settingsRefusal.terminal = -1;
             return Probe::Action::UNAVAILABLE;

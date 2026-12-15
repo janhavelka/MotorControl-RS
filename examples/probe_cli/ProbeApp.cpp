@@ -1986,7 +1986,7 @@ Probe::Action checkAxisWrite(const App& a, const Rtu::BusRequest& request) {
     if (axisReserved(a, request.expected.address)) return Probe::Action::AXIS_CONFLICT;
     return Probe::Action::OK;
 }
-Probe::Action prepareSelectedMove(App&, const MotorControlRS::MoveRequest&, uint64_t, uint64_t, ESS::MoveContext&);
+Probe::Action prepareSelectedMove(App&, const MotorControlRS::MoveRequest&, uint64_t, uint64_t, ESS::MoveContext&, bool);
 Probe::Action admitMoveStep(App& a, App::Record& record, const ESS::PreparedMove& prepared, uint64_t now) {
     const auto request = essStepRequest(a, prepared, prepared.function, prepared.count);
     if (!record.operationId && prepared.write) {
@@ -2022,7 +2022,7 @@ Probe::Action startMove(void* context, uint32_t commandId, uint8_t address,
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
-    const auto checked = prepareSelectedMove(a, supplied, now, deadline, record->move);
+    const auto checked = prepareSelectedMove(a, supplied, now, deadline, record->move, true);
     if (checked != Probe::Action::OK) { clearRecord(*record); return checked; }
     const MoveRequest& request = supplied;
     ESS::MoveContext& prepared = record->move;
@@ -2048,8 +2048,10 @@ Probe::Action startMove(void* context, uint32_t commandId, uint8_t address,
 }
 // Selected-axis readiness and move preparation, shared by moves and stages. On
 // rejection a simple session receives the preparation status.
+// installedLimits: a selected-axis move or stage uses a current position-limits
+// install; an input-started stage passes false and keeps the core defaults.
 Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& supplied, uint64_t now,
-                                  uint64_t deadline, ESS::MoveContext& prepared) {
+                                  uint64_t deadline, ESS::MoveContext& prepared, bool installedLimits) {
     using namespace MotorControlRS;
     ESS::MovePrerequisites prerequisites = a.movePrerequisites;
     const StopInputCheck stops = stopInputs(selectedFacts(a), now);
@@ -2074,7 +2076,7 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
         }
     }
     if (!prerequisites.commandUnitsVerified && !moveRequirements(a, supplied, now, prerequisites)) return Probe::Action::UNAVAILABLE;
-    applyPositionLimits(a, prerequisites); // Wired bench 16: the named install (D6), else the core defaults.
+    if (installedLimits) applyPositionLimits(a, prerequisites); // Wired bench 16: the named install (D6), else the core defaults.
     prerequisites.stopInputMask = stops.mask; prerequisites.stopInputActiveLow = stops.activeLow;
     prerequisites.limitInputMask = limits.witness; prerequisites.limitInputActiveLow = limits.activeLow;
     const auto& motion = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
@@ -6042,7 +6044,7 @@ MotorControlRS::Status stagePositionMove(const MotorControlRS::PositionRequest& 
     if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
     MoveRequest request; request.position = position;
     request.speedRpm = speedRpm; request.ramp = MoveRamp::VERIFIED_CONFIGURED;
-    const auto admitted = startSelectedStage(*app, request, operationId);
+    const auto admitted = startSelectedStage(*app, request, operationId, true);
     if (admitted != Probe::Action::OK)
         return Status(admitted == Probe::Action::UNSUPPORTED ? Err::UNSUPPORTED : Err::INVALID_CONFIG,
             static_cast<int32_t>(admitted), "stage not admitted; inspect readiness, units, limits or owner capacity");

@@ -358,7 +358,7 @@ void exactRestore() {
     const auto restoreOf=[](uint8_t field,uint16_t value,const E::DriverObservation& source,const E::DriverObservation& previous) {
         auto r=request(field); set(r,field,value); auto p=prerequisites(r);
         p.previous=previous; p.nativeCurrentLimitQualified=false; p.currentPercentBaseQualified=false;
-        p.exactRestore=true; p.restoreSource=source; return std::make_pair(r,p);
+        p.exactRestore=true; p.restoreSource=source; p.restoreSourceId=source.operationId; return std::make_pair(r,p);
     };
     const auto baseline=readAs(11,17,3,100);
     // After an uncertain write reconciled by a fresh read of a later generation.
@@ -371,6 +371,12 @@ void exactRestore() {
         stale=rp; stale.second.restoreSource.operationId=0; reject(stale.first,stale.second);
         stale=rp; stale.second.restoreSource.raw[row.first]^=1; reject(stale.first,stale.second); // Not its frames.
         stale=rp; stale.second.restoreSource.group=E::DriverGroup::FILTERS; reject(stale.first,stale.second);
+        // Audit F6: the source is the named read, closed before now.
+        stale=rp; stale.second.restoreSourceId=0; reject(stale.first,stale.second);
+        stale=rp; stale.second.restoreSourceId=lowered.operationId; reject(stale.first,stale.second); // Another read.
+        stale=rp; stale.second.restoreSource.provenance[1].latestUs=201; reject(stale.first,stale.second); // After now (200).
+        stale=rp; auto& step=stale.second.restoreSource.provenance[0]; step.attemptedUs=step.earliestUs+1;
+        reject(stale.first,stale.second); // Attempted after its own frame.
         auto other=restoreOf(row.first,static_cast<uint16_t>(row.second+1),baseline,lowered);
         reject(other.first,other.second); // A value the source does not hold.
         auto two=rp; two.first.fields|=bit(7); two.second.qualifiedControl=two.first;
@@ -392,6 +398,11 @@ void exactRestore() {
     rp.second.qualifiedControl=rp.first; rp.second.restoreSource.target.generation=6;
     E::DriverContext c; assert(E::prepareControlSettings(c,target(),12,rp.first,rp.second,200,9000));
     assert(work(c).value==100);
+    // Audit F6: no age limit on the source, which predates the writes it undoes;
+    // the prior read, state, identity and effects stay inside maxAgeUs.
+    auto old=restoreOf(3,100,baseline,lowered); old.second.maxAgeUs=150;
+    for (uint8_t i=0;i<2;++i) { auto& e=old.second.restoreSource.provenance[i]; e.attemptedUs=e.earliestUs=10; e.latestUs=11; }
+    { E::DriverContext d; assert(E::prepareControlSettings(d,target(),12,old.first,old.second,200,9000)); }
 }
 }
 static void testOptionalAgePolicy() {

@@ -76,7 +76,8 @@ begin needs the statement, the snapshot and the prepared write to name the same
 endpoint, so a save at a changed endpoint (D1, C2) needs facts stated after the
 confirmation. A parsed `persistence begin` takes the statement before any check
 (busy, an open invocation, an exhausted budget included); `plan` and `inspect`
-leave it. Statements are allowed inside the commissioning lease. Factory
+leave it. The save write is handed to the runner only before the statement
+expires; still queued at the expiry, it ends unsent and is not resent. Statements are allowed inside the commissioning lease. Factory
 restore is refused `recommissioning_unavailable` both at the statement and at
 `persistence begin factory-restore` (reply `reason`): the restricted
 recommissioning sequence (below) is specified but not implemented, so no
@@ -102,7 +103,8 @@ then an FC03 readback) inside a later snapshot lease of the same drive. WORD
 and SOURCE must equal the record; `dip-observed` states the operator's
 observation of SW2-SW5; the session snapshot's identity read must be at most
 60 s old and show `0x0002` equal to the drive's address while `0x0013` holds
-another word. Everything else is refused before bus admission. One attempt per
+another word; the write is handed to the runner only before that read is 60 s
+old. Everything else is refused before bus admission. One attempt per
 snapshot; the write does not change the responding address, and the save then
 needs a fresh snapshot. API: `persistenceNode`.
 

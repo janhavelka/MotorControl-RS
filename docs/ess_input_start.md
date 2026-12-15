@@ -214,8 +214,19 @@ other accepted operation pending (D14). Then, as the last bus traffic before the
 for every drive the board table declares connected on the terminal, non-members
 first and members last, each in address order:
 
+- a member only: FC03 of its mode word (`0x0050/1` for position and PT,
+  `0x0051/1` for PV, none for velocity), then FC03 of the words its input runs
+  (`0x0021/5`, the PT record `0x0060+6(n-1)/5`, `0x001D/3` or the PV record
+  `0x00C0+3(n-1)/3`), then
 - FC03 `0x0040/5` (input polarity, X0..X3 functions), then
 - FC03 `0x0006/7` (alarm, motion, inputs, outputs, position, speed).
+
+The member reads close audit A2-F2 (15 December 2026): D14 ownership keeps
+host writes off a reserved drive, but a drive restart reloads its stored
+values with no host traffic. Each member's mode word and run words must equal
+the armed values (the staged words, the record or JOG read the arm used, the
+mode and PV trigger mode of the arm), otherwise L4. They add one or two FC03
+round trips per member, all before the ON.
 
 Non-members follow the shared truth table rows L1-L7 of
 [`test/line_isolation_cases.json`](../test/line_isolation_cases.json), the same
@@ -224,8 +235,9 @@ table as the harness interlock: silent or unreadable, or a read older than
 on the terminal (L5); a selector 14-17 on it while any terminal of that drive
 holds 12 or 13 (L6); otherwise admitted (L7). Members are admitted (row `M`)
 only while they match their armed facts: function 7 and the armed polarity on
-the terminal, stopped, alarm-free, not released and the staged-word witness
-still current; otherwise L4. A new operation admitted during the reads, or any
+the terminal, stopped, alarm-free, not released, the staged-word witness
+still current and the trigger-time member reads equal to the armed values;
+otherwise L4. A new operation admitted during the reads, or any
 pending one, refuses. Every refusal comes before any port call; the evaluated
 rows stay in the view and the session stays ARMED. On admission each member
 gets the isolation witness and its trigger-step state read as the pre-edge
@@ -286,7 +298,12 @@ end of the first changed sample. It is not a start time. A finite move that
 completes between samples is judged from the fresh stopped state and the
 position change, with onset unknown (`running_observed` false). The position
 change is reported against the expected displacement or endpoint without a
-tolerance (`position_matches`).
+tolerance (`position_matches`). The match is judged at the completion, the
+first standstill sample after the change (`completed_us`, `completed_change`);
+`position_change` is the latest sample's. The result also reports `arrived`
+(`arrived_us`, the first standstill sample with IN_POSITION) and `settled`
+(`settled_us`, a position change after the completion). These are evidence
+only and do not change the outcome rules (wired bench 13 F7, 15 December 2026).
 
 | Outcome | Meaning |
 | --- | --- |

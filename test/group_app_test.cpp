@@ -2154,6 +2154,24 @@ void testLimitAndSoftLimitMembers() {
     assert(count(isWrite, from) == 0);
     assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, "soft_limit_state_unknown"));
 }
+// Wired bench 16 F4: a group move keeps the core defaults while the selected
+// axis (a member here) holds a wider position-limits install.
+void testGroupMoveKeepsDefaultPositionLimits() {
+    fresh(); readSelectedFacts(); readyGroup();
+    Probe::PositionLimitsCommand wide; wide.kind = Probe::PositionLimitsCommandKind::SET;
+    wide.limits.maximumRpm = 3000; wide.limits.maximumCommandRate = Probe::POSITION_LIMITS_MAX_RATE;
+    wide.limits.minimumRampTime = 100; wide.caseName[0] = 'w';
+    Probe::PositionLimitsView v;
+    assert(installPositionLimits(wide, v) && v.source == Probe::PositionLimitsSource::INSTALLED && v.address == 1);
+    auto request = groupMove(Policy::LEAVE);
+    request.move.speedRpm = 2500; // Above the 2000 rpm default at subdivision 1000.
+    uint32_t id = 77; const auto writes = hardware.writes; const auto from = frames.size();
+    assert(!submitGroupMove(request, id) && id == 77 && hardware.writes == writes && frames.size() == from);
+    request.move.speedRpm = 2000;
+    assert(submitGroupMove(request, id) && id != 77);
+    runUntil([&] { return terminalGroup(id); }, 2000000);
+    assert(groupOp(id).result.ok);
+}
 // Wired bench 19 G3/motion_b: a group refusal names the member check.
 void testGroupRefusalNamesMemberCheck() {
     fresh(); readyGroup();
@@ -2185,6 +2203,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     testGroupRefusalNamesMemberCheck();
+    testGroupMoveKeepsDefaultPositionLimits();
     testMemberIntentMappingAndCopiedFrames();
     testMemberRequestRejectsShapeAndInvalidLast();
     testMemberScalesAreIndependent();

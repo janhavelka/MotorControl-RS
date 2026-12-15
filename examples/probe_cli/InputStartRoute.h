@@ -86,6 +86,15 @@ struct InputStartRow {
     uint32_t ioOperationId = 0, stateOperationId = 0; ///< Sequence of the reads within the trigger step.
     uint64_t ioStartedUs = 0, stateStartedUs = 0, stateReplyUs = 0;
     uint32_t ioAgeUs = 0, stateAgeUs = 0; ///< To the ON (or to the decision when refused).
+    /** Member rows only, read at the trigger before 0x0040/5 (audit A2-F2): the
+     * mode word (0x0050 for POSITION and SEGMENT, 0x0051 for PV, none for
+     * VELOCITY) and the words the input runs, in register order: 0x0021/5, the
+     * PT record 0x0060+6(n-1)/5, 0x001D/3 or the PV record 0x00C0+3(n-1)/3. */
+    bool storedKnown = false;
+    uint16_t mode = 0;
+    uint16_t stored[5] = {};
+    uint64_t storedStartedUs = 0;
+    uint32_t storedAgeUs = 0;
 };
 struct InputStartMemberView {
     uint8_t address = 0;

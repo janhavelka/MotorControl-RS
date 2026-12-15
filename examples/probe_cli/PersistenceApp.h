@@ -278,6 +278,7 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
         request.expected.targetGeneration = work.target.generation; request.expected.function = 6;
         request.expected.first = work.reg; request.expected.count = 1; request.expected.value = work.value;
         request.validator = Rtu::essValidator();
+        capDispatch(request, facts.installedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US);
         const auto admitted = a.owner.admitCommissioning(request, a.commissioningLease, now, a.persistenceRequest);
         if (admitted != Rtu::BusAdmission::ACCEPTED) {
             MotorControlRS::ActionEvent failed;
@@ -369,7 +370,8 @@ bool snapshotCurrent(const App& a) {
         a.commissioningLease && a.persistenceSnapshotBinding == a.bindingGeneration &&
         a.persistenceSnapshotSerialGeneration == a.serial.generation;
 }
-Probe::Action submitNodeFrame(App& a, bool write, uint64_t now) {
+// evidenceExpiresUs: nonzero for the restore write, the DIP identity read's expiry.
+Probe::Action submitNodeFrame(App& a, bool write, uint64_t now, uint64_t evidenceExpiresUs = 0) {
     auto& s = a.node; const auto& r = s.view.restore;
     Rtu::BusRequest request;
     request.wire.length = write ? ESS::buildWriteSingleRegister(r.target.address, ESS::Registers::CUSTOM_NODE, r.word, s.tx, sizeof(s.tx)) :
@@ -385,6 +387,7 @@ Probe::Action submitNodeFrame(App& a, bool write, uint64_t now) {
     request.expected.first = ESS::Registers::CUSTOM_NODE; request.expected.count = 1;
     if (write) request.expected.value = r.word;
     request.validator = Rtu::essValidator();
+    if (evidenceExpiresUs) capDispatch(request, evidenceExpiresUs);
     return admissionResult(a.owner.admitCommissioning(request, a.commissioningLease, now, s.request));
 }
 // From the first accepted byte the stored word may have changed.
@@ -491,7 +494,7 @@ Probe::QualificationReply persistenceNodeWork(App& a, const Probe::NodeCommand& 
     const Probe::NodeRestore previous = v.restore; // submitNodeFrame builds the frame from v.restore.
     v.restore = restore;
     s.deadlineUs = now + 2 * REQUEST_US; s.phase = 1;
-    const auto admitted = submitNodeFrame(a, true, now);
+    const auto admitted = submitNodeFrame(a, true, now, identity.attemptedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US);
     if (admitted != Probe::Action::OK) {
         // Nothing was sent: the previous attempt's view stays inspectable (audit A2-F14).
         v.restore = previous; s.phase = 0; return Probe::QualificationReply(admitted);

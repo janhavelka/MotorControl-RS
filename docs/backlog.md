@@ -784,16 +784,21 @@ functional evidence; independent shaft calibration remains absent.
 - [x] Keep position moves out of the late `stop normal` creep of firmware `0x0029`
   (HW-14): default rate ceiling 50,000 increments/s, rechecked on the bench.
   [Stop normal study](reports/2026-11-04_stop_normal_rate_ceiling.md).
-- [ ] Wired bench 16 audit (aud-20261119-210004-f55a5f): F1 and F3 done, F4
-  partly (15 December 2026). F1: `MoveProgress::positionLimitsCase` carries the
+- [x] Wired bench 16 audit (aud-20261119-210004-f55a5f): F1, F3 and F4 done
+  (15 December 2026). F1: `MoveProgress::positionLimitsCase` carries the
   install the move was admitted under (empty under the core defaults; an
   interrupt replacement keeps its original's case). F3: the
   release-after-failed-stop negative tests submit valid current facts and get
   `QUALIFICATION_REQUIRED` from stop eligibility alone; a positive control in
   the same fixture sends one release frame. F4: staging and moves above an
-  installed ceiling are tested (`stageAndInstalledCeiling`). Open: route-level
-  tests for group moves, input starts and homing, which keep the core defaults
-  through `moveRequirements`.
+  installed ceiling are tested (`stageAndInstalledCeiling`). The route tests
+  found that a selected-axis input start (`arm position xN ...` without
+  `group`) staged through the selected move and took the install; it now
+  keeps the core defaults as documented (`prepareSelectedMove` applies the
+  install only for a selected move or `position stage`). Route tests:
+  `testSelectedStageKeepsDefaultPositionLimits` (input_start_app_test),
+  `testGroupMoveKeepsDefaultPositionLimits` (group_app_test) and
+  `homeKeepsDefaultsUnderPositionLimits` (qualification_routes_app_test).
 - [ ] Ask the vendor about that creep above about 60,000 increments/s and whether
   newer firmware fixes it. The question is prepared, not sent:
   [vendor bundle](reports/2026-11-19_wired_bench_16_vendor_bundle.zip) (wired
@@ -817,7 +822,7 @@ functional evidence; independent shaft calibration remains absent.
 - [x] Discovery past a silent address: `past-silent` (one tuple, one bounded settle per silence, late bytes end the scan, explicit recover/restore/finish boundary); native and harness tests; bench PASS on 1, 2, 4 with 3 and 5-8 silent ([wired bench 19](reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)).
 - [x] Group absolute plan after a group stop refused `unavailable` (wired bench 19 G3). Resolved in [wired bench 20](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): the first member read about 78 ms after the stop terminal can show RUNNING clear with a late speed word; that sample revoked the member's coordinates (origin cleared, generation +1) and the return plan was refused `absolute_not_ready`. Firmware `6fa5512` gives group members the selected axis's `motionObservationPending` guard (`testLateSpeedWordAfterGroupStopKeepsMemberOrigin`); the harness waits for settled stop evidence (`6544bf7`) and compares endpoints as signed 32-bit differences (`17f13c2`). 8/8 group stop fast on image H; K1 8.53 h with every group stop case.
 - [x] Review F1 (wired bench 20 stage c): the historical axis-conflict `alarm-clear` witness (wired bench 15 F3) accepts any alarm with RELEASED, speed 0 and two equal positions. Narrow it to the measured state and exclude conflicts left by a failed stop. Done 14 December 2026: the witness needs alarm 5 and motion word exactly 28 (wired bench 15 and 16 G1), and an uncertain finite move among the open conflict's causes; a conflict left only by failed stops or other actions is refused `axis_conflict`. The measured order (uncertain move, then a failed `stop fast`) is still admitted. Tests: `testAlarmClearAgainstHistoricalConflict` (failed stop alone, alarm 1, motion 24 and 30 refused), `move_app_test`, `failedStopForRelease`. Bench on image `07b0f65`: the G1 sequence on drive 4 is still admitted after the second fresh read ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
-- [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64): A2-F6, A2-F12 and A2-F14 fixed, A2-F5 partly, A2-F2 open (15 December 2026). A2-F6: a failed SHOW marks the view not ready (no release or aux1 loss taken from it; debug overwrites still count); arms commit from the preflight's ready SHOW and a position arm leaves staging only after a ready view; any ON that does not return OK with a ready view showing the output on ends `trigger_port_failed` (source `port_failed`, no second ON, OFF sent, a confirmed OFF records its time only) and expires the members' state; the output going off is not taken as a stop of an edge-started run (`testPortFailures`, `testOnFailureAfterEdge`, `testShowFailureAfterPreflight`, `testDebugOverwriteWithoutShow`). A2-F12: `absolute-by` refuses `target_out_of_range` on overflow (typed API; the console caps the value). A2-F14: a refused node restore keeps the previous attempt's view, error, operation ID and evidence. A2-F5: arm preflight refuses `no_mosfet_for_terminal`; tests over selector permutations and velocity function/terminal combinations not taken (correct by construction). Open: A2-F2 (fresh mode, record and JOG reads at the trigger; today arm-time evidence plus D14). A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion: wired case A13 PASS on image N ([owner session](reports/2026-12-04_owner_session.md)).
+- [ ] Input-start audit (wired bench 20, aud-20261126-200547-a0cd64): A2-F6, A2-F12 and A2-F14 fixed, A2-F5 partly, A2-F2 fixed in code (15 December 2026); bench run open. A2-F6: a failed SHOW marks the view not ready (no release or aux1 loss taken from it; debug overwrites still count); arms commit from the preflight's ready SHOW and a position arm leaves staging only after a ready view; any ON that does not return OK with a ready view showing the output on ends `trigger_port_failed` (source `port_failed`, no second ON, OFF sent, a confirmed OFF records its time only) and expires the members' state; the output going off is not taken as a stop of an edge-started run (`testPortFailures`, `testOnFailureAfterEdge`, `testShowFailureAfterPreflight`, `testDebugOverwriteWithoutShow`). A2-F12: `absolute-by` refuses `target_out_of_range` on overflow (typed API; the console caps the value). A2-F14: a refused node restore keeps the previous attempt's view, error, operation ID and evidence. A2-F5: arm preflight refuses `no_mosfet_for_terminal`; tests over selector permutations and velocity function/terminal combinations not taken (correct by construction). A2-F2 done 15 December 2026: before the ON, each member row reads its mode word (0x0050, or 0x0051 for PV; none for velocity) and its armed words (0x0021/5, the PT record 0x0060 + 6(n-1)/5, JOG 0x001D/3 or the PV record 0x00C0 + 3(n-1)/3), then 0x0040/5 and 0x0006/7 as before. A silent or unreadable read refuses L1 and a value that differs from the armed one refuses L4, both before any port change; rows report `stored_known`, `mode`, `stored` and their age (`testTriggerRereadsMemberWords`). This also covers a drive restart between arm and trigger, which D14 does not. Open: a bench input-start and PT trigger run on an image with these reads; they add one or two FC03 per member before the ON (about 10 ms each at 115200, not measured). A2-F1, A2-F3 (comment), A2-F8 (further window), A2-F10 fixed. The A2-F8 remainder is fixed in code (2026-12-04): `STOPPED` keeps the stop observation and the result reports `start` (`observed`, `unconfirmed`, `not_evaluated`, `none_seen`) from the witnesses; a stop recorded while armed refuses the trigger before any port call and concludes `stopped` instead of running to the deadline; native core, owner and console-parity tests cover a stop before any start evidence, after a witnessed start and during an incomplete window, and the speed tail at the deadline. Bench (image N, 2026-12-04): wired case A12 PASS (serial stop while armed: `stopped`, start `not_evaluated`, later trigger refused `not_armed` with no bus traffic, drive 4 unchanged); `start_relative`, `stop_input` and `group_stop_armed` PASS. The L4 refusal of a trigger racing the conclusion: wired case A13 PASS on image N ([owner session](reports/2026-12-04_owner_session.md)).
 - [x] Review F6 (wired bench 20 stage c): member mode and PT record publication now require the member's admission generation and operation-ID ordering (`record.memberGeneration`), tested with a DRIVE update between a member read's steps.
 - [x] Path 2 review question (wired bench 20): the firmware refuses an action, a stop included, to an address with no checked reply since the last selection change or restart (`unavailable` before TX); the harness binds such a drive with one read before a safety stop. Decide whether stops should be admitted to any configured address. Done 14 December 2026 (D21): a stop to the selected axis, a `group set` member or a board-table address needs no checked reply; other actions and other addresses keep the gate. The stop is never replayed. The harness keeps its one-read fallback for older images and unconfigured addresses. Native test `stopToConfiguredAddressWithoutReply`. Bench on image `07b0f65`: stops to 2 and 4 right after boot accepted and observed; address 3 `unavailable` ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [ ] Wired bench 19 audit remainder: F6 the broadcast-trial route and read-only
@@ -930,15 +935,19 @@ functional evidence; independent shaft calibration remains absent.
   deceleration-2000 stops all passed. Open: promoting the passing cells into
   the table (a separate change with its evidence).
   [Live-speed review](archive/reports/2026-10-06_rounding_and_live_speed.md).
-- [ ] Wired bench 15 audit (aud-20261119-192929-39603c): F7 and F8 done (15
-  December 2026); F6 and F9 open. F7: a change whose group found every pin slot
+- [ ] Wired bench 15 audit (aud-20261119-192929-39603c): F6, F7 and F8 done (15
+  December 2026); F9 open. F7: a change whose group found every pin slot
   taken refuses `pin_required` before TX. F8: a bus-owner test of a D7 exact
   restore after a lost ACK (refused before TX until recovery and a fresh
   checked read, then one FC06 with readback; the test logs every transmitted
-  frame: the forward write once, the restore once, then its readback). Open: F6
-  bind the restore source by operation ID as well (a core API change; the
-  application passes its pin); F9 whether the input filter should again need a
-  starting value in its set (owner decision)
+  frame: the forward write once, the restore once, then its readback). F6:
+  `DriverPrerequisites::restoreSourceId` names the read the application chose
+  (the console passes its pin's operation ID); an exact restore whose source
+  is another read, or whose source timing is malformed or later than now, is
+  refused `RESTORE_SOURCE_REQUIRED` before TX (`exactRestore`,
+  `collisionExactRestore`). No age limit applies to the source. Open: F9
+  whether the input filter should again need a starting value in its set
+  (owner decision)
   ([report](reports/2026-11-19_wired_bench_15_control_tuning.md#after-the-audit)).
 - [ ] Resolve effective-current limits/percentage denominator and qualify
   torque, encoder, lock, filtering, gains and collision effects. Peak current
@@ -1147,14 +1156,18 @@ functional evidence; independent shaft calibration remains absent.
   read (`test_motion_phases_state_the_start_speed_relation_before_the_move`).
   Bench on image `07b0f65`: `enable_settling` and `not_selected` named;
   `forward` and `stop-normal` phases ok ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
-- [ ] Wired bench 17 audit remainder: a stated fact expires at begin, not at the
-  first transmitted byte, so a queued write can leave after the 60 s age (at
-  most its dispatch deadline later: 500 ms for save, 1 s for node restore;
-  closing it needs a check at the owner's dispatch); and
-  the save gate (RAM image equals the stored image plus the named changes) is
-  harness evidence only, not seen by the firmware. Run the JOG setter inside
-  the persistence lease (typed reads in the lease) to restore the in-app restart
-  fact and `VERIFIED_FIELDS`.
+- [ ] Wired bench 17 audit remainder. Done 15 December 2026: a write admitted on
+  a stated fact is handed to the runner only before the fact expires. The
+  communication begin's write, the save and the node restore (DIP identity
+  read age) cap the request's dispatch deadline at that expiry; a write still
+  queued then ends `NOT_TRANSMITTED` and is not resent
+  (`beginNotDispatchedAfterFactsExpire`, `saveNotDispatchedAfterFactsExpire`).
+  Kept as documented: the save gate (RAM image equals the stored image plus the
+  named changes) is harness evidence only, not seen by the firmware. Open: run
+  the JOG setter inside the persistence lease (its config, state and velocity
+  reads in the lease) to restore the in-app restart fact and
+  `VERIFIED_FIELDS`. Not a small block, and its only use, the restart witness,
+  needs a power cycle, which is deferred with other hands-on steps.
 - [ ] Qualify ESP32-S2 hardware/UART and other SDKs. S2 core and portable
   application builds are compile-only; S3 Arduino/native-IDF functional parity
   does not qualify another adapter. [Platform evidence](archive/reports/ess_release_26_2026-10-05.md).
@@ -1372,12 +1385,17 @@ more drives (now addresses 1, 2 and 4, star wiring).
   travel from the edge [104-105, 203-206] against the staged +100 in 3 of 3;
   likely following error at the switch sample; missing: the command position
   or following error at that sample. Owner: this backlog.
-- [ ] Wired bench 14 audit (aud-20261119-171053-5db43c) items left open
-  ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md#after-the-audit)):
-  tighten the JOG setter's prior-read predicate (F6, speculative); further
-  failure-path tests of the velocity limits and JOG setter (F7; arm port
-  failures, `recover` during velocity/PV arms and the MOSFET preflight are
-  covered since 15 December 2026). Done 15 December 2026: F5, `arm pv xN RECORD
+- [x] Wired bench 14 audit (aud-20261119-171053-5db43c) items
+  ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md#after-the-audit)).
+  Done 15 December 2026: F6, the JOG setter's prior read must also be the
+  `velocity restore` source of the current host tuple (a read from before a
+  serial setting change, also one restored back to the same tuple, refuses
+  `velocity_read_required` before TX), inside the age option
+  (`jogSetterPriorRead`); F7, a raised velocity cell runs once to its terminal
+  and is then refused with no write (`velocityCellRunToTerminal`), the JOG
+  setter refuses an active input and stale input state before TX
+  (`jogSetterInputRefusals`), and arm port failures, `recover` during
+  velocity/PV arms and the MOSFET preflight were already covered; F5, `arm pv xN RECORD
   LAYOUT group` arms every declared member on one record (native
   `testPvGroupMembers`; each member keeps its latest PT and PV record reads
   apart); F8, `caps` and `velocity-limits` report `promoted_count` (the table is
@@ -1388,12 +1406,23 @@ more drives (now addresses 1, 2 and 4, star wiring).
   ([report](reports/2026-11-19_wired_bench_13_pt_segments.md)). Implementation
   done after the audit: the trigger refuses unless every PIN output the armed
   record needs stays on for the pulse plus 50 ms (native test), and a qualified
-  PT target must equal the written one (native test). Open: the scenario travel
-  bound is checked by the harness only, not at arm time; the trigger relies on
-  the arm-time record read (D14 ownership: no write can reach a reserved drive
-  between them) instead of a fresh read; the PT observation records no ARRIVED
-  or settling evidence; the lost record-write ACK test asserts the refusal but
-  not which write evidence caused it. Hardware: none needed for the first two.
+  PT target must equal the written one (native test). 15 December 2026, in
+  software: (a) travel bound closed without code: the arm already refuses an
+  endpoint outside the drive range or the axis native limits
+  (`endpoint_outside_limits`, pinned for PT by `testPtArmTravelBound`); the
+  4000/8000-count bound over all 16 records is scenario policy and stays in
+  `bench_pt.py`. (b) done with input-start A2-F2: the trigger reads the PT
+  record and 0x0050 again before the ON. (c) done: the result reports
+  `completed_us`, `completed_change`, `arrived`/`arrived_us` (first standstill
+  sample with IN_POSITION) and `settled`/`settled_us` (a change after the
+  completion); `position_matches` is judged at the completion and the harness
+  checks it against `completed_change` (`testCompletionArrivedAndSettling`).
+  (d) done: `lostRecordWriteAck` covers the FC06 speed write and the FC10
+  target pair: the one unacknowledged write is the selected field with UNKNOWN
+  execution, the record cache is invalidated, the arm refuses `record_stale`
+  with no TX, nothing is replayed, and a fresh record read admits the arm.
+  Open: bench evidence for (b) and (c); no PT trigger has run on an image with
+  them.
 - [ ] Finish shared-bus qualification
   ([multi-drive 06](archive/prompts/ess_multi_drive/06_two_drive_qualification.md)).
   Three-drive unicast group evidence already exists; map exact cases/images

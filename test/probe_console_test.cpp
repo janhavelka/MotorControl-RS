@@ -3072,20 +3072,21 @@ void inputStartFixtures(bool print) {
         r.completion = Ess::InputStartCompletion::FINITE_STOPPED;
         r.further = Ess::InputStartFurther::NONE_SEEN; r.changeObserved = r.runningObserved = true;
         r.changeStartUs = 289000; r.changeEndUs = 360000; r.positionChange = 1000; r.positionMatches = true;
+        r.completedUs = 360000; r.completedChange = 1000; r.arrived = true; r.arrivedUs = 350000;
     }
     emit("attributed", "@4 arm inspect 12\n", "arm-inspect");
     {
         auto& r = inputView.members[0].result;
         r.state = MotorControlRS::ActionState::FAILED; r.outcome = O::INDETERMINATE; r.start = Ess::InputStartEvidence::UNCONFIRMED;
         r.missing = Ess::INPUT_START_MISSING_SPACING | Ess::INPUT_START_MISSING_SAMPLE; r.lateSamples = 1; r.lostSamples = 1;
-        r.positionMatches = false; r.positionChange = 999;
+        r.positionMatches = false; r.positionChange = 999; r.completedChange = 999;
     }
     emit("indeterminate", "@5 arm inspect 12\n", "arm-inspect");
     {
         auto& r = inputView.members[0].result;
         r.state = MotorControlRS::ActionState::SUCCEEDED; r.outcome = O::STOPPED; r.missing = 0; r.lateSamples = r.lostSamples = 0;
         r.start = Ess::InputStartEvidence::OBSERVED; // A stop after a witnessed start.
-        r.stopRequested = r.stoppedAfterStop = true; r.stopId = 40; r.positionChange = 612; r.further = Ess::InputStartFurther::NOT_EVALUATED;
+        r.stopRequested = r.stoppedAfterStop = true; r.stopId = 40; r.positionChange = r.completedChange = 612; r.further = Ess::InputStartFurther::NOT_EVALUATED;
         inputView.source = Probe::InputSourceState::QUIESCED_BY_STOP; inputView.members[0].stopId = 40;
         inputView.members[0].stopResult = "confirmed"; inputView.members[0].stopServiceDelayUs = 900; inputView.stopServiceDelayMaxUs = 900;
     }

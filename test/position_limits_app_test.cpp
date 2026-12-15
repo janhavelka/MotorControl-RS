@@ -222,8 +222,9 @@ void expiryPaths() {
     }
 }
 void groupAndInputStartPathsKeepDefaults() {
-    // Group members and armed input starts prepare through the shared
-    // MotionFacts readiness, which never sees the selected-axis install.
+    // Group members prepare through the shared MotionFacts readiness, which
+    // never sees the selected-axis install. Route-level checks: group_app_test,
+    // input_start_app_test (selected stage) and qualification_routes_app_test (home).
     fresh(); baseline();
     Probe::PositionLimitsView v;
     assert(installPositionLimits(hw14(), v));

@@ -393,6 +393,25 @@ void testChangedParticipantRefusesTheOn() {
         (void)applies;
     }
 }
+// Wired bench 16 F4: a selected-axis input start stages under the core
+// defaults whatever position-limits install is current, wider or narrower.
+void testSelectedStageKeepsDefaultPositionLimits() {
+    Probe::PositionLimitsCommand install; install.kind = Probe::PositionLimitsCommandKind::SET;
+    install.limits.maximumRpm = 3000; install.limits.maximumCommandRate = Probe::POSITION_LIMITS_MAX_RATE;
+    install.limits.minimumRampTime = 100; install.caseName[0] = 'w';
+    Probe::PositionLimitsView v;
+    fresh(); selectedFacts(1);
+    assert(installPositionLimits(install, v) && v.source == Probe::PositionLimitsSource::INSTALLED);
+    assert(v.maximumRpm == 3000 && v.defaultRpm == 2000); // Subdivision 1000.
+    refusedBeforeTx("@20 arm position x3 relative 1000 2500\n", "stage_refused");
+    assert(!session().operationId);
+    fresh(); selectedFacts(1);
+    install.limits.maximumRpm = 30; install.caseName[0] = 'n';
+    assert(installPositionLimits(install, v) && v.maximumRpm == 30);
+    arm("x3 relative 1000 60"); // Above the 30 rpm install, inside the defaults.
+    assert(Probe::samePositionLimits(app->stagePrepared.prerequisites.limits, ESS::PositionLimits()));
+    inspectPositionLimits(v); assert(v.source == Probe::PositionLimitsSource::INSTALLED); // Still current, not used.
+}
 void testSelectedRelativeStartIsAttributed() {
     fresh(); selectedFacts(1);
     const auto before = frames.size();
@@ -1203,6 +1222,53 @@ void testPtTriggerChecks() {
     assert(result().outcome == Outcome::SECOND_START && result().further == ESS::InputStartFurther::SEEN);
     assert(releaseOperation(id));
 }
+// Wired bench 13 F8: a PT record write whose ACK is lost. One new accepted
+// operation sends exactly one write, ends uncertain (execution unknown) and is
+// never replayed. Its accepted TX drops the record read the arm relied on, so
+// the arm refuses with zero TX until a fresh read of that record, then admits.
+void lostRecordWriteAck(const std::string& write, uint16_t reg, const std::function<bool(const std::vector<uint8_t>&)>& exact) {
+    auto& d = drives[1];
+    ptFacts(1, 2);
+    for (uint8_t t = 0; t < 4; ++t)
+        command("@53 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
+            " 0 segment unknown triggers-inhibited\n");
+    const auto readId = app->segmentSettings.operationId;
+    assert(readId && app->segmentSettings.group == ESS::DriverGroup::POSITION_SEGMENT && app->segmentSettings.segmentIndex == 2);
+    replyDelay = [reg](const std::vector<uint8_t>& f) -> uint32_t { return (f[1] == 6 || f[1] == 16) && word(f, 2) == reg ? 900000u : 0u; };
+    const auto mark = frames.size(); const auto previous = latest();
+    command(write); contains("\"result\":\"accepted\"");
+    const auto writeId = latest();
+    assert(writeId > previous);
+    runUntil([&] { const auto* r = findRecord(*app, writeId); return r && terminal(*app, *r); });
+    {
+        const auto* r = findRecord(*app, writeId);
+        unsigned selected = 0;
+        for (const auto& p : r->driver.progress)
+            if (p.selected) { ++selected; assert(p.execution == ActionExecution::UNKNOWN && !p.readbackKnown); }
+        if (!r->driver.uncertain || r->driver.outcome == ESS::DriverOutcome::SUCCESS || selected != 1)
+            std::fprintf(stderr, "lost ACK %s: outcome %u uncertain %d selected %u\n", write.c_str(),
+                static_cast<unsigned>(r->driver.outcome), r->driver.uncertain, selected);
+        assert(r->kind == App::OperationKind::DRIVER && r->driver.uncertain && r->driver.effects && selected == 1);
+        assert(r->driver.outcome != ESS::DriverOutcome::SUCCESS);
+    }
+    pump(); assert(releaseOperation(writeId));
+    replyDelay = nullptr;
+    pump(20000);
+    if (app->owner.needsRecovery() || uart.needsRecovery()) { command("@58 recover\n"); finish(latest()); pump(2000); }
+    assert(count(isWrite, mark) == 1 && count(exact, mark) == 1); // One exact write; no replay.
+    assert(app->segmentSettings.operationId != readId);            // The write's TX dropped the read.
+    // Fresh state and configuration again; the record read the arm needs is gone.
+    for (const char* line : {"@59 read config\n", "@60 driver read\n", "@61 read state\n"}) { command(line); finish(latest()); }
+    for (uint8_t t = 0; t < 4; ++t)
+        command("@6 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
+            " 0 finite-move unknown triggers-inhibited\n");
+    refusedBeforeTx("@62 arm segment x0 relative 2\n", "record_stale");
+    command("@63 segment position 2 read\n"); finish(latest());
+    const auto id = armPt("x0 relative 2");
+    assert(session().members[0].recordOperationId == app->segmentSettings.operationId);
+    command("@64 disarm " + std::to_string(id) + "\n"); pump(200); assert(releaseOperation(id));
+    assert(count(isWrite, mark) == 1);
+}
 void testPtStopAndRecordWrites() {
     fresh(); auto& d = drives[1]; ptLayout(d);
     for (uint8_t n = 1; n <= 8; ++n) setRecord(d, n, 100 * n);
@@ -1225,25 +1291,12 @@ void testPtStopAndRecordWrites() {
     command("@51 segment position 2 set speed 61\n"); contains("\"ok\":false"); pump(200);
     assert(count(isWrite, before) == 0 && session().phase == Phase::ARMED);
     command("@52 disarm " + std::to_string(id) + "\n"); pump(200); assert(releaseOperation(id));
-    // A lost record-write ACK: the uncertain write invalidates the record read; the next arm refuses.
-    ptFacts(1, 2);
-    command("@53 io qualification install 1 x0 12 0 segment unknown triggers-inhibited\n");
-    command("@54 io qualification install 1 x1 14 0 segment unknown triggers-inhibited\n");
-    command("@55 io qualification install 1 x2 15 0 segment unknown triggers-inhibited\n");
-    command("@56 io qualification install 1 x3 16 0 segment unknown triggers-inhibited\n");
-    replyDelay = [](const std::vector<uint8_t>& f) -> uint32_t { return f[1] == 6 && word(f, 2) == 0x0068 ? 900000u : 0u; };
-    command("@57 segment position 2 set speed 61\n");
-    const auto writeId = latest();
-    finish(writeId);
-    replyDelay = nullptr;
-    pump(20000);
-    if (app->owner.needsRecovery() || uart.needsRecovery()) { command("@58 recover\n"); finish(latest()); pump(2000); }
-    // Fresh state and configuration again; the record read the arm needs is gone.
-    for (const char* line : {"@59 read config\n", "@60 driver read\n", "@61 read state\n"}) { command(line); finish(latest()); }
-    for (uint8_t t = 0; t < 4; ++t)
-        command("@6 io qualification install 1 x" + std::to_string(t) + " " + std::to_string(d.regs[0x0041 + t]) +
-            " 0 finite-move unknown triggers-inhibited\n");
-    refusedBeforeTx("@62 arm segment x0 relative 2\n", "record_stale");
+    // A lost record-write ACK, FC06 speed and FC10 target pair (wired bench 13 F8).
+    lostRecordWriteAck("@57 segment position 2 set speed 61\n", 0x0068,
+        [](const std::vector<uint8_t>& f) { return f[1] == 6 && word(f, 2) == 0x0068 && word(f, 4) == 61; });
+    lostRecordWriteAck("@57 segment position 2 set target 400\n", 0x0066, [](const std::vector<uint8_t>& f) {
+        return f[1] == 16 && word(f, 2) == 0x0066 && word(f, 4) == 2 && word(f, 7) == 0 && word(f, 9) == 400; });
+    assert(d.regs[0x0068] == 61 && pair(d, 0x0066) == 400); // The simulated drive took both; only the ACKs were lost.
     // The promoted target setter (wired bench 13 W0a, 21 W0b/W0c): one FC10 of the
     // pair and a two-word readback at order 0, two's complement; a target outside
     // +-0x0FFFFFFF is refused with zero TX.
@@ -1814,10 +1867,143 @@ void testAlarmClearWaitHoldsArmAndTrigger(uint32_t waitMs) {
     done();
     assert(result().outcome == Outcome::ATTRIBUTED && drives[1].starts == 1);
 }
+// Audit A2-F2 and wired bench 13 F2: the trigger reads each member's mode word
+// and the words its input runs, before the ON. A drive-side change with the host
+// ids and generations unchanged (what a restart that reloads stored values does)
+// refuses the trigger (L4; a silent member L1): no ON, no write, still ARMED.
+struct ReadFrame { uint8_t address; uint16_t first, count; };
+std::vector<ReadFrame> memberReads(uint8_t address, std::size_t from, std::size_t to) {
+    std::vector<ReadFrame> out;
+    for (std::size_t i = from; i < to && i < frames.size(); ++i)
+        if (frames[i].size() >= 8 && frames[i][0] == address && frames[i][1] == 3) out.push_back({frames[i][0], word(frames[i], 2), word(frames[i], 4)});
+    return out;
+}
+void refusedTrigger(uint32_t id, const char* output, const char* row, const char* reason) {
+    const auto writes = count(isWrite); const auto ons = bench.onCalls;
+    trigger(id, output, 200);
+    const auto& v = session();
+    if (v.admitted || std::strcmp(v.decisionReason, reason))
+        std::fprintf(stderr, "trigger: admitted %d row %s address %u reason %s (want %s)\n", v.admitted, v.decisionRow,
+            v.decisionAddress, v.decisionReason, reason);
+    assert(!v.admitted && !v.triggered && v.decisionAddress == 1 && !std::strcmp(v.decisionRow, row) && !std::strcmp(v.decisionReason, reason));
+    assert(bench.onCalls == ons && count(isWrite) == writes && v.phase == Phase::ARMED && !drives[1].starts);
+}
+void testTriggerRereadsMemberWords() {
+    // Position (7): mode word, staged words, then 0x0040/5 and 0x0006/7, all before the ON.
+    fresh(); selectedFacts(1);
+    auto id = arm("x3 relative 1000 60");
+    std::size_t onFrame = 0;
+    bench.rising = [&onFrame](uint8_t output) { onFrame = frames.size(); edge(output); };
+    auto mark = frames.size();
+    trigger(id);
+    assert(session().admitted && onFrame > mark);
+    auto reads = memberReads(1, mark, onFrame); // An armed sample may come first; the trigger's four end the list.
+    assert(reads.size() >= 4);
+    reads.erase(reads.begin(), reads.end() - 4);
+    assert(reads[0].first == 0x0050 && reads[0].count == 1 && reads[1].first == 0x0021 && reads[1].count == 5 &&
+           reads[2].first == 0x0040 && reads[3].first == 0x0006 && reads[3].count == 7);
+    assert(frames[onFrame - 1][0] == 1 && word(frames[onFrame - 1], 2) == 0x0006); // The member's state read is the last.
+    {
+        const auto& row = session().rows[3];
+        assert(row.member && row.storedKnown && row.mode == 0 && row.storedAgeUs >= row.stateAgeUs && row.storedAgeUs < 1000000);
+        assert(!std::memcmp(row.stored, session().members[0].stagedWords, sizeof(row.stored)));
+    }
+    done();
+    assert(result().outcome == Outcome::ATTRIBUTED);
+    for (int variant = 0; variant < 3; ++variant) {
+        fresh(); selectedFacts(1);
+        id = arm("x3 relative 1000 60");
+        auto& d = drives[1];
+        const auto generation = app->axis.generation, binding = app->bindingGeneration;
+        if (variant == 0) d.regs[0x0025] = static_cast<uint16_t>(d.regs[0x0025] + 1); // The staged target's low word.
+        if (variant == 1) d.regs[0x0050] = 1;                                         // Relative became absolute.
+        if (variant == 2) // No reply to the member's first trigger read within the response timeout.
+            replyDelay = [](const std::vector<uint8_t>& f) -> uint32_t { return f[0] == 1 && f[1] == 3 && word(f, 2) == 0x0050 ? 900000u : 0u; };
+        refusedTrigger(id, "mosfet2", variant == 2 ? "L1" : "L4", variant == 0 ? "member staged words changed since arming" :
+            variant == 1 ? "member position mode changed since arming" : "silent");
+        assert(app->axis.generation == generation && app->bindingGeneration == binding);
+    }
+    // PT (12): the armed record in register order (pulse pair first).
+    fresh(); auto& p = drives[1]; ptLayout(p);
+    for (uint8_t n = 1; n <= 8; ++n) setRecord(p, n, 100 * n);
+    selectPins(3); ptFacts(1, 3);
+    id = armPt("x0 relative 3");
+    trigger(id, "mosfet1", 50);
+    {
+        const auto& row = session().rows[3];
+        assert(session().admitted && row.storedKnown && row.mode == 0);
+        for (uint8_t w = 0; w < 5; ++w) assert(row.stored[w] == p.regs[0x006C + w]);
+    }
+    done(); assert(result().outcome == Outcome::ATTRIBUTED && releaseOperation(id));
+    for (int variant = 0; variant < 2; ++variant) {
+        setRecord(p, 3, 300); ptFacts(1, 3);
+        id = armPt("x0 relative 3");
+        const auto starts = p.starts; p.starts = 0;
+        if (variant == 0) p.regs[0x006E] = 61; // The armed record's speed.
+        if (variant == 1) p.regs[0x0050] = 1;
+        refusedTrigger(id, "mosfet1", "L4", variant ? "member position mode changed since arming" : "member record words changed since arming");
+        // The arm-time witness alone would still admit: the host read is unchanged.
+        assert(recordWitness(*app, session().members[0], false, ESS::DriverGroup::POSITION_SEGMENT));
+        p.starts = starts;
+        command("@31 disarm " + std::to_string(id) + "\n"); pump(200); assert(releaseOperation(id));
+    }
+    // Velocity (9): 0x001D/3 only, no mode word.
+    fresh(); auto& j = drives[1]; j.regs[0x0041] = 9; setJog(j, 30);
+    velocityFacts(1, "@4 velocity read\n");
+    id = armVelocity("velocity x0");
+    bench.rising = [&onFrame](uint8_t output) { onFrame = frames.size(); edge(output); };
+    mark = frames.size(); onFrame = 0;
+    trigger(id, "mosfet1", 300);
+    assert(session().admitted && session().rows[3].storedKnown && onFrame > mark);
+    assert(session().rows[3].stored[0] == 30 && session().rows[3].stored[1] == 100 && session().rows[3].stored[2] == 100);
+    reads = memberReads(1, mark, onFrame);
+    assert(reads.size() >= 3);
+    reads.erase(reads.begin(), reads.end() - 3);
+    assert(reads[0].first == 0x001D && reads[0].count == 3 && reads[1].first == 0x0040 && reads[2].first == 0x0006);
+    for (const auto& r : memberReads(1, mark, onFrame)) assert(r.first != 0x0050 && r.first != 0x0051);
+    done(); assert(releaseOperation(id));
+    velocityFacts(1, "@4 velocity read\n");
+    id = armVelocity("velocity x0");
+    j.starts = 0; j.regs[0x001D] = 31;
+    refusedTrigger(id, "mosfet1", "L4", "member JOG words changed since arming");
+    assert(app->velocityParameters.operationId == session().members[0].recordOperationId); // Host witness unchanged.
+    // PV (13): 0x0051 level to edge, and the record's words.
+    for (int variant = 0; variant < 2; ++variant) {
+        fresh(); auto& e = drives[1];
+        e.regs[0x0041] = 13; e.regs[0x0042] = 14; e.regs[0x0043] = 15; e.regs[0x0044] = 16; e.regs[0x0051] = 0;
+        for (uint8_t n = 1; n <= 8; ++n) setPv(e, n, 20);
+        selectPins(1); velocityFacts(1, "@4 segment speed 1 read\n");
+        id = armVelocity("pv x0 1 pin3");
+        if (variant == 0) e.regs[0x0051] = 1; // Edge mode would run until a stop.
+        if (variant == 1) e.regs[0x00C0] = 25;
+        refusedTrigger(id, "mosfet1", "L4", variant ? "member record words changed since arming" : "member PV trigger mode changed since arming");
+        assert(session().rows[3].mode == e.regs[0x0051] && session().rows[3].stored[0] == e.regs[0x00C0]);
+    }
+}
+// Wired bench 13 F4: the arm-time travel bound is the application's axis
+// envelope (`axis config set native-limits`, and bound soft limits), checked from
+// cached reads before any frame. The bound over all sixteen records in
+// scripts/bench_pt.py stays harness policy: the firmware arm reads only the
+// armed record, and the trigger checks that the PIN levels still select it.
+void testPtArmTravelBound() {
+    fresh(); auto& d = drives[1]; ptLayout(d);
+    selectPins(3); setRecord(d, 3, 300); ptFacts(1, 3); // A fresh stationary reference for the axis change.
+    command("@7 axis config set native-limits -1000 799\n"); contains("\"ok\":true");
+    ptFacts(1, 3);
+    refusedBeforeTx("@8 arm segment x0 relative 3\n", "endpoint_outside_limits"); // Baseline 500 + 300 > 799.
+    setRecord(d, 3, -1501); ptFacts(1, 3);
+    refusedBeforeTx("@8 arm segment x0 relative 3\n", "endpoint_outside_limits"); // 500 - 1501 < -1000.
+    command("@7 axis config set native-limits -1000 800\n"); contains("\"ok\":true");
+    setRecord(d, 3, 300); ptFacts(1, 3);
+    const auto id = armPt("x0 relative 3"); // On the bound is inside.
+    assert(session().members[0].expectedEndpoint == 800);
+    command("@9 disarm " + std::to_string(id) + "\n"); pump(200); assert(releaseOperation(id));
+}
 int main() {
     testStaleMemberModeReadIsNotPublished();
     testChangedParticipantRefusesTheOn();
     testSelectedRelativeStartIsAttributed();
+    testSelectedStageKeepsDefaultPositionLimits();
     testApiSessionMatchesConsole();
     testAlarmClearWaitHoldsArmAndTrigger(ENABLE_WAIT_DEFAULT_MS); testAlarmClearWaitHoldsArmAndTrigger(ENABLE_WAIT_MAX_MS);
     testArmRefusalsBeforeTx();
@@ -1846,6 +2032,8 @@ int main() {
     testPtArmRefusalsBeforeTx();
     testPtTriggerChecks();
     testPtStopAndRecordWrites();
+    testPtArmTravelBound();
+    testTriggerRereadsMemberWords();
     testPtGroupMembers();
     testVelocityInputArms();
     testVelocityDeadman();

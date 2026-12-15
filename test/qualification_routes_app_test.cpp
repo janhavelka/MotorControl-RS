@@ -542,6 +542,24 @@ void homeSubdivisionEnvelope() {
         if (returning == 59) assert(hardware.writes == before && !app->owner.pending());
     }
 }
+// Wired bench 16 F4: a position-limits install never reaches homing; the home
+// rate policy stays 50,000 increments/s (59 rpm at subdivision 51200).
+void homeKeepsDefaultsUnderPositionLimits() {
+    fresh(); readConfig(51200); readState(); readHome(33, 59);
+    command("@20 home qualification install 33 59 30 100 mechanics rates ramp zero-offset auxiliary inputs index reference");
+    saying("\"result\":\"done\"");
+    Probe::PositionLimitsCommand wide; wide.kind = Probe::PositionLimitsCommandKind::SET;
+    wide.limits.maximumRpm = 3000; wide.limits.maximumCommandRate = Probe::POSITION_LIMITS_MAX_RATE;
+    wide.limits.minimumRampTime = 100; wide.caseName[0] = 'w';
+    Probe::PositionLimitsView v;
+    assert(installPositionLimits(wide, v) && v.source == Probe::PositionLimitsSource::INSTALLED && v.maximumRpm == 3000);
+    const auto before = hardware.writes;
+    ESS::HomeRequest request; request.method = ESS::HomingMethod::METHOD_33; request.searchSpeed = 59;
+    uint32_t id = 999; const auto admitted = submitHome(request, id);
+    assert(!admitted && admitted.detail == static_cast<int32_t>(Probe::Action::OPERATING_LIMIT));
+    assert(id == 999 && hardware.writes == before && !app->owner.pending());
+    inspectPositionLimits(v); assert(v.source == Probe::PositionLimitsSource::INSTALLED); // Current, not used.
+}
 void homeThenMoveWithActiveOrigin() {
     fresh(); command("@29 wiring x0 connected"); saying("\"result\":\"done\"");
     readConfig(1000, 1); readState(1, 0); readHome(20);
@@ -655,7 +673,7 @@ int main() {
     searchBeyondBudgetEndsUncertainWithNoFurtherFrames();
     velocityThroughConsole();
     positionClearThroughConsole();
-    positionClearBindingAndRevocation(); positionClearWaitsForNewReadEvidence(); homeSubdivisionEnvelope(); homeThenMoveWithActiveOrigin();
+    positionClearBindingAndRevocation(); positionClearWaitsForNewReadEvidence(); homeSubdivisionEnvelope(); homeKeepsDefaultsUnderPositionLimits(); homeThenMoveWithActiveOrigin();
     startSpeedRelationRestoresMoves();
     settledInterruptPairIsRecycled();
     return 0;
