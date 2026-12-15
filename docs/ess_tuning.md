@@ -229,7 +229,10 @@ serial session, whatever its range (the bench's collision 0/0); a deviation
 threshold above 4000 still needs the D6 call. The core
 checks the source (`DriverPrerequisites::exactRestore`, `restoreSource`); the
 update terminal names it (`exact_restore_source`). `tuning candidates check
-GROUP FIELD VALUE` runs the admission without a frame.
+GROUP FIELD VALUE` runs the admission without a frame. Each group keeps pins
+for four drives per host serial session; a drive whose read found every slot
+taken has no pin, and every change to that group on it refuses `pin_required`
+before TX, so no write is admitted without its restoration route.
 
 Stored readback qualifies the stored word only. All FC06-shaped observations
 of the experiments before wired bench 15 remain source-unconfirmed; on the

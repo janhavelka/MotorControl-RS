@@ -4,7 +4,8 @@ Hardware limits: X1 (``relay2``) holds the power-up function 2 (positive
 limit) and X2 (``relay1``) function 3 (negative limit) on drives 1, 2 and 4.
 Each relay drives the same X pin of all three drives. One run folder runs one
 or more cases (``--cases``) on drive 4, or on drives 1, 2 and 4 for the group
-and stationary cases. Every ON goes through ``bench_records.bench_on`` (D14
+and stationary cases. Drives 1 and 2 (``--address``) run L1, L3 and S4 with
+polls only (prompt 11 bench step 1); ``Live.address`` is the run's drive. Every ON goes through ``bench_records.bench_on`` (D14
 interlock); a running member is named with its pre-start ``io read`` and the
 effect ``limit``. Drive 4's Y0 = 2 (running) gives the controller-timestamped
 edge unless ``--polls-only`` (the V-01 run: no I/O write reaches drive 4).
@@ -24,6 +25,7 @@ run through ``bench_soft_limits`` cases in the same scenario.
 import random
 import time
 
+import bench_motion as motion
 import bench_probe as probe
 import bench_records as records
 import bench_stop_inputs as stop
@@ -34,6 +36,7 @@ LIMITS = {"positive": {"output": "relay2", "terminal": "x1", "function": 2, "bit
 RUNNING, IN_POSITION, HOMED, ALARM, RELEASED, POSITIVE_FLAG, NEGATIVE_FLAG = 4, 1, 2, 8, 16, 32, 64
 POST_RELEASE_S = 2.0
 MOVE_STEPS = 4000
+OTHER_DRIVE_CASES = ("L1", "L3", "S4")  # Drives 1 and 2, polls only (prompt 11 bench step 1).
 Y0_FACTS = list(stop.Y0_FACTS)
 PROFILE_KEYS = stop.PROFILE_KEYS
 
@@ -110,15 +113,38 @@ class Live(stop.Live):
         self.console, self.run, self.baseline, self.args, self.facts = console, run, baseline, args, facts
         self.timeout = timeout
         self.case = dict(CASES[cid], y0=None if args.polls_only else 2)
+        self.address = getattr(args, "address", None) or OWNER
         self.samples, self.views, self.events, self.trials, self.refusals = [], [], [], [], []
         self.snapshots = {}
-        self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": OWNER}
+        self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": self.address}
         self.rng = random.Random(11)
         self.written = set()
         self.over_limit = None
 
     def select(self, cid):
         self.case = dict(CASES[cid], y0=None if self.args.polls_only else 2)
+
+
+def motion_ready(live):
+    """``bench_stop_inputs.motion_ready`` for the run's drive (that helper is
+    bound to drive 4): selection, config, a profile read (snapshot kept once)
+    and the start-speed relation."""
+    if live.address == OWNER:
+        return stop.motion_ready(live)
+    address = live.address
+    records.use_drive(live.console, address, timeout_s=live.timeout)
+    live.checked("read-config", address=address)
+    live.state(address)
+    try:
+        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+    except probe.BenchError:
+        live.checked("motion-profile", host_args=("forget",))
+        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+        live.snapshots["profile_replaced"] = True
+    live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
+    word = str(profile["current"][0])
+    live.call("motion-profile-start-speed-relation", host_args=(word, word))
+    return profile
 
 
 def named(address, limit, operation_id, pre, console_id=None, console_address=None):
@@ -192,38 +218,40 @@ def recover(live, address=OWNER):
 
 
 def move_trial(live, limit, steps, hold_ms, delay_s, *, stimulus=True):
-    """One finite move of drive 4 with the limit line ON at ``delay_s`` after
-    the start acceptance (``stimulus``), observed through the hold, the release
-    and POST_RELEASE_S; the prepared stop if still moving; then the recovery."""
+    """One finite move of the run's drive with the limit line ON at ``delay_s``
+    after the start acceptance (``stimulus``), observed through the hold, the
+    release and POST_RELEASE_S; the prepared stop if still moving; then the
+    recovery."""
     spec = LIMITS[limit]
-    stop.motion_ready(live)
-    pre = stop.pre_start(live)
+    address = live.address
+    motion_ready(live)
+    pre = stop.pre_start(live, address=address)
     start_position = stop.position(pre["state"]) if pre["state"] else None
     handle = live.console.begin("move-relative", move_args=(str(steps), "steps", "native", "60", "configured"),
-                                address=OWNER, timeout_s=max(live.timeout, 40))
+                                address=address, timeout_s=max(live.timeout, 40))
     toward = (steps > 0) == (limit == "positive")
     trial = {"limit": limit, "function": spec["function"], "input_bit": spec["bit"], "steps": steps, "toward": toward,
              "hold_ms": hold_ms, "y0": live.case.get("y0"), "start_position": start_position,
-             "over_limit": live.over_limit, "stimulus": stimulus}
+             "over_limit": live.over_limit, "stimulus": stimulus, "address": address}
     if not handle.accepted:
         trial["refused"] = live.console.wait(handle)
         return trial
     accepted = time.monotonic()
     first = len(live.samples)
-    stop.wait_running(live, accepted, delay_s)
+    stop.wait_running(live, accepted, delay_s, address=address)
     trial["operation_id"] = handle.operation_id
     if stimulus:
         try:
-            on, off = pulse(live, limit, hold_ms, [named(OWNER, limit, handle.operation_id, pre)])
+            on, off = pulse(live, limit, hold_ms, [named(address, limit, handle.operation_id, pre)])
             trial["on_us"] = on
-            stop.observe(live, [OWNER], hold_ms / 1000.0 + POST_RELEASE_S)
+            stop.observe(live, [address], hold_ms / 1000.0 + POST_RELEASE_S)
             trial["off_us"] = off_us(live, limit, on, hold_ms)
         except records.InterlockRefused as error:
             trial["interlock_refused"] = error.entry.get("reason")
-            stop.observe(live, [OWNER], 5.0)
+            stop.observe(live, [address], 5.0)
     else:
-        stop.observe(live, [OWNER], abs(steps) / 1000.0 + 1.5)
-    return finish_trial(live, trial, handle, first, [OWNER])
+        stop.observe(live, [address], abs(steps) / 1000.0 + 1.5)
+    return finish_trial(live, trial, handle, first, [address])
 
 
 def finish_trial(live, trial, handle, first, addresses):
@@ -236,7 +264,7 @@ def finish_trial(live, trial, handle, first, addresses):
     trial["start_us"] = (t.get("trigger_evidence") or {}).get("latest_us")
     trial["samples"] = live.samples[first:]
     if trial.get("on_us"):
-        trial["phases"] = phase_flags([s for s in trial["samples"] if s.get("address") in (OWNER, None)],
+        trial["phases"] = phase_flags([s for s in trial["samples"] if s.get("address") in (live.address, None)],
                                       trial["on_us"], trial["off_us"])
     found, _ = stop.edges(live)
     trial["edges"] = [e for e in found if e["at_us"] >= (trial.get("on_us") or 0) - 3000000]
@@ -246,9 +274,9 @@ def finish_trial(live, trial, handle, first, addresses):
                                                        "stop_completion", "stop_due_us", "limit_inputs")}
     # The prepared stop reconciles an uncertain or failed operation; the state
     # before it is in the samples, the state after it in the recovery.
-    trial["before_reconcile"] = flags(live.state(OWNER))
-    trial["reconcile"] = trial.get("safety") or stop.reconcile(live, [OWNER])
-    trial["recovery"] = recover(live, OWNER)
+    trial["before_reconcile"] = flags(live.state(live.address))
+    trial["reconcile"] = trial.get("safety") or stop.reconcile(live, [live.address])
+    trial["recovery"] = recover(live, live.address)
     return trial
 
 
@@ -444,24 +472,27 @@ def recovery_trial(live, limit, steps, hold_ms, delay_s):
 
 def set_over_limit(live, value):
     """0x0017 through `driver set over-limit` with CONFIGURE records, read back."""
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
-    live.checked("read-config", address=OWNER)
-    live.state()
-    config = live.checked("read-config", address=OWNER)["config"]["raw"]
+    address = live.address
+    records.use_drive(live.console, address, timeout_s=live.timeout)
+    live.checked("read-config", address=address)
+    live.state(address)
+    config = live.checked("read-config", address=address)["config"]["raw"]
     if config["over_limit_stop"] == value:
         return config["over_limit_stop"]
-    stop.write_setting(live, OWNER, "drive.over-limit", value)
-    return live.checked("read-config", address=OWNER)["config"]["raw"]["over_limit_stop"]
+    stop.write_setting(live, address, "drive.over-limit", value)
+    return live.checked("read-config", address=address)["config"]["raw"]["over_limit_stop"]
 
 
 def run_cases(live, args, cases):
-    detail = {"cases": {}, "polls_only": args.polls_only}
+    if live.address != OWNER and (not args.polls_only or set(cases) - set(OTHER_DRIVE_CASES)):
+        raise probe.BenchError("drive %d runs %s with polls only" % (live.address, ", ".join(OTHER_DRIVE_CASES)))
+    detail = {"cases": {}, "polls_only": args.polls_only, "address": live.address}
     live.partial = detail["cases"]  # Kept by the runner when a case stops early.
     if not args.polls_only:
         stop.write_setting(live, OWNER, "io.y0", 2)
     # The interlock's session-level input agreement (io read against read
     # config) cannot run on a moving drive (axis_conflict, prompt 07 deviation 1).
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
+    records.use_drive(live.console, live.address, timeout_s=live.timeout)
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     soft = [c for c in cases if CASES[c]["kind"] == "soft"]
     if soft:
@@ -610,14 +641,15 @@ def case_verdicts(run, cid, detail, error):
 
 
 # --------------------------------------------------------------------------
-# Soft limits (S1-S4, S6, S7) on drive 4 through the production enable route
+# Soft limits (S1-S4, S6, S7) through the production enable route, on drive 4
+# (S4 also on drives 1 and 2: ``live.address``)
 
 SOFT_LIMIT = 500
 HOME_FACTS = ("mechanics", "rates", "ramp", "zero-offset", "auxiliary", "inputs", "reference", "soft-limits")
 
 
-def soft_state(live, address=OWNER):
-    reply = live.call("read-state", address=address)
+def soft_state(live, address=None):
+    reply = live.call("read-state", address=address or live.address)
     s = stop.sample(reply)
     if s:
         live.samples.append(s)
@@ -626,12 +658,12 @@ def soft_state(live, address=OWNER):
 
 def setting(live, key, value):
     """One ordinary DRIVE/home-auxiliary write with the run's CONFIGURE records; read back. Never retried."""
-    entry = {"drive": OWNER, "key": key, "index": None, "candidate": value}
+    entry = {"drive": live.address, "key": key, "index": None, "candidate": value}
     steps, refusal = records.plan_entry(live.baseline, entry, live.args.image_level, live.facts, restore=False)
     if refusal:
         raise probe.BenchError("no ordinary route for %s: %s" % (key, refusal["reason"]))
     step = dict(steps[0], target=value, candidate=value)
-    command, kwargs, text = records.write_call({"key": key, "index": None}, value, OWNER)
+    command, kwargs, text = records.write_call({"key": key, "index": None}, value, live.address)
     step["write"] = {"command": command, "kwargs": kwargs, "text": text}
     outcome = records.apply_write(live.console, step, timeout_s=live.timeout)
     ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
@@ -669,8 +701,8 @@ def homed_low(live):
     release then enable, the 1 s settle, a fresh read."""
     s = soft_state(live)
     if s and s["homed"]:
-        live.call("motor-release", address=OWNER)
-        live.call("enable", address=OWNER)
+        live.call("motor-release", address=live.address)
+        live.call("enable", address=live.address)
         time.sleep(1.1)
         s = soft_state(live)
     return s
@@ -679,18 +711,18 @@ def homed_low(live):
 def home_35(live):
     """home 35 60 30 100 zero with the reference and soft-limits facts; the terminal."""
     homed_low(live)
-    live.checked("read-config", address=OWNER)
-    live.checked("read-state", address=OWNER)
-    live.checked("home-read", address=OWNER)
+    live.checked("read-config", address=live.address)
+    live.checked("read-state", address=live.address)
+    live.checked("home-read", address=live.address)
     live.checked("home-qualification-install", host_args=("35", "60", "30", "100", *HOME_FACTS))
-    handle = live.console.begin("home", home_args=("35", "60", "30", "100", "zero"), address=OWNER,
+    handle = live.console.begin("home", home_args=("35", "60", "30", "100", "zero"), address=live.address,
                                 timeout_s=max(live.timeout, 40))
     terminal = live.console.wait(handle, release=True)
     row = {"command": "home 35 60 30 100 zero", "admitted": handle.accepted,
            "terminal": {k: terminal.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
                                                      "uncertain", "result", "reason")}}
     if terminal.get("uncertain"):
-        row["reconcile"] = live.call("stop", stop_policy="normal", address=OWNER).get("outcome")
+        row["reconcile"] = live.call("stop", stop_policy="normal", address=live.address).get("outcome")
     row["state"] = soft_state(live)
     live.events.append(row)
     return row
@@ -702,14 +734,14 @@ def bind(live):
     out["home"] = home_35(live)
     if not (out["home"]["terminal"].get("ok") and out["home"]["state"] and out["home"]["state"]["homed"]):
         raise probe.BenchError("home 35 did not complete with HOMED")
-    live.checked("read-config", address=OWNER)
-    driver = live.checked("driver", driver_args=("read",), address=OWNER)["observation"]
+    live.checked("read-config", address=live.address)
+    driver = live.checked("driver", driver_args=("read",), address=live.address)["observation"]
     out["pairs"] = {k: driver.get(k) for k in ("positive_words", "negative_words", "limits_decoded",
                                                 "positive_limit", "negative_limit")}
     soft_state(live)
     out["axis_after_home"] = axis_limits(live)
     out["enable"] = setting(live, "drive.soft-limit", 1)
-    live.checked("read-config", address=OWNER)
+    live.checked("read-config", address=live.address)
     out["state"] = soft_state(live)
     out["axis_after_enable"] = axis_limits(live)
     return out
@@ -721,12 +753,12 @@ def unbind(live):
     s = soft_state(live)
     if s and (s["positive_flag"] or s["negative_flag"] or s["released"] or s["alarm"]):
         for name in ("stop", "alarm-clear", "motor-release", "enable"):
-            reply = live.call(name, address=OWNER, **({"stop_policy": "fast"} if name == "stop" else {}))
+            reply = live.call(name, address=live.address, **({"stop_policy": "fast"} if name == "stop" else {}))
             if name == "enable":
                 time.sleep(1.1)
             out["exit"].append({"step": name, "outcome": reply.get("outcome"), "state": soft_state(live)})
-    live.checked("read-config", address=OWNER)
-    config = live.checked("read-config", address=OWNER)["config"]["raw"]
+    live.checked("read-config", address=live.address)
+    config = live.checked("read-config", address=live.address)["config"]["raw"]
     if config["soft_limit_enable"] != 0:
         out["disable"] = setting(live, "drive.soft-limit", 0)
     out["state"] = soft_state(live)
@@ -736,11 +768,11 @@ def unbind(live):
 
 def absolute_move(live, target):
     """One absolute move; the terminal, the final position, or the refusal (no operation)."""
-    stop.motion_ready(live)
-    stop.pre_start(live)
+    motion_ready(live)
+    stop.pre_start(live, address=live.address)
     debug_before = live.checked("debug", host_args=()).get("observed")
     handle = live.console.begin("move-absolute", move_args=(str(target), "steps", "native", "60", "configured"),
-                                address=OWNER, timeout_s=max(live.timeout, 40))
+                                address=live.address, timeout_s=max(live.timeout, 40))
     row = {"target": target, "admitted": handle.accepted}
     if not handle.accepted:
         refused = live.console.wait(handle)
@@ -750,25 +782,25 @@ def absolute_move(live, target):
         t = live.console.wait(handle, release=True)
         row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "uncertain")}
         if t.get("uncertain"):
-            row["reconcile"] = stop.reconcile(live, [OWNER])
+            row["reconcile"] = stop.reconcile(live, [live.address])
     row["state"] = soft_state(live)
     live.events.append(row)
     return row
 
 
 def soft_velocity(live, rpm):
-    live.checked("read-config", address=OWNER)
-    snap = live.checked("velocity-read", address=OWNER)
+    live.checked("read-config", address=live.address)
+    snap = live.checked("velocity-read", address=live.address)
     if "velocity" not in live.snapshots:
         v = snap["velocity_parameters"]
-        live.snapshots["velocity"] = {"operation_id": snap["operation_id"], "address": OWNER,
+        live.snapshots["velocity"] = {"operation_id": snap["operation_id"], "address": live.address,
                                       "words": [v["raw_speed"], v["raw_acceleration_time"], v["raw_deceleration_time"]]}
     live.checked("velocity-qualification-install",
                  host_args=("rpm", "ramp", "inputs") + (("negative",) if rpm < 0 else ()))
-    start = stop.pre_start(live)["state"]
+    start = stop.pre_start(live, address=live.address)["state"]
     first = len(live.samples)
     handle = live.console.begin("velocity", velocity_args=(str(rpm), "rpm", "native", "1000", "configured", "normal"),
-                                address=OWNER, timeout_s=max(live.timeout, 10))
+                                address=live.address, timeout_s=max(live.timeout, 10))
     row = {"rpm": rpm, "admitted": handle.accepted, "start": flags(start)}
     if not handle.accepted:
         row["refused"] = live.console.wait(handle)
@@ -783,24 +815,24 @@ def soft_velocity(live, rpm):
     row["end"] = soft_state(live)
     if row["end"] and (row["end"]["running"] or row["end"]["speed"]):
         row["continued_motion"] = True
-        row["safety"] = stop.reconcile(live, [OWNER])
+        row["safety"] = stop.reconcile(live, [live.address])
     live.events.append({k: v for k, v in row.items() if k != "samples"})
     return row
 
 
 def soft_snapshots(live):
     """First home and velocity reads of this binding (pinned in the firmware's snapshot ring)."""
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
-    live.checked("read-config", address=OWNER)
-    h = live.checked("home-read", address=OWNER)
+    records.use_drive(live.console, live.address, timeout_s=live.timeout)
+    live.checked("read-config", address=live.address)
+    h = live.checked("home-read", address=live.address)
     hp = h["homing_parameters"]
-    live.snapshots["home"] = {"operation_id": h["operation_id"], "address": OWNER,
+    live.snapshots["home"] = {"operation_id": h["operation_id"], "address": live.address,
                               "words": [hp["raw_method"], hp["raw_search_speed"], hp["raw_return_speed"],
                                         hp["raw_ramp_time"], *hp["raw_offset_words"]],
                               "auxiliary": hp["raw_auxiliary"]}
-    v = live.checked("velocity-read", address=OWNER)
+    v = live.checked("velocity-read", address=live.address)
     vp = v["velocity_parameters"]
-    live.snapshots["velocity"] = {"operation_id": v["operation_id"], "address": OWNER,
+    live.snapshots["velocity"] = {"operation_id": v["operation_id"], "address": live.address,
                                   "words": [vp["raw_speed"], vp["raw_acceleration_time"], vp["raw_deceleration_time"]]}
 
 
@@ -820,8 +852,8 @@ def soft_restore(live):
     out = {"unbind": unbind(live)}
     for key in ("drive.positive-limit", "drive.negative-limit"):
         out[key] = setting(live, key, [0, 0])
-    live.checked("read-config", address=OWNER)
-    if live.checked("home-read", address=OWNER)["homing_parameters"]["raw_auxiliary"] != 0:
+    live.checked("read-config", address=live.address)
+    if live.checked("home-read", address=live.address)["homing_parameters"]["raw_auxiliary"] != 0:
         out["auxiliary"] = setting(live, "homing.auxiliary", 0)
     return out
 
@@ -839,10 +871,10 @@ def run_soft(live, cases):
             out["cases"]["S3"] = absolute_move(live, 700)
         if "S6" in cases:
             s6 = out["cases"]["S6"] = {}
-            live.checked("read-config", address=OWNER)
+            live.checked("read-config", address=live.address)
             soft_state(live)
             live.checked("position-clear-qualification-install", host_args=("clear-semantics",))
-            clear = live.call("position-clear", address=OWNER)
+            clear = live.call("position-clear", address=live.address)
             s6["clear"] = {"ok": clear.get("ok"), "outcome": clear.get("outcome")}
             s6["state"] = soft_state(live)
             s6["move"] = absolute_move(live, 100)
@@ -862,7 +894,7 @@ def run_soft_velocity(live, over_limit):
     soft_snapshots(live)
     out["setup"] = soft_setup(live)
     try:
-        if over_limit != (live.checked("read-config", address=OWNER)["config"]["raw"]["over_limit_stop"]):
+        if over_limit != (live.checked("read-config", address=live.address)["config"]["raw"]["over_limit_stop"]):
             out["over_limit_write"] = setting(live, "drive.over-limit", over_limit)
         for rpm in (60, -60):
             run = {"bind": bind(live)}
@@ -872,7 +904,7 @@ def run_soft_velocity(live, over_limit):
             if run["velocity"].get("continued_motion"):
                 raise probe.BenchError("velocity continued past the soft limit; prepared stop sent")
     finally:
-        if live.checked("read-config", address=OWNER)["config"]["raw"]["over_limit_stop"] != 0:
+        if live.checked("read-config", address=live.address)["config"]["raw"]["over_limit_stop"] != 0:
             try:
                 unbind(live)
             finally:

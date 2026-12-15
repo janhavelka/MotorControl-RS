@@ -6,6 +6,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -205,6 +206,126 @@ class ScenarioArgumentsTest(unittest.TestCase):
         o7 = scenarios.folder_plan(self.args("--case", "O7", "--address", "4", "--image-level", "06"), baseline)
         snapshot = [s for s in o7["restoration_plan"]["steps"] if s["route"] == "snapshot"]
         self.assertEqual([(s["snapshot"], s["words"]) for s in snapshot], [("home", [24, 120, 60, 100, 0, 0])])
+
+
+
+def homed_sample(position, motion=outputs.HOMED, speed=0, alarm=0):
+    words = [(position >> 16) & 0xFFFF, position & 0xFFFF]
+    return {"motion": motion, "speed": speed, "alarm": alarm, "position_words": words}
+
+
+class HomeFromHomedTest(unittest.TestCase):
+    """Backlog: home 35 completion from an already-homed state (wired bench 06 O7 left it open)."""
+
+    def rows(self, edges, lost=()):
+        rows = outputs.split_rows([
+            {"label": "move +200 (1)", "start_us": 100_000, "expect": None},
+            {"label": "home 35 from homed (1)", "start_us": 1_000_000,
+             "expect": [{"active": True, "role": "homed-clear"}, {"active": False, "role": "homed-set"}]},
+            {"label": "restoration", "start_us": 3_000_000, "expect": None}], 4_000_000)
+        return outputs.analyse(rows, edges, [], [], list(lost))["rows"]
+
+    def trial(self, before=200, after=0, **after_changes):
+        a = dict(outputs.homed_state(homed_sample(after)), **after_changes)
+        return {"index": 1, "before": outputs.homed_state(homed_sample(before)), "after": a,
+                "home": {"ok": False, "outcome": "observation_limit"}}
+
+    # Recorded shape (wired bench 06, o7_imageb): Y0 off 27 ms after the request for 12.7 ms.
+    PULSE = [{"at_us": 1_027_000, "active": True}, {"at_us": 1_039_700, "active": False}]
+
+    def test_pulse_and_zeroed_state_pass(self):
+        v = outputs.home_homed_verdicts([self.trial()], self.rows(self.PULSE))
+        self.assertEqual(v["controller-timestamped"][0], "PASS")
+        self.assertIn("'median': 12700", v["controller-timestamped"][1])
+        self.assertEqual(v["drive-reported"][0], "PASS")
+        self.assertIn("observation_limit", v["drive-reported"][1])
+
+    def test_missing_extra_or_reversed_edges_fail(self):
+        for edges in (self.PULSE[:1], self.PULSE + [{"at_us": 1_500_000, "active": True}],
+                      [dict(e, active=not e["active"]) for e in self.PULSE], []):
+            with self.subTest(edges=edges):
+                self.assertEqual(outputs.home_homed_verdicts([self.trial()], self.rows(edges))
+                                 ["controller-timestamped"][0], "FAIL")
+
+    def test_overwritten_edges_are_indeterminate(self):
+        rows = self.rows(self.PULSE, lost=[{"from_us": 1_010_000, "to_us": 1_020_000}])
+        self.assertEqual(outputs.home_homed_verdicts([self.trial()], rows)["controller-timestamped"][0], "indeterminate")
+
+    def test_state_after_the_home_is_judged(self):
+        rows = self.rows(self.PULSE)
+        for changes in ({"position": 200}, {"homed": False}, {"running": True}, {"speed": 3}, {"alarm": True}):
+            with self.subTest(changes=changes):
+                trial = self.trial(**changes)
+                self.assertEqual(outputs.home_homed_verdicts([trial], rows)["drive-reported"][0], "FAIL")
+        self.assertEqual(outputs.home_homed_verdicts([self.trial(before=0)], rows)["drive-reported"][0], "indeterminate")
+        self.assertEqual(outputs.home_homed_verdicts([], rows)["drive-reported"][0], "NOT RUN")
+        lost = dict(self.trial(), after={"read": False})
+        self.assertEqual(outputs.home_homed_verdicts([lost], rows)["drive-reported"][0], "indeterminate")
+
+    def run_case(self, before_motion=outputs.HOMED, outcome="observation_limit", first_motion=outputs.HOMED):
+        calls = []
+        reads = iter([homed_sample(5000, first_motion)] + [homed_sample(200, before_motion)] * 3 +
+                     [homed_sample(0)] * 3)
+        live = type("Live", (), {})()
+        live.args = type("Args", (), {"repetitions": 1})()
+        live.rows, live.observations, live.snapshots = [], [], {}
+        live.state = lambda: calls.append(("read-state",)) or {"sample": next(reads)}
+        live.view = lambda: calls.append(("bench",))
+        live.call = lambda name, **kw: calls.append((name, kw.get("stop_policy"))) or {"outcome": "observed"}
+
+        def home(live_, method, unobserved_ok=False):
+            calls.append(("home", method, unobserved_ok))
+            return {"ok": outcome == "observed", "outcome": outcome, "started_us": 1_000_000 + len(calls)}
+
+        def move(live_, steps, stop_after_s=None):
+            calls.append(("move", steps))
+            return {"ok": True, "outcome": "observed", "started_us": 500_000}, None
+
+        patches = [mock.patch.object(outputs, "io_write", lambda live_, key, value: calls.append(("write", key, value))),
+                   mock.patch.object(outputs, "_fresh_motion_reads", lambda live_: None),
+                   mock.patch.object(outputs, "_profile", lambda live_, action: {"current": [30]}),
+                   mock.patch.object(outputs, "relation_refresh", lambda live_: None),
+                   mock.patch.object(outputs, "profile_refresh", lambda live_: None),
+                   mock.patch.object(outputs, "state_sample", lambda reply: reply["sample"]),
+                   mock.patch.object(outputs, "_home", home), mock.patch.object(outputs, "move", move)]
+        for patch in patches:
+            patch.start()
+        try:
+            outputs.run_home_homed(live)
+        finally:
+            for patch in patches:
+                patch.stop()
+        return calls, live
+
+    def test_runner_order_reconciles_an_unobserved_home_once(self):
+        calls, live = self.run_case()
+        events = [c for c in calls if c[0] in ("write", "move", "home", "stop")]
+        self.assertEqual(events, [("write", "homing.auxiliary", 7), ("write", "io.y0", 3), ("move", 200),
+                                  ("home", 35, True), ("stop", "fast")])
+        self.assertEqual(live.observations[0]["after"]["position"], 0)
+        self.assertEqual([r["label"] for r in live.rows], ["move +200 (1)", "home 35 from homed (1)"])
+        calls, _ = self.run_case(outcome="observed")
+        self.assertNotIn(("stop", "fast"), calls)
+
+    def test_runner_homes_first_when_not_homed_and_refuses_an_unhomed_start(self):
+        calls, live = self.run_case(first_motion=0)
+        self.assertEqual([c for c in calls if c[0] == "home"], [("home", 35, False), ("home", 35, True)])
+        self.assertEqual(live.rows[0]["label"], "setup home 35")
+        with self.assertRaisesRegex(probe.BenchError, "not homed and stationary"):
+            self.run_case(before_motion=0)
+
+    def test_plan_restores_y0_auxiliary_and_the_home_window(self):
+        args = scenarios.arguments(["--scenario", "outputs", "--plan-only", "--firmware", str(FIRMWARE), "--case", "O7h",
+                                    "--address", "4", "--image-level", "20"])
+        self.assertEqual(args.repetitions, 5)
+        plan = scenarios.folder_plan(args, records.load_baseline())
+        self.assertTrue(plan["restoration_plan"]["admissible"], plan["restoration_plan"]["refused"])
+        self.assertEqual({(w["drive"], w["key"]) for w in plan["write_list"] if w["candidate"] is not None},
+                         {(4, "io.y0"), (4, "homing.auxiliary"), (4, "homing.method")})
+        self.assertEqual({w["drive"] for w in plan["write_list"]}, {4})
+        snapshot = [s for s in plan["restoration_plan"]["steps"] if s["route"] == "snapshot"]
+        self.assertEqual([s["snapshot"] for s in snapshot], ["home"])
+        self.assertIn("home 35 from that homed state", plan["cases"][0]["assertion"])
 
 
 if __name__ == "__main__":

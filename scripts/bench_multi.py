@@ -17,7 +17,12 @@ console session, ordinary console routes only (``bench_probe.Console``):
 - MOTION (one session, cases G1-G4 and R1): per-member host coordinates
   (command scale 1000, a caller-qualified reference at the read position, the
   origin there) and absolute group plans; R1 per drive with all drives powered.
-  The profile words 0x0021/5 are restored at the end through the stage route.
+  R1 restores each drive's profile words from that drive's own snapshot, reads
+  them back and compares them before it forgets the snapshot or selects the
+  next drive; its group move runs first, since a restore can revoke the
+  drive's start-speed relation for group moves until a restart (audit F3).
+  The words the group plans changed (0x0021/5) are restored at the end through
+  the stage route.
 
 Every motion case is finite. What ends motion is the move's own end, the
 prepared ``group stop fast`` and ``stop fast`` to every drive (sent if a trial
@@ -27,6 +32,7 @@ report; this tool sends nothing for them.
 """
 import argparse
 import json
+import statistics
 import sys
 import time
 
@@ -74,16 +80,19 @@ CASES = {
                "3, transport fault, INTERLOCK as today; restore refused until recover; then restore and finish"),
     "G1": dict(levels=["drive-reported"], assertion="host-coordinate absolute group plans (1: +2000, 2: -1500, 4: +500 "
                "steps from each member's origin), 10 staged and 10 sequential alternating with the origin: every member "
-               "completes and ends at its own target"),
+               "completes and ends at its own target; per member the start TX end, the first RUNNING bound and an "
+               "observed completion, reported as distributions per start mode"),
     "G2": dict(levels=["sent"], assertion="one member's absolute target equal to its current position with a current "
-               "reference: the plan is refused before any frame (zero displacement), as documented"),
+               "reference: the plan is refused invalid at that member before any frame (zero displacement, operation "
+               "0), as documented"),
     "G3": dict(levels=["drive-reported"], assertion="group stop normal and group stop fast 1.5 s into a long absolute plan; "
                "every member stops short; the same absolute plan then brings every member to its own target"),
     "G4": dict(levels=["drive-reported"], assertion="mixed plan (1 absolute +1000, 2 relative -800, 4 absolute +300) and its "
                "return: each member ends where requested"),
     "R1": dict(levels=["drive-reported"], assertion="per drive with all drives powered: probe, identity, config and state "
-               "reads; +1000 completes; +3000 stopped by stop fast 1 s in, standstill; a one-member group move of +500 "
-               "completes"),
+               "reads; a one-member group move of +500 completes; +1000 completes; +3000 stopped by stop fast 1 s in, "
+               "standstill; the profile words restored from the drive's snapshot and read back equal before the next "
+               "drive"),
 }
 GROUPS = {"D1": ["D1"], "D2": ["D2"], "D3": ["D3"], "MOTION": ["G1", "G2", "G3", "G4", "R1"]}
 EXPOSURE = {"D1": "none: reads only", "D2": "none: reads only", "D3": "none: reads only",
@@ -186,6 +195,100 @@ def g_verdict(trials: list, tolerance: int) -> tuple[str, str]:
     spread = sorted(abs(e) for t in trials if t.get("ok") for e in t["errors"].values())
     return ("PASS" if not bad else "FAIL"), ("; ".join(bad) if bad else "%d trials, endpoint |error| max %d" %
                                               (len(trials), spread[-1] if spread else 0))
+
+
+def distribution(values: list) -> dict:
+    return {"n": len(values), "min": min(values), "median": statistics.median(values), "max": max(values)} \
+        if values else {"n": 0}
+
+
+def g1_timing(trials: list) -> dict:
+    """Audit F9: G1 timing evidence per start mode from the group terminals
+    (controller clock, not physical skew). Per completed plan: the start TX
+    spread (last minus first member start TX end), the first RUNNING bound
+    spread (latest bound minus earliest, the firmware's definition) and the
+    group duration; per member the interval from its start TX end to its
+    latest first-RUNNING bound. ``missing`` names each member of a completed
+    plan without a complete start TX, an observed RUNNING bound or an observed
+    completion; such a plan adds no timing sample."""
+    modes, missing = {}, []
+    for t in trials:
+        if not t.get("ok"):
+            continue
+        terminal = t.get("terminal") or {}
+        members = {m.get("address"): m for m in terminal.get("members") or [] if isinstance(m, dict)}
+        gaps = []
+        for a in DRIVES:
+            m = members.get(a) or {}
+            lacking = [name for name, held in (
+                ("start TX", m.get("start_tx_complete") is True and type(m.get("start_tx_end_us")) is int),
+                ("first RUNNING", m.get("running_observed") is True and type(m.get("running_earliest_us")) is int
+                 and type(m.get("running_latest_us")) is int),
+                ("completion", m.get("completion") == "observed")) if not held]
+            if lacking:
+                gaps.append("%s drive %d: %s" % (t.get("label"), a, ", ".join(lacking)))
+        missing += gaps
+        if gaps:
+            continue
+        row = modes.setdefault(t.get("mode"), {"start_tx_spread_us": [], "running_bound_spread_us": [],
+                                               "duration_us": [], "running_after_tx_us": {a: [] for a in DRIVES}})
+        ends = [members[a]["start_tx_end_us"] for a in DRIVES]
+        row["start_tx_spread_us"].append(max(ends) - min(ends))
+        row["running_bound_spread_us"].append(max(members[a]["running_latest_us"] for a in DRIVES) -
+                                              min(members[a]["running_earliest_us"] for a in DRIVES))
+        if type(terminal.get("started_us")) is int and type(terminal.get("finished_us")) is int:
+            row["duration_us"].append(terminal["finished_us"] - terminal["started_us"])
+        for a in DRIVES:
+            row["running_after_tx_us"][a].append(members[a]["running_latest_us"] - members[a]["start_tx_end_us"])
+    summary = {mode: {"plans": len(row["start_tx_spread_us"]),
+                      "start_tx_spread_us": distribution(row["start_tx_spread_us"]),
+                      "running_bound_spread_us": distribution(row["running_bound_spread_us"]),
+                      "duration_us": distribution(row["duration_us"]),
+                      "running_after_tx_us": {str(a): distribution(v) for a, v in row["running_after_tx_us"].items()}}
+               for mode, row in modes.items()}
+    return {"modes": summary, "missing": missing}
+
+
+def _ms(d: dict) -> str:
+    return "%.1f/%.1f/%.1f ms" % (d["min"] / 1000.0, d["median"] / 1000.0, d["max"] / 1000.0) if d.get("n") else "none"
+
+
+def g1_verdict(trials: list, tolerance: int) -> tuple[str, str, dict]:
+    """G1: the endpoint check (``g_verdict``) and the timing evidence apart. An
+    endpoint FAIL stays FAIL; complete endpoints with timing evidence missing
+    for a member, or a start mode with no timed plan, are indeterminate."""
+    verdict, reason = g_verdict(trials, tolerance)
+    timing = g1_timing(trials)
+    modes = sorted({t.get("mode") for t in trials if t.get("mode")})
+    untimed = [m for m in modes if not (timing["modes"].get(m) or {}).get("plans")]
+    if timing["missing"] or untimed or not modes:
+        notes = timing["missing"][:6] + ["%s: no timed plan" % m for m in untimed] + ([] if modes else ["no plan"])
+        return ("FAIL" if verdict == "FAIL" else "indeterminate"), "%s; timing evidence missing: %s" % (
+            reason, "; ".join(notes)), timing
+    text = "; ".join("%s (%d plans): start TX spread %s, first RUNNING bound spread %s (min/median/max)" % (
+        mode, row["plans"], _ms(row["start_tx_spread_us"]), _ms(row["running_bound_spread_us"]))
+        for mode, row in sorted(timing["modes"].items()))
+    return verdict, "%s; %s" % (reason, text), timing
+
+
+def g2_verdict(g2: dict, origins: dict) -> tuple[str, str]:
+    """Audit F9: G2 passes only for the documented cause: member 1's absolute
+    target equal to the position its reference was installed from, and the
+    plan refused ``invalid`` at member 1 with operation 0 and no frame. Another
+    refusal (``busy``, a readiness ``unavailable``) or an admitted plan fails;
+    a target that no longer equals the reference position is indeterminate."""
+    start = g2.get("start") or {}
+    position = start.get(1, start.get("1"))
+    kind, value = (g2.get("intents") or {}).get("1") or (None, None)
+    target = None if kind != "absolute" or value is None or origins.get(1) is None else origins[1] + value
+    terminal = g2.get("terminal") or {}
+    cause = "plan %s %s at member %s, operation %s, %s frames; member 1 target %s, reference position %s" % (
+        g2.get("state"), g2.get("error"), terminal.get("address"), terminal.get("operation_id"), g2.get("frames"),
+        target, position)
+    if target is None or position is None or target != position:
+        return "indeterminate", "zero displacement not set up: " + cause
+    refused = (g2.get("state"), g2.get("error"), terminal.get("address"), terminal.get("operation_id"), g2.get("frames"))
+    return ("PASS" if refused == ("refused", "invalid", 1, 0, 0) else "FAIL"), cause
 
 
 def stop_problems(stop_terminal: dict, states: dict, start: dict, end: dict) -> list:
@@ -592,7 +695,8 @@ def run_g4(live, origins):
 
 
 def selected_ready(live, address):
-    """Selected drive: config and state, a profile read and the stated start-speed relation."""
+    """Selected drive: config and state, a profile read and the stated start-speed
+    relation. The first read of a drive is its snapshot; later reads keep it."""
     records.use_drive(live.console, address, timeout_s=live.timeout)
     live.checked("read-config", address=address)
     live.read_state(address)
@@ -617,30 +721,56 @@ def selected_move(live, address, steps, *, stop_after=None):
     end = stops.position(live.read_state(address))
     out.update(outcome=terminal.get("outcome"), ok=terminal.get("ok"), end=end,
                travel=None if end is None or start is None else end - start, settled=settled.get("ok"))
-    live.checked("motion-profile", host_args=("forget",))
     return out
 
 
-def run_r1(live):
-    rows = []
-    for a in DRIVES:
-        row = {"address": a}
-        row["probe"] = live.call("probe", address=a).get("outcome")
-        row["identity"] = live.call("read-identity", address=a).get("ok")
-        row["config"] = live.call("read-config", address=a).get("ok")
-        row["state"] = live.call("read-state", address=a).get("ok")
-        row["move"] = selected_move(live, a, R1_MOVE)
-        row["stop_fast"] = selected_move(live, a, R1_STOP_MOVE, stop_after=1.0)
-        live.checked("group-set", host_args=(str(a),), timeout_s=max(live.timeout, 10))
+def r1_group_move(live, address):
+    """One-member group move of R1_GROUP on ``address``, then group clear."""
+    live.checked("group-set", host_args=(str(address),), timeout_s=max(live.timeout, 10))
+    try:
         _, before = group_state(live)
         handle = live.console.begin("group-move", host_args=("relative", str(R1_GROUP), "steps", "native", str(RPM),
                                                              "configured", "start", "staged", "on-failure", "stop", "fast"),
                                     timeout_s=max(live.timeout, 20))
         terminal = live.console.wait(handle, release=True) if handle.accepted else {"ok": False, "result": "refused"}
         _, after = group_state(live)
-        row["group"] = {"ok": terminal.get("ok"), "state": terminal.get("state"), "travel": after[a] - before[a]}
+    finally:
         live.call("group-clear")
+    return {"ok": terminal.get("ok"), "state": terminal.get("state"), "travel": after[address] - before[address]}
+
+
+def restore_selected(live, address):
+    """Audit F3: restore the selected drive's profile words from its own snapshot
+    (one restore, never repeated), read them back and compare them with the
+    snapshot, then forget the snapshot. Runs before another drive is selected."""
+    restored = motion.restore_profile(live.console, timeout_s=live.timeout)
+    read = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+    out = {"address": address, "original": restored.get("original"), "restored": restored.get("current"),
+           "readback": read.get("current"), "equal": read.get("current") == restored.get("original")}
+    live.checked("motion-profile", host_args=("forget",))
+    return out
+
+
+def run_r1(live, rows):
+    """Per drive: reads; the one-member group move first (a profile restore can
+    revoke the drive's start-speed relation for group moves until a restart);
+    the selected moves on one snapshot; that snapshot restored, read back and
+    compared on the same drive before the next drive is selected. Rows go to
+    the caller's list as they start, so an error keeps the evidence."""
+    for a in DRIVES:
+        row = {"address": a}
         rows.append(row)
+        row["probe"] = live.call("probe", address=a).get("outcome")
+        row["identity"] = live.call("read-identity", address=a).get("ok")
+        row["config"] = live.call("read-config", address=a).get("ok")
+        row["state"] = live.call("read-state", address=a).get("ok")
+        row["group"] = r1_group_move(live, a)
+        row["move"] = selected_move(live, a, R1_MOVE)
+        row["stop_fast"] = selected_move(live, a, R1_STOP_MOVE, stop_after=1.0)
+        row["profile"] = restore_selected(live, a)
+        if not row["profile"]["equal"]:
+            raise probe.BenchError("drive %d profile words read back %s after the restore of %s; no other drive selected"
+                                   % (a, row["profile"]["readback"], row["profile"]["original"]))
     return rows
 
 
@@ -659,6 +789,9 @@ def r1_problems(rows):
         g = r["group"]
         if not g["ok"] or abs(g["travel"] - R1_GROUP) > 2:
             problems.append("%d group %s travel %s" % (a, g["state"], g["travel"]))
+        p = r.get("profile") or {}
+        if not p.get("equal"):
+            problems.append("%d profile read back %s, snapshot %s" % (a, p.get("readback"), p.get("original")))
     return problems
 
 
@@ -670,7 +803,8 @@ def case_motion(live):
     if "G1" in selected:
         g1 = run_g1(live, origins)
         live.detail["G1"] = g1
-        live.run.verdict("G1", "drive-reported", *g_verdict(g1, live.args.tolerance), ["multi.json"])
+        verdict, reason, live.detail["G1_timing"] = g1_verdict(g1, live.args.tolerance)
+        live.run.verdict("G1", "drive-reported", verdict, reason, ["multi.json"])
     if "G2" in selected:
         run_g2_case(live, origins)
     if "G3" in selected:
@@ -681,21 +815,19 @@ def case_motion(live):
         live.run.verdict("G4", "drive-reported", *g_verdict(g4, live.args.tolerance), ["multi.json"])
     live.call("group-clear")
     if "R1" in selected:
-        rows = run_r1(live)
-        live.detail["R1"] = rows
+        rows = live.detail["R1"] = []
+        run_r1(live, rows)
         problems = r1_problems(rows)
         live.run.verdict("R1", "drive-reported", "PASS" if not problems else "FAIL", "; ".join(problems) or
-                         "reads, +%d, stop fast, group +%d on each drive" % (R1_MOVE, R1_GROUP), ["multi.json"])
+                         "reads, group +%d, +%d, stop fast, profile restored and read back equal on each drive"
+                         % (R1_GROUP, R1_MOVE), ["multi.json"])
     live.detail["motion"] = False
 
 
 def run_g2_case(live, origins):
     g2 = run_g2(live, origins)
     live.detail["G2"] = g2
-    refused = g2.get("state") == "refused" and g2.get("frames") == 0
-    live.run.verdict("G2", "sent", "PASS" if refused else "FAIL",
-                     "refused %s with %s frames" % (g2.get("error"), g2.get("frames")) if refused else
-                     "plan %s (%s)" % (g2.get("state"), g2.get("error")), ["multi.json"])
+    live.run.verdict("G2", "sent", *g2_verdict(g2, origins), ["multi.json"])
     if g2.get("accepted") and g2.get("ok"):  # An admitted plan moved 2 and 4: bring them back first.
         submit(live, {a: ("absolute", 0) for a in DRIVES}, "staged", "G2 return")
 
@@ -742,9 +874,10 @@ def scenario_record(args, image, commit, baseline):
                    "per plan: group read state, group show, group reference per member, group plan begin start MODE "
                    "on-failure stop fast, group plan add N absolute V steps motor 60 configured (or relative V steps "
                    "native), group plan submit, [group stop normal|fast 1.5 s in], group read state",
-                   "R1 per drive: probe, read identity/config/state; move relative 1000; move relative 3000 and stop fast "
-                   "1 s in; group set N; group move relative 500 steps native 60 configured start staged on-failure stop "
-                   "fast; group clear",
+                   "R1 per drive: probe, read identity/config/state; group set N; group move relative 500 steps native "
+                   "60 configured start staged on-failure stop fast; group clear; motion-profile read (the drive's "
+                   "snapshot); move relative 1000; move relative 3000 and stop fast 1 s in; motion-profile restore; "
+                   "motion-profile read (compared with the snapshot); motion-profile forget; then the next drive",
                    "restore: stop fast 1, 2, 4; motion-profile stage of the baseline words per drive, read back"],
     }[args.group]
     bounds = {"exposure": EXPOSURE[args.group], "rpm": RPM, "offsets": OFFSETS, "long": LONG,

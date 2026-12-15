@@ -14,8 +14,10 @@ The HW-14 (F1) and Q05 (R2) reproduction attempts run above the default
 position limits through the named install (``position limits set ... case``,
 D6). Every failed stop is classified by the eligibility predicate of prompt
 16 step 5 and fresh state; a moving eligible stop runs the release after stop
-(F2). Every trial loop sends the prepared ``stop fast`` when it raises. Pure
-analysis functions are unit-tested (``test/bench_alarms_test.py``).
+(F2). F3 repeats F1 with X3 = 6 on drive 4 and pulses ``mosfet2`` once on the
+creep through the interlock's failed-stop member (row S), then sends the
+prepared ``stop fast``. Every trial loop sends the prepared ``stop fast`` when
+it raises. Pure analysis functions are unit-tested (``test/bench_alarms_test.py``).
 
 R1 (HW-01) and R3 (Q04) run on drive 4 only with the owner at the bench
 (``--owner-present``, D16); without it they stay NOT RUN (D15). R1 repeats the
@@ -47,6 +49,11 @@ A3_DELAYS_S = (0.2, 0.5, 1.0)
 POLL_S = 0.05                      # Implement 2: fixed read-state interval of the failure scenarios.
 HW14 = {"subdivision": 4000, "rpm": 2000, "steps": 40000, "ramp": 500, "band_s": (0.362, 0.392), "trials": 30,
         "limits": (2000, 133334, 100), "case": "hw14"}
+# F3: X3 = 6 (emergency stop input) on drive 4, one mosfet2 pulse on the creep.
+# The pulse is skipped later than pulse_by_s after the failed stop's terminal;
+# the watch ends by stop_by_s, so the stop fast goes out within 2 s (step 2).
+# apart_us: rows this far apart show a 52-56 increments/s creep (HW-14).
+F3 = {"function": 6, "hold_ms": 200, "watch_s": 0.6, "pulse_by_s": 1.0, "stop_by_s": 1.8, "apart_us": 200_000}
 Q05 = {"subdivision": 51200, "steps": 12800, "ramp": 100, "rpm": 900, "control_rpm": 2000, "attempts": 3,
        "limits": (2000, 1706667, 100), "case": "q05", "watch_s": 3.0}
 # R1: the HW-01 sequence of the 2 November report (60 rpm at subdivision 1000 is
@@ -59,7 +66,7 @@ HW01 = {"subdivision": 1000, "y0": 2, "ramp": 100, "steps": 3000, "rpm": 60, "in
 # aux1 active edge, aux1 read inverted).
 Q04 = {"subdivision": 4000, "y0": 9, "custom": 1, "rpm": 2700, "steps": 20000, "ramp": 100, "control_ramp": 500,
        "attempts": 3, "limits": (2700, 180000, 100), "case": "q04", "watch_s": 3.0}
-MOTION_KINDS = ("regression", "alarm", "clear-start", "velocity-alarm", "hw14", "q05", "hw01", "q04")
+MOTION_KINDS = ("regression", "alarm", "clear-start", "velocity-alarm", "hw14", "hw14-input-stop", "q05", "hw01", "q04")
 POWER_CYCLE = "power cycle required after a reproduction"
 STOP_NORMAL_HEX, STOP_FAST_HEX = "0600270100", "0600270200"
 TRAFFIC = re.compile(r'"kind":"TX","at_us":(\d+).*?"raw_hex":"([0-9A-Fa-f]*)"')
@@ -91,10 +98,11 @@ CASES = {
     "F2": dict(kind="in-f1", levels=["drive-reported"],
                assertion="F1 reproduced: motor-release after-stop ID mechanics-permit-release triggers-inhibited; enable "
                          "and alarm-clear refused; stop fast; enable; +200 move exact"),
-    "F3": dict(kind="not-run", levels=["controller-timestamped", "drive-reported"],
-               reason="the shared-output interlock has no row for a drive that moves with no pending operation (creep "
-                      "after a failed stop); adding one is new machinery (owner scope direction)",
-               assertion="F1 reproduced again with X3 = 6 on drive 4: bench on mosfet2 200 after the failed stop"),
+    "F3": dict(kind="hw14-input-stop", levels=["controller-timestamped", "drive-reported"],
+               assertion="drive 4, X3 = 6 (drives 1 and 2 keep their X3), F1's setup: an eligible, moving failed stop "
+                         "(at most 30 tries), then bench on mosfet2 200 through the interlock's failed-stop member "
+                         "(row S); read state for 0.6 s; stop fast within 2 s of the failed stop's terminal; the "
+                         "input stop ends the creep or not, recorded either way; X3 read back equal to its baseline"),
     "F4": dict(kind="not-run", levels=["drive-reported"], reason="deferred: owner away (D15; cable pull)",
                assertion="owner pulls drive 4's RS485 plug during a long run; stop fast; reconnect; step 5"),
     "R1": dict(kind="hw01", levels=["drive-reported", "controller-timestamped"],
@@ -205,16 +213,8 @@ def edge_in(edges: list, active: bool, lo, hi):
 
 
 def stop_eligible(terminal: dict, address: int) -> bool:
-    """Prompt 16 step 5 from the result alone: an explicit, non-group ACTION stop
-    on this address that FAILED with execution UNKNOWN or ACKNOWLEDGED,
-    completion NOT_OBSERVED and accepted TX. The application also needs the
-    held conflict, the selected target and the tuple; it decides before TX."""
-    if not isinstance(terminal, dict):
-        return False
-    write = terminal.get("write_evidence") or {}
-    return (terminal.get("action_kind") == "stop" and terminal.get("address") == address and terminal.get("ok") is False and
-            terminal.get("state") == "failed" and terminal.get("execution") in ("unknown", "acknowledged") and
-            terminal.get("completion") == "not_observed" and bool(write.get("tx_accepted")) and not terminal.get("group"))
+    """Prompt 16 step 5 eligibility of a stop result (``records.failed_stop_eligible``)."""
+    return records.failed_stop_eligible(terminal, address)
 
 
 def fresh_branch(samples: list) -> str:
@@ -776,26 +776,45 @@ def ensure_limits(live, spec) -> dict | None:
     return install_limits(live, spec)
 
 
-def hw14_trial(live, n) -> dict:
+def hw14_trial(live, n, member=False) -> dict:
     """One F1 try: +40000 at 2000 rpm, stop normal at a random host delay; on a
-    failed stop, step 5 (eligibility, two fresh reads, the branch)."""
+    failed stop, step 5 (eligibility, two fresh reads, the branch). ``member``
+    (F3): the try begins with ``pre_start``'s io read and records every
+    operation from it to the end of the try (the failed-stop member's chain)."""
     spec = HW14
     tuning.headroom(live)
     tuning.motion_ready(live)
     reinstalled = ensure_limits(live, spec)
-    before = read_raw(live)[1]
+    chain = None
+    if member:
+        pre = stops.pre_start(live, address=live.address)
+        before = pre["state"]
+        chain = {"io_read": pre["io_read"], "between": list(pre["between"]), "after": []}
+    else:
+        before = read_raw(live)[1]
     delay = hw14_delay(live.rng, spec["band_s"], live.correction_s)
     trial = {"n": n, "delay_s": round(delay, 4), "reinstalled": bool(reinstalled)}
+    if chain is not None:
+        trial["member"] = chain
+
+    def fresh():
+        reply, s = read_raw(live)
+        if chain is not None:
+            chain["after"].append({"command": "read-state", "operation_id": reply.get("operation_id")})
+        return s
     t0 = time.monotonic()
     handle, _ = move(live, spec["steps"], spec["rpm"], wait_terminal=False)
     if not handle.accepted:
         trial["refused"] = live.console.wait(handle).get("result")
         return trial
+    if chain is not None:
+        chain["between"].append({"command": "move-relative", "operation_id": handle.operation_id, "motion": True})
     try:
         while time.monotonic() - t0 < delay:
             time.sleep(0.001)
         stop = live.console.begin("stop", stop_policy="normal", address=live.address, timeout_s=max(live.timeout, 10))
         stop_terminal = live.console.wait(stop) if stop.accepted else {"refused": live.console.wait(stop).get("result")}
+        trial["stop_seen_s"] = time.monotonic()  # Host time of the stop's terminal (prompt 16 step 2's 2 s rule).
         move_terminal = live.console.wait(handle, release=True)
         trial["move"] = slim_terminal(move_terminal)
         trial["stop"] = slim_terminal(stop_terminal)
@@ -808,12 +827,12 @@ def hw14_trial(live, n) -> dict:
         trial["stop_ok"] = bool(stop_terminal.get("ok"))
         if not trial["stop_ok"]:
             trial["eligible"] = stop_eligible(stop_terminal, live.address)
-            reads = [read_raw(live)[1]]
+            reads = [fresh()]
             time.sleep(0.2)
-            reads.append(read_raw(live)[1])
+            reads.append(fresh())
             trial["fresh"] = [s and {k: s[k] for k in ("motion", "speed", "position_words")} for s in reads]
             trial["branch"] = fresh_branch(reads)
-        after = read_raw(live)[1]
+        after = fresh()
         if before and after:
             trial["delta"] = stops.position(after) - stops.position(before)
     except BaseException:
@@ -870,7 +889,7 @@ def stop_branch(live, trial) -> dict:
 
 
 def case_hw14(live, detail):
-    """F1 with F2 at the first reproduction (F3 is NOT RUN, see CASES)."""
+    """F1 with F2 at the first reproduction (F3 is ``case_hw14_input_stop``)."""
     f1 = detail.setdefault("F1", {})
     if live.address != OWNER:
         f1["not_run"] = "F1 runs on drive 4"
@@ -900,6 +919,132 @@ def case_hw14(live, detail):
     finally:
         live.call("position-limits", host_args=("default",))
         write(live, "drive.subdivision", base_sub)
+
+
+def failed_stop_member(live, trial) -> dict:
+    """The named failed-stop member of an F3 try (``records.FAILED_STOP_EFFECT``)."""
+    chain = trial["member"]
+    return {"output": "mosfet2", "terminal": "x3", "effect": records.FAILED_STOP_EFFECT, "function": F3["function"],
+            "polarity": 0, "address": live.address, "operation_id": trial.get("stop_id"), "failed_stop": trial.get("stop"),
+            "io_read": chain["io_read"], "between": list(chain["between"]), "after": list(chain["after"])}
+
+
+def input_stop_sequence(live, trial) -> dict:
+    """F3 on an eligible, moving failed stop: one interlocked mosfet2 pulse
+    (X3 = 6, emergency stop) with the failed-stop member, read state for F3
+    watch_s, then always the prepared stop fast: it ends any remaining motion
+    and its observed completion reconciles the stop's conflict. The pulse is
+    skipped after pulse_by_s and the watch ends by stop_by_s, so the stop fast
+    goes out within 2 s of the failed stop's terminal (prompt 16 step 2)."""
+    spec = F3
+    seen = trial["stop_seen_s"]
+    out, rows = {}, []
+    try:
+        if time.monotonic() - seen > spec["pulse_by_s"]:
+            out["skipped"] = "more than %.1f s after the failed stop's terminal" % spec["pulse_by_s"]
+            return out
+        live.record["running_members"] = [failed_stop_member(live, trial)]
+        try:
+            reply = records.bench_on(live.console, "mosfet2", spec["hold_ms"], live.record, timeout_s=live.timeout)
+        finally:
+            live.record["running_members"] = []
+        live.views.append(reply)
+        on_host = time.monotonic()
+        on = records._bench_view(reply)["outputs"]["mosfet2"]
+        entry = live.record["interlock"][-1]
+        out.update(on_us=on["on_us"], on_after_terminal_s=round(on_host - seen, 3),
+                   interlock={k: entry.get(k) for k in ("row", "reason", "age_at_on_ms")},
+                   member_row=next((p for p in entry.get("participants") or [] if p.get("address") == live.address), None))
+        while time.monotonic() - on_host < spec["watch_s"] and time.monotonic() - seen < spec["stop_by_s"] - 0.1:
+            reply, s = read_raw(live)
+            rows.append(dict(state_row(round(time.monotonic() - on_host, 3), s), started_us=_read_started(reply)))
+        view = live.view()
+        o = next((x for x in view.get("outputs", []) if x.get("name") == "mosfet2"), {})
+        out["off_us"] = o.get("off_us") if o.get("on_us") == on["on_us"] and not o.get("active") else None
+    except records.InterlockRefused as error:
+        out.update(interlock_refused=error.entry.get("reason"), interlock_row=error.entry.get("row"),
+                   refusal=error.entry.get("refusal"))
+    finally:
+        out["rows"] = rows
+        out["stop_fast_after_terminal_s"] = round(time.monotonic() - seen, 3)
+        out["stop_fast"] = prepared_stop(live).get("outcome")
+        try:
+            out["stopped"] = probe.drive_reported_stopped(probe.observe_stopped(live.console, address=live.address,
+                                                                                timeout_s=live.timeout))
+        finally:
+            if trial.get("stop_id"):
+                live.call("release", operation_id=trial["stop_id"])
+    out["outcome"] = input_stop_outcome(rows, out.get("on_us"))
+    return out
+
+
+def input_stop_outcome(rows: list, on_us) -> str:
+    """F3 from the read state rows after the ON (``state_row`` plus ``started_us``):
+    the last row and the latest row that began at least F3 apart_us before it.
+    'ended': RUNNING clear in both at one position; 'frozen': RUNNING at one
+    position; 'creeping': the position changed; 'indeterminate': no such pair."""
+    good = [r for r in rows or () if r and r.get("motion") is not None and r.get("position") is not None and
+            type(r.get("started_us")) is int and type(on_us) is int and r["started_us"] > on_us]
+    if not good:
+        return "indeterminate"
+    last = good[-1]
+    earlier = [r for r in good[:-1] if last["started_us"] - r["started_us"] >= F3["apart_us"]]
+    if not earlier:
+        return "indeterminate"
+    first = earlier[-1]
+    if first["position"] != last["position"]:
+        return "creeping"
+    return "frozen" if (first["motion"] | last["motion"]) & RUNNING else "ended"
+
+
+def case_hw14_input_stop(live, detail):
+    """F3: F1's creep reproduced again with X3 = 6 on drive 4, then one
+    interlocked mosfet2 pulse (``input_stop_sequence``). X3, the subdivision,
+    the profile words and the limits go back; X3 is read back against its
+    baseline word. A failed stop that is not eligible and moving takes step 5
+    (``stop_branch``), as in F1."""
+    out = detail.setdefault("F3", {})
+    if live.address != OWNER:
+        out["not_run"] = "F3 runs on drive 4"
+        return
+    spec = HW14
+    base_sub = tuning.baseline_value(live, "drive.subdivision")
+    base_x3 = tuning.baseline_value(live, "io.x3")
+    trials = out.setdefault("trials", [])
+    try:
+        out["x3"] = write(live, "io.x3", F3["function"])
+        # Session checks on the idle bus after the I/O write: the interlock
+        # refuses to compute them during the creep (session_checks_missing).
+        live.record["declarations"] = records.check_declarations(live.console, timeout_s=live.timeout)
+        live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
+        out["session_checks"] = {k: live.record[k]["verdict"] for k in ("declarations", "input_agreement")}
+        if set(out["session_checks"].values()) != {"PASS"}:
+            raise probe.BenchError("F3 session checks failed: %s" % out["session_checks"])
+        records.use_drive(live.console, live.address, timeout_s=live.timeout)
+        write(live, "drive.subdivision", spec["subdivision"])
+        out["profile"] = stage_profile(live, spec["ramp"], spec["ramp"])
+        out["limits"] = install_limits(live, spec)
+        for n in range(spec["trials"]):
+            trial = hw14_trial(live, n, member=True)
+            trials.append(trial)
+            if trial.get("refused"):
+                break
+            if trial.get("stop_ok"):
+                if trial.get("stop_id"):
+                    live.call("release", operation_id=trial["stop_id"])
+                continue
+            if trial.get("eligible") and trial.get("branch") == "moving":
+                live.reproductions += 1
+                out["input_stop"] = input_stop_sequence(live, trial)
+                break  # Stop at the first reproduction.
+            trial["step5"] = stop_branch(live, trial)
+    finally:
+        live.call("position-limits", host_args=("default",))
+        try:
+            out["x3_restored"] = write(live, "io.x3", base_x3)
+            out["x3_baseline"] = base_x3
+        finally:
+            write(live, "drive.subdivision", base_sub)
 
 
 # --- R2: Q05 --------------------------------------------------------------
@@ -1285,6 +1430,8 @@ def run_cases(live, args, cases):
                 case_velocity_alarm(live, detail["cases"].setdefault(cid, {}))
             elif kind == "hw14":
                 case_hw14(live, detail["cases"])
+            elif kind == "hw14-input-stop":
+                case_hw14_input_stop(live, detail["cases"])
             elif kind == "q05":
                 case_q05(live, detail["cases"].setdefault(cid, {}))
             elif kind == "hw01":
@@ -1315,8 +1462,10 @@ def plan(args, baseline, facts_):
             keys.setdefault("io.y0", None)
         if cid == "A4":
             keys.setdefault("io.output-polarity", None)
-        if kind in ("hw14", "q05", "hw01", "q04"):
+        if kind in ("hw14", "hw14-input-stop", "q05", "hw01", "q04"):
             keys.setdefault("drive.subdivision", None)
+        if kind == "hw14-input-stop" and address == OWNER:
+            keys["io.x3"] = F3["function"]
         if kind == "q04":
             keys["io.y0"], keys["io.custom"] = Q04["y0"], Q04["custom"]
     write_list = [{"drive": address, "key": k, "index": None, "candidate": keys[k]} for k in sorted(keys)]
@@ -1341,6 +1490,11 @@ def plan(args, baseline, facts_):
                 "F1: position limits set 2000 133334 100 case hw14; move relative 40000 steps native 2000 configured; "
                 "stop normal 4 at a random delay; failed stop: read state x2, step 5; F2 motor-release after-stop ID "
                 "mechanics-permit-release triggers-inhibited, enable, alarm-clear, stop fast, enable, +200",
+                "F3 (drive 4): io set x3 6 4 with its stated facts; wiring of 1, 2, 4; io read and read config of 1, 2, "
+                "4; F1's setup; per try: io read 4, read config 4, read state 4, move relative 40000 steps native 2000 "
+                "configured, stop normal 4; an eligible, moving failed stop: interlock (io read and read state of 1 "
+                "and 2, read state of 4, drv, bench) with the failed-stop member, bench on mosfet2 200, read state 4 "
+                "for 0.6 s, bench; stop fast 4 within 2 s of the failed stop's terminal; release; io set x3 0 4",
                 "R2: position limits set 2000 1706667 100 case q05; move relative 12800 steps native 900|2000 configured; "
                 "read state every 50 ms for 3 s; stop fast on persistent RUNNING",
                 "R1 (owner present, drive 4): driver set subdivision 1000 if different, io set y0 2, motion-profile stage "
@@ -1357,7 +1511,8 @@ def plan(args, baseline, facts_):
                 "once; position limits default, io set custom 0, io set y0 0, driver set subdivision 1000",
                 "restoration: stop fast, alarm-clear/enable if needed, position limits default, the plan"]
     bounds = {"address": address, "alarm_drives": list(alarm_drives(args)), "alarm_move": [ALARM_STEPS, ALARM_RPM],
-              "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "q05": dict(Q05), "hw01": dict(HW01),
+              "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "f3": dict(F3), "q05": dict(Q05),
+              "hw01": dict(HW01),
               "q04": dict(Q04), "owner_present": owner_present(args),
               "exposure": "finite moves end by themselves; a creep or persistent RUNNING ends with stop fast within 2 s "
                           "of the failed stop's terminal; R1 persistent RUNNING gets one stop fast and an owner power "
@@ -1365,7 +1520,8 @@ def plan(args, baseline, facts_):
     expected = {"drive-reported": "alarm words, motion words, positions, stop and move terminals, R3 RAM words "
                                   "read back (alarms.json)",
                 "controller-timestamped": "aux1 edges against the silence bracket and the clear; aux1 level during R1 "
-                                          "RUNNING; the R3 canary edge",
+                                          "RUNNING; the R3 canary edge; F3's mosfet2 on/off times against the "
+                                          "failed stop's terminal",
                 "sent": "refusals leave the latest operation unchanged; raw TX stop frames",
                 "acknowledged": "stop normal echoes and their wire times after the start frame"}
     return write_list, restoration, cases, commands, bounds, expected, []
@@ -1443,6 +1599,11 @@ def case_verdicts(run, cid, detail, error):
         run.verdict(cid, "sent", "PASS" if frames is not None and frames.get("%d:normal" % OWNER, 0) <= 1 else
                     "indeterminate", "stop frames in the window: %s" % frames, ["alarms.json", "console.log"])
         return
+    if cid == "F3":
+        verdicts = f3_verdicts(out, error)
+        for i, level in enumerate(levels):
+            run.verdict(cid, level, verdicts[level], verdicts["reason"] if i == 0 else None, ["alarms.json"])
+        return
     if cid in ("F1", "F2"):
         f1 = cases.get("F1") or {}
         trials = f1.get("trials") or []
@@ -1498,6 +1659,43 @@ def case_verdicts(run, cid, detail, error):
         _verdicts(run, cid, levels, "PASS" if hit else "indeterminate" if complete and not error else "FAIL",
                   "%s: %s%s" % (head, "; ".join(notes), tail))
         return
+
+
+def f3_verdicts(out: dict, error) -> dict:
+    """F3 verdicts. Not reproduced: indeterminate (FAIL on a harness error). Reproduced:
+    controller-timestamped PASS when the interlock admitted the ON (row S), the
+    pulse has its own off time and the stop fast went out within 2 s of the
+    failed stop's terminal; drive-reported PASS when the outcome is recorded
+    (ended, frozen or creeping: either way), the stop fast observed standstill
+    and X3 read back equal to its baseline word."""
+    trials = out.get("trials") or []
+    x3 = "X3 read back %s, baseline %s" % (out.get("x3_restored"), out.get("x3_baseline"))
+    x3_ok = out.get("x3_baseline") is not None and out.get("x3_restored") == out.get("x3_baseline")
+    stop = out.get("input_stop")
+    if stop is None:
+        verdict = "indeterminate" if trials and not error and x3_ok else "FAIL"
+        failed = [(t["n"], t.get("eligible"), t.get("branch")) for t in trials if t.get("stop_ok") is False]
+        reason = "not reproduced: %d tries, failed stops %s; %s" % (len(trials), failed, x3)
+        if error:
+            reason += "; error: %s" % error
+        return {"controller-timestamped": verdict, "drive-reported": verdict, "reason": reason}
+    row = (stop.get("interlock") or {}).get("row")
+    within = type(stop.get("stop_fast_after_terminal_s")) is float and stop["stop_fast_after_terminal_s"] <= 2.0
+    timed = row == "S" and stop.get("on_us") is not None and stop.get("off_us") is not None and within
+    recorded = stop.get("outcome") in ("ended", "frozen", "creeping") and stop.get("stopped") is True and x3_ok
+    if stop.get("interlock_refused") or stop.get("skipped"):
+        reason = "reproduced at try %d; no pulse: %s" % (len(trials), stop.get("interlock_refused") or stop.get("skipped"))
+    else:
+        reason = "reproduced at try %d; interlock row %s; ON %s s after the failed stop's terminal; input stop: %s" % (
+            len(trials), row, stop.get("on_after_terminal_s"), stop.get("outcome"))
+    reason += "; stop fast %s s after the terminal, %s, standstill %s; %s" % (
+        stop.get("stop_fast_after_terminal_s"), stop.get("stop_fast"), stop.get("stopped"), x3)
+    if error:
+        reason += "; error: %s" % error
+    return {"controller-timestamped": "PASS" if timed and not error else "FAIL",
+            "drive-reported": "PASS" if recorded and not error else
+            "indeterminate" if stop.get("outcome") == "indeterminate" and timed and not error else "FAIL",
+            "reason": reason}
 
 
 def _hw01_note(a: dict) -> str:

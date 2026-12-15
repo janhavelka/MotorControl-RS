@@ -23,6 +23,12 @@ DRAM_ATTR Esp32BenchIo benchIo; // Timer and interrupt state stay in internal RA
 
 void setup() {
     ApplicationOptions options;
+#ifdef MOTORCONTROLRS_ENABLE_WAIT_MS
+    // Measurement image only (wired bench 19 E1): another post-enable wait.
+    static_assert(MOTORCONTROLRS_ENABLE_WAIT_MS >= ENABLE_WAIT_MIN_MS && MOTORCONTROLRS_ENABLE_WAIT_MS <= ENABLE_WAIT_MAX_MS,
+                  "MOTORCONTROLRS_ENABLE_WAIT_MS outside ENABLE_WAIT_MIN_MS..ENABLE_WAIT_MAX_MS");
+    options.enableWaitMs = MOTORCONTROLRS_ENABLE_WAIT_MS;
+#endif
 #if MOTORCONTROLRS_BENCH_IO
     // Drive the bench outputs to their inactive levels before anything else.
     BenchIo::Pins pins;

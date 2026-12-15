@@ -405,6 +405,26 @@ pre-start `io read`) for A11, and *session members* (the firmware trigger's
 because an armed drive refuses its own `io read`. `input_starts.json` keeps
 every trial, the session views, edges, samples and the restoration.
 
+Case `E1S` of `input-start-single` is wired bench 19 E1 (HW-15); `E1` stays
+wired bench 09's serial-endpoint diagnostic. It needs a measurement image built
+with `MOTORCONTROLRS_ENABLE_WAIT_MS` (see the
+[enable wait](ess_actions.md#standalone-enable-wait)): before any write it reads
+`version` and refuses when `enable_wait_ms` is missing or longer than the
+smallest requested delay, and it records that value. Drive 2 runs in state
+NA2-rel (function 7 on drive 2 X0 alone), then drive 4 in NA-rel. For each drive,
+variant (`released`: release first; `enabled`: an enable to an enabled drive)
+and delay 0.2-1.0 s in 0.1 s steps it takes the fresh reads, sends `enable`,
+reads state, arms a relative +/-500 move once the image's wait has passed and
+sends `arm trigger mosfet1 50` at the delay after the enable ACK on the host
+clock. Each trial records the measured delay as [ON - ACK latest, ON - ACK
+earliest] and the class `moved` (attributed), `ignored` (no start; reconciled by
+`stop fast`) or `other`. The table per drive and variant gives the bracket
+(latest ignored, earliest moved]. It is report-only: a second start,
+unattributed motion, a drive fault or continued motion fails; a refused or
+untimed trial, an unclassified outcome or overlapping brackets leave it
+indeterminate. The arm stages `0x0021/5` again after the enable, so the start
+follows that staging as well as the enable.
+
 ### Paired values (wired bench 10)
 
 [Prompt 10](prompts/ess_wired_bench/10_paired_value_encodings.md) added the
@@ -609,9 +629,10 @@ earlier folder. One run folder runs the named cases in order on drive A.
 | R4, R5, R6 | Dead-man checks in their own layouts: serial 30 rpm with the lapse at 0.3 s; JOG+ width 3000 with the lapse at 1.0 s; edge PV record 2 with the lapse at 0.5 s and the prepared stop at 2 s |
 | V1 | +-60 rpm, 1000 ms, ramps 100/300/500 through the JOG setter, `0x0020` 0 and 30: slope and ramp fit |
 | J0, J0b, J0c, J1, J2, J3, J3n | JOG+, JOG- and the speed input with `0x001D` +60 and -60, 1000 ms trigger, with and without the dead-man (J0-J0c are the R5 diagnostics) |
-| PV1, PV3 | `pin3` records 1-8 (12..54 rpm, level mode); `pv2-deadman` edge mode with a prepared stop |
+| PV1, PV3, PV4 | `pin3` records 1-8 (12..54 rpm, level mode); `pv2-deadman` edge mode with a prepared stop; record 2 at -30 then +30 rpm in `pv2-deadman` level mode |
 | C1-C4 | Drive 2 cells: 120-3000 rpm x ramps 100/500 x signs (3 trials, 2 s); 300 rpm 10 s; subdivision 6000 creep runs; deceleration 2000 |
-| J4, PV2, PV4, PV5, PV6 | NOT RUN with their reasons |
+| PV6 | Drives 1, 2, 4 in `pin3`, record 2 at 20/30/40 rpm, `0x0051` = 0, one group: PIN0 through the interlock naming every member, member reads (`driver read`, `segment speed 2 read`, `read state`, member FINITE_MOVE records), `arm pv x0 2 pin3 group`, one 2000 ms trigger; each member's own slope within 5 %; `group stop fast` on any exception; layouts back per drive, record speeds and `0x0051` through the restoration plan |
+| J4, PV2, PV5 | NOT RUN with their reasons |
 | G2 | Wired bench 15 regression of the post-audit image (`--image-level 15`): `pin3` edge arm refused, `raise` and JOG 61 refused, then R6 |
 
 Every case's terminal purposes pass the plan checker (`plan_problem`: one

@@ -90,7 +90,7 @@ static_assert(Probe::VELOCITY_STOP_RECOVERY_MS * 1000ULL == STOP_RECOVERY_US &&
     "velocity stop budgets carry the ordinary stops' recovery allowance");
 // Bench, 3 November 2026: firmware 0x0029 echoed and ignored starts sent up to
 // 0.6 s after an enable frame, with no status bit showing readiness. Not documented.
-constexpr uint32_t ENABLE_SETTLE_US = 1000000;
+// The wait is ApplicationOptions::enableWaitMs (default 1 s); App::enableWaitUs() is its one reader.
 constexpr std::size_t ENABLE_WAIT_SLOTS = 248; // Unicast 1..247; slot 0 is unused.
 constexpr std::size_t REQUEST_CAPACITY = 8, ORDINARY_PENDING = 4, STOP_RECORDS = 2, OUTPUT_LINES = 8;
 constexpr std::size_t LC57_PRODUCER = 1, TL57_PRODUCER = 2;
@@ -160,6 +160,8 @@ uint32_t tl57Generation(const App&, uint8_t address);
 struct App {
     ApplicationOptions options;
     uint64_t observationAgeUs() const { return static_cast<uint64_t>(options.observationMaxAgeMs) * 1000; }
+    /// HW-15 post-enable wait; every enable and alarm-clear slot takes its length here.
+    uint64_t enableWaitUs() const { return static_cast<uint64_t>(options.enableWaitMs) * 1000; }
     uint8_t tx[BUS_TX_BYTES] = {}, rx[BUS_RX_BYTES] = {}, viewTx[8] = {};
     Rtu::Trace trace[128];
     Rtu::PendingSlot pending[ORDINARY_PENDING + OWNER_URGENT_RECORDS];
@@ -596,14 +598,25 @@ struct App {
         bool modeKnown = false;
         uint16_t positionMode = 0, pvTriggerMode = 0;
         uint32_t modeOperationId = 0, modeGeneration = 0;
-        // Checked PT record of this member from `segment position N read ADDRESS`
-        // (wired bench 13 group arm): speed, ramps and pulse words, its request
-        // start and generation. Any settings write to the member clears it.
-        bool recordKnown = false;
-        uint8_t recordIndex = 0;
-        uint16_t recordWords[5] = {};
-        uint32_t recordOperationId = 0, recordGeneration = 0;
-        uint64_t recordObservedUs = 0;
+        // Checked records of this member for the group arms: the latest
+        // `segment position N read ADDRESS` (PT, wired bench 13: speed, ramps,
+        // pulse pair) and the latest `segment speed N read ADDRESS` (PV, wired
+        // bench 14: speed, ramps), one slot per kind, so a read of one kind keeps
+        // the other's evidence. Each keeps its request start and generation; any
+        // settings write to the member clears both.
+        struct MemberRecord {
+            bool known = false;
+            uint8_t index = 0;
+            uint16_t words[5] = {};
+            uint32_t operationId = 0, generation = 0;
+            uint64_t observedUs = 0;
+        };
+        MemberRecord ptRecord, pvRecord;
+        MemberRecord* record(ESS::DriverGroup group) {
+            return group == ESS::DriverGroup::POSITION_SEGMENT ? &ptRecord :
+                group == ESS::DriverGroup::SPEED_SEGMENT ? &pvRecord : nullptr;
+        }
+        const MemberRecord* record(ESS::DriverGroup group) const { return const_cast<GroupMember*>(this)->record(group); }
     };
     struct GroupOperation {
         Probe::GroupResult result;
@@ -3140,7 +3153,7 @@ void invalidateDriverAssumptions(App& a, uint8_t address, uint32_t changed, uint
     if (a.driverSettings.target.address == address) a.driverSettings.operationId = 0;
     if (a.ioSettings.target.address == address) a.ioSettings.operationId = 0;
     if (a.segmentSettings.target.address == address) a.segmentSettings.operationId = 0;
-    if (auto* member = groupMember(a, address)) member->recordKnown = false;
+    if (auto* member = groupMember(a, address)) member->ptRecord.known = member->pvRecord.known = false;
     if (a.controlSettings.target.address == address) a.controlSettings.operationId = 0;
     for (auto& cache : a.tuningSettings)
         if (cache.target.address == address) cache.operationId = 0;
@@ -3581,20 +3594,22 @@ void updateActionReservation(App& a, App::Record& record) {
                     member->positionMode = a.driverObserved.raw[6]; member->pvTriggerMode = a.driverObserved.raw[5];
                     member->modeOperationId = record.operationId; member->modeGeneration = member->axis.generation;
                 }
-        // Wired bench 13: a PT record read of a group member, for the segment group arm.
-        if (record.driver.kind == ESS::DriverKind::READ && record.driver.group == ESS::DriverGroup::POSITION_SEGMENT &&
-            record.driver.target.generation == a.bindingGeneration)
-            if (auto* member = groupMember(a, record.address))
+        // Wired bench 13 and 14: a PT or PV record read of a group member, for the group arms.
+        if (record.driver.kind == ESS::DriverKind::READ && (record.driver.group == ESS::DriverGroup::POSITION_SEGMENT ||
+            record.driver.group == ESS::DriverGroup::SPEED_SEGMENT) && record.driver.target.generation == a.bindingGeneration)
+            if (auto* member = groupMember(a, record.address)) {
+                auto& slot = *member->record(record.driver.group);
                 if (record.memberGeneration && record.memberGeneration == member->axis.generation &&
-                    record.operationId > member->recordOperationId && ESS::getDriver(record.driver, a.driverObserved)) {
+                    record.operationId > slot.operationId && ESS::getDriver(record.driver, a.driverObserved)) {
                     const auto& o = a.driverObserved;
-                    member->recordKnown = true; member->recordIndex = o.segmentIndex;
-                    std::memcpy(member->recordWords, o.raw, sizeof(member->recordWords));
-                    member->recordOperationId = record.operationId; member->recordGeneration = member->axis.generation;
+                    slot.known = true; slot.index = o.segmentIndex;
+                    std::memcpy(slot.words, o.raw, sizeof(slot.words));
+                    slot.operationId = record.operationId; slot.generation = member->axis.generation;
                     uint64_t earliest = UINT64_MAX;
                     for (const auto& e : o.provenance) if (e.count && e.attemptedUs < earliest) earliest = e.attemptedUs;
-                    member->recordObservedUs = earliest == UINT64_MAX ? 0 : earliest;
+                    slot.observedUs = earliest == UINT64_MAX ? 0 : earliest;
                 }
+            }
         if (record.driver.kind == ESS::DriverKind::READ && record.address == a.axis.target.address &&
             record.configurationGeneration == a.axis.generation && record.driver.target.generation == a.bindingGeneration &&
             record.operationId > cache.operationId && record.operationId > a.configuration.operationId &&
@@ -3880,7 +3895,7 @@ void txAcceptedEffects(App& a, App::Record& record, uint64_t now) {
             wait.serialGeneration = record.serialGeneration; wait.operationId = record.operationId;
             // Preserve the existing origin: first service that sees accepted TX.
             wait.observedUs = now;
-            wait.untilUs = now > UINT64_MAX - ENABLE_SETTLE_US ? UINT64_MAX : now + ENABLE_SETTLE_US;
+            wait.untilUs = now > UINT64_MAX - a.enableWaitUs() ? UINT64_MAX : now + a.enableWaitUs();
             wait.execution = MotorControlRS::ActionExecution::UNKNOWN;
         }
     }
@@ -4800,7 +4815,7 @@ Probe::Action motionProfileRoute(void*, Probe::MotionProfileCommand command, Pro
     return consoleResult(motionProfileSession(command, out));
 }
 Probe::Host host(App* a) {
-    Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot;
+    Probe::Host h; h.context = a; h.emitLine = emit; h.snapshot = snapshot; h.enableWaitMs = a->options.enableWaitMs;
     h.startProbe = probe; h.startCaptureRead = captureRead; h.startExperimentRead = experimentRead;
     h.startExceptionRead = consoleExceptionRead; h.recover = recover; h.resetStats = reset;
     h.startTl57Probe = startTl57Probe;
@@ -5391,7 +5406,8 @@ bool beginApplication(const Esp32S3Uart::Pins& pins, bool receiverDisabledDuring
     if (app) return false; // Construction and I/O are one explicit startup action.
     RuntimeWitness::begin();
     if (!MotorControlRS::validateUnitConfig(options.positionUnits) ||
-        !options.moveTimeoutMs || options.moveTimeoutMs > 30000) return false;
+        !options.moveTimeoutMs || options.moveTimeoutMs > 30000 ||
+        options.enableWaitMs < ENABLE_WAIT_MIN_MS || options.enableWaitMs > ENABLE_WAIT_MAX_MS) return false;
     const bool consoleReady = Platform::beginConsole();
     if (!consoleReady) { Platform::bootFailure("console_init"); return false; }
     // Walk heap metadata only at startup, before real-time capture starts.
@@ -5463,6 +5479,7 @@ bool moveProgress(uint32_t operationId, MoveProgress& output) {
     result.observationKnown = c.observationKnown; result.rawAlarm = c.rawAlarm; result.rawMotion = c.rawMotion;
     result.outcome = c.outcome; result.execution = c.execution; result.completion = c.completion;
     result.status = c.status; result.effectiveNative = c.prepared.effectiveNative;
+    copyPositionLimitsCase(result.positionLimitsCase, record->positionLimitsCase);
     output = result; return true;
 }
 bool positionConfiguration(MotorControlRS::AxisConfig& output) {

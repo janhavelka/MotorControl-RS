@@ -14,6 +14,12 @@
 
 namespace {
 const std::vector<uint8_t> MODEL_REPLY = {1, 3, 2, 0, 0x3C, 0xB8, 0x55};
+// idf_app_enable_wait_test builds this file with MOTORCONTROLRS_ENABLE_WAIT_MS=200.
+#ifdef MOTORCONTROLRS_ENABLE_WAIT_MS
+constexpr uint32_t EXPECTED_ENABLE_WAIT_MS = MOTORCONTROLRS_ENABLE_WAIT_MS;
+#else
+constexpr uint32_t EXPECTED_ENABLE_WAIT_MS = 1000;
+#endif
 
 void fresh() {
     if (app) { app->~App(); std::free(app); app = nullptr; }
@@ -73,6 +79,9 @@ void testActualStartupAndPassiveCommands() {
     assert(hardware.txPin == 47 && hardware.rxPin == 48 && hardware.dePin == 21);
     command("@1 version\n@2 status\n@3 health\n@4 memory\n@5 stats reset\n");
     contains("\"command\":\"version\""); contains("\"command\":\"stats\"");
+    // The IDF owner task takes the build's post-enable wait; `version` reports it.
+    assert(app->options.enableWaitMs == EXPECTED_ENABLE_WAIT_MS);
+    contains(("\"enable_wait_ms\":" + std::to_string(EXPECTED_ENABLE_WAIT_MS) + "}").c_str());
     assert(hardware.writes == 0 && Serial.maxWriteSize <= 64);
 }
 

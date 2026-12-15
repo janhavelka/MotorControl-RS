@@ -270,6 +270,13 @@ class FakeBench:
         raise AssertionError("fake has no command " + name)
 
 
+def session_checks():
+    """Declaration and input agreement of an idle default bench: what a caller
+    computes before the motion an interlocked pulse guards."""
+    bench = FakeBench()
+    return {"declarations": records.check_declarations(bench), "input_agreement": records.check_input_agreement(bench)}
+
+
 def run_folder(root, name="2026-11-19_wb04_fixture", **overrides):
     """A complete, passing run folder; ``overrides`` replace top-level parts."""
     folder = records.RunFolder.from_path(Path(root) / name).create()
@@ -400,8 +407,8 @@ class InterlockConsoleTest(unittest.TestCase):
         for case in CASES["cases"]:
             with self.subTest(case=case["id"]):
                 bench = self.bench_for(case)
-                record = {"max_age_ms": CASES["max_age_ms"],
-                          "running_members": [case["named"]] if case["named"] else []}
+                record = dict(session_checks(), max_age_ms=CASES["max_age_ms"],
+                              running_members=[case["named"]] if case["named"] else [])
                 if case["expect"]["decision"] == "refuse":
                     with self.assertRaises(records.InterlockRefused) as caught:
                         records.bench_on(bench, "mosfet2", 200, record)
@@ -421,7 +428,7 @@ class InterlockConsoleTest(unittest.TestCase):
     def test_permitted_stop_pulse_during_named_move(self):
         case = next(c for c in CASES["cases"] if c["id"] == "LI10")
         bench = self.bench_for(case)
-        record = {"running_members": [case["named"]]}
+        record = dict(session_checks(), running_members=[case["named"]])
         records.bench_on(bench, "mosfet2", 50, record)
         member = next(p for p in record["interlock"][-1]["participants"] if p["address"] == 4)
         self.assertEqual(member["row"], "L3")
@@ -431,7 +438,8 @@ class InterlockConsoleTest(unittest.TestCase):
             case = next(c for c in CASES["cases"] if c["id"] == cid)
             bench = self.bench_for(case)
             with self.subTest(case=cid), self.assertRaises(records.InterlockRefused):
-                records.bench_on(bench, "mosfet2", 50, {"running_members": [case["named"]] if case["named"] else []})
+                records.bench_on(bench, "mosfet2", 50, dict(session_checks(), running_members=[case["named"]]
+                                                             if case["named"] else []))
 
     def test_output_already_on_refuses(self):
         bench = FakeBench()
@@ -508,6 +516,40 @@ class InterlockConsoleTest(unittest.TestCase):
         with self.assertRaises(records.InterlockRefused):
             records.bench_on(bench, "mosfet1", 100, {})
         self.assertFalse(any(name.startswith("read") for name, _ in bench.calls))
+
+    def test_missing_session_checks_refuse_during_motion_without_traffic(self):
+        """9 December v01_r3: the lazy checks would be refused busy during a move."""
+        named = {"address": 4, "output": "mosfet2", "terminal": "x3", "function": 5, "polarity": 0, "effect": "stop",
+                 "session_io": {"session": 300, "raw": [0, 1, 2, 3, 5], "started_us": 1}, "session_phase": "observing"}
+        checks = session_checks()
+        for label, pending, record, missing in (
+                ("pending move", {1: Pending(501, 1)}, {}, "declarations and input_agreement"),
+                ("pending move, agreement missing", {1: Pending(501, 1)},
+                 {"declarations": checks["declarations"]}, "input_agreement"),
+                ("named running member", {}, {"running_members": [named]}, "declarations and input_agreement")):
+            with self.subTest(label):
+                bench = FakeBench()
+                bench.pending = pending
+                with self.assertRaises(records.InterlockRefused) as caught:
+                    records.bench_on(bench, "mosfet2", 100, record)
+                entry = caught.exception.entry
+                self.assertEqual((entry["row"], entry["refusal"]), ("L1", "session_checks_missing"))
+                self.assertIn("session checks %s not computed" % missing, entry["reason"])
+                self.assertIn("operation 501 on drive 1" if pending else "named member drive 4", entry["reason"])
+                self.assertEqual(bench.calls, [])  # Nothing sent, not even a local wiring read.
+        bench = FakeBench()
+        bench.pending = {1: Pending(501, 1)}
+        with self.assertRaises(records.InterlockRefused) as caught:  # Precomputed: the ordinary rows decide.
+            records.bench_on(bench, "mosfet1", 100, session_checks())
+        self.assertEqual(caught.exception.entry["row"], "L4")
+        self.assertNotIn("refusal", caught.exception.entry)
+        start = {"address": 4, "output": "mosfet2", "terminal": "x3", "function": 7, "polarity": 0,
+                 "effect": records.START_EFFECT}
+        bench = FakeBench()  # An idle bus with a stationary start member still computes them lazily.
+        bench.settings[4]["io"][4] = 7
+        record = {"running_members": [start]}
+        records.bench_on(bench, "mosfet2", 100, record)
+        self.assertEqual(record["input_agreement"]["verdict"], "PASS")
 
 
 class BenchCliTest(unittest.TestCase):
@@ -1154,7 +1196,7 @@ class NamedPreStartTest(unittest.TestCase):
                      between=[{"command": "read-config", "operation_id": bench.operation - 1}],
                      operation_id=bench.operation)
         bench.pending = {1: Pending(named["operation_id"], 4)}
-        record = {"running_members": [named]}
+        record = dict(session_checks(), running_members=[named])
         records.bench_on(bench, "mosfet2", 50, record)
         entry = record["interlock"][-1]
         self.assertNotIn("io", entry["reads"][4])
@@ -1206,13 +1248,115 @@ class SessionMemberTest(unittest.TestCase):
         named = dict(self.named(), session_io={"session": 300, "raw": [0, 1, 2, 3, 5],
                                                "started_us": bench.now_us - 200000})
         bench.pending = {}  # The session's own move is no console operation.
-        record = {"running_members": [named]}
+        record = dict(session_checks(), running_members=[named])
         records.bench_on(bench, "mosfet2", 50, record)
         entry = record["interlock"][-1]
         self.assertNotIn("io", entry["reads"][4])
         self.assertEqual(next(p for p in entry["participants"] if p["address"] == 4)["row"], "L3")
         self.assertIn("io (session)", entry["age_at_on_ms"][4])
         self.assertIsNone(entry["session_io"][4]["problem"])
+
+
+class FailedStopMemberTest(unittest.TestCase):
+    """Wired bench 16 F3: drive 4 still moves after an eligible failed stop, no
+    operation pending; X3 = 6 and its pre-start io read admit row S."""
+
+    def setUp(self):
+        self.bench = FakeBench()
+        self.bench.settings[4]["io"][4] = 6
+        self.checks = session_checks()
+        self.bench.state[4]["running"] = True
+        self.bench.operation = 97  # Interlock reads begin at 98.
+
+    def member(self, **changes):
+        stop = {"action_kind": "stop", "address": 4, "ok": False, "state": "failed", "execution": "acknowledged",
+                "completion": "not_observed", "write_evidence": {"tx_accepted": 8}, "operation_id": 94,
+                "outcome": "observation_limit"}
+        m = {"output": "mosfet2", "terminal": "x3", "effect": records.FAILED_STOP_EFFECT, "function": 6, "polarity": 0,
+             "address": 4, "operation_id": 94, "failed_stop": stop,
+             "io_read": {"ok": True, "operation_id": 90, "started_us": self.bench.now_us - 5_000_000,
+                         "raw": [0, 1, 2, 3, 6, 0, 0, 0, 0]},
+             "between": [{"command": "read-config", "operation_id": 91}, {"command": "read-state", "operation_id": 92},
+                         {"command": "move-relative", "operation_id": 93, "motion": True}],
+             "after": [{"command": "read-state", "operation_id": n} for n in (95, 96, 97)]}
+        m.update(changes)
+        return m
+
+    def on(self, member, output="mosfet2"):
+        record = dict(self.checks, running_members=[member])
+        try:
+            records.bench_on(self.bench, output, 200, record)
+        except records.InterlockRefused as error:
+            return error.entry
+        return record["interlock"][-1]
+
+    def row(self, entry, address=4):
+        return next(p for p in entry["participants"] if p["address"] == address)
+
+    def test_creep_with_input_stop_admits_row_s(self):
+        entry = self.on(self.member())
+        self.assertEqual(entry["decision"], "admit", entry["reason"])
+        self.assertEqual(self.row(entry)["row"], "S")
+        self.assertEqual([self.row(entry, a)["row"] for a in (1, 2)], ["L7", "L7"])
+        self.assertNotIn("io", entry["reads"][4])  # The refused io read is not sent; the pre-start read stands.
+        self.assertIn("io (pre-start)", entry["age_at_on_ms"][4])
+        self.assertEqual(self.bench.outputs["mosfet2"]["ons"], 1)
+
+    def test_narrow_admission(self):
+        stop = self.member()["failed_stop"]
+        for label, changes, row in (
+                ("stop input 5 named, 6 read", {"function": 5}, "L4"),
+                ("release function", {"function": 4}, "L4"),
+                ("polarity", {"polarity": 1}, "L4"),
+                ("confirmed stop", {"failed_stop": dict(stop, completion="observed")}, "L4"),
+                ("group stop", {"failed_stop": dict(stop, group=True)}, "L4"),
+                ("another stop", {"failed_stop": dict(stop, operation_id=93)}, "L4"),
+                ("another drive", {"address": 2}, "L4"),
+                ("unrecorded read after the stop", {"after": [{"command": "read-state", "operation_id": n}
+                                                              for n in (95, 97)]}, "L4"),
+                ("write after the stop", {"after": [{"command": "read-state", "operation_id": 95},
+                                                    {"command": "enable", "operation_id": 96, "motion": True},
+                                                    {"command": "read-state", "operation_id": 97}]}, "L4"),
+                ("write before the stop", {"between": [{"command": "io", "operation_id": 91},
+                                                       {"command": "read-state", "operation_id": 92},
+                                                       {"command": "move-relative", "operation_id": 93,
+                                                        "motion": True}]}, "L1"),
+                ("io read too old", {"io_read": dict(self.member()["io_read"],
+                                                     started_us=self.bench.now_us - 10_500_000)}, "L1")):
+            with self.subTest(label):
+                self.setUp()
+                entry = self.on(self.member(**changes))
+                self.assertEqual(entry["decision"], "refuse")
+                self.assertEqual(entry["row"], row, entry["reason"])
+                self.assertEqual(self.bench.outputs["mosfet2"]["ons"], 0)
+
+    def test_pending_operation_or_owner_request_refuses(self):
+        self.bench.pending = {1: Pending(98, 4)}
+        self.bench.operation = 98  # The pending operation took 98.
+        member = self.member(after=self.member()["after"] + [{"command": "read-state", "operation_id": 98}])
+        entry = self.on(member)
+        self.assertEqual((entry["decision"], entry["row"]), ("refuse", "L4"))
+        self.setUp()
+        self.bench.owner_pending = 1
+        entry = self.on(self.member())
+        self.assertEqual(entry["row"], "L1")
+        self.assertIn("pending requests", entry["reason"])
+
+    def test_other_output_and_stopped_drive(self):
+        entry = self.on(self.member(), output="mosfet1")
+        self.assertEqual((entry["decision"], entry["row"], entry["address"]), ("refuse", "L4", 4))
+        self.setUp()
+        self.bench.state[4]["running"] = False
+        entry = self.on(self.member())
+        self.assertEqual((entry["decision"], self.row(entry)["row"]), ("admit", "L7"))
+
+    def test_eligibility_predicate(self):
+        stop = self.member()["failed_stop"]
+        self.assertTrue(records.failed_stop_eligible(stop, 4))
+        self.assertFalse(records.failed_stop_eligible(stop, 2))
+        self.assertFalse(records.failed_stop_eligible(dict(stop, write_evidence={"tx_accepted": 0}), 4))
+        self.assertIsNone(records.failed_stop_problem(dict(self.member(), interlock_first_id=98)))
+        self.assertIn("not after the failed stop", records.failed_stop_problem(self.member()))
 
 
 class StartMemberTest(unittest.TestCase):

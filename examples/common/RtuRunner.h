@@ -132,7 +132,12 @@ struct Result {
     uint16_t txAccepted = 0;
     uint16_t rxLength = 0;
     uint16_t echoBytes = 0;
-    uint16_t waitDiscarded = 0; ///< Bytes discarded while waiting for bus idle before TX (saturating).
+    /** Bytes of this transaction read in the bus-idle wait before TX (Phase::WAIT_BUS),
+     * saturating at 65535. Each is also in Stats::rxBytes and Stats::discarded. A byte
+     * that ends the wait as UNEXPECTED_RX (quiet-before-TX requests) is counted.
+     * Not counted here: bytes drained by discard(), a next-frame byte after a
+     * complete reply (Stats::discarded only), and bytes rejected as RX or clock errors. */
+    uint16_t waitDiscarded = 0;
     bool txComplete = false;
     bool rxTruncated = false;
     uint64_t closureEarliestUs = 0; ///< Last stop lower bound plus final t3.5.
@@ -164,7 +169,10 @@ struct DrainResult {
     ReadState state = ReadState::PENDING;
     Reason reason = Reason::NONE;
     uint64_t throughUs = 0, lastByteUs = 0;
-    uint16_t bytes = 0; ///< Bytes discarded by this call.
+    /** Bytes this discard() call consumed with valid, ordered timestamps (at most
+     * the 64-read budget). Each is also in Stats::rxBytes and Stats::discarded.
+     * A byte that ends the call with ERROR is not counted; Result is untouched. */
+    uint16_t bytes = 0;
 };
 
 /** Caller-owned storage, alive and exclusive for the runner lifetime. TX/RX must

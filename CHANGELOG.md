@@ -4,6 +4,18 @@
 
 ### Added
 
+- Build-time post-enable wait `MOTORCONTROLRS_ENABLE_WAIT_MS` (100-2000 ms,
+  default 1000; `ApplicationOptions::enableWaitMs`) on Arduino and ESP-IDF;
+  `version` reports `enable_wait_ms`. Harness case `input-starts --cases E1S`
+  (wired bench 19 E1) sweeps start delays on a measurement image.
+- Group PV arm: `arm pv xN RECORD LAYOUT group` arms every declared group
+  member on one record, with per-member record reads. Harness case PV6.
+- `MoveProgress::positionLimitsCase` reports the position-limits install a move
+  was admitted under.
+- Bench harness cases: wired bench 16 F3 (input stop of the HW-14 creep through
+  a named failed-stop member), 11 L1/L3/S4 on drives 1 and 2 (polls only), 09
+  A3n/A11e/B1p (trigger widths 6-9 ms, fixed length of method 1, `poll-ms 20`
+  with three members) and 06 O7h (`home 35` from a homed state).
 - TL57 stage 07, stored path configuration (software only; no TL57 hardware
   tested). `Settings.h` adds one settings context for the path policy
   (`0x0026`, `0x004A`), position slots 0..15 (`0x0050 + 6n`, gap word never
@@ -73,6 +85,13 @@
 
 ### Changed
 
+- A setting change on a drive without a free pin slot refuses `pin_required`;
+  the input-start arm preflight refuses `no_mosfet_for_terminal` when no owned
+  output is a MOSFET; `absolute-by` overflow refuses `target_out_of_range`.
+- Bench harness: the shared-output interlock refuses an ON with
+  `session_checks_missing` instead of a misleading `busy` read. Wired bench 19
+  G1 and G2 verdicts carry their timing and refusal cause; R1 restores and
+  checks each drive's profile before moving to the next drive.
 - TL57 cleanup without behavior change: one refusal helper and TL57-local
   FC03/FC06/FC10 step helpers for position, homing and settings; the operation
   ledger drops its top-level status and the checker refuses one; a console test
@@ -158,6 +177,16 @@
 
 ### Fixed
 
+- Input-start port failures: an ON that is not confirmed by a ready view
+  showing the output on (also a failed ON whose view shows it on) ends the
+  session `trigger_port_failed` with no second ON and expires the members'
+  state; arms commit from the preflight's ready SHOW, position staging waits for
+  a ready view, and debug overwrites degrade the observation even while SHOW
+  fails. A refused node restore keeps the previous attempt's result.
+- Group members keep their latest PT and PV record reads apart, so a PV read no
+  longer makes a group PT arm refuse `record_stale`.
+- The runner and bus-owner byte counters document where they count
+  ([runner](docs/runner.md)).
 - `debug raw` no longer drops records under ordinary read and probe load. The
   ESP32 consoles wrote one 64-byte USB chunk per loop (about 50 KB/s); they now
   offer up to 1024 bytes per loop in writes of at most 64 bytes and stop the

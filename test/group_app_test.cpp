@@ -114,13 +114,14 @@ std::vector<uint8_t> addresses(uint8_t count) {
     for (uint8_t address = 1; address <= count; ++address) list.push_back(address);
     return list;
 }
-void fresh(const std::vector<uint8_t>& present = {1, 2, 4}) {
+void fresh(const std::vector<uint8_t>& present = {1, 2, 4}, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false;
     drives.clear(); frames.clear(); dropReply = nullptr; loseAcknowledgement = nullptr; replyDelay = nullptr; servedWrites = 0;
     for (const auto address : present) addDrive(address);
     ApplicationOptions options; options.moveTimeoutMs = 3000; // Keeps unobservable moves short in fake time.
+    options.enableWaitMs = enableWaitMs;
     assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
         Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit, options));
     assert(app && uart.ready() && app->owner.valid() && hardware.writes == 0);
@@ -817,7 +818,7 @@ void testGenerationInvalidation() {
     assert(enableSettling(*app, 4, nowUs()) && enableSettling(*app, 2, nowUs()));
     pump(4000);
     assert(!submitGroupMove(groupMove(Policy::LEAVE), id) && id == 77);
-    advanceHardware(hardware.time + ENABLE_SETTLE_US); pump();
+    advanceHardware(hardware.time + app->enableWaitUs()); pump();
     assert(!enableSettling(*app, 4, nowUs()) && !enableSettling(*app, 2, nowUs()));
     assert(!submitGroupMove(groupMove(Policy::LEAVE), id) && id == 77); // Stale state.
     readGroupState();
@@ -851,10 +852,25 @@ uint32_t enableDrive(uint8_t address, uint32_t commandId) {
     runUntil([&] { const auto* r = findRecord(*app, id); return r && terminal(*app, *r) && r->delivered; });
     const auto& wait = app->enableWaits[address];
     assert(wait.operationId == id && wait.target.address == address && wait.observedUs < wait.untilUs);
-    assert(wait.untilUs - wait.observedUs == ENABLE_SETTLE_US && wait.write.txAccepted == 8);
+    assert(wait.untilUs - wait.observedUs == app->enableWaitUs() && wait.write.txAccepted == 8);
     assert(wait.execution == ActionExecution::ACKNOWLEDGED && wait.write.txComplete);
     assert(releaseOperation(id)); // The wait must outlive result storage too.
     return id;
+}
+// HW-15 option (wired bench 19 E1): a group move waits the configured
+// post-enable wait on each member, then starts before the default 1 s.
+void testGroupMoveUsesConfiguredEnableWait() {
+    fresh({1, 2, 4}, 200); readyGroup();
+    enableDrive(4, 310); readGroupState();
+    const auto until = app->enableWaits[4].untilUs;
+    assert(until - app->enableWaits[4].observedUs == 200000 && nowUs() < until);
+    uint32_t id = 77;
+    assert(!submitGroupMove(groupMove(Policy::LEAVE), id) && id == 77);
+    advanceHardware(until); pump();
+    assert(!enableSettling(*app, 4, nowUs()) && nowUs() < app->enableWaits[4].observedUs + 1000000);
+    assert(submitGroupMove(groupMove(Policy::LEAVE), id) && id != 77);
+    runUntil([&] { return terminalGroup(id); }, 2000000);
+    assert(groupOp(id).result.ok && releaseOperation(id));
 }
 void sameEnableWait(uint8_t address, const App::EnableWait& old) {
     const auto& now = app->enableWaits[address];
@@ -918,7 +934,7 @@ void testAlarmClearWaitHoldsGroupStart() {
     const uint32_t id = app->latestOperationId;
     runUntil([&] { const auto* r = findRecord(*app, id); return r && terminal(*app, *r) && r->delivered; });
     const auto wait = app->enableWaits[1];
-    assert(wait.operationId == id && wait.untilUs - wait.observedUs == ENABLE_SETTLE_US && wait.write.txAccepted == 8);
+    assert(wait.operationId == id && wait.untilUs - wait.observedUs == app->enableWaitUs() && wait.write.txAccepted == 8);
     hardware.clockStep = 0; // Each clock read would otherwise advance the fake time.
     assert(releaseOperation(id) && !enableSettling(*app, 2, hardware.time) && hardware.time < wait.untilUs - 1);
     advanceHardware(wait.untilUs - 1);
@@ -1098,7 +1114,7 @@ void testPossibleEnableKeepsWaitAndEvidence() {
         runUntil([&] { return terminal(*app, *findRecord(*app, id)); });
         const auto wait = app->enableWaits[1];
         assert(wait.operationId == id && wait.execution == ActionExecution::UNKNOWN && wait.write.txAccepted == 8);
-        assert(wait.write.txComplete != incomplete && wait.untilUs - wait.observedUs == ENABLE_SETTLE_US);
+        assert(wait.write.txComplete != incomplete && wait.untilUs - wait.observedUs == app->enableWaitUs());
         assert(findRecord(*app, id)->action.execution == ActionExecution::UNKNOWN);
         const auto writes = count(isWrite); pump(2000);
         assert(count(isWrite) == writes); sameEnableWait(1, wait);
@@ -2022,7 +2038,7 @@ void testMemberReferenceInvalidationThroughOrdinaryActionsAndReads() {
     runUntil([] { return !acting(*app); });
     assert(!memberView(4).axis.originKnown && !memberView(4).referenceCurrent);
     enableDrive(4, 302);
-    advanceHardware(hardware.time + ENABLE_SETTLE_US); pump(); readGroupState();
+    advanceHardware(hardware.time + app->enableWaitUs()); pump(); readGroupState();
     assert(!memberView(4).axis.originKnown && !memberView(4).referenceCurrent);
     for (bool release : {false, true}) {
         fresh(); readyGroup(); originMember(1, 100, 123);
@@ -2157,6 +2173,7 @@ int main(int argc, char** argv) {
         testMemberConsolePlan(true); return 0;
     }
     testLateSpeedWordAfterGroupStopKeepsMemberOrigin();
+    testGroupMoveUsesConfiguredEnableWait();
     testPostStopSettlingKeepsMemberOrigin();
 #if !MOTORCONTROLRS_TEST_IDF
     // The Arduino sketch widens the loop task that runs group moves (900 of 8192 bytes left).

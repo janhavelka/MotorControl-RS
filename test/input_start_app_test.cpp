@@ -38,8 +38,13 @@ using Outcome = ESS::InputStartOutcome;
 const int8_t OUTPUT_TERMINAL[4] = {2, 1, 0, 3}; // relay1 X2, relay2 X1, mosfet1 X0, mosfet2 X3.
 struct FakeBench final : BenchIo::Port {
     BenchIo::OutputView outputs[BenchIo::OUTPUTS];
-    unsigned applies = 0, onCalls = 0, offCalls = 0, quiesces = 0;
+    unsigned applies = 0, onCalls = 0, offCalls = 0, quiesces = 0, showCalls = 0;
     bool failOn = false, stuck = false;
+    bool failShow = false, failOff = false; // Audit A2-F6: FAILED with a default (not ready) view.
+    unsigned failShowFrom = 0; // When nonzero: SHOW calls from this count on fail as failShow does.
+    // Audit A2-F6: the ON drives the output (an edge reaches the drives), then
+    // returns FAILED with a ready view showing it on, or with a view not ready.
+    bool failOnActive = false, failOnUnready = false;
     uint32_t inputEdges = 0, inputOverwritten = 0; // aux1 ring counters (BenchIo::InputView).
     std::function<void(uint8_t)> rising; // Simulator hook: the drives see an input edge.
     uint64_t now() const { return hardware.time; }
@@ -54,6 +59,12 @@ struct FakeBench final : BenchIo::Port {
     }
     BenchIo::Result apply(const BenchIo::Request& r, BenchIo::View& v) override {
         ++applies;
+        if (r.op == BenchIo::Op::SHOW) ++showCalls;
+        if (r.op == BenchIo::Op::SHOW && failShowFrom && showCalls >= failShowFrom) { v = BenchIo::View(); return BenchIo::Result::FAILED; }
+        if ((failShow && r.op == BenchIo::Op::SHOW) || (failOff && r.op == BenchIo::Op::OFF)) {
+            if (r.op == BenchIo::Op::OFF) ++offCalls;
+            v = BenchIo::View(); return BenchIo::Result::FAILED;
+        }
         if (r.op == BenchIo::Op::ON) {
             ++onCalls;
             if (failOn) { view(v); return BenchIo::Result::FAILED; }
@@ -62,6 +73,8 @@ struct FakeBench final : BenchIo::Port {
             o.active = true; o.holdMs = r.holdMs; o.onUs = now(); o.dueUs = now() + r.holdMs * 1000ull;
             o.offReason = BenchIo::OffReason::NONE;
             if (!was) { ++o.ons; if (rising) rising(r.output); }
+            if (failOnUnready) { v = BenchIo::View(); return BenchIo::Result::FAILED; }
+            if (failOnActive) { view(v); return BenchIo::Result::FAILED; }
         } else if (r.op == BenchIo::Op::OFF) { ++offCalls; off(r.output, BenchIo::OffReason::REQUEST); }
         else if (r.op == BenchIo::Op::OFF_ALL) { ++offCalls; for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) off(i, BenchIo::OffReason::REQUEST); }
         view(v);
@@ -239,7 +252,7 @@ template <typename Done> void runUntil(Done done, unsigned limit = 600000) {
     for (unsigned i = 0; i < limit && !done(); ++i) step(20);
     assert(done());
 }
-void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}) {
+void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false;
@@ -247,6 +260,7 @@ void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}) {
     bench.~FakeBench(); new (&bench) FakeBench(); bench.rising = edge;
     for (const auto address : present) addDrive(address);
     ApplicationOptions options; options.moveTimeoutMs = 3000; options.benchIo = &bench;
+    options.enableWaitMs = enableWaitMs;
     options.fixtureWiringSupplied = true; options.fixtureWiringCount = 4;
     const FixtureWiringEntry table[4] = {{1, 0xF, 0x0}, {2, 0xF, 0x0}, {4, 0xF, 0x1}, {5, 0xF, 0x0}};
     for (unsigned i = 0; i < 4; ++i) options.fixtureWiring[i] = table[i];
@@ -541,6 +555,8 @@ void testArmPreflightRefusals() {
         fresh(); selectedFacts(1);
         app->benchOutputTerminals[3] = FIXTURE_OUTPUT_NONE;
         refusedBeforeTx(line, "no_output_for_terminal");
+        app->benchOutputTerminals[0] = 3; // Relay1 alone on X3: staged but never triggerable (audit A2-F5).
+        refusedBeforeTx(line, "no_mosfet_for_terminal");
         app->fixtureState = FixtureState::ABSENT;
         refusedBeforeTx(line, "fixture_table_unavailable");
         // A read in flight: bus_busy, and the read is the only traffic.
@@ -786,6 +802,46 @@ void testDisarmAndStuckPort() {
     assert(bench.outputs[3].active && session().source == Probe::InputSourceState::ACTIVE && result().sourceActive);
     bench.stuck = false;
 }
+// Audit A2-F6: a failed port call is never evidence of OFF, and a failed ON
+// expires the members' cached state like a pulse.
+void testPortFailures() {
+    fresh(); selectedFacts(1);
+    // A failed ON with the output reported off ends the session; the next arm needs fresh state.
+    auto id = arm("x3 relative 1000 60");
+    bench.failOn = true;
+    trigger(id);
+    bench.failOn = false;
+    assert(session().phase == Phase::DONE && !std::strcmp(session().error, "trigger_port_failed"));
+    assert(session().source == Probe::InputSourceState::PORT_FAILED && bench.onCalls == 1 && !drives[1].starts);
+    assert(releaseOperation(id));
+    refusedBeforeTx("@64 arm position x3 relative 1000 60\n", "state_stale");
+    // A failed OFF (no view) during a held pulse is not a quiesce; the hold timer ends the pulse.
+    selectedFacts(1);
+    id = arm("x3 relative 1000 60");
+    trigger(id, "mosfet2", 3000);
+    bench.failOff = true; auto offs = bench.offCalls;
+    command("@65 disarm " + std::to_string(id) + "\n");
+    bench.failOff = false;
+    assert(bench.offCalls == offs + 1 && bench.outputs[3].active);
+    assert(session().source == Probe::InputSourceState::ACTIVE && result().sourceActive);
+    runUntil([] { return !bench.outputs[3].active; }, 5000000);
+    assert(releaseOperation(id));
+    // A failed SHOW: the OFF is still sent and credited from its own view; the
+    // source service records no release from the failed view.
+    refusedBeforeTx("@66 arm position x3 relative 1000 60\n", "state_stale");
+    selectedFacts(1);
+    id = arm("x3 relative 1000 60");
+    trigger(id, "mosfet2", 3000);
+    bench.failShow = true;
+    pump(200);
+    assert(session().source == Probe::InputSourceState::ACTIVE && bench.outputs[3].active);
+    offs = bench.offCalls;
+    command("@67 disarm " + std::to_string(id) + "\n");
+    bench.failShow = false;
+    assert(bench.offCalls > offs && !bench.outputs[3].active);
+    assert(session().source == Probe::InputSourceState::QUIESCED_BY_DISARM);
+    assert(releaseOperation(id));
+}
 void testInvalidation() {
     fresh(); selectedFacts(1);
     auto id = arm("x3 relative 1000 60");
@@ -851,10 +907,28 @@ void testAbsoluteAndAbsoluteBy() {
     refusedBeforeTx("@92 arm position x3 absolute 1700 60\n", "\"ok\":false");
     // The documented sequence: read config, driver read, motion-profile read, read state, record.
     selectedFacts(1, 1);
+    // Audit A2-F12: the typed API takes any signed 64-bit value (the console
+    // caps it at 0x0FFFFFFF); a sum outside signed 64 bits refuses before any frame.
+    // Returns the refusal reason; asserts no frame, no ON and no new session.
+    const auto refusedBy = [](int64_t value) {
+        Probe::InputStartCommand c; c.kind = Probe::InputStartCommandKind::ARM;
+        c.armKind = Probe::InputStartKind::POSITION; c.form = Probe::InputStartArmForm::ABSOLUTE_BY;
+        c.terminal = 3; c.value = value; c.speedRpm = 60;
+        const auto before = frames.size(); const auto ons = bench.onCalls; const auto session0 = session().operationId;
+        Probe::InputStartReply reply;
+        const auto refused = inputStartSession(c, reply);
+        pump(200);
+        assert(!refused && frames.size() == before && bench.onCalls == ons && session().operationId == session0);
+        return std::string(reply.reason);
+    };
+    assert(refusedBy(INT64_MAX) == "target_out_of_range"); // Position 1500 here.
     id = arm("x3 absolute-by 200 60");
     assert(session().members[0].expectedEndpoint == 1700);
     trigger(id); done();
     assert(result().outcome == Outcome::ATTRIBUTED && position(drives[1]) == 1700);
+    assert(releaseOperation(id)); selectedFacts(1, 1);
+    assert(refusedBy(INT64_MAX - 1699) == "target_out_of_range"); // 1700 + value is INT64_MAX + 1.
+    assert(refusedBy(INT64_MAX - 1700) != "target_out_of_range"); // Exactly INT64_MAX: later range checks refuse.
 }
 void testGroupMembers() {
     fresh();
@@ -1215,16 +1289,21 @@ void testPtGroupMembers() {
     selectPins(5);
     uint32_t read = 0; assert(submitGroupStateRead(read));
     runUntil([&] { return !groupOperation(*app, read)->result.pending; });
-    for (const char* line : {"@1 driver read 1\n", "@2 driver read 2\n", "@3 segment position 5 read 1\n", "@4 segment position 5 read 2\n"}) {
+    // A PV record read after the PT read (PT -> PV) keeps the member's PT evidence:
+    // each member keeps its latest read of each kind.
+    for (const char* line : {"@1 driver read 1\n", "@2 driver read 2\n", "@3 segment position 5 read 1\n", "@4 segment position 5 read 2\n",
+                             "@6 segment speed 5 read 2\n"}) {
         command(line); finish(latest());
     }
     for (const auto address : {1, 2})
         for (uint8_t t = 0; t < 4; ++t)
             command("@5 io qualification install member " + std::to_string(address) + " x" + std::to_string(t) + " " +
                 std::to_string(drives[address].regs[0x0041 + t]) + " 0 finite-move unknown triggers-inhibited\n");
+    const auto ptWrites = count(isWrite);
     command("@20 arm segment x0 relative 5 group\n");
     if (!said("\"result\":\"accepted\"")) { std::fprintf(stderr, "group PT arm refused: %s\n", Serial.output.c_str()); assert(false); }
     const auto id = session().operationId;
+    assert(count(isWrite) == ptWrites);
     assert(session().count == 2 && session().members[0].recordTarget == 2000 && session().members[1].recordTarget == 1000);
     trigger(id, "mosfet1", 50);
     assert(!std::strcmp(session().rows[2].row, "M") && !std::strcmp(session().rows[3].row, "M"));
@@ -1253,6 +1332,46 @@ uint32_t armVelocity(const std::string& args) {
     assert(session().phase == Phase::ARMED); // No staging: the stored words are already there.
     committed(session().operationId, session().operationId);
     return session().operationId;
+}
+void setPv(Drive& d, uint8_t n, int16_t speed);
+// Wired bench 18 follow-up: `recover` while an input-started velocity arm
+// (`arm velocity` JOG+, `arm pv` level mode) is armed or running ends the
+// session, turns the owned output off (the level ends), sends no write and
+// never pulses again.
+void testRecoverDuringVelocityArm() {
+    for (const bool pv : {false, true})
+    for (const bool triggered : {false, true}) {
+        fresh(); auto& d = drives[1];
+        if (pv) {
+            d.regs[0x0041] = 13; d.regs[0x0042] = 14; d.regs[0x0043] = 15; d.regs[0x0044] = 16; d.regs[0x0051] = 0;
+            for (uint8_t n = 1; n <= 8; ++n) setPv(d, n, 30);
+            selectPins(1); velocityFacts(1, "@4 segment speed 1 read\n");
+        } else {
+            d.regs[0x0041] = 9; setJog(d, 30);
+            velocityFacts(1, "@4 velocity read\n");
+        }
+        const auto writes = count(isWrite);
+        const auto id = armVelocity(pv ? "pv x0 1 pin3" : "velocity x0");
+        if (triggered) {
+            command("@21 arm trigger " + std::to_string(id) + " mosfet1 3000\n"); contains("\"result\":\"accepted\"");
+            runUntil([] { return session().phase != Phase::TRIGGERING; });
+            assert(session().phase == Phase::OBSERVING && bench.outputs[2].active);
+        }
+        const auto ons = bench.onCalls;
+        command("@58 recover\n");
+        if (!said("\"ok\":true")) { std::fprintf(stderr, "recover: %s\n", Serial.output.c_str()); assert(false); }
+        finish(latest());
+        runUntil([] { return session().phase == Phase::DONE; });
+        pump(2000);
+        if (std::strcmp(session().error, "invalidated") || bench.outputs[2].active)
+            std::fprintf(stderr, "recover during %s arm: error %s source %s active %d\n", pv ? "pv" : "velocity", session().error,
+                Probe::inputSourceName(session().source), bench.outputs[2].active);
+        assert(!std::strcmp(session().error, "invalidated") && !bench.outputs[2].active);
+        assert(bench.onCalls == ons && count(isWrite) == writes && !count(isStart));
+        assert(result().outcome == Outcome::CANCELLED || triggered);
+        if (triggered) assert(session().source != Probe::InputSourceState::ACTIVE);
+        assert(releaseOperation(id));
+    }
 }
 void testVelocityInputArms() {
     // JOG+ (9) on X0, JOG- (10) on X3, speed input (8) with a negative 0x001D: direction, level end, no write.
@@ -1441,9 +1560,10 @@ void testPvArms() {
         setPv(d, 2, rpm); velocityFacts(1, "@4 segment speed 2 read\n");
         refusedBeforeTx("@8 arm pv x0 2 pin3\n", "outside_velocity_limits");
     }
-    for (const char* bad : {"@8 arm pv x0 2\n", "@8 arm pv x0 0 pin3\n", "@8 arm pv x0 2 pin4\n", "@8 arm pv x0 2 pin3 group\n"}) {
+    for (const char* bad : {"@8 arm pv x0 2\n", "@8 arm pv x0 0 pin3\n", "@8 arm pv x0 2 pin4\n", "@8 arm pv x0 2 pin3 group group\n"}) {
         command(bad); contains("invalid_arguments");
     }
+    refusedBeforeTx("@8 arm pv x0 2 pin3 group\n", "group_not_declared"); // Group PV needs a declared group.
     // No DRIVE read in this binding: 0x0051 is unknown.
     fresh(); auto& u = drives[1];
     u.regs[0x0041] = 13; u.regs[0x0042] = 14; u.regs[0x0043] = 15; u.regs[0x0044] = 16; setPv(u, 1, 20);
@@ -1495,19 +1615,188 @@ void testPvArms() {
     const auto level = armVelocity("pv x0 1 pin3"); // Level mode ends with the trigger width.
     command("@14 disarm " + std::to_string(level) + "\n"); pump(200); assert(releaseOperation(level));
 }
+// Wired bench 14 F5 (case PV6): one trigger and one set of PIN levels start
+// every member; each runs its own record words from its own segment speed read.
+void pvGroupFacts(uint8_t record, bool driverRead2 = true) {
+    for (const auto address : {1, 2}) {
+        auto& d = drives[address];
+        d.regs[0x0041] = 13; d.regs[0x0042] = 14; d.regs[0x0043] = 15; d.regs[0x0044] = 16; d.regs[0x0051] = 0; d.regs[0x0019] = 0;
+        for (uint8_t n = 1; n <= 8; ++n) setPv(d, n, static_cast<int16_t>(address == 1 ? 5 * n : -4 * n));
+    }
+    uint8_t list[2] = {1, 2}; uint32_t set = 0;
+    assert(declareGroup(list, 2, set));
+    runUntil([&] { return !groupOperation(*app, set)->result.pending; });
+    assert(groupOperation(*app, set)->result.ok);
+    selectPins(record);
+    uint32_t read = 0; assert(submitGroupStateRead(read));
+    runUntil([&] { return !groupOperation(*app, read)->result.pending; });
+    const std::string n = std::to_string(record);
+    command("@1 driver read 1\n"); finish(latest());
+    if (driverRead2) { command("@2 driver read 2\n"); finish(latest()); }
+    for (const auto address : {1, 2}) {
+        command("@3 segment speed " + n + " read " + std::to_string(address) + "\n"); finish(latest());
+        for (uint8_t t = 0; t < 4; ++t)
+            command("@5 io qualification install member " + std::to_string(address) + " x" + std::to_string(t) + " " +
+                std::to_string(drives[address].regs[0x0041 + t]) + " 0 finite-move unknown triggers-inhibited\n");
+    }
+}
+void testPvGroupMembers() {
+    fresh(); pvGroupFacts(3);
+    const auto writes = count(isWrite);
+    command("@20 arm pv x0 3 pin3 group\n");
+    if (!said("\"result\":\"accepted\"")) { std::fprintf(stderr, "group PV arm refused: %s\n", Serial.output.c_str()); assert(false); }
+    const auto id = session().operationId;
+    assert(session().kind == Probe::InputStartKind::PV && session().group && session().count == 2 && session().phase == Phase::ARMED);
+    const auto& m1 = session().members[0];
+    const auto& m2 = session().members[1];
+    assert(m1.address == 1 && m1.record == 3 && m1.storedRpm == 15 && m1.expectedDirection == 1 && m1.selectorCount == 3);
+    assert(m2.address == 2 && m2.record == 3 && m2.storedRpm == -12 && m2.expectedDirection == -1 && m2.recordOperationId != m1.recordOperationId);
+    const auto ons = bench.onCalls;
+    trigger(id, "mosfet1", 300);
+    assert(session().admitted);
+    for (uint8_t i = 0; i < session().rowCount; ++i)
+        if (session().rows[i].member) assert(!std::strcmp(session().rows[i].row, "M"));
+    done();
+    assert(result(0).outcome == Outcome::ATTRIBUTED && result(0).effect == ESS::InputStartEffect::VELOCITY_RUN && result(0).positionChange > 0);
+    assert(result(1).outcome == Outcome::ATTRIBUTED && result(1).effect == ESS::InputStartEffect::VELOCITY_RUN && result(1).positionChange < 0);
+    assert(drives[1].lastRecord == 3 && drives[2].lastRecord == 3 && drives[1].starts == 1 && drives[2].starts == 1);
+    assert(bench.onCalls == ons + 1 && count(isWrite) == writes && !count(isStart)); // One trigger ON; no writes.
+    command("@21 arm inspect " + std::to_string(id) + "\n"); contains("\"kind\":\"pv\""); contains("\"group\":true");
+    assert(releaseOperation(id));
+    // A PT record read after the PV read (PV -> PT) keeps the member's PV evidence.
+    fresh(); pvGroupFacts(3);
+    command("@4 segment position 3 read 2\n"); finish(latest());
+    const auto pvWrites = count(isWrite);
+    command("@20 arm pv x0 3 pin3 group\n"); contains("\"result\":\"accepted\"");
+    assert(session().phase == Phase::ARMED && session().members[1].address == 2 && count(isWrite) == pvWrites);
+    // Refusals before any frame, naming the member: its latest PV read is another
+    // record, or its PV trigger mode is unknown.
+    fresh(); pvGroupFacts(3);
+    command("@4 segment speed 4 read 2\n"); finish(latest());
+    refusedBeforeTx("@8 arm pv x0 3 pin3 group\n", "record_stale"); contains("\"refused_address\":2");
+    fresh(); pvGroupFacts(3, false);
+    refusedBeforeTx("@8 arm pv x0 3 pin3 group\n", "pv_trigger_mode_unknown"); contains("\"refused_address\":2");
+    // The JOG words have no member read: a group velocity arm refuses through the API.
+    fresh(); pvGroupFacts(3);
+    Probe::InputStartRequest r;
+    r.kind = Probe::InputStartKind::VELOCITY; r.terminal = 0; r.group = true; r.count = 2;
+    r.members[0].address = 1; r.members[1].address = 2;
+    const auto before = frames.size(); uint32_t refused = 0;
+    assert(armInputStartIn(*app, r, refused) == Probe::Action::UNSUPPORTED && !refused);
+    assert(!std::strcmp(app->inputStartRefusal.reason, "velocity_group_unsupported") && frames.size() == before);
+}
+// Audit A2-F6: an ON that drove the output and then failed is an uncertain
+// attempt, whether its view shows the output on or is not ready. The session
+// ends trigger_port_failed with the source PORT_FAILED and no second ON; the
+// OFF is sent; the members' state expires, so the next arm needs fresh reads.
+void testOnFailureAfterEdge() {
+    for (const bool unready : {false, true}) {
+        fresh(); selectedFacts(1);
+        const auto id = arm("x3 relative 1000 60");
+        const auto offs = bench.offCalls;
+        (unready ? bench.failOnUnready : bench.failOnActive) = true;
+        trigger(id, "mosfet2", 3000);
+        bench.failOnUnready = bench.failOnActive = false;
+        assert(session().phase == Phase::DONE && !std::strcmp(session().error, "trigger_port_failed"));
+        assert(session().source == Probe::InputSourceState::PORT_FAILED && session().triggered);
+        assert(bench.onCalls == 1 && bench.offCalls == offs + 1 && !bench.outputs[3].active);
+        assert(session().offUs == bench.outputs[3].offUs); // The confirmed OFF time; the source stays PORT_FAILED.
+        assert(result().outcome == Outcome::CANCELLED && drives[1].starts == 1); // The edge reached the drive.
+        pump(5000);
+        assert(bench.onCalls == 1 && session().source == Probe::InputSourceState::PORT_FAILED);
+        assert(releaseOperation(id));
+        refusedBeforeTx("@64 arm position x3 relative 1000 60\n", "state_stale");
+    }
+    // An edge-mode PV drive keeps running after the output goes off: the failed
+    // ON concludes nothing about it, and its next arm needs fresh state.
+    fresh(); auto& e = drives[1];
+    e.regs[0x0041] = 13; e.regs[0x0042] = 14; e.regs[0x0043] = 15; e.regs[0x0044] = 5; e.regs[0x0040] = 8; e.regs[0x0051] = 1;
+    e.afterInversion = true;
+    for (uint8_t n = 1; n <= 4; ++n) setPv(e, n, static_cast<int16_t>(10 * n));
+    selectPins(2);
+    command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
+    velocityFacts(1, "@4 segment speed 2 read\n", "after");
+    const auto id = armVelocity("pv x0 2 pv2-deadman window-ms 20000");
+    const auto ons = bench.onCalls;
+    bench.failOnActive = true;
+    trigger(id, "mosfet1", 50);
+    bench.failOnActive = false;
+    assert(session().phase == Phase::DONE && session().source == Probe::InputSourceState::PORT_FAILED);
+    assert(!std::strcmp(session().error, "trigger_port_failed") && !bench.outputs[2].active);
+    assert(result().outcome == Outcome::CANCELLED && result().completion != ESS::InputStartCompletion::VELOCITY_STOPPED);
+    assert(releaseOperation(id));
+    refusedBeforeTx("@8 arm pv x0 2 pv2-deadman\n", "state_stale");
+    command("@14 read state\n"); finish(latest());
+    assert(e.velocityRun && e.starts == 1 && bench.onCalls == ons + 1); // Still running; never pulsed again.
+    refusedBeforeTx("@8 arm pv x0 2 pv2-deadman\n", "moving");          // The fresh state shows the run.
+}
+// Audit A2-F6: an arm commits from the ready SHOW its preflight checked; a SHOW
+// failing after it changes neither the counters nor the arm. A position arm
+// stays STAGING until a ready view checks the staging for an edge.
+void testShowFailureAfterPreflight() {
+    fresh(); auto& d = drives[1];
+    d.regs[0x0041] = 9; setJog(d, 30);
+    velocityFacts(1, "@4 velocity read\n");
+    bench.outputs[2].ons = 5; bench.inputEdges = 7; // A default (failed) view would show zeros.
+    bench.showCalls = 0; bench.failShowFrom = 2;      // Every SHOW after the preflight's fails.
+    auto id = armVelocity("velocity x0");            // committed(): counters from the preflight view.
+    assert(app->inputStart.ownedOns[2] == 5 && app->inputStart.aux1EdgesBase == 7);
+    pump(200);
+    assert(session().phase == Phase::ARMED && !session().triggered);
+    bench.failShowFrom = 0;
+    trigger(id, "mosfet1", 300);
+    done();
+    assert(result().outcome == Outcome::ATTRIBUTED && bench.onCalls == 1);
+    assert(releaseOperation(id));
+    // Position: the stage completes while every SHOW fails; ARMED waits for a ready view.
+    fresh(); selectedFacts(1);
+    bench.showCalls = 0; bench.failShowFrom = 2;
+    command("@20 arm position x3 relative 1000 60\n"); contains("\"result\":\"accepted\"");
+    id = session().operationId;
+    pump(20000);
+    assert(session().phase == Phase::STAGING && !app->stage.view.pending && app->stage.view.staged);
+    bench.failShowFrom = 0;
+    runUntil([] { return session().phase != Phase::STAGING; });
+    assert(session().phase == Phase::ARMED);
+    trigger(id);
+    done();
+    assert(result().outcome == Outcome::ATTRIBUTED && drives[1].starts == 1);
+    assert(releaseOperation(id));
+}
+// Audit A2-F6: the debug ring's overwrites are the application's own evidence
+// and degrade the observation while SHOW fails; aux1 and the output wait for a
+// ready view (no release is taken from a failed one).
+void testDebugOverwriteWithoutShow() {
+    fresh(); selectedFacts(1);
+    const auto id = arm("x3 relative 1000 60");
+    trigger(id, "mosfet2", 3000);
+    bench.failShow = true;
+    app->debug.state.mode = Probe::DebugMode::RAW; app->debug.state.overwritten += 3;
+    pump(200);
+    assert(session().debugOverwrites >= 3 && session().aux1Overwrites == 0);
+    assert(session().source == Probe::InputSourceState::ACTIVE && bench.outputs[3].active);
+    assert(result().missing & ESS::INPUT_START_MISSING_OVERWRITE);
+    app->debug.state.mode = Probe::DebugMode::OFF;
+    bench.failShow = false;
+    done();
+    assert(result().outcome == Outcome::INDETERMINATE && (result().missing & ESS::INPUT_START_MISSING_OVERWRITE));
+    assert(releaseOperation(id));
+}
 } // namespace
 
 // Wired bench 16 (audit): accepted alarm-clear bytes hold an arm (no staging,
 // no output) until the member's enable-wait deadline; from it the arm and its
 // trigger proceed. Members are reserved while armed, so no wait can begin then;
 // a wait set directly shows that the trigger also refuses before the port call.
-void testAlarmClearWaitHoldsArmAndTrigger() {
-    fresh(); selectedFacts(1);
+// A 2 s ApplicationOptions::enableWaitMs still refuses the arm 1.5 s after the clear.
+void testAlarmClearWaitHoldsArmAndTrigger(uint32_t waitMs) {
+    fresh({1, 2, 4, 5}, waitMs); selectedFacts(1);
     command("@50 alarm-clear 1\n"); contains("\"result\":\"accepted\"");
     const auto clear = latest();
     runUntil([&] { const auto* r = findRecord(*app, clear); return r && terminal(*app, *r); });
     const auto until = app->enableWaits[1].untilUs;
     assert(app->enableWaits[1].operationId == clear && until > hardware.time + 200000);
+    assert(until - app->enableWaits[1].observedUs == waitMs * 1000ULL);
     advanceHardware(until - 500000); // The fixture's fact reads take about 0.37 s of fake time.
     selectedFacts(1); // The clear's TX expired the cached state, as an enable does.
     assert(hardware.time < until - 5000 && enableSettling(*app, 1, hardware.time));
@@ -1530,7 +1819,7 @@ int main() {
     testChangedParticipantRefusesTheOn();
     testSelectedRelativeStartIsAttributed();
     testApiSessionMatchesConsole();
-    testAlarmClearWaitHoldsArmAndTrigger();
+    testAlarmClearWaitHoldsArmAndTrigger(ENABLE_WAIT_DEFAULT_MS); testAlarmClearWaitHoldsArmAndTrigger(ENABLE_WAIT_MAX_MS);
     testArmRefusalsBeforeTx();
     testArmPreflightRefusals();
     testTriggerRefusals();
@@ -1540,6 +1829,11 @@ int main() {
     testStopWhileArmedRefusesTheOn();
     testDisarmDuringStagingReportsTheStageEvidence();
     testDisarmAndStuckPort();
+    testPortFailures();
+    testOnFailureAfterEdge();
+    testShowFailureAfterPreflight();
+    testDebugOverwriteWithoutShow();
+    testRecoverDuringVelocityArm();
     testInvalidation();
     testStagingEdgeFailsArm();
     testSecondStartAndUnattributedMotion();
@@ -1557,6 +1851,7 @@ int main() {
     testVelocityDeadman();
     testPtDeadman();
     testPvArms();
+    testPvGroupMembers();
     std::puts("input_start_app: PASS");
     return 0;
 }

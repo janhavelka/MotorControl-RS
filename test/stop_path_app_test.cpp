@@ -15,6 +15,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 namespace {
@@ -153,6 +154,15 @@ uint32_t apiStop(uint8_t address = 1, StopBehavior behavior = StopBehavior::DIRE
 }
 ActionResult copiedAction(uint32_t id) {
     ActionResult result; assert(copyActionResult(id, result)); return result;
+}
+// Valid current release facts, built as inspectRelease builds them, so a refusal
+// can only come from the stop's eligibility (wired bench 16 F3).
+ReleaseAfterStopPrerequisites currentFacts() {
+    ReleaseAfterStopPrerequisites facts;
+    facts.target = app->axis.target; facts.target.generation = app->bindingGeneration;
+    facts.configurationGeneration = app->axis.generation; facts.qualifiedUs = uart.sample();
+    facts.mechanicsPermitRelease = facts.externalTriggersInhibited = true;
+    return facts;
 }
 
 // T2: stop fast escalates a stop normal that is still observing.
@@ -340,9 +350,9 @@ void settledZeroTxStopRecoveryFailure() {
     // is never eligible for the release after a failed stop.
     ReleaseAfterStopPrerequisites facts; facts.target.id = 999;
     assert(!inspectReleaseAfterStop(stopping, facts) && facts.target.id == 999);
-    facts.mechanicsPermitRelease = facts.externalTriggersInhibited = true;
     uint32_t unchanged = 777;
-    assert(!submitReleaseAfterStop(stopping, facts, unchanged) && unchanged == 777);
+    const auto refused = submitReleaseAfterStop(stopping, currentFacts(), unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::QUALIFICATION_REQUIRED) && unchanged == 777);
     noMoreFrames(3000);
     assert(app->recovery.operationId == recovery);
 }
@@ -422,6 +432,19 @@ void sameContextDelayedReply() {
     readReply(second, words({0, 1, 0, 0, 0, 0, 0}));
     assert(view(second).typedRead->state == ReadState::SUCCEEDED && view(second).typedRead->completedSteps == 1);
     assert(view(first).typedRead->state == ReadState::FAILED && view(first).typedRead->step == failed.step);
+    // Wired bench 18 F3: the late bytes change none of the old read's retained evidence.
+    const auto& old = *view(first).typedRead;
+    assert(old.outcome == failed.outcome && old.completedSteps == failed.completedSteps &&
+        old.status.code == failed.status.code && old.status.detail == failed.status.detail &&
+        old.servicedUs == failed.servicedUs && old.deadlineUs == failed.deadlineUs);
+    for (uint8_t i = 0; i < ESS::READ_MAX_STEPS; ++i) {
+        const auto& a = old.observations[i]; const auto& b = failed.observations[i];
+        assert(a.event == b.event && a.length == b.length && a.receivedLength == b.receivedLength &&
+            !std::memcmp(a.raw, b.raw, sizeof a.raw) && a.qualified == b.qualified && a.earliestUs == b.earliestUs &&
+            a.latestUs == b.latestUs && a.deliveredUs == b.deliveredUs && a.transportDetail == b.transportDetail &&
+            a.txAccepted == b.txAccepted && a.executionUnknown == b.executionUnknown &&
+            a.status.code == b.status.code && a.frameError == b.frameError);
+    }
 }
 // An explicit recover arriving after a stop was queued holds that stop too.
 void explicitRecoverHoldsQueuedStop() {
@@ -1112,9 +1135,9 @@ void stopAdmittedDuringRecoveryKeepsItsCompletion() {
         result.recovery.outcome == Rtu::RecoveryOutcome::RECOVERED);
     noMoreFrames(3000); assert(frames(FAST_STOP) == 1 && app->recovery.operationId == recovery);
 }
-uint32_t failedStopForRelease(uint32_t maxAgeMs = 0) {
-    ApplicationOptions options; options.observationMaxAgeMs = maxAgeMs;
-    fresh(options); known();
+// A failed transmitted stop on address 1, then transport recovery and one
+// checked probe: the stop is eligible for the release after a failed stop.
+uint32_t failAndRecoverStop() {
     const auto failed = apiStop(); waitTx(failed); until(failed);
     assert(copiedAction(failed).action.execution == ActionExecution::UNKNOWN && axisReserved(*app, 1));
     // A failed stop alone leaves no move cause: the alarm-clear witness stays closed (wired bench 20 F1).
@@ -1129,6 +1152,11 @@ uint32_t failedStopForRelease(uint32_t maxAgeMs = 0) {
     assert(inspectReleaseAfterStop(failed, facts));
     assert(!facts.mechanicsPermitRelease && !facts.externalTriggersInhibited);
     return failed;
+}
+uint32_t failedStopForRelease(uint32_t maxAgeMs = 0) {
+    ApplicationOptions options; options.observationMaxAgeMs = maxAgeMs;
+    fresh(options); known();
+    return failAndRecoverStop();
 }
 ReleaseAfterStopPrerequisites releaseFacts(uint32_t failed) {
     ReleaseAfterStopPrerequisites facts;
@@ -1229,8 +1257,18 @@ void releaseRequiresFailedTransmittedStop() {
         assert(result.action.execution == (cancelBeforeTx ? ActionExecution::NOT_TRANSMITTED : ActionExecution::ACKNOWLEDGED));
         ReleaseAfterStopPrerequisites output; output.target.id = 999; output.qualifiedUs = 555;
         assert(!inspectReleaseAfterStop(id, output) && output.target.id == 999 && output.qualifiedUs == 555);
+        // Valid current facts: only the stop's eligibility refuses (wired bench 16 F3).
         uint32_t unchanged = 999;
-        assert(!submitReleaseAfterStop(id, output, unchanged) && unchanged == 999);
+        const auto refused = submitReleaseAfterStop(id, currentFacts(), unchanged);
+        assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::QUALIFICATION_REQUIRED) && unchanged == 999);
+        noMoreFrames(3000);
+        // Positive control in the same fixture: a failed transmitted stop with
+        // facts built the same way is admitted and sends one release.
+        const auto failed = failAndRecoverStop();
+        assert(!submitReleaseAfterStop(id, currentFacts(), unchanged) && unchanged == 999);
+        uint32_t releaseId = 0; assert(submitReleaseAfterStop(failed, currentFacts(), releaseId) && releaseId);
+        waitTx(releaseId); until(releaseId);
+        assert(frames(crc({1, 6, 0, 0x2d, 0, 0x11})) == 1);
         noMoreFrames(3000);
     }
 }
@@ -1242,6 +1280,7 @@ void releaseQualificationClosesAfterObservedStop() {
     assert(!axisReserved(*app, 1) && copiedAction(failed).action.execution == ActionExecution::UNKNOWN);
     ReleaseAfterStopPrerequisites output; output.target.id = 999;
     assert(!inspectReleaseAfterStop(failed, output) && output.target.id == 999);
+    assert(releaseFactsValid(*app, facts, uart.sample())); // Facts still valid: the stop's eligibility refuses.
     uint32_t unchanged = 777;
     assert(!submitReleaseAfterStop(failed, facts, unchanged) && unchanged == 777);
     assert(frames(FAST_STOP) == 2 && !frames(crc({1, 6, 0, 0x2d, 0, 0x11})));

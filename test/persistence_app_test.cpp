@@ -591,6 +591,36 @@ void nodeRestoreRefusals() {
     assert(hardware.writes == writes + 14 && !app->node.request.owner && !app->node.view.restore.attempted);
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
+// Audit A2-F14: a restore refused at bus admission sends nothing and keeps the
+// previous attempt's view, error and operation ID.
+void refusedRestoreKeepsPreviousResult() {
+    fresh(); assert(host(app).selectTarget(app, 2) == Probe::Action::OK);
+    snapshot(0, 2); assert(node(Node::RECORD).result == Probe::Action::OK);
+    const auto source = app->node.view.record.source;
+    assert(command(Kind::FINISH) == Probe::Action::OK);
+    snapshot(20, 2);
+    assert(node(Node::RESTORE, 0, source).result == Probe::Action::OK);
+    nodeReply(); nodeReply(words({20}, 2)); // The readback still shows 20.
+    const auto previous = app->node.view;
+    assert(previous.restore.attempted && !previous.restore.ok && previous.restore.readbackKnown &&
+        !std::strcmp(previous.error, "readback_mismatch") && previous.operationId);
+    snapshot(20, 2); // A fresh snapshot admits a new attempt.
+    const auto writes = hardware.writes; const auto timeout = app->serial.timing.responseTimeoutUs;
+    app->serial.timing.responseTimeoutUs = 0; // The owner refuses the request shape.
+    assert(node(Node::RESTORE, 0, source).result != Probe::Action::OK);
+    app->serial.timing.responseTimeoutUs = timeout;
+    const auto& kept = app->node.view;
+    assert(hardware.writes == writes && !kept.pending && !app->node.request.owner && kept.operationId == previous.operationId &&
+        !std::strcmp(kept.error, "readback_mismatch") && kept.restore.attempted && !kept.restore.ok &&
+        kept.restore.readbackKnown && kept.restore.readback == 20 &&
+        kept.restore.snapshotOperationId == previous.restore.snapshotOperationId &&
+        kept.readEvidence.status.code == previous.readEvidence.status.code);
+    // The same request is admitted once the owner accepts it; the new attempt starts clean.
+    assert(node(Node::RESTORE, 0, source).result == Probe::Action::OK);
+    assert(app->node.view.operationId != previous.operationId && !app->node.view.restore.readbackKnown);
+    nodeReply(); nodeReply(words({0}, 2));
+    assert(app->node.view.restore.ok && !std::strcmp(app->node.view.error, "none") && hardware.writes == writes + 2);
+}
 }
 int main() {
     admissionGuards(); acknowledgementAndLiveEvidence(); quietTimeBeforeVerification(); exclusionAndUnconfirmedReply();
@@ -602,5 +632,5 @@ int main() {
     failedHostSetupRepairNeedsFreshBaseline();
     readOnlySnapshotAndInvocationBudget();
     factsConsumedByAnyBegin(); saveFactsBoundToEndpoint(); communicationToPersistenceHandoff();
-    handoffLostSaveReplyAndReturn(); nodeRestoreD2(); nodeRestoreRefusals();
+    handoffLostSaveReplyAndReturn(); nodeRestoreD2(); nodeRestoreRefusals(); refusedRestoreKeepsPreviousResult();
 }

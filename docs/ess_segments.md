@@ -285,7 +285,7 @@ images only.
 A stored PV record runs through the same route with a named selector layout:
 
 ```text
-arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [poll-ms N] [window-ms N]
+arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group] [poll-ms N] [window-ms N]
 arm trigger ID mosfet1 WIDTH_MS
 ```
 
@@ -300,8 +300,14 @@ FINITE_MOVE record with triggers inhibited on every terminal holding 7-17, the
 soft limits known disabled and no stop or limit input active. The record's
 speed must be nonzero and within the input velocity limit (60 rpm, also while
 raised); a negative word runs in reverse, function 13 following the sign
-(p18-19, wired bench 21 PV4). The
-group form is not delivered. With `0x0051` = 0 the run lasts the trigger
+(p18-19, wired bench 21 PV4). With
+`group` every declared member arms on the same record and the same shared
+PIN levels; each member needs its own `driver read ADDRESS` and
+`segment speed N read ADDRESS` (the member's latest PV record read; a later
+PV read of another record refuses `record_stale`, a PT read does not, since
+each member keeps its latest PT and latest PV read apart) and runs its own
+stored speed. The member rules are the group PT arm's (wired bench 14 F5, case PV6;
+not yet run on the bench). With `0x0051` = 0 the run lasts the trigger
 width; with `0x0051` = 1 it lasts until a stop, so an edge-mode arm is admitted
 only in `pv2-deadman` (`pv_edge_needs_deadman` otherwise). `pv-pt-mix` needs
 `0x0051` = 1 (p29; `pv_pt_mix_needs_edge_mode`) and has no dead-man, so it is

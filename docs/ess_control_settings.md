@@ -146,7 +146,9 @@ keeps the refusals above.
 **D7 exact restore.** Every row also admits the same field's word of the pinned
 read: the first complete checked control read of that drive in this host serial
 session. A recovery or `useaddr` does not replace the pin; a host tuple change
-or a restart does. The core checks it (`DriverPrerequisites::exactRestore`,
+or a restart does. Pins are kept for four drives per session; a drive read
+after every slot was taken has none, and its changes refuse `pin_required`
+before TX. The core checks it (`DriverPrerequisites::exactRestore`,
 `restoreSource`): one field, a complete checked read of the same group and
 drive whose words match its frames, the value equal to the source word,
 whatever its range (a lowered current word). Stopped state, the prior read,

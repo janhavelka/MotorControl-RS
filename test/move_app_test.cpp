@@ -21,12 +21,13 @@
 
 namespace {
 using namespace MotorControlRS;
-void fresh(uint32_t maximumAgeMs = 0, const UnitConfig& units = ApplicationOptions().positionUnits) {
+void fresh(uint32_t maximumAgeMs = 0, const UnitConfig& units = ApplicationOptions().positionUnits,
+           uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false; writeResponseConfirmed = false;
     ApplicationOptions options; options.observationMaxAgeMs = maximumAgeMs;
-    options.positionUnits = units;
+    options.positionUnits = units; options.enableWaitMs = enableWaitMs;
     assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
         Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit, options));
     assert(app && uart.ready() && app->owner.valid() && hardware.writes == 0);
@@ -1489,15 +1490,16 @@ void testSoftLimitEnableRoute() {
 // Wired bench 16 (audit): accepted alarm-clear bytes hold a selected-axis move
 // (and its staging) until the enable-wait deadline; from the deadline an
 // otherwise valid move proceeds. The wait starts at the first service that
-// sees the accepted TX.
-void testAlarmClearWaitHoldsMove() {
-    fresh(); qualify();
+// sees the accepted TX. Its length is ApplicationOptions::enableWaitMs.
+void testAlarmClearWaitHoldsMove(uint32_t waitMs) {
+    fresh(0, ApplicationOptions().positionUnits, waitMs); qualify();
     ActionRequest clear; clear.kind = ActionKind::CLEAR_ALARM;
     uint32_t id = 0;
     assert(host(app).startAction(app, 60, 1, clear, id) == Probe::Action::OK);
     actionStep(id);
     const auto until = app->enableWaits[1].untilUs;
     assert(app->enableWaits[1].operationId == id && until > hardware.time);
+    assert(until - app->enableWaits[1].observedUs == waitMs * 1000ULL);
     actionStep(id, registers(1, {0, 1}));
     assert(!view(id).pending && view(id).actionContext->completion == ActionCompletion::OBSERVED);
     assert(app->enableWaits[1].untilUs == until && hardware.time < until - 1);
@@ -1513,7 +1515,7 @@ void testAlarmClearWaitHoldsMove() {
 }
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--emit-stop-input-results") { emitStopInputResults(); return 0; }
-    testAlarmClearWaitHoldsMove();
+    testAlarmClearWaitHoldsMove(ENABLE_WAIT_DEFAULT_MS); testAlarmClearWaitHoldsMove(200);
     testQueuedPositionClearInvalidation(); testMonitorReferenceRefusal();
     testLimitInputsAndSoftLimitState(); testInputActiveLowMasks(); testSoftLimitEnableRoute();
     testFailedPreparationAndCrossKindSlotReuse();

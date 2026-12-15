@@ -79,7 +79,8 @@ FOLDER_SCENARIOS = {
                    'through the interlock with named selection members, arm segment (relative), the firmware trigger, '
                    'path guard and prepared stop; restoration from the baseline',
     'velocity-jog-pv': 'wired bench 14: velocity limits, JOG setter, speed/JOG inputs, PV records and the phase C cells '
-                       '(--cases R1..R6, V1, J1..J4, PV1..PV6, C1..C4) on one drive (--address; phase C on drive 2): '
+                       '(--cases R1..R6, V1, J1..J4, PV1..PV6, C1..C4) on one drive (--address; phase C on drive 2; PV6 arms '
+                       'every declared group member): '
                        'qualification cells per run, dead-man X3 = 5 inverted on a renewed mosfet2 hold, read-state '
                        'sampling, the prepared stop fast on any harness failure; restoration from the baseline',
     'control-tuning': 'wired bench 15: control and tuning candidates (--cases B, T1..T14) on one drive (--address; Y0 '
@@ -609,8 +610,11 @@ def _folder_arguments(parser, args):
             parser.error('limits needs --image-level 10 or later (prompt 07 rule, prompt 10 limit pairs)')
         if args.case is not None:
             parser.error('limits names its cases with --cases')
-        if args.address != records.FIXTURE['y0_owner']:
-            parser.error('limits runs from drive %d (--address)' % records.FIXTURE['y0_owner'])
+        if args.address != records.FIXTURE['y0_owner'] and not (
+                args.address in records.FIXTURE['input_drives'] and args.polls_only and
+                set(args.cases or ()) <= set(bench_lim.OTHER_DRIVE_CASES)):
+            parser.error('limits runs from drive %d (--address); drives 1 and 2 run %s with --polls-only'
+                         % (records.FIXTURE['y0_owner'], ', '.join(bench_lim.OTHER_DRIVE_CASES)))
         if args.repetitions is not None and not 1 <= args.repetitions <= 10:
             parser.error('limits --repetitions overrides the case runs within 1..10')
     if args.scenario == 'switch':
@@ -986,6 +990,7 @@ def folder_plan(args, baseline):
                           ['x1', 'x2', 'y0'] if name == 'limits' else
                           ['x0', 'x1', 'x2'] if name == 'switch' else
                           list(records.TERMINALS) if name in ('pt-segments', 'velocity-jog-pv') else
+                          ['x3', 'y0'] if name == 'alarms-failures' and 'F3' in (args.cases or ()) else
                           ['y0'] if name in ('control-tuning', 'alarms-failures') else
                           ['x0', 'x3', 'y0'] if name in bench_starts.FAMILIES else
                           [args.start_terminal] if name == 'input-start' else
@@ -2283,13 +2288,14 @@ OUTPUT_WRITES = {
     'O5': (('io.y0', 2), ('io.output-polarity', 1)),
     'O6': (('io.y0', 4),),
     'O7': (('io.y0', 3), ('homing.auxiliary', 7), ('homing.method', 35)),
+    'O7h': (('io.y0', 3), ('homing.auxiliary', 7), ('homing.method', 35)),
     'O8': (('io.y0', 5),),
     'O9': (('io.y0', 1), ('filters.deviation-threshold', 1)),
     'O10': (('io.y0', 10),),
     'O11': (('io.y0', 11),),
 }
 PROFILE_KEYS = ('profile.acceleration', 'profile.deceleration', 'profile.speed', 'profile.target')
-MOTION_CASES = ('O4', 'O5', 'O6', 'O7', 'O9')
+MOTION_CASES = ('O4', 'O5', 'O6', 'O7', 'O7h', 'O9')
 
 
 def _outputs_write_list(args):
@@ -2304,7 +2310,7 @@ def _outputs_plan(args, baseline, facts):
     owner = records.FIXTURE['y0_owner']
     case = bench_out.CASES[args.case]
     write_list = _outputs_write_list(args)
-    context = {'snapshots': {'home': {}}} if args.case == 'O7' else None
+    context = {'snapshots': {'home': {}}} if case['kind'] in ('homing', 'home-homed') else None
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts, context=context)
     cid = args.case
     assertions = {
@@ -2320,6 +2326,10 @@ def _outputs_plan(args, baseline, facts):
               '0x0007 bit 0' % args.repetitions,
         'O7': 'Y0 = 3: home 35 from a not-homed state, then %d x (a 200-step move, home 33); set/clear events '
               'against 0x0007 bit 1' % args.repetitions,
+        'O7h': 'Y0 = 3: home 35 once if not homed, then %d x (a 200-step move, home 35 from that homed state): one '
+               'aux1 active then inactive edge per home (Y0 off/on, controller-timestamped); checked reads before '
+               '(HOMED set, stationary) and after (HOMED set, stationary, alarm-free, position 0); a home ending '
+               'observation_limit reconciled by stop fast, never repeated' % args.repetitions,
         'O8': 'Y0 = 5: %d x (motor-release, enable, 1 s); edges follow the commands and 0x0007 bit 4' %
               args.repetitions,
         'O9': 'Y0 = 1, threshold 1: %d x (2000-step move at 60 rpm latching alarm 5, recovery, stop fast, '
@@ -2344,6 +2354,12 @@ def _outputs_plan(args, baseline, facts):
                             'per cycle: read config, read state, home read (the first is the restore snapshot), '
                             'home qualification install 35 ...; home 35 60 30 100 zero; move +/-200',
                             'home qualification install 33 ... index reference; home 33 60 30 100 zero'],
+                 'home-homed': ['CONFIGURE facts', 'home auxiliary 7', 'io set y0 3 4', 'motion-profile read',
+                                'home 35 60 30 100 zero once if HOMED is clear',
+                                'per cycle: read config, read state, motion-profile read, start-speed relation, '
+                                'move +/-200, read state x3; read config, read state, home read, home qualification '
+                                'install 35 ...; home 35 60 30 100 zero; read state until stopped; stop fast if the '
+                                'home ended observation_limit; read state x3; bench'],
                  'brake': ['io set y0 5 4', 'per cycle: motor-release, read state x3, enable, read state x3, 1 s'],
                  'alarm': ['CONFIGURE facts', 'tuning filters set deviation-threshold 1 4', 'io set y0 1 4',
                            'motion-profile read', 'per cycle: move relative 2000 (no reply expected), 2 s, read state '
@@ -2454,7 +2470,7 @@ def _outputs(console, args, record, run, baseline):
         checked(console, 'bench', host_args=('clear',), timeout_s=timeout)
         live.view()
         detail['debug_before'] = checked(console, 'debug', host_args=(), timeout_s=timeout)
-        if live.case['kind'] == 'homing':
+        if live.case['kind'] in ('homing', 'home-homed'):
             records.use_drive(console, owner, timeout_s=timeout)
             console.command('read-config', address=owner, timeout_s=timeout)
             snapshot = checked(console, 'home-read', address=owner, timeout_s=timeout)
@@ -2535,6 +2551,11 @@ def _outputs_verdicts(run, live, cid, detail, error):
         else:
             ok = obs and all(o['status_bit'] == o['custom'] for o in obs)
             run.verdict(cid, 'read back', 'PASS' if ok else 'FAIL', None if ok else '0x0009 bit 0 did not follow every write', evidence)
+    if kind == 'home-homed':
+        for level, (verdict, reason) in bench_out.home_homed_verdicts(live.observations, analysis['rows'], error).items():
+            if level == 'controller-timestamped' and verdict == 'PASS' and unattributed:
+                verdict, reason = 'FAIL', '%d unattributed edges' % len(unattributed)
+            run.verdict(cid, level, verdict, reason, evidence)
     if kind == 'levels':
         run.verdict(cid, 'controller-timestamped', 'PASS' if len(live.observations) == 2 else 'NOT RUN',
                     'levels recorded: %s' % live.observations, evidence)
@@ -2769,7 +2790,7 @@ def _stop_inputs(console, args, record, run, baseline):
 # Wired bench 11: limit inputs (bench_limits.py)
 
 def _limits_write_list(args):
-    owner = records.FIXTURE['y0_owner']
+    owner = args.address  # Drive 4, or drive 1 or 2 for L1, L3 and S4 with polls only.
     out = []
     kinds = {bench_lim.CASES[c]['kind'] for c in args.cases}
     if not args.polls_only:
@@ -2814,7 +2835,8 @@ def _limits_plan(args, baseline, facts):
              for c in args.cases]
     commands = ['wiring of 1, 2, 4; io read, read config, read state of 1, 2, 4 (baseline I/O words required)', 'bench clear',
                 'no I/O write (polls only)' if args.polls_only else 'io set y0 2 4 (ASSIGN y0 indicator either)',
-                'per case: driver set over-limit V 4 with CONFIGURE records when 0x0017 differs; read config',
+                'per case: driver set over-limit V %d with CONFIGURE records when 0x0017 differs; read config'
+                % args.address,
                 'per trial: read config, read state, motion-profile read, start-speed relation, io read, read config, '
                 'read state, the operation, read state until the delay, interlock (named member, effect limit, pre-start '
                 'io read), bench on relay2|relay1 HOLD, read state through the hold + 2 s, terminal, read state, stop fast '
@@ -2822,7 +2844,8 @@ def _limits_plan(args, baseline, facts):
                 'restoration: stop fast, enable/alarm-clear if needed, plan steps (Y0 0, 0x0017 0, profile stage, velocity '
                 'restore of the pre-run read)']
     bounds = {'subdivision': 1000, 'move_steps_max': bench_lim.MOVE_STEPS, 'speed_rpm': 60, 'velocity_rpm': 60,
-              'velocity_ms': 1000, 'relay_hold_ms_max': 5000, 'cases': list(args.cases), 'over_limit': args.over_limit}
+              'velocity_ms': 1000, 'relay_hold_ms_max': 5000, 'cases': list(args.cases), 'over_limit': args.over_limit,
+              'address': args.address}
     expected = {'drive-reported': 'motion, alarm, input and position words of each sample; terminals; recovery reads '
                                   '(limits.json)',
                 'controller-timestamped': 'relay on/off times, aux1 edges of Y0 = 2, the stop bracket from samples'}
@@ -2866,7 +2889,7 @@ def _limits(console, args, record, run, baseline):
     finally:
         if console.synchronized:
             try:
-                detail['restoration'] = _stop_restore(console, live, run, plan, timeout)
+                detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views),
@@ -3289,6 +3312,8 @@ STARTS_ASSERTIONS = {
     'A2': 'NA-rel: 10 x (arm relative +500; trigger 50 ms): each change +500 as reported, no tolerance',
     'A3': 'NA-rel: +200 staged (arm, disarm untriggered); unarmed mosfet1 pulses W in {5, 10, 12, 15, 20, 30, 50, 200} '
           'ms, 3 per W, named start member (D13): starts per W from the +200 steps; shortest W with 3/3 single starts',
+    'A3n': 'NA-rel: A3 between its 5 and 10 ms widths: +200 staged; unarmed mosfet1 pulses W in {6, 7, 8, 9} ms, a fixed '
+           '10 per W, named start member (D13): single starts per W (recorded)',
     'A4': 'NA-rel: arm +500; trigger 2000 ms: starts during the hold and after the falling edge (report only)',
     'A5': 'NA-abs: arm P0+1000; trigger 2000 ms: as A4; a second start at a reached target is visible only as RUNNING '
           'or a Y0 edge (report only)',
@@ -3311,8 +3336,13 @@ STARTS_ASSERTIONS = {
            'start not_evaluated, drive 4 stays at P0',
     'A11': 'NA-rel: +300 staged, velocity 30 rpm 1000 ms, unarmed mosfet1 50 ms at ~300 ms (named running member, '
            'fixed-length), 3 runs: end position from the edge and the velocity result (p29 method 1)',
+    'A11e': 'NA-rel: +100 staged, velocity 30 rpm 1000 ms, unarmed mosfet1 50 ms at the first RUNNING witness (about '
+            '0.5 s in after the interlock reads; named running member, fixed-length), 3 runs: the drive rests before '
+            'the timed stop and the travel from the edge brackets +100 (p29 method 1)',
     'B1': 'NB: 50 x (arm group absolute-by +2000 / -2000; trigger 50 ms; disarm): every member attributed once; '
           'first-change spread as a distribution',
+    'B1p': 'NB at poll-ms 20: 10 x (arm group absolute-by +2000 / -2000 poll-ms 20; trigger 50 ms; disarm): every '
+           'member attributed once; achieved sample spacing, late and lost samples per member',
     'B2': 'NB: input-started group moves of 3000 steps; group stop normal (5), group stop fast (5) at ~1 s: every '
           'member stops short, no start in the window',
     'B2d': 'diagnostic, NB: 2 input-started group moves per policy (group stop fast, normal at ~1 s); back-to-back '
@@ -3333,6 +3363,11 @@ STARTS_ASSERTIONS = {
          '(the last run of a controller session)',
     'E1': 'diagnostic, NC: 6 plain serial absolute moves of +/-2000 at 60 rpm per drive 1, 2, 4: final feedback after '
           'completion and 1 s at rest against the target (separates a drive endpoint offset from the input start)',
+    'E1S': 'wired bench 19 E1 (HW-15), measurement image only (version enable_wait_ms at most the smallest delay, '
+           'else refused before any write): drives 2 (NA2-rel) and 4 (NA-rel), released then enabled and an enable to '
+           'an enabled drive; per delay 0.2-1.0 s: fresh reads, enable, read state, arm relative +/-500 after the image '
+           'wait, arm trigger mosfet1 50 ms at the delay after the enable ACK: moved or ignored per measured delay '
+           '(report only; an ignored start is reconciled by stop fast)',
 }
 
 
@@ -3358,6 +3393,7 @@ def _starts_plan(args, baseline, facts):
                 'velocity restore, profile stage unless left)']
     bounds = {'moves_max_steps': bench_starts.MAX_STEPS, 'speed_rpm': bench_starts.FINITE_RPM, 'velocity_rpm': 30,
               'velocity_ms': 1000, 'hold_ms_max': bench_starts.MAX_HOLD_MS, 'poll_ms': 50, 'cases': cases,
+              'poll_ms_by_case': {c: bench_starts.CASES[c]['poll_ms'] for c in cases if 'poll_ms' in bench_starts.CASES[c]},
               'repetitions_override': args.repetitions}
     expected = {'controller-timestamped': 'mosfet1/mosfet2 GPIO on/off times, aux1 edges of drive 4 Y0 (2 running, 4 '
                                           'arrival), the session isolation rows and read ages',

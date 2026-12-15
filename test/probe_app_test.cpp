@@ -14,7 +14,7 @@
 
 namespace {
 const std::vector<uint8_t> REPLY = {1, 3, 2, 0, 0x3C, 0xB8, 0x55};
-void fresh(uint32_t maximumAgeMs = 0) {
+void fresh(uint32_t maximumAgeMs = 0, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
 #if MOTORCONTROLRS_LOAD_FIXTURE
@@ -22,7 +22,7 @@ void fresh(uint32_t maximumAgeMs = 0) {
     fixtureReady = false; nextServiceUs = 0;
 #endif
     resetHardware(); resetUsbConsole(); platformReady = false; writeResponseConfirmed = false;
-    ApplicationOptions options; options.observationMaxAgeMs = maximumAgeMs;
+    ApplicationOptions options; options.observationMaxAgeMs = maximumAgeMs; options.enableWaitMs = enableWaitMs;
     assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
         Board::kRs485DeReActiveHigh}, false, options)); // The fixture exercises unconfirmed FC06 echo.
     assert(app && uart.ready() && app->owner.valid() && hardware.writes == 0);
@@ -620,6 +620,33 @@ void testAlarmClearStartsEnableWait() {
     assert(app->enableWaits[1].operationId == operation && app->enableWaits[1].untilUs > hardware.time);
     assert(enableSettling(*app, 1, hardware.time));
     assert(app->enableWaits[1].execution == ActionExecution::ACKNOWLEDGED);
+}
+// HW-15 option (wired bench 19 E1): the boot value is each slot's length and
+// `version` reports it; outside 100..2000 ms startup refuses before the console,
+// allocation or any I/O.
+void testEnableWaitOption() {
+    using namespace MotorControlRS;
+    for (const uint32_t refused : {0u, ENABLE_WAIT_MIN_MS - 1, ENABLE_WAIT_MAX_MS + 1}) {
+        if (app) { app->~App(); std::free(app); app = nullptr; }
+        uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
+        resetHardware(); resetUsbConsole(); platformReady = false;
+        ApplicationOptions options; options.enableWaitMs = refused;
+        assert(!beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
+            Board::kRs485DeReActiveHigh}, false, options));
+        assert(!app && hardware.allocationCalls == 0 && hardware.writes == 0 && usbHardware.installs == 0);
+    }
+    for (const uint32_t wait : {ENABLE_WAIT_MIN_MS, ENABLE_WAIT_DEFAULT_MS, ENABLE_WAIT_MAX_MS}) {
+        fresh(0, wait); timerCapture();
+        command("@1 version\n");
+        contains(("\"outstanding_capacity\":10,\"enable_wait_ms\":" + std::to_string(wait) + "}").c_str());
+        qualifyActions();
+        const uint32_t operation = actionAdmission(ActionKind::ENABLE);
+        actionStep(operation);
+        const auto& slot = app->enableWaits[1];
+        assert(slot.operationId == operation && slot.untilUs - slot.observedUs == wait * 1000ULL);
+        assert(enableSettling(*app, 1, slot.untilUs - 1) && !enableSettling(*app, 1, slot.untilUs));
+        assert(!enableSettling(*app, 2, slot.observedUs));
+    }
 }
 void testStopSupersedesOnlyAfterAdmissionAndSettlesInflight() {
     using namespace MotorControlRS;
@@ -2087,7 +2114,8 @@ int main() {
     testSegmentRoutesStoredSettlementAndNoImplicitTrigger(); testSegmentIndexCancellationAndTriggerPolicy();
     testSegmentRecoveryCancelsReadbackContinuation();
     testSuccessfulProbeAndReset(); testCheckedExceptionAndParserRejection();
-    testActionGateAndSeparateAcknowledgement(); testAlarmClearStartsEnableWait(); testStopSupersedesOnlyAfterAdmissionAndSettlesInflight();
+    testActionGateAndSeparateAcknowledgement(); testAlarmClearStartsEnableWait(); testEnableWaitOption();
+    testStopSupersedesOnlyAfterAdmissionAndSettlesInflight();
     testNormalStopObservesLegalRampWithoutReplay(); testDelayedReleaseIsObservedWithoutReplay();
     testStopUsesReservedCapacityAndFullAdmissionPreservesWork();
     testRepeatedStopPreservesEvidenceAndReservedCapacity();

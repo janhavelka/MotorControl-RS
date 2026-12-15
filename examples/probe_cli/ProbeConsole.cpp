@@ -178,7 +178,7 @@ const Entry COMMANDS[] = {
     {"result", Command::RESULT, "result [operation_id]", "inspect_retained_result_without_consuming", false, "Inspect an operation without consuming its retained result."},
     {"cancel", Command::CANCEL, "cancel [operation_id]", "cancel_local_work_not_motor_stop", false, "Cancel local work; use stop to request a motor stop."},
     {"group", Command::GROUP, "group show|status|clear | group set ADDR [ADDR ...] (1..15) | group wiring ADDR x0|x1|x2|x3|y0|y1 unknown|unconnected|connected | group read state | group move relative value unit frame native_rpm configured [setup write|verify] [start staged|sequential] on-failure leave|stop normal|stop fast | group stop normal|fast | group plan begin [start staged|sequential] on-failure leave|stop normal|stop fast | group plan add ADDR relative|absolute value unit frame native_rpm configured [setup write|verify] | group plan show|clear|submit | group axis ADDR config|config set field value [maximum]|origin native|prepare request | group reference ADDR declaration binding config config_read state_read native max_age_us command-coordinate-qualified | group reference ADDR revoke", "unicast_drive_group_independent_member_operations", true, "Declare up to 15 drives. A member plan stays inert until complete and explicitly submitted. Each member keeps its own coordinates, request and result."},
-    {"arm", Command::ARM, "arm position x0|x1|x2|x3 relative|absolute-by STEPS RPM [group] [poll-ms 20..500] [window-ms 100..30000] | arm position xN absolute TARGET RPM [poll-ms ..] [window-ms ..] | arm trigger ID mosfet1|mosfet2 WIDTH_MS (20..5000) | arm segment xN relative RECORD (1..8; 1..4 with pt2-deadman) [pin3|pt2-deadman] [group] [poll-ms ..] [window-ms ..] (absolute refuses: pt_absolute_unresolved) | arm velocity xN [poll-ms ..] [window-ms ..] | arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [poll-ms ..] [window-ms ..] | arm inspect ID | arm home xN (refused)", "input_start_stage_one_owned_pulse_observe_attribute", true, "Input-started motion: stage a function 7 start without a start word, or arm a stored PT record (function 12), the stored JOG speed (functions 8-10) or a stored PV record (function 13) selected by held PIN inputs, pulse one owned bench output once, then attribute the start from fresh drive samples."},
+    {"arm", Command::ARM, "arm position x0|x1|x2|x3 relative|absolute-by STEPS RPM [group] [poll-ms 20..500] [window-ms 100..30000] | arm position xN absolute TARGET RPM [poll-ms ..] [window-ms ..] | arm trigger ID mosfet1|mosfet2 WIDTH_MS (20..5000) | arm segment xN relative RECORD (1..8; 1..4 with pt2-deadman) [pin3|pt2-deadman] [group] [poll-ms ..] [window-ms ..] (absolute refuses: pt_absolute_unresolved) | arm velocity xN [poll-ms ..] [window-ms ..] | arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group] [poll-ms ..] [window-ms ..] | arm inspect ID | arm home xN (refused)", "input_start_stage_one_owned_pulse_observe_attribute", true, "Input-started motion: stage a function 7 start without a start word, or arm a stored PT record (function 12), the stored JOG speed (functions 8-10) or a stored PV record (function 13) selected by held PIN inputs, pulse one owned bench output once, then attribute the start from fresh drive samples."},
     {"disarm", Command::DISARM, "disarm ID", "close_input_start_observation_no_stop_no_assignment_change", false, "Close an input-start session and turn its owned output off; it does not stop the drive or change the assignment."},
     {"bench", Command::BENCH, "bench | bench on relay1|relay2|mosfet1|mosfet2 HOLD_MS | bench off [relay1|relay2|mosfet1|mosfet2] | bench clear", "bench_fixture_outputs_and_input_no_bus_traffic", false, "Bench fixture only: switch board outputs wired to drive inputs and read the wired drive output. Each on lasts 1..60000 ms, then turns off; any stop turns all off."},
     {"broadcast", Command::BROADCAST, "broadcast accel 300|301 | broadcast start relative | broadcast stop normal|fast", "fixture_only_unconfirmed_address_0_frame_then_silent_window", true, "Bench fixture only: send one fixed address-0 frame to every drive, then listen 200 ms. No drive confirms it; read each drive back."},
@@ -2056,8 +2056,8 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
             request.kind = InputStartCommandKind::ARM; request.armKind = InputStartKind::HOME; name = "arm-home";
             valid = args == 2 && terminal(tokens[first + 2], request.terminal);
         } else if (!std::strcmp(verb, "velocity") || !std::strcmp(verb, "pv")) {
-            // Wired bench 14: arm velocity xN | arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix,
-            // then [poll-ms N] [window-ms N].
+            // Wired bench 14: arm velocity xN | arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group],
+            // then [poll-ms N] [window-ms N]. Velocity has no group form.
             request.kind = InputStartCommandKind::ARM;
             const bool pv = !std::strcmp(verb, "pv");
             request.armKind = pv ? InputStartKind::PV : InputStartKind::VELOCITY;
@@ -2075,7 +2075,10 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
                 else valid = false;
                 next = first + 5;
             }
-            for (std::size_t i = next; valid && i < count; ++i) valid = timing(i);
+            for (std::size_t i = next; valid && i < count; ++i) {
+                if (pv && !std::strcmp(tokens[i], "group") && !request.group) request.group = true;
+                else valid = timing(i);
+            }
         } else if (!std::strcmp(verb, "position")) {
             request.kind = InputStartCommandKind::ARM; name = "arm-position";
             uint32_t speed = 0;
@@ -3335,9 +3338,11 @@ void Console::genericRoute(uint32_t id, char** tokens, std::size_t first, std::s
     }
     if (entry->command == Command::HELP) { helpRoute(id, tokens, first, count); return; }
     if (entry->command == Command::VERSION) {
+        char wait[12] = "null";
+        if (host_.enableWaitMs) std::snprintf(wait, sizeof(wait), "%lu", static_cast<unsigned long>(host_.enableWaitMs));
         std::snprintf(output_, sizeof(output_),
-            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":true,\"product\":\"MotorControl-RS\",\"protocol\":3,\"version\":\"%s\",\"outstanding_capacity\":%u}",
-            static_cast<unsigned long>(id), entry->name, MotorControlRS::VERSION, static_cast<unsigned>(OUTSTANDING_CAPACITY));
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":true,\"product\":\"MotorControl-RS\",\"protocol\":3,\"version\":\"%s\",\"outstanding_capacity\":%u,\"enable_wait_ms\":%s}",
+            static_cast<unsigned long>(id), entry->name, MotorControlRS::VERSION, static_cast<unsigned>(OUTSTANDING_CAPACITY), wait);
         emit(); return;
     }
     if (entry->command == Command::CAPS) {

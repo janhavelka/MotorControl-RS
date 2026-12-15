@@ -90,12 +90,18 @@ class MultiTests(unittest.TestCase):
         self.assertTrue(multi.stop_problems(None, still, start, end))
 
     def test_r1_rows(self):
+        words = [0, 100, 100, 60, 0, 1000]
         row = {"address": 1, "probe": "success", "identity": True, "config": True, "state": True,
                "move": {"ok": True, "outcome": "observed", "travel": 1000},
-               "stop_fast": {"travel": 950, "settled": True}, "group": {"ok": True, "state": "succeeded", "travel": 500}}
+               "stop_fast": {"travel": 950, "settled": True}, "group": {"ok": True, "state": "succeeded", "travel": 500},
+               "profile": {"original": words, "restored": words, "readback": words, "equal": True}}
         self.assertEqual(multi.r1_problems([row]), [])
         self.assertTrue(multi.r1_problems([dict(row, stop_fast={"travel": 3000, "settled": True})]))
         self.assertTrue(multi.r1_problems([dict(row, group={"ok": True, "state": "succeeded", "travel": 0})]))
+        # Audit F3: a row without the same-drive restore comparison, or with a different readback, fails.
+        self.assertTrue(multi.r1_problems([{k: v for k, v in row.items() if k != "profile"}]))
+        self.assertTrue(multi.r1_problems([dict(row, profile=dict(row["profile"], readback=words[:5] + [4000],
+                                                                       equal=False))]))
 
     def test_case_selection_and_record(self):
         args = multi.arguments(["--group", "MOTION", "--cases", "G3", "R1", "--run-dir", "x", "--firmware", "x",
@@ -113,6 +119,164 @@ class MultiTests(unittest.TestCase):
                                       {"path": "x", "sha256": "0" * 64}, "c", baseline)
         self.assertEqual(reads["write_list"], [])
         self.assertIn("past-silent", reads["commands"][0])
+
+
+def member(address, tx_end, earliest, latest, **changes):
+    value = {"address": address, "start_tx_complete": True, "start_tx_end_us": tx_end, "running_observed": True,
+             "running_earliest_us": earliest, "running_latest_us": latest, "completion": "observed"}
+    value.update(changes)
+    return value
+
+
+def g1_trial(mode, index, offset=0, **member_changes):
+    members = [member(1, offset + 1000, offset + 30000, offset + 41000),
+               member(2, offset + 1600, offset + 31000, offset + 42000),
+               member(4, offset + 2100, offset + 32000, offset + 43000, **member_changes)]
+    return {"label": "G1 %s %d" % (mode, index), "mode": mode, "ok": True, "errors": {1: 0, 2: 1, 4: -1},
+            "terminal": {"ok": True, "members": members, "started_us": offset, "finished_us": offset + 2_500_000}}
+
+
+class G1TimingTests(unittest.TestCase):
+    """Audit F9: G1 timing evidence apart from the endpoint check."""
+
+    def test_distributions_per_mode(self):
+        trials = [g1_trial("staged", 1), g1_trial("staged", 2, offset=10_000_000), g1_trial("sequential", 1)]
+        timing = multi.g1_timing(trials)
+        self.assertEqual(timing["missing"], [])
+        staged = timing["modes"]["staged"]
+        self.assertEqual(staged["plans"], 2)
+        self.assertEqual(staged["start_tx_spread_us"], {"n": 2, "min": 1100, "median": 1100, "max": 1100})
+        self.assertEqual(staged["running_bound_spread_us"]["max"], 13000)  # 43000 - 30000.
+        self.assertEqual(staged["duration_us"]["median"], 2_500_000)
+        self.assertEqual(staged["running_after_tx_us"]["4"]["min"], 40900)
+        verdict, reason, _ = multi.g1_verdict(trials, 2)
+        self.assertEqual(verdict, "PASS")
+        self.assertIn("start TX spread 1.1/1.1/1.1 ms", reason)
+
+    def test_missing_member_evidence_is_indeterminate(self):
+        for changes in ({"start_tx_complete": False}, {"running_observed": False}, {"completion": "not_observed"},
+                        {"start_tx_end_us": None}):
+            with self.subTest(changes=changes):
+                trials = [g1_trial("staged", 1, **changes), g1_trial("sequential", 1)]
+                timing = multi.g1_timing(trials)
+                self.assertEqual(len(timing["missing"]), 1)
+                self.assertIn("drive 4", timing["missing"][0])
+                verdict, reason, _ = multi.g1_verdict(trials, 2)
+                self.assertEqual(verdict, "indeterminate")
+                self.assertIn("timing evidence missing", reason)
+
+    def test_endpoint_fail_stays_fail(self):
+        bad = dict(g1_trial("staged", 1), errors={1: 0, 2: 9, 4: 0})
+        self.assertEqual(multi.g1_verdict([bad], 2)[0], "FAIL")
+        self.assertEqual(multi.g1_verdict([dict(bad, terminal={})], 2)[0], "FAIL")
+
+    def test_failed_plan_adds_no_sample(self):
+        refused = {"label": "G1 staged 2", "mode": "staged", "ok": False, "state": "refused", "error": "busy"}
+        timing = multi.g1_timing([g1_trial("staged", 1), refused])
+        self.assertEqual(timing["modes"]["staged"]["plans"], 1)
+        self.assertEqual(multi.g1_verdict([g1_trial("staged", 1), refused], 2)[0], "FAIL")
+
+
+class G2CauseTests(unittest.TestCase):
+    """Audit F9: G2 passes only for the documented zero-displacement refusal."""
+
+    ORIGINS = {1: 100, 2: 200, 4: 300}
+
+    def refusal(self, **changes):
+        value = {"label": "G2", "state": "refused", "error": "invalid", "frames": 0, "accepted": False,
+                 "start": {1: 28543, 2: 5000, 4: 7000}, "intents": {"1": ["absolute", 28443]},
+                 "terminal": {"address": 1, "operation_id": 0, "result": "invalid"}}
+        value.update(changes)
+        return value
+
+    def test_documented_refusal_passes(self):
+        verdict, reason = multi.g2_verdict(self.refusal(), self.ORIGINS)
+        self.assertEqual(verdict, "PASS")
+        self.assertIn("refused invalid at member 1", reason)
+
+    def test_other_refusals_fail(self):
+        for changes in ({"error": "busy"}, {"error": "unavailable"}, {"frames": 1},
+                        {"terminal": {"address": 2, "operation_id": 0}}, {"terminal": {"address": 1, "operation_id": 7}},
+                        {"state": "succeeded", "error": None, "accepted": True}):
+            with self.subTest(changes=changes):
+                self.assertEqual(multi.g2_verdict(self.refusal(**changes), self.ORIGINS)[0], "FAIL")
+
+    def test_target_off_the_reference_is_indeterminate(self):
+        moved = self.refusal(start={1: 28600, 2: 5000, 4: 7000})
+        self.assertEqual(multi.g2_verdict(moved, self.ORIGINS)[0], "indeterminate")
+        self.assertEqual(multi.g2_verdict(self.refusal(intents={}), self.ORIGINS)[0], "indeterminate")
+
+    def test_recorded_wired_bench_19_refusal(self):
+        """2026-11-24 wb19 motion_e: refused invalid at member 1, operation 0, no frame."""
+        recorded = self.refusal(start={"1": 28543}, intents={"1": ["absolute", -1]})
+        self.assertEqual(multi.g2_verdict(recorded, {1: 28544})[0], "PASS")
+
+
+class R1OrderTests(unittest.TestCase):
+    """Audit F3: per drive the group move runs first; the selected snapshot is
+    restored, read back and compared on that drive before the next drive."""
+
+    def run_r1(self, readback=None):
+        log = []
+        words = [0, 100, 100, 60, 0, 1000]
+
+        def checked(command, **kw):
+            log.append((command,) + tuple(kw.get("host_args", ())))
+            return {"ok": True}
+
+        def call(command, **kw):
+            log.append((command, kw.get("address")))
+            return {"ok": True, "outcome": "success"}
+
+        live = types.SimpleNamespace(checked=checked, call=call, timeout=1.0, console=object())
+
+        def group_move(live, a):
+            log.append(("group-move", a))
+            return {"ok": True, "state": "succeeded", "travel": 500}
+
+        def move(live, a, steps, stop_after=None):
+            log.append(("move", a, steps))
+            return {"ok": True, "outcome": "observed", "travel": steps if not stop_after else 950, "settled": True}
+
+        def restore(console, timeout_s):
+            log.append(("restore",))
+            return {"restored": True, "original": list(words), "current": list(words)}
+
+        def snapshot(console, action, timeout_s):
+            log.append(("read",))
+            return {"original": list(words), "current": list(readback or words)}
+
+        rows = []
+        with mock.patch.object(multi, "r1_group_move", group_move), mock.patch.object(multi, "selected_move", move), \
+                mock.patch.object(multi.motion, "restore_profile", restore), \
+                mock.patch.object(multi.motion, "profile_snapshot", snapshot):
+            try:
+                multi.run_r1(live, rows)
+            except multi.probe.BenchError as error:
+                return log, rows, error
+        return log, rows, None
+
+    def test_order_per_drive(self):
+        log, rows, error = self.run_r1()
+        self.assertIsNone(error)
+        self.assertEqual(multi.r1_problems(rows), [])
+        events = [e for e in log if e[0] in ("group-move", "move", "restore", "read", "motion-profile", "probe")]
+        per_drive = [("probe", None), ("group-move", None), ("move", 1000), ("move", 3000), ("restore",), ("read",),
+                     ("motion-profile", "forget")]
+        expected = []
+        for a in multi.DRIVES:
+            for e in per_drive:
+                expected.append((e[0], a) if e[0] in ("probe", "group-move") else
+                                (e[0], a, e[1]) if e[0] == "move" else e)
+        self.assertEqual(events, expected)
+
+    def test_a_different_readback_stops_before_the_next_drive(self):
+        log, rows, error = self.run_r1(readback=[0, 100, 100, 60, 0, 4000])
+        self.assertIsNotNone(error)
+        self.assertEqual([r["address"] for r in rows], [1])
+        self.assertFalse(rows[0]["profile"]["equal"])
+        self.assertFalse(any(e[0] == "probe" and e[1] == 2 for e in log))
+        self.assertTrue(multi.r1_problems(rows))
 
 
 class BaselineBeforeTests(unittest.TestCase):

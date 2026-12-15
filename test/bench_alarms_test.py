@@ -138,6 +138,129 @@ class FailedStopTest(unittest.TestCase):
             self.assertTrue(0.382 <= d <= 0.412)
 
 
+class InputStopTest(unittest.TestCase):
+    """Wired bench 16 F3: the input stop after an eligible, moving failed stop."""
+
+    def rows(self, *items, on_us=1000):
+        return [dict(row(i * 0.1, motion, position=position), started_us=on_us + 1 + i * 100_000)
+                for i, (motion, position) in enumerate(items)]
+
+    def test_outcome(self):
+        self.assertEqual(alarms.input_stop_outcome(self.rows((6, 10), (6, 12), (6, 14)), 1000), "creeping")
+        self.assertEqual(alarms.input_stop_outcome(self.rows((6, 10), (6, 10), (6, 10)), 1000), "frozen")
+        self.assertEqual(alarms.input_stop_outcome(self.rows((2, 10), (2, 10), (2, 10)), 1000), "ended")
+        self.assertEqual(alarms.input_stop_outcome(self.rows((2, 10), (2, 10)), 1000), "indeterminate")  # 100 ms apart.
+        self.assertEqual(alarms.input_stop_outcome(self.rows((2, 10), (2, 10), (2, 10)), None), "indeterminate")
+        rows = self.rows((6, 8), (6, 8), (2, 10), (2, 10))
+        self.assertEqual(alarms.input_stop_outcome(rows, 1000), "creeping")
+        self.assertEqual(alarms.input_stop_outcome(rows, 150_000), "indeterminate")  # Only reads begun after the ON.
+
+    def stop(self, **changes):
+        out = {"interlock": {"row": "S"}, "on_us": 5_000_000, "off_us": 5_200_000, "on_after_terminal_s": 0.52,
+               "stop_fast_after_terminal_s": 1.21, "stop_fast": "completed", "stopped": True, "outcome": "ended"}
+        out.update(changes)
+        return out
+
+    def out(self, stop=None, **changes):
+        out = {"trials": [{"n": 0, "stop_ok": True}, {"n": 1, "stop_ok": False, "eligible": True, "branch": "moving"}],
+               "x3_restored": 0, "x3_baseline": 0}
+        if stop is not None:
+            out["input_stop"] = stop
+        out.update(changes)
+        return out
+
+    def test_verdicts(self):
+        v = alarms.f3_verdicts(self.out(self.stop()), None)
+        self.assertEqual((v["controller-timestamped"], v["drive-reported"]), ("PASS", "PASS"), v["reason"])
+        for outcome in ("frozen", "creeping"):  # The recorded outcome passes either way.
+            self.assertEqual(alarms.f3_verdicts(self.out(self.stop(outcome=outcome)), None)["drive-reported"], "PASS")
+        v = alarms.f3_verdicts(self.out(self.stop(outcome="indeterminate")), None)
+        self.assertEqual((v["controller-timestamped"], v["drive-reported"]), ("PASS", "indeterminate"))
+        for changes in (dict(interlock={"row": "L4"}), dict(off_us=None), dict(stop_fast_after_terminal_s=2.01)):
+            self.assertEqual(alarms.f3_verdicts(self.out(self.stop(**changes)), None)["controller-timestamped"], "FAIL",
+                             changes)
+        v = alarms.f3_verdicts(self.out(self.stop(stopped=False)), None)
+        self.assertEqual(v["drive-reported"], "FAIL")
+        v = alarms.f3_verdicts(self.out(self.stop(), x3_restored=6), None)
+        self.assertEqual(v["drive-reported"], "FAIL")
+        self.assertIn("X3 read back 6, baseline 0", v["reason"])
+        refused = {"interlock_refused": "drive 4 has operation 9 pending", "interlock_row": "L4", "rows": [],
+                   "stop_fast_after_terminal_s": 0.4, "stop_fast": "completed", "stopped": True,
+                   "outcome": "indeterminate"}
+        v = alarms.f3_verdicts(self.out(refused), None)
+        self.assertEqual((v["controller-timestamped"], v["drive-reported"]), ("FAIL", "FAIL"))
+        self.assertIn("no pulse: drive 4 has operation 9 pending", v["reason"])
+        v = alarms.f3_verdicts(self.out(), None)  # Not reproduced.
+        self.assertEqual((v["controller-timestamped"], v["drive-reported"]), ("indeterminate", "indeterminate"))
+        self.assertIn("not reproduced: 2 tries, failed stops [(1, True, 'moving')]", v["reason"])
+        self.assertEqual(alarms.f3_verdicts(self.out(), "port lost")["drive-reported"], "FAIL")
+        self.assertEqual(alarms.f3_verdicts(self.out(x3_restored=None), None)["drive-reported"], "FAIL")
+
+    def test_case_verdicts_route(self):
+        class Run:
+            def __init__(self):
+                self.out = {}
+
+            def verdict(self, cid, level, verdict, reason=None, evidence=()):
+                self.out[(cid, level)] = (verdict, reason)
+        run = Run()
+        alarms.case_verdicts(run, "F3", {"cases": {"F3": self.out(self.stop())}}, None)
+        self.assertEqual({k[1]: v[0] for k, v in run.out.items()},
+                         {"controller-timestamped": "PASS", "drive-reported": "PASS"})
+        run = Run()
+        alarms.case_verdicts(run, "F3", {"cases": {"F3": {"not_run": "F3 runs on drive 4"}}}, None)
+        self.assertEqual({v for v in run.out.values()}, {("NOT RUN", "F3 runs on drive 4"), ("NOT RUN", None)})
+
+    def trial(self, seen):
+        stop = {"action_kind": "stop", "address": 4, "ok": False, "state": "failed", "execution": "acknowledged",
+                "completion": "not_observed", "write_evidence": {"tx_accepted": 8}}
+        return {"stop_seen_s": seen, "stop_id": 94, "stop": stop,
+                "member": {"io_read": {"ok": True, "operation_id": 90, "started_us": 1, "raw": [0, 1, 2, 3, 6]},
+                           "between": [{"command": "read-config", "operation_id": 91}],
+                           "after": [{"command": "read-state", "operation_id": 95}]}}
+
+    def live(self):
+        calls = []
+        live = SimpleNamespace(address=4, timeout=2.0, record={"running_members": []}, views=[], calls=calls,
+                               call=lambda name, **kw: calls.append((name, kw)) or {"ok": True},
+                               console=object())
+        return live
+
+    def test_member(self):
+        live = self.live()
+        member = alarms.failed_stop_member(live, self.trial(0.0))
+        self.assertEqual((member["effect"], member["function"], member["polarity"], member["address"],
+                          member["operation_id"], member["output"], member["terminal"]),
+                         (records.FAILED_STOP_EFFECT, 6, 0, 4, 94, "mosfet2", "x3"))
+        self.assertTrue(records.failed_stop_eligible(member["failed_stop"], 4))
+
+    def test_refused_pulse_still_stops_and_releases(self):
+        live = self.live()
+        entry = {"row": "L4", "reason": "drive 4 has operation 96 pending", "refusal": None}
+        with mock.patch.object(alarms.records, "bench_on", side_effect=records.InterlockRefused(entry)), \
+                mock.patch.object(alarms, "prepared_stop", return_value={"outcome": "completed"}) as stop, \
+                mock.patch.object(alarms.probe, "observe_stopped", return_value={}), \
+                mock.patch.object(alarms.probe, "drive_reported_stopped", return_value=True):
+            out = alarms.input_stop_sequence(live, self.trial(alarms.time.monotonic()))
+        self.assertEqual(stop.call_count, 1)
+        self.assertEqual((out["interlock_row"], out["stopped"], out["outcome"]), ("L4", True, "indeterminate"))
+        self.assertLess(out["stop_fast_after_terminal_s"], 2.0)
+        self.assertEqual(live.calls, [("release", {"operation_id": 94})])
+        self.assertEqual(live.record["running_members"], [])
+
+    def test_late_pulse_is_skipped(self):
+        live = self.live()
+        with mock.patch.object(alarms.records, "bench_on") as on, \
+                mock.patch.object(alarms, "prepared_stop", return_value={"outcome": "completed"}) as stop, \
+                mock.patch.object(alarms.probe, "observe_stopped", return_value={}), \
+                mock.patch.object(alarms.probe, "drive_reported_stopped", return_value=True):
+            out = alarms.input_stop_sequence(live, self.trial(alarms.time.monotonic() - 1.5))
+        on.assert_not_called()
+        self.assertEqual(stop.call_count, 1)  # The prepared stop fast still goes out.
+        self.assertIn("skipped", out)
+        self.assertEqual(live.calls, [("release", {"operation_id": 94})])
+
+
 class PositionLimitsGrammarTest(unittest.TestCase):
     def test_arguments(self):
         self.assertEqual(probe.position_limits_arguments(()), {"request": "show"})
@@ -203,6 +326,20 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(run.out[("F1", "drive-reported")][0], "indeterminate")
         alarms.case_verdicts(run, "F2", {"cases": {"F1": {"trials": [{"n": 0, "stop_ok": True}]}}}, None)
         self.assertEqual(run.out[("F2", "drive-reported")][0], "NOT RUN")
+
+    def test_f3_plan(self):
+        baseline = records.load_baseline(records.DEFAULT_BASELINE)
+        args = SimpleNamespace(address=4, cases=["F3", "F1"], image_level="16")
+        write_list, restoration, cases, commands, bounds, *_ = alarms.plan(args, baseline, velocity.facts())
+        planned = {e["key"]: e["candidate"] for e in write_list}
+        self.assertEqual({k: planned[k] for k in ("io.x3", "drive.subdivision")}, {"io.x3": 6, "drive.subdivision": None})
+        self.assertTrue(restoration["admissible"], restoration["refused"])
+        self.assertIn("io.x3", [s["key"] for s in restoration["steps"]])
+        self.assertEqual(bounds["f3"]["function"], 6)
+        self.assertTrue(any(c.startswith("F3 (drive 4)") for c in commands))
+        keys = {e["key"] for e in alarms.plan(SimpleNamespace(**dict(vars(args), address=2)), baseline,
+                                              velocity.facts())[0]}
+        self.assertNotIn("io.x3", keys)  # F3 is NOT RUN on drives 1 and 2: no X3 write.
 
     def test_owner_cases_plan(self):
         baseline = records.load_baseline(records.DEFAULT_BASELINE)

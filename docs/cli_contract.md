@@ -826,8 +826,9 @@ Simple moves use nearest-command-step quantization with ties to even and at
 most half a step of error. Results retain effective native value and rounding
 error; zero displacement after rounding yields no motion write. Negative
 distances and targets move backwards: on firmware `0x0029` the two's-complement
-target and the feedback below zero were verified on the bench. For 1 s after an
-enable is transmitted, simple moves wait and other position, staging, group,
+target and the feedback below zero were verified on the bench. For the post-enable
+wait after an enable is transmitted (1 s by default; `version` reports it as
+`enable_wait_ms`), simple moves wait and other position, staging, group,
 velocity and home requests answer `busy`: firmware `0x0029` echoed and ignored starts sent up to 0.6 s
 after enable, and no status bit shows when it is ready. Each address retains its
 original wait across selection, group changes and recovery; fresh reads do not
@@ -1030,7 +1031,9 @@ No timeout, startup, recovery, discovery or polling path automatically replays
 motor commands. ACK is distinct from observed completion; old completion flags
 cannot satisfy a new operation.
 
-`version` still reports `outstanding_capacity: 10` for protocol 3. Nine ordinary
+`version` still reports `outstanding_capacity: 10` for protocol 3, followed by
+`enable_wait_ms`, the running post-enable wait (1000 unless the image was built
+with `MOTORCONTROLRS_ENABLE_WAIT_MS`; `null` from a host that declares none). Nine ordinary
 correlations coexist with four reserved stop correlations and two group-stop
 correlations. A group stop sends one
 urgent stop per member from its own pool (one stop and one escalation per member).
@@ -1417,7 +1420,7 @@ results add `stop_inputs` (`mask`, `active_low`, `observed`, `raw_inputs`, and
 started member reported its stop/release input active.
 
 Two more named refusals (standalone 18 G2) use the same fields. A move,
-`velocity` or `home` inside the 1 s wait after an accepted enable or alarm
+`velocity` or `home` inside the post-enable wait after an accepted enable or alarm
 clear (HW-15) is `busy` with `reason` `enable_settling`, `purpose` `motion`,
 `read_first` `none`: wait and send it again. A `group move` in that wait stays
 `busy` without a reason. `position-clear` to an address other than the selected
@@ -1433,7 +1436,7 @@ arm segment x0|x1|x2|x3 relative RECORD [pin3|pt2-deadman] [group] [poll-ms 20..
 arm trigger ID mosfet1|mosfet2 WIDTH_MS
 arm inspect ID
 arm velocity xN [poll-ms ..] [window-ms ..]
-arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [poll-ms ..] [window-ms ..]
+arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group] [poll-ms ..] [window-ms ..]
 arm home xN
 disarm ID
 ```
@@ -1556,7 +1559,7 @@ velocity limits reset
 velocity jog set SPEED ACCEL DECEL
 velocity jog inspect
 arm velocity xN [poll-ms 20..500] [window-ms 100..30000]
-arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [poll-ms ..] [window-ms ..]
+arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group] [poll-ms ..] [window-ms ..]
 ```
 
 `velocity limits` answers `velocity-limits` with `result` `done` or the
@@ -1602,10 +1605,17 @@ exceeds the input velocity limit (60 rpm, also while raised);
 inputs 8-10. A refused write carries `reason` and `read_first`.
 
 `arm velocity xN` (functions 8, 9, 10) and `arm pv xN RECORD LAYOUT`
-(function 13) answer `arm-velocity` and `arm-pv` with the input-start session
-(selected axis only; `group` is `invalid_arguments`). Neither writes: the JOG
+(function 13) answer `arm-velocity` and `arm-pv` with the input-start session.
+`arm velocity` is selected axis only (`group` is `invalid_arguments`; the
+`inputStartSession` API refuses a group velocity request `unsupported`,
+`velocity_group_unsupported`, because the JOG words have no per-member read).
+`arm pv ... group` arms every declared member on one record, as the group PT
+arm: each member needs its own `driver read ADDRESS` and
+`segment speed N read ADDRESS` and member FINITE_MOVE records; a refusal names
+the member in `refused_address` (`group_not_declared`, `not_a_member`,
+`member_not_current` beside the reasons below). Neither writes: the JOG
 words come from a fresh `velocity read`, a PV record from a fresh
-`segment speed N read`. Refusal reasons beside the shared ones:
+`segment speed N read [ADDRESS]`. Refusal reasons beside the shared ones:
 `function_not_8_9_10`, `function_not_13`, `selector_layout`,
 `selector_polarity`, `pv_trigger_mode_unknown`, `record_unreachable`,
 `pin_levels`, `velocity_read_stale`, `record_stale`,

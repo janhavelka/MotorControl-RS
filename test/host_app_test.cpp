@@ -12,11 +12,18 @@
 #include <vector>
 
 namespace {
+// host_app_enable_wait_test builds this file with MOTORCONTROLRS_ENABLE_WAIT_MS=200.
+#ifdef MOTORCONTROLRS_ENABLE_WAIT_MS
+constexpr uint32_t EXPECTED_ENABLE_WAIT_MS = MOTORCONTROLRS_ENABLE_WAIT_MS;
+#else
+constexpr uint32_t EXPECTED_ENABLE_WAIT_MS = 1000;
+#endif
 void fresh() {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = writeResponseConfirmed = false;
     setup(); assert(app && uart.ready() && app->owner.valid() && !hardware.writes);
+    assert(app->options.enableWaitMs == EXPECTED_ENABLE_WAIT_MS);
     hardware.txCharacterUs = 87;
     assert(uart.startCapture(20, timing().holdUs));
 }
@@ -237,7 +244,10 @@ void testFailedChangeRestorationAndExplicitRepair() {
 }
 
 void testConsoleHostRoutes() {
-    fresh(); command("@1 host\n"); contains("\"command\":\"host\""); contains("8N1");
+    // The Arduino setup() takes the build's post-enable wait; `version` reports it.
+    fresh(); command("@9 version\n");
+    contains(("\"enable_wait_ms\":" + std::to_string(EXPECTED_ENABLE_WAIT_MS) + "}").c_str());
+    command("@1 host\n"); contains("\"command\":\"host\""); contains("8N1");
     command("@2 host baud 9600\n"); contains("\"ok\":true"); assert(query().active.baud == 9600);
     command("@3 host fmt 8N2\n"); contains("\"ok\":true"); assert(query().active.format == HostFormat::N8_2);
     command("@4 host restore\n"); contains("\"ok\":true"); assert(query().active.baud == 115200);

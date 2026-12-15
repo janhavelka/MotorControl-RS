@@ -425,6 +425,9 @@ struct ResultView {
  */
 struct Host {
     void* context = nullptr;
+    /** HW-15 post-enable wait the application applies, reported by `version`;
+     * 0 when the host declares none (the reply shows null). */
+    uint32_t enableWaitMs = 0;
     void (*beginInteractiveWork)(void*) = nullptr; ///< Recycle delivered successful human results before new work.
     bool (*emitLine)(void*, const char*, std::size_t) = nullptr;
     void (*snapshot)(void*, Snapshot&) = nullptr;

@@ -14,9 +14,9 @@ import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-# Native tests without a test/<name>_test.cpp of their own: two fixtures and the ESP-IDF
+# Native tests without a test/<name>_test.cpp of their own: four fixtures and the ESP-IDF
 # startup variant of each shared application suite (the idf_${suite} loop in CMakeLists.txt).
-SHARED_NATIVE = ("codec_independent", "probe_app_load", *("idf_" + suite for suite in (
+SHARED_NATIVE = ("codec_independent", "probe_app_load", "host_app_enable_wait", "idf_app_enable_wait", *("idf_" + suite for suite in (
     "tl57_app", "tl57_scan", "lc57_app", "lc57_scan", "lc57_segments", "lc57_settings", "lc57_homing", "lc57_motor_settings",
     "lc57_tuning", "lc57_io", "lc57_protection", "lc57_persistence", "lc57_communication", "move_app", "group_app",
     "position_interrupt_app", "simple_motion_app", "control_app", "velocity_app", "home_app", "motion_profile_app",

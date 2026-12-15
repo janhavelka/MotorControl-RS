@@ -138,7 +138,11 @@ struct RecoveryResult {
     RequestId interrupted;
     RecoveryOutcome outcome = RecoveryOutcome::EXPIRED;
     Reason reason = Reason::NONE; ///< Read/clock evidence; NONE for a refused transport check.
-    uint32_t discarded = 0; ///< Stale bytes this recovery drained (saturating); any byte is late traffic.
+    /** Sum of DrainResult::bytes over this recovery's discard() calls (saturating):
+     * stale bytes drained while no request is active and DE is released. Any byte
+     * is late traffic. Bytes of a request's own bus-idle wait are in that request's
+     * Result::waitDiscarded instead. */
+    uint32_t discarded = 0;
 };
 
 /** Small application-owned scheduler around the real Runner. Construction performs

@@ -117,6 +117,8 @@ void defaultsUnchangedAndLocalShow() {
     assert(moveBy(Rational(20), PositionUnit::STEPS, id, 750) && id); // 750 is the default ceiling here.
     assert(Probe::samePositionLimits(view(id).moveContext->prerequisites.limits, ESS::PositionLimits()));
     assert(!findRecord(*app, id)->positionLimitsCase[0]);
+    MoveProgress progress; std::memset(progress.positionLimitsCase, 'x', sizeof progress.positionLimitsCase);
+    assert(moveProgress(id, progress) && !progress.positionLimitsCase[0]); // Typed result: defaults.
 }
 // The settings reply (here its pending first line, before its own reads) names the source.
 void settingsShowsSource() {
@@ -142,6 +144,8 @@ void installAdmitsAndEchoes() {
     const auto& admitted = view(id).moveContext->prerequisites.limits;
     assert(admitted.maximumRpm == 2000 && admitted.maximumCommandRate == 133334 && admitted.minimumRampTime == 100);
     assert(!std::strcmp(findRecord(*app, id)->positionLimitsCase, "hw14"));
+    MoveProgress progress;
+    assert(moveProgress(id, progress) && !std::strcmp(progress.positionLimitsCase, "hw14")); // Typed result carries the case.
     assert(cancel(app, id) == Probe::Action::OK); pump(300);
     // The console route echoes the case and values in the move result.
     command("@21 position limits set 2000 133334 100 case hw14\n");
@@ -230,12 +234,41 @@ void groupAndInputStartPathsKeepDefaults() {
     assert(Probe::samePositionLimits(shared.limits, ESS::PositionLimits()));
     assert(!ESS::checkPositionLimits(4000, 2000, 500, 500, shared.limits));
 }
+// Wired bench 16 F4: the stage route takes the install like a move, and a move
+// or stage above an installed ceiling refuses before any frame.
+void stageAndInstalledCeiling() {
+    PositionRequest position = Probe::simplePositionRequest();
+    position.value = Rational(20); position.unit = PositionUnit::STEPS; position.relative = true;
+    position.frame = CoordinateFrame::NATIVE;
+    fresh(); baseline();
+    position.configurationGeneration = app->axis.generation;
+    auto writes = hardware.writes;
+    uint32_t id = 0;
+    assert(!stagePositionMove(position, 2000, id) && !id && hardware.writes == writes && !app->owner.pending());
+    Probe::PositionLimitsView v;
+    assert(installPositionLimits(hw14(), v));
+    assert(stagePositionMove(position, 2000, id) && id);
+    Probe::PositionStageView staged; assert(copyPositionStage(id, staged) && staged.pending);
+    // A lower install: 2000 rpm (133,333 increments/s) is above its 100,000 ceiling.
+    fresh(); baseline();
+    position.configurationGeneration = app->axis.generation;
+    auto low = hw14("low"); low.limits.maximumCommandRate = 100000;
+    assert(installPositionLimits(low, v) && v.source == Probe::PositionLimitsSource::INSTALLED);
+    writes = hardware.writes; id = 0;
+    assert(!fastMoveAdmitted(id));
+    assert(!stagePositionMove(position, 2000, id) && !id && hardware.writes == writes && !app->owner.pending());
+    assert(moveBy(Rational(20), PositionUnit::STEPS, id, 1400) && id); // 93,333 increments/s.
+    MoveProgress progress; assert(moveProgress(id, progress) && !std::strcmp(progress.positionLimitsCase, "low"));
+    assert(view(id).moveContext->prerequisites.limits.maximumCommandRate == 100000);
+}
 void interruptKeepsOriginalLimits() {
     fresh(); baseline();
     Probe::PositionLimitsView v;
     assert(installPositionLimits(hw14(), v));
     uint32_t old = 0; assert(fastMoveAdmitted(old)); startMove(old);
     assert(revokePositionLimits() && defaults(inspected()));
+    MoveProgress progress; // A later revoke does not rewrite the admitted case.
+    assert(moveProgress(old, progress) && !std::strcmp(progress.positionLimitsCase, "hw14"));
     feed("@50 position interrupt " + std::to_string(old) + "\n"); pump(300);
     const auto replacement = app->latestOperationId;
     assert(replacement != old && findRecord(*app, replacement));
@@ -253,6 +286,7 @@ int main() {
     refusalsBeforeAnyFrame();
     expiryPaths();
     groupAndInputStartPathsKeepDefaults();
+    stageAndInstalledCeiling();
     interruptKeepsOriginalLimits();
     if (app) { app->~App(); std::free(app); app = nullptr; }
     std::puts("position_limits_app_test passed");

@@ -41,6 +41,11 @@ CASES = {
            'levels': ['controller-timestamped', 'drive-reported']},
     'O7': {'function': 3, 'polarity': 0, 'kind': 'homing', 'repetitions': 10,
            'levels': ['controller-timestamped', 'drive-reported']},
+    # O7's open half (wired bench 06): home 35 from an already-homed state. HOMED
+    # clears for about 13 ms only, so the completion is judged from the Y0 off/on
+    # pulse on aux1 and checked state reads (HOMED set, stationary, position 0).
+    'O7h': {'function': 3, 'polarity': 0, 'kind': 'home-homed', 'repetitions': 5,
+            'levels': ['controller-timestamped', 'drive-reported']},
     'O8': {'function': 5, 'polarity': 0, 'kind': 'brake', 'repetitions': 10,
            'levels': ['controller-timestamped', 'drive-reported']},
     'O9': {'function': 1, 'polarity': 0, 'kind': 'alarm', 'repetitions': 3,
@@ -587,7 +592,10 @@ def run_arrival(live):
     live.rows.append({'label': 'position-clear', 'start_us': clear.get('started_us') or live.now_us(), 'expect': None})
 
 
-def _home(live, method):
+def _home(live, method, unobserved_ok=False):
+    """One home. ``unobserved_ok``: a home 35 from a homed state may end
+    ``observation_limit`` (the 13 ms HOMED low falls between polls); that
+    terminal is returned for the caller's own evidence instead of raising."""
     live.checked('read-config', address=OWNER)
     live.checked('read-state', address=OWNER)
     live.checked('home-read', address=OWNER)
@@ -610,7 +618,7 @@ def _home(live, method):
     live.view()
     live.events.append({'command': 'home %d' % method, 'ok': terminal.get('ok'), 'operation_id': terminal.get('operation_id'),
                         'started_us': terminal.get('started_us'), 'outcome': terminal.get('outcome')})
-    if not terminal.get('ok'):
+    if not terminal.get('ok') and not (unobserved_ok and terminal.get('outcome') == 'observation_limit'):
         raise probe.BenchError('home %d did not complete: %s' % (method, terminal.get('outcome')))
     return terminal
 
@@ -640,6 +648,117 @@ def run_homing(live):
         live.rows.append({'label': 'move %+d (%d)' % (steps, index + 1), 'start_us': terminal['started_us'], 'expect': None})
         terminal = _home(live, 33)
         live.rows.append({'label': 'home 33 (%d)' % (index + 1), 'start_us': terminal['started_us'], 'expect': None})
+
+
+def _position(sample: dict) -> int | None:
+    words = sample.get('position_words') if sample else None
+    if not (isinstance(words, list) and len(words) == 2):
+        return None
+    value = (words[0] << 16) | words[1]
+    return value - (1 << 32) if value & 0x80000000 else value
+
+
+def homed_state(sample: dict | None) -> dict:
+    """A checked state read in the terms O7h judges: HOMED, stationary, alarm, position."""
+    if not sample:
+        return {'read': False}
+    return {'read': True, 'homed': bool(sample['motion'] & HOMED), 'running': bool(sample['motion'] & RUNNING),
+            'speed': sample['speed'], 'alarm': bool(sample['alarm']) or bool(sample['motion'] & ALARM),
+            'position': _position(sample)}
+
+
+def _settled_state(live, reads=3):
+    """The last of ``reads`` checked state reads (the speed word can lag)."""
+    sample = None
+    for _ in range(reads):
+        sample = state_sample(live.state()) or sample
+    return homed_state(sample)
+
+
+def run_home_homed(live):
+    """O7h: Y0 = 3; per repetition a 200-step move (HOMED stays set), checked
+    reads, then home 35 from that homed state. Its row expects one aux1 active
+    edge (Y0 off, HOMED cleared) and one inactive edge (Y0 on, HOMED set). A
+    home that ends ``observation_limit`` keeps the axis reserved: the prepared
+    ``stop fast`` reconciles it on the stationary drive. Nothing is repeated."""
+    io_write(live, 'homing.auxiliary', 7)  # O7's planned route: reads, CONFIGURE facts, readback.
+    io_write(live, 'io.y0', 3)
+    _fresh_motion_reads(live)
+    live.snapshots['profile'] = _profile(live, 'read')
+    relation_refresh(live)
+    live.view()
+    if not homed_state(state_sample(live.state())).get('homed'):
+        terminal = _home(live, 35)  # From not homed: the ordinary completion (HOMED low to high).
+        live.rows.append({'label': 'setup home 35', 'start_us': terminal['started_us'], 'expect': None})
+    for index in range(live.args.repetitions):
+        steps = 200 if index % 2 == 0 else -200
+        _fresh_motion_reads(live)
+        profile_refresh(live)
+        relation_refresh(live)
+        terminal, _ = move(live, steps)
+        live.rows.append({'label': 'move %+d (%d)' % (steps, index + 1), 'start_us': terminal['started_us'], 'expect': None})
+        trial = {'index': index + 1, 'move': {'ok': terminal.get('ok'), 'outcome': terminal.get('outcome')},
+                 'before': _settled_state(live)}
+        live.observations.append(trial)
+        if not (trial['before'].get('homed') and not trial['before'].get('running') and not trial['before'].get('speed')):
+            raise probe.BenchError('O7h: drive 4 not homed and stationary before home 35: %s' % trial['before'])
+        home = _home(live, 35, unobserved_ok=True)
+        trial['home'] = {k: home.get(k) for k in ('ok', 'outcome', 'operation_id', 'started_us', 'completion')}
+        live.rows.append({'label': 'home 35 from homed (%d)' % (index + 1), 'start_us': home['started_us'],
+                          'expect': [{'active': True, 'role': 'homed-clear'}, {'active': False, 'role': 'homed-set'}]})
+        if not home.get('ok'):
+            trial['reconcile'] = live.call('stop', stop_policy='fast', address=OWNER).get('outcome')
+        trial['after'] = _settled_state(live)
+        live.view()
+
+
+def home_homed_verdicts(trials: list, rows: list, error=None) -> dict:
+    """O7h per level. controller-timestamped: each home row has exactly the
+    aux1 active then inactive edge (Y0 off/on); the off width is reported.
+    drive-reported: before each home HOMED set and stationary away from 0, after
+    it HOMED set, stationary, alarm-free at position 0 (the zero end
+    coordinate). The home terminal itself is recorded, not judged: from a homed
+    state it may end ``observation_limit``."""
+    homes = [r for r in rows if r['label'].startswith('home 35 from homed')]
+    stopped = 'stopped early: %s' % error if error else None
+    if not trials or not homes:
+        return {lv: ('NOT RUN', stopped or 'no home from a homed state') for lv in ('controller-timestamped',
+                                                                                     'drive-reported')}
+    fails, open_, widths = [], [], []
+    for r in homes:
+        if r['status'] == 'FAIL':
+            fails.append('%s: %s' % (r['label'], r.get('reason')))
+        elif r['status'] != 'PASS':
+            open_.append('%s: %s' % (r['label'], r.get('reason') or r['status']))
+        else:
+            widths.append(r['edges'][1]['at_us'] - r['edges'][0]['at_us'])
+    if fails:
+        timed = ('FAIL', '; '.join(fails + open_))
+    elif open_ or error or len(homes) < len(trials):
+        timed = ('indeterminate', '; '.join(open_ + ([stopped] if stopped else []) +
+                                            (['%d of %d homes have a row' % (len(homes), len(trials))]
+                                             if len(homes) < len(trials) else [])))
+    else:
+        timed = ('PASS', 'Y0 off/on pulse in every home: off width %s us' % stats(widths))
+    bad, missing = [], []
+    for t in trials:
+        before, after = t.get('before') or {}, t.get('after') or {}
+        if not after.get('read'):
+            missing.append('home %s: no state read after it' % t['index'])
+            continue
+        if before.get('position') == 0:
+            missing.append('home %s: started at position 0, the zeroing is not witnessed' % t['index'])
+        if not (after.get('homed') and not after.get('running') and not after.get('speed') and not after.get('alarm')
+                and after.get('position') == 0):
+            bad.append('home %s: after %s' % (t['index'], after))
+    outcomes = sorted({str((t.get('home') or {}).get('outcome')) for t in trials})
+    if bad:
+        drive = ('FAIL', '; '.join(bad + missing))
+    elif missing or error:
+        drive = ('indeterminate', '; '.join(missing + ([stopped] if stopped else [])))
+    else:
+        drive = ('PASS', 'HOMED set, stationary at 0 after every home; home terminals %s' % outcomes)
+    return {'controller-timestamped': timed, 'drive-reported': drive}
 
 
 def run_brake(live):
@@ -718,4 +837,4 @@ def run_alarm(live):
 
 
 RUNNERS = {'custom': run_custom, 'levels': run_levels, 'running': run_running, 'arrival': run_arrival,
-           'homing': run_homing, 'brake': run_brake, 'alarm': run_alarm}
+           'homing': run_homing, 'home-homed': run_home_homed, 'brake': run_brake, 'alarm': run_alarm}

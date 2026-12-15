@@ -20,12 +20,23 @@
 #include <MotorControlRS/profiles/ess_rs/Homing.h>
 
 namespace MotorControlRSExample {
+/// Accepted range and default of ApplicationOptions::enableWaitMs. The maximum
+/// keeps the simple moveby/moveto 5 s preparation deadline 3 s beyond the wait.
+constexpr uint32_t ENABLE_WAIT_MIN_MS = 100, ENABLE_WAIT_DEFAULT_MS = 1000, ENABLE_WAIT_MAX_MS = 2000;
 /** Age-only expiry is opt-in. Zero keeps checked observations until invalidated
  * by an event/configuration change; it does not prove the drive stayed powered.
  * Transaction deadlines, missing evidence and generation checks always apply. */
 struct ApplicationOptions {
     uint32_t observationMaxAgeMs = 0;
     uint32_t moveTimeoutMs = 30000; ///< 1..30000 ms, move and home observation deadline.
+    /** HW-15 post-enable wait, ENABLE_WAIT_MIN_MS..ENABLE_WAIT_MAX_MS. After the
+     * first service that sees accepted enable or alarm-clear bytes, every motion
+     * start on that address (serial starts, input-start arm and trigger, JOG
+     * setter, profile candidates) waits or is refused for this long. Set at
+     * boot only; `version` reports it. The default 1 s is a margin over one
+     * drive's measurement (ignored at 0.59 s, acted on from 0.91 s), not a family
+     * bound. Shorter values exist to measure that bound (wired bench 19 E1). */
+    uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS;
     ApplicationOptions() {
         // Usable nominal convention, explicitly assumed rather than calibrated.
         positionUnits.commandStepsPerMotorTurn = MotorControlRS::UnitScale(1000, 1, MotorControlRS::ScaleSource::ASSUMED);
@@ -554,6 +565,10 @@ struct MoveProgress {
     MotorControlRS::ActionCompletion completion = MotorControlRS::ActionCompletion::NOT_OBSERVED;
     MotorControlRS::Status status;
     int64_t effectiveNative = 0;
+    /// Position-limits install the move was admitted under; empty under the
+    /// core defaults (wired bench 16). An interrupt replacement keeps its
+    /// original's case.
+    char positionLimitsCase[Probe::POSITION_LIMITS_CASE_CAPACITY] = {};
 };
 /// Cached inspection only; serviceApplication performs actual bus polling.
 bool moveProgress(uint32_t operationId, MoveProgress&);

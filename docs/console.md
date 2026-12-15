@@ -229,12 +229,13 @@ transmitted effects remain recorded. Start speed is not written. See the
 [candidate contract](ess_position.md#candidate-profile-staging) and
 [Python archive commands](../scripts/README.md#position-profile-archives).
 
-`enable` and `alarm-clear` hold motion starts on their address for 1 s. `moveby`/`moveto` wait it out;
+`enable` and `alarm-clear` hold motion starts on their address for the post-enable wait: 1 s by default,
+reported by `version` as `enable_wait_ms` (a measurement image may set 100..2000 ms). `moveby`/`moveto` wait it out;
 advanced `move`, staging, group moves, `velocity` and `home` answer `busy` without bus traffic. Firmware
 `0x0029` echoed and ignored starts sent up to 0.6 s after an enable or an alarm clear
 (wired bench 16 A3: ignored at 0.59 s, acted on from 0.91 s), and no status bit
 shows when it is ready. Stops, releases, alarm clears and reads are not held. Limits:
-the 1 s is a margin over one drive's measurement for position starts; only enables
+the default 1 s is a margin over one drive's measurement for position starts; only enables
 this firmware sent are tracked; an MCU reset forgets the
 window; an enable from another master or a drive power-up is not seen.
 
@@ -361,7 +362,7 @@ with a note to inspect `@ID result N`.
 `useaddr`, `recover`, a host tuple change, a broadcast and an `unconfirmed`
 frame expire every member's facts: run `group set` again. A write to a member drive expires that member.
 Moves and enables expire the member's state: run `group read state` again. Each
-address has its own 1 s post-enable wait, even after removal from the group.
+address has its own post-enable wait, even after removal from the group.
 `group status` reports the retained deadline for each current member.
 A member whose start-speed relation was revoked stays unready for group moves
 until the controller restarts; use the selected-axis route and its relation

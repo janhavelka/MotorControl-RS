@@ -21,12 +21,13 @@
 
 namespace {
 using namespace MotorControlRS;
-void fresh() {
+void fresh(uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false; writeResponseConfirmed = false;
+    ApplicationOptions options; options.enableWaitMs = enableWaitMs;
     assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
-        Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit));
+        Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit, options));
     assert(app && uart.ready() && app->owner.valid() && hardware.writes == 0);
     hardware.txCharacterUs = 87;
     assert(uart.startCapture(20, timing().holdUs));
@@ -131,8 +132,8 @@ uint32_t admitStop(uint32_t commandId = 50) {
 }
 // Wired bench 16 (audit): accepted alarm-clear bytes hold a serial velocity
 // start until the enable-wait deadline; from the deadline it proceeds.
-void alarmClearWaitHoldsVelocity() {
-    fresh(); qualify();
+void alarmClearWaitHoldsVelocity(uint32_t waitMs) {
+    fresh(waitMs); qualify();
     ActionRequest clear; clear.kind = ActionKind::CLEAR_ALARM;
     uint32_t id = 0;
     assert(host(app).startAction(app, 60, 1, clear, id) == Probe::Action::OK);
@@ -140,6 +141,7 @@ void alarmClearWaitHoldsVelocity() {
     assert(!view(id).pending && view(id).actionContext->completion == ActionCompletion::OBSERVED);
     const auto until = app->enableWaits[1].untilUs;
     assert(app->enableWaits[1].operationId == id && hardware.time < until - 1);
+    assert(until - app->enableWaits[1].observedUs == waitMs * 1000ULL);
     // Standalone 18 G2: the console refusal names the window.
     qualify(); const auto before = hardware.writes;
     command("@63 velocity 30 rpm native 200 configured normal\n");
@@ -1396,7 +1398,7 @@ int main(int argc, char** argv) {
         ownedStopBeforeTxRetainsSettlement(true); return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "--emit-restore-replies") { emitRestoreReplies(); return 0; }
-    alarmClearWaitHoldsVelocity();
+    alarmClearWaitHoldsVelocity(ENABLE_WAIT_DEFAULT_MS); alarmClearWaitHoldsVelocity(200);
     parameterReadApplicationPath();
     parameterReadQualificationAndHistoricalResults();
     parameterReadConsoleAndCapacity();

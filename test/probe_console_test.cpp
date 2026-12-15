@@ -3136,7 +3136,7 @@ void inputStartFixtures(bool print) {
         {"@1 arm velocity x3 poll-ms 501\n", "arm-velocity"}, {"@1 arm velocity x3 window-ms 100 window-ms 100\n", "arm-velocity"},
         {"@1 arm velocity x3 group\n", "arm-velocity"}, {"@1 arm velocity x3 poll-ms\n", "arm-velocity"},
         {"@1 arm pv x3 2 pin3 poll-ms 19\n", "arm-pv"}, {"@1 arm pv x3 2 pin3 window-ms\n", "arm-pv"},
-        {"@1 arm pv x3 2 pin3 group\n", "arm-pv"}, {"@1 arm pv x3 2 pin3 poll-ms 20 poll-ms 20\n", "arm-pv"}};
+        {"@1 arm pv x3 2 pin3 group group\n", "arm-pv"}, {"@1 arm pv x3 2 pin3 poll-ms 20 poll-ms 20\n", "arm-pv"}};
     for (const auto& bad : timing) {
         f.lines.clear(); send(console, bad[0]);
         assert(f.lines.size() == 1 && f.lines[0] == std::string("{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":1,\"command\":\"") +
@@ -3152,7 +3152,11 @@ void inputStartFixtures(bool print) {
            inputCommand.pollMs == 20 && inputCommand.windowMs == Probe::INPUT_START_DEFAULT_WINDOW_MS && inputCommand.terminal == 1);
     send(console, "@2 arm pv x0 8 pv-pt-mix window-ms 100 poll-ms 21\n");
     assert(inputCalls == 3 && inputCommand.armKind == Probe::InputStartKind::PV && inputCommand.record == 8 &&
-           inputCommand.layout == Probe::InputStartLayout::PV_PT_MIX && inputCommand.pollMs == 21 && inputCommand.windowMs == 100);
+           inputCommand.layout == Probe::InputStartLayout::PV_PT_MIX && inputCommand.pollMs == 21 && inputCommand.windowMs == 100 &&
+           !inputCommand.group);
+    send(console, "@2 arm pv x0 2 pv2-deadman group poll-ms 20\n"); // Group PV (wired bench 14 F5); velocity has none.
+    assert(inputCalls == 4 && inputCommand.armKind == Probe::InputStartKind::PV && inputCommand.record == 2 &&
+           inputCommand.layout == Probe::InputStartLayout::PV2_DEADMAN && inputCommand.group && inputCommand.pollMs == 20);
     inputCalls = 0;
     f.lines.clear(); send(console, "@2 arm position x3 absolute-by -200 60 group poll-ms 20 window-ms 30000\n");
     assert(inputCalls == 1 && inputCommand.form == Probe::InputStartArmForm::ABSOLUTE_BY && inputCommand.value == -200 &&

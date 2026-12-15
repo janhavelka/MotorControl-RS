@@ -4,8 +4,8 @@
 // observation session, pulse one owned bench output once, observe and attribute
 // with the core InputStart contexts, disarm. Function 7 is delivered, PT
 // records (function 12, wired bench 13: `arm segment`), speed input and JOG
-// (8-10) and PV records (13, wired bench 14: `arm velocity`, `arm pv`); home
-// (11) staging refuses before any traffic (prompt 12).
+// (8-10) and PV records (13, wired bench 14: `arm velocity`, `arm pv`, PV also
+// for the declared group); home (11) staging refuses before any traffic (prompt 12).
 //
 // - PT arm (`arm segment xN relative RECORD`): no write; `absolute` refuses
 //   (wired bench 13 P2: records ran relative with 0x0050 = 1). Per drive the
@@ -71,10 +71,13 @@ bool foreignPending(const App& a, uint8_t& address) {
 uint32_t debugOverwrites(const App& a) {
     return a.debug.state.mode == Probe::DebugMode::OFF ? 0 : a.debug.state.overwritten + a.debug.state.captureDropped;
 }
+// A SHOW that does not return OK is no evidence: its view is marked not ready,
+// and every caller treats a view that is not ready as unknown (audit A2-F6).
 const BenchIo::View& benchView(App& a) {
     const BenchIo::Request show;
     a.benchScratch = BenchIo::View();
-    if (a.options.benchIo) a.options.benchIo->apply(show, a.benchScratch);
+    if (a.options.benchIo && a.options.benchIo->apply(show, a.benchScratch) != BenchIo::Result::OK)
+        a.benchScratch.ready = false;
     return a.benchScratch;
 }
 bool anyOutputActive(const BenchIo::View& view) {
@@ -206,8 +209,11 @@ void baselineFromCache(const Probe::StateCache& state, ESS::InputStartPrerequisi
 }
 // ------------------------------------------------------- PT arm (wired bench 13)
 // Shared pre-checks of every arm kind: request shape, group, session, bus,
-// bench and the owned trigger output. No traffic; owned names the outputs.
-Probe::Action armPreflight(App& a, const Probe::InputStartRequest& r, uint8_t& owned) {
+// bench and the owned trigger output. No traffic; owned names the outputs and
+// bench receives the ready SHOW that found them off. The arm commits from that
+// snapshot (its ON counters and aux1 base): the arm takes no second SHOW, so a
+// SHOW failing after the preflight cannot publish an unchecked view.
+Probe::Action armPreflight(App& a, const Probe::InputStartRequest& r, uint8_t& owned, BenchIo::View& bench) {
     if (r.group) {
         if (!a.group.declared || r.count != a.group.count) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "group_not_declared");
     } else if (r.count != 1 || r.members[0].address != a.axis.target.address)
@@ -224,10 +230,16 @@ Probe::Action armPreflight(App& a, const Probe::InputStartRequest& r, uint8_t& o
     if (a.fixtureState != FixtureState::APPLIED) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "fixture_table_unavailable");
     owned = outputsForTerminal(a, r.terminal);
     if (!owned) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "no_output_for_terminal");
+    // The trigger admits only a MOSFET: a terminal reached only through a relay
+    // could be staged but never triggered (audit A2-F5).
+    bool mosfet = false;
+    for (uint8_t o = 0; o < BenchIo::OUTPUTS; ++o) mosfet = mosfet || (((owned >> o) & 1u) && mosfetOutput(o));
+    if (!mosfet) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "no_mosfet_for_terminal");
     const auto& view = benchView(a);
     if (!view.ready) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "bench_unavailable");
     for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i)
         if (((owned >> i) & 1u) && view.outputs[i].active) return refuseInputStart(a, Probe::Action::BUSY, "output_active");
+    bench = view;
     return Probe::Action::OK;
 }
 // The three-selector layout of one drive: the other terminals hold PIN0..PIN2
@@ -276,26 +288,30 @@ bool segmentCacheRead(const App& a, ESS::DriverGroup group, uint8_t record, uint
     std::memcpy(words, c.raw, count * sizeof(uint16_t)); operationId = c.operationId;
     return true;
 }
-// The checked read of PT record `record` for one drive, current and fresh:
-// the selected axis's segment cache or the member's own record read.
-bool recordRead(const App& a, const ArmDrive& d, uint8_t record, uint64_t now, uint16_t* words, uint32_t& operationId) {
+// The checked read of `group` (PT or PV) record `record` for one drive, current
+// and fresh: the selected axis's segment cache or the member's own record read.
+// The first `count` raw words (5 for PT, 3 for PV).
+bool recordRead(const App& a, const ArmDrive& d, ESS::DriverGroup group, uint8_t record, uint64_t now, uint16_t* words,
+                std::size_t count, uint32_t& operationId) {
     if (d.member) {
-        const auto& m = *d.member;
-        if (!m.recordKnown || m.recordIndex != record || !m.axis.generation || m.recordGeneration != m.axis.generation ||
-            !m.recordOperationId || !MotorControlRS::evidenceAgeValid(m.recordObservedUs, now, a.observationAgeUs())) return false;
-        std::memcpy(words, m.recordWords, sizeof(m.recordWords)); operationId = m.recordOperationId;
+        const auto* slot = d.member->record(group);
+        if (!slot || !slot->known || slot->index != record || !d.member->axis.generation ||
+            slot->generation != d.member->axis.generation || !slot->operationId ||
+            !MotorControlRS::evidenceAgeValid(slot->observedUs, now, a.observationAgeUs())) return false;
+        std::memcpy(words, slot->words, count * sizeof(uint16_t)); operationId = slot->operationId;
         return true;
     }
-    return segmentCacheRead(a, ESS::DriverGroup::POSITION_SEGMENT, record, now, words, 5, operationId);
+    return segmentCacheRead(a, group, record, now, words, count, operationId);
 }
-// Whether the record read the arm relied on is still the latest of that drive.
-bool recordWitness(const App& a, const Probe::InputStartMemberView& mv, bool group) {
-    if (group) {
+// Whether the `group` record read the arm relied on is still the latest of that drive.
+bool recordWitness(const App& a, const Probe::InputStartMemberView& mv, bool member, ESS::DriverGroup group) {
+    if (member) {
         const auto* m = groupMember(a, mv.address);
-        return m && m->recordKnown && m->recordOperationId == mv.recordOperationId && m->recordIndex == mv.record;
+        const auto* slot = m ? m->record(group) : nullptr;
+        return slot && slot->known && slot->operationId == mv.recordOperationId && slot->index == mv.record;
     }
     return a.segmentSettings.operationId && a.segmentSettings.operationId == mv.recordOperationId &&
-        a.segmentSettings.segmentIndex == mv.record;
+        a.segmentSettings.group == group && a.segmentSettings.segmentIndex == mv.record;
 }
 struct SegmentArmFacts {
     uint16_t words[5] = {};
@@ -358,7 +374,9 @@ Probe::Action checkSegmentArmDrive(App& a, const Probe::InputStartRequest& r, ui
         }
     if (axisReserved(a, address)) { reason = "reserved"; return Probe::Action::AXIS_CONFLICT; }
     if (enableSettling(a, address, now)) { reason = "enable_settling"; return Probe::Action::BUSY; }
-    if (!recordRead(a, d, r.record, now, f.words, f.operationId)) { reason = "record_stale"; return Probe::Action::UNAVAILABLE; }
+    if (!recordRead(a, d, ESS::DriverGroup::POSITION_SEGMENT, r.record, now, f.words, 5, f.operationId)) {
+        reason = "record_stale"; return Probe::Action::UNAVAILABLE;
+    }
     if (!ESS::decodeInt32(f.words + 3, 2, ESS::WordOrder::HIGH_WORD_FIRST, f.target)) {
         reason = "record_stale"; return Probe::Action::UNAVAILABLE;
     }
@@ -450,7 +468,8 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
                 return refuseInputStart(a, Probe::Action::INVALID, "duplicate_member", r.members[i].address);
     }
     uint8_t owned = 0;
-    const auto pre = armPreflight(a, r, owned);
+    BenchIo::View view;
+    const auto pre = armPreflight(a, r, owned, view);
     if (pre != Probe::Action::OK) return pre;
     const uint64_t now = uart.sample();
     auto& s = a.inputStart;
@@ -491,7 +510,7 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
         }
     }
     // Commit: nothing above changed the session view.
-    auto& v = commitSession(a, r, owned, benchView(a), now, operationId);
+    auto& v = commitSession(a, r, owned, view, now, operationId);
     v.mode = r.mode;
     v.group = r.group;
     v.phase = Probe::InputStartPhase::ARMED;
@@ -519,10 +538,15 @@ Probe::Action armSegmentIn(App& a, const Probe::InputStartRequest& r, uint32_t& 
     return Probe::Action::OK;
 }
 // ------------------------------------------- velocity and PV arms (wired bench 14)
-// Selected axis only. No write at arm: the JOG words (functions 8-10) come from a
-// fresh checked `velocity read`, a PV record (function 13) from a fresh
-// `segment speed N read`, both stored beforehand by their setters. The stored
-// speed must lie within the input velocity limits (inputVelocityMaximumRpm).
+// No write at arm: the JOG words (functions 8-10) come from a fresh checked
+// `velocity read` (selected axis only), a PV record (function 13) from a fresh
+// `segment speed N read [ADDRESS]`, both stored beforehand by their setters. A
+// PV arm may name the declared group: every member is checked as the selected
+// axis is, from its own facts (as the group PT arm: its own configuration,
+// 0x0051, state, FINITE_MOVE records and speed record read, soft limits known
+// disabled in its configuration), and all start on the one trigger edge with
+// the one record the shared PIN lines select. The stored speed must lie within
+// the input velocity limits (inputVelocityMaximumRpm).
 // The level of 8, 9, 10 and of PV in level mode (0x0051 = 0) lasts the trigger
 // width; an edge-started PV run (0x0051 = 1) runs until a stop, so it is armed
 // only in the pv2-deadman layout. Input runs keep the legacy speed limit.
@@ -548,19 +572,19 @@ bool jogRead(const App& a, uint64_t now, uint16_t* words, uint32_t& operationId)
     return true;
 }
 // Whether the read a velocity or PV arm relied on is still the latest.
-bool velocityReadWitness(const App& a, const Probe::InputStartMemberView& mv, Probe::InputStartKind kind) {
+bool velocityReadWitness(const App& a, const Probe::InputStartMemberView& mv, Probe::InputStartKind kind, bool group) {
     if (kind == Probe::InputStartKind::VELOCITY) return a.velocityParameters.operationId == mv.recordOperationId;
-    return a.segmentSettings.operationId == mv.recordOperationId && a.segmentSettings.group == ESS::DriverGroup::SPEED_SEGMENT &&
-        a.segmentSettings.segmentIndex == mv.record;
+    return recordWitness(a, mv, group, ESS::DriverGroup::SPEED_SEGMENT);
 }
-// Every fact a velocity (8-10) or PV (13) arm needs for the selected axis, from cached reads only.
-Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, uint64_t now, ArmDrive& d,
+// Every fact a velocity (8-10) or PV (13) arm needs for one drive, from cached reads only.
+Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, uint8_t address, uint64_t now, ArmDrive& d,
                                     VelocityArmFacts& f, const char*& reason) {
     using namespace MotorControlRS;
-    const uint8_t t = r.terminal, address = r.members[0].address;
+    const uint8_t t = r.terminal;
     const bool pv = r.kind == Probe::InputStartKind::PV;
-    if (!armDrive(a, false, address, d)) { reason = "not_selected"; return Probe::Action::INVALID; }
+    if (!armDrive(a, r.group, address, d)) { reason = r.group ? "not_a_member" : "not_selected"; return Probe::Action::INVALID; }
     if (!knownTarget(a, address)) { reason = "target_unknown"; return Probe::Action::UNAVAILABLE; }
+    if (d.member && !memberCurrent(a, *d.member)) { reason = "member_not_current"; return Probe::Action::UNAVAILABLE; }
     const auto& c = *d.configuration;
     if (!c.operationId || !Probe::sameTarget(c.target, d.axis->target) || !c.wordOrderKnown || !c.inputFunctionKnown[t]) {
         reason = "configuration_stale"; return Probe::Action::UNAVAILABLE;
@@ -628,8 +652,8 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
     }
     if (axisReserved(a, address)) { reason = "reserved"; return Probe::Action::AXIS_CONFLICT; }
     if (enableSettling(a, address, now)) { reason = "enable_settling"; return Probe::Action::BUSY; }
-    // PV: the selected axis's checked segment speed N read (three words).
-    if (pv ? !segmentCacheRead(a, ESS::DriverGroup::SPEED_SEGMENT, r.record, now, f.words, 3, f.operationId) :
+    // PV: the drive's checked segment speed N read (three words); a member uses its own.
+    if (pv ? !recordRead(a, d, ESS::DriverGroup::SPEED_SEGMENT, r.record, now, f.words, 3, f.operationId) :
              !jogRead(a, now, f.words, f.operationId)) {
         reason = pv ? "record_stale" : "velocity_read_stale"; return Probe::Action::UNAVAILABLE;
     }
@@ -647,13 +671,14 @@ Probe::Action checkVelocityArmDrive(App& a, const Probe::InputStartRequest& r, u
     if (!ESS::decodeInt32(feedback.value.rawPositionWords, 2, c.wordOrder, f.baseline)) {
         reason = "state_stale"; return Probe::Action::UNAVAILABLE;
     }
-    MotionFacts facts = selectedFacts(a, nullptr);
+    MotionFacts facts = d.member ? memberFacts(a, *d.member, nullptr) : selectedFacts(a, nullptr);
     facts.softLimitBound = false;
     StopInputCheck stops;
     if (const char* problem = stopLimitProblem(a, facts, now, &stops)) { reason = problem; return Probe::Action::UNAVAILABLE; }
     f.stopMask = stops.mask; f.stopActiveLow = stops.activeLow;
-    // A run has no endpoint: the soft limits must be known disabled (prompt 11).
-    if (softLimitState(a, now) != SoftLimitState::KNOWN_DISABLED) {
+    // A run has no endpoint: the soft limits must be known disabled (prompt 11);
+    // a member's from its own configuration read, as the group PT arm.
+    if (d.member ? !(c.softLimitEnableKnown && c.raw.softLimitEnable == 0) : softLimitState(a, now) != SoftLimitState::KNOWN_DISABLED) {
         noteSoftLimitRefusal(a, "soft_limit_state_unknown"); reason = "soft_limit_state_unknown";
         return Probe::Action::UNAVAILABLE;
     }
@@ -667,59 +692,79 @@ Probe::Action armVelocityIn(App& a, const Probe::InputStartRequest& r, uint32_t&
         r.windowMs < Probe::INPUT_START_MIN_WINDOW_MS || r.windowMs > Probe::INPUT_START_MAX_WINDOW_MS ||
         (pv && (r.record < 1 || r.record > ESS::SEGMENT_RECORD_COUNT || r.layout == Probe::InputStartLayout::NONE)))
         return refuseInputStart(a, Probe::Action::INVALID, "invalid_request");
-    if (r.group) return refuseInputStart(a, Probe::Action::UNSUPPORTED, "velocity_group_unsupported");
-    if (!ESS::isValidAddress(r.members[0].address)) return refuseInputStart(a, Probe::Action::INVALID, "invalid_member_request");
+    // The JOG words have no per-member read: a group arm is PV only.
+    if (r.group && !pv) return refuseInputStart(a, Probe::Action::UNSUPPORTED, "velocity_group_unsupported");
+    for (uint8_t i = 0; i < r.count; ++i) {
+        if (!ESS::isValidAddress(r.members[i].address)) return refuseInputStart(a, Probe::Action::INVALID, "invalid_member_request");
+        for (uint8_t j = 0; j < i; ++j)
+            if (r.members[j].address == r.members[i].address)
+                return refuseInputStart(a, Probe::Action::INVALID, "duplicate_member", r.members[i].address);
+    }
     uint8_t owned = 0;
-    const auto pre = armPreflight(a, r, owned);
+    BenchIo::View view;
+    const auto pre = armPreflight(a, r, owned, view);
     if (pre != Probe::Action::OK) return pre;
     const uint64_t now = uart.sample();
     auto& s = a.inputStart;
-    ArmDrive d;
-    VelocityArmFacts f;
-    const char* reason = "none";
-    const auto checked = checkVelocityArmDrive(a, r, now, d, f, reason);
-    if (checked != Probe::Action::OK) return refuseInputStart(a, checked, reason, r.members[0].address);
+    ArmDrive drives[Probe::INPUT_START_MEMBERS];
+    VelocityArmFacts facts[Probe::INPUT_START_MEMBERS];
+    for (uint8_t i = 0; i < r.count; ++i) {
+        const char* reason = "none";
+        const auto checked = checkVelocityArmDrive(a, r, r.members[i].address, now, drives[i], facts[i], reason);
+        if (checked != Probe::Action::OK) return refuseInputStart(a, checked, reason, r.members[i].address);
+    }
+    // Arm every context before anything else changes; a refusal resets them.
     const uint32_t id = a.nextOperationId;
     ESS::InputStartOptions options;
     options.pollIntervalUs = r.pollMs * 1000u; options.windowUs = r.windowMs * 1000u;
-    auto& member = s.members[0];
-    auto& p = member.prerequisites;
-    p = ESS::InputStartPrerequisites();
-    p.target = d.axis->target; p.configurationGeneration = d.axis->generation; p.terminal = r.terminal; p.function = f.function;
-    p.polarity = f.polarity; p.statusMapping = d.io[r.terminal].input.statusMapping;
-    p.pvTriggerModeKnown = pv; p.pvTriggerMode = f.pv;
-    p.sourceInhibitedUntilArmed = true; // The session owns the trigger output and checked it off.
-    p.wordOrderKnown = true; p.wordOrder = d.configuration->wordOrder;
-    baselineFromCache(*d.state, p);
-    p.maximumAgeUs = a.observationAgeUs();
-    p.stagedKnown = true; std::memcpy(p.stagedWords, f.words, sizeof(f.words));
-    p.stopInputMask = f.stopMask; p.stopInputActiveLow = f.stopActiveLow;
-    member.context = ESS::InputStartContext(); member.sample = Rtu::RequestId();
-    const Status prepared = ESS::prepareInputStart(member.context, p, id, options, now);
-    if (!prepared) {
-        member.context = ESS::InputStartContext();
-        return refuseInputStart(a, Probe::Action::UNAVAILABLE,
-            prepared.detail == static_cast<int32_t>(ESS::InputStartError::STALE_FACTS) ? "baseline_stale" : "context_refused",
-            r.members[0].address);
+    for (uint8_t i = 0; i < r.count; ++i) {
+        auto& member = s.members[i];
+        const auto& d = drives[i];
+        const auto& f = facts[i];
+        auto& p = member.prerequisites;
+        p = ESS::InputStartPrerequisites();
+        p.target = d.axis->target; p.configurationGeneration = d.axis->generation; p.terminal = r.terminal; p.function = f.function;
+        p.polarity = f.polarity; p.statusMapping = d.io[r.terminal].input.statusMapping;
+        p.pvTriggerModeKnown = pv; p.pvTriggerMode = f.pv;
+        p.sourceInhibitedUntilArmed = true; // The session owns the trigger output and checked it off.
+        p.wordOrderKnown = true; p.wordOrder = d.configuration->wordOrder;
+        baselineFromCache(*d.state, p);
+        p.maximumAgeUs = a.observationAgeUs();
+        p.stagedKnown = true; std::memcpy(p.stagedWords, f.words, sizeof(f.words));
+        p.stopInputMask = f.stopMask; p.stopInputActiveLow = f.stopActiveLow;
+        member.context = ESS::InputStartContext(); member.sample = Rtu::RequestId();
+        const Status prepared = ESS::prepareInputStart(member.context, p, id, options, now);
+        if (!prepared) {
+            for (uint8_t j = 0; j <= i; ++j) s.members[j].context = ESS::InputStartContext();
+            return refuseInputStart(a, Probe::Action::UNAVAILABLE,
+                prepared.detail == static_cast<int32_t>(ESS::InputStartError::STALE_FACTS) ? "baseline_stale" : "context_refused",
+                r.members[i].address);
+        }
     }
-    auto& v = commitSession(a, r, owned, benchView(a), now, operationId);
+    // Commit: nothing above changed the session view.
+    auto& v = commitSession(a, r, owned, view, now, operationId);
     v.mode = Probe::InputStartMode::RELATIVE;
-    v.group = false;
+    v.group = r.group;
     v.phase = Probe::InputStartPhase::ARMED;
     v.armedUs = now;
-    v.count = 1;
+    v.count = r.count;
     s.firstOperationId = v.operationId;
-    member.address = r.members[0].address; member.sampleSequence = 0; member.seenStopId = 0; member.stopTxSeen = false;
-    auto& mv = s.view.members[0];
-    mv = Probe::InputStartMemberView();
-    mv.address = member.address; mv.configurationGeneration = d.axis->generation; mv.function = f.function;
-    mv.polarity = f.polarity; mv.assignmentKnown = true; mv.assignment = f.function;
-    std::memcpy(mv.stagedWords, f.words, sizeof(f.words));
-    mv.recordOperationId = f.operationId; mv.baselinePosition = f.baseline;
-    mv.storedRpm = f.rpm; mv.expectedDirection = f.direction; mv.layout = r.layout;
-    if (pv) {
-        mv.record = r.record; std::memcpy(mv.recordWords, f.words, sizeof(f.words));
-        mv.selectorCount = f.selectorCount; std::memcpy(mv.selectorTerminals, f.selectors, sizeof(mv.selectorTerminals));
+    for (uint8_t i = 0; i < r.count; ++i) {
+        auto& member = s.members[i];
+        const auto& d = drives[i];
+        const auto& f = facts[i];
+        member.address = r.members[i].address; member.sampleSequence = 0; member.seenStopId = 0; member.stopTxSeen = false;
+        auto& mv = s.view.members[i];
+        mv = Probe::InputStartMemberView();
+        mv.address = member.address; mv.configurationGeneration = d.axis->generation; mv.function = f.function;
+        mv.polarity = f.polarity; mv.assignmentKnown = true; mv.assignment = f.function;
+        std::memcpy(mv.stagedWords, f.words, sizeof(f.words));
+        mv.recordOperationId = f.operationId; mv.baselinePosition = f.baseline;
+        mv.storedRpm = f.rpm; mv.expectedDirection = f.direction; mv.layout = r.layout;
+        if (pv) {
+            mv.record = r.record; std::memcpy(mv.recordWords, f.words, sizeof(f.words));
+            mv.selectorCount = f.selectorCount; std::memcpy(mv.selectorTerminals, f.selectors, sizeof(mv.selectorTerminals));
+        }
     }
     return Probe::Action::OK;
 }
@@ -793,9 +838,9 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
             if (r.members[j].address == m.address) return refuseInputStart(a, Probe::Action::INVALID, "duplicate_member", m.address);
     }
     uint8_t owned = 0;
-    const auto pre = armPreflight(a, r, owned);
+    BenchIo::View view;
+    const auto pre = armPreflight(a, r, owned, view);
     if (pre != Probe::Action::OK) return pre;
-    const auto& view = a.benchScratch; // The bench view armPreflight read; the commit takes its counters.
     const uint64_t now = uart.sample();
     auto& prerequisites = a.inputStart.prerequisites;
     ArmDrive drives[Probe::INPUT_START_MEMBERS];
@@ -905,18 +950,26 @@ void eventAll(App& a, ESS::InputStartEventKind kind, uint64_t now, uint16_t miss
         sendContextEvent(a, i, e, now);
     }
 }
-// Turn every owned output off that is still on; the hold timer stays the backstop.
+// Turn every owned output off that is still on, or whose state is unknown; the
+// hold timer stays the backstop. Only an OFF that returns OK with a view showing
+// the output off is credited as the quiesce (audit A2-F6). After a failed ON the
+// source keeps PORT_FAILED; a confirmed OFF records its time only.
 void quiesceOwnedOutput(App& a, Probe::InputSourceState reason) {
     auto& s = a.inputStart;
     auto& v = s.view;
     if (!a.options.benchIo) return;
     for (uint8_t o = 0; o < BenchIo::OUTPUTS; ++o) {
-        if (!((s.ownedMask >> o) & 1u) || !benchView(a).outputs[o].active) continue;
+        if (!((s.ownedMask >> o) & 1u)) continue;
+        const auto& shown = benchView(a);
+        if (shown.ready && !shown.outputs[o].active) continue;
         BenchIo::Request off; off.op = BenchIo::Op::OFF; off.output = o;
         a.benchScratch = BenchIo::View();
-        a.options.benchIo->apply(off, a.benchScratch);
-        if (!v.triggered || o != v.output || a.benchScratch.outputs[o].active) continue;
-        v.source = reason; v.offUs = a.benchScratch.outputs[o].offUs;
+        const auto result = a.options.benchIo->apply(off, a.benchScratch);
+        const bool confirmedOff = result == BenchIo::Result::OK && a.benchScratch.ready && !a.benchScratch.outputs[o].active;
+        if (!v.triggered || o != v.output || !confirmedOff) continue;
+        v.offUs = a.benchScratch.outputs[o].offUs;
+        if (v.source == Probe::InputSourceState::PORT_FAILED) continue;
+        v.source = reason;
         for (uint8_t i = 0; i < v.count; ++i)
             if (s.members[i].context.state == MotorControlRS::ActionState::ACTIVE)
                 ESS::noteInputStartSource(s.members[i].context, v.offUs, false);
@@ -944,6 +997,9 @@ void serviceInputStaging(App& a, uint64_t now) {
     auto& s = a.inputStart;
     auto& v = s.view;
     const auto& bench = benchView(a);
+    // A failed SHOW shows no edge either way: staging waits for a ready view, so
+    // ARMED is published only after an edge check on one (audit A2-F6).
+    if (!bench.ready) return;
     for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i)
         if (((s.ownedMask >> i) & 1u) && (bench.outputs[i].active || bench.outputs[i].ons != s.ownedOns[i])) {
             // A source edge before ARMED: the input may have started the staged move.
@@ -1067,14 +1123,16 @@ void serviceInputSource(App& a, uint64_t now) {
     auto& s = a.inputStart;
     auto& v = s.view;
     const auto& bench = benchView(a);
+    // The debug ring is the application's own; a failed SHOW gives no aux1 or
+    // output evidence, so neither a release nor lost edges (audit A2-F6).
     const uint32_t debug = debugOverwrites(a) > s.debugBase ? debugOverwrites(a) - s.debugBase : 0;
-    const uint32_t aux1 = aux1SessionLost(bench.input, s.aux1EdgesBase);
+    const uint32_t aux1 = bench.ready ? aux1SessionLost(bench.input, s.aux1EdgesBase) : 0;
     if (debug > v.debugOverwrites || aux1 > v.aux1Overwrites) {
         v.debugOverwrites = std::max(debug, v.debugOverwrites); v.aux1Overwrites = std::max(aux1, v.aux1Overwrites);
         if (v.phase == Probe::InputStartPhase::OBSERVING || v.phase == Probe::InputStartPhase::TRIGGERING)
             eventAll(a, ESS::InputStartEventKind::DEGRADED, now, ESS::INPUT_START_MISSING_OVERWRITE);
     }
-    if (!v.triggered || v.source != Probe::InputSourceState::ACTIVE) return;
+    if (!bench.ready || !v.triggered || v.source != Probe::InputSourceState::ACTIVE) return;
     const auto& output = bench.outputs[v.output];
     if (output.active) return;
     v.offUs = output.offUs;
@@ -1211,7 +1269,7 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
             if (s.view.kind == Probe::InputStartKind::PV)
                 if (const char* problem = selectorRowProblem(row, mv)) { set("L4", false, problem); return; }
             if (row.state[1] & static_cast<uint16_t>(ESS::MotionStatusBit::RELEASED)) { set("L4", false, "armed member released"); return; }
-            if (!velocityReadWitness(a, mv, s.view.kind)) { set("L4", false, "stored speed read witness ended"); return; }
+            if (!velocityReadWitness(a, mv, s.view.kind, s.view.group)) { set("L4", false, "stored speed read witness ended"); return; }
             set("M", true, "armed member, speed function, stopped, stored speed read current");
             row.row[1] = 0;
             return;
@@ -1221,7 +1279,7 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
             if (function != 12 || polarity != mv.polarity) { set("L4", false, "member assignment changed since arming"); return; }
             if (const char* problem = selectorRowProblem(row, mv)) { set("L4", false, problem); return; }
             if (row.state[1] & static_cast<uint16_t>(ESS::MotionStatusBit::RELEASED)) { set("L4", false, "armed member released"); return; }
-            if (!recordWitness(a, mv, s.view.group)) { set("L4", false, "record read witness ended"); return; }
+            if (!recordWitness(a, mv, s.view.group, ESS::DriverGroup::POSITION_SEGMENT)) { set("L4", false, "record read witness ended"); return; }
             set("M", true, "armed member, function 12, stopped, PIN levels select the armed record");
             row.row[1] = 0;
             return;
@@ -1386,9 +1444,18 @@ void decideTrigger(App& a, uint64_t now) {
     const auto result = a.options.benchIo->apply(on, a.benchScratch);
     const auto& out = a.benchScratch.outputs[s.output];
     v.triggered = true;
-    if (!out.active || result != BenchIo::Result::OK) {
-        v.source = out.active ? Probe::InputSourceState::ACTIVE : Probe::InputSourceState::PORT_FAILED;
-        if (!out.active) { finishInputStart(a, "trigger_port_failed", uart.sample()); return; }
+    if (result != BenchIo::Result::OK || !a.benchScratch.ready || !out.active) {
+        // An uncertain attempt (audit A2-F6): a failed ON need not prove that no
+        // edge reached the drives (the ESP32 port drives the line before its
+        // timer fails), and a failed ON whose view shows the output on is not a
+        // timed pulse. The source stays PORT_FAILED and the session ends with no
+        // further ON; the OFF is sent and credited only from a ready view showing
+        // the output off. The output going off is no evidence that a drive
+        // started by the edge stopped: each member's cached state and position
+        // reference expire as after a pulse, so the next admission reads fresh state.
+        v.source = Probe::InputSourceState::PORT_FAILED;
+        for (uint8_t i = 0; i < v.count; ++i) invalidateMotionObservations(a, s.members[i].address);
+        finishInputStart(a, "trigger_port_failed", uart.sample()); return;
     }
     v.source = Probe::InputSourceState::ACTIVE; v.onUs = out.onUs;
     for (uint8_t i = 0; i < v.count; ++i) {
@@ -1535,19 +1602,16 @@ Probe::Action inputStartIn(App& a, const Probe::InputStartCommand& c, Probe::Inp
         built.kind = c.armKind; built.terminal = c.terminal; built.group = c.group;
         built.mode = c.form == Probe::InputStartArmForm::RELATIVE ? Probe::InputStartMode::RELATIVE : Probe::InputStartMode::ABSOLUTE;
         built.pollMs = c.pollMs; built.windowMs = c.windowMs;
-        if (c.armKind == Probe::InputStartKind::SEGMENT) {
-            // One record for every member: the PIN selectors are one shared state.
+        if (c.armKind == Probe::InputStartKind::SEGMENT || c.armKind == Probe::InputStartKind::VELOCITY ||
+            c.armKind == Probe::InputStartKind::PV) {
+            // One record for every member: the PIN selectors are one shared state. The
+            // stored words come from their own reads (wired bench 14); armVelocityIn
+            // refuses a group velocity (8-10) arm.
             built.record = c.record; built.layout = c.layout;
             if (c.group && (!a.group.declared || !a.group.count)) { result = refuseInputStart(a, Probe::Action::UNAVAILABLE, "group_not_declared"); break; }
             if (c.group && a.group.count > Probe::INPUT_START_MEMBERS) { result = refuseInputStart(a, Probe::Action::INVALID, "too_many_members"); break; }
             built.count = c.group ? a.group.count : 1;
             for (uint8_t i = 0; i < built.count; ++i) built.members[i].address = c.group ? a.group.members[i].address : a.axis.target.address;
-            result = armInputStartIn(a, built, id); break;
-        }
-        if (c.armKind == Probe::InputStartKind::VELOCITY || c.armKind == Probe::InputStartKind::PV) {
-            // Wired bench 14: the selected axis only; the stored words come from their own reads.
-            built.record = c.record; built.layout = c.layout; built.count = 1;
-            built.members[0].address = a.axis.target.address;
             result = armInputStartIn(a, built, id); break;
         }
         if (c.armKind != Probe::InputStartKind::POSITION) { result = armInputStartIn(a, built, id); break; }
@@ -1572,6 +1636,10 @@ Probe::Action inputStartIn(App& a, const Probe::InputStartCommand& c, Probe::Inp
                 if (!Probe::fresh(feedback, m ? m->axis.target : a.axis.target, now, a.observationAgeUs()) ||
                     !feedback.value.pairKnown || !signedFeedback(feedback.value.rawPosition, position)) {
                     result = refuseInputStart(a, Probe::Action::UNAVAILABLE, "position_unknown", member.address); break;
+                }
+                // Checked sum: the console value is any signed 64-bit number (audit A2-F12).
+                if ((c.value > 0 && position > INT64_MAX - c.value) || (c.value < 0 && position < INT64_MIN - c.value)) {
+                    result = refuseInputStart(a, Probe::Action::INVALID, "target_out_of_range", member.address); break;
                 }
                 target = position + c.value;
             }

@@ -383,7 +383,7 @@ void serviceSimpleMotion(App& a, uint64_t now) {
         finishSimpleMotion(a, Ok(), "Requested target already satisfied; no new motion command was sent", ActionOutcome::OBSERVED);
         return;
     }
-    if (enableSettling(a, v.address, now)) return; // Waits out ENABLE_SETTLE_US instead of refusing.
+    if (enableSettling(a, v.address, now)) return; // Waits out the enable wait instead of refusing.
     const auto admitted = startMove(&a, v.commandId, v.address, request, v.moveOperationId);
     a.latestOperationId = v.operationId;
     if (admitted != Probe::Action::OK) {

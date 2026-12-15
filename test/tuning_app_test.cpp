@@ -8,11 +8,23 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 namespace {
 using namespace MotorControlRS;
+// Every frame the fake UART transmitted since fresh(), captured after each
+// service pass; txGaps counts passes that wrote more than one frame (a frame
+// the log could not see).
+std::vector<std::vector<uint8_t>> txLog;
+unsigned txLogged = 0, txGaps = 0;
+void captureTx() {
+    if (hardware.writes == txLogged) return;
+    if (hardware.writes != txLogged + 1) ++txGaps;
+    txLog.push_back(hardware.tx); txLogged = hardware.writes;
+}
 void fresh() {
+    txLog.clear(); txLogged = txGaps = 0;
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = writeResponseConfirmed = false;
@@ -21,7 +33,7 @@ void fresh() {
     assert(app && !hardware.writes && !writeResponseConfirmed);
     hardware.txCharacterUs = 87; assert(uart.startCapture(20, timing().holdUs));
 }
-void step() { advanceHardware(hardware.time + 10); loop(); }
+void step() { advanceHardware(hardware.time + 10); loop(); captureTx(); }
 Probe::ResultView view(uint32_t id) {
     Probe::ResultView v; assert(host(app).result(app, id, v)); return v;
 }
@@ -419,6 +431,85 @@ void measuredFilterSet() {
     for (unsigned i = 0; i < 1000; ++i) { advanceHardware(hardware.time + 1000); loop(); }
     assert(hardware.writes == sent);
 }
+// Wired bench 15 audit F7: with every pin slot of the group held by other
+// drives, a checked read keeps no pin and a forward write refuses before TX.
+void fullPinSlotsRefuseForwardWrites() {
+    for (const bool full : {true, false}) {
+        fresh();
+        if (full)
+            for (uint8_t i = 0; i < Probe::SETTING_PIN_SLOTS; ++i) {
+                auto& pin = app->settingPins[settingGroupIndex(ESS::DriverGroup::FILTERS)][i];
+                pin.observation.operationId = 1000 + i; pin.observation.group = ESS::DriverGroup::FILTERS;
+                pin.observation.target.address = static_cast<uint8_t>(2 + i); pin.serialGeneration = app->serial.generation;
+            }
+        read(ESS::DriverGroup::FILTERS, {3, 5, 4000, 5, 10, 512}); identity(); ioBaseline(); stationary();
+        assert(!settingPin(*app, ESS::DriverGroup::FILTERS, 1) == full);
+        const auto writes = hardware.writes; uint32_t id = 99; auto request = filter(2);
+        const bool admitted = host(app).startDriver(app, 24, 1, ESS::DriverKind::UPDATE, request, id) == Probe::Action::OK;
+        assert(admitted == !full);
+        if (full) {
+            assert(id == 99 && !std::strcmp(app->candidateDecision.reason, "pin_required"));
+            for (unsigned i = 0; i < 100; ++i) step();
+            assert(hardware.writes == writes);
+        }
+    }
+}
+// Wired bench 15 audit F8: the owner-level route back after an uncertain write.
+// The baseline filter word 4 is outside the measured set, so only the D7 exact
+// restore from the pin can write it back.
+void exactRestoreAfterUncertainWrite() {
+    fresh(); const auto pinRead = read(ESS::DriverGroup::FILTERS, {4, 5, 4000, 5, 10, 512});
+    identity(); ioBaseline(); stationary();
+    auto request = filter(50); uint32_t id = 0;
+    assert(host(app).startDriver(app, 25, 1, ESS::DriverKind::UPDATE, request, id) == Probe::Action::OK);
+    waitTx(id); const auto sent = hardware.writes;
+    for (unsigned i = 0; i < 20000 && view(id).pending; ++i) { advanceHardware(hardware.time + 1000); loop(); captureTx(); }
+    assert(!view(id).pending && view(id).driverContext->uncertain);
+    // The restore is refused before TX until transport recovery (when the owner
+    // needs it) and a checked read replace the lost prior read.
+    stationary(); request = filter(4); uint32_t refused = 99;
+    assert(host(app).startDriver(app, 26, 1, ESS::DriverKind::UPDATE, request, refused) != Probe::Action::OK && refused == 99);
+    for (unsigned i = 0; i < 1000; ++i) step();
+    assert(hardware.writes == sent);
+    if (app->owner.needsRecovery()) {
+        Serial.input = "@27 recover\n";
+        for (unsigned i = 0; i < 20000 && (app->owner.needsRecovery() || !Serial.input.empty()); ++i) step();
+        assert(!app->owner.needsRecovery());
+    }
+    const auto recovered = app->bindingGeneration;
+    read(ESS::DriverGroup::FILTERS, {50, 5, 4000, 5, 10, 512}); identity(); ioBaseline(); stationary();
+    const auto writesBeforeRestore = hardware.writes;
+    request = filter(4);
+    assert(host(app).startDriver(app, 28, 1, ESS::DriverKind::UPDATE, request, id) == Probe::Action::OK);
+    assert(app->candidateDecision.restore && app->candidateDecision.pin->operationId == pinRead);
+    waitTx(id);
+    assert(hardware.tx.size() == 8 && hardware.tx[1] == 6 && hardware.tx[2] == 0x01 && hardware.tx[3] == 0x08 &&
+           ((hardware.tx[4] << 8) | hardware.tx[5]) == 4); // FC06 0x0108 = 4, nothing else.
+    reply(id, {}); reply(id, words({4}));
+    const auto& restored = *view(id).driverContext;
+    assert(restored.outcome == ESS::DriverOutcome::SUCCESS && !restored.uncertain && restored.progress[0].readbackKnown);
+    assert(hardware.writes == writesBeforeRestore + 2 && app->bindingGeneration == recovered); // The restore and its readback.
+    for (unsigned i = 0; i < 1000; ++i) step();
+    assert(hardware.writes == writesBeforeRestore + 2); // No replay of the uncertain write.
+    // The whole test's traffic: the forward write once (no replay through the
+    // timeout, recovery, fresh reads, restore and final service), the restore
+    // once, then its readback as the last frame; no other write.
+    assert(!txGaps && txLog.size() == hardware.writes);
+    const auto fc06 = [](uint16_t value) {
+        std::vector<uint8_t> f = {1, 6, 0x01, 0x08, static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value)};
+        TestCrc::appendCrc(f); return f;
+    };
+    std::size_t forward = 0, restores = 0, writes = 0, restoreAt = 0;
+    for (std::size_t i = 0; i < txLog.size(); ++i) {
+        const auto& f = txLog[i];
+        if (f == fc06(50)) ++forward;
+        if (f == fc06(4)) { ++restores; restoreAt = i; }
+        if (f.size() > 1 && (f[1] == 6 || f[1] == 16)) ++writes;
+    }
+    assert(forward == 1 && restores == 1 && writes == 2 && restoreAt + 2 == txLog.size());
+    std::vector<uint8_t> readback = {1, 3, 0x01, 0x08, 0, 1}; TestCrc::appendCrc(readback);
+    assert(txLog.back() == readback);
+}
 void failedRefreshPreservesBaseline() {
     fresh(); const auto old = read(ESS::DriverGroup::FILTERS, {2, 5, 4000, 5, 10, 512});
     const auto cached = tuningCache(*app, ESS::DriverGroup::FILTERS);
@@ -443,5 +534,6 @@ void failedRefreshPreservesBaseline() {
 int main() {
     readsAndChangedCompletion(); safeFilterAndGuards(); passiveTuningInputs(); failuresAndRecovery(); alarmThresholdExperiment();
     failedRefreshPreservesBaseline(); measuredFilterSet(); thresholdCall(); gainRowsAndExactRestore(); collisionRows(); encoderRow(); pulseFilterRows(); candidatesBounds(); thresholdRestoreNeedsCall();
+    fullPinSlotsRefuseForwardWrites(); exactRestoreAfterUncertainWrite();
     if (app) { app->~App(); std::free(app); app = nullptr; }
 }

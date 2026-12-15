@@ -186,7 +186,7 @@ reports of 05-17.
 | B4 | All three, same day | Same | Control row | Same | Same |
 | B5 | G3, bias fitted (optional) | Same | Optional row | Same | Same |
 | K1 | G3 optional: owner fits bias, one drive at DIP address 3 | Link check, 1- and 2-word reads only, 3,000 rounds | No foreign exception frames | Drive-reported | PASS at 3,000 clean rounds; any failure retained |
-| R1 | Each drive alone | Quick reads, one finite move, `stop fast`, one group move | As before | Drive-reported | All pass |
+| R1 | Each drive alone | Quick reads, one group move, one finite move, `stop fast`; restore the drive's profile words from its snapshot and read them back before the next drive | As before; readback equals the snapshot | Drive-reported | All pass |
 
 4. Owner list, asked once: power drives one at a time for B1-B3 (pull the
    other two drives' power connectors; unpowered transceivers stay on the bus,

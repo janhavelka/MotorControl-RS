@@ -593,7 +593,8 @@ def input_start_arguments(command: str, tokens: tuple[str, ...]) -> dict:
                "layout": "pin3", "group": False, "poll_ms": 50, "window_ms": 10000}
         rest = list(tokens[3:])
     elif command in ("arm-velocity", "arm-pv"):
-        # Wired bench 14: arm velocity xN | arm pv xN RECORD LAYOUT, then [poll-ms N] [window-ms N]; selected axis only.
+        # Wired bench 14: arm velocity xN | arm pv xN RECORD LAYOUT [group], then [poll-ms N] [window-ms N];
+        # velocity is selected axis only.
         pv = command == "arm-pv"
         if (not tokens or tokens[0] not in ("x0", "x1", "x2", "x3") or
                 (pv and (len(tokens) < 3 or not re.fullmatch(r"[1-9][0-9]?", tokens[1]) or int(tokens[1]) > 16 or
@@ -624,7 +625,7 @@ def input_start_arguments(command: str, tokens: tuple[str, ...]) -> dict:
         seen.add(token)
         if token in PT_LAYOUTS and out["kind"] == "segment":
             out["layout"] = token
-        elif token == "group" and (out["kind"] == "segment" or (out["kind"] == "position" and tokens[1] != "absolute")):
+        elif token == "group" and (out["kind"] in ("segment", "pv") or (out["kind"] == "position" and tokens[1] != "absolute")):
             out["group"] = True
         elif token in ("poll-ms", "window-ms") and rest and re.fullmatch(r"[0-9]{1,5}", rest[0]):
             low, high = INPUT_START_POLL_MS if token == "poll-ms" else INPUT_START_WINDOW_MS

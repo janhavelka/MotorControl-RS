@@ -1764,5 +1764,197 @@ class InputStartsPlanTest(unittest.TestCase):
         self.assertEqual(starts.expected_io(starts.STATES['NC-Y4'], 4)[6], 4)
 
 
+import bench_limits as limits  # noqa: E402
+
+
+class LimitsOtherDrivesTest(unittest.TestCase):
+    """Wired bench 11 bench step 1: drives 1 and 2 repeat L1, L3 and S4 with polls only."""
+
+    def args(self, *extra):
+        return scenarios.arguments(['--scenario', 'limits', '--firmware', str(ROOT / 'README.md'), '--plan-only',
+                                    '--image-level', '20', *extra])
+
+    def test_plan_writes_only_the_selected_drive(self):
+        for address in (1, 2):
+            args = self.args('--address', str(address), '--polls-only', '--cases', 'L1', 'L3', 'S4')
+            plan = scenarios.folder_plan(args, scenarios.records.load_baseline(args.baseline))
+            self.assertEqual({e['drive'] for e in plan['write_list']}, {address})
+            keys = {e['key'] for e in plan['write_list']}
+            self.assertNotIn('io.y0', keys)
+            self.assertTrue({'profile.target', 'drive.soft-limit', 'homing.auxiliary', 'jog.speed'} <= keys)
+            self.assertTrue(plan['restoration_plan']['admissible'], plan['restoration_plan']['refused'])
+            self.assertEqual({s['drive'] for s in plan['restoration_plan']['steps']}, {address})
+            self.assertEqual(plan['bounds']['address'], address)
+            self.assertEqual([c['required_levels'] for c in plan['cases']], [['drive-reported']] * 3)
+        args = self.args('--address', '2', '--polls-only', '--cases', 'S4', '--over-limit', '1')
+        plan = scenarios.folder_plan(args, scenarios.records.load_baseline(args.baseline))
+        self.assertEqual({(e['drive'], e['candidate']) for e in plan['write_list'] if e['key'] == 'drive.over-limit'},
+                         {(2, 1)})
+
+    def test_other_drives_refuse_other_cases_and_io_writes(self):
+        for bad in (('--address', '1', '--cases', 'L1'), ('--address', '2', '--polls-only', '--cases', 'L1', 'L2'),
+                    ('--address', '1', '--polls-only', '--cases', 'S1'), ('--address', '3', '--polls-only', '--cases', 'L1'),
+                    ('--address', '2', '--polls-only', '--cases', 'L9')):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.args(*bad)
+        self.args('--address', '4', '--cases', 'L2')  # Drive 4 keeps every case.
+
+    def live(self, address, polls_only=True):
+        class Live(limits.Live):
+            def __init__(self):
+                args = type('Args', (), {'address': address, 'polls_only': polls_only, 'over_limit': None,
+                                         'repetitions': None})()
+                limits.Live.__init__(self, None, None, None, args, {}, 1, 'L1')
+                self.calls = []
+
+            def call(self, name, **kwargs):
+                self.calls.append((name, kwargs))
+                return {'ok': True, 'operation_id': len(self.calls)}
+
+            def checked(self, name, **kwargs):
+                return self.call(name, **kwargs)
+
+            def state(self, address=limits.OWNER):
+                self.calls.append(('read-state', {'address': address}))
+                return None
+        return Live()
+
+    def test_run_cases_refuses_before_traffic(self):
+        live = self.live(1, polls_only=False)
+        with patch.object(limits.records, 'use_drive') as use:
+            with self.assertRaises(probe.BenchError):
+                limits.run_cases(live, live.args, ['L1'])
+            live = self.live(2)
+            with self.assertRaises(probe.BenchError):
+                limits.run_cases(live, live.args, ['L1', 'L2'])
+        use.assert_not_called()
+        self.assertEqual(live.calls, [])
+        self.assertEqual(self.live(2).record['read_last'], 2)
+
+    def test_move_trial_addresses_the_run_drive(self):
+        live = self.live(2)
+        pre = {'state': None, 'io_read': {'ok': True, 'operation_id': 5, 'raw': [0, 1, 2, 3, 0, 0, 0, 0, 0]},
+               'between': []}
+        handle = type('Handle', (), {'accepted': True, 'operation_id': 8})()
+        begins, pulses, observed = [], [], []
+        live.console = type('Console', (), {'begin': lambda self, name, **kw: begins.append((name, kw)) or handle})()
+        with patch.object(limits.records, 'use_drive') as use, \
+                patch.object(limits.motion, 'profile_snapshot', return_value={'original': [1], 'current': [7]}), \
+                patch.object(limits.stop, 'pre_start', return_value=pre) as pre_start, \
+                patch.object(limits.stop, 'wait_running') as wait, \
+                patch.object(limits.stop, 'observe', side_effect=lambda live, a, s: observed.append(a)), \
+                patch.object(limits, 'pulse', side_effect=lambda live, limit, hold, m: pulses.append(m) or (1, 2)), \
+                patch.object(limits, 'off_us', return_value=2), \
+                patch.object(limits, 'finish_trial', side_effect=lambda live, trial, h, first, a: dict(trial, finish=a)):
+            trial = limits.move_trial(live, 'positive', 4000, 3000, 1.0)
+        self.assertEqual(use.call_args.args[1], 2)
+        self.assertEqual(pre_start.call_args.kwargs, {'address': 2})
+        self.assertEqual(wait.call_args.kwargs, {'address': 2})
+        self.assertEqual(begins[0][1]['address'], 2)
+        self.assertEqual([(m['address'], m['effect'], m['function'], m['operation_id']) for m in pulses[0]],
+                         [(2, 'limit', 2, 8)])
+        self.assertEqual((observed, trial['finish'], trial['address']), ([[2]], [2], 2))
+        self.assertEqual([c for c in live.calls if c[0] == 'read-config'], [('read-config', {'address': 2})])
+        self.assertIn(('motion-profile-start-speed-relation', {'host_args': ('7', '7')}), live.calls)
+
+
+
+class WiredBench09MinorTest(unittest.TestCase):
+    """Wired bench 09 minor items: widths 6-9 ms, poll-ms 20 with three members, A11 with an earlier ON."""
+
+    def args(self, scenario, *extra):
+        return scenarios.arguments(['--scenario', scenario, '--firmware', str(ROOT / 'README.md'), '--plan-only',
+                                    '--image-level', '20', *extra])
+
+    def test_new_cases_reuse_their_routes(self):
+        self.assertEqual(starts.CASES['A3n']['kind'], starts.CASES['A3']['kind'])
+        self.assertEqual(starts.CASES['A3n']['widths'], (6, 7, 8, 9))
+        self.assertEqual(starts.CASES['A3n']['runs'], 10)
+        self.assertEqual((starts.CASES['B1p']['kind'], starts.CASES['B1p']['poll_ms']), ('group-start', 20))
+        self.assertEqual(starts.CASES['A11e']['kind'], 'fixed-length')
+        self.assertLessEqual(starts.CASES['A11e']['duration_ms'], 1000)  # Prompt 09's velocity bound.
+        self.assertEqual(starts.CASES['A11e']['at_s'], 0.0)
+
+    def test_plans_stay_inside_their_families(self):
+        single = scenarios.folder_plan(self.args('input-start-single', '--cases', 'A3n', 'A11e'),
+                                       scenarios.records.load_baseline())
+        self.assertTrue(single['restoration_plan']['admissible'])
+        self.assertEqual({e['drive'] for e in single['write_list']}, {1, 2, 4})
+        self.assertEqual({s['key']: s['route'] for s in single['restoration_plan']['steps']}['jog.speed'], 'snapshot')
+        shared = scenarios.folder_plan(self.args('input-start-shared', '--cases', 'B1p'), scenarios.records.load_baseline())
+        self.assertEqual(shared['bounds']['poll_ms_by_case'], {'B1p': 20})
+        for bad in (('input-start-single', '--cases', 'B1p'), ('input-start-shared', '--cases', 'A3n')):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.args(*bad)
+
+    def test_group_start_passes_the_case_poll_interval(self):
+        calls = []
+        def trial(live, form, value, width, group=False, poll_ms=50):
+            calls.append((form, value, group, poll_ms))
+            return {}
+        with patch.object(starts, 'armed_trial', side_effect=trial):
+            out = starts.run_group_start(object(), dict(starts.CASES['B1p'], runs=2))
+        self.assertEqual(calls, [('absolute-by', 2000, True, 20), ('absolute-by', -2000, True, 20)])
+        self.assertEqual(out['poll_ms'], 20)
+        with patch.object(starts, 'armed_trial', side_effect=trial):
+            starts.run_group_start(object(), dict(starts.CASES['B1'], runs=1))
+        self.assertEqual(calls[-1][3], 50)
+
+    def test_b1p_verdict_reports_the_achieved_spacing(self):
+        edges = [{'at_us': 1_014_000, 'active': False}]
+        results = {a: _result(2000, 2000) for a in starts.DRIVES}
+        trials = [{'index': 1, 'analysis': starts.start_trial(_session(results), edges)}]
+        detail = {'trials': trials, 'summary': starts.summarize_starts(trials), 'runs': 1}
+        verdicts = starts.case_verdicts('B1p', detail, None)
+        self.assertEqual(verdicts['drive-reported'][0], 'PASS')
+        self.assertIn('poll-ms 20, achieved spacing', verdicts['drive-reported'][1])
+        self.assertIn('drive 4 51.0/52.0 ms, late 0, lost 0', verdicts['drive-reported'][1])
+        self.assertIsNone(starts.case_verdicts('B1', dict(detail, runs=1), None)['drive-reported'][1])
+
+    def test_width_verdict_counts_per_width(self):
+        trials = [{'width_ms': w, 'count': {'starts': n, 'position_change': 200 * n}}
+                  for w, seen in ((6, (0,) * 10), (7, (0, 1) * 5), (8, (1,) * 10), (9, (1,) * 10)) for n in seen]
+        detail = {'trials': trials, 'table': starts.width_table(trials)}
+        verdict, reason = starts.case_verdicts('A3n', detail, None)['drive-reported']
+        self.assertEqual(verdict, 'PASS')
+        self.assertIn('6 ms 0/10, 7 ms 5/10, 8 ms 10/10, 9 ms 10/10', reason)
+        self.assertIn('from it up: 8 ms', reason)
+
+    @staticmethod
+    def a11_trial(samples, on_us=1_000_000, due=1_500_000, **extra):
+        trial = {'index': 1, 'on_us': on_us, 'samples': samples, 'terminal': {'ok': True, 'stop_due_us': due}}
+        trial.update(extra)
+        return trial
+
+    def test_fixed_length_measured_when_the_drive_rests_before_the_timed_stop(self):
+        samples = [_sample(900_000, 4, speed=30, position=1000), _sample(960_000, 4, speed=30, position=1030),
+                   _sample(1_030_000, 4, speed=60, position=1060), _sample(1_100_000, 4, speed=60, position=1110),
+                   _sample(1_200_000, 0, speed=0, position=1145), _sample(1_270_000, 0, speed=0, position=1145)]
+        length = starts.fixed_length_analysis(self.a11_trial(samples), 100, 30)
+        self.assertTrue(length['rest_before_stop'])
+        self.assertEqual(length['length_bracket'], [85, 115])  # 1145 - 1060 .. 1145 - 1030.
+        self.assertTrue(length['consistent'])
+        trial = dict(self.a11_trial(samples), length=length)
+        self.assertEqual(starts.fixed_length_verdict([trial], 100)['drive-reported'][0], 'PASS')
+        short = dict(trial, length=starts.fixed_length_analysis(self.a11_trial(samples), 300, 30))
+        self.assertEqual(starts.fixed_length_verdict([short], 300)['drive-reported'][0], 'FAIL')
+
+    def test_fixed_length_cut_by_the_timed_stop_is_indeterminate(self):
+        # Wired bench 09 A11: the timed stop was due 182-202 ms after the ON, during the positioning.
+        samples = [_sample(900_000, 4, speed=30, position=1000), _sample(1_030_000, 4, speed=60, position=1060),
+                   _sample(1_150_000, 4, speed=60, position=1140), _sample(1_300_000, 0, speed=0, position=1200),
+                   _sample(1_370_000, 0, speed=0, position=1200)]
+        trial = self.a11_trial(samples, due=1_190_000)
+        trial['length'] = starts.fixed_length_analysis(trial, 300, 30)
+        self.assertFalse(trial['length']['rest_before_stop'])
+        self.assertIn('no rest before the timed stop', trial['length']['missing'])
+        self.assertEqual(starts.case_verdicts('A11', {'trials': [trial]}, None)['drive-reported'][0], 'indeterminate')
+        refused = {'index': 2, 'interlock_refused': 'L1 stale read'}
+        self.assertEqual(starts.fixed_length_verdict([refused], 300)['drive-reported'][0], 'indeterminate')
+        moved_on = dict(trial, continued_motion=[4])
+        self.assertEqual(starts.fixed_length_verdict([moved_on], 300)['drive-reported'][0], 'FAIL')
+        self.assertEqual(starts.fixed_length_analysis({'samples': samples}, 300, 30)['missing'], 'no ON')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -92,6 +92,18 @@ Counting stop-to-stop time instead would incorrectly include the next
 character's wire duration. A gap above `t1.5` and below `t3.5` invalidates a
 frame. A gap at least `t3.5` ends the previous frame; a byte from the following
 frame is logged as discarded rather than appended to that previous frame.
+
+Three counters name discarded bytes, each at one counting point:
+
+| Counter | Counts | Also in |
+| --- | --- | --- |
+| `Result::waitDiscarded` (16-bit, saturating) | Bytes of one transaction read in its bus-idle wait before TX, including a byte that ends a quiet-before-TX request as `UNEXPECTED_RX` | `Stats::rxBytes`, `Stats::discarded` |
+| `DrainResult::bytes` | Bytes one `discard()` call consumed with valid, ordered timestamps (at most 64 reads); a byte that ends the call with an error is not counted | `Stats::rxBytes`, `Stats::discarded` |
+| `RecoveryResult::discarded` (32-bit, saturating) | The sum of `DrainResult::bytes` over one owner recovery | the same bytes as its drains |
+
+`Stats::discarded` also counts the next-frame byte that proves a reply ended,
+which none of the three per-call counters include.
+
 The first response must follow the configured `Request.replyGapUs` from TX
 completion and start after DE release. Zero selects `t3.5`. An explicit shorter
 value is a device-specific exception and never shortens admission/final gaps.

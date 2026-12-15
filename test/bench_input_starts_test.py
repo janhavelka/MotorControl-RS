@@ -1,0 +1,158 @@
+"""Wired bench 19 E1 (case E1S): the case plan, the image-wait admission, the
+threshold table and the report-only verdicts (no port)."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import bench_input_starts as starts  # noqa: E402
+import bench_probe as probe  # noqa: E402
+import bench_scenarios as scenarios  # noqa: E402
+
+
+class VersionLive:
+    """Answers ``version`` with the given enable_wait_ms; records every call."""
+
+    def __init__(self, wait):
+        self.wait, self.calls = wait, []
+
+    def checked(self, name, **kwargs):
+        self.calls.append(name)
+        reply = {"ok": True, "product": "MotorControl-RS", "protocol": 3, "outstanding_capacity": 10}
+        if self.wait is not None:
+            reply["enable_wait_ms"] = self.wait
+        return reply
+
+
+def trial(index, address, variant, delay_s, cls, low_us=None, high_us=None, outcome=None, **extra):
+    t = {"index": index, "address": address, "variant": variant, "delay_s": delay_s, "class": cls,
+         "outcome": outcome or {"moved": "attributed", "ignored": "no_start"}.get(cls)}
+    if low_us is not None:
+        t["after_ack_us"] = [low_us, high_us]
+    t.update(extra)
+    return t
+
+
+class PlanTest(unittest.TestCase):
+    def test_case_shape(self):
+        case = starts.CASES["E1S"]
+        self.assertEqual(case["kind"], "enable-wait")
+        self.assertEqual(case["drives"], (2, 4))
+        self.assertEqual(case["variants"], ("released", "enabled"))
+        self.assertEqual(min(case["delays_s"]), 0.2)
+        self.assertEqual(max(case["delays_s"]), 1.0)
+        self.assertEqual(starts.case_states(case), ["NA2-rel", "NA-rel"])
+        for address in case["drives"]:
+            self.assertIn(starts.E1S_STATES[address], case["states"])
+        self.assertIn("enable-wait", starts.RUNNERS)
+
+    def test_drive_two_state_starts_drive_two_alone(self):
+        state = starts.STATES["NA2-rel"]
+        self.assertEqual(state["x0"], {1: 0, 2: 7, 4: 0})
+        self.assertEqual(state["members"], [2])
+        self.assertFalse(state["group"])
+
+    def test_write_list_covers_both_drives_profiles(self):
+        keys = {(w["drive"], w["key"]) for w in starts.write_list(["E1S"])}
+        for address in (2, 4):
+            self.assertIn((address, "io.x0"), keys)
+            for key in starts.stops.PROFILE_KEYS:
+                self.assertIn((address, key), keys)
+        self.assertFalse(any(drive == 1 and key in starts.stops.PROFILE_KEYS for drive, key in keys))
+
+    def test_every_case_has_an_assertion(self):
+        self.assertEqual(set(starts.CASES) - set(scenarios.STARTS_ASSERTIONS), set())
+
+
+class AdmissionTest(unittest.TestCase):
+    def test_image_wait_at_or_below_the_smallest_delay_is_admitted(self):
+        case = starts.CASES["E1S"]
+        for wait in (100, 200):
+            live = VersionLive(wait)
+            self.assertEqual(starts.enable_wait_admission(live, case), wait)
+            self.assertEqual(live.calls, ["version"])
+
+    def test_longer_or_missing_wait_refuses_before_any_write(self):
+        case = starts.CASES["E1S"]
+        for wait in (201, 1000, None, "200"):
+            with self.subTest(wait=wait):
+                live = VersionLive(wait)
+                with self.assertRaises(probe.BenchError):
+                    starts.enable_wait_admission(live, case)
+                self.assertEqual(live.calls, ["version"])
+        narrowed = dict(case, delays_s=(0.5, 0.6))
+        self.assertEqual(starts.enable_wait_admission(VersionLive(500), narrowed), 500)
+        with self.assertRaises(probe.BenchError):
+            starts.enable_wait_admission(VersionLive(501), narrowed)
+
+
+class TableTest(unittest.TestCase):
+    def test_brackets_per_drive_and_variant(self):
+        trials = [trial(1, 2, "released", 0.3, "ignored", 299_000, 301_000),
+                  trial(2, 2, "released", 0.6, "ignored", 598_000, 602_000),
+                  trial(3, 2, "released", 0.7, "moved", 699_000, 701_500),
+                  trial(4, 2, "released", 0.9, "moved", 898_000, 902_000),
+                  trial(5, 4, "enabled", 0.2, "moved", 199_000, 201_000),
+                  trial(6, 4, "enabled", 0.4, "other", 399_000, 401_000, outcome="indeterminate")]
+        table = starts.enable_wait_table(trials)
+        row = table["2 released"]
+        self.assertEqual((row["latest_ignored_ms"], row["earliest_moved_ms"]), (598.0, 701.5))
+        self.assertTrue(row["ordered"])
+        self.assertEqual(row["trials"][2]["after_ack_ms"], [699.0, 701.5])
+        enabled = table["4 enabled"]
+        self.assertEqual((enabled["latest_ignored_ms"], enabled["earliest_moved_ms"], enabled["other"]), (None, 201.0, 1))
+        self.assertTrue(enabled["ordered"])
+
+    def test_refused_or_untimed_trials_do_not_bound_the_threshold(self):
+        trials = [trial(1, 2, "released", 0.2, "ignored", refused="arm refused enable_settling"),
+                  trial(2, 2, "released", 0.3, "moved", 299_000, 301_000, refused="trigger refused")]
+        row = starts.enable_wait_table(trials)["2 released"]
+        self.assertEqual((row["latest_ignored_ms"], row["earliest_moved_ms"], row["other"]), (None, None, 2))
+
+    def test_overlap_is_not_ordered(self):
+        trials = [trial(1, 4, "released", 0.6, "ignored", 640_000, 650_000),
+                  trial(2, 4, "released", 0.5, "moved", 500_000, 520_000)]
+        self.assertFalse(starts.enable_wait_table(trials)["4 released"]["ordered"])
+
+
+class VerdictTest(unittest.TestCase):
+    LEVELS = ["controller-timestamped", "drive-reported"]
+
+    def verdicts(self, trials, stopped_early=None):
+        detail = {"trials": trials, "table": starts.enable_wait_table(trials)}
+        return starts.enable_wait_verdicts(detail, self.LEVELS, stopped_early)
+
+    def test_report_only_pass(self):
+        v = self.verdicts([trial(1, 2, "released", 0.3, "ignored", 299_000, 301_000),
+                           trial(2, 2, "released", 0.9, "moved", 899_000, 901_000)])
+        self.assertEqual(v["controller-timestamped"][0], "PASS")
+        self.assertEqual(v["drive-reported"][0], "PASS")
+        self.assertIn("2 released (299.0, 901.0] ms", v["drive-reported"][1])
+
+    def test_not_run_fail_and_indeterminate(self):
+        self.assertEqual(starts.enable_wait_verdicts({}, self.LEVELS, None)["drive-reported"][0], "NOT RUN")
+        for bad in ({"outcome": "second_start"}, {"outcome": "unattributed_motion"}, {"outcome": "drive_fault"},
+                    {"continued_motion": [2]}):
+            with self.subTest(bad=bad):
+                t = trial(1, 2, "released", 0.5, "other", 499_000, 501_000, **bad)
+                self.assertEqual(self.verdicts([t])["drive-reported"][0], "FAIL")
+        refused = self.verdicts([trial(1, 2, "released", 0.5, "other", refused="arm refused enable_settling")])
+        self.assertEqual(refused["controller-timestamped"][0], "indeterminate")
+        open_ = self.verdicts([trial(1, 2, "released", 0.5, "other", 499_000, 501_000, outcome="indeterminate")])
+        self.assertEqual(open_["controller-timestamped"][0], "PASS")
+        self.assertEqual(open_["drive-reported"][0], "indeterminate")
+        overlap = self.verdicts([trial(1, 4, "released", 0.6, "ignored", 640_000, 650_000),
+                                 trial(2, 4, "released", 0.5, "moved", 500_000, 520_000)])
+        self.assertEqual(overlap["drive-reported"][0], "indeterminate")
+        early = self.verdicts([trial(1, 2, "released", 0.9, "moved", 899_000, 901_000)], "stopped after trial 1")
+        self.assertEqual(early["drive-reported"], ("indeterminate", "stopped after trial 1"))
+
+    def test_case_verdicts_routes_the_case(self):
+        trials = [trial(1, 2, "released", 0.9, "moved", 899_000, 901_000)]
+        v = starts.case_verdicts("E1S", {"trials": trials, "table": starts.enable_wait_table(trials)}, None)
+        self.assertEqual(set(v), set(self.LEVELS))
+        self.assertEqual(v["drive-reported"][0], "PASS")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -83,6 +83,18 @@ START_EFFECT = "position-start"
 # the trigger output is off. Every other drive keeps the ordinary rows. A drive
 # running a record keeps L3 with effect "selection" (a session member).
 SELECT_EFFECT = "pt-selection"
+# Wired bench 16 F3: a named *failed-stop member* is the drive that still moves
+# after its explicit stop failed unconfirmed (prompt 16 step 5 eligibility,
+# ``failed_stop_eligible``) with no operation pending: the HW-14 creep. The
+# failed stop leaves an axis conflict, so its `io read` is refused; its I/O
+# words come from its last checked `io read` before the move, as for row L3.
+# Admitted (row S) only for that drive, only an input-stop function (5 or 6) at
+# polarity 0 on the switched terminal, only while it still runs, and only when
+# every operation the console admitted from that io read to the first interlock
+# read is recorded: reads and the case's own motion before the failed stop
+# (``between``), reads only after it (``after``). Every other drive keeps the
+# ordinary rows.
+FAILED_STOP_EFFECT = "failed-stop-input-stop"
 # Outputs that may stay on while another selector or the trigger is switched
 # (wired bench 13): the PIN layout's selector outputs only, never the trigger's,
 # and only while no participant holds a start function (7-13) on a terminal one
@@ -465,6 +477,45 @@ def _session_facts(facts: dict, reads: dict, now_us, extra_ms: float, named: dic
     return facts
 
 
+def failed_stop_eligible(terminal: dict, address: int) -> bool:
+    """Prompt 16 step 5 from the result alone: an explicit, non-group ACTION stop
+    on this address that FAILED with execution UNKNOWN or ACKNOWLEDGED,
+    completion NOT_OBSERVED and accepted TX. The application also needs the
+    held conflict, the selected target and the tuple; it decides before TX."""
+    if not isinstance(terminal, dict):
+        return False
+    write = terminal.get("write_evidence") or {}
+    return (terminal.get("action_kind") == "stop" and terminal.get("address") == address and terminal.get("ok") is False and
+            terminal.get("state") == "failed" and terminal.get("execution") in ("unknown", "acknowledged") and
+            terminal.get("completion") == "not_observed" and bool(write.get("tx_accepted")) and not terminal.get("group"))
+
+
+def failed_stop_problem(named: dict) -> str | None:
+    """Why a named failed-stop member (wired bench 16 F3) cannot be admitted, or
+    None: its recorded stop must be eligible and be the named operation, its
+    pre-start io read must reach that stop through reads and the case's motion
+    only (``named_io_problem``), and ``after`` must record every operation from
+    the stop to the first interlock read (``interlock_first_id``) as a read."""
+    stop, stop_id, address = named.get("failed_stop"), named.get("operation_id"), named.get("address")
+    if not failed_stop_eligible(stop, address):
+        return "recorded stop %s is not an eligible failed stop on drive %s" % (stop_id, address)
+    if type(stop_id) is not int or stop.get("operation_id") != stop_id:
+        return "recorded stop %s is not the named operation %s" % (stop.get("operation_id"), stop_id)
+    problem = named_io_problem(named)
+    if problem:
+        return problem
+    first, after = named.get("interlock_first_id"), named.get("after")
+    if type(first) is not int or not first > stop_id:
+        return "first interlock read %s is not after the failed stop %s" % (first, stop_id)
+    if not isinstance(after, list) or [a.get("operation_id") for a in after] != list(range(stop_id + 1, first)):
+        return "operations between the failed stop %s and the interlock read %s are not all recorded" % (stop_id, first)
+    other = next((a for a in after if not ((a.get("command") in BETWEEN_READS and not a.get("motion")) or
+                                            (a.get("command") == "io" and a.get("read") is True))), None)
+    if other is not None:
+        return "an operation other than a read came after the failed stop: %s" % other
+    return None
+
+
 def _named_mismatch(named: dict, output: str, terminal: str, function: int, polarity: int, pending) -> str | None:
     """First difference between a named running member and the fresh reads, or None."""
     if named.get("output") != output:
@@ -494,7 +545,8 @@ def _named_mismatch(named: dict, output: str, terminal: str, function: int, pola
 
 def decide_participant(facts: dict, output: str, *, max_age_ms: float = MAX_AGE_MS,
                        named: dict | None = None, pending=()) -> dict:
-    """First matching row L1-L7 for one participant (prompt 04 truth table)."""
+    """First matching row for one participant: L1-L7 (prompt 04 truth table) and
+    the named start (M), selection (P) and failed-stop (S) members."""
     terminal = FIXTURE["outputs"][output]
     index = TERMINALS.index(terminal)
 
@@ -545,7 +597,26 @@ def decide_participant(facts: dict, output: str, *, max_age_ms: float = MAX_AGE_
             return decision("L4", False, "the PT trigger output is not known off")
         return decision("P", True, "named selection member, PIN function %d, trigger %d with its output off" % (
             function, facts["functions"][TERMINALS.index(trigger)]))
-    if facts.get("io_source"):
+    if named is not None and named.get("effect") == FAILED_STOP_EFFECT and named.get("address") == facts.get("address"):
+        # Wired bench 16 F3: the creep after a failed stop, no operation pending.
+        if named.get("output") != output or named.get("terminal") != terminal:
+            return decision("L4", False, "named failed-stop member on %s/%s, switched %s/%s" % (
+                named.get("output"), named.get("terminal"), output, terminal))
+        if (named.get("function") not in EFFECTS["stop"] or function != named["function"] or polarity != 0 or
+                named.get("polarity") != 0):
+            return decision("L4", False, "named failed-stop member reads function %d polarity %d, named %s polarity %s "
+                            "(an input stop 5 or 6 at polarity 0)" % (function, polarity, named.get("function"),
+                                                                     named.get("polarity")))
+        problem = failed_stop_problem(named)
+        if problem:
+            return decision("L4", False, "named failed-stop member: " + problem)
+        if any(p.get("address") == facts.get("address") for p in pending):
+            return decision("L4", False, "named failed-stop member has a pending operation")
+        if facts["running"]:
+            return decision("S", True, "named failed-stop member, input stop %d, running after failed stop %s with no "
+                            "pending operation (pre-start io read)" % (function, named["operation_id"]))
+        # Stopped meanwhile: the ordinary rows decide.
+    elif facts.get("io_source"):
         # Wired bench 07: the member's own pending operation reserves the axis.
         if named is None or named.get("address") != facts.get("address"):
             return decision("L4", False, "pre-start io words admitted only for a named member")
@@ -642,6 +713,31 @@ def pending_operations(console) -> list:
     return out
 
 
+def session_checks_missing(console, scenario: dict) -> str | None:
+    """Why the interlock may not compute the session checks now, or None.
+
+    ``check_declarations`` and ``check_input_agreement`` run lazily only on an
+    idle bus. While an accepted operation is pending, or a named member's own
+    motion reserves its axis, their reads are refused (``busy`` or
+    ``axis_conflict``) and the ON would be refused for a misleading reason
+    (9 December ``v01_r3``). Callers that pulse during motion compute both into
+    the scenario first. Sends nothing."""
+    missing = [name for name in ("declarations", "input_agreement") if scenario.get(name) is None]
+    if not missing:
+        return None
+    pending = pending_operations(console)
+    moving = [m for m in scenario.get("running_members") or [] if m.get("effect") not in (START_EFFECT, SELECT_EFFECT)]
+    if pending:
+        cause = "operation %s on drive %s is pending" % (pending[0]["operation_id"], pending[0]["address"])
+    elif moving:
+        cause = "named member drive %s has effect %s" % (moving[0].get("address"), moving[0].get("effect"))
+    else:
+        return None
+    return ("session checks %s not computed before the guarded motion (%s); their reads would be refused. "
+            "Run check_declarations and check_input_agreement into the scenario before the motion"
+            % (" and ".join(missing), cause))
+
+
 def _bench_view(reply: dict) -> dict:
     return {"now_us": reply.get("now_us"),
             "outputs": {o.get("name"): {k: o.get(k) for k in ("active", "ons", "on_us", "off_us", "hold_ms", "off_reason")}
@@ -656,7 +752,9 @@ def interlock(console, output: str, scenario: dict, *, timeout_s=5.0) -> dict:
     declares connected on the switched terminal, then one ``bench`` view
     (controller time, outputs). Declaration agreement and the session's
     input agreement (``check_input_agreement``, run once and kept in
-    ``scenario``) must pass; an output already on refuses. ``scenario``
+    ``scenario``) must pass; a missing one runs here only on an idle bus, else
+    the ON is refused (``refusal`` ``session_checks_missing``, row L1, nothing
+    sent). An output already on refuses. ``scenario``
     supplies ``max_age_ms`` (default 300) and ``running_members``; the
     decision entry is returned, never cached. ``read_last`` (an address)
     reads that participant last, so its state sample is the newest before the
@@ -671,6 +769,10 @@ def interlock(console, output: str, scenario: dict, *, timeout_s=5.0) -> dict:
     named = members[0] if len(members) == 1 else (members or None)
     entry = {"output": output, "terminal": terminal, "max_age_ms": max_age_ms, "named": named,
              "decision": "refuse", "row": None, "reason": None, "reads": {}}
+    missing = session_checks_missing(console, scenario)
+    if missing:
+        entry.update(row="L1", refusal="session_checks_missing", reason=missing)
+        return entry
     declarations = scenario.get("declarations")
     if declarations is None:
         declarations = scenario["declarations"] = check_declarations(console, timeout_s=timeout_s)
@@ -749,6 +851,8 @@ def interlock(console, output: str, scenario: dict, *, timeout_s=5.0) -> dict:
     for member in members:
         if member.get("effect") == SELECT_EFFECT:
             member["trigger_off"] = trigger is not None and trigger not in active
+        if member.get("effect") == FAILED_STOP_EFFECT:  # Closes its ``after`` record (failed_stop_problem).
+            member["interlock_first_id"] = (ordering["operation_ids"] or [None])[0]
     result = isolation_decision(output, facts, max_age_ms=max_age_ms, named=named, pending=pending)
     entry.update(decision=result["decision"], row=result["row"], reason=result["reason"],
                  address=result["address"], participants=result["participants"])
@@ -801,8 +905,10 @@ def interlock_ordering(participants, reads: dict, sent: list, drv: dict, named: 
     if not drv.get("ok") or (ids and drv.get("operation_id") != ids[-1]):
         problems.append("latest admitted operation %s, last interlock read %s" % (drv.get("operation_id"),
                                                                                   ids[-1] if ids else None))
-    # A named start (wired bench 09) or selection member (13) runs nothing: the owner must be idle.
-    if not [m for m in _members(named) if m.get("effect") not in (START_EFFECT, SELECT_EFFECT)] and drv.get("pending"):
+    # A named start (wired bench 09), selection (13) or failed-stop member (16)
+    # runs no operation: the owner must be idle.
+    idle = (START_EFFECT, SELECT_EFFECT, FAILED_STOP_EFFECT)
+    if not [m for m in _members(named) if m.get("effect") not in idle] and drv.get("pending"):
         problems.append("owner reports %s pending requests" % drv.get("pending"))
     return {"operation_ids": ids, "drv_operation_id": drv.get("operation_id"), "drv_pending": drv.get("pending"),
             "sent": sent, "problems": problems}

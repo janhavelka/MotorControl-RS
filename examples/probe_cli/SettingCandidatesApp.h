@@ -7,7 +7,8 @@
 // or the application restarts (RAM only). A host recovery or `useaddr` does not
 // replace it, so the source of a D7 exact restore and the base of the percent
 // rows stay the state before this session's first write. Later reads never
-// replace a pin; restore a drive before working on another one.
+// replace a pin; restore a drive before working on another one. A drive whose
+// read found no free slot has no pin, and its changes refuse `pin_required`.
 //
 // Decision for one `control set` / `tuning GROUP set` field: its row first,
 // then the D7 exact restore when the value equals the pinned word. Requests
@@ -99,6 +100,9 @@ App::CandidateDecision decideCandidate(const App& a, const ESS::DriverRequest& r
         d.listed = matched;
         break;
     }
+    // Every admitted change needs a pinned restoration route: a read that found
+    // every pin slot of its group taken keeps no pin (wired bench 15 audit F7).
+    if (matched && !d.pin) { d.reason = "pin_required"; return d; }
     if (matched) { d.admitted = true; d.rule = d.listed ? "listed_current" : "row"; return d; }
     // D7: write back the pinned word of the same drive, whatever its range,
     // except where this application keeps an opt-in or a mode restriction:

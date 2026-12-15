@@ -488,11 +488,17 @@ Probe::QualificationReply persistenceNodeWork(App& a, const Probe::NodeCommand& 
     Probe::NodeRestore restore;
     restore.target = target; restore.word = record.word; restore.previous = b.beforeConfig.raw.customNode;
     restore.source = record.source; restore.snapshotOperationId = b.beforeConfig.operationId; restore.attempted = true;
-    v.restore = restore; v.error = "none"; v.operationId = a.nextOperationId;
+    const Probe::NodeRestore previous = v.restore; // submitNodeFrame builds the frame from v.restore.
+    v.restore = restore;
     s.deadlineUs = now + 2 * REQUEST_US; s.phase = 1;
     const auto admitted = submitNodeFrame(a, true, now);
-    if (admitted != Probe::Action::OK) { v.restore.attempted = false; s.phase = 0; return Probe::QualificationReply(admitted); }
-    v.pending = true; ++a.nextOperationId;
+    if (admitted != Probe::Action::OK) {
+        // Nothing was sent: the previous attempt's view stays inspectable (audit A2-F14).
+        v.restore = previous; s.phase = 0; return Probe::QualificationReply(admitted);
+    }
+    v.error = "none"; v.operationId = a.nextOperationId++;
+    v.writeEvidence = ESS::ActionEvidence(); v.readEvidence = ESS::ActionEvidence(); // This attempt's evidence only.
+    v.pending = true;
     return Probe::QualificationReply(Probe::Action::OK);
 }
 Probe::QualificationReply persistenceNodeCommand(void*, const Probe::NodeCommand& c, Probe::NodeView& out) {

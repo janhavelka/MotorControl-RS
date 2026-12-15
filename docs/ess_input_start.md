@@ -18,7 +18,7 @@ Wired bench 13 added stored PT records started by function 12: see
 | Console | `arm`, `disarm` (protocol 3) | The delivered interface for every function above |
 | Harness | `scripts/bench_probe.py` `arm-position`, `arm-segment`, `arm-trigger`, `arm-inspect`, `disarm`; `scripts/bench_scenarios.py --scenario input-start`, `pt-segments` | Reply validators; scenarios on run folders |
 | Speed input and JOG (8, 9, 10) | `arm velocity xN` | Stored JOG words from a fresh `velocity read`, speed within the input velocity limit; the level lasts the trigger width (wired bench 14) |
-| PV records (13) | `arm pv xN RECORD pin3\|pv2-deadman\|pv-pt-mix` | A named selector layout, a fresh `segment speed N read` and `0x0051`; level mode ends with the trigger, edge mode only with a stop (wired bench 14) |
+| PV records (13) | `arm pv xN RECORD pin3\|pv2-deadman\|pv-pt-mix [group]` | A named selector layout, a fresh `segment speed N read [ADDRESS]` and `0x0051` per drive; level mode ends with the trigger, edge mode only with a stop (wired bench 14); `group` on every declared member (F5) |
 | Home (11) staging | `arm home` | Refused before any traffic with `unsupported` |
 
 The core is framework-independent: no clock, I/O or heap. It yields only the
@@ -41,7 +41,8 @@ and samples. It never yields a write, a retrigger or a retry.
 `arm position xN relative STEPS RPM [group] [poll-ms 20..500] [window-ms 100..30000]`,
 `arm position xN absolute TARGET RPM ...` (selected axis only) and
 `arm position xN absolute-by STEPS RPM [group] ...` (each armed drive's target
-is its fresh position plus `STEPS`). The console builds one `MoveRequest` per
+is its fresh position plus `STEPS`; a sum outside signed 64 bits refuses
+`target_out_of_range` before any frame). The console builds one `MoveRequest` per
 member, the type `submitGroupMoves` takes. Firmware calls the same route through
 `inputStartSession` (standalone 18) with an `InputStartCommand`; the console
 is one caller of it. The older `armInputStart` declarations were never defined
@@ -63,7 +64,10 @@ Before any frame, for the selected axis or every declared group member:
   relation, stop/release inputs, limits), and for absolute targets the native
   absolute admission (`absoluteMoveReady`);
 - a bench port with an output mapped to the terminal (`wiring`
-  `bench_outputs`), that output off, and the board fixture table applied.
+  `bench_outputs`), that output off, and the board fixture table applied. One
+  of the mapped outputs must be a MOSFET, the only output `arm trigger` takes;
+  a terminal reached only through a relay refuses `no_mosfet_for_terminal`
+  before staging (every arm kind).
 
 Then each drive's five `0x0021` words are written and read back with no start
 word and no `0x0020` write: the selected axis through `stagePositionMove`, group
@@ -181,8 +185,11 @@ The core context (`prepareInputStart`) arms 8-10 as `VELOCITY_RUN`, like 13;
 a velocity run is never reported finite. At the trigger the member row needs
 the function and polarity unchanged and the read the arm used still the
 latest; outputs already on are admitted under the PT rules (held selectors, a
-dead-man stop on a terminal with no start function). The group form is not
-delivered.
+dead-man stop on a terminal with no start function). `arm pv ... group` arms
+every declared member on one record with the group PT arm's member facts
+(`driver read ADDRESS`, `segment speed N read ADDRESS`, member FINITE_MOVE
+records); each member runs its own stored speed. A group velocity arm (8-10)
+is refused `velocity_group_unsupported`: the JOG words have no per-member read.
 
 Measured on drive 1, 19 November 2026 (`0x4EEA`/`0x0029`, 1000 ms trigger,
 `0x001D` +60 then -60): JOG+ on X0 moved +996 and +998 (J0, no dead-man) and
@@ -335,7 +342,19 @@ function 7 stays an explicit `io set xN none` on a stopped drive. The view
 reports the source (`active`, `hold_elapsed`, `quiesced_by_stop`,
 `quiesced_by_disarm`, `quiesced_by_cancel`, `off_requested`, `port_failed`),
 the latest stop ID and result and the terminal's assignment as separate fields.
-A port that cannot quiesce keeps `active`; nothing claims prevention.
+A port that cannot quiesce keeps `active`; nothing claims prevention. Only an
+OFF that returns OK with a port view showing the output off counts as the
+quiesce. A failed `SHOW` is no evidence: the OFF is still sent, and no release
+or aux1 loss is recorded from that view (debug-ring overwrites still degrade
+the observation). An arm commits from the ready `SHOW` its preflight checked
+and takes no second one; a position arm leaves staging only after a ready view
+shows no edge. Any ON that does not return OK with a ready view showing the
+output on is an uncertain attempt, also when its view shows the output on: the
+session ends `trigger_port_failed` with source `port_failed` (a confirmed OFF
+records `off_us` only), never pulses again, and expires every member's cached
+state and position reference, as a pulse does. Neither the failed call nor the
+output going off proves that no edge reached the drives or that an
+edge-started PV run stopped; the next admission reads fresh state.
 
 Cancellation, the armed-window deadline and a second start during the hold turn
 the owned output off; the hold timer is the backstop.

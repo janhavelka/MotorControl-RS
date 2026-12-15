@@ -63,6 +63,9 @@ STATES = {
     "BASE": {"x0": {1: 1, 2: 1, 4: 1}, "x3": {1: 0, 2: 0, 4: 0}, "mode": {1: 0, 2: 0, 4: 0}, "y0": 0, "group": False,
              "members": []},
     "NC-Y4": {"x0": {1: 0, 2: 0, 4: 1}, "x3": {1: 0, 2: 0, 4: 0}, "mode": {}, "y0": 4, "group": False, "members": []},
+    # Wired bench 19 E1: drive 2 alone starts on X0 (mosfet1 also reaches X0 of 1 and 4).
+    "NA2-rel": {"x0": {1: 0, 2: 7, 4: 0}, "x3": {1: 0, 2: 0, 4: 0}, "mode": {2: 0}, "y0": 2, "group": False,
+                "members": [2]},
 }
 # Facts stated for every state write and its restoration (scenario record).
 ASSIGN_FACTS = {"x0": ["triggers-inhibited"], "x3": ["triggers-inhibited", "protection-removal"]}
@@ -77,6 +80,9 @@ CASES = {
                levels=["controller-timestamped", "drive-reported"]),
     "A3": dict(family="single", state="NA-rel", kind="width", steps=200, widths=(5, 10, 12, 15, 20, 30, 50, 200),
                runs=3, levels=["controller-timestamped", "drive-reported"]),
+    # Wired bench 09 left 5-10 ms open (10 ms 3/3, 5 ms 0/3): A3's route, a fixed 10 pulses per width.
+    "A3n": dict(family="single", state="NA-rel", kind="width", steps=200, widths=(6, 7, 8, 9), runs=10,
+                levels=["controller-timestamped", "drive-reported"]),
     "A4": dict(family="single", state="NA-rel", kind="held", form="relative", steps=500, width_ms=2000, runs=1,
                levels=["controller-timestamped", "drive-reported"]),
     "A5": dict(family="single", state="NA-abs", kind="held", form="absolute", steps=1000, width_ms=2000, runs=1,
@@ -99,6 +105,12 @@ CASES = {
                 levels=["drive-reported"]),
     "A11": dict(family="single", state="NA-rel", kind="fixed-length", steps=300, rpm=30, duration_ms=1000,
                 width_ms=50, at_s=0.3, runs=3, levels=["drive-reported"]),
+    # A11 again with the ON as early as the interlock allows (about 0.5 s in, after the
+    # RUNNING witness) and +100 staged: at 60 rpm and subdivision 1000 the positioning
+    # (about 0.2 s) can end before the run's timed stop at 1000 ms. In A11 that stop
+    # came 182-202 ms after the ON, during the positioning (wired bench 09).
+    "A11e": dict(family="single", state="NA-rel", kind="fixed-length", steps=100, rpm=30, duration_ms=1000,
+                 width_ms=50, at_s=0.0, runs=3, levels=["drive-reported"]),
     # Review A2-F8: a serial stop recorded while armed concludes the session.
     "A12": dict(family="single", state="NA-abs", kind="armed-stop", steps=1000, width_ms=50, runs=1,
                 levels=["sent", "drive-reported"]),
@@ -107,6 +119,9 @@ CASES = {
                 levels=["sent", "drive-reported"]),
     "B1": dict(family="shared", state="NB", kind="group-start", steps=2000, width_ms=50, runs=50,
                levels=["controller-timestamped", "drive-reported"]),
+    # B1 at the shortest sample interval with three armed members (wired bench 09 did not run it).
+    "B1p": dict(family="shared", state="NB", kind="group-start", steps=2000, width_ms=50, runs=10, poll_ms=20,
+                levels=["controller-timestamped", "drive-reported"]),
     "B2": dict(family="shared", state="NB", kind="group-stop", steps=3000, width_ms=50, runs=5,
                policies=("normal", "fast"), stop_at_s=1.0, levels=["drive-reported"]),
     # Diagnostic (wired bench 09, B2 on image C: drives 1 and 2 still reported a
@@ -146,6 +161,14 @@ CASES = {
     # against their target on each drive, to separate a drive positioning or
     # feedback offset from the input start (B1 endpoints differed by 1-2).
     "E1": dict(family="interrupt", state="NC", kind="serial-endpoint", steps=2000, runs=6, levels=["drive-reported"]),
+    # Wired bench 19 E1 (HW-15), on a measurement image only (MOTORCONTROLRS_ENABLE_WAIT_MS
+    # at or below the smallest delay): input-started relative moves at each delay after
+    # the enable ACK, per drive, after a release and as an enable to an enabled drive.
+    # Its own ID: E1 above is wired bench 09's serial-endpoint diagnostic.
+    "E1S": dict(family="single", state="NA2-rel", states=("NA2-rel", "NA-rel"), kind="enable-wait", steps=500,
+                width_ms=50, drives=(2, 4), variants=("released", "enabled"),
+                delays_s=(0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), runs=1,
+                levels=["controller-timestamped", "drive-reported"]),
 }
 FAMILIES = {"input-start-single": "single", "input-start-shared": "shared", "position-interrupt": "interrupt"}
 
@@ -184,7 +207,7 @@ def write_list(cases: list) -> list:
                 if address in state["mode"]:
                     add(address, "drive.position-mode", state["mode"][address])
             add(OWNER, "io.y0", state["y0"])
-        moving = DRIVES if case["family"] == "shared" or case["kind"] == "serial-endpoint" else [OWNER]
+        moving = case.get("drives") or (DRIVES if case["family"] == "shared" or case["kind"] == "serial-endpoint" else [OWNER])
         for address in moving:
             for key in stops.PROFILE_KEYS:
                 add(address, key, None)
@@ -1317,6 +1340,46 @@ def run_disarm_inhibit(live, case):
     return out
 
 
+def fixed_length_analysis(trial: dict, steps: int, rpm: int) -> dict:
+    """A11/A11e: the p29 method 1 length from drive-reported samples.
+
+    The edge position lies between the last sample before the ON and the first
+    sample after it whose speed word exceeds the velocity run's ``rpm`` (the
+    drive has switched to the staged positioning speed by then); the forward
+    run is monotonic. The length is measured only when the drive rests (speed
+    0, two samples at one position) before the velocity route's timed stop
+    (``stop_due_us``); otherwise that stop may have ended the positioning."""
+    on_us = trial.get("on_us")
+    due = (trial.get("terminal") or {}).get("stop_due_us")
+    samples = [s for s in trial.get("samples") or [] if s.get("address") in (None, OWNER)]
+    out = {"steps": steps, "length_bracket": None, "rest_before_stop": False, "consistent": None, "missing": None}
+    if not on_us or type(due) is not int:
+        out["missing"] = "no ON" if not on_us else "no timed stop due time"
+        return out
+    before = [s for s in samples if s["windows"]["feedback"][1] <= on_us]
+    after = [s for s in samples if s["windows"]["feedback"][0] >= on_us]
+    switched = next((s for s in after if 0 < s["speed"] < 0x8000 and s["speed"] > rpm), None)
+    rest = None
+    for first, second in zip(after, after[1:]):
+        if second["windows"]["feedback"][1] >= due:
+            break
+        if not first["speed"] and not second["speed"] and stops.position(first) == stops.position(second):
+            rest = second
+            break
+    out["switched_us"] = switched["windows"]["feedback"] if switched else None
+    out["stop_due_after_on_ms"] = round((due - on_us) / 1000.0, 1)
+    if not before or rest is None:
+        out["missing"] = "no sample before the ON" if not before else \
+            "no rest before the timed stop (due %.1f ms after the ON)" % out["stop_due_after_on_ms"]
+        return out
+    end = stops.position(rest)
+    high = end - stops.position(before[-1])
+    low = end - stops.position(switched) if switched else None
+    out.update(rest_before_stop=True, end=end, length_bracket=[low, high],
+               consistent=(low is None or low <= steps) and steps <= high)
+    return out
+
+
 def run_fixed_length(live, case):
     """A11: function 7 during serial speed mode (p29 method 1)."""
     out = {"trials": []}
@@ -1371,6 +1434,7 @@ def run_fixed_length(live, case):
         trial["final"] = stops.position(reads[OWNER]) if reads[OWNER] else None
         if trial["position_at_edge"] is not None and trial["final"] is not None:
             trial["after_edge"] = trial["final"] - trial["position_at_edge"]
+        trial["length"] = fixed_length_analysis(trial, case["steps"], case["rpm"])
         out["trials"].append(trial)
     return out
 
@@ -1379,12 +1443,12 @@ def run_group_start(live, case):
     trials = []
     for index in range(case["runs"]):
         value = case["steps"] if index % 2 == 0 else -case["steps"]
-        trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True)
+        trial = armed_trial(live, "absolute-by", value, case["width_ms"], group=True, poll_ms=case.get("poll_ms", 50))
         trial["index"] = index + 1
         trials.append(trial)
         if trial.get("continued_motion"):
             raise probe.BenchError("group motion continued after an input start; group stop fast sent; case ended")
-    return {"trials": trials, "summary": summarize_starts(trials)}
+    return {"trials": trials, "summary": summarize_starts(trials), "poll_ms": case.get("poll_ms", 50)}
 
 
 def run_group_stop(live, case):
@@ -1669,18 +1733,192 @@ def run_serial_endpoint(live, case):
     return out
 
 
+# ----------------------------------------------------------------- E1S (wired bench 19 E1, HW-15)
+
+E1S_STATES = {2: "NA2-rel", OWNER: "NA-rel"}
+
+
+def enable_wait_admission(live, case) -> int:
+    """E1S, before any state write: the image's post-enable wait (``version``
+    ``enable_wait_ms``) must not exceed the smallest requested delay; the
+    ordinary 1 s image cannot place a start below 1 s."""
+    reply = live.checked("version")
+    wait = reply.get("enable_wait_ms")
+    smallest = round(min(case["delays_s"]) * 1000)
+    if type(wait) is not int:
+        raise probe.BenchError("E1S: the image reports no enable_wait_ms; build the measurement image "
+                               "(MOTORCONTROLRS_ENABLE_WAIT_MS)")
+    if wait > smallest:
+        raise probe.BenchError("E1S: the image waits %d ms after an enable, longer than the smallest requested delay "
+                               "%d ms; nothing written" % (wait, smallest))
+    return wait
+
+
+def enable_wait_trial(live, address, variant, delay_s, steps, width_ms, wait_ms):
+    """One E1S start: [release,] the fresh reads and the record install, enable,
+    read state, arm a relative move once the image's wait has passed (the arm
+    stages 0x0021/5 again), arm trigger at ``delay_s`` after the enable ACK on
+    the host clock. The ON and the ACK are controller-timestamped; the measured
+    delay is the bracket [ON - ACK latest, ON - ACK earliest]."""
+    trial = {"address": address, "variant": variant, "delay_s": delay_s, "value": steps, "image_wait_ms": wait_ms}
+    if variant == "released":
+        reply = live.call("motor-release", address=address)
+        trial["release"] = {k: reply.get(k) for k in ("ok", "outcome", "completion")}
+        if not reply.get("ok"):
+            raise probe.BenchError("E1S: release of drive %d failed: %s" % (address, reply.get("outcome") or reply.get("result")))
+    # Before the enable: the release clears the input records, so they are installed after it.
+    trial["reference"] = {k: v for k, v in selected_reference(live, address).items() if k != "state"}
+    line_check(live, live.current)
+    view = live.view()
+    offset = view["now_us"] - time.monotonic() * 1e6  # Controller minus host clock.
+    def wait_until(controller_us):
+        pause = (controller_us - offset) / 1e6 - time.monotonic()
+        if pause > 0:
+            time.sleep(pause)
+    reply = live.call("enable", address=address)
+    e = reply.get("write_evidence") or {}
+    trial["enable"] = {"ok": reply.get("ok"), "outcome": reply.get("outcome"), "operation_id": reply.get("operation_id"),
+                       "tx_accepted": e.get("tx_accepted"), "ack_earliest_us": e.get("earliest_us"),
+                       "ack_latest_us": e.get("latest_us")}
+    if not reply.get("ok") or not e.get("latest_us") or not e.get("earliest_us"):
+        raise probe.BenchError("E1S: enable of drive %d without a checked ACK: %s; not replayed" % (
+            address, reply.get("outcome") or reply.get("result")))
+    live.read_state(address)  # The enable expired the cached state.
+    wait_until(e["latest_us"] + wait_ms * 1000 + 5000)
+    session, armed = arm(live, "relative", steps)
+    if session is None:
+        trial["refused"] = "arm %s %s" % (armed.get("result"), armed.get("reason"))
+        return trial
+    trial["session_id"] = session
+    try:
+        if armed["phase"] != "armed":
+            trial["refused"] = "session %s: %s" % (armed["phase"], armed.get("error"))
+            return trial
+        wait_until(e["latest_us"] + delay_s * 1e6)
+        trigger = live.call("arm-trigger", host_args=(str(session), START_OUTPUT, str(width_ms)))
+        trial["trigger"] = {k: trigger.get(k) for k in ("ok", "result", "reason", "refused_address")}
+        decided = wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
+        isolation = decided.get("isolation") or {}
+        trial["isolation"] = {k: isolation.get(k) for k in ("admitted", "row", "reason")}
+        on_us = (decided.get("source") or {}).get("on_us")
+        if not trigger.get("ok") or not isolation.get("admitted") or not on_us:
+            trial["refused"] = "trigger %s %s (%s %s)" % (trigger.get("result"), trigger.get("reason"),
+                                                          isolation.get("row"), isolation.get("reason"))
+            return trial
+        trial["on_us"] = on_us
+        trial["after_ack_us"] = [on_us - e["latest_us"], on_us - e["earliest_us"]]
+        final = wait_phase(live, session, lambda s: s["phase"] == "done", width_ms / 1000.0 + 10.0)
+        live.view()
+        found, _ = live.edges()
+        analysis = start_trial(final, [x for x in found if x["at_us"] >= on_us - 2000000])
+        member = analysis["members"].get(address) or {}
+        trial["outcome"] = member.get("outcome")
+        trial["position_change"] = member.get("position_change")
+        trial["d_us"] = analysis.get("d_us")
+        trial["class"] = {"attributed": "moved", "no_start": "ignored"}.get(member.get("outcome"), "other")
+    finally:
+        trial["finish"] = finish_session(live, session)
+        moving, reads = settle_stopped(live, [address])
+        if moving:
+            trial["continued_motion"] = moving
+        if trial.get("class") == "ignored":
+            # An ignored start left the drive in status 0 until a stop (HW-15, 3 November 2026).
+            trial["reconcile"] = live.call("stop", stop_policy="fast", address=address).get("outcome")
+        trial["after"] = {a: (stops.position(s) if s else None) for a, s in reads.items()}
+    return trial
+
+
+def run_enable_wait(live, case):
+    """E1S: per drive, variant and delay, ``runs`` starts; the relative sign
+    alternates on the drive's net reported change so the shaft stays near its start."""
+    wait = live.record["enable_wait_ms"]
+    trials = []
+    for address in case["drives"]:
+        if live.current != E1S_STATES[address]:
+            enter_state(live, E1S_STATES[address])
+        net = 0
+        for variant in case["variants"]:
+            for delay in case["delays_s"]:
+                for index in range(case["runs"]):
+                    value = case["steps"] if net <= 0 else -case["steps"]
+                    trial = enable_wait_trial(live, address, variant, delay, value, case["width_ms"], wait)
+                    trial["index"] = len(trials) + 1
+                    trials.append(trial)
+                    if type(trial.get("position_change")) is int:
+                        net += trial["position_change"]
+                    if trial.get("continued_motion"):
+                        raise probe.BenchError("motion continued after an E1S start; prepared stop sent; case ended")
+    return {"trials": trials, "image_wait_ms": wait, "table": enable_wait_table(trials)}
+
+
+def enable_wait_table(trials: list) -> dict:
+    """Per drive and variant: each trial's requested and measured delay after the
+    enable ACK and its class; the threshold bracket (latest ignored, earliest
+    moved] in ms. An ignored start bounds it from below by its lower delay, a
+    moved one from above by its upper delay; ``ordered`` is False when they overlap."""
+    out = {}
+    for t in trials:
+        row = out.setdefault("%s %s" % (t["address"], t["variant"]),
+                             {"trials": [], "latest_ignored_ms": None, "earliest_moved_ms": None, "other": 0})
+        bracket = t.get("after_ack_us")
+        cls = t.get("class") if bracket and not t.get("refused") else "other"
+        row["trials"].append({"requested_s": t["delay_s"], "after_ack_ms": bracket and [round(b / 1000.0, 1) for b in bracket],
+                              "class": cls, "outcome": t.get("outcome"), "refused": t.get("refused")})
+        if cls == "ignored":
+            row["latest_ignored_ms"] = max(x for x in (row["latest_ignored_ms"], bracket[0] / 1000.0) if x is not None)
+        elif cls == "moved":
+            row["earliest_moved_ms"] = min(x for x in (row["earliest_moved_ms"], bracket[1] / 1000.0) if x is not None)
+        else:
+            row["other"] += 1
+    for row in out.values():
+        low, high = row["latest_ignored_ms"], row["earliest_moved_ms"]
+        row["ordered"] = low is None or high is None or low < high
+    return out
+
+
+def enable_wait_verdicts(detail, levels, stopped_early):
+    """Report-only: every trial needs its ON and ACK times (controller-timestamped)
+    and an attributed or no-start session result (drive-reported). A second start,
+    unattributed motion, a drive fault or continued motion fails; overlapping
+    ignored and moved delays on one drive leave the bracket indeterminate."""
+    trials = detail.get("trials") or []
+    if not trials:
+        return {lv: ("NOT RUN", stopped_early or "no trial") for lv in levels}
+    fails = ["trial %s drive %s: %s" % (t.get("index"), t["address"], t.get("outcome") or "continued motion")
+             for t in trials if t.get("continued_motion") or t.get("outcome") in
+             ("second_start", "unattributed_motion", "drive_fault")]
+    if fails:
+        return {lv: ("FAIL", "; ".join(fails)) for lv in levels}
+    timing = ["trial %s: %s" % (t.get("index"), t.get("refused") or "no ON or ACK time")
+              for t in trials if t.get("refused") or not t.get("after_ack_us")]
+    drive = ["trial %s drive %s: %s" % (t.get("index"), t["address"], t.get("outcome"))
+             for t in trials if not t.get("refused") and t.get("class") not in ("moved", "ignored")]
+    table = detail.get("table") or enable_wait_table(trials)
+    drive += ["drive/variant %s: ignored up to %.1f ms, moved from %.1f ms" % (k, r["latest_ignored_ms"], r["earliest_moved_ms"])
+              for k, r in table.items() if not r["ordered"]]
+    brackets = "; ".join("%s (%s, %s] ms" % (k, r["latest_ignored_ms"], r["earliest_moved_ms"]) for k, r in sorted(table.items()))
+    out = {"controller-timestamped": ("indeterminate", "; ".join(timing)) if timing else ("PASS", "recorded: " + brackets),
+           "drive-reported": ("indeterminate", "; ".join(timing + drive)) if timing or drive else
+           ("PASS", "recorded (report only): " + brackets)}
+    if stopped_early:
+        out = {lv: (v if v != "PASS" else "indeterminate", r if v != "PASS" else stopped_early) for lv, (v, r) in out.items()}
+    return {lv: out[lv] for lv in levels}
+
+
 RUNNERS = {"restore-only": lambda live, case: {"note": "no motion; the run's restoration restores the profile words"},
            "regression": run_regression, "serial-endpoint": run_serial_endpoint, "start": run_start, "width": run_width, "held": run_held, "serial-stop": run_serial_stop,
            "input-stop": run_input_stop, "held-stop": run_held_stop, "disarm": run_disarm, "armed-stop": run_armed_stop, "armed-stop-race": run_armed_stop,
            "disarm-inhibit": run_disarm_inhibit, "fixed-length": run_fixed_length, "group-start": run_group_start,
            "group-stop": run_group_stop, "group-input-stop": lambda live, case: run_input_stop(live, case, group=True),
-           "interrupt": run_interrupt}
+           "interrupt": run_interrupt, "enable-wait": run_enable_wait}
 
 
 def run_case(live, cid):
     case = dict(CASES[cid])
     if getattr(live.args, "repetitions", None):
         case["runs"] = live.args.repetitions  # A pilot or a shortened rerun; recorded in the scenario bounds.
+    if case["kind"] == "enable-wait":
+        live.record["enable_wait_ms"] = enable_wait_admission(live, case)  # Before any state write.
     if live.current != case_states(case)[0]:
         enter_state(live, case_states(case)[0])
     detail = RUNNERS[case["kind"]](live, case)
@@ -1810,6 +2048,48 @@ def interrupt_expectation(case, detail, trials, levels, stopped_early):
     return {level: (verdict("sent" if level == "sent" else "drive"), reason) for level in levels}
 
 
+def poll_spacing(summary: dict, poll_ms: int) -> str:
+    """B1p: the session's achieved sample spacing per member (median of the
+    per-trial medians, and the largest per-trial maximum) and the late and
+    lost sample counts, against the requested ``poll_ms``. Reported, not judged."""
+    parts = []
+    for address, m in sorted((summary.get("members") or {}).items()):
+        median = ((m.get("spacing_ms") or {}).get("median") or {}).get("median")
+        largest = ((m.get("spacing_ms") or {}).get("max") or {}).get("max")
+        parts.append("drive %s %s/%s ms, late %s, lost %s" % (address, median, largest, m.get("late_samples"),
+                                                              m.get("lost_samples")))
+    return "poll-ms %d, achieved spacing median/max per member: %s" % (poll_ms, "; ".join(parts) or "none")
+
+
+def fixed_length_verdict(trials: list, steps: int) -> dict:
+    """A11/A11e drive-reported: PASS when every trial rested before the timed
+    stop with the staged length inside its bracket; FAIL on continued motion or
+    a bracket that excludes it; indeterminate when a pulse is missing or the
+    timed stop came first (the length is then not measured)."""
+    fails, open_, brackets = [], [], []
+    for t in trials:
+        n = t.get("index")
+        if t.get("continued_motion"):
+            fails.append("trial %s: motion continued; prepared stop sent" % n)
+        if t.get("refused") or t.get("interlock_refused"):
+            open_.append("trial %s: %s" % (n, t.get("interlock_refused") or "velocity refused"))
+            continue
+        length = t.get("length") or {}
+        if not length.get("rest_before_stop"):
+            open_.append("trial %s: %s" % (n, length.get("missing") or "no length analysis"))
+        elif not length.get("consistent"):
+            fails.append("trial %s: travel from the edge %s excludes the staged %+d" % (n, length["length_bracket"], steps))
+        else:
+            brackets.append(length["length_bracket"])
+    if fails:
+        return {"drive-reported": ("FAIL", "; ".join(fails + open_))}
+    if open_:
+        return {"drive-reported": ("indeterminate", "length not measured: %s; after-edge travel %s" % (
+            "; ".join(open_), [t.get("after_edge") for t in trials]))}
+    return {"drive-reported": ("PASS", "rested before the timed stop; travel from the edge within %s for the staged %+d"
+                               % (brackets, steps))}
+
+
 def case_verdicts(cid, detail, error, tolerance=0):
     """(level -> verdict, reason) per the prompt 09 case table; ``tolerance``
     (increments) applies to the A1/A2/B1 endpoint only."""
@@ -1826,6 +2106,9 @@ def case_verdicts(cid, detail, error, tolerance=0):
         if len(trials) < runs or error:
             out = {lv: (v if v != "PASS" else "indeterminate", r or "%d of %d trials; %s" % (len(trials), runs, stopped_early))
                    for lv, (v, r) in out.items()}
+        if case.get("poll_ms"):  # B1p: the achieved sample spacing per member beside the verdict.
+            spacing = poll_spacing(detail.get("summary") or {}, case["poll_ms"])
+            out = {lv: (v, "; ".join(x for x in (r, spacing) if x)) for lv, (v, r) in out.items()}
         return {lv: out[lv] for lv in levels}
     if kind == "width":
         table = detail.get("table") or {}
@@ -1837,7 +2120,9 @@ def case_verdicts(cid, detail, error, tolerance=0):
         multiple = [t for t in trials if (t.get("count") or {}).get("starts", 0) > 1]
         if multiple:
             return all_levels("PASS", "recorded; %d pulses gave more than one start" % len(multiple))
-        return all_levels("PASS", "recorded; shortest width with 3/3 single starts from it up: %s ms" % table.get("reliable_floor_ms"))
+        per_width = ", ".join("%s ms %d/%d" % (w, row["single"], row["trials"]) for w, row in (table.get("widths") or {}).items())
+        return all_levels("PASS", "recorded; single starts per width: %s; shortest width with every pulse a single start "
+                                  "from it up: %s ms" % (per_width, table.get("reliable_floor_ms")))
     if kind == "held":
         if not trials or not trials[0].get("analysis"):
             return all_levels("NOT RUN" if not trials else "indeterminate", stopped_early or "no session result")
@@ -1893,7 +2178,7 @@ def case_verdicts(cid, detail, error, tolerance=0):
     if kind == "fixed-length":
         if not trials:
             return all_levels("NOT RUN", stopped_early or "no trial")
-        return all_levels("PASS", "recorded: after-edge travel %s" % [t.get("after_edge") for t in trials])
+        return fixed_length_verdict(trials, case["steps"])
     if kind == "restore-only":
         return all_levels("PASS" if not error else "FAIL", "restoration result in the run record" if not error else stopped_early)
     if kind == "regression":
@@ -1905,6 +2190,8 @@ def case_verdicts(cid, detail, error, tolerance=0):
         ok = bool(reads_ok and moves_ok and group_ok)
         return all_levels("PASS" if ok else "FAIL" if moves or group else "NOT RUN",
                           None if ok else "reads %s, moves %s, group %s" % (bool(reads_ok), moves, group))
+    if kind == "enable-wait":
+        return enable_wait_verdicts(detail, levels, stopped_early)
     if kind == "serial-endpoint":
         if not trials:
             return all_levels("NOT RUN", stopped_early or "no trial")

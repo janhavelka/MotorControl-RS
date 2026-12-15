@@ -64,8 +64,8 @@ acknowledged start.
 
 ## Standalone enable wait
 
-The standalone application holds each address for 1 s from the first service
-that sees accepted enable or alarm-clear bytes. This is the existing host
+The standalone application holds each address for the post-enable wait (1 s
+by default) from the first service that sees accepted enable or alarm-clear bytes. This is the existing host
 policy for HW-15, not a documented drive-ready signal. Alarm clear joined it
 in wired bench 16 (A3, drive 4, `0x4EEA`/`0x0029`, 19 November 2026): the
 drive re-enables itself on `alarm-clear`, and a start acknowledged 0.59 s
@@ -103,6 +103,33 @@ Stops, release and reads remain available. Host reset loses the table, and
 external enables or drive power-up are not observed. This correction does not
 qualify the duration for every drive/mode or close HW-15. See the
 [implementation and verification record](reports/2026-11-15_multi_drive_08_enable_wait_lifetime.md).
+
+The wait is `ApplicationOptions::enableWaitMs`, set once at boot: default 1000,
+accepted 100..2000 ms. `beginApplication` refuses a value outside that range
+before it allocates or installs anything. The maximum keeps the simple
+`moveby`/`moveto` 5 s preparation deadline 3 s beyond the wait. Every route
+above reads the one per-address slot, whose length comes from this option
+(`App::enableWaitUs()`). `version` reports the running value as `enable_wait_ms`.
+A measurement image for wired bench 19 E1 sets it through one build define,
+`MOTORCONTROLRS_ENABLE_WAIT_MS`, read by both the Arduino and the ESP-IDF entry;
+a value outside the range fails the build:
+
+```powershell
+$env:PLATFORMIO_BUILD_FLAGS='-DMOTORCONTROLRS_ENABLE_WAIT_MS=200'
+$env:PLATFORMIO_BUILD_DIR="$PWD\build\pio_e1"
+.\scripts\pio.cmd run -e bench_s3_load_timer
+C:\esp\idf.cmd 5.5.5 -C examples\probe_idf -B C:\esp\build\mcrs_fw_e1 -D MOTORCONTROLRS_ENABLE_WAIT_MS=200 build
+```
+
+Use a separate build folder for the measurement image (the IDF value stays in
+that folder's CMake cache), clear both variables afterwards and flash the
+ordinary image again after the measurement. A shorter
+wait admits starts the drive may ignore; it is for measurement, not ordinary
+use. Native tests: `probe_app_test` (default, range refusal, `version`, slot
+length and boundary), `move_app_test`, `velocity_app_test`, `group_app_test`
+and `input_start_app_test` (each route with the default and another value),
+and `host_app_enable_wait`/`idf_app_enable_wait` (both entries' fixtures built
+with the define at 200).
 
 ## Explicit device position clear
 
