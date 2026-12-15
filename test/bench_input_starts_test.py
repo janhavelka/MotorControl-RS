@@ -154,5 +154,27 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(v["drive-reported"][0], "PASS")
 
 
+class HeadroomTest(unittest.TestCase):
+    def test_trials_refuse_without_headroom(self):
+        class Budget:
+            max_bytes, max_records, exhausted = 64 * 1024 * 1024, 200000, False
+            bytes, records = 62 * 1024 * 1024, 1000  # 2 MiB left: below one trial and the restoration.
+
+        class Live:
+            console = type("Console", (), {"evidence_budget": Budget()})()
+            record = {}
+
+            def __getattr__(self, name):
+                raise AssertionError("traffic before the headroom check: " + name)
+        live = Live()
+        with self.assertRaisesRegex(probe.BenchError, "evidence headroom .*no further trial"):
+            starts.armed_trial(live, "relative", 500, 20)
+        with self.assertRaisesRegex(probe.BenchError, "evidence headroom"):
+            starts.unarmed_pulse(live, "mosfet1", 20, [])
+        self.assertEqual(live.record, {})
+        Budget.bytes = 1024
+        starts.require_headroom(live)  # Enough left.
+
+
 if __name__ == "__main__":
     unittest.main()

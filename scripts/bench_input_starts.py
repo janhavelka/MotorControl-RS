@@ -853,10 +853,28 @@ def settle_stopped(live, members, group=False):
     return moving, reads
 
 
+# Evidence left before each armed trial or unarmed pulse: an input-start trial
+# used up to about 2800 records and 1.8 MB (wired bench 09, 10 December); the
+# margin keeps one trial, the restoration and the ending reads. It stays below
+# the soak's per-case check (bench_switch, 4 MiB and 6000 records), so a soak
+# case admitted by that check is not refused here after its setup reads.
+TRIAL_EVIDENCE_BYTES = 3 * 1024 * 1024
+TRIAL_EVIDENCE_RECORDS = 5000
+
+
+def require_headroom(live):
+    """Refuse the next trial before any traffic unless it and the restoration fit the evidence budget."""
+    problem = probe.headroom_problem(live.console, TRIAL_EVIDENCE_BYTES, TRIAL_EVIDENCE_RECORDS,
+                                     "one trial and the restoration")
+    if problem:
+        raise probe.BenchError(problem + "; no further trial")
+
+
 def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=None, poll_ms=50, settle=True):
     """One armed start: references, arm, line check, firmware trigger, observation
     to done with bench views (aux1 edges), optional hook(live, session_view,
     seconds_since_on, trial) for stops, then settle, release."""
+    require_headroom(live)
     trial = {"form": form, "value": value, "width_ms": width_ms, "group": group}
     trial["reference"] = group_reference(live) if group else selected_reference(live)
     session, armed = arm(live, form, value, group=group, poll_ms=poll_ms)
@@ -946,6 +964,7 @@ def line_rows_check(name, rows):
 
 def unarmed_pulse(live, output, width_ms, named):
     """One deliberate unarmed ON through the D14 interlock (bench_records.bench_on)."""
+    require_headroom(live)
     live.record["running_members"] = named
     try:
         reply = records.bench_on(live.console, output, width_ms, live.record)

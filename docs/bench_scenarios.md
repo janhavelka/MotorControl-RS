@@ -383,7 +383,8 @@ order and `--image-level 08` or later: `input-start-single` (A1-A11, drive 4),
 `--leave-profile` keeps the `0x0021/5` words changed in RAM for a later run of
 the same controller session (a profile stage revokes group members' start-speed
 relation until the controller restarts). Pass `--evidence-mib 64`: three-member
-session views are about 5 kB each.
+session views are about 5 kB each. Each armed trial or unarmed pulse starts only with 3 MiB
+and 5000 records of evidence left; long series also need `--evidence-records 200000`.
 
 Every case starts from a named state (`STATES`): NA-abs, NA-rel, NA-X3, NB,
 NB-X3, NC and NC-Y4. Entry writes only the differing fields through the planned
