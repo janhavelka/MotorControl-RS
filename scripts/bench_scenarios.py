@@ -2425,10 +2425,11 @@ def _outputs_restore(console, live, run, plan, timeout):
         if result['key'] == 'profile.start-speed-relation':
             continue
         if result['key'] == 'home.window':
+            endings = window_values('home', result['ending'])  # One ending per field, not the whole window.
             for key in records.SNAPSHOT_ROUTES['home']['keys']:
                 run.field({'drive': owner, 'key': key, 'index': None},
                           baseline=(records.baseline_field(live.baseline, owner, key) or {}).get('value'),
-                          ending=None if result['ending'] is None else result['ending'],
+                          ending=endings.get(key),
                           restored=result['restored'], uncertain=result['uncertain'], reason=result['reason'],
                           restoration={'window': 'home', 'before': result.get('before'), 'write': result.get('write')})
             continue

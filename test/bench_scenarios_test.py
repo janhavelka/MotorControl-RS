@@ -1289,6 +1289,30 @@ class StopInputsPlanTest(unittest.TestCase):
                           'homing.ramp': 100, 'homing.offset': [0, 0]})
         self.assertEqual(scenarios.window_values('home', None), {})
 
+    def test_outputs_restore_splits_the_home_window(self):
+        # 15 December O7h: each homing field took the whole window as its ending,
+        # so homing.method (baseline 24) read as [24, 120, ...] and failed the session check.
+        words = [24, 120, 60, 100, 0, 0]
+        base = scenarios.window_values('home', words)
+        fields = {}
+
+        class Run:
+            deviations = []
+
+            def field(self, entry, **kw):
+                fields[entry['key']] = kw
+        live = type('Live', (), {'snapshots': {'home': {'operation_id': 3, 'address': 4}}, 'baseline': {}})()
+        console = type('Console', (), {'command': lambda self, *a, **k: {'ok': True}})()
+        result = {'key': 'home.window', 'drive': 4, 'index': None, 'baseline': words, 'ending': words,
+                  'restored': True, 'uncertain': False, 'reason': None}
+        idle = {'running': False, 'raw_speed': 0, 'raw_alarm': 0, 'alarm_flag': False, 'released': False}
+        with patch.object(scenarios, '_state_summary', return_value=idle), \
+                patch.object(scenarios.records, 'restore', return_value=[result]), \
+                patch.object(scenarios.records, 'baseline_field', side_effect=lambda b, a, key: {'value': base[key]}):
+            scenarios._outputs_restore(console, live, Run(), {'steps': [{'key': 'homing.method'}]}, 1.0)
+        self.assertEqual({k: v['ending'] for k, v in fields.items()}, base)
+        self.assertTrue(all(v['ending'] == v['baseline'] for v in fields.values()))
+
     def test_arguments_are_bounded_per_case(self):
         for bad in (['--case', 'S1', '--function', '4'], ['--case', 'S8', '--function', '5'],
                     ['--case', 'S1', '--function', '5', '--leave-profile'], ['--case', 'S7', '--function', '5'],
