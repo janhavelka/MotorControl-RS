@@ -899,7 +899,7 @@ calibrated-torque measurement exists.
   rpm| / rpm/s, 1..2000, EXACT by default), the `ramp-time` fact and the
   console `accel ACC DEC UNIT [ramp-round MODE]`
   ([velocity guide](ess_velocity.md#acceleration-ramp)); native and harness
-  tests. Moves keep native ramp words: `MoveRequest` has no acceleration
+  tests; three runs on drive 2 ([bench](reports/2026-12-16_acceleration_ramp_bench.md)). Moves keep native ramp words: `MoveRequest` has no acceleration
   policy (open, not needed by any current consumer).
 - [ ] Drive 4 after R2 (q05, 16 December 2026): the stuck RUNNING moves at
   subdivision 51200 leave the coordinate the drive uses for absolute targets

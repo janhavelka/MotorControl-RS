@@ -229,7 +229,10 @@ words count against the velocity limits like the stored ones. Move requests
 have no acceleration ramp; their ramp words stay native.
 
 Example: 30 rpm with 70 rpm/s needs 428.57 ms. EXACT refuses it; `ramp-round
-nearest` writes 429. 30 rpm with 30 rpm/s writes 1000.
+nearest` writes 429. 30 rpm with 30 rpm/s writes 1000. On drive 2 three runs
+staged [30, 250, 500], [-60, 600, 857] and, from 180 deg/s with 720 and
+360 deg/s2, [30, 250, 500]; drive-reported ramp fits were 0.25, 0.59 and
+0.23 s ([bench, 16 December 2026](reports/2026-12-16_acceleration_ramp_bench.md)).
 
 ### Bus silence and host loss (wired bench 18)
 

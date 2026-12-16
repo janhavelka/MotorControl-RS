@@ -104,6 +104,16 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Velocity acceleration ramp (16 December 2026,
+[report](reports/2026-12-16_acceleration_ramp_bench.md)): image `ce946be`
+(Arduino `bench_s3_load_timer`, SHA-256 `A2B593C0…057A5B4C`) is flashed.
+`quick` passed on drives 1, 2 and 4; three mapped velocity runs on drive 2
+staged and read back their words; the `settings_stale` refusal sent nothing.
+Writes: JOG stagings, starts and stops on drive 2 and one `velocity restore`.
+One interlocked controller reset. Ending state: baseline, 573/573 equal;
+drives 1, 2 and 4 at addresses 1, 2 and 4, 115200 8N1, enabled, stopped and
+alarm-free; outputs off; COM13 closed.
+
 Second camera day and the `driver set` baseline fix (16 December 2026,
 [report](reports/2026-12-16_camera_campaign_2.md)): image `9195812` (Arduino
 `bench_s3_load_timer`, SHA-256 `1CE6D965…16DD3E93`) is flashed. The camera
