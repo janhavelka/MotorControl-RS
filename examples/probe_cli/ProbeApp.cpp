@@ -3169,6 +3169,35 @@ void driverEffects(App& a, App::Record& record, uint32_t effects, uint64_t now) 
     invalidateDriverAssumptions(a, record.address, changed, now, &record, record.driver.group);
     if (record.singleSettingSession) record.configurationGeneration = a.axis.generation;
 }
+// A single word whose checked readback equals the request is the drive's value:
+// it becomes the retained comparison baseline, so the next read does not report
+// our own write as a drive change. Freshness (operationId) stays revoked.
+// Camera bench, 16 December 2026: `driver set subdivision`, `driver read`, then
+// `read config` made the driver read stale and refused the restoring write.
+void adoptConfirmedWords(App& a, const App::Record& record, ESS::DriverObservation* cache) {
+    using namespace ESS;
+    const auto& d = record.driver;
+    auto& c = a.configuration.raw;
+    const bool config = record.address == a.axis.target.address && a.configuration.target.id &&
+        Probe::sameTarget(a.configuration.target, d.target);
+    const bool driver = cache && cache->target.id && cache->group == d.group && Probe::sameTarget(cache->target, d.target);
+    struct Word { uint16_t reg; uint16_t* value; };
+    const Word configWords[] = {
+        {Registers::DEFAULT_DIRECTION, &c.direction}, {Registers::SUBDIVISION, &c.subdivision},
+        {Registers::WORD_ORDER, &c.wordOrder}, {Registers::SOFT_LIMIT_ENABLE, &c.softLimitEnable},
+        {Registers::OVER_LIMIT_STOP, &c.overLimitStop}, {Registers::INPUT_POLARITY, &c.inputPolarity},
+        {Registers::INPUT_X0_FUNCTION, &c.inputFunctions[0]}, {Registers::INPUT_X1_FUNCTION, &c.inputFunctions[1]},
+        {Registers::INPUT_X2_FUNCTION, &c.inputFunctions[2]}, {Registers::INPUT_X3_FUNCTION, &c.inputFunctions[3]},
+        {Registers::CONTROL_ALGORITHM, &c.algorithm}, {Registers::ENCODER_RESOLUTION, &c.encoderResolution}};
+    for (const auto& p : d.progress) {
+        if (!p.selected || p.pair || !p.readbackKnown || p.readback != p.requested) continue;
+        if (config && !isTuningGroup(d.group))
+            for (const auto& word : configWords) if (word.reg == p.reg) *word.value = p.readback;
+        if (driver)
+            for (uint8_t i = 0; i < DRIVER_FIELD_COUNT; ++i)
+                if (driverFieldAt(i, d.group) == p.field) cache->raw[i] = p.readback;
+    }
+}
 uint32_t driverConfigEffects(const ESS::RawConfig& config, const ESS::DriverObservation& driver) {
     uint16_t effects = 0;
     if (config.direction != driver.raw[0]) effects |= static_cast<uint16_t>(ESS::DriverField::DIRECTION);
@@ -3578,13 +3607,18 @@ void updateActionReservation(App& a, App::Record& record) {
         driverEffects(a, record, record.driver.effects, nowUs());
         record.axisReserved = false;
         noteSoftLimitWrite(a, record);
-        if (record.singleSettingSession) return; // Single-field history is not a DRIVE cache or motion profile.
+        const bool update = record.driver.kind == ESS::DriverKind::UPDATE;
+        if (record.singleSettingSession) { // Single-field history is not a DRIVE cache or motion profile.
+            if (update) adoptConfirmedWords(a, record, nullptr);
+            return;
+        }
         const bool segment = segmentGroup(record.driver.group);
         const bool tuning = ESS::isTuningGroup(record.driver.group);
         // Wired bench 15: the first checked read per drive and host session is pinned.
         if (record.driver.kind == ESS::DriverKind::READ && (tuning || record.driver.group == ESS::DriverGroup::CONTROL_SETTINGS) &&
             ESS::getDriver(record.driver, a.driverObserved)) pinSettingRead(a, a.driverObserved);
         auto& cache = tuning ? tuningCache(a, record.driver.group) : segment ? a.segmentSettings : record.driver.group == ESS::DriverGroup::IO ? a.ioSettings : record.driver.group == ESS::DriverGroup::CONTROL_SETTINGS ? a.controlSettings : a.driverSettings;
+        if (update) adoptConfirmedWords(a, record, segment ? nullptr : &cache); // Segment records are indexed.
         // Wired bench 08: a DRIVE read of a group member records its 0x0050 and
         // 0x0051 for the input-start arm; the member's other caches are unchanged.
         if (record.driver.kind == ESS::DriverKind::READ && record.driver.group == ESS::DriverGroup::DRIVE &&

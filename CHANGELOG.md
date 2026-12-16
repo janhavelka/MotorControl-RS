@@ -185,6 +185,14 @@
 
 ### Fixed
 
+- Settings writes: a single word whose checked readback equals the request now
+  becomes the retained comparison baseline (configuration and the group's
+  settings cache; freshness stays revoked). Before, the next `read config`
+  compared with the words from before our own write, reported a drive change
+  and made a `driver read` done in between stale. On the bench,
+  `driver set subdivision 51200`, `driver read`, `read config`, `read state`,
+  then the restoring `driver set subdivision 1000` was refused `invalid` with
+  no reason (16 December). Native regression in `driver_app_test`.
 - Bench harness, from the 16 December camera runs
   ([report](docs/reports/2026-12-16_camera_campaign_2.md)):
   - `velocity-jog-pv` refuses PV6 with other cases. PV6 selects every drive,

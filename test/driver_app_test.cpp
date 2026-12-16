@@ -434,8 +434,41 @@ void subdivisionUsesCheckedPassiveInputs() {
     assert(app->configuration.operationId==refreshed && app->axis.generation==generation);
     assert(app->driverSettings.configurationGeneration==generation);
 }
+void confirmedWriteIsTheNextBaseline() {
+    // Camera bench, 16 December 2026: `driver set subdivision`, then `driver read`
+    // and `read config`. The read config compared its words with the cache from
+    // before our own write, saw a drive change and made the driver read stale; the
+    // restoring `driver set` was refused invalid with no reason.
+    for (const bool changedLater : {false,true}) {
+        fresh(); readSettings(); qualify(); // Eight result slots: this sequence uses all of them.
+        app->inputWiring[0]=InputWiring::UNCONNECTED; // As on the bench: X0 unwired.
+        ESS::DriverRequest request; request.fields=static_cast<uint32_t>(ESS::DriverField::SUBDIVISION);
+        request.subdivision=1600;
+        uint32_t id=0;
+        assert(host(app).startDriver(app,3,1,ESS::DriverKind::UPDATE,request,id)==Probe::Action::OK);
+        reply(id,{}); reply(id,words({1600}));
+        assert(view(id).driverContext->outcome==ESS::DriverOutcome::SUCCESS);
+        assert(!app->configuration.operationId && !app->driverSettings.operationId);
+        const auto settings=readSettings(0,0,1600);
+        const auto generation=app->axis.generation;
+        if (changedLater) { // A drive change after the confirmed write is still found.
+            readConfig(0,1200);
+            assert(app->axis.generation>generation && !app->driverSettings.operationId);
+            continue;
+        }
+        readConfig(0,1600);
+        assert(app->axis.generation==generation && app->driverSettings.operationId==settings);
+        uint32_t state=0; // A fresh `read state`: stopped, X0 off.
+        assert(host(app).startTypedRead(app,71,1,ESS::ReadKind::STATE,state)==Probe::Action::OK);
+        configReply(state,words({0,1,0,0,0,0,0}));
+        request.subdivision=1000; uint32_t restore=0;
+        assert(host(app).startDriver(app,3,1,ESS::DriverKind::UPDATE,request,restore)==Probe::Action::OK);
+        reply(restore,{}); reply(restore,words({1000}));
+        assert(view(restore).driverContext->outcome==ESS::DriverOutcome::SUCCESS);
+    }
+}
 int main() {
-    subdivisionUsesCheckedPassiveInputs();
+    subdivisionUsesCheckedPassiveInputs(); confirmedWriteIsTheNextBaseline();
     gatesAndReadContext(); successAndEffects(); failuresAndCancellation(); staleContinuation(); externalChangesAndRecovery();
     configurationReconcilesDriverBaseline(); changedInputsInvalidateQualification(); secondaryReadsPreserveAxisBaseline();
     hostChangesPreserveCrossReadBaselines();
