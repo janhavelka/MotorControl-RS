@@ -104,9 +104,15 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+On 16 December 2026 the [1.2.0 regression](reports/2026-12-16_release_1.2.0.md)
+ended on Arduino `bench_s3_load_timer` from `8320447` (SHA-256
+`AF272F9F…92F8482D`). Drives 1, 2 and 4 at 115200 8N1 were stopped,
+enabled and alarm-free. All 573 baseline fields matched, outputs were off
+and COM13 was closed.
+
 Velocity acceleration ramp (16 December 2026,
 [report](reports/2026-12-16_acceleration_ramp_bench.md)): image `ce946be`
-(Arduino `bench_s3_load_timer`, SHA-256 `A2B593C0…057A5B4C`) is flashed.
+(Arduino `bench_s3_load_timer`, SHA-256 `A2B593C0…057A5B4C`) was flashed.
 `quick` passed on drives 1, 2 and 4; three mapped velocity runs on drive 2
 staged and read back their words; the `settings_stale` refusal sent nothing.
 Writes: JOG stagings, starts and stops on drive 2 and one `velocity restore`.
