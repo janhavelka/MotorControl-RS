@@ -6,7 +6,8 @@ the drive's own position report. `scripts/bench_camera.py` records it and
 compares it with the drive. The method follows the MotorControl-CAN camera
 campaigns (December 2026), extended to three shafts and a per-shaft angle
 correction table. Results are in the dated reports, starting with the
-[15 December 2026 campaign](reports/2026-12-15_camera_campaign.md).
+[15 December 2026 campaign](reports/2026-12-15_camera_campaign.md) and its
+[second day](reports/2026-12-16_camera_campaign_2.md).
 
 ## Setup
 
@@ -41,9 +42,14 @@ python scripts/bench_camera.py compare build/bench/camera CSV SESSION_JSONL
    stores a 72-bin correction table for that shaft. It removes the fixed angle
    error of the pointer detection and the oblique view (5-11 degrees peak to
    peak on this bench).
+   Rerun `calib` and `linearize` whenever the camera may have moved: on
+   16 December 2026 an overnight shift of about 11 px made a 60 rpm run read
+   65 rpm with the old tables. Keep the old `calib.json` beside the new one.
 4. `compare` matches the camera with standstill state reads in a harness
    `session.jsonl`: slope (camera degrees per reported degree), sign, residual
-   and per-change camera and drive turns.
+   and per-change camera and drive turns. A change whose interval holds a frame
+   gap over `MAX_GAP` carries `gap_ms`; its camera turns may be off by whole
+   turns.
 
 ## Limits
 
@@ -56,8 +62,12 @@ python scripts/bench_camera.py compare build/bench/camera CSV SESSION_JSONL
   dropped. A window whose largest frame gap exceeds `MAX_GAP` (21 ms, 2.5
   frame periods) gives no speed, ramp or latency value; its turn count is
   checked against the drive instead. Latencies include the camera's own delay.
-- Tracking needs less than 180 degrees per frame: about 3000 rpm at 120 fps
-  with no dropped frames. One turn was lost at 1000 rpm in a window with an
-  87 ms gap, which the gap check catches.
+- Tracking needs less than 180 degrees per frame. In practice 2000 rpm is the
+  top: at 3000 rpm (150 degrees per frame) the 16 December runs read 0.34-0.88
+  of the speed. One turn was lost at 1000 rpm in a window with an 87 ms gap,
+  and one in the 16 December soak at about 650 rpm with a 40.6 ms gap; the
+  gap check and `gap_ms` catch both.
+- Start spread across shafts is resolved to about one frame (8.3 ms); a fixed
+  angle threshold delays members that run slower.
 - The camera observes rotation only. It does not see torque, current, LEDs,
   wiring, or the moment a drive receives a frame.

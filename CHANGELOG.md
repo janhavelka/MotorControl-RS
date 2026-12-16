@@ -201,6 +201,9 @@
   - `bench_multi` passes signed positions to `group reference` and the origin.
     A drive at a negative position got an unsigned origin, and every absolute
     plan with it was refused `invalid` before any frame.
+  - `bench_camera compare` marks a position change whose interval holds a
+    frame gap over 21 ms (`gap_ms`). In the soak a 40.6 ms gap at about
+    650 rpm lost one camera turn.
 - Input-start trigger: every member's mode and stored words are read before any
   io or state read. Reading them row by row (since `c31eb41`) left drive 1's
   pre-edge sample eight reads before the ON in a three-member group, and every

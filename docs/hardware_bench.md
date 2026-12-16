@@ -104,6 +104,17 @@ new unattended soak during maintenance.
 
 ## Latest recorded image and settings
 
+Second camera day and the `driver set` baseline fix (16 December 2026,
+[report](reports/2026-12-16_camera_campaign_2.md)): image `9195812` (Arduino
+`bench_s3_load_timer`, SHA-256 `1CE6D965…16DD3E93`) is flashed. The camera
+cases and the soak ran on `b3571ab`; `quick`, P1, J1/PV1 and S1 passed on
+`9195812`. Writes: case moves and stops, velocity, JOG, PV, profile and homing
+words, subdivision and position limits on drive 4, the S1 soft-limit words,
+home 35 on drive 4, all restored. No save or communication write. Four
+interlocked controller resets. Ending state: baseline, 573/573 equal; drives
+1, 2 and 4 at addresses 1, 2 and 4, 115200 8N1, enabled, stopped and
+alarm-free; outputs off; COM13 closed. Relay totals: relay1 256, relay2 1194.
+
 Camera campaign and input-start fix on image `b3571ab` (15 December 2026,
 [report](reports/2026-12-15_camera_campaign.md)): Arduino image SHA-256
 `080D0374…629D38` is flashed. Camera cases ran on `84db225`; D1-D3 and the

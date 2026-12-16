@@ -31,6 +31,7 @@ OpenCV and numpy are needed for snap, calib and track only; the analysis
 commands are plain Python.
 """
 import argparse
+import bisect
 import csv
 import datetime
 import json
@@ -416,7 +417,10 @@ def compare(track_samples, reads, steps_per_turn=1000, shaft_of=None, settle=0.3
     count, fitted slope (camera degrees per reported degree; +1 means a
     positive position turns the shaft counter-clockwise as seen), offset-free
     residual max and RMS in degrees, and per position change the camera and
-    drive turns."""
+    drive turns. A change whose interval holds a frame gap over MAX_GAP also
+    carries `gap_ms`: a moving shaft may then have turned 180 degrees or more
+    between samples, and its camera turns may be off by whole turns (soak,
+    16 December 2026: a 40.6 ms gap at about 650 rpm lost one turn)."""
     shaft_of = shaft_of or {}
     result = {}
     by_address = {}
@@ -448,10 +452,16 @@ def compare(track_samples, reads, steps_per_turn=1000, shaft_of=None, settle=0.3
                          residual_max=round(max(abs(r) for r in residual), 2),
                          residual_rms=round(math.sqrt(sum(r * r for r in residual) / len(residual)), 2))
             changes = []
+            times = [x[0] for x in samples]
             for a, b in zip(points, points[1:]):
                 if a[1] != b[1]:
-                    changes.append({"t": round(b[0], 3), "drive_turns": round((b[1] - a[1]) / 360.0, 4),
-                                    "camera_turns": round(sign * (b[2] - a[2]) / 360.0, 4)})
+                    change = {"t": round(b[0], 3), "drive_turns": round((b[1] - a[1]) / 360.0, 4),
+                              "camera_turns": round(sign * (b[2] - a[2]) / 360.0, 4)}
+                    window = times[bisect.bisect_left(times, a[0]):bisect.bisect_right(times, b[0])]
+                    gap = max((y - x for x, y in zip(window, window[1:])), default=0.0)
+                    if gap > MAX_GAP:
+                        change["gap_ms"] = round(gap * 1000.0, 1)
+                    changes.append(change)
             entry["changes"] = changes
         result[address] = entry
     return result

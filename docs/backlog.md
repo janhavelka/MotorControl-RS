@@ -784,7 +784,9 @@ calibrated-torque measurement exists.
   speed/subdivision combinations. Wired bench 16 R2 (drive 4, named limits case
   `q05`) reproduced it: 51200/100/900/12800 persisted RUNNING 6 of 6 times
   (Y0 running stayed on, arrival stayed off) until `stop fast`; 2000 rpm
-  completed 3 of 3 ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)). Obtain firmware mapping/update information
+  completed 3 of 3 ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)). The camera (16 December 2026) shows the
+  shaft at 90 degrees, then creeping about 1 degree/s while the drive reports
+  RUNNING at 900 rpm, until `stop fast`. Obtain firmware mapping/update information
   and vendor clarification of the datasheet's 'MAX. INPUT FREQUENCY 200KHZ' row,
   which names no input, and its applicability to serial positioning. [Completion investigation](reports/2026-10-07_position_completion.md).
   The conservative [position defaults](reports/2026-10-07_position_limits.md)
@@ -817,7 +819,9 @@ calibrated-torque measurement exists.
   0.9 of a 500 ms ramp and at constant speed showed no creep and no alarm
   ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)); the position
   ceiling stays 50,000 (its late-stop matrix was not rerun). Raising the ceiling needs a fix or a rerun of the
-  late-stop matrix on the new firmware.
+  late-stop matrix on the new firmware. Camera, 16 December 2026: the creeping
+  try ended 11.23 turns out for a 10-turn move (drive +45079 at subdivision
+  4000); the overshoot is physical.
 - [x] Wired bench 16 F3: end the HW-14 creep (a drive still moving after a
   failed stop, with no pending operation) by an input stop, X3 = 6, then F1
   again ([report](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)).
@@ -877,10 +881,34 @@ calibrated-torque measurement exists.
   cruise speed 0.992-0.9998 of the command; the `0x0021` ramp word is the time
   in ms from standstill to the commanded speed. Scale and completion rules are
   unchanged. Not established: what raw algorithm 3 means (vendor).
-- [ ] Camera tests stopped at dusk on 15 December 2026; they need only the
-  camera and daylight: velocity-mode ramps (`0x001D`, needed before the
-  ACCELERATION policy), JOG and PV speed, creep and failed stops (HW-14, q05),
-  A11e, start spread of group moves and a soak.
+- [x] Camera tests left at dusk on 15 December 2026: velocity-mode ramps
+  (`0x001D`), JOG and PV speed, creep and failed stops (HW-14, q05), A11e,
+  start spread of group moves and a soak. Done 16 December 2026
+  ([second day](reports/2026-12-16_camera_campaign_2.md)): the `0x001D` words
+  are times between standstill and the commanded speed, acceleration and
+  deceleration independent; HW-14 overshoot and the q05 creep are physical;
+  group start spread follows the TX spread; the 60-minute K1 soak passed and
+  the camera agreed with every standstill read but one frame-gap change. Found
+  and fixed: `driver set` refused after our own confirmed write (`9195812`,
+  native regression, bench rerun 3 of 3); in the harness, PV6 must run alone,
+  `bench_multi` sent unsigned positions as origins, and camera `compare` now
+  marks changes with a frame gap.
+- [ ] Map a physical acceleration to the ESS ramp words (the ACCELERATION
+  policy, today UNSUPPORTED). The rule is measured for `0x0021` and `0x001D`
+  (word = ms between standstill and the commanded speed); open are the
+  rounding and range rules, the API and native tests.
+- [ ] Drive 4 after R2 (q05, 16 December 2026): the stuck RUNNING moves at
+  subdivision 51200 leave the coordinate the drive uses for absolute targets
+  8-10 steps from its reported position; relative moves do not show it,
+  release and enable clear it, a subdivision change alone does not cause it
+  ([report](reports/2026-12-16_camera_campaign_2.md#r2-and-the-drive-4-absolute-offset)).
+  It belongs with the q05 vendor question (not sent). Missing: the drive's command position,
+  which ESS does not expose.
+- [ ] Minor: a `driver set` that the core refuses for stale settings
+  (`STALE_SETTINGS`) replies `invalid` with no reason. `velocity`, `io set` and
+  the input-fact refusals name their cause. Add a reason such as
+  `settings_stale` with `read_first` `driver read`. The 16 December case that
+  hit it is fixed (a confirmed write is now the next comparison baseline).
 - [ ] Qualify physical angle/travel equivalence, origins/device clear
   and loaded mechanisms separately from pure conversions. Free-shaft angle and
   travel equivalence and the repeatability of homing methods 33 and 34 (within
@@ -950,8 +978,8 @@ calibrated-torque measurement exists.
   are delivered (legacy +-60 rpm, 1..1000 ms by default); ramp mapping measured
   on drives 1 and 2: the ramp to full speed took the ramp word in ms at 60 rpm
   (100, 300, 500) and at 120-3000 rpm (500), with `0x0020` not used as an
-  initial velocity; the ACCELERATION policy stays unsupported (no shaft
-  instrument, ~10 ms fit resolution). Phase C on drive 2: 120-3000 rpm x ramps
+  initial velocity; the ACCELERATION policy stays unsupported (the camera
+  measured the rule on 16 December 2026; the mapping is a separate item). Phase C on drive 2: 120-3000 rpm x ramps
   100/500 x signs (72 runs), 300 rpm for 10 s, 160 C3 creep runs and two
   deceleration-2000 stops all passed. Open: promoting the passing cells into
   the table (a separate change with its evidence).
@@ -1405,7 +1433,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   spacing about 27.7 ms, late samples, every start moved). Open: A11e FAIL,
   travel from the edge [104-105, 203-206] against the staged +100 in 3 of 3;
   likely following error at the switch sample; missing: the command position
-  or following error at that sample. Owner: this backlog.
+  or following error at that sample. Owner: this backlog. Camera, 16 December
+  2026: 94-106 steps from the speed change to rest (about ±5 steps to locate
+  the change), so it cannot settle the 1-6 step excess.
 - [x] Wired bench 14 audit (aud-20261119-171053-5db43c) items
   ([report](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md#after-the-audit)).
   Done 15 December 2026: F6, the JOG setter's prior read must also be the

@@ -106,6 +106,19 @@ class Compare(unittest.TestCase):
         for c in result["changes"]:
             self.assertAlmostEqual(c["camera_turns"], c["drive_turns"], delta=0.005)
 
+    def test_frame_gap_marks_the_change(self):
+        # A 40 ms hole while moving at 60 rpm: that change carries gap_ms, the other not.
+        rpm = lambda t: 60.0 if 1001.0 <= t < 1003.0 or 1004.0 <= t < 1004.5 else 0.0  # noqa: E731
+        samples = {"2": [x for x in track(rpm, 6.0) if not 1002.00 < x[0] < 1002.04]}
+        lines = [state_line(t, 2, p) for t, p in ((1000.5, 0), (1000.7, 0), (1003.5, 2000), (1003.7, 2000),
+                                                  (1005.5, 2500), (1005.7, 2500))]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "session.jsonl"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            changes = cam.compare(samples, cam.state_reads(path))[2]["changes"]
+        self.assertGreater(changes[0]["gap_ms"], cam.MAX_GAP * 1000.0)
+        self.assertNotIn("gap_ms", changes[1])
+
     def test_negative_position_words(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "session.jsonl"

@@ -303,11 +303,15 @@ its limits record; the passing phase C cells are promotion candidates for the
 table in a separate change. The position ceiling stays 50,000 increments/s:
 its late-stop matrix was not rerun.
 
-The ACCELERATION policy stays UNSUPPORTED: the ramp word matched the time to
-full speed in these runs, but the fits resolve about 10 ms with 50-150 ms
-sampling. The bench camera confirmed the same rule for the position ramp word
-`0x0021` (15 December 2026, [camera campaign](reports/2026-12-15_camera_campaign.md));
-the velocity ramp words `0x001D` have not been measured with it yet.
+The ACCELERATION policy stays UNSUPPORTED. The bench camera has now measured
+the rule it would rest on: each `0x001D` ramp word is the time in ms between
+standstill and the commanded speed, whatever the speed, and the acceleration
+and deceleration words act independently (words 100-2000 at 60-2000 rpm on
+drives 1 and 2, [16 December 2026](reports/2026-12-16_camera_campaign_2.md);
+`0x0021` on 15 December, [camera campaign](reports/2026-12-15_camera_campaign.md)).
+Measured: word 100 gave 84-165 ms (near the camera's time resolution), 500
+gave 440-562 ms, 1000 gave 920-1035 ms and 2000 gave 1880-2005 ms. Mapping a physical acceleration to these words is a separate
+change; it needs its rounding and range rules and its tests.
 JOG and PV results are in the [input-start](ess_input_start.md) and [segments](ess_segments.md#pv-arm-wired-bench-14)
 guides.
 
