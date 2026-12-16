@@ -291,7 +291,9 @@ MotorControlRS::Status submitDriverRead(uint8_t address, MotorControlRS::ESS_RS:
  * and sends no frame. An IO update refused for a terminal without matching
  * `assign` facts keeps detail INVALID; msg and copySettingsRefusal name the
  * cause (purpose assign, wiring_unknown or assign_facts_required, _stale or
- * _differ) and its terminal (x0..x3, y0, y1). */
+ * _differ) and its terminal (x0..x3, y0, y1). An update without a current read
+ * of its group keeps detail INVALID with msg settings_stale; copySettingsRefusal
+ * names the read (purpose configure, readFirst e.g. "driver read"). */
 MotorControlRS::Status submitDriverSettings(uint8_t address, const MotorControlRS::ESS_RS::DriverRequest&, uint32_t& operationId);
 /** Restore the six homing words 0x0031..0x0036 (method, search and return
  * rates, ramp, raw offset pair) of the selected axis from an earlier checked
