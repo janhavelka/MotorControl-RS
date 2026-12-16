@@ -47,6 +47,26 @@ static_assert(sizeof(MotorControlRS::VelocityRequest) > 0, "umbrella exports vel
 #include <cstring>
 
 namespace {
+#if __cplusplus >= 201703L
+// v1.1.0 positional initializers. A field inserted in the middle can silently
+// redirect a timestamp even when the initializer still compiles.
+bool positionalInitializers() {
+    using namespace MotorControlRS;
+    const VelocityRequest request{Rational(30), VelocityUnit(PositionUnit::TURNS, TimeUnit::MINUTE),
+        CoordinateFrame::NATIVE, 1, Rounding::EXACT, 0, false, 0, VelocityRamp::VERIFIED_CONFIGURED,
+        0, 0, AccelerationUnit(), AccelerationUnit(), 0.0, false, false, 1000000, StopPolicy()};
+    const ESS_RS::VelocityPrerequisites facts{{}, 1, true, true, true, true, true, 250, 500};
+    const ESS_RS::InputStartResult input{
+        {}, {}, {}, {}, {}, {}, {}, 0, false, false, false, false, 0, 0, 0, 0, 0,
+        false, false, false, false, 0, false, false, false, 0, 0, 100, 200,
+        3, 0, 0, 0, 0, 0, 0, Status()};
+    return request.durationUs == 1000000 && request.rampRounding == Rounding::EXACT &&
+           facts.accelerationTime == 250 && facts.decelerationTime == 500 && !facts.rampTimeVerified &&
+           input.lastRequestUs == 100 && input.lastReplyEndUs == 200 && input.samples == 3 &&
+           input.completedUs == 0 && !input.arrived;
+}
+#endif
+
 bool scalarSettings(const MotorControlRS::ReadTarget& target) {
     using namespace MotorControlRS;
     using namespace MotorControlRS::ESS_RS;
@@ -163,6 +183,9 @@ bool admittedSwitchHomes(const MotorControlRS::ReadTarget& target) {
 } // namespace
 
 int main() {
+#if __cplusplus >= 201703L
+    if (!positionalInitializers()) return 1;
+#endif
     namespace Lc = MotorControlRS::Lichuan_LC57BK_RS485;
     Lc::SegmentCandidate record;
     record.index = Lc::SegmentIndex::S7;

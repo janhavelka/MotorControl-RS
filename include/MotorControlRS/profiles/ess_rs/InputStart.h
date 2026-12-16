@@ -223,8 +223,6 @@ struct InputStartContext {
     uint64_t furtherStartUs = 0;
     bool settledAfterCompletion = false; ///< Position or speed changed after the completion without RUNNING.
     uint64_t settledUs = 0;
-    bool arrived = false;   ///< IN_POSITION in the completion sample or a later stopped one.
-    uint64_t arrivedUs = 0; ///< Request start of the first such sample.
     bool stopRequested = false, stoppedAfterStop = false;
     uint32_t stopId = 0;
     uint64_t stopUs = 0;
@@ -233,6 +231,8 @@ struct InputStartContext {
     uint64_t spacingFromUs = 0;
     uint32_t spacingMinUs = 0, spacingMaxUs = 0, spacingCount = 0;
     uint32_t spacingUs[INPUT_START_SPACING_RING] = {};
+    bool arrived = false;   ///< IN_POSITION in the completion sample or a later stopped one.
+    uint64_t arrivedUs = 0; ///< Request start of the first such sample.
 };
 /** Summary for reports. Execution and completion are separate fields. */
 struct InputStartResult {
@@ -254,6 +254,13 @@ struct InputStartResult {
     uint32_t stopId = 0;
     bool positionKnown = false, expectedKnown = false, positionMatches = false;
     int64_t positionChange = 0, expectedChange = 0;
+    /** Bracket of the latest consumed sample (positionChange is from it): its
+     * request start and reply end. A host path guard compares the position
+     * with an expected path at these controller times (wired bench 13). */
+    uint64_t lastRequestUs = 0, lastReplyEndUs = 0;
+    uint32_t samples = 0, lostSamples = 0, lateSamples = 0;
+    uint32_t spacingMinUs = 0, spacingMedianUs = 0, spacingMaxUs = 0, spacingCount = 0;
+    Status status;
     /** The completion (wired bench 13 F7): the first stopped sample after the
      * change, its reply end and its position change from the baseline;
      * positionMatches compares that change, positionChange the latest sample's.
@@ -266,13 +273,6 @@ struct InputStartResult {
     int64_t completedChange = 0;
     bool arrived = false, settled = false;
     uint64_t arrivedUs = 0, settledUs = 0;
-    /** Bracket of the latest consumed sample (positionChange is from it): its
-     * request start and reply end. A host path guard compares the position
-     * with an expected path at these controller times (wired bench 13). */
-    uint64_t lastRequestUs = 0, lastReplyEndUs = 0;
-    uint32_t samples = 0, lostSamples = 0, lateSamples = 0;
-    uint32_t spacingMinUs = 0, spacingMedianUs = 0, spacingMaxUs = 0, spacingCount = 0;
-    Status status;
 };
 
 /** Validate the facts and arm. Output is unchanged on any error. The effect

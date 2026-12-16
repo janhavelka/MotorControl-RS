@@ -29,11 +29,11 @@ struct VelocityRequest {
     VelocityRamp ramp = VelocityRamp::UNSPECIFIED;
     double acceleration = 0, deceleration = 0;
     AccelerationUnit accelerationUnit, decelerationUnit;
-    Rounding rampRounding = Rounding::EXACT;
     double jerk = 0;
     bool blending = false, liveUpdate = false;
     uint32_t durationUs = 0;
     StopPolicy stop;
+    Rounding rampRounding = Rounding::EXACT;
 };
 struct PreparedVelocityTarget {
     int16_t nativeRpm = 0;

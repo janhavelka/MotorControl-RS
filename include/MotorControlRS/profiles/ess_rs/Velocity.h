@@ -13,11 +13,6 @@ struct VelocityPrerequisites {
     uint32_t configurationGeneration = 0;
     bool nativeRpmVerified = false, negativeTwosComplementVerified = false;
     bool configuredRampVerified = false, serialInputsPermit = false, readinessQualified = false;
-    /** Caller statement that each JOG ramp word is the time in ms between
-     * standstill and the commanded speed, acceleration and deceleration
-     * independent (camera, 0x4EEA/0x0029, words 100-2000 at 60-2000 rpm).
-     * Required by VelocityRamp::ACCELERATION; configured ramps do not use it. */
-    bool rampTimeVerified = false;
     uint16_t accelerationTime = 0, decelerationTime = 0; ///< Qualified native words, never physical acceleration.
     int16_t minimumRpm = -3000, maximumRpm = 3000; ///< Caller-qualified subset; cannot broaden signed 3000-rpm subset.
     uint16_t rawAlarm = 0, rawMotion = 0;
@@ -28,6 +23,11 @@ struct VelocityPrerequisites {
     /** As MovePrerequisites: assigned limit inputs (functions 2 or 3) and their
      * active-low bits. Nonzero adds 0x0008 to each observation read. */
     uint8_t limitInputMask = 0, limitInputActiveLow = 0;
+    /** Caller statement that each JOG ramp word is the time in ms between
+     * standstill and the commanded speed, acceleration and deceleration
+     * independent (camera, 0x4EEA/0x0029, words 100-2000 at 60-2000 rpm).
+     * Required by VelocityRamp::ACCELERATION; configured ramps do not use it. */
+    bool rampTimeVerified = false;
 };
 enum class VelocityPhase : uint8_t { STAGING, TRIGGER, OBSERVING, STOPPING };
 /** Caller-owned, read-only between calls. One axis reservation spans staging,
@@ -53,9 +53,6 @@ struct VelocityContext {
     bool stagingApplied = false, uncertain = false, needsStop = false;
     bool runningObserved = false, observationKnown = false, serviceMissed = false;
     uint16_t words[3] = {}, rawAlarm = 0, rawMotion = 0;
-    /** ACCELERATION: acceleration and deceleration times before rounding to
-     * words[1] and words[2], in ms. Zero for configured ramps. */
-    double requestedRampMs[2] = {};
     uint64_t startedUs = 0, deadlineUs = 0, stopDueUs = 0, servicedUs = 0, eligibleUs = 0;
     uint8_t step = 0, polls = 0;
     ActionEvidence stagingEvidence, triggerEvidence, activityEvidence, lastObservation, failureEvidence;
@@ -76,6 +73,9 @@ struct VelocityContext {
     ActionEvidence limitInputEvidence, softLimitEvidence;
     ActionContext stop;
     Status status;
+    /** ACCELERATION: acceleration and deceleration times before rounding to
+     * words[1] and words[2], in ms. Zero for configured ramps. */
+    double requestedRampMs[2] = {};
 };
 struct PreparedVelocity {
     ActionWork kind = ActionWork::DONE;
