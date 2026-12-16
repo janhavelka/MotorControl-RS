@@ -324,6 +324,15 @@ class EndpointErrorTests(unittest.TestCase):
         self.assertEqual(multi.endpoint_errors({2: 4294966496}, {2: 0}), {2: 800})
         self.assertEqual(multi.endpoint_errors({4: 500}, {4: 497}), {4: -3})
 
+    def test_group_read_positions_are_signed(self):
+        """16 December camera run: drive 2 at -225624 (raw 4294741672) became an
+        unsigned origin and every absolute plan was refused invalid."""
+        reply = {"ok": True, "members": [{"address": 1, "raw_position": 13513},
+                                         {"address": 2, "raw_position": 4294741672},
+                                         {"address": 4, "raw_position": 0x80000000}]}
+        live = types.SimpleNamespace(call=lambda *a, **k: reply, timeout=5.0, detail={})
+        self.assertEqual(multi.group_state(live)[1], {1: 13513, 2: -225624, 4: -(1 << 31)})
+
 
 class StoppedStatesTests(unittest.TestCase):
     """Wired bench 20 G3: a late speed word after a group stop is not continued motion."""

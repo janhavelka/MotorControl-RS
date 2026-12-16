@@ -79,7 +79,7 @@ FOLDER_SCENARIOS = {
                    'through the interlock with named selection members, arm segment (relative), the firmware trigger, '
                    'path guard and prepared stop; restoration from the baseline',
     'velocity-jog-pv': 'wired bench 14: velocity limits, JOG setter, speed/JOG inputs, PV records and the phase C cells '
-                       '(--cases R1..R6, V1, J1..J4, PV1..PV6, C1..C4) on one drive (--address; phase C on drive 2; PV6 arms '
+                       '(--cases R1..R6, V1, J1..J4, PV1..PV6, C1..C5) on one drive (--address; phase C on drive 2; PV6 arms '
                        'every declared group member): '
                        'qualification cells per run, dead-man X3 = 5 inverted on a renewed mosfet2 hold, read-state '
                        'sampling, the prepared stop fast on any harness failure; restoration from the baseline',
@@ -670,6 +670,10 @@ def _folder_arguments(parser, args):
             parser.error('velocity-jog-pv runs on drive 1, 2 or 4')
         if {c for c in args.cases if c.startswith('C')} and args.address != 2:
             parser.error('phase C runs on drive 2 (D15 safeguard for prompt 14)')
+        if 'PV6' in args.cases and len(args.cases) > 1:
+            # PV6 selects every drive, which ends the velocity snapshot's binding:
+            # `velocity restore` of the JOG words other cases changed is refused.
+            parser.error('PV6 runs alone (its group selects every drive and stales the velocity snapshot)')
     if args.scenario == 'control-tuning':
         if not args.cases or any(c not in bench_tuning.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('control-tuning needs --cases from %s' % ', '.join(bench_tuning.CASES))

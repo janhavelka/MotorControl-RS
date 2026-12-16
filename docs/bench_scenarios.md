@@ -635,7 +635,8 @@ earlier folder. One run folder runs the named cases in order on drive A.
 | J0, J0b, J0c, J1, J2, J3, J3n | JOG+, JOG- and the speed input with `0x001D` +60 and -60, 1000 ms trigger, with and without the dead-man (J0-J0c are the R5 diagnostics) |
 | PV1, PV3, PV4 | `pin3` records 1-8 (12..54 rpm, level mode); `pv2-deadman` edge mode with a prepared stop; record 2 at -30 then +30 rpm in `pv2-deadman` level mode |
 | C1-C4 | Drive 2 cells: 120-3000 rpm x ramps 100/500 x signs (3 trials, 2 s); 300 rpm 10 s; subdivision 6000 creep runs; deceleration 2000 |
-| PV6 | Drives 1, 2, 4 in `pin3`, record 2 at 20/30/40 rpm, `0x0051` = 0, one group: PIN0 through the interlock naming every member, member reads (`driver read`, `segment speed 2 read`, `read state`, member FINITE_MOVE records), `arm pv x0 2 pin3 group`, one 2000 ms trigger; each member's own slope within 5 %; `group stop fast` on any exception; layouts back per drive, record speeds and `0x0051` through the restoration plan |
+| C5 | Drive 2 ramp words (1000, 1000), (2000, 2000), (100, 1000), (1000, 100) at 60, 300, 1000 rpm, subdivision 1000, the acceleration word plus 1000 ms; each run's slope within 10 %. For a camera run |
+| PV6 | Runs alone (`--cases PV6`): its group selects every drive, which stales the run's velocity snapshot. Drives 1, 2, 4 in `pin3`, record 2 at 20/30/40 rpm, `0x0051` = 0, one group: PIN0 through the interlock naming every member, member reads (`driver read`, `segment speed 2 read`, `read state`, member FINITE_MOVE records), `arm pv x0 2 pin3 group`, one 2000 ms trigger; each member's own slope within 5 %; `group stop fast` on any exception; layouts back per drive, record speeds and `0x0051` through the restoration plan |
 | J4, PV2, PV5 | NOT RUN with their reasons |
 | G2 | Wired bench 15 regression of the post-audit image (`--image-level 15`): `pin3` edge arm refused, `raise` and JOG 61 refused, then R6 |
 

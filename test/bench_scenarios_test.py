@@ -1998,6 +1998,15 @@ class WiredBench09MinorTest(unittest.TestCase):
         self.assertEqual(starts.fixed_length_verdict([moved_on], 300)['drive-reported'][0], 'FAIL')
         self.assertEqual(starts.fixed_length_analysis({'samples': samples}, 300, 30)['missing'], 'no ON')
 
+    def test_pv6_runs_alone(self):
+        # 2026-12-16 camera JPV: PV6 selected drives 2 and 4, so drive 1's
+        # `velocity restore` of the J cases' JOG words was refused.
+        base = ['--scenario', 'velocity-jog-pv', '--firmware', str(ROOT / 'README.md'), '--plan-only',
+                '--address', '1', '--image-level', '14']
+        self.assertEqual(scenarios.arguments(base + ['--cases', 'PV6']).cases, ['PV6'])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            scenarios.arguments(base + ['--cases', 'J1', 'PV6'])
+
 
 if __name__ == '__main__':
     unittest.main()

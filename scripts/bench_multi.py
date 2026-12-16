@@ -474,7 +474,14 @@ def group_state(live):
     if not reply.get("ok"):
         raise probe.BenchError("group-read-state failed: %s" % [(m["address"], m.get("read_state"), m.get("state_known"))
                                                                 for m in reply.get("members", [])])
-    return reply, {m["address"]: m["raw_position"] for m in reply["members"]}
+    return reply, {m["address"]: signed_position(m["raw_position"]) for m in reply["members"]}
+
+
+def signed_position(raw: int) -> int:
+    """The raw 32-bit feedback word as the signed position the reference and
+    origin take (a caller fact). Unsigned, drive 2 at -225624 gave an origin
+    of 4294741672 and every absolute plan was refused invalid (16 December)."""
+    return raw - (1 << 32) if raw & 0x80000000 else raw
 
 
 def install_coordinates(live):

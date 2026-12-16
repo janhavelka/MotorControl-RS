@@ -152,6 +152,18 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(vel.PV4_SPEEDS, (-30, 30))
         self.assertEqual(-30 & 0xFFFF, 0xFFE2)
 
+    def test_c5_ramp_words(self):
+        # Phase C naming keeps C5 on drive 2; every row stays inside the JOG setter's 0..2000 words,
+        # and each run lasts its acceleration plus one second at constant speed.
+        self.assertTrue("C5".startswith("C"))
+        self.assertEqual(vel.CASES["C5"]["kind"], "ramp-words")
+        for acceleration, deceleration in vel.C5_RAMPS:
+            self.assertTrue(0 <= acceleration <= 2000 and 0 <= deceleration <= 2000)
+            self.assertEqual(vel.c5_duration(acceleration), acceleration + 1000)
+            self.assertLessEqual(vel.c5_duration(acceleration), 12000)
+        self.assertIn((100, 1000), vel.C5_RAMPS)
+        self.assertIn((1000, 100), vel.C5_RAMPS)
+
     def test_pv3n_direction(self):
         self.assertEqual(vel.CASES["PV3n"]["rpm"], -30)
         self.assertEqual(vel.CASES["PV3n"]["kind"], vel.CASES["R6"]["kind"])

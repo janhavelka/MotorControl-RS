@@ -20,6 +20,10 @@
   a named failed-stop member), 11 L1/L3/S4 on drives 1 and 2 (polls only), 09
   A3n/A11e/B1p (trigger widths 6-9 ms, fixed length of method 1, `poll-ms 20`
   with three members) and 06 O7h (`home 35` from a homed state).
+- Bench harness case `velocity-jog-pv` C5 (drive 2): velocity ramp words
+  (1000, 1000), (2000, 2000), (100, 1000) and (1000, 100) at 60, 300 and
+  1000 rpm, measured with the camera
+  ([second camera day](docs/reports/2026-12-16_camera_campaign_2.md)).
 - TL57 stage 07, stored path configuration (software only; no TL57 hardware
   tested). `Settings.h` adds one settings context for the path policy
   (`0x0026`, `0x004A`), position slots 0..15 (`0x0050 + 6n`, gap word never
@@ -181,6 +185,14 @@
 
 ### Fixed
 
+- Bench harness, from the 16 December camera runs
+  ([report](docs/reports/2026-12-16_camera_campaign_2.md)):
+  - `velocity-jog-pv` refuses PV6 with other cases. PV6 selects every drive,
+    so the run's `velocity restore` of the JOG words was refused and drive 1
+    kept JOG speed -60 rpm.
+  - `bench_multi` passes signed positions to `group reference` and the origin.
+    A drive at a negative position got an unsigned origin, and every absolute
+    plan with it was refused `invalid` before any frame.
 - Input-start trigger: every member's mode and stored words are read before any
   io or state read. Reading them row by row (since `c31eb41`) left drive 1's
   pre-edge sample eight reads before the ON in a three-member group, and every

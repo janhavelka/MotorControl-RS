@@ -131,11 +131,18 @@ CASES = {
                assertion="subdivision 6000, 500-1000 rpm, ramp 500, stop normal at 0.9 of the ramp and at constant speed"),
     "C4": dict(kind="stop-budget", levels=["drive-reported"], uses=[], layout="baseline",
                assertion="highest passing C1 speed with deceleration 2000: the stop inside its budget"),
+    # C5 (camera campaign, 16 December 2026): the ramp words above C1's, and unequal
+    # acceleration and deceleration, so the bench camera can time each ramp separately.
+    "C5": dict(kind="ramp-words", levels=["drive-reported"], uses=[], layout="baseline",
+               assertion="ramp words (1000,1000), (2000,2000), (100,1000), (1000,100) at 60, 300 and 1000 rpm, "
+                         "subdivision 1000, the acceleration word plus 1000 ms: each run within 10 % of its rate"),
 }
 PV4_SPEEDS = (-30, 30)   # The signed record first, then the positive control.
 C1_SPEEDS = (120, 300, 600, 1200, 2000, 3000)
 C1_RAMPS = (100, 500)
 C1_TRIALS = 3
+C5_RAMPS = ((1000, 1000), (2000, 2000), (100, 1000), (1000, 100))   # (acceleration, deceleration) words
+C5_SPEEDS = (60, 300, 1000)
 C3_SPEEDS = (500, 600, 700, 1000)
 C3_TRIALS = 10
 C3_SUBDIVISION = 6000
@@ -1267,6 +1274,30 @@ def slim(trial) -> dict:
     return out
 
 
+def c5_duration(acceleration: int) -> int:
+    """C5 run length: the acceleration ramp plus one second at constant speed."""
+    return acceleration + 1000
+
+
+def case_c5(live, out):
+    """C5 rows in order; a row ends at its first abort problem."""
+    rows = out.setdefault("rows", [])
+    for acceleration, deceleration in C5_RAMPS:
+        jog_set(live, 30, acceleration, deceleration)
+        row = {"acceleration": acceleration, "deceleration": deceleration, "trials": [], "aborted": None}
+        rows.append(row)
+        for speed in C5_SPEEDS:
+            trial = cell_trial(live, speed, acceleration, SUBDIVISION, c5_duration(acceleration), deceleration=deceleration)
+            trial["verdict"] = run_slope(trial, speed, SUBDIVISION, acceleration, SLOPE_TOLERANCE_C) \
+                if not trial.get("refused") else ("FAIL", "refused %s" % trial.get("refused"))
+            row["trials"].append(slim(trial))
+            problem = abort_problem(trial)
+            if problem:
+                row["aborted"] = {"rpm": speed, "problem": problem}
+                break
+    return out
+
+
 def case_c2(live):
     jog_set(live, 30, 100, 100)
     trials = []
@@ -1389,6 +1420,8 @@ def run_cases(live, args, cases):
                 detail["cases"][cid] = case_c2(live)
             elif kind == "creep":
                 case_c3(live, detail["cases"].setdefault(cid, {}))
+            elif kind == "ramp-words":
+                case_c5(live, detail["cases"].setdefault(cid, {}))
             elif kind == "stop-budget":
                 detail["cases"][cid] = case_c4(live, highest_passing(detail["cases"].get("C1")) or args.c4_rpm)
         finally:
@@ -1448,7 +1481,7 @@ def case_verdicts(run, cid, detail, error):
             t.get("refused") or "armed", r.get("outcome"), r.get("completion"), r.get("position_change"),
             (t.get("stop_sent") or {}).get("at_s")), ev)
         return
-    if not out or (not out.get("trials") and case["kind"] not in ("refuse", "cell", "jog-setter", "cells", "creep")):
+    if not out or (not out.get("trials") and case["kind"] not in ("refuse", "cell", "jog-setter", "cells", "creep", "ramp-words")):
         for level in case["levels"]:
             run.verdict(cid, level, "NOT RUN", "not reached: %s" % (error or (out or {}).get("refused_plan") or "no trial"), ev)
         return
@@ -1570,6 +1603,14 @@ def case_verdicts(run, cid, detail, error):
         ended = [(r["rpm"], r["stop_point"], r.get("ended")) for r in rows if r.get("ended")]
         run.verdict(cid, "drive-reported", "PASS" if rows and not creeps and not ended else "FAIL",
                     "%d rows, %d runs, %d creeps, ended %s" % (len(rows), sum(len(r["trials"]) for r in rows), creeps, ended), ev)
+        return
+    if kind == "ramp-words":
+        trials = [(row, t) for row in out["rows"] for t in row["trials"]]
+        aborted = [r["aborted"] for r in out["rows"] if r.get("aborted")]
+        passed = sum(t["verdict"][0] == "PASS" for _, t in trials)
+        run.verdict(cid, "drive-reported", "PASS" if len(trials) == len(C5_RAMPS) * len(C5_SPEEDS) and
+                    passed == len(trials) and not aborted else "FAIL",
+                    "%d runs, %d passed; aborted rows %s" % (len(trials), passed, aborted), ev)
         return
     if kind == "stop-budget":
         values = [t["verdict"] for t in out["trials"]]
