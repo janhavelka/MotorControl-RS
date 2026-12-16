@@ -57,12 +57,17 @@ gaps remain. Stored PT targets are signed at word order 0 within
 +-0x0FFFFFFF (wired bench 21) and PV record speeds signed within +-3000;
 `absolute` PT stays refused. Do not infer full native coverage
 or physical qualification from the register catalogue or a successful build.
-New implementation remains authorized in small tested blocks, without placeholder
-APIs. Keep the core framework-independent and ESS-first; Leadshine and CANopen
-are not implemented here. Preserve original downloaded references.
+Maintain the existing library and examples. Fix defects, regressions and
+packaging problems in the supported scope. Expand behavior only for a concrete
+consumer firmware need. Identify the caller, the operation it cannot perform
+and a test that demonstrates the gap. Deliver the smallest tested change that
+meets that need. Stop once it works. Open prompts, catalogue gaps and bench
+access alone do not schedule work. See the [roadmap](docs/roadmap.md).
 
-CANopen belongs in a separate future motion library, initially targeting the
-verified CL86-C subset. Keep one documented motion vocabulary and behavioral
+Keep the core framework-independent and ESS-first. Firmware owns its adapter,
+bus, machine policy and product qualification. Preserve the reference examples
+and original downloaded references. Leadshine is a design reference.
+CANopen lives in MotorControl-CAN. Keep one documented motion vocabulary and behavioral
 contract across the libraries, with independent protocol implementations and
 application bus owners. Extract shared units/types only after the second
 implementation demonstrates concrete reuse; do not add a universal transport
@@ -259,9 +264,9 @@ native coverage, all motion modes or electrical timing qualification.
   when preparing motion. The current pure conversion API handles signed
   displacement, velocity and acceleration; it does not establish an origin.
   Unresolved conversion or unsupported capability must fail before writes.
-- Expose the complete documented native command set for each supported
-  family/model/protocol/firmware through typed profile extensions. A generic
-  register escape hatch is not full command coverage. Track unresolved fields,
+- Expose supported native operations through typed profile extensions. Record
+  the scope for each family/model/protocol/firmware. A generic register
+  escape hatch is not typed command coverage. Track unresolved fields,
   implementation coverage and hardware qualification separately; never invent
   commands for capabilities available only through external inputs.
 - Keep the agreed generic builder/parser vocabulary; use short, direct helper

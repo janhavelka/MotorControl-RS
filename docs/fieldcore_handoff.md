@@ -1,15 +1,14 @@
 # FieldCore RS485 motor integration status and handoff
 
-Rechecked read-only on 10 December 2026 against FieldCore-node's
-`origin/rodtester` at `ada4482e` (first checked on 23 October at `da94ed5`).
-The motor integration lives on `rodtester`; FieldCore `main` (`34592b5f`, the
-sibling checkout on 10 December) has none. The source links below resolve only
-when the sibling checkout is on `rodtester`. No FieldCore ref was fetched or
-changed for this recheck.
-**RodTester already integrates MotorControl-RS in software.** The older claim
-that its motor module, typed control contracts and larger transactions did not
-exist is superseded. No FieldCore source was modified or test rerun by this
-MotorControl-RS documentation audit.
+**RodTester already integrates MotorControl-RS in software.** Its module
+adapts state reads, relative and absolute moves and urgent stops to the
+existing RS485 task. A new consumer can follow the same
+[adapter pattern](architecture.md#firmware-adapter) with its own bus owner.
+
+On 16 December 2026 the read-only review of FieldCore-node at `6cdcfb66`
+(`sleep-promptset`) confirmed these routes, the v1.0.0 pin and the open
+Arduino receive timing limit. The earlier review used `origin/rodtester`
+at `ada4482e` on 10 December. No FieldCore tests were rerun.
 
 The [RodTester index](../../FieldCore-node/docs/prompts/rodtester/README.md)
 records 01..17, native applications 18a/19a, software audit 20a and offline
@@ -27,7 +26,7 @@ and physical 21/22 remain its work. See the
 | [RS485 owner](../../FieldCore-node/src/rs485/Rs485Task.cpp) | RTU collection, physical settlement, motor control servicing and independent stop/result handling coexist with sensor protocols. |
 | [Runtime ingress](../../FieldCore-node/src/rs485/Rs485RuntimeIngress.h) | Motor dispatch and retained delivery use the existing worker boundary. |
 | [Owner/runtime tests](../../FieldCore-node/test/native/test_owner_rs485/test_rs485_task_fake.cpp) | Maximum request/DE order, cancellation, interrupted operation/stop, full normal queue, wrong terminals, exact result take and retained uncertainty have actual test cases. Their presence is source evidence; this audit did not rerun them. |
-| [Dependency manifest](../../FieldCore-node/config/build_profiles.json), [host pins](../../FieldCore-node/scripts/prepare_rodtester_host_dependencies.py) | Uses MotorControl-RS v1.0.0 at `4125a092d91b4b6423d1664ee51fff209110006f` (unchanged at `ada4482e`). This is separate from the current standalone main tip: on 10 December main was 363 commits after the pin, so no post-1.0.0 change (for example `SAVE_QUIET_US` and `persistenceQuietUntilUs`, the one-request state read, signed stored PT targets or the D17 first-reply gap in the example host adapter) is in it. |
+| [Dependency manifest](../../FieldCore-node/config/build_profiles.json), [host pins](../../FieldCore-node/scripts/prepare_rodtester_host_dependencies.py) | Uses MotorControl-RS v1.0.0 at `4125a092d91b4b6423d1664ee51fff209110006f`. Later features such as `SAVE_QUIET_US`, the one-request state read and signed stored PT targets are outside this pin. |
 
 ## Remaining consumer work
 

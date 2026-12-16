@@ -57,6 +57,7 @@ serial start, and unwired inputs cannot qualify switch-dependent homing.
 
 ## Architecture and integration
 
+- [Firmware adapter](architecture.md#firmware-adapter) and [maintenance scope](roadmap.md#maintenance-and-integration) for consumer integration.
 - [Architecture](architecture.md) and [source map](source_map.md): core/application/platform boundaries.
 - [Bus owner](bus_owner.md) and [RTU runner](runner.md): scheduling, checked transport, timing and retained results.
 - Contracts: [axis](axis_contract.md), [profile](profile_contract.md), [CLI](cli_contract.md), [discovery](discovery_contract.md).
@@ -106,7 +107,7 @@ The subdirectories have distinct purposes:
 | [reports](reports/README.md) | Evidence supporting current limits and unresolved investigations |
 | [releases](releases/1.1.0.md) | Dated release scope and qualification limits ([1.1.0](releases/1.1.0.md), [1.0.0](releases/1.0.0.md)); later changes are in the changelog |
 | [archive](archive/README.md) | Finished instructions, dated implementation/audit handoffs and superseded plans |
-| [prompts](prompts/README.md) | Active ESS and Lichuan work, dependencies and open qualification gates |
+| [prompts](prompts/README.md) | Deferred ESS and Lichuan procedures, dependencies and open qualification gates |
 
 - [Document inventory](reference/00_document_inventory.md), [implementation reference](reference/01_implementation_reference.md) and [source manifest](reference/sources.json).
 - [Register catalogue](reference/05_ess_register_catalog.md), [encoder/units](reference/06_encoder_units.md) and [timing audit](reference/09_timing_and_gap_audit.md).

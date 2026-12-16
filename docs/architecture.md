@@ -19,8 +19,8 @@ adds tested Arduino operating defaults without claiming universal drive reliabil
 This is the accepted design baseline for a general, framework-independent
 serial motion library. ESS23-RS is its first implementation target. A common
 axis interface provides the same motion vocabulary across selected drive
-profiles, while typed profile extensions expose each drive's complete
-documented command set. Arduino, native ESP-IDF, desktop/native consumers and
+profiles. Typed extensions expose the supported native operations for each
+drive. Arduino, native ESP-IDF, desktop/native consumers and
 FieldCore are separate applications of the same library.
 
 The reference application demonstrates an RS485 transaction workflow, not a
@@ -69,13 +69,12 @@ does not change these identities. See [rename steps](archive/reports/2026-10-11_
 The ESS family lives under `MotorControlRS::ESS_RS`.
 Consumers must update old includes/names; no legacy alias layer is supplied.
 
-The accepted CANopen direction is a separate future library, initially for the
-verified Lichuan CL86-C subset. Both libraries follow the documented axis
+CANopen lives in [MotorControl-CAN](https://github.com/janhavelka/MotorControl-CAN),
+starting with Lichuan CL86-C. Both libraries follow the documented axis
 semantics, while retaining independent protocol engines, native APIs and
 application-owned transports. Extract shared units/types when the second
 implementation demonstrates reuse; do not add a universal transport engine
 or CANopen dependency here. See the [decision and evidence](reference/07_canopen_feasibility.md).
-The serial-library name is accepted independently of the future CANopen package.
 
 Implement ESS23-RS20 first and account for ESS23-RS10 using their shared
 hardware manual. Design the common contracts against Leadshine iEM-RS as the
@@ -121,6 +120,35 @@ It prevents each consumer from reimplementing device handshakes. It does not
 schedule itself, retry autonomously or choose machine workflows. Applications
 still decide which motions to perform and own interlocks, scheduling and
 recovery policy. Consumers may also use a profile codec directly.
+
+## Firmware adapter
+
+Link [the installed core](../README.md#build-and-use-the-core) to a small
+device module in the consumer. It translates product requests into library
+calls and returns results through the firmware's existing bus owner.
+The console, UART driver and standalone scheduler are optional examples.
+
+| What the firmware needs | Installed ESS API | What the adapter supplies |
+| --- | --- | --- |
+| Read state | [`prepareState`, `nextRead`, `advanceRead`](../include/MotorControlRS/profiles/ess_rs/Reads.h) | Target, operation ID, deadline and fresh bus observations |
+| Enable or stop | [`prepareEnable`, `prepareStop`, `nextAction`, `advanceAction`](../include/MotorControlRS/profiles/ess_rs/Actions.h) | Explicit intent, stop policy and an independent stop result |
+| Move and observe completion | [`prepareMoveRelative` or `prepareMoveAbsolute`, `nextMove`, `advanceMove`](../include/MotorControlRS/profiles/ess_rs/Position.h) | Axis configuration, units, reference when required, limits and readiness evidence |
+
+Submit each yielded transaction once, respect its deadline and feed the
+matching observation back. Check the context's terminal state and completion
+evidence. An accepted event or a write acknowledgement alone cannot establish
+motion completion.
+
+For a first integration, exercise a state read, a finite move, a stop during
+the move and loss of a write reply. Settle the in-flight transaction before
+dispatching the stop. Retain the original outcome separately, including any
+uncertainty. Never replay an uncertain write automatically.
+
+[RodTester](fieldcore_handoff.md) implements this pattern for state, moves
+and urgent stops. A future MachineCore adapter belongs with its own scheduler
+and board backend. Each consumer qualifies timing, resource use and behavior
+under its actual load. Extend the library only if that work exposes a missing
+drive operation or reusable protocol behavior.
 
 ## Ownership
 
@@ -392,11 +420,8 @@ preparations are implemented in their respective ESS headers. Their `next...`
 and `advance...` functions yield and consume bounded work; raw builders such as
 `buildStartPosition` construct frames only. Do not introduce a generic drive
 reboot/reset command without documented ESS semantics. The
-[profile contract](profile_contract.md) requires complete coverage of every
-documented command and register for a supported ESS model/firmware scope,
-including tuning, I/O, segment configuration and persistence. Unresolved
-vendor fields stay explicit gaps; a generic write-register function does not
-count as complete typed support.
+[profile contract](profile_contract.md) separates documented commands from
+typed support and hardware evidence. Keep unresolved fields explicit.
 
 Reusable profile sequences describe parameter writes, readback, start,
 status polling and completion; the application owns their context and
@@ -521,8 +546,8 @@ enable/cancel with physical drive enable/stop, or import sensor replay policy.
    physical adapter. Complete native ESS coverage remains open: four named
    gaps remain in the inventory. Obtain concrete
    hardware and model/firmware evidence before advertising another profile.
-6. Integrate into FieldCore when requested, through its own contract/owner
-   changes and tests. Standalone functionality does not depend on this step.
+6. FieldCore's RodTester has a software adapter. Board and product qualification
+   remain with the consumer. See the [handoff](fieldcore_handoff.md).
 
 The initial pure units/catalogue tests use CMake/CTest standalone executables
 with assertions enabled in Release, without a test-framework dependency.

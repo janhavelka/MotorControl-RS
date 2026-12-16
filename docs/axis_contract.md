@@ -13,7 +13,7 @@ acceleration to ESS ramp words. Current operations
 and gaps are in the [API inventory](ess_api_cli_coverage.md). See
 [encoder and units evidence](reference/06_encoder_units.md) for the initial API.
 The [architecture](architecture.md) defines the three layers and ownership,
-the [profile contract](profile_contract.md) defines complete family access,
+the [profile contract](profile_contract.md) defines native operation coverage,
 and the [CLI contract](cli_contract.md) maps commands to these same operations.
 
 ESS-RS is the first implementation target, under `MotorControlRS::ESS_RS`.

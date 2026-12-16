@@ -1,15 +1,12 @@
 # Implementation and qualification backlog
 
-Standalone status reviewed on 10 December 2026 in the
-[standalone closeout](reports/2026-12-10_standalone_closeout.md); multi-drive records are dated separately.
-This page lists remaining work and owns every open item that a prompt handed on
-without running it. The active ESS prompts are standalone 08, 09, 12 and 19
-([standalone prompts](prompts/standalone/README.md); 13 is complete and stays
-there for 19), multi-drive 03 and 07
-([multi-drive prompts](prompts/ess_multi_drive/README.md)) and the
-[wired bench set](prompts/ess_wired_bench/README.md); the other standalone and
-multi-drive prompts are archived. The [changelog](../CHANGELOG.md) and
-[reports](reports/README.md) record delivery.
+**Maintenance scope.** Fix defects in supported behavior. Keep the remaining
+enhancements, experiments and qualification cases deferred until a consumer
+needs them. An unchecked item records a gap, with no commitment to implement
+it. See the [roadmap](roadmap.md#maintenance-and-integration) for priorities
+and the [prompt index](prompts/README.md) for prior procedures.
+
+The [changelog](../CHANGELOG.md) and [reports](reports/README.md) record delivery.
 The [release scope](releases/1.1.0.md) and [operation inventory](ess_api_cli_coverage.md)
 separate implementation from native and hardware evidence.
 
@@ -1680,10 +1677,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   whether a probe at a wrong tuple draws a reply or alarm. Needs a TL57 fixture.
 - [ ] Integrate TL57 into a consumer such as FieldCore only under separate authorization: its owner admits 8N1
   only, so 8N2, 8E1 and 8O1, and refusing 57600 for TL57, are consumer work.
-- [ ] Develop CANopen in a separate future library, initially the verified
-  CL86-C subset, after obtaining firmware-matched manual/EDS and transport
-  evidence. Preserve the common motion vocabulary; extract shared types only
-  after concrete reuse. [Feasibility](reference/07_canopen_feasibility.md).
+- [x] Keep CANopen separate. [MotorControl-CAN](https://github.com/janhavelka/MotorControl-CAN)
+  implements the CL86-C subset and tracks its own qualification.
+  [Original feasibility study](reference/07_canopen_feasibility.md).
 - [ ] Treat queued paths, online updates, blending, advanced ramps and
   coordinated axes as explicit capabilities with their own device and bus
   guarantees, not approximations of current finite position commands.

@@ -1,11 +1,26 @@
 # Delivery roadmap
 
+## Maintenance and integration
+
+The reusable ESS library and standalone examples cover the current integration
+goal. No further library feature is scheduled. Start the next machine integration
+with the [firmware adapter](architecture.md#firmware-adapter) in the consumer.
+FieldCore's [RodTester](fieldcore_handoff.md) already has a software adapter.
+Its board timing and physical qualification remain open.
+
+| What triggers work | Where it belongs |
+| --- | --- |
+| A supported operation fails, regresses or stops building | Fix it here and test the failing case. Preserve existing compatibility and evidence checks. |
+| A consumer needs a drive operation the public API cannot express | Name the caller and acceptance case. Add the smallest typed operation or correction here, verify it and stop. |
+| A machine needs scheduling, interlocks, coordinated workflows, recovery policy or board qualification | Implement and test those decisions in the consuming firmware. |
+| An unused vendor command, another profile or a broader bench campaign remains open | Keep the gap recorded. Revisit it when a consumer depends on it. |
+
 The current version is **1.1.0**, with the bounded ESS subset and the two
 software-only Lichuan profiles described in its
 [release scope](releases/1.1.0.md); the first release, 1.0.0, keeps its
 [own scope](releases/1.0.0.md). Implementation, native validation and physical
-qualification are separate milestones. The [backlog](backlog.md) owns remaining
-work, with executable tasks in the [prompt index](prompts/README.md);
+qualification are separate milestones. The [backlog](backlog.md) records limits
+and the [prompt index](prompts/README.md) preserves procedures. The
 [current reports](reports/README.md) and the [archive](archive/README.md)
 retain successful and failed experiments.
 
@@ -69,10 +84,10 @@ real switches and loads, electrical timing, calibrated shaft measurement and
 S2 hardware. Historical failed aggregates remain FAIL. The
 [backlog](backlog.md) lists every item with its source report.
 
-## Next delivery blocks
+## Delivery record and deferred work
 
-Each block names the prompts that own it. "Ready" means it runs on the current
-bench without the owner.
+The table preserves completed work and the prerequisites for deferred items.
+Its numbering records the earlier plan and carries no execution priority.
 
 | Block | Prompts | State |
 | --- | --- | --- |
@@ -130,11 +145,10 @@ and independent November audits; the
 records the ESS sequence and owner contracts each family uses. Advertised
 hardware support requires a qualified fixture.
 
-Other RS485 profiles require a concrete target and reviewed sources. CANopen
-belongs in a separate future library with the agreed motion vocabulary; no
-universal transport framework or speculative shared package is planned here.
+Other RS485 profiles require a consumer, a concrete target and reviewed sources.
+CANopen lives in [MotorControl-CAN](https://github.com/janhavelka/MotorControl-CAN).
 
-## Completion criteria for each block
+## Verification when work resumes
 
 Implement one usable behavior through the ordinary public API, then exercise
 meaningful failure/interruption paths and source/package/build checks. Inspect

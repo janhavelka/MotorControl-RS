@@ -1,4 +1,8 @@
-# Drive profile and complete native API contract
+# Drive profiles and native API coverage
+
+Implement the subset required by consumer firmware. The full coverage criteria
+below govern what a release can claim. Unused commands can remain documented
+gaps indefinitely. See the [roadmap](roadmap.md#maintenance-and-integration).
 
 This contract defines profile scope, native coverage and evidence alongside
 the [common axis API](axis_contract.md). ESS-RS implements checked codecs,
@@ -44,7 +48,7 @@ Each profile declares:
 
 - Its exact identity, axes/addressing model, transport/framing requirements,
   request/response bounds, and required transaction features.
-- Supported common modes and their restrictions, plus all family-native
+- Supported common modes and their restrictions, plus supported family-native
   operations. Availability can depend on firmware, drive mode, configuration,
   physical inputs and established coordinate references.
 - Document versions and hashes, physical PDF page references, applicable

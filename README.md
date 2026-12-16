@@ -10,14 +10,19 @@ The repository also contains a shared Arduino/native ESP-IDF ESP32-S3 console,
 bus owner and finite Python bench tests. These are application examples, not
 dependencies of the installed library.
 
+**Maintenance scope.** The current ESS subset is ready for firmware integration.
+Fixes and compatibility work continue. New features follow a concrete need in
+consumer firmware. See [how to connect a firmware adapter](docs/architecture.md#firmware-adapter)
+and the [roadmap](docs/roadmap.md).
+
 Start with [getting started](docs/getting_started.md), the
 [interactive console](docs/console.md) or the [C++ move example](docs/move_example.md).
 See [all documentation](docs/README.md), [changelog](CHANGELOG.md) and
 [1.1.0 scope and evidence](docs/releases/1.1.0.md).
 1.1.0 adds features and fixes to 1.0.0 without a source break against `v1.0.0`
 ([compatibility check](docs/reports/2026-12-10_release_compatibility.md)).
-Its tag, CI runs and bench image are recorded in the scope page once release
-verification completes. The `v1.0.0` tag (7 October 2026) and its
+The [release report](docs/reports/2026-12-11_release_1.1.0.md) records its tag,
+CI runs and bench image. The `v1.0.0` tag (7 October 2026) and its
 [scope](docs/releases/1.0.0.md) stay unchanged.
 
 ## Supported scope
@@ -55,7 +60,7 @@ this package.
 The console can install explicit homing, velocity, position-clear and
 per-terminal I/O facts; installation itself sends no motor command. See the
 [console guide](docs/console.md) and the [changelog](CHANGELOG.md).
-The [prompt index](docs/prompts/README.md) lists open work. Finished instructions
+The [prompt index](docs/prompts/README.md) records deferred work. Finished instructions
 and their evidence are indexed in the [archive](docs/archive/README.md).
 
 ## Drive profiles
