@@ -414,6 +414,28 @@ void velocityThroughConsole() {
     command("@70 velocity qualification revoke"); saying("\"command\":\"velocity-qualification-revoke\""); saying("\"result\":\"done\"");
     command(run); saying("\"result\":\"qualification_required\""); noNewFrames();
 
+    // ACCELERATION: the ramp-time fact admits accel. Each word is the ms between
+    // standstill and the commanded speed: 30 rpm at 70 rpm/s is 428.57 ms.
+    fresh(); readConfig(); readVelocity(); readState();
+    command("@80 velocity qualification install rpm ramp inputs"); saying("\"result\":\"done\"");
+    command("@81 velocity 30 rpm native 200 accel 70 30 rpm/s normal"); saying("\"result\":\"qualification_required\""); noNewFrames();
+    command("@82 velocity qualification install rpm ramp inputs ramp-time"); saying("\"result\":\"done\"");
+    command("@83 velocity 30 rpm native 200 accel 70 30 rpm/s normal"); saying("\"result\":\"invalid\""); noNewFrames();
+    command("@84 velocity 30 rpm native 200 accel 70 30 rpm/s normal ramp-round"); saying("\"result\":\"invalid_arguments\"");
+    command("@85 velocity 30 rpm native 200 configured normal ramp-round nearest"); saying("\"result\":\"invalid_arguments\"");
+    command("@86 velocity 30 rpm native 200 accel 0 30 rpm/s normal"); saying("\"result\":\"invalid_arguments\"");
+    command("@87 velocity 30 rpm native 200 accel 70 30 deg/s2 normal ramp-round nearest"); saying("\"result\":\"invalid\""); noNewFrames();
+    command("@88 velocity 30 rpm native 200 accel 70 30 rpm/s normal ramp-round nearest"); saying("\"result\":\"accepted\"");
+    const auto mappedId = app->latestOperationId;
+    const Bytes mapped = crc({1, 16, 0, 0x1D, 0, 3, 6, 0, 30, 0x01, 0xAD, 0x03, 0xE8}); // 429 and 1000 ms.
+    exchange(writeReply(mapped), mapped); exchange(start, start); exchange(words({0, 4}));
+    assert(lookup(app, mappedId, result));
+    assert(result.velocityContext->requestedRampMs[1] == 1000 && result.velocityContext->words[1] == 429);
+    advanceHardware(result.velocityContext->stopDueUs); serviceApplication();
+    exchange(stop, stop); exchange(words({0, 1}));
+    assert(lookup(app, mappedId, result) && result.velocityContext->state == ActionState::SUCCEEDED);
+    saying("\"ramp\":\"acceleration\",\"staging_words\":[30,429,1000],\"requested_ramp_ms\":[428.57142857142856,1000]");
+
     // A later read reporting different ramp words revokes the statement.
     fresh(); readConfig(); readVelocity(); readState();
     command("@71 velocity qualification install rpm ramp inputs negative"); saying("\"result\":\"done\"");

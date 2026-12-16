@@ -87,6 +87,30 @@ void wait(VelocityContext& c, uint64_t now) {
 }
 } // namespace
 
+Status rampWord(uint16_t speedRpm, double rpmPerSecond, Rounding rounding,
+                uint16_t& word, double& requestedMs) noexcept {
+    if (!speedRpm || !std::isfinite(rpmPerSecond) || rpmPerSecond <= 0 || rounding > Rounding::CEIL)
+        return invalid(VelocityError::INVALID_REQUEST, "ramp word needs a speed, a positive acceleration and a rounding");
+    const double ms = 1000.0 * speedRpm / rpmPerSecond;
+    if (!std::isfinite(ms) || ms > 1e9)
+        return failed(VelocityError::INVALID_REQUEST, "ramp time is outside the native word range");
+    double nearest = std::floor(ms + 0.5);
+    // Ties to even, as NEAREST does for targets and rates.
+    if (nearest - ms == 0.5 && std::fmod(nearest, 2.0) != 0) nearest -= 1;
+    double value = nearest;
+    if (std::fabs(ms - nearest) > 1e-6) {
+        switch (rounding) {
+        case Rounding::EXACT: return failed(VelocityError::INVALID_REQUEST, "ramp time is not a whole millisecond");
+        case Rounding::NEAREST: break;
+        case Rounding::TOWARD_ZERO: case Rounding::FLOOR: value = std::floor(ms); break;
+        case Rounding::CEIL: value = std::ceil(ms); break;
+        }
+    }
+    if (value < RAMP_WORD_MIN || value > RAMP_WORD_MAX)
+        return failed(VelocityError::INVALID_REQUEST, "ramp time is outside 1..2000 ms");
+    word = static_cast<uint16_t>(value); requestedMs = ms; return Ok();
+}
+
 Status prepareVelocity(VelocityContext& output, const AxisConfig& axis, uint32_t id,
         const VelocityRequest& request, const VelocityPrerequisites& p, uint64_t now,
         uint64_t deadline, const ActionOptions& options) noexcept {
@@ -109,13 +133,21 @@ Status prepareVelocity(VelocityContext& output, const AxisConfig& axis, uint32_t
     if (!std::isfinite(request.acceleration) || !std::isfinite(request.deceleration) || !std::isfinite(request.jerk) ||
         request.acceleration < 0 || request.deceleration < 0 || request.jerk < 0)
         return invalid(VelocityError::INVALID_REQUEST, "invalid velocity acceleration or jerk");
-    if (request.ramp == VelocityRamp::ACCELERATION)
-        return unsupported("ESS acceleration-to-ramp formula and starting speed are unresolved");
-    if (request.acceleration || request.deceleration || request.jerk || request.blending || request.liveUpdate)
-        return unsupported("ESS jerk, blending, live updates and acceleration mapping are unsupported");
-    if (request.ramp != VelocityRamp::VERIFIED_CONFIGURED || !p.configuredRampVerified ||
-        p.accelerationTime > 2000 || p.decelerationTime > 2000)
-        return invalid(VelocityError::UNRESOLVED_RAMP, "verified configured native velocity ramps are required");
+    if (request.jerk || request.blending || request.liveUpdate)
+        return unsupported("ESS jerk, blending and live updates are unsupported");
+    const bool mapped = request.ramp == VelocityRamp::ACCELERATION;
+    if (mapped) {
+        if (!request.acceleration || !request.deceleration || request.rampRounding > Rounding::CEIL)
+            return invalid(VelocityError::INVALID_REQUEST, "ACCELERATION needs positive acceleration, deceleration and a rounding");
+        if (!p.rampTimeVerified)
+            return invalid(VelocityError::UNRESOLVED_RAMP, "the ESS ramp-time rule is not verified for this drive");
+    } else {
+        if (request.acceleration || request.deceleration)
+            return invalid(VelocityError::INVALID_REQUEST, "acceleration values need the ACCELERATION ramp policy");
+        if (request.ramp != VelocityRamp::VERIFIED_CONFIGURED || !p.configuredRampVerified ||
+            p.accelerationTime > 2000 || p.decelerationTime > 2000)
+            return invalid(VelocityError::UNRESOLVED_RAMP, "verified configured native velocity ramps are required");
+    }
     if (!p.nativeRpmVerified) return invalid(VelocityError::UNRESOLVED_UNITS, "native signed rpm interpretation is unresolved");
     if (p.minimumRpm < -3000 || p.maximumRpm > 3000 || p.minimumRpm > p.maximumRpm)
         return invalid(VelocityError::INVALID_REQUEST, "invalid qualified velocity range");
@@ -143,6 +175,17 @@ Status prepareVelocity(VelocityContext& output, const AxisConfig& axis, uint32_t
     if (!stop) return stop;
     c.words[0] = static_cast<uint16_t>(c.prepared.nativeRpm);
     c.words[1] = p.accelerationTime; c.words[2] = p.decelerationTime;
+    if (mapped) {
+        // The word is the time to the commanded speed, so it uses the rounded speed.
+        const uint16_t speed = static_cast<uint16_t>(c.prepared.nativeRpm < 0 ? -c.prepared.nativeRpm : c.prepared.nativeRpm);
+        const double magnitudes[2] = {request.acceleration, request.deceleration};
+        const AccelerationUnit units[2] = {request.accelerationUnit, request.decelerationUnit};
+        for (unsigned i = 0; i < 2; ++i) {
+            double rate = 0;
+            Status s = prepareVelocityAcceleration(request, axis, magnitudes[i], units[i], rate); if (!s) return s;
+            s = rampWord(speed, rate, request.rampRounding, c.words[1 + i], c.requestedRampMs[i]); if (!s) return s;
+        }
+    }
     const Status wire = validateWriteMultipleRegistersRequest(axis.target.address, Registers::JOG_SPEED, c.words, 3);
     if (!wire) return wire;
     c.target = axis.target; c.operationId = id; c.request = request; c.prerequisites = p;

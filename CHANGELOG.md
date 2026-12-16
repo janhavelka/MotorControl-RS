@@ -4,6 +4,19 @@
 
 ### Added
 
+- Velocity acceleration ramp: `VelocityRamp::ACCELERATION` maps a physical
+  acceleration and deceleration to the ESS ramp words (word = ms from
+  standstill to the commanded speed, measured by the camera on 16 December
+  2026). New `VelocityRequest::rampRounding`, `prepareVelocityAcceleration`,
+  `ESS_RS::rampWord`, `VelocityPrerequisites::rampTimeVerified` and
+  `VelocityContext::requestedRampMs`; the velocity qualification fact
+  `ramp-time`; console `velocity ... accel ACC DEC UNIT ... [ramp-round MODE]`
+  with `ramp` and `requested_ramp_ms` in the reply; `caps`
+  `acceleration_mapping` `velocity`
+  ([velocity guide](docs/ess_velocity.md#acceleration-ramp)).
+- Settings writes refused for stale settings name the cause: `reason`
+  `settings_stale`, `purpose` `configure` and the group's read in
+  `read_first`; `control set` refusals now print these fields too.
 - Bench camera: `scripts/bench_camera.py` records the three shaft angles from
   a USB camera and compares them with the drives' standstill reports
   ([guide](docs/bench_camera.md), [campaign](docs/reports/2026-12-15_camera_campaign.md));
@@ -93,6 +106,10 @@
 
 ### Changed
 
+- `prepareVelocity`: acceleration or deceleration values with the CONFIGURED
+  ramp return INVALID_REQUEST (was UNSUPPORTED); jerk, blending and live
+  updates stay UNSUPPORTED. The velocity run's ramp words for the limits check
+  are the staged words.
 - A setting change on a drive without a free pin slot refuses `pin_required`;
   the input-start arm preflight refuses `no_mosfet_for_terminal` when no owned
   output is a MOSFET; `absolute-by` overflow refuses `target_out_of_range`.

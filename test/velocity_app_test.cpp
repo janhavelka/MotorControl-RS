@@ -194,8 +194,13 @@ void velocityApiMatchesConsole() {
     auto stale = request(); stale.configurationGeneration += 1;
     auto refused = submitVelocity(1, stale, unchanged);
     assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::INVALID) && unchanged == 77);
-    auto ramp = request(); ramp.ramp = VelocityRamp::ACCELERATION;
+    // ACCELERATION needs the ramp-time fact; jerk stays unsupported.
+    auto ramp = request(); ramp.ramp = VelocityRamp::ACCELERATION; ramp.acceleration = ramp.deceleration = 300;
+    ramp.accelerationUnit = ramp.decelerationUnit = AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE, TimeUnit::SECOND);
     refused = submitVelocity(1, ramp, unchanged);
+    assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::QUALIFICATION_REQUIRED) && unchanged == 77);
+    auto jerk = request(); jerk.jerk = 1;
+    refused = submitVelocity(1, jerk, unchanged);
     assert(!refused && refused.detail == static_cast<int32_t>(Probe::Action::UNSUPPORTED) && unchanged == 77);
     assert(revokeVelocityQualification());
     refused = submitVelocity(1, request(), unchanged);

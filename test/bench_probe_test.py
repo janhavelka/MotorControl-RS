@@ -630,9 +630,10 @@ def velocity_terminal(request_id):
         staging_applied=True, uncertain=False, needs_stop=False, running_observed=True, service_missed=False,
         observation_known=True, interrupted_by_stop=False, raw_alarm=0, raw_motion=4,
         started_us=1000, deadline_us=1000000, stop_due_us=501000, serviced_us=503100, polls=1, phase=3,
-        native_rpm=60, ramp="configured", staging_words=[60, 100, 100], stop_policy="normal",
+        native_rpm=60, ramp="configured", staging_words=[60, 100, 100], requested_ramp_ms=[0, 0], stop_policy="normal",
         requested=dict(numerator=60, denominator=1, position_unit=3, time_unit=1, frame=0, duration_us=500000, rounding=0,
-            approximate=False, maximum_quantization_error_rpm=0, maximum_approximation_error_rpm=0),
+            approximate=False, maximum_quantization_error_rpm=0, maximum_approximation_error_rpm=0,
+            acceleration=0, deceleration=0, acceleration_unit=[0, 0, 0], deceleration_unit=[0, 0, 0], ramp_rounding=0),
         exact_arithmetic=True, rounding_error=0, approximation_error_bound=0, requested_rpm_approximate=0,
         stop_execution="acknowledged", stop_completion="observed", stop_outcome="observed",
         staging_evidence=frame(0, [1, 16, 0, 0x1D, 0, 3], 15, 1100),
@@ -1925,6 +1926,31 @@ class Framing(unittest.TestCase):
                                     cleanup_stop="normal", timeout_s=0.5, address=1)
         parsed = bench.arguments(["--port", "FAKE", "--log", "unused", "velocity", "60", "rpm", "native", "500", "configured", "normal", "--cleanup-stop", "fast"])
         self.assertEqual(parsed.velocity_args, self.VELOCITY_ARGS); self.assertEqual(parsed.cleanup_stop, "fast")
+
+    def test_velocity_acceleration_grammar_and_retained_ramp(self):
+        args = ("60", "rpm", "native", "500", "accel", "700", "60", "rpm/s", "normal", "ramp-round", "nearest")
+        parsed = bench.velocity_arguments(args)
+        self.assertEqual((parsed["ramp"], parsed["ramp_rounding"], parsed["acceleration"]["unit"]), ("acceleration", 1, [3, 1, 0]))
+        for bad in (("60", "rpm", "native", "500", "accel", "0", "60", "rpm/s", "normal"),
+                    ("60", "rpm", "native", "500", "accel", "700", "60", "rpm", "normal"),
+                    ("60", "rpm", "native", "500", "accel", "-7", "60", "rpm/s", "normal"),
+                    (*self.VELOCITY_ARGS, "ramp-round", "nearest")):
+            with self.assertRaises(ValueError): bench.velocity_arguments(bad)
+        t = velocity_terminal(2)
+        t.update(ramp="acceleration", staging_words=[60, 86, 1000], requested_ramp_ms=[85.714285714285708, 1000])
+        t["requested"].update(acceleration=700.0, deceleration=60.0, acceleration_unit=[3, 1, 0], deceleration_unit=[3, 1, 0], ramp_rounding=1)
+        bench.Console._check_velocity(t, 1, args)
+        for mutate in (lambda t: t.update(staging_words=[60, 0, 1000]), lambda t: t.update(requested_ramp_ms=[90, 1000]),
+                       lambda t: t["requested"].update(acceleration=600.0), lambda t: t["requested"].update(ramp_rounding=0),
+                       lambda t: t.update(ramp="configured")):
+            bad = velocity_terminal(2)
+            bad.update(ramp="acceleration", staging_words=[60, 86, 1000], requested_ramp_ms=[85.714285714285708, 1000])
+            bad["requested"].update(acceleration=700.0, deceleration=60.0, acceleration_unit=[3, 1, 0], deceleration_unit=[3, 1, 0], ramp_rounding=1)
+            mutate(bad)
+            with self.assertRaises(bench.BenchError): bench.Console._check_velocity(bad, 1, args)
+        cli = bench.arguments(["--port", "FAKE", "--log", "unused", "velocity", "60", "rpm", "native", "500", "accel", "normal",
+                               "--acceleration", "700", "60", "rpm/s", "--ramp-round", "nearest", "--cleanup-stop", "fast"])
+        self.assertEqual(cli.velocity_args, args)
 
     def test_velocity_late_qualified_failure_is_retained_not_mistaken_for_success(self):
         t = velocity_terminal(2)

@@ -193,7 +193,7 @@ unresolved. [Four-hour testing](docs/reports/2026-10-07_rate_boundary.md),
 the documented envelope. Actual shaft speed, calibrated travel and electrical
 timing were not independently measured.
 
-Serial velocity defaults to |rpm| <= 60 and ramps of 1..1000 ms unless an
+Serial velocity defaults to |rpm| <= 60 and runs of 1..1000 ms unless an
 explicit `velocity limits` call admits more ([velocity](docs/ess_velocity.md)).
 `position limits set` installs named RAM-only host limits for the selected axis
 ([position](docs/ess_position.md#named-position-limits-in-the-standalone-application-wired-bench-16)).

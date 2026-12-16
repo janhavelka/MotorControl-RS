@@ -244,7 +244,7 @@ void testSharedCompleteInventoryAndRejectedRequestsNoTx() {
                               "home qualification revoke"}) {
         command("@7 help home\n"); contains(route);
     }
-    for (const char* route : {"velocity qualification install rpm ramp inputs [negative]", "velocity qualification revoke"}) {
+    for (const char* route : {"velocity qualification install rpm ramp inputs [negative] [ramp-time]", "velocity qualification revoke"}) {
         command("@7 help velocity\n"); contains(route);
     }
     for (const char* route : {"position-clear qualification install clear-semantics", "position-clear qualification revoke"}) {

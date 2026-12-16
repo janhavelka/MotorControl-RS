@@ -2155,14 +2155,15 @@ Probe::Action startVelocityIn(App& a, uint8_t address,
         supplied.durationUs > static_cast<uint64_t>(Probe::VELOCITY_MAX_DURATION_MS) * 1000)
         return Probe::Action::INVALID;
     if (!a.commandPolarityKnown && supplied.frame != CoordinateFrame::NATIVE) return Probe::Action::UNAVAILABLE;
-    if (supplied.ramp == VelocityRamp::ACCELERATION || supplied.acceleration || supplied.deceleration ||
-        supplied.jerk || supplied.blending || supplied.liveUpdate) return Probe::Action::UNSUPPORTED;
+    if (supplied.jerk || supplied.blending || supplied.liveUpdate) return Probe::Action::UNSUPPORTED;
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
     if (a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (axisReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
     if (a.owner.active() || a.owner.pending()) return Probe::Action::BUSY;
     if (enableSettling(a, address, uart.sample())) return settlingRefusal(a); // HW-15: the drive ignores an early start.
-    if (!velocityQualificationPresent(a)) return Probe::Action::QUALIFICATION_REQUIRED;
+    if (!velocityQualificationPresent(a) ||
+        (supplied.ramp == VelocityRamp::ACCELERATION && !a.velocityPrerequisites.rampTimeVerified))
+        return Probe::Action::QUALIFICATION_REQUIRED;
     if (a.axis.target.address != address || !a.configuration.operationId ||
         !Probe::sameTarget(a.configuration.target, a.axis.target)) return Probe::Action::UNAVAILABLE;
     App::Record* record = freeRecord(a);
@@ -2223,7 +2224,8 @@ Probe::Action startVelocityIn(App& a, uint8_t address,
     if (!checked) { clearRecord(*record); return checked.code == Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID; }
     Probe::VelocityCell run;
     run.rpm = record->velocity.prepared.nativeRpm;
-    run.accelerationTime = prerequisites.accelerationTime; run.decelerationTime = prerequisites.decelerationTime;
+    // The limits record bounds the words this run writes, configured or mapped.
+    run.accelerationTime = record->velocity.words[1]; run.decelerationTime = record->velocity.words[2];
     run.subdivision = selectedSubdivision(a); run.durationMs = durationMs; run.stop = stopPolicy;
     const auto admission = velocityRunAdmission(a, run, supplied.durationUs % 1000 == 0);
     if (admission == Probe::VelocityAdmission::REFUSED) {
@@ -2820,6 +2822,21 @@ PassiveInputs passiveInputEvidence(const App& a, const MotorControlRS::ReadTarge
 // checkOnly (wired bench 15, `tuning candidates check`): run the whole admission
 // of one control or tuning update and keep its result in candidateCheckStatus;
 // the prepared record is cleared before any frame.
+/// The console read that refreshes a settings group (segments take the same INDEX).
+const char* settingsReadCommand(ESS::DriverGroup group) {
+    switch (group) {
+    case ESS::DriverGroup::IO: return "io read";
+    case ESS::DriverGroup::POSITION_SEGMENT: return "segment position read";
+    case ESS::DriverGroup::SPEED_SEGMENT: return "segment speed read";
+    case ESS::DriverGroup::SEGMENT_START_SPEED: return "segment start read";
+    case ESS::DriverGroup::CONTROL_SETTINGS: return "control read";
+    case ESS::DriverGroup::FILTERS: return "tuning filters read";
+    case ESS::DriverGroup::CURRENT_LOOP: return "tuning current-loop read";
+    case ESS::DriverGroup::LA: return "tuning la read";
+    case ESS::DriverGroup::COLLISION: return "tuning collision read";
+    default: return "driver read";
+    }
+}
 Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::DriverKind kind,
                              const ESS::DriverRequest& supplied, uint32_t& operationId, bool checkOnly) {
     using namespace MotorControlRS;
@@ -3010,7 +3027,16 @@ Probe::Action startDriverFor(App& a, uint32_t commandId, uint8_t address, ESS::D
         // An `io set` keeps its result code; only the terminal cause is named.
         const bool assign = a.settingsRefusal.reason && kind == ESS::DriverKind::UPDATE &&
             supplied.group == ESS::DriverGroup::IO && error == ESS::DriverError::IO_EFFECTS_REQUIRED;
-        if (!inputs && !assign) a.settingsRefusal = Probe::SettingsRefusal();
+        if (!inputs && !assign) {
+            a.settingsRefusal = Probe::SettingsRefusal();
+            // No current read of this group (none yet, another target, or a new
+            // configuration generation): name the read that supplies it.
+            if (kind == ESS::DriverKind::UPDATE && checked.code == Err::INVALID_CONFIG &&
+                error == ESS::DriverError::STALE_SETTINGS) {
+                a.settingsRefusal.reason = "settings_stale"; a.settingsRefusal.purpose = "configure";
+                a.settingsRefusal.readFirst = settingsReadCommand(supplied.group);
+            }
+        }
         clearRecord(*record); return inputs ? Probe::Action::QUALIFICATION_REQUIRED : Probe::driverAdmissionStatus(checked);
     }
     a.settingsRefusal = Probe::SettingsRefusal();

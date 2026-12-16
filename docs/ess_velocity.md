@@ -44,10 +44,10 @@ readiness, serial input effects, explicit stop policy and finite duration before
 publishing a context. Configured ramp words are immutable snapshots. The public
 quantity path checks signed16 range; ESS additionally checks requested and
 rounded targets against the caller's qualified subset within -3000..3000.
-Preparation outputs remain unchanged on error. Zero/custom acceleration ramp,
-jerk, blending and live updates are not silently mapped. ACCELERATION policy
-returns UNSUPPORTED: engineering `convertAcceleration` still supports steps/s2,
-deg/s2, rad/s2 and rpm/s, but no qualified ESS formula translates these to time.
+Preparation outputs remain unchanged on error. Jerk, blending and live updates
+return UNSUPPORTED. An acceleration or deceleration value with the CONFIGURED
+ramp returns INVALID_REQUEST; the ACCELERATION ramp maps both values to ramp
+words ([below](#acceleration-ramp)).
 Torque and current modes are unsupported console routes; external-input JOG
 and speed runs start through `arm velocity` ([below](#velocity-limits-jog-setter-and-input-velocity-wired-bench-14)).
 
@@ -119,6 +119,8 @@ velocity 30 rpm native 200 configured normal
 velocity 180 deg/s motor 200 configured fast
 velocity 3 rad/s motor 200 configured normal round nearest 0.5 approx 0.000001
 velocity -30 rpm native 200 configured normal
+velocity 30 rpm native 200 accel 300 30 rpm/s normal
+velocity 90 deg/s motor 200 accel 720 360 deg/s2 normal ramp-round nearest
 ```
 
 Units: rpm, steps/s, fullsteps/s, counts/s, turns/s, deg/s, rad/s, mm/s.
@@ -139,13 +141,14 @@ envelope, not physical qualification. Qualification starts false and
 
 ```
 velocity read
-velocity qualification install rpm ramp inputs [negative]
+velocity qualification install rpm ramp inputs [negative] [ramp-time]
 velocity qualification revoke
 ```
 
 `rpm`, `ramp` and `inputs` map to `nativeRpmVerified`, `configuredRampVerified` and
 `serialInputsPermit`; optional `negative` maps to `negativeTwosComplementVerified`,
-and without it negative speeds reject. The ramp words come from the checked `velocity
+and without it negative speeds reject. Optional `ramp-time` maps to
+`rampTimeVerified`, which the ACCELERATION ramp needs. The ramp words come from the checked `velocity
 read`, which the route names when it is missing; a later read reporting other ramps
 removes the statement. `installVelocityQualification` is the same operation for an
 application. The facts widen neither the velocity limits nor the requirement
@@ -190,6 +193,43 @@ unadmitted operation generates no cleanup write. No hidden retry or recovery is
 used, including after host interrupt or framing loss. Software cannot stop an
 autonomous motor after host/link loss; such a physical test needs an independent
 bench stop mechanism.
+
+### Acceleration ramp
+
+`VelocityRamp::ACCELERATION` writes ramp words computed from the request's
+acceleration and deceleration instead of the stored ones. The rule is the
+measured one ([below](#velocity-limits-jog-setter-and-input-velocity-wired-bench-14)):
+each word is the time in ms between standstill and the commanded speed.
+
+- `prepareVelocityAcceleration` converts each magnitude to native motor rpm/s
+  through the same frame, polarity-free factors and scale as the speed.
+- `ESS_RS::rampWord` computes `1000 * |rpm| / rate` from the rounded native
+  speed and applies `VelocityRequest::rampRounding`. EXACT (the default)
+  refuses a time that is not a whole ms; NEAREST (ties to even),
+  FLOOR/TOWARD_ZERO and CEIL round it. A time within 1e-6 ms of a whole number counts as whole.
+- The word must be 1..2000 (the catalogue range without 0, which has no finite
+  time); anything else fails INVALID_REQUEST before any frame.
+- Both values must be positive. The deceleration word is the normal stop's
+  ramp; a direct stop ignores it.
+- `VelocityPrerequisites::rampTimeVerified` must be set (UNRESOLVED_RAMP
+  otherwise). The `ramp` fact still covers the start-speed word, which the
+  run keeps.
+
+`VelocityContext::requestedRampMs` keeps both unrounded times. A run leaves
+its mapped words in the drive: a later `velocity read` then differs from the
+qualified words and removes the `ramp` statement, and `velocity restore`
+puts the earlier words back. The console
+grammar is `accel ACC DEC UNIT` in place of `configured`, with UNIT `rpm/s` or
+a position unit with `/s2` (`steps/s2`, `deg/s2`, `rad/s2`, `turns/s2`, `mm/s2`
+and the others of the velocity units), and an optional `ramp-round
+exact|nearest|zero|floor|ceil` after the stop policy. The terminal line adds
+`ramp` (`configured` or `acceleration`), `requested_ramp_ms` and, under
+`requested`, the two values, their units and `ramp_rounding`. A run's ramp
+words count against the velocity limits like the stored ones. Move requests
+have no acceleration ramp; their ramp words stay native.
+
+Example: 30 rpm with 70 rpm/s needs 428.57 ms. EXACT refuses it; `ramp-round
+nearest` writes 429. 30 rpm with 30 rpm/s writes 1000.
 
 ### Bus silence and host loss (wired bench 18)
 
@@ -303,15 +343,14 @@ its limits record; the passing phase C cells are promotion candidates for the
 table in a separate change. The position ceiling stays 50,000 increments/s:
 its late-stop matrix was not rerun.
 
-The ACCELERATION policy stays UNSUPPORTED. The bench camera has now measured
-the rule it would rest on: each `0x001D` ramp word is the time in ms between
+The ACCELERATION ramp ([above](#acceleration-ramp)) rests on this camera
+rule: each `0x001D` ramp word is the time in ms between
 standstill and the commanded speed, whatever the speed, and the acceleration
 and deceleration words act independently (words 100-2000 at 60-2000 rpm on
 drives 1 and 2, [16 December 2026](reports/2026-12-16_camera_campaign_2.md);
 `0x0021` on 15 December, [camera campaign](reports/2026-12-15_camera_campaign.md)).
 Measured: word 100 gave 84-165 ms (near the camera's time resolution), 500
-gave 440-562 ms, 1000 gave 920-1035 ms and 2000 gave 1880-2005 ms. Mapping a physical acceleration to these words is a separate
-change; it needs its rounding and range rules and its tests.
+gave 440-562 ms, 1000 gave 920-1035 ms and 2000 gave 1880-2005 ms.
 JOG and PV results are in the [input-start](ess_input_start.md) and [segments](ess_segments.md#pv-arm-wired-bench-14)
 guides.
 

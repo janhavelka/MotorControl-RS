@@ -1182,6 +1182,7 @@ Missing facts leave the operation refused with `qualification_required`.
 | | `offset` | Optional: the measured offset encoding and the stored choice's end coordinate hold for this drive (wired bench 10; every implemented method since wired bench 12). Needs `read config` with a known word order. Without it a nonzero offset is `unresolved` |
 | `velocity qualification install` | `rpm`, `ramp`, `inputs` | Native signed rpm, the stored ramp words, serial inputs permit motion |
 | | `negative` | Optional: two's-complement negative speed. Without it negative speeds are refused |
+| | `ramp-time` | Optional: each ramp word is the ms from standstill to the commanded speed (camera, 16 December 2026). Needed by `velocity ... accel` ([acceleration ramp](ess_velocity.md#acceleration-ramp)) |
 | `position-clear qualification install` | `clear-semantics` | The zero-only clear's effect is understood for this axis |
 
 Replies use the command names `home-qualification-install`,
@@ -1354,6 +1355,15 @@ single settings' prior read). It adds:
 | `purpose` | `configure` or `segment`: the records this route needs |
 | `read_first` | `read config` (then install the records), or `read state` (the live level, or a state read the records need) |
 | `terminal` | `x0`..`x3`: the first terminal that decided it |
+
+A `driver set`, `control set`, `tuning ... set`, `segment ... set` or `io set`
+without a current comparison read (none yet, another drive, or a drive change
+since the read: a read showing other values, or another write) keeps `result`
+`invalid` and adds `reason` `settings_stale`, `purpose` `configure` and the group's read in `read_first`:
+`driver read`, `control read`, `io read`, `segment position|speed|start read`
+or `tuning filters|current-loop|la|collision read`. No frame is sent. Run the
+read, check the values and send the write again. The programmatic API returns
+INVALID with `msg` `settings_stale` and the same `copySettingsRefusal` fields.
 
 Other refusals keep their result code and add none of these fields. On the
 passive path (no board table) a refusal names a reason only when some record of

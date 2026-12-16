@@ -55,7 +55,7 @@ constexpr const char* ADMITTED[] = {
     "recover", "broadcast", "unconfirmed"};
 // Settings and motion commands whose refusal names its input-fact cause.
 constexpr const char* SETTING_REFUSALS[] = {
-    "driver", "segment", "tuning", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage",
+    "driver", "segment", "tuning", "control", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage",
     "velocity", "home", "group-move", "enable", "io", "position-clear"};
 
 template<std::size_t N>
@@ -166,7 +166,7 @@ const Entry COMMANDS[] = {
     {"stop", Command::STOP, "stop normal|fast [address]", "priority_stop_with_explicit_policy_then_observe_flags", true, "normal: stop with deceleration; fast: ESS emergency stop without the ramp. An admitted ordinary stop may recover once before its first send; target, tuple, lease and capacity checks still apply. A sent stop whose reply is lost is never resent; stop fast can escalate a running stop normal."},
     {"move", Command::MOVE, "move relative|absolute value unit frame native_rpm configured [setup write|verify|stored] [basis actual|commanded|queued] [round mode error [approx error]] [address] | move angle value unit frame positive|negative|shortest reject|positive|negative native_rpm configured [setup write|verify|stored] [round mode error [approx error]] [address]", "finite_move_through_public_coordinate_preparation", true, "Advanced move: explicit frame, rounding and setup policy; ordinary moves use moveby/moveto."},
     {"position-clear", Command::POSITION_CLEAR, "position-clear [address]", "explicit_device_position_zero_only", true, "Explicitly set the drive position counter to zero."},
-    {"velocity", Command::VELOCITY, "velocity read [address] | velocity restore SNAPSHOT_ID|inspect | velocity jog set SPEED ACCEL DECEL|inspect | velocity limits [qualify RPM ACCEL DECEL SUBDIVISION DURATION_MS normal|fast|raise|reset] | velocity value rpm|steps/s|fullsteps/s|counts/s|turns/s|deg/s|rad/s|mm/s native|motor|load duration_ms configured normal|fast [round mode error [approx error]] [address]", "checked_parameter_read_or_finite_serial_velocity_with_explicit_stop", true, "Read native velocity parameters or request finite velocity with an explicit stop policy."},
+    {"velocity", Command::VELOCITY, "velocity read [address] | velocity restore SNAPSHOT_ID|inspect | velocity jog set SPEED ACCEL DECEL|inspect | velocity limits [qualify RPM ACCEL DECEL SUBDIVISION DURATION_MS normal|fast|raise|reset] | velocity value rpm|steps/s|fullsteps/s|counts/s|turns/s|deg/s|rad/s|mm/s native|motor|load duration_ms configured|accel acc dec rpm/s|unit/s2 normal|fast [round mode error [approx error]] [ramp-round mode] [address]", "checked_parameter_read_or_finite_serial_velocity_with_explicit_stop", true, "Read native velocity parameters or request finite velocity with an explicit stop policy."},
     {"monitor", Command::MONITOR, "monitor [off | interval_ms count]", "finite_nonconsuming_state_polling", true, "Read drive state a finite number of times; off ends local polling."},
     {"caps", Command::CAPS, "caps", "show_implemented_routes_and_explicit_capability_gaps", false, "Show implemented operations and unsupported or unresolved capabilities."},
     {"axis", Command::AXIS, "axis config [set field value [maximum]] | axis origin exact_native", "configure_host_coordinates_only", false, "Configure host coordinates, units and origin without motor traffic."},
@@ -690,11 +690,11 @@ HelpText helpText(const Entry& entry, const Host& host) {
             text.description = "Read raw velocity parameters.";
             text.effect = "checked_parameter_read";
         } else if (motion && !reads) {
-            text.syntax = "velocity value rpm|steps/s|fullsteps/s|counts/s|turns/s|deg/s|rad/s|mm/s native|motor|load duration_ms configured normal|fast [round mode error [approx error]] [address]";
+            text.syntax = "velocity value rpm|steps/s|fullsteps/s|counts/s|turns/s|deg/s|rad/s|mm/s native|motor|load duration_ms configured|accel acc dec rpm/s|unit/s2 normal|fast [round mode error [approx error]] [ramp-round mode] [address]";
             text.description = "Request finite velocity with an explicit stop policy.";
             text.effect = "finite_serial_velocity_with_explicit_stop";
         } else if (reads && motion && host.qualification) {
-            text.syntax = "velocity read [address] | velocity qualification install rpm ramp inputs [negative] | velocity qualification revoke | velocity value rpm|steps/s|fullsteps/s|counts/s|turns/s|deg/s|rad/s|mm/s native|motor|load duration_ms configured normal|fast [round mode error [approx error]] [address]";
+            text.syntax = "velocity read [address] | velocity qualification install rpm ramp inputs [negative] [ramp-time] | velocity qualification revoke | velocity value rpm|steps/s|fullsteps/s|counts/s|turns/s|deg/s|rad/s|mm/s native|motor|load duration_ms configured|accel acc dec rpm/s|unit/s2 normal|fast [round mode error [approx error]] [ramp-round mode] [address]";
             text.description = "Read native velocity parameters, state qualification facts or request finite velocity with an explicit stop policy.";
         }
     } else if (entry.command == Command::POSITION_CLEAR) {
@@ -2468,13 +2468,29 @@ void Console::velocityRoute(uint32_t id, char** tokens, std::size_t first, std::
     Core::VelocityRequest request; uint32_t duration = 0;
     if (count < args + 6 || !Core::parseExactNumber(tokens[args], request.value) ||
         !rateUnit(tokens[args + 1], request.unit) || !coordinateFrame(tokens[args + 2], request.frame) ||
-        !number(tokens[args + 3], duration) || duration < 1 || duration > VELOCITY_MAX_DURATION_MS ||
-        std::strcmp(tokens[args + 4], "configured") != 0) { error(id, "velocity", "invalid_arguments"); return; }
-    request.durationUs = duration * 1000; request.ramp = Core::VelocityRamp::VERIFIED_CONFIGURED;
-    if (std::strcmp(tokens[args + 5], "normal") == 0) request.stop.behavior = Core::StopBehavior::CONFIGURED_DECELERATION;
-    else if (std::strcmp(tokens[args + 5], "fast") == 0) request.stop.behavior = Core::StopBehavior::DIRECT;
+        !number(tokens[args + 3], duration) || duration < 1 || duration > VELOCITY_MAX_DURATION_MS) {
+        error(id, "velocity", "invalid_arguments"); return;
+    }
+    request.durationUs = duration * 1000;
+    std::size_t stop = args + 5;
+    if (std::strcmp(tokens[args + 4], "configured") == 0) request.ramp = Core::VelocityRamp::VERIFIED_CONFIGURED;
+    else if (std::strcmp(tokens[args + 4], "accel") == 0) {
+        // accel ACC DEC UNIT: positive magnitudes in the request frame; the
+        // core maps them to the JOG ramp words.
+        Core::Rational acceleration, deceleration;
+        if (count < args + 9 || !Core::parseExactNumber(tokens[args + 5], acceleration) ||
+            !Core::parseExactNumber(tokens[args + 6], deceleration) ||
+            !accelerationUnit(tokens[args + 7], request.accelerationUnit) ||
+            acceleration.numerator <= 0 || deceleration.numerator <= 0) { error(id, "velocity", "invalid_arguments"); return; }
+        request.ramp = Core::VelocityRamp::ACCELERATION; request.decelerationUnit = request.accelerationUnit;
+        request.acceleration = static_cast<double>(acceleration.numerator) / static_cast<double>(acceleration.denominator);
+        request.deceleration = static_cast<double>(deceleration.numerator) / static_cast<double>(deceleration.denominator);
+        stop = args + 8;
+    } else { error(id, "velocity", "invalid_arguments"); return; }
+    if (std::strcmp(tokens[stop], "normal") == 0) request.stop.behavior = Core::StopBehavior::CONFIGURED_DECELERATION;
+    else if (std::strcmp(tokens[stop], "fast") == 0) request.stop.behavior = Core::StopBehavior::DIRECT;
     else { error(id, "velocity", "unsupported_policy"); return; }
-    std::size_t next = args + 6;
+    std::size_t next = stop + 1;
     if (next < count && std::strcmp(tokens[next], "round") == 0) {
         ++next;
         if (next + 2 > count || !rounding(tokens[next], request.rounding) ||
@@ -2488,6 +2504,11 @@ void Console::velocityRoute(uint32_t id, char** tokens, std::size_t first, std::
             }
             request.approximate = true;
         }
+    }
+    if (next < count && std::strcmp(tokens[next], "ramp-round") == 0) {
+        if (request.ramp != Core::VelocityRamp::ACCELERATION || next + 1 >= count ||
+            !rounding(tokens[next + 1], request.rampRounding)) { error(id, "velocity", "invalid_arguments"); return; }
+        next += 2;
     }
     uint32_t address = selectedAddress();
     if (count > next + 1 || (count == next + 1 && !number(tokens[next], address))) { error(id, "velocity", "invalid_arguments"); return; }
@@ -3506,12 +3527,12 @@ void Console::capsRoute(uint32_t id, const Snapshot& snapshot) noexcept {
     const auto callable = [this](Command c) { return commandCallable(c, host_); };
     const auto caps = Ess::readCapabilities();
     std::snprintf(output_, sizeof(output_),
-        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"caps\",\"ok\":true,\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"velocity_parameters\":%s,\"homing_parameters\":%s,\"max_steps\":%u,\"max_reply_bytes\":%u,\"writes\":%s,\"motion\":%s,\"write_response_confirmed\":%s,\"axis_reserved\":%s,\"actions\":%s,\"device_queue_guarantee\":false,\"velocity\":%s,\"configured_ramp_policy\":true,\"acceleration_mapping\":false,\"velocity_unsupported\":[\"jerk\",\"blending\",\"live_updates\",\"torque\",\"current\"],\"driver_settings\":%s,\"limit_pair_writes\":true,\"limit_pair_word_order\":0,\"soft_limit_enable\":\"home_35_or_switch_auxiliary_7_soft_limits_fact\",\"limit_input_starts\":\"refused\",\"home_offset\":\"order_0_method_35_auxiliary_6_moving_any_auxiliary\",\"home\":%s,\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35],\"home_physical_qualified\":false,\"io_settings\":%s,\"input_terminals\":4,\"output_terminals\":2,\"no_function\":0,\"input_function_codes\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17],\"output_function_codes\":[0,1,2,3,4,5,9,10],\"output_function_11\":\"not_admitted\",\"cross_mapped_custom\":\"not_admitted\",\"output_status_mapping\":\"recorded_y0\",\"input_mask\":15,\"output_mask\":3,\"external_enable_precedence\":\"release_input\",\"electrical_output_state_known\":false,\"segment_storage\":16,\"maximum_input_selections\":8,\"segment_execution\":\"external_input\",\"segment_pulse_writes\":true,\"segment_pulse_claim\":\"order_0_signed\",\"segment_arm\":\"pt_records_1_8_three_selectors\",\"negative_segment_speed_encoding\":\"start_speed_unresolved\",\"control_settings\":%s,\"control_algorithm_codes\":[1,2],\"configured_encoder_is_identification\":false,\"current_percent_base\":\"unresolved\",\"effective_current_limit_from_peak\":false,\"tuning\":%s,\"tuning_groups\":[\"filters\",\"current-loop\",\"la\",\"collision\"],\"tuning_physical_scaling_known\":false,\"collision_003b_003c_access\":\"unresolved\",\"persistence\":%s,\"persistence_operations\":[\"save\"],\"persistence_refused_operations\":{\"factory_restore\":\"recommissioning_unavailable\"},\"persistence_verified_all\":false,\"persistence_invocation_limit\":2}",
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"caps\",\"ok\":true,\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"velocity_parameters\":%s,\"homing_parameters\":%s,\"max_steps\":%u,\"max_reply_bytes\":%u,\"writes\":%s,\"motion\":%s,\"write_response_confirmed\":%s,\"axis_reserved\":%s,\"actions\":%s,\"device_queue_guarantee\":false,\"velocity\":%s,\"configured_ramp_policy\":true,\"acceleration_mapping\":\"velocity\",\"velocity_unsupported\":[\"jerk\",\"blending\",\"live_updates\",\"torque\",\"current\"],\"driver_settings\":%s,\"limit_pair_writes\":true,\"limit_pair_word_order\":0,\"soft_limit_enable\":\"home_35_or_switch_auxiliary_7_soft_limits_fact\",\"limit_input_starts\":\"refused\",\"home_offset\":\"order_0_method_35_auxiliary_6_moving_any_auxiliary\",\"home\":%s,\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35],\"home_physical_qualified\":false,\"io_settings\":%s,\"input_terminals\":4,\"output_terminals\":2,\"no_function\":0,\"input_function_codes\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17],\"output_function_codes\":[0,1,2,3,4,5,9,10],\"output_function_11\":\"not_admitted\",\"cross_mapped_custom\":\"not_admitted\",\"output_status_mapping\":\"recorded_y0\",\"input_mask\":15,\"output_mask\":3,\"external_enable_precedence\":\"release_input\",\"electrical_output_state_known\":false,\"segment_storage\":16,\"maximum_input_selections\":8,\"segment_execution\":\"external_input\",\"segment_pulse_writes\":true,\"segment_pulse_claim\":\"order_0_signed\",\"segment_arm\":\"pt_records_1_8_three_selectors\",\"negative_segment_speed_encoding\":\"start_speed_unresolved\",\"control_settings\":%s,\"control_algorithm_codes\":[1,2],\"configured_encoder_is_identification\":false,\"current_percent_base\":\"unresolved\",\"effective_current_limit_from_peak\":false,\"tuning\":%s,\"tuning_groups\":[\"filters\",\"current-loop\",\"la\",\"collision\"],\"tuning_physical_scaling_known\":false,\"collision_003b_003c_access\":\"unresolved\",\"persistence\":%s,\"persistence_operations\":[\"save\"],\"persistence_refused_operations\":{\"factory_restore\":\"recommissioning_unavailable\"},\"persistence_verified_all\":false,\"persistence_invocation_limit\":2}",
         static_cast<unsigned long>(id), boolean(caps.probe && callable(Command::PROBE)), boolean(caps.identity && callable(Command::READ_IDENTITY)), boolean(caps.config && callable(Command::READ_CONFIG)), boolean(caps.state && callable(Command::READ_STATE)), boolean(caps.velocityParameters && host_.startTypedRead && host_.snapshot), boolean(caps.homingParameters && host_.startTypedRead && host_.snapshot), caps.maxSteps, caps.maxReplyBytes,
         boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
         boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
     std::size_t used=std::strlen(output_);if(used) --used;
-    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"tl57_home\":%s,\"tl57_limits\":%s,\"tl57_io\":%s,\"tl57_direction\":%s,\"tl57_serial\":%s,\"tl57_persistence\":%s,\"tl57_factory_restore\":\"unsupported\",\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\",\"physical_acceleration_mapping\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
+    if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"tl57_home\":%s,\"tl57_limits\":%s,\"tl57_io\":%s,\"tl57_direction\":%s,\"tl57_serial\":%s,\"tl57_persistence\":%s,\"tl57_factory_restore\":\"unsupported\",\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
         boolean(host_.discovery!=nullptr),static_cast<unsigned>(MotorControlRS::discoveryProfileCount()),boolean(host_.startLc57Probe != nullptr),boolean(host_.startTl57Probe != nullptr),boolean(host_.startTl57Read != nullptr),boolean(host_.startTl57Action != nullptr),boolean(host_.startTl57Move != nullptr),boolean(host_.startTl57Jog != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Home != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings != nullptr),boolean(host_.startTl57Settings && host_.tl57SerialTransition),boolean(host_.startTl57Settings != nullptr),host_.discovery ? "[\"ess_rs\",\"lichuan_lc57bk_rs485\",\"lichuan_tl57_rs485\"]" : "[]",DISCOVERY_MAX_TUPLES,DISCOVERY_MAX_RESULTS,
         boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot))) {
         error(id,"caps","output_capacity");return;
@@ -4468,7 +4489,7 @@ bool Console::formatVelocity(uint32_t id, uint32_t commandId, uint32_t operation
     char observedRaw[Ess::ACTION_MAX_REPLY_BYTES * 2 + 1];
     hex(c.lastObservation.raw, c.lastObservation.length, observedRaw, sizeof(observedRaw));
     const bool fits = append(output_, sizeof(output_), used,
-        "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"velocity\":true,\"ok\":%s,\"state\":\"%s\",\"outcome\":\"%s\",\"status\":\"%s\",\"detail\":%ld,\"setup_execution\":\"%s\",\"execution\":\"%s\",\"completion\":\"%s\",\"target\":%lu,\"address\":%u,\"generation\":%lu,\"configuration_generation\":%lu,\"started_us\":%llu,\"deadline_us\":%llu,\"stop_due_us\":%llu,\"write_deadline_us\":%llu,\"serviced_us\":%llu,\"polls\":%u,\"phase\":%u,\"staging_applied\":%s,\"uncertain\":%s,\"needs_stop\":%s,\"running_observed\":%s,\"service_missed\":%s,\"observation_known\":%s,\"raw_alarm\":%s,\"raw_motion\":%s,\"native_rpm\":%d,\"ramp\":\"configured\",\"staging_words\":[%u,%u,%u],\"stop_policy\":\"%s\",\"requested\":{\"numerator\":%lld,\"denominator\":%llu,\"position_unit\":%u,\"time_unit\":%u,\"frame\":%u,\"duration_us\":%lu,\"rounding\":%u,\"approximate\":%s,\"maximum_quantization_error_rpm\":%.17g,\"maximum_approximation_error_rpm\":%.17g},\"rounding_error\":%.17g,\"approximation_error_bound\":%.17g,\"exact_arithmetic\":%s,\"requested_rpm_approximate\":%.17g,\"stop_execution\":\"%s\",\"stop_completion\":\"%s\",\"stop_outcome\":\"%s\",\"interrupted_by_stop\":%s,\"staging_evidence\":",
+        "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"velocity\":true,\"ok\":%s,\"state\":\"%s\",\"outcome\":\"%s\",\"status\":\"%s\",\"detail\":%ld,\"setup_execution\":\"%s\",\"execution\":\"%s\",\"completion\":\"%s\",\"target\":%lu,\"address\":%u,\"generation\":%lu,\"configuration_generation\":%lu,\"started_us\":%llu,\"deadline_us\":%llu,\"stop_due_us\":%llu,\"write_deadline_us\":%llu,\"serviced_us\":%llu,\"polls\":%u,\"phase\":%u,\"staging_applied\":%s,\"uncertain\":%s,\"needs_stop\":%s,\"running_observed\":%s,\"service_missed\":%s,\"observation_known\":%s,\"raw_alarm\":%s,\"raw_motion\":%s,\"native_rpm\":%d,\"ramp\":\"%s\",\"staging_words\":[%u,%u,%u],\"requested_ramp_ms\":[%.17g,%.17g],\"stop_policy\":\"%s\",\"requested\":{\"numerator\":%lld,\"denominator\":%llu,\"position_unit\":%u,\"time_unit\":%u,\"frame\":%u,\"duration_us\":%lu,\"rounding\":%u,\"approximate\":%s,\"maximum_quantization_error_rpm\":%.17g,\"maximum_approximation_error_rpm\":%.17g,\"acceleration\":%.17g,\"deceleration\":%.17g,\"acceleration_unit\":[%u,%u,%u],\"deceleration_unit\":[%u,%u,%u],\"ramp_rounding\":%u},\"rounding_error\":%.17g,\"approximation_error_bound\":%.17g,\"exact_arithmetic\":%s,\"requested_rpm_approximate\":%.17g,\"stop_execution\":\"%s\",\"stop_completion\":\"%s\",\"stop_outcome\":\"%s\",\"interrupted_by_stop\":%s,\"staging_evidence\":",
         inspection ? "reply" : "velocity", static_cast<unsigned long>(id), inspection ? "result" : "velocity",
         static_cast<unsigned long>(commandId), static_cast<unsigned long>(operationId), boolean(ok), ok ? "succeeded" : "failed",
         motorOutcome(c.outcome), Core::errToString(c.status.code), static_cast<long>(c.status.detail), executionName(c.setupExecution), executionName(c.execution),
@@ -4478,10 +4499,16 @@ bool Console::formatVelocity(uint32_t id, uint32_t commandId, uint32_t operation
         static_cast<unsigned long long>(std::min(c.stopDueUs, Core::evidenceAgeDeadline(c.prerequisites.observedUs, c.prerequisites.maximumAgeUs))),
         static_cast<unsigned long long>(c.servicedUs),
         c.polls, static_cast<unsigned>(c.phase), boolean(c.stagingApplied), boolean(c.uncertain), boolean(c.needsStop), boolean(c.runningObserved), boolean(c.serviceMissed),
-        boolean(c.observationKnown), alarm, motion, p.nativeRpm, c.words[0], c.words[1], c.words[2],
+        boolean(c.observationKnown), alarm, motion, p.nativeRpm,
+        r.ramp == Core::VelocityRamp::ACCELERATION ? "acceleration" : "configured", c.words[0], c.words[1], c.words[2],
+        c.requestedRampMs[0], c.requestedRampMs[1],
         r.stop.behavior == Core::StopBehavior::DIRECT ? "fast" : "normal", static_cast<long long>(r.value.numerator), static_cast<unsigned long long>(r.value.denominator),
         static_cast<unsigned>(r.unit.position), static_cast<unsigned>(r.unit.time), static_cast<unsigned>(r.frame), static_cast<unsigned long>(r.durationUs),
         static_cast<unsigned>(r.rounding), boolean(r.approximate), r.maximumQuantizationErrorRpm, r.maximumApproximationErrorRpm,
+        r.acceleration, r.deceleration, static_cast<unsigned>(r.accelerationUnit.position), static_cast<unsigned>(r.accelerationUnit.velocityTime),
+        static_cast<unsigned>(r.accelerationUnit.accelerationTime), static_cast<unsigned>(r.decelerationUnit.position),
+        static_cast<unsigned>(r.decelerationUnit.velocityTime), static_cast<unsigned>(r.decelerationUnit.accelerationTime),
+        static_cast<unsigned>(r.rampRounding),
         p.roundingError, p.approximationErrorBound, boolean(p.exactArithmetic), p.approximateRequestedRpm, executionName(c.stop.execution),
         c.stop.completion == Core::ActionCompletion::OBSERVED ? "observed" : "not_observed", motorOutcome(c.stop.outcome), boolean(interruptedByStop)) &&
         actionEvidence(output_, sizeof(output_), used, c.stagingEvidence) && append(output_, sizeof(output_), used, ",\"trigger_evidence\":") &&

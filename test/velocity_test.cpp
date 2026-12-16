@@ -136,22 +136,123 @@ void testRejectedParametersUnchanged() {
         const Saved<Ess::VelocityContext> saved(output);
         assert(!Ess::prepareVelocity(output, axis(), 12, request(), p, 100, 10000)); saved.check(output);
     }
-    for (unsigned policy = 0; policy < 8; ++policy) {
+    for (unsigned policy = 0; policy < 3; ++policy) {
         auto r = request();
-        if (policy < 4) {
-            r.ramp = VelocityRamp::ACCELERATION; r.acceleration = r.deceleration = 1;
-            r.accelerationUnit = r.decelerationUnit = policy == 0 ? AccelerationUnit(PositionUnit::STEPS) :
-                policy == 1 ? AccelerationUnit(PositionUnit::DEGREES) :
-                policy == 2 ? AccelerationUnit(PositionUnit::RADIANS) :
-                AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE, TimeUnit::SECOND);
-        } else if (policy == 4) r.jerk = 1;
-        else if (policy == 5) r.blending = true;
-        else if (policy == 6) r.liveUpdate = true;
-        else r.acceleration = 1;
+        if (policy == 0) r.jerk = 1;
+        else if (policy == 1) r.blending = true;
+        else r.liveUpdate = true;
         const Saved<Ess::VelocityContext> saved(output);
         const auto status = Ess::prepareVelocity(output, axis(), 12, r, prerequisites(), 100, 10000);
         assert(!status && status.code == Err::UNSUPPORTED); saved.check(output);
     }
+    // Acceleration values belong to the ACCELERATION policy only.
+    for (bool deceleration : {false, true}) {
+        auto r = request(); (deceleration ? r.deceleration : r.acceleration) = 1;
+        const Saved<Ess::VelocityContext> saved(output);
+        const auto status = Ess::prepareVelocity(output, axis(), 12, r, prerequisites(), 100, 10000);
+        assert(!status && status.detail == static_cast<int32_t>(VelocityError::INVALID_REQUEST)); saved.check(output);
+    }
+}
+VelocityRequest accelerated(int64_t rpm, double acceleration, double deceleration) {
+    auto r = request(rpm); r.ramp = VelocityRamp::ACCELERATION;
+    r.acceleration = acceleration; r.deceleration = deceleration;
+    r.accelerationUnit = r.decelerationUnit = AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE, TimeUnit::SECOND);
+    return r;
+}
+Ess::VelocityPrerequisites rampTime() {
+    auto p = prerequisites(); p.configuredRampVerified = false; p.accelerationTime = p.decelerationTime = 0;
+    p.rampTimeVerified = p.negativeTwosComplementVerified = true; return p;
+}
+void testAccelerationRampWords() {
+    // 60 rpm at 600 rpm/s takes 100 ms; at 60 rpm/s 1000 ms. The words are the
+    // camera-measured times from standstill to the commanded speed.
+    Ess::VelocityContext c;
+    assert(Ess::prepareVelocity(c, axis(), 12, accelerated(60, 600, 60), rampTime(), 100, 10000, options()));
+    assert(c.words[0] == 60 && c.words[1] == 100 && c.words[2] == 1000);
+    assert(c.requestedRampMs[0] == 100 && c.requestedRampMs[1] == 1000);
+    Ess::PreparedVelocity p; assert(Ess::nextVelocity(c, 100, p));
+    const uint8_t words[] = {1,16,0,0x1d,0,3,6,0,60,0,100,0x03,0xe8};
+    assert(p.length == 15 && std::memcmp(p.bytes, words, sizeof(words)) == 0);
+    // Negative speed uses its magnitude; configured words are ignored.
+    auto pre = rampTime(); pre.accelerationTime = pre.decelerationTime = 2001;
+    assert(Ess::prepareVelocity(c, axis(), 12, accelerated(-300, 1500, 150), pre, 100, 10000, options()));
+    assert(c.words[0] == static_cast<uint16_t>(-300) && c.words[1] == 200 && c.words[2] == 2000);
+    // The word follows the rounded speed: 61 rpm (60.6 nearest) at 610 rpm/s is 100 ms.
+    auto r = accelerated(0, 610, 610); r.value = Rational(303, 5); r.rounding = Rounding::NEAREST;
+    r.maximumQuantizationErrorRpm = 0.5;
+    assert(Ess::prepareVelocity(c, axis(), 12, r, rampTime(), 100, 10000, options()) && c.words[1] == 100);
+    // Rounding: 60 rpm at 7 rpm/s is 8571.43 ms (out of range); at 700 rpm/s 85.714 ms.
+    const uint16_t expected[] = {0, 86, 85, 85, 86};
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        r = accelerated(60, 700, 60); r.rampRounding = static_cast<Rounding>(mode);
+        const Saved<Ess::VelocityContext> saved(c);
+        const auto status = Ess::prepareVelocity(c, axis(), 12, r, rampTime(), 100, 10000, options());
+        if (!mode) { assert(!status && status.detail == static_cast<int32_t>(VelocityError::INVALID_REQUEST)); saved.check(c); continue; }
+        assert(status && c.words[1] == expected[mode] && std::fabs(c.requestedRampMs[0] - 600.0 / 7) < 1e-9);
+    }
+    // Range: 1..2000 ms. 0.4 ms rounds to 0; 2000.4 to 2000; 2001 refuses.
+    const struct { double ms; uint16_t word; } range[] = {{0.4, 0}, {0.6, 1}, {2000.4, 2000}, {2001, 0}};
+    for (const auto& item : range) {
+        r = accelerated(60, 60 * 1000 / item.ms, 60); r.rampRounding = Rounding::NEAREST;
+        const Saved<Ess::VelocityContext> saved(c);
+        const auto status = Ess::prepareVelocity(c, axis(), 12, r, rampTime(), 100, 10000, options());
+        assert(bool(status) == (item.word != 0));
+        if (item.word) assert(c.words[1] == item.word); else saved.check(c);
+    }
+    // Frames: motor deg/s2 and steps/s2 need their scales; load applies the gear.
+    auto a = axis();
+    r = accelerated(60, 3600, 3600); r.frame = CoordinateFrame::MOTOR;
+    r.accelerationUnit = r.decelerationUnit = AccelerationUnit(PositionUnit::DEGREES);
+    assert(Ess::prepareVelocity(c, a, 12, r, rampTime(), 100, 10000, options()) && c.words[1] == 100);
+    r.accelerationUnit = AccelerationUnit(PositionUnit::STEPS);
+    r.acceleration = 10000; // 10 turns/s2 = 600 rpm/s once the command scale is known.
+    assert(!Ess::prepareVelocity(c, a, 12, r, rampTime(), 100, 10000, options()));
+    a.units.commandStepsPerMotorTurn = UnitScale(1000,1,ScaleSource::QUALIFIED);
+    assert(Ess::prepareVelocity(c, a, 12, r, rampTime(), 100, 10000, options()) && c.words[1] == 100);
+    a.units.commandPolarity = -1; // Polarity does not make an acceleration negative.
+    assert(Ess::prepareVelocity(c, a, 12, r, rampTime(), 100, 10000, options()) && c.words[1] == 100);
+    a = axis(); a.units.motorTurnsPerLoadTurn = UnitScale(3,2,ScaleSource::QUALIFIED);
+    r = accelerated(40, 400, 400); r.frame = CoordinateFrame::LOAD; // 60 motor rpm at 600 motor rpm/s.
+    assert(Ess::prepareVelocity(c, a, 12, r, rampTime(), 100, 10000, options()));
+    assert(c.words[0] == 60 && c.words[1] == 100 && c.words[2] == 100);
+    r = accelerated(60, 6, 6); r.accelerationUnit = r.decelerationUnit =
+        AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE, TimeUnit::MILLISECOND); // 6000 rpm/s.
+    assert(Ess::prepareVelocity(c, axis(), 12, r, rampTime(), 100, 10000, options()) && c.words[1] == 10);
+    r.accelerationUnit = r.decelerationUnit = AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE, TimeUnit::MINUTE);
+    r.acceleration = r.deceleration = 36000; // 600 rpm/s.
+    assert(Ess::prepareVelocity(c, axis(), 12, r, rampTime(), 100, 10000, options()) && c.words[1] == 100);
+    // Refusals before any context change.
+    for (unsigned bad = 0; bad < 9; ++bad) {
+        r = accelerated(60, 600, 600); auto q = rampTime(); auto b = axis();
+        switch (bad) {
+        case 0: q.rampTimeVerified = false; break;
+        case 1: r.acceleration = 0; break;
+        case 2: r.deceleration = 0; break;
+        case 3: r.acceleration = std::numeric_limits<double>::infinity(); break;
+        case 4: r.deceleration = -1; break;
+        case 5: r.rampRounding = static_cast<Rounding>(5); break;
+        case 6: r.accelerationUnit = AccelerationUnit(PositionUnit::DEGREES); break; // NATIVE needs rpm/s.
+        case 7: r.decelerationUnit.accelerationTime = static_cast<TimeUnit>(3); break;
+        case 8: r.frame = CoordinateFrame::LOAD; break; // No gear ratio known.
+        }
+        const Saved<Ess::VelocityContext> saved(c);
+        const auto status = Ess::prepareVelocity(c, b, 12, r, q, 100, 10000, options());
+        assert(!status); saved.check(c);
+        if (!bad) assert(status.detail == static_cast<int32_t>(VelocityError::UNRESOLVED_RAMP));
+    }
+    // The pure helpers keep their outputs on error.
+    uint16_t word = 77; double ms = 5;
+    assert(!Ess::rampWord(0, 600, Rounding::NEAREST, word, ms) && word == 77 && ms == 5);
+    assert(!Ess::rampWord(60, std::numeric_limits<double>::quiet_NaN(), Rounding::NEAREST, word, ms) && word == 77);
+    assert(!Ess::rampWord(60, 1e-300, Rounding::NEAREST, word, ms) && word == 77);
+    assert(Ess::rampWord(3000, 1500, Rounding::EXACT, word, ms) && word == 2000 && ms == 2000);
+    // NEAREST ties to even: 12.5 ms -> 12, 13.5 ms -> 14.
+    assert(Ess::rampWord(3, 240, Rounding::NEAREST, word, ms) && word == 12 && ms == 12.5);
+    assert(Ess::rampWord(27, 2000, Rounding::NEAREST, word, ms) && word == 14 && ms == 13.5);
+    assert(Ess::rampWord(3, 240, Rounding::CEIL, word, ms) && word == 13);
+    double rate = 9;
+    assert(!prepareVelocityAcceleration(request(), axis(), 0, AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE), rate) && rate == 9);
+    assert(prepareVelocityAcceleration(request(), axis(), 2, AccelerationUnit(PositionUnit::TURNS, TimeUnit::MINUTE), rate) && rate == 2);
 }
 void testSignRangesAndLatchedSettings() {
     for (int64_t rpm : {-3000,-1,1,3000}) {
@@ -420,8 +521,7 @@ void testSharedNumericPreparation() {
     r = request(); r.maximumApproximationErrorRpm = -1;
     assert(!prepareVelocityTarget(r, a, target));
     r = request(); ++r.configurationGeneration; assert(!prepareVelocityTarget(r, a, target));
-    // Existing acceleration conversions remain independent from unsupported ESS
-    // acceleration-to-native-time mapping.
+    // Engineering acceleration conversions stay independent of the ESS ramp words.
     UnitConfig units; units.commandStepsPerMotorTurn = UnitScale(1000,1,ScaleSource::QUALIFIED);
     units.motorTurnsPerLoadTurn = UnitScale(1,1,ScaleSource::QUALIFIED);
     UnitConversion converted;
@@ -870,7 +970,7 @@ int main() {
     testGoldenFramesCommonParityAndFiniteStop(); testRejectedParametersUnchanged(); testSignRangesAndLatchedSettings();
     testFailuresAndLocalCancellation(); testCheckedRepliesAndEnvelopePreservation(); testDeadlinesActivityAndDelayedService();
     testBorrowedAndOversizedEvidence();
-    testSharedNumericPreparation();
+    testSharedNumericPreparation(); testAccelerationRampWords();
     testBoundedStopAndPreservedPrimaryFailure();
     testSoftLimitFlags(); testLimitInputWitness();
 }

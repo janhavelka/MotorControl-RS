@@ -893,10 +893,14 @@ calibrated-torque measurement exists.
   native regression, bench rerun 3 of 3); in the harness, PV6 must run alone,
   `bench_multi` sent unsigned positions as origins, and camera `compare` now
   marks changes with a frame gap.
-- [ ] Map a physical acceleration to the ESS ramp words (the ACCELERATION
-  policy, today UNSUPPORTED). The rule is measured for `0x0021` and `0x001D`
-  (word = ms between standstill and the commanded speed); open are the
-  rounding and range rules, the API and native tests.
+- [x] Map a physical acceleration to the ESS ramp words. Done 16 December
+  2026 for velocity: `VelocityRamp::ACCELERATION` with `rampRounding`,
+  `prepareVelocityAcceleration` and `ESS_RS::rampWord` (word = 1000 x |rounded
+  rpm| / rpm/s, 1..2000, EXACT by default), the `ramp-time` fact and the
+  console `accel ACC DEC UNIT [ramp-round MODE]`
+  ([velocity guide](ess_velocity.md#acceleration-ramp)); native and harness
+  tests. Moves keep native ramp words: `MoveRequest` has no acceleration
+  policy (open, not needed by any current consumer).
 - [ ] Drive 4 after R2 (q05, 16 December 2026): the stuck RUNNING moves at
   subdivision 51200 leave the coordinate the drive uses for absolute targets
   8-10 steps from its reported position; relative moves do not show it,
@@ -904,11 +908,11 @@ calibrated-torque measurement exists.
   ([report](reports/2026-12-16_camera_campaign_2.md#r2-and-the-drive-4-absolute-offset)).
   It belongs with the q05 vendor question (not sent). Missing: the drive's command position,
   which ESS does not expose.
-- [ ] Minor: a `driver set` that the core refuses for stale settings
-  (`STALE_SETTINGS`) replies `invalid` with no reason. `velocity`, `io set` and
-  the input-fact refusals name their cause. Add a reason such as
-  `settings_stale` with `read_first` `driver read`. The 16 December case that
-  hit it is fixed (a confirmed write is now the next comparison baseline).
+- [x] Minor: a settings write that the core refuses for stale settings
+  (`STALE_SETTINGS`) replied `invalid` with no reason. Done 16 December 2026:
+  it adds `reason` `settings_stale`, `purpose` `configure` and the group's read
+  in `read_first` ([CLI contract](cli_contract.md#settings-input-facts));
+  native regression in `driver_app_test`.
 - [ ] Qualify physical angle/travel equivalence, origins/device clear
   and loaded mechanisms separately from pure conversions. Free-shaft angle and
   travel equivalence and the repeatability of homing methods 33 and 34 (within
@@ -978,8 +982,8 @@ calibrated-torque measurement exists.
   are delivered (legacy +-60 rpm, 1..1000 ms by default); ramp mapping measured
   on drives 1 and 2: the ramp to full speed took the ramp word in ms at 60 rpm
   (100, 300, 500) and at 120-3000 rpm (500), with `0x0020` not used as an
-  initial velocity; the ACCELERATION policy stays unsupported (the camera
-  measured the rule on 16 December 2026; the mapping is a separate item). Phase C on drive 2: 120-3000 rpm x ramps
+  initial velocity; the camera measured the rule on 16 December 2026 and the
+  velocity ACCELERATION ramp uses it. Phase C on drive 2: 120-3000 rpm x ramps
   100/500 x signs (72 runs), 300 rpm for 10 s, 160 C3 creep runs and two
   deceleration-2000 stops all passed. Open: promoting the passing cells into
   the table (a separate change with its evidence).

@@ -29,6 +29,9 @@ struct QualificationCommand {
      * soft limits (0x0018 = 1) through the enable route (wired bench 11). */
     bool softLimits = false;
     bool rpm = false, negative = false; ///< Velocity facts.
+    /** Velocity: each JOG ramp word is the ms between standstill and the
+     * commanded speed; admits `velocity ... accel`. */
+    bool rampTime = false;
     bool clearSemantics = false; ///< Position-clear fact.
     uint16_t rawStartSpeed = 0, minimumRpm = 0; ///< Start-speed relation.
 };
@@ -70,6 +73,7 @@ const Fact VELOCITY[] = {
     {"ramp", &QualificationCommand::ramp, true},
     {"inputs", &QualificationCommand::inputs, true},
     {"negative", &QualificationCommand::negative, false},
+    {"ramp-time", &QualificationCommand::rampTime, false},
 };
 const Fact POSITION_CLEAR[] = {
     {"clear-semantics", &QualificationCommand::clearSemantics, true},

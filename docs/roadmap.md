@@ -53,6 +53,10 @@ relay/MOSFET fixture on inputs X0-X3 and drive 4's Y0 ([bench I/O](bench_io.md))
   switches, PT records (word order 0, signed targets), velocity, JOG and
   PV, control and tuning, alarms, link loss, and the K1 soak of 8.53 h with no
   anomaly. Status per prompt is in the [set README](prompts/ess_wired_bench/README.md#status).
+- **Camera** on [15](reports/2026-12-15_camera_campaign.md) and
+  [16 December](reports/2026-12-16_camera_campaign_2.md): shaft angles from a
+  USB camera; the ramp words are ms from standstill to the commanded speed,
+  now used by the velocity acceleration ramp. Not a calibrated instrument.
 - **Owner sessions** on [4](reports/2026-12-04_owner_session.md),
   [5](reports/2026-12-05_owner_session_2.md) and
   [7 December](reports/2026-12-07_bus_faults.md) (D16): saves and persistence

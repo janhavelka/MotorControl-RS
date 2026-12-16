@@ -728,4 +728,23 @@ Status prepareVelocityTarget(const VelocityRequest& r, const AxisConfig& c,
         "zero velocity is not a stop or release");
     next.nativeRpm = static_cast<int16_t>(effective); output = next; return Ok();
 }
+
+Status prepareVelocityAcceleration(const VelocityRequest& r, const AxisConfig& c, double magnitude,
+                                   AccelerationUnit unit, double& nativeRpmPerSecond) noexcept {
+    if (!std::isfinite(magnitude) || magnitude <= 0 || unit.accelerationTime > TimeUnit::MILLISECOND)
+        return fail(AxisError::INVALID_ARGUMENT,"acceleration needs a positive finite magnitude and a valid unit");
+    // The rate is a velocity per acceleration time: reuse the velocity frame rules.
+    VelocityRequest rate;
+    rate.value = Rational(1); rate.unit = VelocityUnit(unit.position, unit.velocityTime);
+    rate.frame = r.frame; rate.configurationGeneration = r.configurationGeneration;
+    detail::UnitFactors f;
+    Status s = velocityFactors(rate,c,f); if (!s) return s;
+    long double v = magnitude * std::fabs(detail::approximateFactor(f));
+    if (unit.accelerationTime == TimeUnit::MINUTE) v /= 60;
+    else if (unit.accelerationTime == TimeUnit::MILLISECOND) v *= 1000;
+    const double result = static_cast<double>(v);
+    if (!std::isfinite(result) || std::fpclassify(result) != FP_NORMAL)
+        return fail(AxisError::ARITHMETIC_OVERFLOW,"native acceleration is outside binary64 range");
+    nativeRpmPerSecond = result; return Ok();
+}
 } // namespace MotorControlRS

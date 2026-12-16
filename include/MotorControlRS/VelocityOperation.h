@@ -7,10 +7,16 @@
 #include "MotorControlRS/ActionOperation.h"
 
 namespace MotorControlRS {
+/** VERIFIED_CONFIGURED keeps the drive's verified ramp words. ACCELERATION
+ * maps acceleration/deceleration to native ramp words where a profile states
+ * the rule; a profile without one rejects it before traffic. */
 enum class VelocityRamp : uint8_t { UNSPECIFIED, VERIFIED_CONFIGURED, ACCELERATION };
 /** A finite host duration includes setup; zero speed is not a stop or release.
- * Unsupported acceleration mapping, jerk, blending and live updates reject
- * before traffic. Independent unit conversions remain available in Units.h. */
+ * acceleration/deceleration are positive magnitudes in their units and the
+ * request frame, used only with VelocityRamp::ACCELERATION. rampRounding turns
+ * the resulting native ramp time into a whole native word. Jerk, blending and
+ * live updates reject before traffic. Independent unit conversions remain
+ * available in Units.h. */
 struct VelocityRequest {
     Rational value;
     VelocityUnit unit = VelocityUnit(PositionUnit::TURNS, TimeUnit::MINUTE);
@@ -23,6 +29,7 @@ struct VelocityRequest {
     VelocityRamp ramp = VelocityRamp::UNSPECIFIED;
     double acceleration = 0, deceleration = 0;
     AccelerationUnit accelerationUnit, decelerationUnit;
+    Rounding rampRounding = Rounding::EXACT;
     double jerk = 0;
     bool blending = false, liveUpdate = false;
     uint32_t durationUs = 0;
@@ -60,4 +67,11 @@ enum class VelocityError : int32_t {
  * conversion scales; no position origin or reference is consumed. */
 Status prepareVelocityTarget(const VelocityRequest&, const AxisConfig&,
                              PreparedVelocityTarget&) noexcept;
+/** Convert one positive acceleration magnitude, stated in the request's frame,
+ * to native motor rpm per second with the frame and scale rules of
+ * prepareVelocityTarget. NATIVE needs rpm/s (TURNS/MINUTE per any time unit).
+ * binary64 arithmetic; the request value and rounding are not used. Output
+ * unchanged on error. */
+Status prepareVelocityAcceleration(const VelocityRequest&, const AxisConfig&, double magnitude,
+                                   AccelerationUnit, double& nativeRpmPerSecond) noexcept;
 } // namespace MotorControlRS

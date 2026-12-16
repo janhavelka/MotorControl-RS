@@ -135,7 +135,7 @@ Probe::QualificationReply installVelocityFacts(const App& a, const Probe::Qualif
     ESS::VelocityPrerequisites p;
     p.target = a.axis.target; p.configurationGeneration = a.axis.generation;
     p.nativeRpmVerified = c.rpm; p.negativeTwosComplementVerified = c.negative;
-    p.configuredRampVerified = c.ramp; p.serialInputsPermit = c.inputs;
+    p.configuredRampVerified = c.ramp; p.serialInputsPermit = c.inputs; p.rampTimeVerified = c.rampTime;
     p.readinessQualified = true; // Stands until invalidated; each admission needs fresh state.
     p.accelerationTime = observed.rawAccelerationTime; p.decelerationTime = observed.rawDecelerationTime;
     p.maximumAgeUs = a.observationAgeUs();

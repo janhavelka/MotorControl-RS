@@ -454,6 +454,21 @@ void confirmedWriteIsTheNextBaseline() {
         if (changedLater) { // A drive change after the confirmed write is still found.
             readConfig(0,1200);
             assert(app->axis.generation>generation && !app->driverSettings.operationId);
+            // The refusal names the missing read; nothing is sent.
+            const auto writes=hardware.writes; uint32_t refused=0;
+            request.subdivision=1000;
+            assert(host(app).startDriver(app,4,1,ESS::DriverKind::UPDATE,request,refused)==Probe::Action::INVALID);
+            Probe::SettingsRefusal why;
+            assert(copySettingsRefusal(why) && !std::strcmp(why.reason,"settings_stale") &&
+                   !std::strcmp(why.readFirst,"driver read") && !std::strcmp(why.purpose,"configure") && why.terminal==-1);
+            uint32_t programmatic=0; const auto status=submitDriverSettings(1,request,programmatic);
+            assert(!status && !std::strcmp(status.msg,"settings_stale"));
+            Serial.output.clear(); Serial.input="@5 driver set subdivision 1000\n";
+            for (unsigned i=0;i<500 && !Serial.input.empty();++i) step();
+            for (unsigned i=0;i<64;++i) step();
+            assert(Serial.output.find("\"result\":\"invalid\",\"address\":1,\"operation_id\":0,\"reason\":\"settings_stale\","
+                "\"purpose\":\"configure\",\"read_first\":\"driver read\"}")!=std::string::npos);
+            assert(hardware.writes==writes);
             continue;
         }
         readConfig(0,1600);

@@ -6052,8 +6052,11 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     velocity.add_argument("unit", choices=("rpm", "steps/s", "fullsteps/s", "counts/s", "turn/s", "turns/s", "deg/s", "rad/s", "mm/s"))
     velocity.add_argument("frame", choices=("native", "motor", "load"))
     velocity.add_argument("duration_ms", type=int)
-    velocity.add_argument("ramp", choices=("configured",))
+    velocity.add_argument("ramp", choices=("configured", "accel"))
     velocity.add_argument("stop", choices=("normal", "fast"))
+    velocity.add_argument("--acceleration", nargs=3, metavar=("ACC", "DEC", "UNIT"),
+                          help="with ramp accel: positive magnitudes and rpm/s or UNIT/s2; the core maps them to ramp words")
+    velocity.add_argument("--ramp-round", choices=("exact", "nearest", "zero", "floor", "ceil"))
     velocity.add_argument("--round", choices=("exact", "nearest", "zero", "floor", "ceil"))
     velocity.add_argument("--maximum-error", default="0")
     velocity.add_argument("--approximation-error")
@@ -6190,11 +6193,15 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
             parser.error("a switch method needs --fact inputs and an explicit --wiring declaration")
     result.velocity_args = None
     if result.mode == "velocity":
-        tokens = [result.value, result.unit, result.frame, str(result.duration_ms), result.ramp, result.stop]
+        if (result.ramp == "accel") != (result.acceleration is not None) or (result.ramp_round and result.ramp != "accel"):
+            parser.error("ramp accel needs --acceleration ACC DEC UNIT; --ramp-round needs ramp accel")
+        tokens = [result.value, result.unit, result.frame, str(result.duration_ms), result.ramp,
+                  *(result.acceleration or ()), result.stop]
         if result.round: tokens.extend(("round", result.round, result.maximum_error))
         elif result.maximum_error != "0" or result.approximation_error:
             parser.error("numerical allowances require explicit --round policy")
         if result.approximation_error: tokens.extend(("approx", result.approximation_error))
+        if result.ramp_round: tokens.extend(("ramp-round", result.ramp_round))
         result.velocity_args = tuple(tokens)
         try:
             parsed = velocity_arguments(result.velocity_args)

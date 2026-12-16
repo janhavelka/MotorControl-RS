@@ -13,6 +13,11 @@ struct VelocityPrerequisites {
     uint32_t configurationGeneration = 0;
     bool nativeRpmVerified = false, negativeTwosComplementVerified = false;
     bool configuredRampVerified = false, serialInputsPermit = false, readinessQualified = false;
+    /** Caller statement that each JOG ramp word is the time in ms between
+     * standstill and the commanded speed, acceleration and deceleration
+     * independent (camera, 0x4EEA/0x0029, words 100-2000 at 60-2000 rpm).
+     * Required by VelocityRamp::ACCELERATION; configured ramps do not use it. */
+    bool rampTimeVerified = false;
     uint16_t accelerationTime = 0, decelerationTime = 0; ///< Qualified native words, never physical acceleration.
     int16_t minimumRpm = -3000, maximumRpm = 3000; ///< Caller-qualified subset; cannot broaden signed 3000-rpm subset.
     uint16_t rawAlarm = 0, rawMotion = 0;
@@ -48,6 +53,9 @@ struct VelocityContext {
     bool stagingApplied = false, uncertain = false, needsStop = false;
     bool runningObserved = false, observationKnown = false, serviceMissed = false;
     uint16_t words[3] = {}, rawAlarm = 0, rawMotion = 0;
+    /** ACCELERATION: acceleration and deceleration times before rounding to
+     * words[1] and words[2], in ms. Zero for configured ramps. */
+    double requestedRampMs[2] = {};
     uint64_t startedUs = 0, deadlineUs = 0, stopDueUs = 0, servicedUs = 0, eligibleUs = 0;
     uint8_t step = 0, polls = 0;
     ActionEvidence stagingEvidence, triggerEvidence, activityEvidence, lastObservation, failureEvidence;
@@ -81,10 +89,22 @@ struct PreparedVelocity {
     uint64_t deadlineUs = 0, eligibleUs = 0;
     uint64_t dispatchDeadlineUs = 0; ///< Latest owner dispatch; an admitted poll may settle after this time.
 };
-/** Fully validates zero/sign/range, configured ramps, readiness and explicit
- * stop before any request is yielded. The target conversion uses the common
- * prepareVelocityTarget. No acceleration formula is established for ESS; an
- * ACCELERATION policy rejects as unsupported. A duration that
+constexpr uint16_t RAMP_WORD_MIN = 1, RAMP_WORD_MAX = 2000; ///< ms; documented 0-2000, zero has no finite time.
+/** One ESS ramp word from a speed and a native acceleration: the time in ms
+ * between standstill and speedRpm, 1000 * speedRpm / rpmPerSecond, rounded by
+ * rounding (NEAREST ties to even). A time within 1e-6 ms of a whole number counts as exact; EXACT
+ * rejects any other. The word must lie in RAMP_WORD_MIN..RAMP_WORD_MAX. The
+ * rule was measured for the JOG words 0x001E/0x001F and the position words
+ * 0x0021/0x0022; it is the caller's statement for other images. Outputs
+ * unchanged on error. */
+Status rampWord(uint16_t speedRpm, double rpmPerSecond, Rounding rounding,
+                uint16_t& word, double& requestedMs) noexcept;
+/** Fully validates zero/sign/range, ramps, readiness and explicit stop before
+ * any request is yielded. The target conversion uses the common
+ * prepareVelocityTarget. VERIFIED_CONFIGURED writes the qualified configured
+ * words. ACCELERATION needs rampTimeVerified and positive acceleration and
+ * deceleration; prepareVelocityAcceleration converts each to native rpm/s and
+ * rampWord turns it into a word for the rounded commanded speed. A duration that
  * options.maxPolls * pollIntervalUs cannot cover rejects as INVALID_OPTIONS; the
  * default options cover 200 ms. Output unchanged on error. */
 Status prepareVelocity(VelocityContext&, const AxisConfig&, uint32_t operationId,

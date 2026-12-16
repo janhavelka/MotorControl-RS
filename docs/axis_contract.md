@@ -8,7 +8,8 @@ absolute and wrapped-angle sequences reuse `preparePosition` arithmetic.
 [Finite serial velocity](ess_velocity.md) uses shared exact rate preparation,
 native ramp snapshots and the same priority stop path.
 Finite position/stop evidence covers the documented bench subset; wider physical
-qualification and general profile ramp mapping remain open. Current operations
+qualification and position ramp mapping remain open; velocity maps a physical
+acceleration to ESS ramp words. Current operations
 and gaps are in the [API inventory](ess_api_cli_coverage.md). See
 [encoder and units evidence](reference/06_encoder_units.md) for the initial API.
 The [architecture](architecture.md) defines the three layers and ownership,
@@ -55,7 +56,7 @@ outcomes. Unsupported operations fail before any transaction is yielded.
 | Inspect profile/read capability | `getDiscoveryProfile`, `getDiscoveryCapabilities`, `ESS_RS::readCapabilities`; caller-owned `AxisConfig` holds host configuration |
 | Presence | `prepareProbe`; prepare the smallest supported non-changing presence query |
 | Configure interpretation | `validateAxisConfig`, `configureAxis`; validate and replace host-side scale/reference configuration while idle |
-| Convert quantities | `convertDisplacement`, `convertVelocity`, `convertAcceleration`; `preparePosition` resolves exact targets, frames and quantization; `prepareVelocityTarget` resolves exact rates |
+| Convert quantities | `convertDisplacement`, `convertVelocity`, `convertAcceleration`; `preparePosition` resolves exact targets, frames and quantization; `prepareVelocityTarget` resolves exact rates; `prepareVelocityAcceleration` converts a velocity request's acceleration to native rpm/s |
 | Observe | `ESS_RS::prepareIdentity`, `prepareState`, `prepareConfig`; bounded typed reads with checked per-block observations |
 | Position | `prepareMoveAbsolute`, `prepareMoveRelative`; prepare a drive-internal trajectory in an explicit coordinate frame |
 | Wrapped orientation | `prepareMoveAngle`; resolve an angular path and prepare its resulting multi-turn target |
@@ -362,7 +363,12 @@ acceleration-time parameter.
 Common ramp requests state acceleration, deceleration and optionally jerk,
 or explicitly request the verified device-configured ramp. Zero does not
 mean an undocumented automatic default. A profile translates native forms
-such as time-per-speed-change and reports the effective settings. If a ramp
+such as time-per-speed-change and reports the effective settings. ESS velocity
+does this for `VelocityRamp::ACCELERATION`: each magnitude becomes the ramp
+time to the rounded speed, rounded by `VelocityRequest::rampRounding` (EXACT by
+default) and refused outside 1..2000 ms
+([acceleration ramp](ess_velocity.md#acceleration-ramp)). Position moves keep
+native ramp words. If a ramp
 form, unit or operating mode cannot be represented, reject it. S-curve,
 on-the-fly target changes and blending are optional capabilities, not implicit
 features of a speed or position request.

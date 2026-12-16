@@ -36,7 +36,7 @@ These guides cover the ESS-RS profile. Lichuan commands are in the
 | Enable, release, alarms and priority stop | [Actions](ess_actions.md) |
 | Relative, absolute and wrapped-angle moves | [Positioning and default operating limits](ess_position.md) |
 | Unicast groups and independent member targets | [Application and console group requests](console.md#different-member-targets) |
-| Finite velocity and unresolved ramp conversions | [Velocity](ess_velocity.md) |
+| Finite velocity and its acceleration ramp | [Velocity](ess_velocity.md) |
 | Direction, subdivision, word order and limit settings | [Driver settings](ess_driver_settings.md) |
 | Terminal functions, polarity and documented disable | [Optional I/O](ess_io.md) |
 | Motion a drive input starts (arm, one owned pulse, attribution, disarm) | [Input-started motion](ess_input_start.md) |

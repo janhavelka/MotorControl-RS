@@ -773,29 +773,55 @@ def move_arguments(kind: str, arguments: tuple[str, ...]) -> dict:
 
 def velocity_arguments(arguments: tuple[str, ...]) -> dict:
     """Exact finite signed-velocity grammar; conversion belongs to the core API."""
-    if (not isinstance(arguments, tuple) or not 6 <= len(arguments) <= 11 or
+    if (not isinstance(arguments, tuple) or not 6 <= len(arguments) <= 16 or
             any(type(token) is not str or not token or any(ord(c) < 33 or ord(c) > 126 for c in token) for token in arguments)):
         raise ValueError("velocity requires bounded ASCII tokens")
-    value, unit, frame, duration, ramp, stop = arguments[:6]
+    value, unit, frame, duration, ramp = arguments[:5]
     units = {"rpm": (3, 1), "steps/s": (0, 0), "fullsteps/s": (1, 0), "counts/s": (2, 0),
              "turn/s": (3, 0), "turns/s": (3, 0), "deg/s": (4, 0), "rad/s": (5, 0), "mm/s": (6, 0)}
-    if unit not in units or frame not in ("native", "motor", "load") or ramp != "configured" or stop not in ("normal", "fast"):
+    # accel ACC DEC UNIT: the core maps positive magnitudes to the JOG ramp words.
+    accelerations = {"rpm/s": [3, 1, 0], "steps/s2": [0, 0, 0], "fullsteps/s2": [1, 0, 0], "counts/s2": [2, 0, 0],
+                     "turn/s2": [3, 0, 0], "deg/s2": [4, 0, 0], "rad/s2": [5, 0, 0], "mm/s2": [6, 0, 0]}
+    acceleration = None
+    index = 5
+    if ramp == "accel":
+        if len(arguments) < 9 or arguments[7] not in accelerations:
+            raise ValueError("velocity accel requires ACC DEC UNIT")
+        acceleration = dict(acceleration=arguments[5], deceleration=arguments[6], unit=accelerations[arguments[7]])
+        index = 8
+    stop = arguments[index] if index < len(arguments) else ""
+    if unit not in units or frame not in ("native", "motor", "load") or ramp not in ("configured", "accel") or stop not in ("normal", "fast"):
         raise ValueError("velocity unit, frame, ramp or stop is invalid")
     # Wired bench 14: the console parses 1..12000 ms; the application's velocity
     # limits refuse more than 1000 ms unless a cell or the promoted table admits it.
     if re.fullmatch(r"[0-9]+", duration) is None or not 1 <= int(duration) <= 12000:
         raise ValueError("velocity duration must be within 1..12000 ms")
     result = dict(value=value, unit=units[unit], frame=("native", "motor", "load").index(frame), duration_us=int(duration) * 1000,
-                  stop=stop, rounding=0, error="0", approximate=False, approximation_error="0")
-    index = 6
+                  stop=stop, rounding=0, error="0", approximate=False, approximation_error="0",
+                  ramp="acceleration" if acceleration else "configured", acceleration=acceleration, ramp_rounding=0)
+    roundings = ("exact", "nearest", "zero", "floor", "ceil")
+    index += 1
     if index < len(arguments) and arguments[index] == "round":
-        if index + 2 >= len(arguments) or arguments[index + 1] not in ("exact", "nearest", "zero", "floor", "ceil"):
+        if index + 2 >= len(arguments) or arguments[index + 1] not in roundings:
             raise ValueError("velocity rounding policy is invalid")
-        result.update(rounding=("exact", "nearest", "zero", "floor", "ceil").index(arguments[index + 1]), error=arguments[index + 2]); index += 3
+        result.update(rounding=roundings.index(arguments[index + 1]), error=arguments[index + 2]); index += 3
         if index < len(arguments) and arguments[index] == "approx":
             if unit != "rad/s" or index + 1 >= len(arguments): raise ValueError("velocity approximation requires radians")
             result.update(approximate=True, approximation_error=arguments[index + 1]); index += 2
+    if index < len(arguments) and arguments[index] == "ramp-round":
+        if not acceleration or index + 1 >= len(arguments) or arguments[index + 1] not in roundings:
+            raise ValueError("velocity ramp rounding needs accel and a policy")
+        result["ramp_rounding"] = roundings.index(arguments[index + 1]); index += 2
     if index != len(arguments): raise ValueError("velocity arguments exceed explicit grammar")
+    if acceleration:
+        for key in ("acceleration", "deceleration"):
+            token = acceleration[key]
+            if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?|[0-9]+/[0-9]+", token) is None:
+                raise ValueError("velocity acceleration requires exact positive syntax")
+            try: number = Fraction(token)
+            except (ValueError, ZeroDivisionError) as exc: raise ValueError("velocity acceleration is invalid") from exc
+            if number <= 0 or number.numerator >= 2**63 or number.denominator >= 2**64:
+                raise ValueError("velocity acceleration must be positive and fit installed storage")
     for key in ("value", "error", "approximation_error"):
         token = result[key]
         if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|[0-9]+/[0-9]+)", token) is None:
@@ -1650,12 +1676,23 @@ def check_velocity(item: dict, address: int | None, arguments: tuple[str, ...] |
             item["polls"] <= 64 and item["phase"] <= 3, "time bounds differ")
     for key in ("staging_applied", "uncertain", "needs_stop", "running_observed", "service_missed", "observation_known", "interrupted_by_stop", "exact_arithmetic"):
         require(type(item.get(key)) is bool, "missing " + key)
-    require(integer(item.get("native_rpm"), -3000, 3000) and item["native_rpm"] != 0 and item.get("ramp") == "configured" and
+    require(integer(item.get("native_rpm"), -3000, 3000) and item["native_rpm"] != 0 and item.get("ramp") in ("configured", "acceleration") and
             item.get("stop_policy") in ("normal", "fast"), "speed or stop policy differs")
+    mapped = item["ramp"] == "acceleration"
     words = item.get("staging_words")
     require(isinstance(words, list) and len(words) == 3 and words[0] == (item["native_rpm"] & 65535) and
-            all(integer(word, 0, 2000) for word in words[1:]), "staged words differ")
+            all(integer(word, 1 if mapped else 0, 2000) for word in words[1:]), "staged words differ")
+    times = item.get("requested_ramp_ms")
+    require(isinstance(times, list) and len(times) == 2 and all(type(t) in (int, float) and math.isfinite(t) for t in times) and
+            (all(abs(t - w) < 1 for t, w in zip(times, words[1:])) if mapped else times == [0, 0]), "requested ramp times differ")
     requested = item.get("requested")
+    require(isinstance(requested, dict) and integer(requested.get("ramp_rounding"), 0, 4) and
+            all(type(requested.get(k)) in (int, float) and math.isfinite(requested[k]) and (requested[k] > 0 if mapped else requested[k] == 0)
+                for k in ("acceleration", "deceleration")) and
+            all(isinstance(requested.get(k), list) and len(requested[k]) == 3 and all(integer(v, 0, 6) for v in requested[k])
+                for k in ("acceleration_unit", "deceleration_unit")), "retained ramp request differs")
+    if mapped and requested["ramp_rounding"] == 0:
+        require(all(abs(t - w) <= 1e-6 for t, w in zip(times, words[1:])), "EXACT ramp preparation rounded")
     require(isinstance(requested, dict) and integer(requested.get("numerator"), -2**63, 2**63 - 1) and
             integer(requested.get("denominator"), 1) and integer(requested.get("position_unit"), 0, 6) and
             integer(requested.get("time_unit"), 0, 2) and integer(requested.get("frame"), 0, 2) and integer(requested.get("rounding"), 0, 4) and
@@ -1684,7 +1721,14 @@ def check_velocity(item: dict, address: int | None, arguments: tuple[str, ...] |
                 parsed["unit"] == (requested["position_unit"], requested["time_unit"]) and parsed["frame"] == requested["frame"] and
                 parsed["duration_us"] == requested["duration_us"] and parsed["stop"] == item["stop_policy"] and parsed["rounding"] == requested["rounding"] and
                 parsed["approximate"] == requested["approximate"] and retained_allowance(parsed["error"], requested["maximum_quantization_error_rpm"]) and
-                retained_allowance(parsed["approximation_error"], requested["maximum_approximation_error_rpm"]), "request correlation differs")
+                retained_allowance(parsed["approximation_error"], requested["maximum_approximation_error_rpm"]) and
+                parsed["ramp"] == item["ramp"] and parsed["ramp_rounding"] == requested["ramp_rounding"], "request correlation differs")
+        if parsed["acceleration"]:
+            given = parsed["acceleration"]
+            # The console converts each exact token to binary64 once.
+            require(all(requested[k] == float(Fraction(given[k])) for k in ("acceleration", "deceleration")) and
+                    requested["acceleration_unit"] == given["unit"] and requested["deceleration_unit"] == given["unit"],
+                    "ramp request correlation differs")
     evidence = {}
     specs = [("staging_evidence", 0, 15), ("trigger_evidence", 1, 8), ("activity_evidence", None, 8),
              ("failure_evidence", None, None), ("stop_write_evidence", 0, 8), ("stop_observation", None, 8), ("stop_failure_evidence", None, 8)]
