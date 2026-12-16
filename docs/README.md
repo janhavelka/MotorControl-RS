@@ -1,6 +1,6 @@
 # MotorControl-RS documentation
 
-Start with [getting started](getting_started.md) and the [1.1.0 release scope](releases/1.1.0.md). Release 1.1.0 provides a
+Start with [getting started](getting_started.md) and the [1.2.0 release scope](releases/1.2.0.md). Release 1.2.0 provides a
 framework-independent C++11 core, the ESS-RS profile, shared Arduino/native
 ESP-IDF examples and two Lichuan profiles, LC57BK and TL57, that have not run
 on hardware; see the [changelog](../CHANGELOG.md). The
@@ -105,7 +105,7 @@ The subdirectories have distinct purposes:
 | [reference](reference/00_document_inventory.md) | Reviewed source facts, register/operation ledgers and download manifests |
 | [vendor](vendor/), [standards](standards/), [pdf-extracted-md](pdf-extracted-md/README.md) | Original reference files and searchable aids; retained unchanged |
 | [reports](reports/README.md) | Evidence supporting current limits and unresolved investigations |
-| [releases](releases/1.1.0.md) | Dated release scope and qualification limits ([1.1.0](releases/1.1.0.md), [1.0.0](releases/1.0.0.md)); later changes are in the changelog |
+| [releases](releases/1.2.0.md) | Dated release scope and qualification limits ([1.1.0](releases/1.1.0.md), [1.0.0](releases/1.0.0.md)); later changes are in the changelog |
 | [archive](archive/README.md) | Finished instructions, dated implementation/audit handoffs and superseded plans |
 | [prompts](prompts/README.md) | Deferred ESS and Lichuan procedures, dependencies and open qualification gates |
 

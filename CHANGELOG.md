@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 - ESS velocity ramps and TL57 operations
+
+16 December 2026. See [scope and upgrade notes](docs/releases/1.2.0.md).
+
+- Rebuild consumers with the updated headers. New ESS velocity and input-start
+  fields follow the original fields to preserve C++17 positional initializers.
+- Exact control and tuning restores now require `restoreSourceId` to match
+  the chosen read. A missing or mismatched ID refuses the write before TX.
 
 ### Added
 

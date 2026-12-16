@@ -7,7 +7,7 @@ it. See the [roadmap](roadmap.md#maintenance-and-integration) for priorities
 and the [prompt index](prompts/README.md) for prior procedures.
 
 The [changelog](../CHANGELOG.md) and [reports](reports/README.md) record delivery.
-The [release scope](releases/1.1.0.md) and [operation inventory](ess_api_cli_coverage.md)
+The [release scope](releases/1.2.0.md) and [operation inventory](ess_api_cli_coverage.md)
 separate implementation from native and hardware evidence.
 
 ## Open engineering choices

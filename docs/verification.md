@@ -90,7 +90,7 @@ cmake --build consumer-build
 ```
 
 An independent consumer needs only its own CMake project/main and
-`find_package(MotorControlRS 1.1.0 EXACT CONFIG REQUIRED)` followed by linking
+`find_package(MotorControlRS 1.2.0 EXACT CONFIG REQUIRED)` followed by linking
 `MotorControlRS::MotorControlRS`. The checked consumer fixture also supports
 `MOTORCONTROLRS_SOURCE_DIR` and `MOTORCONTROLRS_HEADERS_DIR` for direct source
 and individual-header checks. Hardware and endurance dispositions remain in
@@ -146,7 +146,7 @@ the [repository rename](archive/reports/2026-10-11_repository_rename.md) has com
 
 GitHub's automatically generated source archives contain the repository,
 including separately licensed vendor references. The verifier's
-`MotorControl-RS-<version>.zip` (`MotorControl-RS-1.1.0.zip` for 1.1.0) is the
+`MotorControl-RS-<version>.zip` (`MotorControl-RS-1.2.0.zip` for 1.2.0) is the
 smaller core-only distribution; attach that ZIP when a consumer needs only the
 library. Its SHA-256 is recorded in the verifier's `summary.json`.
 

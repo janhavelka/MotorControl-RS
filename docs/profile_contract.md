@@ -21,7 +21,7 @@ records native codec tests separately from typed operations and hardware
 evidence; no LC57BK hardware has been tested
 ([12B software closeout](reports/2026-12-14_lc57bk_12b_software_closeout.md)).
 
-The [release scope](releases/1.1.0.md) identifies the bench-tested subset and
+The [release scope](releases/1.2.0.md) identifies the bench-tested subset and
 unperformed qualification. Model/firmware mappings, physical feedback units,
 electrical timing and independent shaft measurements remain unresolved. Current
 settings are not torque/current motion; stored segment configuration supplies

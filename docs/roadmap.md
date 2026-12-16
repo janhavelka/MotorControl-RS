@@ -15,9 +15,9 @@ Its board timing and physical qualification remain open.
 | A machine needs scheduling, interlocks, coordinated workflows, recovery policy or board qualification | Implement and test those decisions in the consuming firmware. |
 | An unused vendor command, another profile or a broader bench campaign remains open | Keep the gap recorded. Revisit it when a consumer depends on it. |
 
-The current version is **1.1.0**, with the bounded ESS subset and the two
+The current version is **1.2.0**, with the bounded ESS subset and the two
 software-only Lichuan profiles described in its
-[release scope](releases/1.1.0.md); the first release, 1.0.0, keeps its
+[release scope](releases/1.2.0.md); the first release, 1.0.0, keeps its
 [own scope](releases/1.0.0.md). Implementation, native validation and physical
 qualification are separate milestones. The [backlog](backlog.md) records limits
 and the [prompt index](prompts/README.md) preserves procedures. The

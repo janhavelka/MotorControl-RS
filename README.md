@@ -1,6 +1,6 @@
 # MotorControl-RS
 
-C++11 library for RS485 motor control. Version **1.1.0** implements the ESS-RS
+C++11 library for RS485 motor control. Version **1.2.0** implements the ESS-RS
 profile, exact target preparation, checked Modbus RTU codecs and bounded typed
 operations, plus two Lichuan profiles in software only. Applications own
 transport, time, storage and scheduling. The core performs no I/O, allocation
@@ -18,12 +18,11 @@ and the [roadmap](docs/roadmap.md).
 Start with [getting started](docs/getting_started.md), the
 [interactive console](docs/console.md) or the [C++ move example](docs/move_example.md).
 See [all documentation](docs/README.md), [changelog](CHANGELOG.md) and
-[1.1.0 scope and evidence](docs/releases/1.1.0.md).
-1.1.0 adds features and fixes to 1.0.0 without a source break against `v1.0.0`
-([compatibility check](docs/reports/2026-12-10_release_compatibility.md)).
-The [release report](docs/reports/2026-12-11_release_1.1.0.md) records its tag,
-CI runs and bench image. The `v1.0.0` tag (7 October 2026) and its
-[scope](docs/releases/1.0.0.md) stay unchanged.
+[1.2.0 scope and upgrade notes](docs/releases/1.2.0.md).
+1.2.0 adds ESS velocity acceleration, group PV arming, stop and settings
+fixes, and TL57 commissioning, homing, I/O and stored paths in software.
+The [1.1.0](docs/releases/1.1.0.md) and [1.0.0](docs/releases/1.0.0.md)
+scope pages retain their original evidence.
 
 ## Supported scope
 
@@ -44,7 +43,7 @@ provide torque/current motion; stored segments require external triggers.
 Each Lichuan profile has its own coverage ledger. CANopen remains outside
 this package.
 
-1.1.0 adds to 1.0.0:
+Features retained from 1.1.0 include
 
 - Drive groups of up to 15 drives and independent member requests.
 - Per-terminal I/O qualification (inputs 0-17, outputs 0-5/9-10) and
@@ -70,9 +69,9 @@ has run on hardware, and no Lichuan fixture has been identified.
 
 | Profile | JSON / console | Software | Hardware |
 | --- | --- | --- | --- |
-| ESS-RS | `ess_rs` / top-level verbs | Implemented, four named native-family gaps ([inventory](docs/ess_api_cli_coverage.md)) | ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029`, for the [recorded cases](docs/releases/1.1.0.md#features-and-evidence); ESS23-RS10 not bench-qualified |
+| ESS-RS | `ess_rs` / top-level verbs | Implemented, four named native-family gaps ([inventory](docs/ess_api_cli_coverage.md)) | ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029`, for the [recorded cases](docs/releases/1.2.0.md#features-and-evidence); ESS23-RS10 not bench-qualified |
 | Lichuan LC57BK-R / RC | `lichuan_lc57bk_rs485` / `lc57` | 76 operations: 39 implemented, 20 partial, 17 not implemented ([closeout](docs/reports/2026-12-14_lc57bk_12b_software_closeout.md)); 9600/19200/38400 8N1 | NOT RUN: no fixture |
-| Lichuan TLO57R / TLC57R | `lichuan_tl57_rs485` / `tl57` | 50 operations: 37 implemented, 6 unresolved, 7 unsupported ([closeout](docs/reports/2026-12-14_tl57_12_software_closeout.md)); 9600-115200 8N1/8N2/8E1/8O1. Stages 01-06 are in 1.1.0; 07-12 are unreleased | NOT RUN: no fixture |
+| Lichuan TLO57R / TLC57R | `lichuan_tl57_rs485` / `tl57` | 50 operations: 37 implemented, 6 unresolved, 7 unsupported ([closeout](docs/reports/2026-12-14_tl57_12_software_closeout.md)); 9600-115200 8N1/8N2/8E1/8O1. Stages 07-12 are included in 1.2.0 | NOT RUN: no fixture |
 
 The top-level `probe`, motion verbs and plain `discover` still address ESS.
 See the [TL57](docs/cli_contract.md#tl57-responder-probe-reads-and-actions) and
@@ -118,7 +117,7 @@ Consumer `CMakeLists.txt`:
 ```cmake
 cmake_minimum_required(VERSION 3.16)
 project(MotorConsumer LANGUAGES CXX)
-find_package(MotorControlRS 1.1.0 EXACT CONFIG REQUIRED)
+find_package(MotorControlRS 1.2.0 EXACT CONFIG REQUIRED)
 add_executable(motor_consumer main.cpp)
 target_link_libraries(motor_consumer PRIVATE MotorControlRS::MotorControlRS)
 set_target_properties(motor_consumer PROPERTIES
