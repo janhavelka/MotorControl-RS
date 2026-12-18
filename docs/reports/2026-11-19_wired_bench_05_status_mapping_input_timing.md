@@ -1,7 +1,7 @@
 # Wired bench 05: input status mapping and input timing, 19 November 2026
 
-[Prompt 05](../prompts/ess_wired_bench/05_status_mapping_and_input_timing.md)
-under [COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads,
+[Prompt 05](../archive/prompts/ess_wired_bench/05_status_mapping_and_input_timing.md)
+under [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads,
 settings writes, bench outputs; no commanded motion). State: **Complete** for
 the owned work. The four CI jobs on the commit that records it are the lead's
 and were not run here.

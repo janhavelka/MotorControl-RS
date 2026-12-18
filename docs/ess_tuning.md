@@ -263,7 +263,7 @@ function 2 from on to off, function 4 from off (left the position) to on.
 Not observable on this bench: filter time constants on a pulse input (no
 pulse source), current, torque, current-loop bandwidth and LA gain effects
 short of a gross failure, collision sensitivity (no mechanical stop). These
-stay with [standalone 08](prompts/standalone/README.md) and its instruments.
+stay with [standalone 08](archive/prompts/standalone/README.md) and its instruments.
 
 ### Input filter: measured delay and pulse width
 

@@ -4,7 +4,7 @@ Scope: the framework-independent ESS core, with the standalone owner, console
 and harness changed only to exercise it. Drives 1, 2 and 4 on COM13
 (ESS23-RS20, `0x4EEA`/`0x0029`). FieldCore-node was not touched. Rules: root
 AGENTS and the wired bench
-[COMMON contract](../prompts/ess_wired_bench/COMMON.md), including the owner
+[COMMON contract](../archive/prompts/ess_wired_bench/COMMON.md), including the owner
 absence rules (no save, factory restore or communication write).
 
 | Block | Commit | Code | Bench |

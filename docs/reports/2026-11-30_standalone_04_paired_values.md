@@ -1,7 +1,7 @@
 # Standalone 04: paired values and wire forms, 30 November 2026
 
 [Prompt 04](../archive/prompts/standalone/04_paired_values.md) under the standalone
-[execution contract](../prompts/standalone/execution_contract.md), findings Q01
+[execution contract](../archive/prompts/standalone/execution_contract.md), findings Q01
 and N06, run as unattended queue prompt 5. State: **Partial**. This is a
 disposition with a native-test gap check. No bench run: the owner is absent
 (D15) and no serial port was opened.

@@ -1,6 +1,6 @@
 # Standalone 08: disposition, 10 December 2026
 
-Scope: [standalone 08](../prompts/standalone/08_motion_measurement.md), findings
+Scope: [standalone 08](../archive/prompts/standalone/08_motion_measurement.md), findings
 Q03, Q06 and Q07, and the K-01 tolerance question.
 
 ## Status: blocked on fixtures

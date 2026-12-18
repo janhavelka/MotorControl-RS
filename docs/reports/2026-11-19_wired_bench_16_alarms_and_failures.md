@@ -1,7 +1,7 @@
 # Wired bench 16: alarms, failed stops and drive failures, 19 November 2026
 
-[Prompt 16](../prompts/ess_wired_bench/16_alarms_and_failures.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 16](../archive/prompts/ess_wired_bench/16_alarms_and_failures.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G3. State: **Partial**. The named position-limits route (D6) exists in the
 API, console and harness. Alarm 5 was provoked 22 times on drive 4 and twice on
 drive 2, its silence classified by the new reporting rule, and every alarm

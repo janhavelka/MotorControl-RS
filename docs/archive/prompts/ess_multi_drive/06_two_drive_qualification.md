@@ -1,7 +1,7 @@
 # Multi-drive 06 - Qualify the shared bus and close the set
 
-Read the [set README](../../../prompts/ess_multi_drive/README.md) and the
-[standalone execution contract](../../../prompts/standalone/execution_contract.md) together
+Read the [set README](broadcast_status.md) and the
+[standalone execution contract](../standalone/execution_contract.md) together
 with this prompt.
 
 Findings: **M05** and the remaining physical gates of multi-drive 01-05.
@@ -51,7 +51,7 @@ restoration. They do not qualify wired effects, restart persistence or physical 
 
 ## Inspect before editing
 
-The delivered stages and reports linked by the [set README](../../../prompts/ess_multi_drive/README.md),
+The delivered stages and reports linked by the [set README](broadcast_status.md),
 [I/O contract](../../../ess_io.md), original function/hardware PDF pages and host tools;
 docs/hardware_bench.md, docs/bench_scenarios.md, scripts/bench_probe.py,
 scripts/bench_stress.py.

@@ -4,7 +4,7 @@ Wired bench 08, 19 November 2026. This guide is the contract of the route that
 lets a drive input start motion the host staged: arm a host observation
 session, pulse one owned bench output once, observe and attribute the result,
 disarm. Wired bench 08 delivered it as software; wired bench 09
-([prompt](prompts/ess_wired_bench/09_input_and_serial_starts.md)) ran it on the
+([prompt](archive/prompts/ess_wired_bench/09_input_and_serial_starts.md)) ran it on the
 bench: see [measured on the bench](#measured-on-the-bench-wired-bench-09).
 Wired bench 13 added stored PT records started by function 12: see
 [PT records](#pt-records-function-12-wired-bench-13).

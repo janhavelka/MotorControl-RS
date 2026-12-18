@@ -1,7 +1,7 @@
 # Owner session 3 at the bench, 9 December 2026
 
 Scope: owner-attended cases from the
-[deferred table](../prompts/ess_wired_bench/README.md#deferred-to-owner-return)
+[deferred table](../archive/prompts/ess_wired_bench/README.md#deferred-to-owner-return)
 on the existing wiring, with D19 in force and the owner doing the physical
 steps (plug pulls, power cycles). Drives 1, 2 and 4 on COM13 (ESS23-RS20,
 `0x4EEA`/`0x0029`), one shared supply. Images: S (`11b8ef3`, SHA-256

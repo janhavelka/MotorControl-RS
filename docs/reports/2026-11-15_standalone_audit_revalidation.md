@@ -209,7 +209,7 @@ status record. Implementation reports record exact commits and verification.
 
 ## Original N/Q finding map
 
-Rechecked the original [23 October audit](../prompts/standalone/audit.md), current
+Rechecked the original [23 October audit](../archive/prompts/standalone/audit.md), current
 operation ledger, producing routes and their tests. Its historical baseline is
 preserved. Current counts remain 221 records, 54 producing operations, five
 named gaps and 18 guarded paired setters; no category counts were subtracted.

@@ -1,6 +1,6 @@
 # 18 - Application API for console-only operations
 
-Read the [execution contract](../../../prompts/standalone/execution_contract.md), the [audit](../../../prompts/standalone/audit.md),
+Read the [execution contract](execution_contract.md), the [audit](audit.md),
 `examples/probe_cli/ProbeApp.h` and the console dispatch for each route below.
 
 AGENTS requires that console commands call the same public API that upper

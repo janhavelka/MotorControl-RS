@@ -1,7 +1,7 @@
 # Wired bench 04: bench harness, 19 November 2026
 
-[Prompt 04](../prompts/ess_wired_bench/04_bench_harness.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads, settings
+[Prompt 04](../archive/prompts/ess_wired_bench/04_bench_harness.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads, settings
 writes, bench outputs; no commanded motion). State: **Complete** for the owned
 work. The interlock's freshness follows the lead's decision D14 (deviation 1:
 the prompt's 300 ms default was measured unreachable; ordering is now the

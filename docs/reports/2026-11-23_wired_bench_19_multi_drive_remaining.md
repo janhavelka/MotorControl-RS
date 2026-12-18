@@ -1,7 +1,7 @@
 # Wired bench 19: discovery past a silent address and remaining multi-drive work, 20-23 November 2026
 
-[Prompt 19](../prompts/ess_wired_bench/19_multi_drive_remaining.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 19](../archive/prompts/ess_wired_bench/19_multi_drive_remaining.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G3. State: **Partial**. Discovery now continues past a silent address in
 one defined context (`past-silent`), with native, console and harness tests;
 on the bench it found drives 1, 2 and 4 and silent 3 and 5-8, and the default

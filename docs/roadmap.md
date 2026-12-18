@@ -2,18 +2,31 @@
 
 ## Maintenance and integration
 
-The reusable ESS library and standalone examples cover the current integration
-goal. No further library feature is scheduled. Start the next machine integration
-with the [firmware adapter](architecture.md#firmware-adapter) in the consumer.
-FieldCore's [RodTester](fieldcore_handoff.md) already has a software adapter.
-Its board timing and physical qualification remain open.
+The [ESS driver completion plan](prompts/ess_driver/README.md) is the
+remaining work for this repository. Begin with [01](prompts/ess_driver/01_coverage.md).
+Use the [drive](reference/16_ess_driver_reaudit.md) and
+[transport](reference/15_ess_transport_reaudit.md) reviews alongside the
+original manuals. Keep supported behavior available through the installed
+C++ API. Use the reference firmware and harness to exercise every procedure
+that the hardware permits.
 
-| What triggers work | Where it belongs |
+| Stages | Deliverable |
 | --- | --- |
-| A supported operation fails, regresses or stops building | Fix it here and test the failing case. Preserve existing compatibility and evidence checks. |
-| A consumer needs a drive operation the public API cannot express | Name the caller and acceptance case. Add the smallest typed operation or correction here, verify it and stop. |
-| A machine needs scheduling, interlocks, coordinated workflows, recovery policy or board qualification | Implement and test those decisions in the consuming firmware. |
-| An unused vendor command, another profile or a broader bench campaign remains open | Keep the gap recorded. Revisit it when a consumer depends on it. |
+| 01 | Current evidence map by operation, setting, choice and refusal |
+| 02–03 | Stop and completion reliability, enable, brake and alarm behavior |
+| 04–08 | Homing, terminals, limits, PT, velocity, JOG, PV and tuning |
+| 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |
+| 12 | Image-specific regression, endurance results, remaining limits and handoff |
+
+Close a driver gap with a tested operation, a measured limit or an explicit
+refusal. Track unresolved failures and missing physical evidence independently.
+After qualification, maintain this subset and add further behavior only for
+a concrete caller. The Lichuan sets keep their own hardware gates.
+
+FieldCore and MachineCore own production bus scheduling, machine sequences,
+coordinated trajectories, interlocks, recovery decisions and qualification
+under load. Use the [firmware adapter](architecture.md#firmware-adapter)
+and [RodTester handoff](fieldcore_handoff.md) to check that boundary.
 
 The current version is **1.2.0**, with the bounded ESS subset and the two
 software-only Lichuan profiles described in its
@@ -31,7 +44,7 @@ retain successful and failed experiments.
 | Portable core | Exact units/coordinates, typed targets and checked ESS and LC57BK FC03/06/10 codecs | No framework, transport, clock, heap or retry ownership |
 | Bounded operations | Typed reads/settings, actions, relative/absolute/wrapped position, finite velocity, homing 1-14/17-30/33-35, discovery and explicit communication/persistence sequences | Unsupported and unresolved operations fail explicitly; four native-family gaps remain; stored PT records run relative only |
 | Application reference | Cooperative owner, retained results, immutable deadlines, urgent stop, runner/capture, ordinary API/console and passive traffic observation | Software timing observations do not establish exact wire timing; no uncertain write replay |
-| Groups and terminal commissioning | Up to 15 independent member requests, checked staging, per-terminal I/O facts and shared finite-move rules | Three-drive unicast evidence with wired inputs and outputs (wired bench 05-09, 13, 19); independent start timing remains unmeasured |
+| Groups and terminal commissioning | Up to 15 independent member requests, checked staging, per-terminal I/O facts and shared finite-move rules | Three-drive unicast evidence with wired inputs and outputs (wired bench 05-09, 13, 19); camera observations bound spread on tested cases only |
 | Consumers and tooling | Shared Arduino/native ESP-IDF S3 application, S2 compile-only fixtures, strict host tools, source/install packages and CI | S3 functional evidence belongs to the exact tested image, motor and fixture; S2 hardware is unqualified |
 | Documentation | Current contracts and operation coverage, source-backed FieldCore handoff, preserved manuals and bench reports | Old numbered prompts are historical delivery instructions, not current missing-feature lists |
 
@@ -48,7 +61,8 @@ do not close the native-coverage or hardware gates below.
 Native velocity and homing parameter reads have checked core, application and
 console results. Their ordinary routes passed on the
 [2 November bench regression](reports/2026-11-02_standalone_14_bench_regression.md).
-Nonzero homing offset interpretation remains unresolved.
+Qualified nonzero offsets use the order 0 home window. Separate offset
+writes and order 1 remain refused ([paired values](ess_pair_writes.md)).
 
 ## Current bench evidence
 
@@ -67,7 +81,7 @@ relay/MOSFET fixture on inputs X0-X3 and drive 4's Y0 ([bench I/O](bench_io.md))
   drives, limit inputs and soft limits, switch homing with host-driven
   switches, PT records (word order 0, signed targets), velocity, JOG and
   PV, control and tuning, alarms, link loss, and the K1 soak of 8.53 h with no
-  anomaly. Status per prompt is in the [set README](prompts/ess_wired_bench/README.md#status).
+  anomaly. Status per prompt is in the [set README](archive/prompts/ess_wired_bench/README.md#status).
 - **Camera** on [15](reports/2026-12-15_camera_campaign.md) and
   [16 December](reports/2026-12-16_camera_campaign_2.md): shaft angles from a
   USB camera; the ramp words are ms from standstill to the commanded speed,
@@ -91,20 +105,20 @@ Its numbering records the earlier plan and carries no execution priority.
 
 | Block | Prompts | State |
 | --- | --- | --- |
-| 1. Signed stored PT targets and PV speeds | [Wired bench 21](prompts/ess_wired_bench/21_signed_stored_records.md) | Done (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; promoted; on the promoted image P11, P9s, P3s and PV3n PASS |
+| 1. Signed stored PT targets and PV speeds | [Wired bench 21](archive/prompts/ess_wired_bench/21_signed_stored_records.md) | Done (10 December 2026): W0b, W0c and PV4 PASS on drives 1, 2 and 4; promoted; on the promoted image P11, P9s, P3s and PV3n PASS |
 | 2. One application API for console and firmware | [Standalone 18](reports/2026-12-09_standalone_18_application_api.md) | Done (10 December 2026): software complete; bench G2 PASS on image U (`3b4fb17`) |
-| 3. Cleanup and complexity reviews | [Standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](prompts/unattended_queue.md)) | 17 done (10 December 2026, image Q regression PASS). Period B, C and D reviews done (11 December 2026, [report](reports/2026-12-11_period_bcd_complexity_review.md)); R-13 diagnostics done the same day on owner agreement; minor items are backlog rows |
-| 4. Owner-attended items | [Owner-attended session](prompts/ess_wired_bench/owner_attended_session.md) and the [deferred table](prompts/ess_wired_bench/README.md#deferred-to-owner-return): drive 2 restart by plug pull (17 P0), DIP inspection, absolute PT after a restart, collision homing, 19 B1-B5 and K1 | Needs the owner at the bench; collision homing also needs a hard stop and the vendor's encoding |
-| 5. Transport timing, platforms, shaft measurement | [Standalone 09](prompts/standalone/09_transport_timing.md), [12](prompts/standalone/12_platforms.md), [08](prompts/standalone/08_motion_measurement.md) | 09's FC03 exception route is done and 12's flash-read check (Q15) was not reproduced (10 December); 09's F9/E5 and adapter items remain; 08 is blocked on a shaft instrument; the rest needs an analyzer, S2 hardware or a shaft instrument |
-| 6. Broadcast | [Multi-drive 07 and 03](prompts/ess_multi_drive/README.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
-| 7. Closeout and release 1.1.0 | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](prompts/standalone/19_release.md) | 13 done (10 December 2026). 19 done (11 December 2026): no source break after `d3e9cea` ([compatibility](reports/2026-12-10_release_compatibility.md)); tag `v1.1.0` on `73d937c` after full verification, exact-commit CI and the bench regression ([report](reports/2026-12-11_release_1.1.0.md), [scope](releases/1.1.0.md)). GitHub Release published 11 December 2026 |
+| 3. Cleanup and complexity reviews | [Standalone 17](reports/2026-12-10_standalone_17_application_cleanup.md); period B, C and D reviews (rows 20, 34, 47 of the [unattended queue](archive/prompts/unattended_queue.md)) | 17 done (10 December 2026, image Q regression PASS). Period B, C and D reviews done (11 December 2026, [report](reports/2026-12-11_period_bcd_complexity_review.md)); R-13 diagnostics done the same day on owner agreement; minor items are backlog rows |
+| 4. Owner-attended items | [Earlier procedure](archive/prompts/ess_wired_bench/owner_attended_session.md) | P0 and DIP mapping completed [9 December](reports/2026-12-09_owner_session_3.md), D1/D2 [10 December](reports/2026-12-10_owner_session_4.md). Absolute PT after restart, collision homing and broadcast research remain deferred. |
+| 5. Transport timing, platforms, shaft measurement | [Standalone 09](archive/prompts/standalone/09_transport_timing.md), [12](archive/prompts/standalone/12_platforms.md), [08](archive/prompts/standalone/08_motion_measurement.md) | 09's FC03 exception route is done and 12's flash-read check (Q15) was not reproduced (10 December); 09's F9/E5 and adapter items remain; 08 is blocked on a shaft instrument; the rest needs an analyzer, S2 hardware or a shaft instrument |
+| 6. Broadcast | [Multi-drive 07 and 03](archive/prompts/ess_multi_drive/broadcast_status.md) | 07 waits for its trial route; 03 does not apply while broadcast is NO-GO |
+| 7. Closeout and release 1.1.0 | [Standalone 13](reports/2026-12-10_standalone_closeout.md), then [19](archive/prompts/standalone/19_release.md) | 13 done (10 December 2026). 19 done (11 December 2026): no source break after `d3e9cea` ([compatibility](reports/2026-12-10_release_compatibility.md)); tag `v1.1.0` on `73d937c` after full verification, exact-commit CI and the bench regression ([report](reports/2026-12-11_release_1.1.0.md), [scope](releases/1.1.0.md)). GitHub Release published 11 December 2026 |
 | 8. Lichuan LC57BK-R / RC | [12A first contact, 12B closeout](prompts/lichuan_lc57bk_rs485/README.md) | 12B software closeout done (14 December 2026, [report](reports/2026-12-14_lc57bk_12b_software_closeout.md)): no LC57BK hardware tested. 12A and the 12B physical items need a fixture and stay NOT RUN |
 | 9. Lichuan TLO57R / TLC57R | [Stage 12](prompts/lichuan_tl57_rs485/README.md) | Stages 10 and 11 software done (14 December 2026, host tests only, hardware NOT RUN; stage 10 `5a9a794` CI 49379531677 PASS, stage 11 `9cc1c77` CI 49389003821 PASS). Stage 12 software closeout done (14 December 2026, `75dbda1`, CI 49391554244 PASS, [report](reports/2026-12-14_tl57_12_software_closeout.md)): no TL57 hardware tested. The stage 12 physical items need a fixture and stay NOT RUN |
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
-On 11 December 2026 the owner deferred all wiring and hardware changes. Blocks 4, 5
-and 6, LC57BK 12A and the TL57 fixture items wait for that to be lifted; bench runs
-on the existing wiring stay authorized.
+The 11 December hardware deferral applies to hands-on cases, including
+Lichuan fixture work. Continue independent checks on the existing setup.
+The [new assignments](prompts/ess_driver/README.md) replace the older queue.
 
 Blocks 1 and 2 finished on 10 December 2026: block 1 removed the
 "non-negative stored PT targets" limit, and block 2's bench G2 passed on image

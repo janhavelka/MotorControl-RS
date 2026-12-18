@@ -1,7 +1,7 @@
 # Wired bench 03: settings routes with connected terminals, 18 November 2026
 
-[Prompt 03](../prompts/ess_wired_bench/03_connected_terminal_setters.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads, settings
+[Prompt 03](../archive/prompts/ess_wired_bench/03_connected_terminal_setters.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads, settings
 writes, one bench output). State: **Complete** for the owned work; the four CI
 jobs on the commit that records it are the lead's and were not run by this
 session. The prompt 01 follow-up (B11 and the specified B08, G2) is reported

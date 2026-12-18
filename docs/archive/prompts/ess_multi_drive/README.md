@@ -2,8 +2,8 @@
 
 These prompts record delivered or superseded work; do not dispatch them again.
 01, 02, 04, 08 and 09 were archived on 16 November 2026, 05 and 06 on
-8 December 2026. The [active set](../../../prompts/ess_multi_drive/README.md)
-owns current status and the remaining stages 03 and 07.
+8 December 2026. The [previous index](broadcast_status.md) retains 03 and 07.
+[ESS stage 11](../../../prompts/ess_driver/11_bus.md) owns the current decision.
 
 | Stage | Completed work | Evidence |
 | --- | --- | --- |
@@ -17,8 +17,8 @@ owns current status and the remaining stages 03 and 07.
 
 Open items from 05 and 06 (negative PV encoding, HW-15 E1, physical skew,
 restart persistence) are rows in the [backlog](../../../backlog.md) or cases in
-the active [wired bench set](../../../prompts/ess_wired_bench/README.md).
-Broadcast investigation remains in [07](../../../prompts/ess_multi_drive/07_broadcast_misses.md);
+the active [wired bench set](../ess_wired_bench/README.md).
+Broadcast investigation remains in [07](07_broadcast_misses.md);
 production broadcast stays disabled.
 
 Original requirements are retained with rebased links. Dated reports and raw

@@ -1,7 +1,7 @@
 # Wired bench 02: board fixture wiring, 18 November 2026
 
-[Prompt 02](../prompts/ess_wired_bench/02_fixture_wiring_declarations.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads, settings
+[Prompt 02](../archive/prompts/ess_wired_bench/02_fixture_wiring_declarations.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G1 (bench reads, settings
 writes, no motion, no bench output switched). State: **Complete** for the
 owned work; the four CI jobs on the commit that records it are the lead's and
 were not run by this session.

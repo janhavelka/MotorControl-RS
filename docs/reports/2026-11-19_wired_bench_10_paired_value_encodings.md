@@ -1,7 +1,7 @@
 # Wired bench 10: paired-value encodings and typed setters, 19 November 2026
 
-[Prompt 10](../prompts/ess_wired_bench/10_paired_value_encodings.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate **G2** (bench motion).
+[Prompt 10](../archive/prompts/ess_wired_bench/10_paired_value_encodings.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate **G2** (bench motion).
 State: **Complete** for the owned work. Every case has a verdict; the two
 soft-limit windows were promoted (D10) with a typed setter, the home offset got
 a production subset (method 35, auxiliary 6, order 0), and the PT target pairs

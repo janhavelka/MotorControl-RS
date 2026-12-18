@@ -1,6 +1,6 @@
 # Release compatibility check, 10 December 2026
 
-Scope: [standalone 19](../prompts/standalone/19_release.md) block 1. It compares
+Scope: [standalone 19](../archive/prompts/standalone/19_release.md) block 1. It compares
 `v1.0.0` (`4125a092d91b4b6423d1664ee51fff209110006f`) with `main` at `5fde46d`,
 364 commits later. Compared: the public headers under `include/`,
 `CMakeLists.txt`, `library.json`, and the console protocol (JSON output of

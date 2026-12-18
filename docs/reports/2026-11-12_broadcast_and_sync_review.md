@@ -32,7 +32,7 @@ and code review. No frame was sent and no firmware was changed.
 - **The library can address several drives, one transaction at a time.** The
   core and owner support this. The standalone firmware and console work on one
   selected drive at a time, and the console admits only passive input functions.
-  The [multi-drive promptset](../prompts/ess_multi_drive/README.md) holds the
+  The [multi-drive promptset](../archive/prompts/ess_multi_drive/broadcast_status.md) holds the
   remaining work.
 
 ## Sources checked
@@ -182,6 +182,6 @@ drive. Broadcast is not used.
 ## Follow-up
 
 The [backlog](../backlog.md#multi-drive-broadcast-and-input-triggered-motion)
-and the [multi-drive promptset](../prompts/ess_multi_drive/README.md) carry the
+and the [multi-drive promptset](../archive/prompts/ess_multi_drive/broadcast_status.md) carry the
 work. The bench has one drive with power and RS485 only. Every multi-drive and
 input-trigger claim needs a second drive or a wired trigger.

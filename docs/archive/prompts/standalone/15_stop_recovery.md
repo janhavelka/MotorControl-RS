@@ -6,7 +6,7 @@ Hardware checks remain separate.
 The [independent follow-up audit](../../../reports/2026-11-15_standalone_15_16_audit.md)
 records further result/evidence corrections and their verification.
 
-Read the [execution contract](../../../prompts/standalone/execution_contract.md) and the
+Read the [execution contract](execution_contract.md) and the
 [current audit](../../../reports/2026-11-15_standalone_audit_revalidation.md).
 This stage owns R-02..R-06, R-17 and the ESS portions of C1, C11, C12 and C14.
 It does not implement a second manufacturer or a new bus scheduler.

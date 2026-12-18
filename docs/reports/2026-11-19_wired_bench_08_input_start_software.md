@@ -1,7 +1,7 @@
 # Wired bench 08: input-start software, 19 November 2026
 
-[Prompt 08](../prompts/ess_wired_bench/08_input_start_software.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate **G0** (software only).
+[Prompt 08](../archive/prompts/ess_wired_bench/08_input_start_software.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate **G0** (software only).
 State: **Complete** for the owned work. No serial port was opened, nothing was
 flashed or reset, and no physical result is claimed. The four CI jobs on the
 commit that records this work are the lead's.

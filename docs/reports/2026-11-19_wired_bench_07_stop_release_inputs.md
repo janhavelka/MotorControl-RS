@@ -1,7 +1,7 @@
 # Wired bench 07: stop, emergency stop and release inputs, 19 November 2026
 
-[Prompt 07](../prompts/ess_wired_bench/07_stop_release_inputs.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
+[Prompt 07](../archive/prompts/ess_wired_bench/07_stop_release_inputs.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
 State: **Complete** for the owned work. Every case S1-S9, R1, R2a, R2b, R3,
 G1 and G2 has a verdict. R2a is FAIL: with brake function 5 on Y0 a 200 ms
 release pulse does not stop a move, and diagnostics established the drive

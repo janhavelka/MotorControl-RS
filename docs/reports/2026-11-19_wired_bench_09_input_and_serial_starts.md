@@ -1,7 +1,7 @@
 # Wired bench 09: input-started and serially interrupted moves, 19 November 2026
 
-[Prompt 09](../prompts/ess_wired_bench/09_input_and_serial_starts.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate **G2** (bench motion).
+[Prompt 09](../archive/prompts/ess_wired_bench/09_input_and_serial_starts.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate **G2** (bench motion).
 State: **Partial**. Every case has a verdict on the final image or a recorded
 earlier one. Function 7 starts were attributed in every final run (A1, A2,
 B1), held levels started one move, and serial, group and X3 stops ended

@@ -5,9 +5,9 @@ again. See the [verification report](../../../reports/2026-11-15_standalone_02_p
 The short board regression remains pending under
 [stage 14](14_bench_regression.md) until the drive responds.
 
-Read [README](../../../prompts/standalone/README.md),
-[execution contract](../../../prompts/standalone/execution_contract.md) and the
-[audit finding map](../../../prompts/standalone/audit.md) together with this prompt.
+Read [README](README.md),
+[execution contract](execution_contract.md) and the
+[audit finding map](audit.md) together with this prompt.
 
 Finding: **N03**. N04's start-speed setter is already
 [implemented](../../../reports/2026-10-29_ess_position_start_speed.md).

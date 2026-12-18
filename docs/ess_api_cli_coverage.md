@@ -202,8 +202,7 @@ The remaining gaps are tracked by feature, independently of hardware evidence:
 | --- | --- | --- |
 | Position | Native ignore-versus-interrupt position command | PARTIAL: typed bit-3 core and ordinary owner/app/CLI admit only qualified exact native stored retrigger, ACK-only, with independent retained results and stop priority. Broader staging/completion attribution remains evidence-gated. |
 | Homing | Unresolved homing methods | 31 implemented, zero unimplemented, four unresolved (-4..-1); physical switch/index qualification remains separate from software support |
-| Homing | Nonzero homing offset and additional paired-write forms | Zero-only reviewed staging does not resolve offset order, signedness or units |
-| Settings | Limit and stored-position paired setters | Reviewed write restrictions stay in the source denominator; no split FC06 workaround |
+| Homing | Nonzero homing offset and additional paired-write forms | [Order 0 staging](ess_pair_writes.md) in `0x0031/6` supports qualified nonzero offsets. Order 1 and a standalone offset pair stay refused. |
 | Tuning | Earlier collision entries `0x003B/0x003C` | Unspecified access; the D8 `experiment-read` reads `0x003B/2` as access evidence only. No ordinary read, write, meaning or alias to the later collision pair |
 
 Unsupported torque/current motion and serial segment start remain distinct from

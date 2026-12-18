@@ -1,6 +1,6 @@
 # Standalone 12: bootloader flash read, 10 December 2026
 
-Scope: [standalone 12](../prompts/standalone/12_platforms.md) work item 3, finding
+Scope: [standalone 12](../archive/prompts/standalone/12_platforms.md) work item 3, finding
 Q15. Q14 (S2 UART and other SDKs) needs S2 hardware and is not covered here.
 
 ## Q15: recorded truncation not reproduced

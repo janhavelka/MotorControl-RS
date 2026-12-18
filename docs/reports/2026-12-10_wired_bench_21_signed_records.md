@@ -1,7 +1,7 @@
 # Wired bench 21: signed stored PT targets and PV speeds, 10 December 2026
 
-[Prompt 21](../prompts/ess_wired_bench/21_signed_stored_records.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the unattended rules after
+[Prompt 21](../archive/prompts/ess_wired_bench/21_signed_stored_records.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the unattended rules after
 the owner's return (D19). Gate G2. State: **Done**. The `pt2-deadman` PT
 layout gave X3 to a drive-side dead-man stop, and B1 credited it on drives 1,
 2 and 4. On the uncommitted D18 candidate, W0b, W0c and PV4 passed on all

@@ -6,7 +6,7 @@ Hardware checks remain separate.
 The [independent follow-up audit](../../../reports/2026-11-15_standalone_15_16_audit.md)
 records further result/evidence corrections and their verification.
 
-Read the [execution contract](../../../prompts/standalone/execution_contract.md) and the
+Read the [execution contract](execution_contract.md) and the
 [current audit](../../../reports/2026-11-15_standalone_audit_revalidation.md).
 This stage owns K-02's closure remainder, R-01, R-07, R-09..R-12, R-16 and ESS C9.
 Deliver the independent blocks below separately. Do not turn a conservative

@@ -1,7 +1,7 @@
 # 07 - Investigate reset-like and stop failures
 
-Read [README](../../../prompts/standalone/README.md), [execution contract](../../../prompts/standalone/execution_contract.md) and the
-[audit finding map](../../../prompts/standalone/audit.md) together with this prompt.
+Read [README](README.md), [execution contract](execution_contract.md) and the
+[audit finding map](audit.md) together with this prompt.
 
 Findings: **Q04, Q05**.
 

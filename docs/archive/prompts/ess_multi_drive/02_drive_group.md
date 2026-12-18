@@ -1,10 +1,10 @@
 # Multi-drive 02 - Add a drive group to the standalone application
 
 Archived 16 November 2026. Do not dispatch this completed prompt again.
-Use the [active set](../../../prompts/ess_multi_drive/README.md) for current work.
+Use the [active set](broadcast_status.md) for current work.
 
-Read the [set README](../../../prompts/ess_multi_drive/README.md) and the
-[standalone execution contract](../../../prompts/standalone/execution_contract.md) together
+Read the [set README](broadcast_status.md) and the
+[standalone execution contract](../standalone/execution_contract.md) together
 with this prompt.
 
 Finding: **M02**.

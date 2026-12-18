@@ -10,10 +10,10 @@ The repository also contains a shared Arduino/native ESP-IDF ESP32-S3 console,
 bus owner and finite Python bench tests. These are application examples, not
 dependencies of the installed library.
 
-**Maintenance scope.** The current ESS subset is ready for firmware integration.
-Fixes and compatibility work continue. New features follow a concrete need in
-consumer firmware. See [how to connect a firmware adapter](docs/architecture.md#firmware-adapter)
-and the [roadmap](docs/roadmap.md).
+The [ESS driver plan](docs/prompts/ess_driver/README.md) covers remaining
+hardware tests and drive-specific gaps. Firmware authors can already
+[connect an adapter](docs/architecture.md#firmware-adapter). Machine workflows,
+coordination and recovery policy stay in the consumer.
 
 Start with [getting started](docs/getting_started.md), the
 [interactive console](docs/console.md) or the [C++ move example](docs/move_example.md).
@@ -59,7 +59,7 @@ Features retained from 1.1.0 include
 The console can install explicit homing, velocity, position-clear and
 per-terminal I/O facts; installation itself sends no motor command. See the
 [console guide](docs/console.md) and the [changelog](CHANGELOG.md).
-The [prompt index](docs/prompts/README.md) records deferred work. Finished instructions
+The [prompt index](docs/prompts/README.md) lists active and deferred qualification work. Finished instructions
 and their evidence are indexed in the [archive](docs/archive/README.md).
 
 ## Drive profiles

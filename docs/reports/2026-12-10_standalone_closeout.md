@@ -1,7 +1,7 @@
 # Standalone closeout, 10 December 2026
 
-Scope: [standalone 13](../prompts/standalone/13_closeout.md). It covers every N
-and Q finding of the [audit map](../prompts/standalone/audit.md), the retained
+Scope: [standalone 13](../archive/prompts/standalone/13_closeout.md). It covers every N
+and Q finding of the [audit map](../archive/prompts/standalone/audit.md), the retained
 runtime-audit findings of the
 [15 November revalidation](2026-11-15_standalone_audit_revalidation.md), and the
 FieldCore correction.
@@ -91,7 +91,7 @@ Corrections made here:
 | 03 | COMPLETE; the N05 remainder is a backlog row | [Report](2026-11-29_standalone_03_n05_evidence.md) |
 | 04 | COMPLETE | [Report](2026-11-30_standalone_04_paired_values.md) |
 | 05 | COMPLETE | [Report](2026-12-01_standalone_05_homing.md) |
-| 06, 07, 10, 11 | SUPERSEDED by wired bench 05, 06, 13, 15 / 16 / 17, 18 / 18, 20 | [Wired bench status](../prompts/ess_wired_bench/README.md#status) |
+| 06, 07, 10, 11 | SUPERSEDED by wired bench 05, 06, 13, 15 / 16 / 17, 18 / 18, 20 | [Wired bench status](../archive/prompts/ess_wired_bench/README.md#status) |
 | 08 | BLOCKED: no independent shaft instrument or mechanism | [Disposition](2026-12-10_standalone_08_disposition.md) |
 | 09 | PARTIAL: FC03 exception route done; F9/E5, adapter review, electrical rows and FC10 timing open | [Report](2026-12-10_standalone_09_exception_examples.md) |
 | 12 | PARTIAL: Q15 not reproduced; Q14 needs ESP32-S2 hardware | [Report](2026-12-10_standalone_12_flash_read.md) |
@@ -100,7 +100,7 @@ Corrections made here:
 | 15, 16 | COMPLETE (software); exact-commit CI passed | [15](2026-11-15_standalone_15_stop_recovery.md), [16](2026-11-15_standalone_16_evidence_qualification.md), [audit](2026-11-15_standalone_15_16_audit.md) |
 | 17 | COMPLETE: blocks 1-6, image Q regression PASS 573/573 | [Report](2026-12-10_standalone_17_application_cleanup.md) |
 | 18 | COMPLETE: exports, bench G2 PASS on image U (`3b4fb17`) | [Report](2026-12-09_standalone_18_application_api.md) |
-| 19 | NOT STARTED; needs the owner's release instruction before tagging | [Prompt](../prompts/standalone/19_release.md) |
+| 19 | NOT STARTED; needs the owner's release instruction before tagging | [Prompt](../archive/prompts/standalone/19_release.md) |
 
 ## Evidence table
 

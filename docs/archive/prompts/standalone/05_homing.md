@@ -1,7 +1,7 @@
 # 05 - Unresolved homing semantics and physical qualification
 
-Read [README](../../../prompts/standalone/README.md), [execution contract](../../../prompts/standalone/execution_contract.md) and the
-[original audit](../../../prompts/standalone/audit.md).
+Read [README](README.md), [execution contract](execution_contract.md) and the
+[original audit](audit.md).
 
 Homing reads, the auxiliary setter, qualification/admission and 27 switch methods
 are [implemented](../../../ess_homing.md). This stage

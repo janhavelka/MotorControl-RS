@@ -1,12 +1,12 @@
 # Multi-drive 04 - Program inputs and outputs as the application needs
 
 Archived 16 November 2026. Do not dispatch this completed prompt again.
-Use the [active set](../../../prompts/ess_multi_drive/README.md) for current work.
+Use the [active set](broadcast_status.md) for current work.
 Software is complete. Remaining wired-I/O and restart checks belong to
 [multi-drive 06](06_two_drive_qualification.md).
 
-Read the [set README](../../../prompts/ess_multi_drive/README.md) and the
-[standalone execution contract](../../../prompts/standalone/execution_contract.md) together
+Read the [set README](broadcast_status.md) and the
+[standalone execution contract](../standalone/execution_contract.md) together
 with this prompt.
 
 Findings: **M03, M06**. Output function 11, cross-mapped custom outputs and the

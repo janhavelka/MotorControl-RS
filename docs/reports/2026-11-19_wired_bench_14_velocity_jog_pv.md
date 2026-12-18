@@ -1,7 +1,7 @@
 # Wired bench 14: velocity limits, JOG, speed inputs and PV records, 19 November 2026
 
-[Prompt 14](../prompts/ess_wired_bench/14_velocity_jog_pv.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 14](../archive/prompts/ess_wired_bench/14_velocity_jog_pv.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G2. State: **Partial**. The D6 velocity limits (legacy default, one
 qualification cell per run, a promoted-table raise with its interpolation
 rule), the JOG setter and the speed/JOG (8-10) and PV (13) input routes are in

@@ -1,9 +1,9 @@
 # Multi-drive 01 - Test whether the drive accepts broadcast writes
 
 Archived 16 November 2026. Do not dispatch this completed prompt again.
-Use the [active set](../../../prompts/ess_multi_drive/README.md) for current work.
+Use the [active set](broadcast_status.md) for current work.
 
-Read the [set README](../../../prompts/ess_multi_drive/README.md), the [standalone execution contract](../../../prompts/standalone/execution_contract.md)
+Read the [set README](broadcast_status.md), the [standalone execution contract](../standalone/execution_contract.md)
 and the [broadcast review](../../../reports/2026-11-12_broadcast_and_sync_review.md)
 together with this prompt.
 
@@ -19,7 +19,7 @@ stays unicast-only and multi-drive 03 stays not applicable.
 
 The requirements below retain the acceptance plan and its delivered fixture.
 Do not rerun this completed campaign or promote the fixture into a production
-API. [Multi-drive 07](../../../prompts/ess_multi_drive/07_broadcast_misses.md) owns the separate investigation of
+API. [Multi-drive 07](07_broadcast_misses.md) owns the separate investigation of
 missed effects. Original trial counts, deviations and failures stay in the
 dated report and raw evidence.
 

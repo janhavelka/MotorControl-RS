@@ -3,7 +3,7 @@
 This archive preserves completed delivery instructions, superseded plans and
 dated implementation or bench evidence. It is not a list of work to execute or
 a current command reference. Use the [documentation index](../README.md),
-[backlog](../backlog.md) and [release scope](../releases/1.1.0.md) for current
+[backlog](../backlog.md) and [release scope](../releases/1.2.0.md) for current
 behavior and remaining work. [Current evidence and open investigations](../reports/README.md)
 remain separately indexed.
 
@@ -11,7 +11,8 @@ remain separately indexed.
 
 | Record | Disposition |
 | --- | --- |
-| [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded by the wired bench set. The broadcast stages 03 and 07 stay in the active set. |
+| [Wired bench 01–21](prompts/ess_wired_bench/README.md), [standalone](prompts/standalone/README.md), [unattended queue](prompts/unattended_queue.md) | Superseded by [ESS driver completion](../prompts/ess_driver/README.md). Preserve original numbering, decisions and case procedures. |
+| [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded by the wired bench set. Broadcast [03 and 07](prompts/ess_multi_drive/broadcast_status.md) remain disabled or deferred. |
 | Standalone 03, 04, 05 and 14 | Complete: [03 position replacement evidence](prompts/standalone/03_position_interrupt.md), [04 paired values](prompts/standalone/04_paired_values.md), [05 homing](prompts/standalone/05_homing.md), [14 bench regression](prompts/standalone/14_bench_regression.md). Their open items are backlog rows. |
 | Standalone 17 and 18 | Complete: [17 application cleanup](prompts/standalone/17_application_cleanup.md) ([report](../reports/2026-12-10_standalone_17_application_cleanup.md)), [18 application API](prompts/standalone/18_application_api.md) ([report](../reports/2026-12-09_standalone_18_application_api.md)). Their open items are backlog rows; the [closeout](../reports/2026-12-10_standalone_closeout.md) traces each finding. |
 | Standalone 06, 07, 10 and 11 | Superseded by the wired bench set: [06 I/O and tuning](prompts/standalone/06_io_and_tuning.md), [07 drive failures](prompts/standalone/07_drive_failures.md), [10 faults and persistence](prompts/standalone/10_faults_and_persistence.md), [11 USB and overnight](prompts/standalone/11_usb_and_overnight.md). |
@@ -64,8 +65,8 @@ clones. Current source navigation lives in the [source map](../source_map.md).
 - On 8 December 2026 standalone 03-07, 10, 11 and 14, multi-drive 05 and 06,
   the Lichuan shared set, LC57BK 01-11 with its two audits and TL57 01-06
   moved here under the same set names. Each open item they held is a
-  [backlog](../backlog.md) row or a case in the active
-  [wired bench set](../prompts/ess_wired_bench/README.md). Remaining active
+  [backlog](../backlog.md) row or a case in the former
+  [wired bench set](prompts/ess_wired_bench/README.md). Remaining active
   prompts are listed in the [prompt index](../prompts/README.md).
 - On 10 December 2026 the completed standalone 17 and 18 moved here during the
   [standalone closeout](../reports/2026-12-10_standalone_closeout.md); their
@@ -83,6 +84,9 @@ clones. Current source navigation lives in the [source map](../source_map.md).
   basenames and the `evidence/` subdirectory. The reports listed in the
   [current evidence index](../reports/README.md) and their artifacts stay under
   `docs/reports/`.
+- On 18 December 2026 the remaining standalone, multi-drive and wired
+  instructions moved here with the unattended queue. [ESS driver completion](../prompts/ess_driver/README.md)
+  replaces those assignments. The earlier multi-drive index is `broadcast_status.md`.
 - Raw JSON, JSONL and ZIP bytes and recorded artifact hashes are preserved.
   Historical source/build paths, commit identifiers, old version numbers and
   failed attempts describe their original runs; they are not rewritten as

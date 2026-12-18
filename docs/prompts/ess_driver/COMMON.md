@@ -1,0 +1,116 @@
+# How to run an ESS driver assignment
+
+Read [AGENTS.md](../../../AGENTS.md), the [roadmap](../../roadmap.md),
+[architecture](../../architecture.md), [public operations](../../README.md),
+[bench guide](../../hardware_bench.md), [wiring](../../bench_io.md) and
+[verification guide](../../verification.md). Use the [source review](../../reference/16_ess_driver_reaudit.md)
+and [transport review](../../reference/15_ess_transport_reaudit.md) to
+locate the original pages. Compare the current checkout, callers, tests
+and FieldCore-node sources read-only with the recorded evidence. An old
+prompt is a case specification. Its priorities and permissions have expired.
+
+## Scope and evidence
+
+- The installed library owns checked frames, units, typed drive requests,
+  bounded protocol steps and evidence. Keep it independent of the UART, OS,
+  clocks, heap, logging, bus scheduling and recovery policy. Preserve the
+  package and public names.
+- Arduino and ESP-IDF examples demonstrate a bus owner and exercise the same
+  operations as ordinary C++ callers. Keep the console thin. Use the Python
+  harness for fixture sequencing, measurements, controlled failure injection
+  and restoration. Debug traffic is a bounded passive copy. Do not fork
+  motor behavior or require debug mode to issue an ordinary command.
+- FieldCore and MachineCore own production adapters, scheduling, interlocks,
+  machine coordinates, trajectory planning, job logic, automatic recovery,
+  application storage and product qualification. Leave both repositories
+  unchanged. Record the information their callers need.
+- Start with a concrete missing procedure, defect or evidence question.
+  Reuse the production path. If it cannot express the supported operation,
+  identify its caller, add a failing test, and make the smallest typed
+  correction. Refuse unsupported requests before TX. No raw workaround,
+  new experimental write window, hidden retry, alarm masking or relaxed
+  threshold to obtain a pass. Recheck ambiguous tables in the actual ESS
+  PDF. Preserve original bytes, failed trials, and all historical reports.
+- Separate a valid frame, echo, readback, drive-reported effect, controller
+  observation and independent physical effect. A stopped shaft, an origin
+  and a persisted setting each require their own evidence. Report unknown
+  execution after an uncertain write. Never replay it automatically.
+  Cancellation, release, loss of a link and elapsed time do not prove a stop.
+
+## Gates and live work
+
+G0 runs offline. G1 allows checked reads and explicitly planned non-motion
+settings or output cases. G2 allows bounded motion. G3 cases need hands-on
+work, changed hardware or unavailable measurement. List them as deferred
+under the 11 December direction. Do not plan physical changes or wait for
+them. No power control is available. If activation or safe restoration
+requires a restart, keep that write deferred. The November authorization
+and December D19 apply to the existing fixture. No absence rules or unattended
+queue are active. See the [decision record](../../archive/prompts/ess_wired_bench/README.md#decisions).
+
+1. One process owns COM13. Confirm USB `303A:1001`, serial `3C:0F:02:CD:6B:98`,
+   board, image, protocol, effective settings and drive identities before
+   proceeding. Only the three free-shaft ESS23-RS20 drives at 1, 2 and 4,
+   shared 24 V, normally 115200 8N1, belong to this bench. Check the
+   [baseline](../../reports/wired_bench_baseline.json) with fresh reads.
+   Investigate drift before writing. Never use this bench for Lichuan.
+2. Before any flash or reset verify all three stopped with no input
+   function 7–17 assigned. For a silent drive the D19 exception requires a
+   checked stopped, alarm-free, no-7–17 read in this session and no subsequent
+   write reaching it. Otherwise do not flash. Record commit and image SHA-256.
+3. For each run record exact commands, drive and terminal mapping, every
+   intended write and its prior value, travel/speed/time bounds, end condition,
+   abort criteria, independent stop and restoration commands, and expected
+   evidence before TX. Start with a read-only check and verify stop readiness
+   before motion. Use fresh per-drive snapshots from each restore route.
+   Restore home, velocity, JOG and profile words before switching drives or
+   flashing. Pin the source read for exact restores. For communication or
+   persistent changes prove the route back first, including the saved state.
+4. X0–X3 are shared in order across all three drives by `mosfet1`, `relay2`,
+   `relay1`, `mosfet2`. Only drive 4 Y0 reaches `aux1`, inverted. Check
+   assignment, polarity, state and pending work on **all** members and
+   non-members just before ON. Keep the D14 ordering and freshness checks,
+   trigger rereads, output interlock and pulse bounds. Do not bypass an
+   overlap refusal. Never leave X3 assigned 11 between home-start trials.
+   Count relay operations and retain the wired soak budget of 10,000 per relay.
+5. On unexpected motion use the prepared independent stop immediately,
+   retain in-flight data and verify standstill on every affected drive.
+   If unconfirmed, end live work and tell the owner. For other anomalies
+   preserve raw TX/RX, timing bounds, gaps, errors, memory and settings.
+   Reproduce deliberately only from verified state with bounded diagnostics
+   that distinguish causes. At most three explicit recovery attempts per
+   scenario. The same error twice ends it. Keep unresolved failures and the
+   missing measurement visible. For confirmed defects add a regression,
+   correct the cause, rerun the original case and a short baseline.
+6. End with outputs off, verified stopped and alarm-free drives, original
+   enable state, addresses, serial settings and checked per-field restoration.
+   Record RAM and saved differences, unknowns, reasons and required owner
+   action if any. Close the port. A failed cleanup fails the session.
+
+## Commands and delivery
+
+Use `python scripts/bench_scenarios.py --list` and the relevant runner's
+`--help`. Use `--plan-only` where supported. Follow the [scenario guide](../../bench_scenarios.md)
+for image level, drive, arguments and headroom. New case names in these
+assignments are proposals until found in the runner. Dedicated runners
+may go live immediately. Copy retained results before releasing their IDs.
+Keep one unique `build/bench/YYYY-MM-DD_wbNN_slug` folder per run, with
+original wired IDs, JSONL, image, baseline, traces and results. Run
+`python scripts/bench_records.py check FOLDER` for compatible records.
+Report polling intervals and clock limits. Camera and filtered edges have
+finite resolution. Never infer synchronized motion from host send times.
+
+Run focused tests, `python scripts/check_promptset.py` and
+`python scripts/check_repository.py`. For implementation changes run
+`python scripts/verify.py --mode quick` and relevant firmware checks under
+[verification](../../verification.md). Use the branch, commits, pushes and
+exact-commit CI rules in AGENTS. No tag or release by default.
+
+Write a dated report under `docs/reports/` for each assignment. Update the
+[status table](README.md#status), guides, coverage, backlog and roadmap.
+Separate software status from PASS, FAIL, NOT RUN, BLOCKED or indeterminate
+for each evidence level. Name the case, revision, fixture, limits, proof,
+missing observation and next owner. A tested refusal earns refusal credit
+only. Complete means every required deliverable has passed or received
+its explicitly allowed disposition. Keep unmet required work Partial or
+Blocked. Continue independent stages without treating an exclusion as success.

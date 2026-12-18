@@ -129,6 +129,12 @@ declaration has a comment.
 Doxygen is a local check, separate from `verify.py` and CI. CI checks header
 compilation and consumers but does not render API documentation.
 
+## Driver prompt checks
+
+Run `python scripts/check_promptset.py` for the active ESS sequence and
+`python test/promptset_check_test.py` for validator regressions and both
+the current and archived wired sets. CTest runs both checks.
+
 ## First release tag
 
 The existing annotated `v1.0.0` tag points to
@@ -136,7 +142,7 @@ The existing annotated `v1.0.0` tag points to
 11 October). Earlier `0.x` numbers were development snapshots, not published
 releases. Do not recreate the tag or change versions recorded in old evidence.
 The [1.1.0 scope](releases/1.1.0.md) records that release's commit, tag and
-checks; [standalone 19](prompts/standalone/19_release.md) is its procedure.
+checks; [standalone 19](archive/prompts/standalone/19_release.md) is its procedure.
 
 For future releases, create an annotated tag only after the release commit is
 pushed and all four CI jobs pass. Push the tag, then check its new CI run. A tag

@@ -234,7 +234,7 @@ were already approved; no new approval was requested for the completed campaign.
 
 The archive's trial script hardcodes `(1,2,4)`, COM13 and a build-snapshot import.
 It cannot directly run the single-powered rows. The revised
-[07](../prompts/ess_multi_drive/07_broadcast_misses.md) requires a maintained
+[07](../archive/prompts/ess_multi_drive/07_broadcast_misses.md) requires a maintained
 harness with explicit powered membership, USB identity, fixed bounds and host
 classification tests.
 

@@ -1,6 +1,6 @@
 # 17 - Remove confirmed duplication at stable boundaries
 
-Read the [execution contract](../../../prompts/standalone/execution_contract.md) and the
+Read the [execution contract](execution_contract.md) and the
 [current audit](../../../reports/2026-11-15_standalone_audit_revalidation.md).
 This stage owns the remaining M-02..M-12 and R-13 maintenance work; M-01 was
 closed by the audit correction below.

@@ -2,7 +2,7 @@
 
 Date: 14 December 2026, on `9cc1c77` (stage 11) plus the changes listed
 below. Owner decision D23
-([wired bench decisions](../prompts/ess_wired_bench/README.md)): this closeout
+([wired bench decisions](../archive/prompts/ess_wired_bench/README.md)): this closeout
 runs as software work without a TL57 fixture.
 
 **No TL57 hardware was tested.** Every operation is hardware NOT RUN. Stage 12

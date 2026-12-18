@@ -78,7 +78,7 @@ before any declaration or drive read (for another drive, after the local
 drive connected, whatever its current source, so an earlier host override
 cannot unlock it. It is also refused when the table is invalid or the `wiring`
 reply lacks the board keys (an image older than
-[wired bench 02](prompts/ess_wired_bench/02_fixture_wiring_declarations.md)).
+[wired bench 02](archive/prompts/ess_wired_bench/02_fixture_wiring_declarations.md)).
 It is admitted with an absent table or an unlisted address. On the wired bench
 images drives 1, 2 and 4 are listed with connected inputs, so it is refused
 there. `angle` still runs on node 1 only. `--timeout` is a
@@ -167,7 +167,7 @@ qualify or start homing; both offset words remain uninterpreted raw evidence.
 
 ## Wired-bench scenarios and run folders
 
-Prompt 04 of the [wired bench set](prompts/ess_wired_bench/04_bench_harness.md)
+Prompt 04 of the [wired bench set](archive/prompts/ess_wired_bench/04_bench_harness.md)
 added five scenarios that each own one run folder. They replace the
 18 November scratch scripts `io_map.py` and `y0_toggle.py`.
 
@@ -201,7 +201,7 @@ pass, and no output may be on. Each drive is decided by the first matching row:
 | L7 | Switched terminal holds 14-17 otherwise, or 0-6 | Admit |
 
 Polarity relaxes no row. Freshness follows
-[decision D14](prompts/ess_wired_bench/README.md#decisions): ordering is the
+[decision D14](archive/prompts/ess_wired_bench/README.md#decisions): ordering is the
 primary guard. Between the first interlock read and the ON the console may send
 only the interlock's reads (with their releases), one local `drv` and one
 `bench` view; the reads must have consecutive controller operation IDs, `drv`
@@ -290,7 +290,7 @@ before the reply end is a measured relationship, not a fault.
 
 ### Status mapping and input timing (wired bench 05)
 
-[Prompt 05](prompts/ess_wired_bench/05_status_mapping_and_input_timing.md)
+[Prompt 05](archive/prompts/ess_wired_bench/05_status_mapping_and_input_timing.md)
 added two folder scenarios. Both need `--image-level 05`.
 
 | Scenario | Work | Verdicts |
@@ -307,7 +307,7 @@ poll spacing and the width class.
 
 ### Outputs (wired bench 06)
 
-[Prompt 06](prompts/ess_wired_bench/06_outputs.md) added the `outputs`
+[Prompt 06](archive/prompts/ess_wired_bench/06_outputs.md) added the `outputs`
 scenario (`scripts/bench_outputs.py`). It needs `--image-level 06` and runs one
 case per folder: `--case O1`..`O9`, with `--repetitions` overriding the case's
 default count. O10 and O11 were the D9 experiment. They ran on the experiment
@@ -339,7 +339,7 @@ the prepared `stop fast` sent first.
 
 ### Stop inputs (wired bench 07)
 
-[Prompt 07](prompts/ess_wired_bench/07_stop_release_inputs.md) added the
+[Prompt 07](archive/prompts/ess_wired_bench/07_stop_release_inputs.md) added the
 `stop-inputs` scenario (`scripts/bench_stop_inputs.py`). It needs
 `--image-level 07` and runs one case and one X3 function per folder:
 `--case S1`..`S9`, `R1`, `R2a`, `R2b`, `R3`, `G1`, `G2` with `--function 4|5|6`
@@ -375,7 +375,7 @@ firmware pins that read, later reads rotate through seven slots, and a later
 
 ### Input-started and interrupted moves (wired bench 09)
 
-[Prompt 09](prompts/ess_wired_bench/09_input_and_serial_starts.md) added three
+[Prompt 09](archive/prompts/ess_wired_bench/09_input_and_serial_starts.md) added three
 folder scenarios on `scripts/bench_input_starts.py`, each taking `--cases` in
 order and `--image-level 08` or later: `input-start-single` (A1-A11, drive 4),
 `input-start-shared` (B1-B3, drives 1, 2, 4 as one group) and
@@ -428,7 +428,7 @@ follows that staging as well as the enable.
 
 ### Paired values (wired bench 10)
 
-[Prompt 10](prompts/ess_wired_bench/10_paired_value_encodings.md) added the
+[Prompt 10](archive/prompts/ess_wired_bench/10_paired_value_encodings.md) added the
 `paired-values` scenario (`scripts/bench_pairs.py`, also
 `bench_scenarios.py --scenario paired-values`). It runs one `--case` per run
 folder, which must be a `wb10` folder (`build/bench/YYYY-MM-DD_wb10_slug`), and

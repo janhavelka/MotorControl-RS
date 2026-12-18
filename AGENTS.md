@@ -57,12 +57,15 @@ gaps remain. Stored PT targets are signed at word order 0 within
 +-0x0FFFFFFF (wired bench 21) and PV record speeds signed within +-3000;
 `absolute` PT stays refused. Do not infer full native coverage
 or physical qualification from the register catalogue or a successful build.
-Maintain the existing library and examples. Fix defects, regressions and
-packaging problems in the supported scope. Expand behavior only for a concrete
-consumer firmware need. Identify the caller, the operation it cannot perform
-and a test that demonstrates the gap. Deliver the smallest tested change that
-meets that need. Stop once it works. Open prompts, catalogue gaps and bench
-access alone do not schedule work. See the [roadmap](docs/roadmap.md).
+The [ESS driver assignments](docs/prompts/ess_driver/README.md) define
+the remaining base work. Qualify actual drive procedures through the ordinary
+API and reference firmware. Close supported defects and add the smallest
+tested operation needed for a specific missing driver procedure. Identify
+the caller and acceptance test. A documented unsupported operation or
+unresolved vendor question can be a valid outcome. Keep product workflows,
+coordination and recovery decisions in the consuming firmware. Outside this
+set, expand behavior only for a concrete consumer need. Follow the
+[roadmap](docs/roadmap.md). Archived prompts preserve evidence only.
 
 Keep the core framework-independent and ESS-first. Firmware owns its adapter,
 bus, machine policy and product qualification. Preserve the reference examples
@@ -172,7 +175,7 @@ once with the exact action and not waited on. Record before-values and the
 route back before a persistent or communication write; end each run with every
 drive at its baseline address, serial setting and values, or name the owner
 step it needs. The wiring stays as found. Details are in the wired-bench
-[COMMON contract](docs/prompts/ess_wired_bench/COMMON.md#unattended-runs-after-the-owners-return-8-december-2026).
+[COMMON contract](docs/archive/prompts/ess_wired_bench/COMMON.md#unattended-runs-after-the-owners-return-8-december-2026).
 
 Owner direction, 11 December 2026: wiring and hardware changes are deferred
 until the owner says otherwise. Do not plan rewiring, new fixtures or

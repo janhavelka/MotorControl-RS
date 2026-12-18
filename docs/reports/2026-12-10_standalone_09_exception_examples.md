@@ -1,6 +1,6 @@
 # Standalone 09: FC03 exception examples, 10 December 2026
 
-Scope: [standalone 09](../prompts/standalone/09_transport_timing.md) work item 3,
+Scope: [standalone 09](../archive/prompts/standalone/09_transport_timing.md) work item 3,
 the three FC03 exception examples from function manual p11. Electrical timing
 (work items 1 and 2, and the physical rows in item 3) needs an analyzer and was
 NOT RUN. Work items 4 and 5 were not started.

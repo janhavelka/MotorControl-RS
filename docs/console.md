@@ -488,7 +488,7 @@ that moves the drive to another address, and for new group members:
 `wiring` shows them with source `board`. Check `wiring` before assigning
 terminal functions; a `wiring` change overrides the declaration for the
 session only (source `host`). Images built before
-[wired bench 02](prompts/ess_wired_bench/02_fixture_wiring_declarations.md)
+[wired bench 02](archive/prompts/ess_wired_bench/02_fixture_wiring_declarations.md)
 boot with every terminal unconnected, reset it to unknown on `useaddr` and need
 manual `wiring` declarations.
 

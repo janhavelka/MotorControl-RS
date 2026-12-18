@@ -115,7 +115,7 @@ def check(folder: Path) -> list[str]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, nargs="?", default=Path(__file__).resolve().parents[1] / "docs/prompts/ess_wired_bench")
+    parser.add_argument("folder", type=Path, nargs="?", default=Path(__file__).resolve().parents[1] / "docs/prompts/ess_driver")
     args = parser.parse_args(argv)
     errors = check(args.folder)
     for error in errors:

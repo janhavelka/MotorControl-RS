@@ -1,0 +1,72 @@
+# ESS driver completion
+
+Start with [01](01_coverage.md). Run one stage at a time under the
+[execution contract](COMMON.md). The target is a typed, hardware-tested
+ESS driver and reproducible procedures for firmware authors. The deliverable
+is a supported subset with explicit limits on each tested model and revision.
+A documented refusal is a valid result for a disputed operation.
+
+## Assignments
+
+| Stage | Assignment | Depends on | Earlier wired cases or set | Gate |
+| --- | --- | --- | --- | --- |
+| [01](01_coverage.md) | Reconcile the driver inventory and physical evidence | None | 01–04, 20, 21 | G0 |
+| [02](02_stops.md) | Stop failures, position evidence and interruption | 01 | 09, 16, 18 | G2 |
+| [03](03_actions.md) | Enable, release, brake and alarms | 01 | 06, 07, 16, 19 | G2 |
+| [04](04_homing.md) | Homing and reference evidence | 01, 03 | 07, 10, 12 | G2 |
+| [05](05_terminals.md) | Terminal functions and limits | 01, 03 | 02–07, 11 | G2 |
+| [06](06_position_records.md) | Stored position records and selection | 01, 05 | 09, 10, 13, 21 | G2 |
+| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05 | 09, 14, 21 | G2 |
+| [08](08_tuning.md) | Drive configuration and tuning | 01 | 10, 15, 16 | G2 |
+| [09](09_persistence.md) | Communication settings, save and restart | 01 | 17 | G1 |
+| [10](10_transport.md) | RTU framing, failures and discovery | 01 | 17–19, standalone 09 | G1 |
+| [11](11_bus.md) | Independent drives on a shared bus | 01, 10 | 09, 19, multi-drive 03/07 | G2 |
+| [12](12_qualification.md) | Regression, soak and firmware handoff | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11 | 20, standalone 08/12/13/19 | G2 |
+
+[SEQUENCE.json](SEQUENCE.json) records the dependency graph. G0 is offline,
+G1 excludes motion and G2 includes bounded motion. G3 cases need external
+help or hardware and remain deferred. A prerequisite supplies its recorded
+result, including any exclusions. Carry those exclusions forward and skip
+only dependent cases. A failed stop or unsafe ending state blocks further
+live work until resolved.
+
+## Status
+
+These states track the new assignments. Existing evidence stays credited
+to the images on which it was obtained. Replace the last cell with a
+dated report link and remaining limits as each stage runs.
+
+| Stage | State | Expected result |
+| --- | --- | --- |
+| 01 | Pending | Source and coverage baseline |
+| 02 | Pending | Failure reproductions and refusal rules |
+| 03 | Pending | Timing and action outcomes |
+| 04 | Pending | Mode, offset and start coverage |
+| 05 | Pending | Effect and precedence by terminal |
+| 06 | Pending | PT record and trigger evidence |
+| 07 | Pending | PV, transitions and limit interactions |
+| 08 | Pending | Verified domains and effect limits |
+| 09 | Pending | Route, durability and refusal matrix |
+| 10 | Pending | Protocol and reference adapter limits |
+| 11 | Pending | Per-address outcomes and broadcast decision |
+| 12 | Pending | Image-specific qualification report |
+
+## How to read old records
+
+The [wired index](../../archive/prompts/ess_wired_bench/README.md) retains
+the original case definitions and decisions. The [standalone](../../archive/prompts/standalone/README.md)
+and [multi-drive](../../archive/prompts/ess_multi_drive/broadcast_status.md)
+sets retain older reviews. Keep their case IDs, firmware levels and run folder
+names. For example, `wb16 F3` belongs to new stage 02. New stage numbers
+never replace old IDs in a log or harness. Maintain delivered features in
+place, including the shared application API, signed records and passive
+debugging. No release, CI dispatch or live run follows from opening this index.
+
+Read the [drive source review](../../reference/16_ess_driver_reaudit.md),
+[transport review](../../reference/15_ess_transport_reaudit.md) and
+[backlog](../../backlog.md) before choosing cases. Check the December
+[existing-bench results](../../reports/2026-12-15_existing_bench_leftovers.md),
+[camera observations](../../reports/2026-12-16_camera_campaign_2.md) and
+[release regression](../../reports/2026-12-16_release_1.2.0.md) before
+treating any earlier open item as untested. Other profiles have their
+[own qualification procedures](../README.md).

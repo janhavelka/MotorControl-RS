@@ -1,7 +1,7 @@
 # Wired bench 11: limit inputs and soft limits, 19 November 2026
 
-[Prompt 11](../prompts/ess_wired_bench/11_limits_and_soft_limits.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
+[Prompt 11](../archive/prompts/ess_wired_bench/11_limits_and_soft_limits.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
 State: **Partial**. Every case has a verdict. L5b and S5 (drive-decided starts
 with a held limit or a set flag) and L8 (limit during a home search) were not
 run; away starts therefore stay refused. Restoration is complete: 573/573

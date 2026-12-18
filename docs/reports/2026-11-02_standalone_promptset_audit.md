@@ -8,7 +8,7 @@ not mean all implementation or hardware qualification is complete. Use the
 updated prompts as instructions; the findings below remain dated evidence.
 
 This original work list audits the library, the example firmware
-and the [standalone promptset](../prompts/standalone/README.md) against the source,
+and the [standalone promptset](../archive/prompts/standalone/README.md) against the source,
 the original vendor PDFs and retained bench evidence. Line numbers refer to commit
 `363255a`; no code changed between the start of the audit and that commit. Recheck them
 before editing, because concurrent work continues on `main`.

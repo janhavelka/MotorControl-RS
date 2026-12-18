@@ -1,7 +1,7 @@
 # Wired bench 12: switch homing with host-driven switches, 19 November 2026
 
-[Prompt 12](../prompts/ess_wired_bench/12_switch_homing.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 12](../archive/prompts/ess_wired_bench/12_switch_homing.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G2. State: **Partial**. Every branch of methods 1-14, 17 and 19-30 ran on
 drive 1 with emulated switches and passed at both evidence levels; auxiliary
 0-11 and offsets ran with method 20. D0 (dead-man stop), H10 (home start input)

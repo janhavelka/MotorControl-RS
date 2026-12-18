@@ -5,7 +5,8 @@ the expected X input on drives 1, 2 and 4, and drive 4's Y0 switches the board
 input ([record](reports/2026-11-18_bench_io_relay_check.md)). The same evening
 [wired bench 01](reports/2026-11-18_wired_bench_01_baseline.md) reran both maps
 through `bench` on the `9ac8623` Arduino image (and `mosfet2` on native IDF).
-No drive function has yet been tested through the wiring.
+Subsequent [wired tests](archive/prompts/ess_wired_bench/README.md#status)
+exercised these lines. See [current assignments](prompts/ess_driver/README.md).
 The standalone firmware now drives the bench board's two relays and two MOSFETs
 and reads its isolated 24 V input (`bench` command, below). This guide says how
 to wire them to the ESS23-RS20 terminals, which checks to make first, and which
@@ -234,11 +235,11 @@ CO2Control the same MOSFETs switched a valve and a fan, which draw more.
   on that terminal that can command motion (7-13), or is running, alarmed or
   silent. Software that switches an output for an armed operation
   checks the drives outside the case the same way
-  ([wired bench COMMON](prompts/ess_wired_bench/COMMON.md#bench-rules)). The
+  ([wired bench COMMON](archive/prompts/ess_wired_bench/COMMON.md#bench-rules)). The
   harness does this in `bench_records.bench_on`, the only harness function that
   sends `bench on`; its truth table is in the
   [bench scenarios guide](bench_scenarios.md#wired-bench-scenarios-and-run-folders).
-- From [wired bench 02](prompts/ess_wired_bench/02_fixture_wiring_declarations.md)
+- From [wired bench 02](archive/prompts/ess_wired_bench/02_fixture_wiring_declarations.md)
   on, the bench images declare the wiring from a board table: X0-X3 connected
   on drives 1, 2 and 4, Y0 connected on drive 4, Y1 everywhere and Y0 of drives
   1 and 2 unconnected. The application applies it at boot, after `useaddr` and

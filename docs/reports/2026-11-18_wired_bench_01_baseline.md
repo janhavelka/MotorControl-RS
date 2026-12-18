@@ -1,9 +1,9 @@
 # Wired bench 01: baseline and fixture regression, 18 November 2026
 
-[Prompt 01](../prompts/ess_wired_bench/01_baseline_and_fixture.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G2 (B07, B08 motion; the
+[Prompt 01](../archive/prompts/ess_wired_bench/01_baseline_and_fixture.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (B07, B08 motion; the
 rest G1). State: **Partial**: B11 is BLOCKED and the specified B08 staged
-writes are NOT RUN until [prompt 03](../prompts/ess_wired_bench/03_connected_terminal_setters.md);
+writes are NOT RUN until [prompt 03](../archive/prompts/ess_wired_bench/03_connected_terminal_setters.md);
 everything else passed.
 
 ## Objective and scope
@@ -201,8 +201,8 @@ declarations), [ESS I/O](../ess_io.md), [roadmap](../roadmap.md),
 [release 1.0.0](../releases/1.0.0.md) (four gaps, dated),
 [bench scenarios](../bench_scenarios.md) (identity gate of any drive, dated),
 the [prompts index](../prompts/README.md), the
-[standalone](../prompts/standalone/README.md) and
-[multi-drive](../prompts/ess_multi_drive/README.md) READMEs, the
+[standalone](../archive/prompts/standalone/README.md) and
+[multi-drive](../archive/prompts/ess_multi_drive/broadcast_status.md) READMEs, the
 [reports index](README.md), the [backlog](../backlog.md) and the operation
 inventory (this report added as hardware evidence for the 25 rows exercised;
 no disposition changed, `io_settings_write` stays NOT_RUN for 05/06).

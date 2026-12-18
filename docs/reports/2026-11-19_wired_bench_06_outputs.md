@@ -1,7 +1,7 @@
 # Wired bench 06: output functions on drive 4 Y0, 19 November 2026
 
-[Prompt 06](../prompts/ess_wired_bench/06_outputs.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
+[Prompt 06](../archive/prompts/ess_wired_bench/06_outputs.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
 State: **Partial**. Every case O1-O11 has a verdict and both restore routes
 work on the bench. One restoration item is open: drive 4's homing words
 `0x0031`-`0x0033` read 35/60/30 instead of the baseline 24/120/60. They are

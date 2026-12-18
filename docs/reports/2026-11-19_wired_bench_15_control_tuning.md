@@ -1,7 +1,7 @@
 # Wired bench 15: control and tuning settings with measured effects, 19 November 2026
 
-[Prompt 15](../prompts/ess_wired_bench/15_control_and_tuning.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 15](../archive/prompts/ess_wired_bench/15_control_and_tuning.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G2. State: **Partial**. The core admits one listed current candidate and
 the D7 exact restore; the standalone application replaces the lock-delay-only
 rule and the two tuning experiments with one candidate row per field, pinned

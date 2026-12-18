@@ -14,7 +14,7 @@ The [RodTester index](../../FieldCore-node/docs/prompts/rodtester/README.md)
 records 01..17, native applications 18a/19a, software audit 20a and offline
 campaign preparation 21a/22a as implemented. Selected-target stages 18b/19b/20b
 and physical 21/22 remain its work. See the
-[standalone audit](prompts/standalone/audit.md) for this repository's own gaps.
+[standalone audit](archive/prompts/standalone/audit.md) for this repository's own gaps.
 
 ## Implemented consumer surfaces
 

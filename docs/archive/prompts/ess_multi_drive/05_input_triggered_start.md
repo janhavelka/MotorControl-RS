@@ -1,7 +1,7 @@
 # Multi-drive 05 - Start motion from a shared input edge
 
-Read the [set README](../../../prompts/ess_multi_drive/README.md), the
-[standalone execution contract](../../../prompts/standalone/execution_contract.md) and the
+Read the [set README](broadcast_status.md), the
+[standalone execution contract](../standalone/execution_contract.md) and the
 [broadcast review](../../../reports/2026-11-12_broadcast_and_sync_review.md#three-ways-to-start-several-drives)
 together with this prompt.
 

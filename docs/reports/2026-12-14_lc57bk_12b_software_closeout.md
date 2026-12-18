@@ -1,7 +1,7 @@
 # LC57BK stage 12B software closeout
 
 Date: 14 December 2026, on `b802091` plus the changes listed below. Owner
-decision D23 ([wired bench decisions](../prompts/ess_wired_bench/README.md)):
+decision D23 ([wired bench decisions](../archive/prompts/ess_wired_bench/README.md)):
 this closeout runs as software work without a Lichuan fixture.
 
 **No LC57BK hardware was tested.** Every operation is hardware NOT RUN. The

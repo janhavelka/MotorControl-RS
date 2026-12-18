@@ -1,7 +1,7 @@
 # Wired bench 18: link loss, controller reset and USB faults, 20 November 2026
 
-[Prompt 18](../prompts/ess_wired_bench/18_link_loss_and_host_faults.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 18](../archive/prompts/ess_wired_bench/18_link_loss_and_host_faults.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G3. State: **Partial**. Two application defects found and fixed with
 failing-first native tests: a velocity run's stop budget had no recovery
 allowance (a direct stop could expire unsent after a late failed poll), and an

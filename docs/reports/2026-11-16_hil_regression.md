@@ -216,7 +216,7 @@ Each of these was my own sequencing error, refused before TX unless stated.
   controls power.
 - The persistent RUNNING failure of 2 November (HW-01): it needs supply
   measurement.
-- Broadcast misses ([multi-drive 07](../prompts/ess_multi_drive/07_broadcast_misses.md)),
+- Broadcast misses ([multi-drive 07](../archive/prompts/ess_multi_drive/07_broadcast_misses.md)),
   fail-safe bias and trigger starts: deferred or blocked by the owner.
 - Electrical timing and independent shaft measurement.
 

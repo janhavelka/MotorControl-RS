@@ -1,7 +1,7 @@
 # Wired bench 13: PT segment execution with PIN selection, 19 November 2026
 
-[Prompt 13](../prompts/ess_wired_bench/13_pt_segments.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 13](../archive/prompts/ess_wired_bench/13_pt_segments.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G2. State: **Partial**. The W0a order witness passed on drives 1, 2 and 4,
 so the sixteen stored PT target windows are promoted at word order 0 for
 non-negative targets only (W0b, the sign witness, did not run). The PT arm

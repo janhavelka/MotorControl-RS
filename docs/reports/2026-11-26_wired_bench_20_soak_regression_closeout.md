@@ -1,7 +1,7 @@
 # Wired bench 20: soak, regression and closeout
 
 Date: 2026-11-25 to 2026-11-26. Prompt:
-[20 soak, regression and closeout](../prompts/ess_wired_bench/20_soak_regression_closeout.md).
+[20 soak, regression and closeout](../archive/prompts/ess_wired_bench/20_soak_regression_closeout.md).
 Owner absent (D15): no save, factory restore or communication-setting write; owner
 steps deferred. Status: **Partial**. K1, K2, M2 and M3 passed on frozen image H;
 the independent review's fixes went into the final image I, which passed the

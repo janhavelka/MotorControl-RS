@@ -1,7 +1,7 @@
 # Wired bench 17: communication changes and persistence, 19 November 2026
 
-[Prompt 17](../prompts/ess_wired_bench/17_communication_and_persistence.md) under
-[COMMON](../prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
+[Prompt 17](../archive/prompts/ess_wired_bench/17_communication_and_persistence.md) under
+[COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G3. State: **Partial**. The software routes are delivered: stated
 communication and persistence facts, the custom node route back and the native
 handoff test; the restart marker and restart fact were withdrawn

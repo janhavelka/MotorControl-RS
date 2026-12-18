@@ -1,7 +1,7 @@
 # Owner session 2 at the bench, 5 December 2026
 
 Scope: the owner-attended session plan
-([prompt](../prompts/ess_wired_bench/owner_attended_session.md)) on the
+([prompt](../archive/prompts/ess_wired_bench/owner_attended_session.md)) on the
 existing wiring. D16 applied while the owner was present; no rewiring, no DIP
 change, no instruments. Drives 1, 2 and 4 on COM13 (ESS23-RS20,
 `0x4EEA`/`0x0029`), one shared supply: every power cycle restarts all three.

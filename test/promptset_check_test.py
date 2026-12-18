@@ -61,7 +61,10 @@ class PromptsetCheck(unittest.TestCase):
             self.assertEqual(checker.check(Path(tmp)), [])
 
     def test_repository_set_passes(self):
-        self.assertEqual(checker.check(ROOT / "docs/prompts/ess_wired_bench"), [])
+        self.assertEqual(checker.check(ROOT / "docs/prompts/ess_driver"), [])
+
+    def test_archived_wired_set_passes(self):
+        self.assertEqual(checker.check(ROOT / "docs/archive/prompts/ess_wired_bench"), [])
 
     def test_faults_are_reported(self):
         cases = {

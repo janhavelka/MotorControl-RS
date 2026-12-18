@@ -281,7 +281,7 @@ unknown addresses/counts is justified.
 Owner decision D4 of the standalone set authorized one fixture-only experiment under
 [standalone stage 04](archive/prompts/standalone/04_paired_values.md): FC10 start
 `0x0060`, count 2. Wired bench decision D4
-([decisions](prompts/ess_wired_bench/README.md#decisions)) replaced it with
+([decisions](archive/prompts/ess_wired_bench/README.md#decisions)) replaced it with
 bench experiments on the paired values, and wired bench 10 ran them on
 19 November 2026 on three experimental images (A, A2, A3), with R10 on the
 production image ([report](reports/2026-11-19_wired_bench_10_paired_value_encodings.md)).

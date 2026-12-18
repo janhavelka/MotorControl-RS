@@ -86,6 +86,9 @@ rating or a guarantee of absolute reliability.
 - [High-subdivision source review](reference/12_ess_rs_motion_web_review.md): manuals, vendor information and unresolved drive behavior.
 - [Hardware bench](hardware_bench.md): actual wiring, image and fixture limits.
 - [Bench I/O fixture](bench_io.md): relay/MOSFET/input wiring to the drive terminals, wired and checked since 18 November 2026.
+- [ESS completion plan](prompts/ess_driver/README.md) and source reviews for
+  [motion and settings](reference/16_ess_driver_reaudit.md) and
+  [RTU and commissioning](reference/15_ess_transport_reaudit.md).
 - [Roadmap](roadmap.md) and [backlog](backlog.md): implementation and qualification gaps.
 - [Current evidence and open investigations](reports/README.md): operating limits,
   unresolved failures and their retained artifacts.
@@ -107,7 +110,7 @@ The subdirectories have distinct purposes:
 | [reports](reports/README.md) | Evidence supporting current limits and unresolved investigations |
 | [releases](releases/1.2.0.md) | Dated release scope and qualification limits ([1.1.0](releases/1.1.0.md), [1.0.0](releases/1.0.0.md)); later changes are in the changelog |
 | [archive](archive/README.md) | Finished instructions, dated implementation/audit handoffs and superseded plans |
-| [prompts](prompts/README.md) | Deferred ESS and Lichuan procedures, dependencies and open qualification gates |
+| [prompts](prompts/README.md) | ESS driver assignments and separate Lichuan qualification procedures |
 
 - [Document inventory](reference/00_document_inventory.md), [implementation reference](reference/01_implementation_reference.md) and [source manifest](reference/sources.json).
 - [Register catalogue](reference/05_ess_register_catalog.md), [encoder/units](reference/06_encoder_units.md) and [timing audit](reference/09_timing_and_gap_audit.md).
