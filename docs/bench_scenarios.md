@@ -459,17 +459,52 @@ uncertain write ends the case and nothing is replayed. `pairs.json` keeps the
 case data; `result.json` and both run checks follow as for the other folder
 scenarios.
 
+## Wired soak and stress results
+
+The [ESS qualification assignment](prompts/ess_driver/12_qualification.md)
+compares two different workloads. K1 uses `scripts/bench_soak_wired.py`.
+K2 uses the standard and extended mixes in `scripts/bench_stress.py`.
+The wired tool rejects `--case-id K2`. Older versions used that label for
+the K1 case list.
+
+Both runners require a finite positive `--duration` in seconds. Without
+`--cases`, at least one case and the requested active time must complete.
+With `--cases N`, reaching the time bound before N completions fails the run.
+Check `ended`, `active_s`, `duration_met` and actual counts. A successful
+count-limited segment can be shorter than the requested duration. Keep
+smoke runs and diagnostic repeats separate from campaign totals.
+
+K1 records the segment in `soak.json`. Evidence headroom or relay budget
+exhaustion ends the segment unsuccessfully. After an interrupted group
+plan, the return requires an accepted plan, cancellation of every member's
+move, a checked stop for each member and two stationary samples per drive.
+An exit code of zero also requires both integrity and session PASS
+from `bench_records.py check`.
+
+**Restoration remains a separate requirement.** K1 restores velocity and
+PT within their cases but defers profile restoration to session end.
+Stress can discard saved profiles on selection or controller reset. For
+either workload, verify each changed field on its original drive before
+switching, resetting or flashing. Exclude cases without that proof under
+[COMMON](prompts/ess_driver/COMMON.md#gates-and-live-work). A passing
+segment alone cannot establish that the sequence met this requirement.
+
 ## Stress tool
 
 `scripts/bench_stress.py` runs randomized finite cases on the recorded ESS bench.
 It is separate from the named scenarios above and has its own console parser.
 It requires Python 3.10+ and `pyserial`. `--help` opens no port.
 
-The tool checks the USB identity, sets homing auxiliary 7 and can change RAM
-subdivision. `--mix extended` also resets the MCU during a move. The default
-duration is one hour; a new long campaign needs its own test scope.
+The tool checks the USB identity. A mix including home can set homing
+auxiliary 7. The default duration is one active hour. The extended mix
+includes `mcu_reset` and `simple_boot`. Before either reset the harness
+checks drives 1, 2 and 4 for RUNNING clear, zero speed, no alarm and no
+input function 7–17 assigned. The boot case requires drive 1. When it
+is absent, the plan records the exclusion and omits the case from the
+draw. An empty mix is refused before opening the port.
 
-`--addresses 1,2,4` runs each case on one drive chosen at random. Before a case
+`--addresses 1,2,4` selects drives at random, except that `simple_boot`
+uses drive 1. Before a case
 on another drive, the tool releases the profile snapshot (stress runs never
 restore it), selects the drive with `useaddr` and probes it. It reselects after
 an MCU reset. `--declare-unconnected` states that no terminal of any drive is
@@ -477,7 +512,8 @@ wired and declares this again after each `useaddr`; use it only when that is
 the fixture. As with the scenario option, it first reads `wiring` and refuses
 (`SELECT` anomaly, nothing declared) when the board table declares a terminal
 of that drive connected, the table is invalid or the image does not report the
-board declaration. `--cross-reads` reads another drive's state at each poll while one
+board declaration. Use `--wiring declared` for the wired fixture.
+`--cross-reads` reads another drive's state at each poll while one
 moves. The run fails with `OTHER_DRIVE` if that drive runs, alarms or changes
 position. After each case the reference position is taken only once the drive
 has held still for 2 s: after a stop, firmware `0x0029` can still change its
@@ -490,26 +526,26 @@ reported position by one increment for about 1.5 s
 --count N` writes N numbered `version` lines at the maximum rate, idle and then
 during a +20000 move with one `stop fast` among them, and records sent,
 replied, `input_dropped` and the uncounted loss, the unanswered IDs and the
-console ring. `--skip home` leaves homing out of the mix and the auxiliary
-word as found (D15: a home stages homing words that a drive change or reset
-can no longer restore). The summary records the host OS, pyserial and USB
+console ring. Omitting home with `--skip home` or selecting only a different
+case leaves the auxiliary word as found. The summary records the host OS, pyserial and USB
 driver versions (wired bench 18). Before every move the tool states
 `motion-profile start-speed relation WORD WORD` from its fresh profile read:
 a profile stage (a restoration, for example) locks moves on that address until
-the relation is stated or the controller restarts. After the read-only
-postmortem of a failed or interrupted run it sends one `stop fast` per drive
-and releases those results, so no harness exit leaves a drive moving.
+the relation is stated or the controller restarts. After a failed or
+interrupted run the harness attempts `stop fast` on each drive. Inspect
+the recorded stop outcomes and verify standstill independently.
 
 Use a new `--out` directory. It holds case results, health samples, a summary
-and compressed incident traffic. Subdivision is restored to `--restore`
+and compressed incident traffic. The active clock starts after preflight
+and excludes scheduled rests, recorded as `rest_s`. Subdivision is restored to `--restore`
 (default 1000) only after a clean run. Other RAM settings are left as recorded.
 
-On a motion anomaly, the default path records read-only diagnostics and exits.
-`--recover` permits the separate bounded recovery and verification moves.
-A USB stall has its own path: wait on the same handle, reopen, then try one
-normal stop. Motion resumes only if its matching terminal confirms standstill.
-A refused, missing, failed or uncertain stop ends the run even with `--recover`.
-Stop evidence and retained operation IDs are kept. No uncertain write is replayed.
+An anomaly ends the workload. For motion anomalies `--recover` permits a
+separate bounded recovery and verification attempt. Its success cannot
+erase the failure. A USB stall triggers a bounded wait on the same handle
+and a reconnect. If communication returns, the harness requests new stops
+and retains their evidence. Even a confirmed stop ends the run with
+exit code 4. No uncertain write is replayed.
 
 Offline tests cover this USB-stop decision. They do not qualify the full
 campaign, physical stop behavior or USB driver timing. See the

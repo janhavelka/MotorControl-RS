@@ -64,10 +64,11 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
      profile, home parameter, auxiliary word and subdivision. Home preparation
      can set auxiliary 7. The subdivision option restores only on clean exit.
      Check `mcu_reset` and `simple_boot` before they discard snapshots.
-     Reconcile the [stress guide](../../bench_scenarios.md#stress-tool)
-     with the runner's standstill interlock before controller resets.
-4. Validate a nonempty mix and finite positive duration before opening
-   the port. Record measured workload time with a monotonic clock. Keep
+     Check the [stress guide](../../bench_scenarios.md#stress-tool) and
+     verify all three drives pass the interlock before controller resets.
+4. Run the [offline workload checks](../../bench_scenarios.md#wired-soak-and-stress-results).
+   Verify a nonempty mix and finite positive duration before opening the
+   port. Record measured workload time with a monotonic clock. Keep
    preflight, scheduled rests, interruptions and cleanup separate. Check
    actual case counts by type and drive against the plan. Do not count
    skipped cases, such as `simple_boot` without node 1, as completed.
@@ -92,7 +93,8 @@ use the declared wiring on 1, 2 and 4 and the following workloads.
   show 5 and 12 case types, cross-reads and no home cases. Match them
   with `--addresses 1,2,4 --wiring declared --cross-reads --skip home`.
   This reproduces the comparison mix. Report any home-enabled run
-  separately. The wired runner's `--case-id K2` changes the label only.
+  separately. The wired runner now rejects `--case-id K2`. Older versions
+  changed the label only.
 
 End the workload at the first anomaly or USB stall, even if communication
 recovers. Follow COMMON for immediate stops, incident records and cleanup.
@@ -128,8 +130,8 @@ Recheck affected cases after any fix on the resulting image.
 Rerun stage 01 strict validation of the map and companion against the
 expected keys for each final image. Reject missing companions, unknown
 keys, omitted variants, stale or conflicting exclusions and inherited
-hardware passes. Match each
-credited observation to the procedure, variant, case and step, evidence
+hardware passes. Match each credited observation to the procedure,
+variant, case and step, evidence
 level, date, drive, firmware, image and record. Preserve earlier results,
 refusals and indeterminate outcomes separately.
 

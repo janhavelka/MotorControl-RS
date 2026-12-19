@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wired bench 20: the wired soak (K1/K2 wired share) on drives 1, 2 and 4.
+"""Wired bench 20: a K1 wired segment or smoke check on drives 1, 2 and 4.
 
 One run folder (``build/bench/<date>_wb20_<slug>/``), one console session
 (``bench_probe.Console``) and the existing case runners, so the shared-line
@@ -41,8 +41,10 @@ writes its incident file and ends the soak; nothing is retried or replayed.
 Relay operations are counted from ``bench`` views; only the PT case
 switches a relay. NOT RUN for K1, not in the soak driver: the limit-switch
 pulse (prompt 11) and prompt 07's own stop-input procedure (A7 is the stop
-input). Exit codes: 0 duration, case limit, evidence headroom or relay budget
-reached; 3 anomaly.
+input). K2 uses the standard and extended mixes in bench_stress.py.
+Exit 0 requires a completed segment or case count and a passing run check.
+Headroom and relay cutoffs leave an incomplete run. A segment never certifies
+a campaign or proves restoration before a drive change.
 """
 import argparse
 import gc
@@ -184,9 +186,10 @@ def group_problems(name, trials, tolerance=TOLERANCE):
     """A refused or failed plan, an endpoint off target, or uncertain stop evidence."""
     out = []
     for t in trials:
-        if t.get("stop_problems"):
-            out.append("%s %s: stop %s" % (name, t["label"], t["stop_problems"]))
-        elif not t.get("stopped_by_case") and not t.get("ok"):
+        if t.get("stopped_by_case"):
+            out.extend("%s %s: stop %s" % (name, t["label"], problem)
+                       for problem in multi.stopped_plan_problems(t))
+        elif not t.get("ok"):
             out.append("%s %s: plan %s %s" % (name, t["label"], t.get("state"), t.get("error")))
         bad = {a: e for a, e in (t.get("errors") or {}).items() if abs(e) > tolerance}
         if bad:
@@ -317,7 +320,7 @@ class Soak:
         self.names = [n for n in CASES if not args.only or n in args.only]
         self.relays = stress.RelayCounter(args.relay_used)
         self.counts, self.anomalies, self.health = {}, [], []
-        self.completed, self.ended = 0, None
+        self.completed, self.ended, self.active_s = 0, None, 0.0
         self.velocity_plans, self.pt_plans = {}, {}
         self.velocity_drives = set()  # Drives whose velocity words a case wrote (and restored at once).
         self.runners = {"starts": self.run_start, "group": self.run_group, "velocity": self.run_velocity,
@@ -371,14 +374,16 @@ class Soak:
             plans = [({a: ("absolute", v) for a, v in target.items()}, stop), ({a: ("absolute", 0) for a in DRIVES}, None)]
         trials = []
         for index, (intents, stop_policy) in enumerate(plans):
+            live.detail.pop("last_trial", None)
             t = multi.submit(live, intents, mode, "%s %d" % (name, index + 1), stop=stop_policy)
             t["stopped_by_case"] = bool(stop_policy)
             if t.get("ok") and not stop_policy:
                 t["errors"] = multi.endpoint_errors(multi.member_targets(origins, intents, t["start"]), t["end"])
             trials.append(t)
-            if not t.get("ok") and not stop_policy:
-                break
-        return {"trials": trials}, group_problems(name, trials)
+            problems = group_problems(name, [t])
+            if problems:
+                return {"trials": trials}, problems
+        return {"trials": trials}, []
 
     def run_velocity(self, name, _argument):
         v = self.vlive
@@ -490,17 +495,18 @@ class Soak:
         return entry
 
     def loop(self):
-        """Weighted cases until the duration, the case limit or the evidence headroom; 3 on an anomaly."""
+        """Only completed cases count. End before the next case on any failure."""
         weights = [CASES[n][1] for n in self.names]
         self.relays.observe(self.live.call("bench", host_args=()).get("outputs"))
         self.live.checked("velocity-limits", host_args=("reset",))
-        end = time.monotonic() + self.args.duration
+        started = time.monotonic()
         while True:
-            if time.monotonic() >= end:
-                self.ended = "duration"
-                break
+            self.active_s = time.monotonic() - started
             if self.args.cases is not None and self.completed >= self.args.cases:
                 self.ended = "case limit"
+                break
+            if self.active_s >= self.args.duration:
+                self.ended = "duration"
                 break
             headroom = bench_switch.headroom_problem(self.live.console)
             if headroom:
@@ -512,15 +518,23 @@ class Soak:
                 self.ended = "relay budget"
                 break
             detail, problems, error = None, [], None
+            self.live.detail.pop("last_trial", None)
             began = time.monotonic()
             try:
                 detail, problems = self.runners[family](name, argument)
-                problems = problems + self.restore_case()
+                if not problems:
+                    problems = self.restore_case()
             except Exception as caught:  # noqa: BLE001 - every failure ends the soak with its evidence.
                 error = "%s: %s" % (type(caught).__name__, caught)
+            if error or problems:
+                # The group runner may already have sent the independent stops.
+                trial = self.live.detail.get("last_trial") if family == "group" else None
+                if not trial or not trial.get("prepared_stops_attempted"):
+                    multi.prepared_stops(self.live)
+                if detail is None and trial:
+                    detail = {"trials": [trial]}
             self.case_record(name, detail, problems, error, began)
             if error or problems:
-                multi.prepared_stops(self.live)  # COMMON: the prepared stops at once, before diagnosis.
                 self.incident(name, detail, problems, error)
                 self.ended = "anomaly"
                 return 3
@@ -530,7 +544,8 @@ class Soak:
             if self.completed % self.args.health_every == 0:
                 self.sample_health()
         self.sample_health()
-        return 0
+        expected = "duration" if self.args.cases is None else "case limit"
+        return 0 if self.completed and self.ended == expected else 3
 
     def case_record(self, name, detail, problems, error, began):
         """One line per case in ``cases.jsonl``: duration, problems, start verdicts and the evidence used."""
@@ -545,6 +560,8 @@ class Soak:
         return {"completed": self.completed, "counts": self.counts, "ended": self.ended, "anomalies": self.anomalies,
                 "relay_ops": self.relays.totals(), "health_samples": len(self.health), "seed": self.args.seed,
                 "case_limit": self.args.cases, "duration_s": self.args.duration, "cases": self.names,
+                "scope": "segment", "active_s": self.active_s,
+                "duration_met": self.completed > 0 and self.active_s >= self.args.duration,
                 "host": self.host_snapshot()}
 
 
@@ -614,10 +631,11 @@ def scenario_record(args, image, baseline):
                           "bench_multi.submit (group plans, group stop), bench_velocity.velocity_run (velocity cell, "
                           "velocity restore on the same drive), bench_pt.setup_table + run_regression (records 1-8, layout, PIN0 on relay2, arm segment, arm trigger; restore_layout and the records/mode plan on the same drive); then group clear, enter state BASE, io diff, read state 1 2 4",
                           "restore: stop fast 1, 2, 4; restoration plan (profile stage, I/O words, velocity restore)"],
-                cases=[{"id": cid, "required": True, "assertion": "wired soak share: zero anomalies, restoration clean",
+                cases=[{"id": cid, "required": True, "assertion": "wired segment: requested count or time, zero anomalies, restoration clean",
                         "required_levels": ["drive-reported", "controller-timestamped"]}],
                 running_members=[], write_list=entries,
-                bounds={"duration_s": args.duration, "cases": args.cases, "weights": {n: c[1] for n, c in CASES.items()},
+                bounds={"duration_s": args.duration, "cases": args.cases,
+                        "weights": {n: c[1] for n, c in CASES.items() if not args.only or n in args.only},
                         "velocity": {"drives": VELOCITY_DRIVES, "rpm": VELOCITY_RPM, "ms": VELOCITY_MS},
                         "relative": RELATIVE, "offsets": multi.OFFSETS, "long": multi.LONG,
                         "exposure": "finite moves end themselves; velocity ends by the controller's stop after 2 s; if "
@@ -641,12 +659,11 @@ def session(folder, live, work, evidence_mib):
     def run(console, record):
         live.console = console
         try:
-            work(console)
+            record["workload_verified"] = work(console) == 0
         except BaseException:
             if console.synchronized:
                 multi.prepared_stops(live)
             raise
-        record["workload_verified"] = True
 
     return run_recorded(port=live.args.port, scenario="wired-soak", inputs={"case": live.args.case_id}, run=run,
                         address=1, timeout_s=live.timeout, firmware=live.args.firmware, refresh=False,
@@ -661,8 +678,8 @@ def arguments(argv=None):
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--firmware", type=Path, required=True, help="running image (SHA-256 recorded)")
     parser.add_argument("--commit", required=True)
-    parser.add_argument("--case-id", choices=("K1", "K2", "smoke"), default="K1",
-                        help="smoke: a short live check of the driver, not a K1/K2 result")
+    parser.add_argument("--case-id", choices=("K1", "smoke"), default="K1",
+                        help="K1 segment or short smoke check. For K2 use bench_stress.py.")
     parser.add_argument("--image-level", default="20")
     parser.add_argument("--timeout", type=float, default=5.0)
     parser.add_argument("--duration", type=float, default=3600.0)
@@ -679,6 +696,8 @@ def arguments(argv=None):
                              "as a deviation); the BASE entry and ending restoration return them. Needs "
                              "--case-id smoke --cases 1; check with baseline-compare afterwards")
     args = parser.parse_args(argv)
+    if not math.isfinite(args.duration) or args.duration <= 0:
+        parser.error("--duration must be finite and positive")
     if args.port != records.FIXTURE["board"]["port"]:
         parser.error("the wired bench is on %s" % records.FIXTURE["board"]["port"])
     if args.cases is not None and args.cases < 1 or args.health_every < 1 or not 16 <= args.evidence_mib <= 2048:
@@ -739,6 +758,7 @@ def main(argv=None):
                 console.command("group-clear", timeout_s=live.timeout)
                 _stop_restore(console, live, run, final_plan(scenario["restoration_plan"]), live.timeout)
             _finish(console, run, live.timeout)
+        return code
 
     try:
         records.check_board(args.port)
@@ -748,7 +768,8 @@ def main(argv=None):
         run.deviations.append("run stopped: %s" % caught)
     folder.write_json("soak.json", dict(soak.summary(), error=str(error) if error else None))
     verdict = "PASS" if code == 0 and error is None and not soak.anomalies else "FAIL"
-    reason = "%d cases, ended by %s, %d anomalies" % (soak.completed, soak.ended, len(soak.anomalies))
+    reason = "segment: %d cases, %.3f active s, ended by %s, %d anomalies" % (
+        soak.completed, soak.active_s, soak.ended, len(soak.anomalies))
     for level in scenario["cases"][0]["required_levels"]:
         run.verdict(args.case_id, level, verdict, reason)
     for entry in scenario["write_list"]:  # One stage restores 0x0021-0x0025 together (as bench_multi).
@@ -773,7 +794,7 @@ def main(argv=None):
                          deviations=run.deviations)
     report = records.check_run(folder.path)
     print(json.dumps({"soak": soak.summary(), "check": report}, indent=1, default=str))
-    return code if error is None else 3
+    return 3 if error is not None else code or records.check_exit(report)
 
 
 if __name__ == "__main__":

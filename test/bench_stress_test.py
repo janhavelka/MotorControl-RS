@@ -402,9 +402,10 @@ class UsbModeTests(unittest.TestCase):
 
     def test_skipped_home_keeps_the_auxiliary_word(self):
         run = bench.Run.__new__(bench.Run)
-        run.args = types.SimpleNamespace(skip=("home",))
         run.console = ScriptedConsole()
-        run.prepare_auxiliary()
+        for options in (dict(skip=("home",)), dict(only="plain"), dict(usb="saturate")):
+            run.args = types.SimpleNamespace(**options)
+            run.prepare_auxiliary()
         self.assertEqual(run.console.sent, [])
 
 
@@ -505,6 +506,17 @@ class RelayCounterTests(unittest.TestCase):
 
 
 class WiringAndOptionTests(unittest.TestCase):
+    def test_invalid_workloads_rejected_before_console_construction(self):
+        options = [["--duration", value] for value in ("0", "-1", "nan", "inf")]
+        options += [["--only", "plain", "--skip", "plain"], ["--only", "absent"], ["--skip", "hmoe"],
+                    ["--usb", "saturate", "--count", "0"],
+                    ["--mix", "extended", "--only", "simple_boot", "--addresses", "2,4"]]
+        for extra in options:
+            with self.subTest(extra=extra), mock.patch.object(sys, "argv", ["stress", "--out", "unused"] + extra), \
+                    mock.patch.object(bench, "Run", side_effect=AssertionError("opened console")), \
+                    mock.patch.object(bench, "keep_awake"), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                bench.main()
+
     def wiring(self, address, **changes):
         board = bench.records._expected_board(address)
         reply = dict(ok=True, fixture="applied", board=board, sources=["board"] * 6,
@@ -636,6 +648,57 @@ class SoakSafetyTests(unittest.TestCase):
         run = self.loop_fixture(mock.Mock(return_value="ok"), cases=3)
         self.assertEqual(run.loop(), 0)
         self.assertEqual((run.completed, run.case_plain.call_count), (3, 3))
+        self.assertEqual(run.ended, "case limit")
+
+    def test_active_time_excludes_preflight_and_scheduled_rest(self):
+        clock = Clock()
+        run = self.loop_fixture(mock.Mock(side_effect=lambda: clock.sleep(601)))
+        run.args.duration = 1210
+        run.console.pump = mock.Mock(side_effect=clock.sleep)
+        run.select = mock.Mock(side_effect=lambda *a, **k: clock.sleep(5000) if k.get("force") else None)
+        with mock.patch.object(bench.time, "monotonic", clock.time):
+            self.assertEqual(run.loop(), 0)
+        self.assertEqual((run.ended, run.completed, run.rest_s), ("duration", 3, 60))
+        self.assertTrue(1803 <= run.active_s < 1807)
+
+    def test_post_case_read_failure_does_not_count_a_case(self):
+        run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
+        run.state.side_effect = [{"position": 0}, bench.Anomaly("POSITION", "changed")]
+        run.incident = mock.Mock(return_value=Path("incident"))
+        run.postmortem = mock.Mock(return_value=[])
+        self.assertEqual(run.loop(), 3)
+        self.assertEqual((run.completed, run.counts["plain"], run.per_drive[1]), (0, 0, 0))
+
+    def test_no_boot_zero_on_selected_drives_is_excluded_before_draw(self):
+        run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
+        run.args.mix, run.args.only = "extended", None
+        run.addresses = [2, 4]
+        run.random.choices = mock.Mock(return_value=["plain"])
+        self.assertEqual(run.loop(), 0)
+        self.assertNotIn("simple_boot", run.plan["cases"])
+        self.assertIn("simple_boot", run.plan["excluded"])
+        self.assertEqual(run.counts, {"plain": 1})
+
+    def test_stall_ends_workload_even_when_the_stop_was_observed(self):
+        for recover in (True, False):
+            with self.subTest(recover=recover):
+                case = mock.Mock(side_effect=[bench.Unresponsive("move"), "another case"])
+                run = self.loop_fixture(case, cases=1, recover=recover)
+                run.usb_stall = mock.Mock(return_value=True)
+                self.assertEqual(run.loop(), 4)
+                self.assertEqual((run.completed, case.call_count), (0, 1))
+                run.usb_stall.assert_called_once()
+
+    def test_failed_or_recovered_case_cannot_earn_workload_credit(self):
+        case = mock.Mock(side_effect=[bench.Anomaly("POSITION", "wrong endpoint"), "another case"])
+        run = self.loop_fixture(case, cases=1, recover=True)
+        run.incident = mock.Mock(return_value=Path("incident"))
+        run.postmortem = mock.Mock(return_value=[])
+        run.recover = mock.Mock(return_value=(True, []))
+        run.prepare_auxiliary = mock.Mock()
+        self.assertEqual(run.loop(), 3)
+        self.assertEqual((run.completed, case.call_count), (0, 1))
+        run.recover.assert_called_once()
 
     def test_continued_motion_gets_the_stop_fast_before_the_incident(self):
         order = []

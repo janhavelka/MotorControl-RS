@@ -46,10 +46,11 @@ reconciliation, `InputStartApp.h`, `group_app_test.cpp`,
 
 ## Bench procedure
 
-Use `bench_multi.py --group MOTION` with explicit `--cases` and the
-required image and run options. Run R1 separately from G1–G4 unless the
-group's original profiles are verified restored before R1 takes its own
-snapshots. Check start-speed readiness again before the next group or B1.
+Use `bench_multi.py --group MOTION` for G1–G4 and `--group MOTION --cases R1`
+separately. Verify the group's original profiles before R1. Its selected
+snapshot follows its own one-member group move. Check that snapshot and
+the original baseline separately. Check start-speed readiness again before
+the next group or B1.
 Compare independent unicast requests with `input-start-shared` B1.
 Retain each first and last state sample, TX spread, trigger, observed
 arrival and post-stop settling. Compare one failed
@@ -65,13 +66,14 @@ a silent member, stale mode, partial staging, input already active, late
 state, stop during setup and one failed stop. Never infer every member
 stopped from a group response.
 
-Test [settling](../../../scripts/bench_multi.py#L570-L610) offline before
+Test [settling](../../../scripts/bench_multi.py#L583-L650) offline before
 wired 19 G3 or the [K1 soak](12_qualification.md). After a stop or completed
 plan, require two consecutive samples per member with RUNNING clear, zero speed
 and position stable within one count. Reproduce drift from 900 to 902
 with speed zero, and timeout with only one sample per member. Both must
-fail even if the last samples appear stationary. A refused initial plan
-or unconfirmed stop must prevent a resume or return move. Retain the
+fail even if the last samples appear stationary. Test the interrupted
+move and the stop terminals separately. A refused initial plan,
+failed member or unconfirmed stop must prevent a resume or return move. Retain the
 failed evidence and the independent stop path. Keep K-01 unchanged.
 
 ## Verify and exit

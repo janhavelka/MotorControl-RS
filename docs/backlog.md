@@ -1471,6 +1471,11 @@ more drives (now addresses 1, 2 and 4, star wiring).
   50/50 attributed on every member and `group stop` stopped every member short;
   the spread is bounded by sampling to below about 95 ms, not measured as skew.
 
+- [x] Check strict coverage, group settling and soak outcomes
+  [offline](reports/2026-12-19_ess_driver_prompt_review.md#offline-corrections-and-verification).
+- [ ] Reconcile the per-image map in stage 01. Prove per-drive cleanup on
+  success, abort and selection changes before the affected stage 11 and 12 runs.
+
 ## Release and future profiles
 
 - [ ] Keep release publication tied to its exact scope and green

@@ -7,7 +7,7 @@ No report makes its recorded bench state a fresh observation.
 
 | Record | Current significance |
 | --- | --- |
-| [ESS driver assignment review](2026-12-19_ess_driver_prompt_review.md) | All 17 findings traced. Offline reproductions for coverage, group settling and soak results. All 12 assignments remain pending. |
+| [ESS driver assignment review](2026-12-19_ess_driver_prompt_review.md) | All 17 findings traced. Offline fixes for coverage, group settling, soak results and stale guides. All 12 assignments remain pending. |
 | [1.2.0 verification](2026-12-16_release_1.2.0.md) | Release commit and annotated tag passed all four CI jobs. Arduino and ESP-IDF regression on drives 1, 2 and 4. Arduino restored, 573/573 baseline fields equal. |
 | [Velocity acceleration ramp](2026-12-16_acceleration_ramp_bench.md) | Image `ce946be`. Drive 2: three ACCELERATION runs staged and read back [30, 250, 500], [-60, 600, 857] and [30, 250, 500] (deg/s2); drive-reported ramp fits 0.25, 0.59 and 0.23 s; EXACT and missing-fact refusals sent nothing. `driver set` without a read refused `settings_stale`. `quick` PASS on 1, 2, 4; ending 573/573 equal |
 | [Instruction and ignore-rule review](2026-12-16_instruction_review.md) | Documentation review at `a519d0f`; nothing built, run or sent. Three points for the owner: three dated rules for hands-on bench steps stand side by side in `AGENTS.md` (decision), superseded authorization records remain there as instruction text, and `.gitignore` does not cover `test/portability_consumer`. No correction applied |

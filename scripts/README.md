@@ -85,9 +85,9 @@ there. See the [dependency and delivery handoff](../docs/archive/reports/2026-10
 | `bench_tuning.py` | Wired bench 15 `control-tuning` scenario (`--cases B T1..T14`, `--address`, T3/T9 on drives 2 and 4, `--fields` for T5/T6): pinned reads, restore proofs through `tuning candidates check`, reference move M with Y0 intervals from `aux1`, alarm-5 recovery and reconciling stops, the threshold bisection; writes `tuning.json`; unit tests in `test/bench_tuning_test.py` |
 | `bench_alarms.py` | Wired bench 16 `alarms-failures` scenario (`--cases G1 A1..A5 F1..F4 R1..R3 N1`, `--address`, alarm cases on drives 2 and 4, `--repetitions`, `--delays`): alarm 5 with the silence reads and the reporting rule (`classify_silence`), alarm-clear and the starts after it, the HW-14 and Q05 attempts through `position limits set`, the step 5 failed-stop decision and the release after stop; writes `alarms.json`; unit tests in `test/bench_alarms_test.py` |
 | `bench_limits.py` | Wired bench 11 `limits` scenario: X1/X2 limit inputs (relay2/relay1) during moves, velocity and group moves, stationary and held-limit refusals (L1-L10), and the soft-limit flow through the production enable route (S1-S4, S6, S7); reuses the prompt 07 helpers and classification |
-| `bench_multi.py` | Wired bench 19, one run folder per `--group`: `D1` (probe and identity of 1, 2, 4 with `debug raw`, runner byte counts), `D2`/`D3` (`discover addresses 1 8 identity` with and without `past-silent`, the refusals before the operator boundary, `recover`, restore, finish), `MOTION` (`--cases G1 G2 G3 G4 R1`, `--g1-runs N`: host-coordinate absolute group plans, a zero-displacement member, group stops mid-plan, a mixed plan, per-drive regression; profile words restored at the end); writes `multi.json`; unit tests in `test/bench_multi_test.py` |
-| `bench_soak_wired.py` | Wired bench 20, the wired soak share (`--case-id K1|K2`, `--duration`, `--cases`, `--only`, `--evidence-mib` (default 512), `--relay-used relay1=N,relay2=N` required): prompt 09 input starts, prompt 19 group plans and stops, prompt 14 velocity cells on drives 2 and 4 with `velocity restore` at once, the prompt 13 G1 PT trigger with its `relay2` PIN0 selector (relay rate and budget; layout, records and mode restored in the case); plan check first, baseline I/O state and per-field diff after every case, prepared stops and an incident file on any failure; writes `soak.json`, `health.jsonl`, `incidents.jsonl`; unit tests in `test/bench_soak_wired_test.py` |
-| `coverage_matrix.py` | Wired bench 20 coverage matrix from the operation inventory (`--cases` case map, `--markdown`, `--json`, `--strict`); G3, UNSUPPORTED and FAIL roll-up rules; reads files only; unit tests in `test/coverage_matrix_test.py` |
+| `bench_multi.py` | Wired bench 19 writes `multi.json` in a separate run folder per invocation. Use `--group D1` for probe and identity at 1, 2 and 4 with raw debug and byte counts. D2 and D3 cover `discover addresses 1 8 identity` with and without `past-silent`, refusal before `recover`, restore and finish. `--group MOTION` defaults to `--cases G1 G2 G3 G4` for absolute targets (`--g1-runs N`), zero-displacement refusal, group stops and mixed plans. Check profile restoration before running `--group MOTION --cases R1` separately for the per-drive regression. Tests in `test/bench_multi_test.py`. |
+| `bench_soak_wired.py` | Wired bench 20 K1 segment or smoke check. Input starts, group plans and stops, velocity on drives 2 and 4 and the PT trigger. Supply `--relay-used relay1=N,relay2=N`. Use `--duration`, `--cases`, `--only` and `--evidence-mib` to bound the run. Check `soak.json`, `health.jsonl`, incidents and the [restoration limits](../docs/bench_scenarios.md#wired-soak-and-stress-results). K2 uses the stress tool. Tests in `test/bench_soak_wired_test.py`. |
+| `coverage_matrix.py` | [Strict ESS matrix](../docs/ess_api_cli_coverage.md#strict-coverage-matrix) for one image with `--strict --expected PLAN --cases MAP --companion TRIALS`. Use `--json` and `--markdown` for output. Historical maps use `--cases` alone. Tests in `test/coverage_matrix_test.py`. |
 | `_bench_tl57.py` | Checks TL57 probe evidence for `bench_probe.py tl57-probe`, TL57 read, action, move and JOG results in the result checker, and copied traffic against the generated TL57 access table. |
 | `_bench_lc57.py` | Validates LC57BK probe envelopes, bounds, raw replies and exception outcomes for `bench_probe.py lc57-probe`. |
 | `bench_link.py` | Wired bench 18 link-loss cases, one per run folder (`--case R0 RV H1 H2 W1 W2 W3 G1 G2 PR`; `L1`-`L4`, `U1` refused before any traffic under D15; `--windows` for W1, `--flash-dir` for G2): several console sessions per case split by the fault itself, which happens with the port closed (RTS reset on a new handle, the prepared esptool command, or a killed child process); `before_flash_check` before every reset or reflash; the watchdog reading, the move outcome across a fault and the item 4 pulse-credit rule; writes `link.json`; unit tests in `test/bench_link_test.py` |
@@ -97,10 +97,11 @@ there. See the [dependency and delivery handoff](../docs/archive/reports/2026-10
 
 `bench_stress.py` is a separate, bench-specific campaign tool. It has its own
 console parser and is not covered by the strict parser claim above. It checks
-the recorded USB identity, sets auxiliary 7 and can change RAM subdivision.
-The extended mix includes MCU resets. `--addresses`, `--cross-reads` and
-`--declare-unconnected` run it across several drives. Use `python scripts/bench_stress.py --help`
-for options; that command opens no port. See the
+the recorded USB identity, can set auxiliary 7 for homing and can change
+RAM subdivision. The extended mix includes MCU resets at standstill.
+Use `--addresses 1,2,4 --wiring declared --cross-reads --skip home` for
+the two historical K2 mixes. Use `python scripts/bench_stress.py --help`
+for options without opening a port. See the
 [stress tool limits](../docs/bench_scenarios.md#stress-tool) before a live run.
 Its `--declare-unconnected` refuses, before declaring, when the board wiring
 table declares a terminal of the selected drive connected or is invalid.
@@ -110,8 +111,9 @@ during a move with one `stop fast`), `--skip CASE...` (with `home` the
 auxiliary word is not touched) and the host OS, pyserial and USB driver
 versions in the summary and every stall record. Before every move it states
 `motion-profile start-speed relation` from the fresh profile read (a profile
-stage locks moves on that address until then), and any failed exit sends one
-`stop fast` per drive and releases those results.
+stage locks moves on that address until then). A USB stall or motion
+anomaly ends the workload even if recovery succeeds. Check the per-drive
+stop outcomes on any failed exit.
 
 Wiring replies: the strict parser requires the `wiring` reply's `sources`,
 `board` and `fixture` keys, and `fixture_error` exactly when `fixture` is

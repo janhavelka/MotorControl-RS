@@ -18,6 +18,10 @@ that the hardware permits.
 | 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |
 | 12 | Image-specific regression, endurance results, remaining limits and handoff |
 
+The [offline review](reports/2026-12-19_ess_driver_prompt_review.md#offline-corrections-and-verification)
+corrected the evidence and workload checks. The per-image map, per-drive
+restoration checks and live qualification remain open.
+
 Close a driver gap with a tested operation, a measured limit or an explicit
 refusal. Track unresolved failures and missing physical evidence independently.
 After qualification, maintain this subset and add further behavior only for

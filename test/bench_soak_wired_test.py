@@ -54,6 +54,12 @@ class PlanTests(unittest.TestCase):
                                       "--cases", "1"])
         self.assertTrue(args.recover)
 
+    def test_bad_duration_and_mislabelled_stress_mix_refused_before_open(self):
+        base = ["--run-dir", "x", "--firmware", "f.bin", "--commit", "c", "--relay-used", "relay1=1,relay2=2"]
+        for extra in [["--duration", d] for d in ("nan", "inf", "0", "-1")] + [["--case-id", "K2"]]:
+            with self.subTest(extra=extra), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                soak.arguments(base + extra)
+
 
 class VerdictTests(unittest.TestCase):
     def test_start_problems_list_every_non_pass_level(self):
@@ -64,7 +70,8 @@ class VerdictTests(unittest.TestCase):
 
     def test_group_problems(self):
         ok = dict(label="g 1", ok=True, errors={1: 0, 2: -2, 4: 1})
-        self.assertEqual(soak.group_problems("g", [ok, dict(label="g 2", ok=False, stopped_by_case=True)]), [])
+        self.assertEqual(soak.group_problems("g", [ok]), [])
+        self.assertTrue(soak.group_problems("g", [dict(label="g 2", ok=False, stopped_by_case=True)]))
         for trial, text in ((dict(label="g 1", ok=False, state="refused", error="stale"), "plan refused"),
                             (dict(ok, errors={2: 3}), "endpoint errors"),
                             (dict(label="g 1", ok=False, stopped_by_case=True, stop_problems=["member 2 moving"]), "stop")):
@@ -94,6 +101,7 @@ class VerdictTests(unittest.TestCase):
 
 class FakeLive:
     def __init__(self):
+        self.detail = {}
         self.events, self.samples, self.views, self.snapshots = [], [], [], {}
         self.console, self.timeout, self.run = object(), 5.0, object()
         self.current, self.group, self.address = "BASE", False, 2
@@ -124,12 +132,92 @@ class LoopTests(unittest.TestCase):
             self.assertEqual(len(lines), 3)  # Every second case and at the end.
             self.assertEqual(json.loads(lines[0])["relay_ops"]["relay1"]["total"], 0)
 
-    def test_evidence_headroom_ends_the_soak_without_an_anomaly(self):
+    def test_evidence_headroom_cannot_pass_a_zero_or_short_run(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(soak.bench_switch, "headroom_problem",
                                                                         return_value="headroom low"):
             s = self.fixture(folder)
-            self.assertEqual(s.loop(), 0)
+            self.assertNotEqual(s.loop(), 0)
             self.assertEqual((s.completed, s.ended), (0, "evidence headroom: headroom low"))
+            self.assertFalse(s.summary()["duration_met"])
+            s = self.fixture(folder, cases=2)
+            with mock.patch.object(soak.bench_switch, "headroom_problem", side_effect=[None, "low"]):
+                self.assertNotEqual(s.loop(), 0)
+            self.assertEqual(s.completed, 1)
+
+    def test_duration_uses_elapsed_work_and_needs_a_completed_case(self):
+        now = [0.0]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(soak.bench_switch, "headroom_problem",
+                                                                        return_value=None), \
+                mock.patch.object(soak.time, "monotonic", side_effect=lambda: now[0]):
+            def finish(name, argument):
+                now[0] += 2
+                return {}, []
+            s = self.fixture(folder, run=finish)
+            s.args.duration = 1.5
+            self.assertEqual(s.loop(), 0)
+            self.assertEqual((s.completed, s.ended, s.summary()["active_s"]), (1, "duration", 2))
+            self.assertTrue(s.summary()["duration_met"])
+
+    def test_return_requires_a_checked_group_stop(self):
+        origins = {a: 0 for a in soak.DRIVES}
+        moved = {a: 5 for a in soak.DRIVES}
+        refused = dict(label="first", accepted=False, state="refused", ok=False, start=origins)
+        incomplete = dict(refused, accepted=True, state="interrupted", end=moved)
+        back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)
+        for first in (refused, incomplete, dict(incomplete, stop_problems=["member 2 moving"])):
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
+                    mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
+                s = self.fixture(folder)
+                detail, problems = s.run_group("group_stop_fast", ("absolute", "staged", "fast"))
+                self.assertEqual(submit.call_count, 1)
+                self.assertTrue(problems)
+                self.assertEqual(detail["trials"], [first])
+
+    def test_return_after_observed_interruption(self):
+        origins = {a: 0 for a in soak.DRIVES}
+        moved = {a: a for a in soak.DRIVES}
+        live = types.SimpleNamespace(read_state=lambda a: {"motion": 0, "speed": 0, "position_words": [0, a]})
+        stop = dict(ok=True, members=[dict(address=a, completion="observed") for a in soak.DRIVES])
+        terminal = dict(members=[dict(address=a, outcome="cancelled") for a in soak.DRIVES])
+        first = dict(label="first", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
+                     stop=stop, settling=soak.multi.stopped_states(live), stop_problems=[])
+        back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
+                mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
+            s = self.fixture(folder)
+            self.assertEqual(s.run_group("group_stop_fast", ("absolute", "staged", "fast"))[1], [])
+            self.assertEqual(submit.call_count, 2)
+
+    def test_interrupted_group_preserves_the_failed_stop_without_sending_it_twice(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(soak.bench_switch, "headroom_problem", return_value=None), \
+                mock.patch.object(soak.multi, "prepared_stops") as stops:
+            s = self.fixture(folder)
+            s.names = ["group_stop_fast"]
+
+            def interrupted(name, argument):
+                s.live.detail["last_trial"] = {"label": name, "stop_problems": ["drift"],
+                                               "prepared_stops_attempted": True}
+                raise soak.probe.BenchError("uncertain stop")
+
+            s.runners["group"] = interrupted
+            self.assertEqual(s.loop(), 3)
+            stops.assert_not_called()
+            incident = json.loads((Path(folder) / s.anomalies[0]["file"]).read_text(encoding="utf-8"))
+            self.assertEqual(incident["detail"]["trials"][0]["stop_problems"], ["drift"])
+
+    def test_session_does_not_convert_incomplete_work_to_success(self):
+        with tempfile.TemporaryDirectory() as folder:
+            s = self.fixture(folder)
+            s.live.args = types.SimpleNamespace(port="offline", case_id="smoke", firmware="example")
+            record = {}
+            with mock.patch.object(soak, "run_recorded", side_effect=lambda **kw: kw["run"](object(), record)):
+                soak.session(Path(folder), s.live, lambda _: 3, 32)
+                self.assertFalse(record["workload_verified"])
+                soak.session(Path(folder), s.live, lambda _: 0, 32)
+                self.assertTrue(record["workload_verified"])
 
     def test_failure_sends_the_prepared_stops_before_the_incident_and_ends(self):
         order = []
@@ -214,13 +302,40 @@ class RelationTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_command_propagates_record_check_after_successful_work(self):
+        def finish(soak_run):
+            soak_run.completed, soak_run.ended = 1, "case limit"
+            return 0
+
+        def record(**kwargs):
+            result = {}
+            kwargs["run"](mock.Mock(synchronized=True, evidence_budget=None), result)
+            self.assertTrue(result["workload_verified"])
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(soak, "run_recorded", record), \
+                mock.patch.object(soak.records, "check_board"), mock.patch.object(soak.multi, "baseline_before"), \
+                mock.patch.object(soak.records, "check_declarations", return_value={"verdict": "PASS"}), \
+                mock.patch.object(soak.starts, "enter_state"), mock.patch.object(soak.Soak, "loop", finish), \
+                mock.patch.object(soak, "_stop_restore"), mock.patch.object(soak, "_finish"), \
+                mock.patch.object(soak.records, "check_run") as check, mock.patch("builtins.print"):
+            for expected, integrity, session in ((1, "FAIL", "NOT RUN"), (2, "PASS", "FAIL"), (0, "PASS", "PASS")):
+                check.return_value = {"integrity": {"verdict": integrity}, "session": {"verdict": session}}
+                path = Path(tmp) / f"2026-12-19_wb20_mock{expected}"
+                with self.subTest(expected=expected):
+                    code = soak.main(["--run-dir", str(path), "--firmware", __file__, "--commit", "offline",
+                                      "--relay-used", "relay1=0,relay2=0", "--case-id", "smoke",
+                                      "--only", "velocity", "--cases", "1"])
+                    self.assertEqual(code, expected)
+
     def test_scenario_record_is_valid_and_restorable(self):
         baseline = soak.records.load_baseline()
-        args = types.SimpleNamespace(commit="c", port="COM13", case_id="K1", duration=60.0, cases=None, image_level="20")
+        args = types.SimpleNamespace(commit="c", port="COM13", case_id="K1", duration=60.0, cases=None,
+                                     image_level="20", only=["velocity"])
         record = json.loads(json.dumps(soak.scenario_record(args, {"path": "f.bin", "sha256": "0" * 64}, baseline)))
         data = dict(schema=soak.records.SCENARIO_SCHEMA, prompt="20", slug="soak", date="2026-11-25",
                     run="2026-11-25_wb20_soak", **copy.deepcopy(record))
         self.assertEqual(soak.records.check_scenario(data), [])
+        self.assertEqual(list(record["bounds"]["weights"]), ["velocity"])
         self.assertTrue(record["restoration_plan"]["admissible"])
         keys = {(e["drive"], e["key"]) for e in record["write_list"]}
         self.assertTrue({(2, "jog.speed"), (4, "io.y0"), (1, "io.x0"), (1, "profile.target"), (2, "io.x1"),
@@ -323,8 +438,8 @@ class PtTests(unittest.TestCase):
             s = self.fixture(folder)
             s.relays.used["relay2"] = stress.RELAY_BUDGET - soak.PT_RELAY_OPS_MAX + 1  # One more case would overrun.
             s.runners["pt"] = mock.Mock()
-            self.assertEqual(s.loop(), 0)
-            self.assertEqual(s.ended, "relay budget")
+            self.assertNotEqual(s.loop(), 0)
+            self.assertEqual((s.ended, s.completed), ("relay budget", 0))
             s.runners["pt"].assert_not_called()
 
     def test_case_limited_plan_states_its_worst_case_relay_operations(self):

@@ -14,7 +14,7 @@ console session, ordinary console routes only (``bench_probe.Console``):
   ordinary traffic and ``discover restore`` are refused until the operator's
   ``recover``; then restore and finish.
 - D3 the same scan without ``past-silent``: today's interlock at address 3.
-- MOTION (one session, cases G1-G4 and R1): per-member host coordinates
+- MOTION (G1-G4 by default, R1 in its own run): per-member host coordinates
   (command scale 1000, a caller-qualified reference at the read position, the
   origin there) and absolute group plans; R1 per drive with all drives powered.
   R1 restores each drive's profile words from that drive's own snapshot, reads
@@ -63,7 +63,6 @@ STOP_AFTER_S = 1.5
 # terminal drive 1 reported RUNNING clear but speed word 33, 0 by the next read
 # (0.3 s), its position unchanged throughout 3 s of back-to-back reads.
 STOP_SETTLE_S = 2.0
-G3_LATER = 5                                # G3 diagnostic admissions after a refusal, 1 s apart.
 R1_MOVE, R1_STOP_MOVE, R1_GROUP = 1000, 3000, 500
 RUNNING_BIT = 4
 STARTED = "started"                         # `stats`: runner transactions started.
@@ -184,6 +183,8 @@ def member_targets(origins: dict, intents: dict, starts_at: dict) -> dict:
 
 def g_verdict(trials: list, tolerance: int) -> tuple[str, str]:
     """PASS when every trial completed for every member within ``tolerance`` increments."""
+    if not trials:
+        return "FAIL", "no endpoint trial"
     bad = []
     for t in trials:
         if not t.get("ok"):
@@ -291,28 +292,46 @@ def g2_verdict(g2: dict, origins: dict) -> tuple[str, str]:
     return ("PASS" if refused == ("refused", "invalid", 1, 0, 0) else "FAIL"), cause
 
 
-def stop_problems(stop_terminal: dict, states: dict, start: dict, end: dict) -> list:
-    """Why a group stop mid-plan is not shown: the stop result not observed for
-    every member, a member still running or at speed, or a member that never
-    moved (its stop proves nothing). Empty means the stop evidence holds."""
+def _stop_terminal_problems(stop_terminal: dict) -> list:
     problems = []
-    members = {m.get("address"): m for m in (stop_terminal or {}).get("members", [])}
+    members = (stop_terminal or {}).get("members") or []
     if not stop_terminal or stop_terminal.get("ok") is not True:
         problems.append("group stop %s" % ((stop_terminal or {}).get("state") or (stop_terminal or {}).get("result")))
     for a in DRIVES:
-        m = members.get(a)
-        if not m or m.get("completion") != "observed":
-            problems.append("drive %d stop %s" % (a, m and m.get("completion")))
-        st = states.get(a)
-        if not st or st["motion"] & RUNNING_BIT or st["speed"]:
-            problems.append("drive %d not reported stopped" % a)
+        outcomes = [m.get("completion") for m in members if m.get("address") == a]
+        if outcomes != ["observed"]:
+            problems.append("drive %d stop %s" % (a, outcomes))
+    return problems
+
+
+def stop_problems(stop_terminal: dict, states: dict, start: dict, end: dict) -> list:
+    """Every member must have moved, reported an observed stop and settled."""
+    problems = _stop_terminal_problems(stop_terminal)
+    for a in DRIVES:
+        if not _settled(states.get(a)):
+            problems.append("drive %d not settled" % a)
         if start.get(a) is None or end.get(a) is None or start[a] == end[a]:
             problems.append("drive %d did not move" % a)
     return problems
 
 
+def stopped_plan_problems(trial: dict) -> list[str]:
+    """A deliberate stop interrupts the move. Check admission and independent stop evidence."""
+    if trial.get("stop_problems"):
+        return trial["stop_problems"]
+    if trial.get("accepted") is not True:
+        return ["initial plan not accepted: %s" % (trial.get("error") or trial.get("state"))]
+    # A successful stop can follow an unrelated move failure. Check both terminals.
+    members = (trial.get("terminal") or {}).get("members") or []
+    for a in DRIVES:
+        outcomes = [m.get("outcome") for m in members if m.get("address") == a]
+        if outcomes != ["cancelled"]:
+            return ["drive %d move %s instead of cancellation" % (a, outcomes)]
+    return stop_problems(trial.get("stop"), trial.get("settling") or {}, trial.get("start") or {}, trial.get("end") or {})
+
+
 def all_stopped(states: dict) -> bool:
-    return all(states.get(a) and not states[a]["motion"] & RUNNING_BIT and not states[a]["speed"] for a in DRIVES)
+    return all(_settled(states.get(a)) for a in DRIVES)
 
 
 # --------------------------------------------------------------------------
@@ -362,7 +381,8 @@ def session(folder, live, work, *, debug=None):
         try:
             work(console)
         except BaseException:
-            if console.synchronized and live.detail.get("motion"):
+            last_trial = live.detail.get("last_trial", {})
+            if console.synchronized and live.detail.get("motion") and not last_trial.get("prepared_stops_attempted"):
                 prepared_stops(live)
             raise
         record["workload_verified"] = True
@@ -528,35 +548,29 @@ def submit(live, intents, mode, label, *, stop=None):
     handle = live.console.begin("group-plan-submit", host_args=(), timeout_s=max(live.timeout, 40))
     trial = {"label": label, "mode": mode, "intents": {str(a): list(v) for a, v in intents.items()},
              "start": starts_at, "accepted": handle.accepted}
+    live.detail["last_trial"] = trial  # Keep a partial result if a wait or a stop check ends the run.
     if not handle.accepted:
         terminal = live.console.wait(handle)
         trial.update(ok=False, state="refused", error=terminal.get("result"), frames=frames(live) - mark,
                      terminal=terminal, status=live.call("group-status"))  # Member freshness, waits, reservations.
         live.call("group-plan-clear")
         return trial
-    stop_handle = None
     if stop:
         time.sleep(STOP_AFTER_S)
         stop_handle = live.console.begin("group-stop", host_args=(stop,), timeout_s=max(live.timeout, 10))
+        trial["stop"] = live.console.wait(stop_handle, release=True)
+        problems = _stop_terminal_problems(trial["stop"])
+        if problems:
+            trial["stop_problems"] = problems
+            end_on_uncertain_stop(live, problems, pending=handle)
     terminal = live.console.wait(handle, release=True)
-    trial["terminal"] = terminal
+    trial.update(terminal=terminal, ok=terminal.get("ok") is True, state=terminal.get("state"))
+    check_settling(live, trial, DRIVES)
+    _, trial["end"] = group_state(live)
     if stop:
-        # Audit F2: no later plan unless the stop result and fresh reads show every member stopped.
-        trial["stop"] = live.console.wait(stop_handle, release=True) if stop_handle.accepted else {"ok": False, "result": "refused"}
-        states = stopped_states(live)
-        _, positions = group_state(live)
-        trial["end"] = positions
-        trial["stop_problems"] = stop_problems(trial["stop"], states, starts_at, positions)
+        trial["stop_problems"] = stopped_plan_problems(trial)
         if trial["stop_problems"]:
             end_on_uncertain_stop(live, trial["stop_problems"])
-    else:
-        states = stopped_states(live)
-        if terminal.get("ok") is True:
-            require_stationary(states)
-        _, positions = group_state(live)
-        trial["end"] = positions
-    trial["ok"] = terminal.get("ok") is True
-    trial["state"] = terminal.get("state")
     return trial
 
 
@@ -567,57 +581,81 @@ def _near(a, b) -> bool:
     return a is not None and b is not None and abs(a - b) <= SETTLE_COUNTS
 
 
-def stopped_states(live, limit_s=STOP_SETTLE_S) -> dict:
+def _stationary(sample) -> bool:
+    return bool(sample and not sample.get("motion", RUNNING_BIT) & RUNNING_BIT and sample.get("speed") == 0)
+
+
+def _stable_pair(state) -> bool:
+    previous = state.get("previous")
+    first = state.get("first")
+    return bool(first and _stationary(state) and _stationary(previous)
+                and _near(stops.position(state), stops.position(previous))
+                and _near(stops.position(state), stops.position(first)))
+
+
+def _settled(state) -> bool:
+    return bool(state and state.get("settled") is True and _stable_pair(state))
+
+
+def stopped_states(live, limit_s=STOP_SETTLE_S, *, drives=DRIVES) -> dict:
     """Member states after a stop or a completed plan, each member judged on
     its own reads, at most ``limit_s``. The speed word lags: with RUNNING clear
     it can stay nonzero, decaying or held, for about 260 ms while the position
     does not move, and a stopped drive can move one count (soak of 14 December
-    2026, cases 12 and 14). A
-    member is done after two reads in a row with RUNNING clear, speed 0 and
+    2026, cases 12 and 14). A member is done after two reads in a row
+    with RUNNING clear, speed 0 and
     positions within one count. A position more than one count from the
     member's first read is continued motion and ends the wait at once, so the
-    prepared stops follow without delay. Reads only; the last sample of each
-    member is returned for ``stop_problems``."""
+    prepared stops follow without delay. Retain the first, previous and last
+    sample. A pair completed after the deadline never counts."""
     deadline = time.monotonic() + limit_s
-    first, last, done = {}, {}, set()
-    while True:
-        for a in DRIVES:
-            if a in done:
+    first, last, states = {}, {}, {}
+    while not all(states.get(a, {}).get("settled") for a in drives):
+        for a in drives:
+            if states.get(a, {}).get("settled"):
                 continue
+            if time.monotonic() >= deadline:
+                return states
             s, prev = live.read_state(a), last.get(a)
             last[a] = s
-            if not s:
-                continue
-            first.setdefault(a, stops.position(s))
-            if first[a] is not None and stops.position(s) is not None and not _near(stops.position(s), first[a]):
-                return last
-            if (prev and not s["motion"] & RUNNING_BIT and not s["speed"] and not prev["motion"] & RUNNING_BIT
-                    and not prev["speed"] and _near(stops.position(s), stops.position(prev))):
-                done.add(a)
-        if len(done) == len(DRIVES) or time.monotonic() > deadline:
-            return last
+            first.setdefault(a, s)
+            state = states[a] = dict(s or {}, first=first[a], previous=prev, settled=False)
+            if not s or stops.position(s) is None:
+                state["reason"] = "missing state or position"
+                return states
+            if not _near(stops.position(s), stops.position(first[a])):
+                state["reason"] = "position drift"
+                return states
+            if time.monotonic() >= deadline:
+                state["reason"] = "deadline"
+                return states
+            state["settled"] = _stable_pair(state)
+    return states
 
 
-def require_stationary(states: dict) -> None:
-    """After a completed plan, every member's last sample must be stationary.
-    The move terminal follows RUNNING; the speed word of the last member to
-    finish stays nonzero for 110 ms or more after it (soak of 14 December 2026,
-    case 12), and the application installs a reference only from a sample with
-    speed 0. ``stopped_states`` waits for that; a member still not stationary
-    at its limit ends the case."""
-    moving = [a for a in DRIVES if not states.get(a) or states[a]["motion"] & RUNNING_BIT or states[a]["speed"]]
+def require_stationary(states: dict, drives=DRIVES) -> None:
+    """Require two consecutive stationary reads per member within the deadline."""
+    moving = [a for a in drives if not _settled(states.get(a))]
     if moving:
-        raise probe.BenchError("members %s not stationary %.1f s after the completed plan" % (moving, STOP_SETTLE_S))
+        raise probe.BenchError("members %s not stationary: two stable samples required" % moving)
 
 
-def member_states(live) -> dict:
-    """Fresh read state of every member: {address: sample or None}."""
-    return {a: live.read_state(a) for a in DRIVES}
+def check_settling(live, trial, drives):
+    trial["settling"] = stopped_states(live, drives=drives)
+    try:
+        require_stationary(trial["settling"], drives)
+    except probe.BenchError as error:
+        trial["stop_problems"] = [str(error)]
+        end_on_uncertain_stop(live, trial["stop_problems"])
 
 
-def end_on_uncertain_stop(live, problems):
+def end_on_uncertain_stop(live, problems, *, pending=None):
     """Prepared stop fast to every member, standstill from fresh reads, then end the case."""
+    trial = live.detail["last_trial"]
+    trial["prepared_stops_attempted"] = True
     prepared_stops(live)
+    if pending is not None:
+        trial["terminal"] = live.console.wait(pending, release=True)
     try:
         for a in DRIVES:
             probe.observe_stopped(live.console, address=a, timeout_s=live.timeout)
@@ -626,21 +664,26 @@ def end_on_uncertain_stop(live, problems):
     raise probe.BenchError("group stop evidence uncertain: %s; prepared stops sent, case ends" % "; ".join(problems))
 
 
+def _at_targets(trial, targets, tolerance):
+    """Keep the endpoint evidence before deciding whether to submit another move."""
+    trial["targets"] = targets
+    if trial.get("ok") is not True:
+        return False
+    trial["errors"] = endpoint_errors(targets, trial["end"])
+    return all(abs(error) <= tolerance for error in trial["errors"].values())
+
+
 def run_g1(live, origins):
-    trials = []
+    trials = live.detail["G1"] = []
     targets = {a: ("absolute", v) for a, v in OFFSETS.items()}
     home = {a: ("absolute", 0) for a in DRIVES}
     for mode in ("staged", "sequential"):
         for index in range(live.args.g1_runs):
             intents = targets if index % 2 == 0 else home
             t = submit(live, intents, mode, "G1 %s %d" % (mode, index + 1))
-            native = member_targets(origins, intents, t["start"])
-            t["targets"] = native
-            if t.get("ok"):
-                t["errors"] = endpoint_errors(native, t["end"])
             trials.append(t)
-            if not t.get("ok"):
-                break
+            if not _at_targets(t, member_targets(origins, intents, t["start"]), live.args.tolerance):
+                return trials
     return trials
 
 
@@ -652,52 +695,37 @@ def run_g2(live, origins):
 
 
 def run_g3(live, origins):
-    trials = []
+    trials = live.detail["G3"] = []
     target = {a: ("absolute", v) for a, v in LONG.items()}
     for policy in ("normal", "fast"):
         stopped = submit(live, target, "staged", "G3 %s stopped" % policy, stop=policy)
-        native = member_targets(origins, target, stopped["start"])
-        stopped["short"] = {a: stopped["end"][a] - native[a] for a in DRIVES} if stopped.get("end") else None
         trials.append(stopped)
+        stopped["stop_problems"] = stopped_plan_problems(stopped)
+        if stopped["stop_problems"]:
+            break
+        native = member_targets(origins, target, stopped["start"])
+        stopped["short"] = endpoint_errors(native, stopped["end"])
+        if any(abs(v) <= 100 for v in stopped["short"].values()):
+            break
         resumed = submit(live, target, "staged", "G3 %s resumed" % policy)
-        resumed["targets"] = native
-        if resumed.get("ok"):
-            resumed["errors"] = endpoint_errors(native, resumed["end"])
-        # Diagnostic after a refusal before any frame: new admissions 1 s apart,
-        # each from fresh reads, measure how long the member stays refused.
-        # The first refusal keeps the case FAIL.
-        later = []
-        latest = resumed
-        # Each repeat only on the latest attempt's evidence: refused with no frame
-        # and every member read stopped since.
-        while latest.get("state") == "refused" and not latest.get("frames") and len(later) < G3_LATER:
-            time.sleep(1.0)
-            states = member_states(live)
-            if not all_stopped(states):
-                end_on_uncertain_stop(live, ["a member is not reported stopped before a repeat"])
-            latest = submit(live, target, "staged", "G3 %s later %d" % (policy, len(later) + 1))
-            later.append(latest)
-        if later:
-            resumed["later"] = later
         trials.append(resumed)
+        if not _at_targets(resumed, native, live.args.tolerance):
+            break
         back = submit(live, {a: ("absolute", 0) for a in DRIVES}, "staged", "G3 %s return" % policy)
-        back["targets"] = dict(origins)
-        if back.get("ok"):
-            back["errors"] = endpoint_errors(origins, back["end"])
         trials.append(back)
+        if not _at_targets(back, origins, live.args.tolerance):
+            break
     return trials
 
 
 def run_g4(live, origins):
-    trials = []
+    trials = live.detail["G4"] = []
     back = {1: ("absolute", 0), 2: ("relative", -MIXED[2][1]), 4: ("absolute", 0)}
     for label, intents in (("G4 mixed", MIXED), ("G4 return", back)):
         t = submit(live, intents, "sequential", label)
-        native = member_targets(origins, intents, t["start"])
-        t["targets"] = native
-        if t.get("ok"):
-            t["errors"] = endpoint_errors(native, t["end"])
         trials.append(t)
+        if not _at_targets(t, member_targets(origins, intents, t["start"]), live.args.tolerance):
+            break
     return trials
 
 
@@ -719,15 +747,19 @@ def selected_move(live, address, steps, *, stop_after=None):
     start = stops.position(live.read_state(address))
     handle = live.console.begin("move-relative", move_args=(str(steps), "steps", "native", str(RPM), "configured"),
                                 address=address, timeout_s=max(live.timeout, steps / (RPM * 1000 / 60) + 10))
-    out = {"steps": steps, "start": start, "accepted": handle.accepted}
+    out = live.detail["last_trial"] = {"address": address, "steps": steps, "start": start, "accepted": handle.accepted}
     if stop_after and handle.accepted:
         time.sleep(stop_after)
-        out["stop"] = live.call("stop", stop_policy="fast", address=address).get("outcome")
+        stop = live.call("stop", stop_policy="fast", address=address)
+        out["stop"] = stop.get("outcome")
+        if stop.get("ok") is not True or out["stop"] != "observed":
+            out["stop_problems"] = ["drive %d stop %s" % (address, out["stop"])]
+            end_on_uncertain_stop(live, out["stop_problems"], pending=handle)
     terminal = live.console.wait(handle, release=True)
-    settled = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout)
-    end = stops.position(live.read_state(address))
-    out.update(outcome=terminal.get("outcome"), ok=terminal.get("ok"), end=end,
-               travel=None if end is None or start is None else end - start, settled=settled.get("ok"))
+    out.update(outcome=terminal.get("outcome"), ok=terminal.get("ok"))
+    check_settling(live, out, (address,))
+    end = stops.position(out["settling"][address])
+    out.update(end=end, travel=None if start is None else end - start, settled=True)
     return out
 
 
@@ -739,11 +771,15 @@ def r1_group_move(live, address):
         handle = live.console.begin("group-move", host_args=("relative", str(R1_GROUP), "steps", "native", str(RPM),
                                                              "configured", "start", "staged", "on-failure", "stop", "fast"),
                                     timeout_s=max(live.timeout, 20))
-        terminal = live.console.wait(handle, release=True) if handle.accepted else {"ok": False, "result": "refused"}
+        terminal = live.console.wait(handle, release=True)
+        out = live.detail["last_trial"] = {"address": address, "ok": terminal.get("ok"), "state": terminal.get("state"),
+                                          "accepted": handle.accepted, "terminal": terminal}
+        check_settling(live, out, (address,))
         _, after = group_state(live)
     finally:
         live.call("group-clear")
-    return {"ok": terminal.get("ok"), "state": terminal.get("state"), "travel": after[address] - before[address]}
+    out["travel"] = after[address] - before[address]
+    return out
 
 
 def restore_selected(live, address):
@@ -756,6 +792,19 @@ def restore_selected(live, address):
            "readback": read.get("current"), "equal": read.get("current") == restored.get("original")}
     live.checked("motion-profile", host_args=("forget",))
     return out
+
+
+def _r1_reads_ok(row):
+    return row["probe"] == "success" and row["identity"] and row["config"] and row["state"]
+
+
+def _r1_move_ok(move, target):
+    return move["ok"] and move["travel"] is not None and abs(move["travel"] - target) <= 2
+
+
+def _r1_stop_ok(stop):
+    return (stop.get("stop") == "observed" and stop.get("settled") and stop["travel"] is not None
+            and 0 < stop["travel"] < R1_STOP_MOVE)
 
 
 def run_r1(live, rows):
@@ -771,9 +820,17 @@ def run_r1(live, rows):
         row["identity"] = live.call("read-identity", address=a).get("ok")
         row["config"] = live.call("read-config", address=a).get("ok")
         row["state"] = live.call("read-state", address=a).get("ok")
+        if not _r1_reads_ok(row):
+            raise probe.BenchError("drive %d initial reads failed" % a)
         row["group"] = r1_group_move(live, a)
+        if not _r1_move_ok(row["group"], R1_GROUP):
+            raise probe.BenchError("drive %d group move failed or missed its target" % a)
         row["move"] = selected_move(live, a, R1_MOVE)
+        if not _r1_move_ok(row["move"], R1_MOVE) or not row["move"]["settled"]:
+            raise probe.BenchError("drive %d selected move failed or did not settle at the target" % a)
         row["stop_fast"] = selected_move(live, a, R1_STOP_MOVE, stop_after=1.0)
+        if not _r1_stop_ok(row["stop_fast"]):
+            raise probe.BenchError("drive %d stop not confirmed" % a)
         row["profile"] = restore_selected(live, a)
         if not row["profile"]["equal"]:
             raise probe.BenchError("drive %d profile words read back %s after the restore of %s; no other drive selected"
@@ -785,21 +842,28 @@ def r1_problems(rows):
     problems = []
     for r in rows:
         a = r["address"]
-        if r["probe"] != "success" or not (r["identity"] and r["config"] and r["state"]):
+        if not _r1_reads_ok(r):
             problems.append("%d reads %s/%s/%s/%s" % (a, r["probe"], r["identity"], r["config"], r["state"]))
         m = r["move"]
-        if not m["ok"] or m["travel"] is None or abs(m["travel"] - R1_MOVE) > 2:
+        if not _r1_move_ok(m, R1_MOVE) or not m.get("settled"):
             problems.append("%d move %s travel %s" % (a, m["outcome"], m["travel"]))
         s = r["stop_fast"]
-        if s["travel"] is None or not 0 < s["travel"] < R1_STOP_MOVE or not s["settled"]:
-            problems.append("%d stop fast travel %s settled %s" % (a, s["travel"], s["settled"]))
+        if not _r1_stop_ok(s):
+            problems.append("%d stop fast %s travel %s settled %s" % (a, s.get("stop"), s["travel"], s["settled"]))
         g = r["group"]
-        if not g["ok"] or abs(g["travel"] - R1_GROUP) > 2:
+        if not _r1_move_ok(g, R1_GROUP):
             problems.append("%d group %s travel %s" % (a, g["state"], g["travel"]))
         p = r.get("profile") or {}
         if not p.get("equal"):
             problems.append("%d profile read back %s, snapshot %s" % (a, p.get("readback"), p.get("original")))
     return problems
+
+
+def group_verdict(live, case, level, verdict, reason):
+    """Keep the attempted case verdict and prevent a later case on failure."""
+    live.run.verdict(case, level, verdict, reason, ["multi.json"])
+    if verdict != "PASS":
+        raise probe.BenchError("%s %s: %s" % (case, verdict, reason))
 
 
 def case_motion(live):
@@ -809,17 +873,15 @@ def case_motion(live):
     live.detail["origins"] = origins
     if "G1" in selected:
         g1 = run_g1(live, origins)
-        live.detail["G1"] = g1
         verdict, reason, live.detail["G1_timing"] = g1_verdict(g1, live.args.tolerance)
-        live.run.verdict("G1", "drive-reported", verdict, reason, ["multi.json"])
+        group_verdict(live, "G1", "drive-reported", verdict, reason)
     if "G2" in selected:
         run_g2_case(live, origins)
     if "G3" in selected:
         run_g3_case(live, origins)
     if "G4" in selected:
         g4 = run_g4(live, origins)
-        live.detail["G4"] = g4
-        live.run.verdict("G4", "drive-reported", *g_verdict(g4, live.args.tolerance), ["multi.json"])
+        group_verdict(live, "G4", "drive-reported", *g_verdict(g4, live.args.tolerance))
     live.call("group-clear")
     if "R1" in selected:
         rows = live.detail["R1"] = []
@@ -832,22 +894,22 @@ def case_motion(live):
 
 
 def run_g2_case(live, origins):
+    live.detail["G2"] = {}
     g2 = run_g2(live, origins)
     live.detail["G2"] = g2
-    live.run.verdict("G2", "sent", *g2_verdict(g2, origins), ["multi.json"])
-    if g2.get("accepted") and g2.get("ok"):  # An admitted plan moved 2 and 4: bring them back first.
-        submit(live, {a: ("absolute", 0) for a in DRIVES}, "staged", "G2 return")
+    group_verdict(live, "G2", "sent", *g2_verdict(g2, origins))
 
 
 def run_g3_case(live, origins):
     g3 = run_g3(live, origins)
-    live.detail["G3"] = g3
     stopped = [t for t in g3 if t["label"].endswith("stopped")]
     others = [t for t in g3 if not t["label"].endswith("stopped")]
     verdict, reason = g_verdict(others, live.args.tolerance)
-    short_ok = all(t.get("short") and all(abs(v) > 100 for v in t["short"].values()) for t in stopped)
-    live.run.verdict("G3", "drive-reported", verdict if short_ok else "FAIL",
-                     reason + "; stopped short by %s" % [t.get("short") for t in stopped], ["multi.json"])
+    problems = [problem for t in stopped for problem in stopped_plan_problems(t)]
+    if problems or len(stopped) != 2 or len(others) != 4:
+        verdict = "FAIL"
+        reason += "; " + ("; ".join(problems) or "incomplete stop, resume and return sequence")
+    group_verdict(live, "G3", "drive-reported", verdict, reason + "; stopped short by %s" % [t.get("short") for t in stopped])
 
 
 # --------------------------------------------------------------------------
@@ -870,6 +932,13 @@ def scenario_record(args, image, commit, baseline):
              for c in selected_cases(args)]
     entries = write_list(args.group)
     plan_ = records.restoration_plan(baseline, entries, args.image_level, starts.facts())
+    group_steps = ("per plan: group read state, group show, group reference per member, group plan begin start MODE "
+                   "on-failure stop fast, group plan add N absolute V steps motor 60 configured (or relative V steps "
+                   "native), group plan submit, [group stop normal|fast 1.5 s in], check settling, group read state")
+    r1_steps = ("R1 per drive: probe, read identity/config/state; group set N; group move relative 500 steps native "
+                "60 configured start staged on-failure stop fast; group clear; motion-profile read (the drive's "
+                "snapshot); move relative 1000; move relative 3000 and stop fast 1 s in; motion-profile restore; "
+                "motion-profile read (compared with the snapshot); motion-profile forget; then the next drive")
     commands = {
         "D1": ["debug raw; stats; per drive 1, 2, 4: probe, read identity; stats"],
         "D2": ["stats; discover %s; discover inspect until INTERLOCK; stats; probe 4 (refused); stats; discover restore "
@@ -878,13 +947,8 @@ def scenario_record(args, image, commit, baseline):
                "restore; discover inspect; discover finish; probe 1" % " ".join(SCAN)],
         "MOTION": ["group set 1 2 4; group read state; group axis N config set command 1000; group read state; group "
                    "show; group reference N ... command-coordinate-qualified; group axis N origin POSITION",
-                   "per plan: group read state, group show, group reference per member, group plan begin start MODE "
-                   "on-failure stop fast, group plan add N absolute V steps motor 60 configured (or relative V steps "
-                   "native), group plan submit, [group stop normal|fast 1.5 s in], group read state",
-                   "R1 per drive: probe, read identity/config/state; group set N; group move relative 500 steps native "
-                   "60 configured start staged on-failure stop fast; group clear; motion-profile read (the drive's "
-                   "snapshot); move relative 1000; move relative 3000 and stop fast 1 s in; motion-profile restore; "
-                   "motion-profile read (compared with the snapshot); motion-profile forget; then the next drive",
+                   r1_steps if "R1" in selected_cases(args) else group_steps,
+                   "after each completed move or stop: two stationary state reads per member within one count",
                    "restore: stop fast 1, 2, 4; motion-profile stage of the baseline words per drive, read back"],
     }[args.group]
     bounds = {"exposure": EXPOSURE[args.group], "rpm": RPM, "offsets": OFFSETS, "long": LONG,
@@ -896,7 +960,8 @@ def scenario_record(args, image, commit, baseline):
                 prepared_stop=["group stop fast; stop fast 1, 2, 4 (every bench output drops first)"],
                 restoration_plan=plan_, left_changed=[],
                 expected_evidence={c: "multi.json and the session logs" for c in selected_cases(args)},
-                abort_conditions=["an alarm in any read", "a refused, failed or uncertain write (no replay)",
+                abort_conditions=["an alarm in any read", "an unexpected refusal, failed or uncertain write (no replay)",
+                                  "a member without two stable zero-speed reads with RUNNING clear",
                                   "a member that does not complete (failure policy stop fast)",
                                   "console framing or evidence failure"],
                 cleanup=["prepared stops", "restoration plan, read back", "group clear", "bench outputs off",
@@ -913,7 +978,7 @@ def arguments(argv=None):
     parser.add_argument("--commit", required=True)
     parser.add_argument("--image-level", default="19")
     parser.add_argument("--timeout", type=float, default=5.0)
-    parser.add_argument("--cases", nargs="+", choices=GROUPS["MOTION"], help="MOTION: only these cases (default all)")
+    parser.add_argument("--cases", nargs="+", choices=GROUPS["MOTION"], help="MOTION: G1-G4 (default) or R1 alone")
     parser.add_argument("--g1-runs", type=int, default=G1_RUNS,
                         help="G1 plans per start mode, alternating target and origin (even, 2..%d)" % G1_RUNS)
     parser.add_argument("--tolerance", type=int, default=2,
@@ -925,6 +990,11 @@ def arguments(argv=None):
         parser.error("--g1-runs is even, 2..%d, so every member ends at its origin" % G1_RUNS)
     if args.cases and args.group != "MOTION":
         parser.error("--cases selects MOTION cases")
+    if args.group == "MOTION":
+        if not args.cases:
+            args.cases = ["G1", "G2", "G3", "G4"]
+        if "R1" in args.cases and len(args.cases) != 1:
+            parser.error("run --cases R1 separately after group profile restoration")
     return args
 
 
@@ -973,7 +1043,10 @@ def main(argv=None):
         state = run.cases[case["id"]]
         for level in case["required_levels"]:
             if level not in state["verdicts"]:
-                run.verdict(case["id"], level, "NOT RUN", "not reached: %s" % (error or "no verdict"))
+                if case["id"] in live.detail:
+                    run.verdict(case["id"], level, "FAIL", "interrupted: %s" % (error or "no verdict"))
+                else:
+                    run.verdict(case["id"], level, "NOT RUN", "not reached: %s" % (error or "no verdict"))
         cases.append({**case, "verdicts": state["verdicts"], "reason": state["reason"],
                       "evidence": [p for p in state["evidence"] + ["multi.json"] if (folder / p).exists()]})
     for entry in scenario["write_list"]:

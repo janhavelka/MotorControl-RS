@@ -4,8 +4,7 @@
 Runs randomized finite cases through the ordinary console, within the default
 PositionLimits, and classifies every result. A console timeout runs a bounded
 USB check, reopens the port and sends one new normal stop if communication
-returns. It continues only after that stop proves observed standstill. A failed
-USB check or stop ends the run, including with --recover. Other anomalies
+returns. A stall always ends the run, even after a confirmed stop. Other anomalies
 capture the drive state with reads only and exit, unless --recover selects
 bounded recovery (alarm clear, MCU reset, release/enable) with a verification ladder.
 Never replays an uncertain write. A motor power cycle is not available here.
@@ -21,7 +20,7 @@ among them, and reports the uncounted loss (sent - replied - input_dropped).
 The host OS, pyserial and USB driver versions go into the summary and every
 stall record.
 
-Exit codes: 0 duration reached, 3 anomaly, 4 USB check or stop failed, 5 still
+Exit codes: 0 requested work completed, 3 anomaly or incomplete, 4 USB stall, 5 still
 degraded after recovery (needs a motor power cycle).
 """
 import argparse
@@ -29,6 +28,7 @@ import collections
 import ctypes
 import gzip
 import json
+import math
 import pathlib
 import platform
 import random
@@ -139,6 +139,38 @@ def mix_plan(names):
     """Plan steps of a mix: resets carry the interlock this harness always runs."""
     return [dict(case=n, role="reset", interlock=True) if n in RESET_CASES else dict(case=n, role="serial")
             for n in names]
+
+
+STANDARD = dict(interrupt_finish=50, plain=20, interrupt_stop=10, stop_moving=10, home=7, release_enable=3)
+MIXES = {
+    "standard": STANDARD,
+    "extended": dict(STANDARD, interrupt_finish=25, plain=10, fast_plain=12, fast_interrupt=12,
+                     double_interrupt=10, mcu_reset=1, simple=15, simple_boot=2, position_clear=3),
+    "limit": dict(limit_plain=30, limit_interrupt=30, limit_stop=15, interrupt_stop=7, home=5,
+                  release_enable=3, simple=10),
+}
+
+
+def workload_plan(args, addresses):
+    """Resolve the actual draw before opening the console. Keep the seed's case order."""
+    excluded, selected = {}, {}
+    for name, weight in MIXES[args.mix].items():
+        if args.only and args.only != name:
+            excluded[name] = "--only"
+        elif name in getattr(args, "skip", ()):
+            excluded[name] = "--skip"
+        elif name == "simple_boot" and 1 not in addresses:
+            excluded[name] = "boot zero belongs to node 1"
+        else:
+            selected[name] = weight
+    names = list(selected)
+    problems = plan_check(mix_plan(names), getattr(args, "relay_used", None))
+    unknown = set(getattr(args, "skip", ())) - MIXES[args.mix].keys()
+    if unknown:
+        problems.append("unknown --skip cases for this mix: " + ", ".join(sorted(unknown)))
+    if not names:
+        problems.append("no runnable cases in the selected mix")
+    return dict(mix=args.mix, cases=names, weights=list(selected.values()), excluded=excluded, problems=problems)
 
 
 class RelayCounter:
@@ -467,6 +499,7 @@ class Run:
         self.last = None
         self.host = host_info()
         self.completed = 0
+        self.active_s, self.rest_s, self.ended = 0.0, 0.0, "preflight"
         self.by_design = set()     # Drives that move by design in the current case.
         self.group_active = False  # A group operation of the current case may be moving.
         self.relays = RelayCounter(getattr(args, "relay_used", None))
@@ -881,7 +914,7 @@ class Run:
     def case_simple_boot(self):
         """The documented first use: after a controller reset, moveto relative to the RAM boot zero."""
         if 1 not in getattr(self, "addresses", [1]):
-            return "skipped: the boot zero belongs to node 1"
+            raise Anomaly("BOOT_ZERO", "the boot zero belongs to node 1")
         self.select(1)  # The firmware sets its boot zero only for the startup drive.
         self.reset_interlock()
         self.console.reset_mcu()
@@ -1035,8 +1068,9 @@ class Run:
         return "ok"
 
     def prepare_auxiliary(self):
-        if "home" in getattr(self.args, "skip", ()):
-            return  # No home in the mix: the auxiliary word stays as found (D15 snapshot discipline).
+        if ("home" in getattr(self.args, "skip", ()) or getattr(self.args, "only", None) not in (None, "home")
+                or getattr(self.args, "usb", None) == "saturate"):
+            return  # No home in the mix. Leave its auxiliary word as found.
         reply = self.console.send("home read")
         item = self.console.terminal(reply, 2) if reply.get("ok") else None
         self.console.release_all()
@@ -1303,38 +1337,18 @@ class Run:
                     pauses=len(self.console.pauses), paused_s=round(sum(p for _, p in self.console.pauses), 1),
                     saturation=getattr(self, "saturation", None), safety_stops=getattr(self, "safety_stops", None),
                     completed=getattr(self, "completed", None), case_limit=getattr(self.args, "cases", None),
-                    plan=getattr(self, "plan", None),
+                    plan=getattr(self, "plan", None), ended=self.ended, active_s=self.active_s, rest_s=self.rest_s,
+                    duration_s=self.args.duration, duration_met=self.completed > 0 and self.active_s >= self.args.duration,
                     relay_ops=self.relays.totals() if hasattr(self, "relays") else None)
         (self.out / "summary.json").write_text(json.dumps(data, indent=1))
         return data
 
     def loop(self):
-        cases = [("interrupt_finish", self.case_interrupt_finish, 50), ("plain", self.case_plain, 20),
-                 ("interrupt_stop", self.case_interrupt_stop, 10), ("stop_moving", self.case_stop_moving, 10),
-                 ("home", self.case_home, 7), ("release_enable", self.case_release_enable, 3)]
-        if self.args.mix == "extended":
-            cases = [("interrupt_finish", self.case_interrupt_finish, 25), ("plain", self.case_plain, 10),
-                     ("interrupt_stop", self.case_interrupt_stop, 10), ("stop_moving", self.case_stop_moving, 10),
-                     ("home", self.case_home, 7), ("release_enable", self.case_release_enable, 3),
-                     ("fast_plain", self.case_fast_plain, 12), ("fast_interrupt", self.case_fast_interrupt, 12),
-                     ("double_interrupt", self.case_double_interrupt, 10), ("mcu_reset", self.case_mcu_reset, 1),
-                     ("simple", self.case_simple, 15), ("simple_boot", self.case_simple_boot, 2),
-                     ("position_clear", self.case_position_clear, 3)]
-        if self.args.mix == "limit":
-            cases = [("limit_plain", self.case_limit_plain, 30), ("limit_interrupt", self.case_limit_interrupt, 30),
-                     ("limit_stop", self.case_limit_stop, 15), ("interrupt_stop", self.case_interrupt_stop, 7),
-                     ("home", self.case_home, 5), ("release_enable", self.case_release_enable, 3),
-                     ("simple", self.case_simple, 10)]
-        if self.args.only:
-            cases = [c for c in cases if c[0] == self.args.only]
-        cases = [c for c in cases if c[0] not in getattr(self.args, "skip", ())]
-        names = [c[0] for c in cases]
-        weights = [c[2] for c in cases]
-        table = {c[0]: c[1] for c in cases}
-        problems = plan_check(mix_plan(names), getattr(self.args, "relay_used", None))
-        self.plan = dict(cases=names, weights=weights, problems=problems)
-        if problems:
-            raise SystemExit("plan check refused: " + "; ".join(problems))
+        self.plan = workload_plan(self.args, self.addresses)
+        if self.plan["problems"]:
+            raise SystemExit("plan check refused: " + "; ".join(self.plan["problems"]))
+        names, weights = self.plan["cases"], self.plan["weights"]
+        table = {n: getattr(self, "case_" + n) for n in names}
         self.console.send("debug " + self.args.debug)
         self.console.pump(0.2)
         self.relays.observe(self.console.send("bench").get("outputs"))
@@ -1344,35 +1358,53 @@ class Run:
         self.console.pump(0.3)
         if self.args.subdivision:
             self.set_subdivision(self.args.subdivision)
-        end = self.started + self.args.duration
-        rest = time.time() + 1200
+        started = time.monotonic()
+        self.rest_s, self.ended = 0.0, "interrupted"
+        rest = started + 1200
         written = 0
         limit = getattr(self.args, "cases", None)
-        while time.time() < end and (limit is None or self.completed < limit):
+        while True:
+            now = time.monotonic()
+            self.active_s = now - started - self.rest_s
+            if limit is not None and self.completed >= limit:
+                self.ended = "case limit"
+                break
+            if self.active_s >= self.args.duration:
+                self.ended = "duration"
+                break
+            if now >= rest:
+                self.console.pump(60)
+                resumed = time.monotonic()
+                self.rest_s += resumed - now
+                rest = resumed + 1200
+                continue
             name = self.random.choices(names, weights)[0]
-            begun = time.time()
+            begun = time.monotonic()
             try:
-                self.select(self.random.choice(self.addresses))
+                address = self.random.choice(self.addresses)
+                self.select(1 if name == "simple_boot" else address)
                 note = table[name]()
-                self.completed += 1
                 self.by_design.clear()
                 self.group_active = False
-                self.counts[name] += 1
-                self.per_drive[self.address] += 1
                 self.positions[self.address] = (self.settled_position() if getattr(self.args, "cross_reads", False)
                                                 else self.state()["position"])
+                self.completed += 1
+                self.counts[name] += 1
+                self.per_drive[self.address] += 1
                 note = f"a={self.address} {note}"
-                self.cases.write(f"{time.strftime('%H:%M:%S')},{name},ok,{time.time() - begun:.2f},{note}\n")
+                self.cases.write(f"{time.strftime('%H:%M:%S')},{name},ok,{time.monotonic() - begun:.2f},{note}\n")
                 self.cases.flush()
             except (Anomaly, Unresponsive) as exc:
                 kind = exc.kind if isinstance(exc, Anomaly) else "CONSOLE_UNRESPONSIVE"
                 detail = exc.detail if isinstance(exc, Anomaly) else str(exc)
+                self.ended = "USB stall" if kind == "CONSOLE_UNRESPONSIVE" else "anomaly"
+                elapsed = time.monotonic() - begun
                 if kind == "CONSOLE_UNRESPONSIVE" and self.usb_stall(detail):
-                    self.cases.write(f"{time.strftime('%H:%M:%S')},{name},usb_stall,{time.time() - begun:.2f},{detail}\n")
+                    self.cases.write(f"{time.strftime('%H:%M:%S')},{name},usb_stall,{elapsed:.2f},{detail}\n")
                     self.cases.flush()
-                    continue
+                    return 4
                 self.counts["anomaly_" + kind] += 1
-                self.cases.write(f"{time.strftime('%H:%M:%S')},{name},{kind},{time.time() - begun:.2f},a={self.address} {detail}\n")
+                self.cases.write(f"{time.strftime('%H:%M:%S')},{name},{kind},{elapsed:.2f},a={self.address} {detail}\n")
                 self.cases.flush()
                 if kind in CONTINUED_MOTION:
                     self.safety_stop()  # COMMON: the prepared stop fast at once, before diagnosis.
@@ -1392,13 +1424,8 @@ class Run:
                     healthy, log = False, [str(err)]
                 entry["recovery"] = log
                 self.summary()
-                if not healthy:
-                    return 5
-                self.prepare_auxiliary()
+                return 3 if healthy else 5
             self.console.pump(self.random.uniform(0.1, 1.2))
-            if time.time() > rest:
-                self.console.pump(60)
-                rest = time.time() + 1200
             if self.completed // 100 != written:
                 written = self.completed // 100
                 self.sample_health()
@@ -1406,7 +1433,8 @@ class Run:
         self.sample_health()
         if self.args.subdivision and self.args.restore:
             self.set_subdivision(self.args.restore)
-        return 0
+        expected = "duration" if limit is None else "case limit"
+        return 0 if self.completed and self.ended == expected else 3
 
 
 def relay_totals(text):
@@ -1428,7 +1456,7 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--debug", choices=("off", "raw", "decoded"), default="off")
     parser.add_argument("--recover", action="store_true")
-    parser.add_argument("--mix", choices=("standard", "extended", "limit"), default="standard")
+    parser.add_argument("--mix", choices=tuple(MIXES), default="standard")
     parser.add_argument("--subdivision", type=int, help="drive subdivision for this run, set in RAM with readback")
     parser.add_argument("--restore", type=int, default=1000, help="subdivision restored after a clean run")
     parser.add_argument("--only", help="run one case repeatedly, for a targeted reproduction")
@@ -1458,6 +1486,13 @@ def main():
         parser.error("--subdivision applies to one drive only")
     for problem in option_problems(args):
         parser.error(problem)
+    if not math.isfinite(args.duration) or args.duration <= 0:
+        parser.error("--duration must be finite and positive")
+    if args.usb == "saturate" and args.count < 1:
+        parser.error("--count must be positive")
+    if args.usb != "saturate":
+        for problem in workload_plan(args, args.addresses)["problems"]:
+            parser.error(problem)
     keep_awake()
     run = Run(args)
     code = 1
@@ -1465,6 +1500,7 @@ def main():
         if args.usb == "saturate":
             run.select(args.addresses[0], force=True)
             run.saturate(args.count)
+            run.ended = "saturation"
             code = 0
         else:
             code = run.loop()
