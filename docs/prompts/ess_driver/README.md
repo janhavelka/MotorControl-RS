@@ -32,19 +32,27 @@ live work until resolved.
 
 ## Reviewed findings
 
-The [19 December review](audit.md) explains the evidence behind the
-assignments. Use the stage instructions for execution. A01, A07 and
-A13–A16 add no new work.
+The [19 December review](audit.md) retained four corrections and narrowed
+seven findings. The table gives their primary assignments. The [six
+filtered findings](audit.md#filtered-out-as-new-work) add no new work.
+A01 would expand scope. A07 and A13–A16 retain the existing stop, setting,
+commissioning, transport and group contracts.
+The [assignment review](../../reports/2026-12-19_ess_driver_prompt_review.md)
+records the offline reproductions and the limits of the historical runs.
 
-| Finding | Where to apply it |
-| --- | --- |
-| A02, A03 | 01 validates the map and companion table and assigns historical gaps. 09 checks the DIP interpretation. 12 repeats validation for the final images. |
-| A04, A05 | 01 records the installed API boundary. 04 and 07 check setup and restoration without starting motion. COMMON and 12 cover package clients. |
-| A06 | 01 maps existing read and move tests. 02 checks the active target pair. 08 checks ordinary start speed. |
-| A08, A09 | 03 reconciles position clear and Err5. 04 reconciles homing prerequisites and evidence of a renewed reference. |
-| A10, A11 | 05 separates trigger timing and limit refusals. 06 distinguishes shared start speed from the PT target. |
-| A12 | 07 tests stop recovery at expiry. 10 reviews moving link loss offline. |
-| A17 | 12 proves cleanup before live soak and checks K1 and K2 workloads separately. |
+| Finding | Stages | What to check |
+| --- | --- | --- |
+| A02 | 01, 12 | Validate the map and companion against the expected variants and each image. |
+| A03 | 01 | Map the four historical owners. Carry the seven DIP bits into 09. |
+| A04 | 01, 04, 07 | Separate installed operations from owner setup and restoration without a start. |
+| A05 | 01, 12 | Apply COMMON's terminal success and failure checks to changed installed procedures. |
+| A06 | 01, 02, 08 | Map read and move tests, then check the active target pair and ordinary start speed. |
+| A08 | 03 | Reconcile counter clear, reference loss and the Err5 exception. |
+| A09 | 04 | Reconcile homing prerequisites, end coordinates and renewal evidence. |
+| A10 | 05 | Separate trigger margins, selector timing and the two limit refusals. |
+| A11 | 06 | Identify the failed shared start speed and distinguish PT designs from runs. |
+| A12 | 07, 10 | Test stop recovery at expiry and review moving link loss offline. |
+| A17 | 12 | Apply COMMON and the 06 and 11 restoration checks. Verify K1 and K2 separately. |
 
 ## Status
 

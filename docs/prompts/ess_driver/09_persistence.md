@@ -17,7 +17,10 @@ function pp. 5–6, 26, 68–69, 71 and hardware p. 11.
 ### Primary evidence to recheck
 
 Reconcile [wired 17](../../reports/2026-11-19_wired_bench_17_communication_and_persistence.md)
-with [C1 and P2–P5](../../reports/2026-12-05_owner_session_2.md),
+with [S1/S2 and the first saves](../../reports/2026-12-04_owner_session.md),
+[C1 and P2–P5](../../reports/2026-12-05_owner_session_2.md),
+[C2 at 38400](../../reports/2026-12-07_bus_faults.md),
+[P0 and 8E1](../../reports/2026-12-09_owner_session_3.md),
 [D1/D2 and C2](../../reports/2026-12-10_owner_session_4.md) and the
 [save silence study](../../reports/2026-12-05_post_save_silence.md).
 A controller reset does not witness a drive restart. Distinguish the old
@@ -29,8 +32,8 @@ would need that operation inside the session and remains deferred.
 ## Files and interfaces
 
 Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
-`PersistenceApp.h`, `communication_test.cpp`, `communication_app_test.cpp`, `persistence_test.cpp`,
-`persistence_app_test.cpp` and `scripts/bench_persistence.py`.
+`PersistenceApp.h`, `communication_test.cpp`, `communication_app_test.cpp`,
+`persistence_test.cpp`, `persistence_app_test.cpp` and `scripts/bench_persistence.py`.
 
 ## Implement
 

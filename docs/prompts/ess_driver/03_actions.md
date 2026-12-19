@@ -26,9 +26,12 @@ A redundant enable differed from enable after release. These measurements
 do not cover home or velocity.
 The brake signal and RELEASED indication can differ by about 1.3 seconds.
 
-[Standalone 18](../../reports/2026-12-09_standalone_18_application_api.md)
-recorded a counter change from 3961 to 0 on drive 4, image U, run `g2p_b`,
-with qualification revoked. The earlier zero-to-zero trial showed no change.
+The [November regression](../../reports/2026-11-16_hil_regression.md)
+recorded nonzero counters clearing on drives 1, 2 and 4. In
+[standalone 18](../../reports/2026-12-09_standalone_18_application_api.md)
+on image U, `g2` at zero showed no change. The wrong selection was refused.
+With drive 4 selected, `g2p_b` recorded 3961 to 0 and qualification revoked.
+Keep each trial and image separate.
 
 ## Files and interfaces
 
@@ -66,19 +69,25 @@ write evidence, final pair and resulting reference state.
 
 ## Error cases and negative tests
 
-Test ignored starts inside the wait, a clear with no latched alarm, silence
+Distinguish a host refusal during the wait from an admitted early start
+ignored by the drive on a measurement image. Test a clear with no alarm, silence
 after accepted bytes, a stale address, a failed output and failed stop.
 Require explicit completion evidence after any stop, even before first contact.
 Reuse position-clear tests for both words, lost ACK and revocation. Check
-that accepted TX advances the axis generation, invalidates the reference
-and dependent host limits, and prevents an old stage from authorizing a
-start. Add a focused owner regression if this sequence lacks coverage.
+that accepted TX invalidates the reference and dependent host limits,
+advances the axis generation without wrap and prevents an old stage from
+authorizing a start. Invalidation still applies at [generation exhaustion](../../axis_contract.md#homing-and-coordinate-changes).
+Refresh unrelated prerequisites and test [stored-move admission](../../../examples/probe_cli/ProbeApp.cpp#L2025-L2034)
+before a profile reread can replace the stale evidence. Add a focused
+owner regression if this sequence lacks coverage.
 
 ## Verify and exit
 
 **Checks.** Run the action, stop-path, input-start and alarm harness suites.
 Include `move_app_test.cpp` and `qualification_routes_app_test.cpp`.
-Check actual wait and restored image through `version`.
+Check `enable_wait_ms` through `version` and measure the actual wait from
+service and TX timestamps. Verify the restored image against the build
+and flash records and SHA-256. The version reply carries no image hash.
 
 **Acceptance.** Publish a timing table per drive, action and start type with
 minimum observed success, ignored cases, uncertainty and applicable guards.

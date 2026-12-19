@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Structural checks for a sequenced promptset (docs/prompts/<set>/).
 
-Checks SEQUENCE.json against the prompt files and the README index/status
-tables: file names and titles, the preamble (prerequisite links and gate),
+Checks SEQUENCE.json against the contract, prompt files and README index
+and status tables, including file names, titles, prerequisite links, gates,
 the required headings in order, the Verify-and-exit paragraphs, the G0 bench
 statement, size bounds and placeholder words. Exit status 1 lists every
 problem; nothing is modified.
@@ -17,8 +17,40 @@ HEADINGS = ("## Objective and boundaries", "## Read and audit", "### Primary evi
             "## Files and interfaces", "## Implement", "## Bench procedure",
             "## Error cases and negative tests", "## Verify and exit", "## Documentation")
 GATES = ("G0", "G1", "G2", "G3")
+STATES = ("Pending", "Partial", "Blocked", "Complete")
 PLACEHOLDERS = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b")
 MIN_BYTES, MAX_BYTES = 2500, 24000
+
+
+def check_index(index, status, entry, deps, *, wired):
+    errors = []
+    label = f"{entry['id']:02d}"
+    rows = re.findall(rf"^\| \[{label}\]\(([^)]+)\) \|(.*)\|$", index, re.M)
+    if len(rows) != 1 or rows[0][0] != entry["file"]:
+        errors.append(f"README.md: expected one index row for {label} linking {entry['file']}")
+    else:
+        cells = [c.strip() for c in rows[0][1].split("|")]
+        if cells[-1] != entry.get("gate"):
+            errors.append(f"README.md: index gate for {label} is {cells[-1]!r}, expected {entry.get('gate')}")
+        # The archived wired set uses descriptions and abbreviates 01 through 19.
+        if not wired and cells[0] != entry.get("title"):
+            errors.append(f"README.md: index title for {label} differs from SEQUENCE.json")
+        allowed = {", ".join(f"{d:02d}" for d in deps) or "none"}
+        if wired and deps and deps == list(range(deps[0], deps[-1] + 1)):
+            allowed.add(f"{deps[0]:02d}-{deps[-1]:02d}")
+        if len(cells) < 3 or cells[1].lower() not in allowed:
+            errors.append(f"README.md: index prerequisites for {label} differ from depends_on {deps}")
+    statuses = re.findall(rf"^\| {label} \| ([^|\n]*)\|", status, re.M)
+    if len(statuses) != 1 or statuses[0].strip() not in STATES:
+        errors.append(f"README.md: expected one status row with a known state for {label}")
+    return errors
+
+
+def prerequisite_link(entry):
+    """Match the stage number with or without its full title."""
+    title = re.escape(entry["title"])
+    name = re.escape(entry["file"])
+    return rf"\[{entry['id']:02d}(?: {title})?\]\({name}\)"
 
 
 def check(folder: Path) -> list[str]:
@@ -27,32 +59,49 @@ def check(folder: Path) -> list[str]:
         sequence = json.loads((folder / "SEQUENCE.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return [f"SEQUENCE.json: {exc}"]
-    prompts = sequence.get("prompts", [])
-    if not prompts:
+    prompts = sequence.get("prompts") if isinstance(sequence, dict) else None
+    if not isinstance(prompts, list) or not prompts:
         return ["SEQUENCE.json: no prompts"]
+    if sequence.get("contract") != "COMMON.md" or not (folder / "COMMON.md").is_file():
+        errors.append("SEQUENCE.json: the preamble contract must resolve to COMMON.md")
     by_id = {}
     for entry in prompts:
-        pid = entry.get("id")
+        pid = entry.get("id") if isinstance(entry, dict) else None
         if type(pid) is not int or pid in by_id:
             errors.append(f"SEQUENCE.json: invalid or duplicate id {pid!r}")
+            continue
+        if not isinstance(entry.get("file"), str) or not re.fullmatch(rf"{pid:02d}_[a-z0-9_]+\.md", entry["file"]):
+            errors.append(f"SEQUENCE.json: file name must be {pid:02d}_slug.md")
+            continue
+        if not isinstance(entry.get("title"), str) or not entry["title"].strip():
+            errors.append(f"SEQUENCE.json: missing title for {entry['file']}")
             continue
         by_id[pid] = entry
     ids = sorted(by_id)
     if ids != list(range(1, len(ids) + 1)):
         errors.append("SEQUENCE.json: ids must be 1..N without gaps")
-    listed = set()
+    listed = {entry["file"] for entry in by_id.values()}
+    readme = folder / "README.md"
+    text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+    index, _, status = text.partition("## Status\n")
+    status = status.split("\n## ", 1)[0]
+    labels = set(re.findall(r"^\| \[(\d+)\]\(", index, re.M))
+    labels.update(re.findall(r"^\| (\d+) \|", status, re.M))
+    for label in sorted(labels - {f"{pid:02d}" for pid in ids}):
+        errors.append(f"README.md: stage {label} not in SEQUENCE.json")
+    wired = sequence.get("set") == "ess_wired_bench"
     for pid in ids:
         entry = by_id[pid]
-        name = entry.get("file", "")
-        listed.add(name)
+        name = entry["file"]
         label = f"{pid:02d}"
-        if not re.fullmatch(rf"{label}_[a-z0-9_]+\.md", name):
-            errors.append(f"{name}: file name must be {label}_slug.md")
         if entry.get("gate") not in GATES:
             errors.append(f"{name}: gate must be one of {GATES}")
-        deps = entry.get("depends_on", [])
-        if any(type(d) is not int or d not in by_id or d >= pid for d in deps):
-            errors.append(f"{name}: depends_on must name earlier prompts")
+        deps = entry.get("depends_on")
+        if (not isinstance(deps, list) or any(type(d) is not int or d not in by_id or d >= pid for d in deps)
+                or len(set(deps)) != len(deps)):
+            errors.append(f"{name}: depends_on must name distinct earlier prompts")
+            continue
+        errors.extend(check_index(index, status, entry, deps, wired=wired))
         path = folder / name
         if not path.is_file():
             errors.append(f"{name}: missing prompt file")
@@ -65,23 +114,18 @@ def check(folder: Path) -> list[str]:
         if not lines or lines[0] != f"# {label} {entry.get('title', '')}":
             errors.append(f"{name}: first line must be '# {label} {entry.get('title', '')}'")
         preamble = lines[1] if len(lines) > 1 else ""
-        if not preamble.startswith("Apply [COMMON.md](COMMON.md)."):
-            errors.append(f"{name}: second line must start with 'Apply [COMMON.md](COMMON.md).'")
-        gate = re.search(r"Gate: \*\*(G[0-3])\*\*\.", preamble)
-        if not gate or gate.group(1) != entry.get("gate"):
-            errors.append(f"{name}: preamble gate must be **{entry.get('gate')}**")
-        linked = sorted({int(m) for m in re.findall(r"\]\((\d\d)_[a-z0-9_]+\.md\)", preamble.split("Gate:")[0])})
-        if linked != sorted(deps):
-            errors.append(f"{name}: preamble prerequisite links {linked} differ from depends_on {sorted(deps)}")
-        if not deps and "Prerequisites: none." not in preamble:
-            errors.append(f"{name}: preamble must say 'Prerequisites: none.'")
+        prefix = "Apply [COMMON.md](COMMON.md). Prerequisites: "
+        suffix = f". Gate: **{entry.get('gate')}**."
+        required = ", ".join(prerequisite_link(by_id[d]) for d in deps) or "none"
+        if not re.fullmatch(re.escape(prefix) + required + re.escape(suffix), preamble):
+            errors.append(f"{name}: expected COMMON.md, prerequisite links for {deps} and gate {entry.get('gate')}")
         positions = []
         for heading in HEADINGS:
-            match = re.search(rf"^{re.escape(heading)}\s*$", text, re.M)
-            if not match:
-                errors.append(f"{name}: missing heading '{heading}'")
+            matches = list(re.finditer(rf"^{re.escape(heading)}\s*$", text, re.M))
+            if len(matches) != 1:
+                errors.append(f"{name}: expected one heading '{heading}', found {len(matches)}")
             else:
-                positions.append(match.start())
+                positions.append(matches[0].start())
         if positions != sorted(positions):
             errors.append(f"{name}: headings out of order")
         verify = text.split("## Verify and exit", 1)[-1].split("\n## ", 1)[0]
@@ -96,20 +140,6 @@ def check(folder: Path) -> list[str]:
     for path in folder.glob("[0-9][0-9]_*.md"):
         if path.name not in listed:
             errors.append(f"{path.name}: prompt file not in SEQUENCE.json")
-    readme = (folder / "README.md").read_text(encoding="utf-8") if (folder / "README.md").is_file() else ""
-    for pid in ids:
-        entry = by_id[pid]
-        label = f"{pid:02d}"
-        index_row = re.search(rf"^\| \[{label}\]\({re.escape(entry['file'])}\) \|(.*)$", readme, re.M)
-        if not index_row:
-            errors.append(f"README.md: index row for {label} missing or linking another file")
-        else:
-            cells = [c.strip() for c in index_row.group(1).split("|")]
-            gate_cell = cells[-2] if len(cells) >= 2 else ""
-            if gate_cell != entry["gate"]:
-                errors.append(f"README.md: index gate for {label} is {gate_cell!r}, expected {entry['gate']}")
-        if not re.search(rf"^\| {label} \| (Pending|Partial|Blocked|Complete) \|", readme, re.M):
-            errors.append(f"README.md: status row for {label} missing or with an unknown state")
     return errors
 
 

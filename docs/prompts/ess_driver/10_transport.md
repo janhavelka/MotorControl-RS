@@ -47,19 +47,26 @@ and the runner, bus owner, UART, capture and discovery app tests.
    through the existing owner. Keep minimal probes independent of identity.
    Indistinguishable replies cannot prove a unique responder.
 4. Review [moving link loss](../../backlog.md#L1083-L1112) offline. Compare
-   drive 4 continuing through 60.7 s of silence with L2 at 60 rpm.
-   Neither observation establishes general watchdog behavior. Keep the
+   [W1](../../reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md#L146)
+   (drive 4 reported 120 rpm after 60.7 s of silence) with
+   [L2b at 60 rpm](../../reports/2026-12-07_bus_faults.md#L133-L152).
+   Preserve the first L2 NOT RUN, L2b drive-reported FAIL and U1 harness
+   failure alongside the offline passes and restoration. Neither velocity
+   observation establishes general watchdog behavior. Keep the
    moving-reset restriction. [Stage 07](07_velocity.md) owns stop service
    and the wb18 F2 recovery boundary.
 
 ## Bench procedure
 
-With every drive stopped, run `bench_multi.py` D2 and D3 separately on the
-verified active tuple. Only investigate foreign settings with passive
+With every drive stopped, run `bench_multi.py --group D2` and `--group D3`
+separately on the verified active tuple. D2 should settle all five silent
+addresses including the last one. [Image A settled only four](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md#L219-L260).
+D3 should stop at address 3. Check interlock, recovery and restoration
+on both paths. Only investigate foreign settings with passive
 evidence, a non-changing request, explicit host restoration and known
 traffic bounds. Do not change motor settings. Check for new alarms and
 reconfirm the active route. Use simulation for intrusive faults. Keep the
-performed L2/L4/U1 results. L1/L3 cannot isolate RS485 on this fixture.
+performed L4 result. L1/L3 cannot isolate RS485 on this fixture.
 
 ## Error cases and negative tests
 

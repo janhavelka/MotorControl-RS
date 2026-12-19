@@ -35,10 +35,11 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
 ## Implement
 
 1. For slots 1–16 map the target pair, speed, ramps, reserved sixth word
-   and shared start speed. Test signed limits ±0x0FFFFFFF, order 0, whole
-   pair FC10 only, prior read, readback and restoration. For shared start
-   speed, function p. 77 gives ±180 rpm. Keep the 0–180 setter while
-   negative encoding remains unresolved. Preserve any mismatch without retry.
+   and shared start speed. Test the signed bounds ±0x0FFFFFFF offline.
+   Check order 0, whole-pair FC10, prior read, readback and restoration.
+   Function p. 77 gives ±180 rpm for shared start speed. Keep the 0–180
+   setter while negative encoding remains unresolved. Preserve any
+   mismatch without retry.
 2. Check three selector bits plus trigger for records 1–8, and two plus
    trigger and dead-man for 1–4. Use upper slots for storage and sentinel
    checks. Require `record_unreachable` where appropriate. Separate the
@@ -51,8 +52,13 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
 
 ## Bench procedure
 
-Use `pt-segments` P1, P2r, P11 and P9s as relevant controls on the promoted
-image. Compare the selected record, mode and state reread just before ON,
+Use `pt-segments` P1 and P2r as controls. P11 needs drive 1 and image
+level 21 or later. P9s uses all three members. Before repeating P9s, check
+the [serial returns](../../../scripts/bench_pt.py#L970-L989) against COMMON.
+They change profiles and select the next drive before session cleanup.
+Use historical evidence until same-drive restoration and later group
+readiness are proven. P3s checks P11 or P9s in the same session.
+Compare the selected record, mode and state reread just before ON,
 observed movement, first completion, arrival and later settling. Use drive
 4 Y0 timing for P7 where the speed effect is distinguishable. Present any
 timing interval that crosses the decision point as indeterminate.

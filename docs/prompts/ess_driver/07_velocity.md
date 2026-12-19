@@ -38,8 +38,10 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`
    independently owned stop. Verify per-member PV snapshots and ±3000 rpm
    storage separately from permitted run speeds and selector reachability.
 2. Review J4 precedence and limits, PV2 live selection, PV3 second edge
-   and PV5 mixed mode. The unrun cases need safe ownership of every output
-   and possible start. Never turn a stub into a pass.
+   and PV5 mixed mode. J4, PV2 and PV5 are `not-run` entries in
+   [the runner](../../../scripts/bench_velocity.py#L93-L116). PV3 leaves
+   the second edge after disarm untested. The missing cases need safe
+   ownership of every output and possible start.
 3. Examine the measured velocity cells by sign, speed, duration, subdivision,
    ramp and stop. Keep one-shot opt-in and defaults until evidence justifies
    a table change. The camera aliased at 3000 rpm.
@@ -54,8 +56,10 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`
    service the stop. Extend [the late-poll test](../../../test/velocity_app_test.cpp#L616-L658)
    for [wb18 F2](../../backlog.md#L1118-L1119) offline. For normal and direct
    stops, make recovery ready 1 µs before, exactly at and 1 µs after its
-   deadline. Hold other conditions valid. Distinguish the recovery deadline
-   from `stopDueUs` and the overall operation deadline.
+   deadline. Supply a quiet, fully drained bus at each exact service time.
+   Check [the owner's expiry comparison](../../../examples/common/RtuBusOwner.cpp#L356-L373).
+   Distinguish the recovery deadline from `stopDueUs` and the overall
+   operation deadline.
 
 ## Bench procedure
 
@@ -84,9 +88,9 @@ reply. Require a fresh checked read after unknown execution before reuse.
 **Checks.** Run velocity, input-start, group and harness tests. Verify both
 effective ramp words, end reason and restored state.
 
-**Acceptance.** Show setup and restoration without a start. In F2 only
-recovery before expiry permits the unsent stop to proceed once. If recovery
-expires, verify no stop TX and retained `needsStop`. Preserve the poll failure,
+**Acceptance.** Show setup and restoration without a start. In F2 expect
+`RECOVERED` at −1 µs and one stop write. At equality and at +1 µs expect
+`EXPIRED`, no stop TX and retained `needsStop`. Preserve the poll failure,
 stop execution and observation separately. No replay. Each transition has
 a result or specific evidence limit. No hidden second pulse, tolerance
 change or inferred first-start success.

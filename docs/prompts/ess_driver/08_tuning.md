@@ -51,13 +51,20 @@ Trace `ControlSettings.cpp`, `DriverSettings.cpp`, `Tuning.cpp`,
 4. Assess scaling, activation timing and persistence of ordinary position
    start speed `0x0020` (function p. 70) separately from shared PT/PV start
    speeds `0x0130–0x013F`. Check loss of move readiness after a possible
-   write. Require renewed qualification of the start-speed relation before
-   the next position move. Restore the word through its own setter.
-   Profile restoration covers only `0x0021/5`.
+   write. Trace [submitPositionStartSpeed](../../../examples/probe_cli/ProbeApp.h#L681-L716)
+   for passive inputs and for the wired fixture with four current CONFIGURE
+   records and no active limit, stop or control input. Restore the word
+   through its own setter. Profile restoration covers only `0x0021/5`.
+   Before moving again require a fresh profile read and an independently
+   qualified `RAW_WORD MIN_RPM` relation for this drive and configuration.
+   The harness passing the raw word twice proves no conversion. Selected-axis
+   qualification cannot supply the relation to a group.
 
 ## Bench procedure
 
-Use `control-tuning` for already admitted candidates. Record fresh control,
+Use `control-tuning` for already admitted candidates. It has no `0x0020`
+case. Check the ordinary setter separately and retain the effect gap if
+the speed relation cannot be established. Record fresh control,
 one isolated change, checked readback, applicable bounded effect check and
 exact restoration before the next change. Use existing arrival and lock
 observations to choose discriminating comparisons. Do not repeat T12 or

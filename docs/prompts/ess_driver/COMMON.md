@@ -54,17 +54,24 @@ queue are active. See the [decision record](../../archive/prompts/ess_wired_benc
    shared 24 V, normally 115200 8N1, belong to this bench. Check the
    [baseline](../../reports/wired_bench_baseline.json) with fresh reads.
    Investigate drift before writing. Never use this bench for Lichuan.
-2. Before any flash or reset verify all three stopped with no input
-   function 7–17 assigned. For a silent drive the D19 exception requires a
-   checked stopped, alarm-free, no-7–17 read in this session and no subsequent
-   write reaching it. Otherwise do not flash. Record commit and image SHA-256.
+2. Before any flash or controller reset, check all three for RUNNING clear,
+   zero speed, no alarm and no input function 7–17 assigned. Use the
+   [before-flash check](../../../scripts/bench_records.py#L1019-L1057).
+   It requires three readable drives. The separate D19 flash exception
+   for one silent drive requires a recorded check in this session meeting
+   those conditions and no subsequent write reaching it. Otherwise do not
+   flash. Record commit and image SHA-256.
 3. For each run record exact commands, drive and terminal mapping, every
    intended write and its prior value, travel/speed/time bounds, end condition,
    abort criteria, independent stop and restoration commands, and expected
    evidence before TX. Start with a read-only check and verify stop readiness
    before motion. Use fresh per-drive snapshots from each restore route.
-   Restore home, velocity, JOG and profile words before switching drives or
-   flashing. Pin the source read for exact restores. For communication or
+   Pin the source read for exact restores. Restore and verify every changed
+   home, velocity, JOG and profile word on the same drive before changing
+   selection, resetting or flashing. Test this offline first, including
+   aborts, group members and any return moves the harness issues. A later
+   snapshot of a changed profile cannot replace the original. If the route
+   cannot do this, fix it or exclude the affected cases. For communication or
    persistent changes prove the route back first, including the saved state.
 4. X0–X3 are shared in order across all three drives by `mosfet1`, `relay2`,
    `relay1`, `mosfet2`. Only drive 4 Y0 reaches `aux1`, inverted. Check
@@ -100,13 +107,14 @@ original wired IDs, JSONL, image, baseline, traces and results. Run
 Report polling intervals and clock limits. Camera and filtered edges have
 finite resolution. Never infer synchronized motion from host send times.
 
-For a new or changed public procedure, use the existing
+For a new or changed installed library procedure, use the existing
 [consumer](../../../test/installed_consumer/main.cpp) to show a terminal
 success and a relevant failure through public headers. Supply time and
 matching replies, check both the event status and retained outcome, and
 verify no replay after uncertain writes. Quick verification runs the
 staged-source and installed clients under C++11 and C++17. Keep variant
-tests in the native suites and result copying and release in the owner.
+tests in the native suites. Test application-only exports, result copying
+and release in the owner. Keep example headers out of package clients.
 
 Run focused tests, `python scripts/check_promptset.py` and
 `python scripts/check_repository.py`. For implementation changes run
@@ -117,7 +125,9 @@ exact-commit CI rules in AGENTS. No tag or release by default.
 Write a dated report under `docs/reports/` for each assignment. Update the
 [status table](README.md#status), guides, coverage, backlog and roadmap.
 From stage 02 onward, update the [stage 01 map and companion](01_coverage.md)
-for affected variants and repeat their joint validation. Record new evidence
+for affected variants and repeat joint validation against the expected
+keys. If those checks are still blocked, preserve individual records for
+reconciliation and withhold aggregate credit. Record new evidence
 against the exact step and image. Preserve old verdicts and explain changes.
 Separate software status from PASS, FAIL, NOT RUN, BLOCKED or indeterminate
 for each evidence level. Name the case, revision, fixture, limits, proof,

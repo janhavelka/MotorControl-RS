@@ -74,7 +74,11 @@ Do not infer standstill from OFF alone.
 **Checks.** Run I/O, terminal qualification, input-start and limit harness
 tests. Reuse the [19/20 ms trigger checks](../../../test/input_start_app_test.cpp#L604-L637)
 and [limit refusals](../../../test/input_start_app_test.cpp#L530-L534).
-Verify no TX or port change on denied paths as applicable.
+The enabled setting alone does not reproduce S5. Test each overtravel
+flag (motion bit 5 or 6) on a stationary, homed baseline and separately
+after arming in [the observer](../../../test/input_start_test.cpp).
+Distinguish baseline rejection from a later drive fault. Verify no start
+TX or ON on denied paths.
 
 **Acceptance.** Give each terminal interaction an effect, refusal or
 unresolved result. Report timing bounds separately from fixture margins.

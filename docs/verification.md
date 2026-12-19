@@ -133,7 +133,9 @@ compilation and consumers but does not render API documentation.
 
 Run `python scripts/check_promptset.py` for the active ESS sequence and
 `python test/promptset_check_test.py` for validator regressions and both
-the current and archived wired sets. CTest runs both checks.
+the current and archived wired sets. The tests compare the reviewed ESS
+findings with the assignment index and check the historical gap owners
+against the ledger and current stage links. CTest runs both checks.
 
 ## First release tag
 

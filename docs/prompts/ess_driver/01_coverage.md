@@ -23,9 +23,12 @@ Record both revisions and the installed API each caller would need.
 
 Reproduce [A02](audit.md#confirmed-corrections) with the [November map](../../reports/2026-11-26_wired_bench_20_case_map.json)
 before changing the checker. Compare keys against the [625-row snapshot](../../reports/2026-11-26_wired_bench_20_coverage_matrix.md).
-The 626th row, `HomingMethod.METHOD_18`, inherited a D15 exclusion.
-Keep [its later trial](../../reports/2026-12-01_standalone_05_homing.md)
-on its own image. Compare wired 21, the four December owner sessions,
+The only added key, `home_parameters:HomingMethod.METHOD_18`, brings
+the total to 626. Its inherited D15 exclusion belongs to November.
+Keep the [December trials](../../reports/2026-12-01_standalone_05_homing.md)
+separate. H11 on experimental image X included indeterminate guard stops
+and a failed session. H1 on production image P passed on drive 1.
+Compare wired 21, the December owner sessions and bus faults,
 the [15 December follow-up](../../reports/2026-12-15_existing_bench_leftovers.md)
 and both camera reports. Verify original PDF pages for disputed claims.
 For example, the method 35 Y0 pulse and successful PV6 repeats coexist
@@ -48,11 +51,11 @@ and `InputStartApp.h` in the reference application.
    host routes and helpers separately. Explain differences from the
    [reviewed inventory](audit.md#findings-retained-with-narrower-scope)
    of 221 records, 135 choices, 57 operations and 15 host routes.
-2. Cross-reference probe, identity, configuration and state blocks against
-   [read tests](../../../test/reads_test.cpp). For units and motion, check
-   [wrapped angles](../../../test/axis_test.cpp), the [radian approximation](../../axis_contract.md#L247-L258),
+2. Map `prepareProbe` and `checkProbe` to the [discovery tests](../../../test/discovery_test.cpp).
+   Map identity, configuration and state blocks to the [read tests](../../../test/reads_test.cpp).
+   Check [wrapped angles](../../../test/axis_test.cpp), the [radian approximation](../../axis_contract.md#L247-L258),
    [native relative moves](../../../test/position_test.cpp) without an origin
-   and [setup policies](../../../test/position_command_test.cpp#L146-L198)
+   and [setup policies](../../../test/position_command_test.cpp)
    `WRITE_ALL`, `VERIFY_AND_UPDATE` and `USE_STORED`. Check subdivision
    units, word order and signed encoding before interpreting feedback.
    Distinguish typed parameter reads, no-start JOG setup and exact restores
@@ -60,12 +63,20 @@ and `InputStartApp.h` in the reference application.
    external trigger and observation. Record which checks only the example
    performs. Classify each variant as implemented, partial, unresolved
    or unsupported independently of the bench result.
-3. Generate a new dated map and matrix. Use a companion table for variants,
-   observations or dispositions the map cannot express. Extend the existing
-   checks to validate both together. Link each credited observation to the
-   procedure, variant, case and step, evidence level, date, drive, firmware,
-   image and report or raw record. Share evidence only across explicitly
-   listed observations. Keep history and current results separate.
+3. Record the expected keys from the inventory and the additional variants
+   identified in step 1 before assigning results. Reconcile changes to that
+   list. Generate a new dated map, companion table and matrix. Extend the
+   existing checker to validate the map and companion together against the
+   expected keys. Each variant needs an explicit case or a current exclusion
+   with a reason. An operation default cannot confer a verdict or exclude
+   a new choice. Reject a case and an exclusion for the same observation
+   on the same drive, image and evidence level.
+   Link each observation to the procedure, variant, case and step, evidence
+   level, date, drive, firmware, image and report or raw record. Share a
+   case only across explicitly listed observations. Keep history separate
+   from the target image. Preserve multiple trials and verdicts by level.
+   Use the companion for indeterminate results and for refused variants
+   within implemented operations, which the November schema cannot express.
 4. Classify each open row as runnable, needing a small harness or API change,
    deferred for external evidence, or owned by the consumer. Name one owner,
    the missing fact and what would resolve it. Preserve old IDs. Correct
@@ -91,30 +102,38 @@ None: gate G0. Validate plans offline. Label planned cases unexecuted.
 
 ## Error cases and negative tests
 
-Add failing fixtures for unknown keys, missing choices or routes, omitted
-variants, stale cases or exclusions, wrong images and substitution of B08v
-for B08. Reject an inherited PASS, an ACK or a refusal used as effect
-evidence. A routine `read_state` must not credit all 12 decoder choices.
-Use `AlarmCode.OVERVOLTAGE` as the regression and keep synthetic decoder
-coverage separate. Check valid shared evidence, unreachable selectors,
-explicit exclusions, retained failures and indeterminate outcomes too.
+Add failing fixtures for unknown or duplicate keys, a missing companion,
+a field-only map, a variant omitted from both files, stale cases or
+exclusions and B08v substituted for B08. Change the step, level, drive,
+firmware, image or record independently and require rejection.
+
+Use `read_state:AlarmCode.OVERVOLTAGE` for two regressions. A routine K1
+read cannot credit activation of all 12 choices. Adding an exclusion to
+that choice must not leave the inherited K1 PASS alongside it. Keep
+synthetic decoding separate. Test valid shared evidence and unreachable
+selectors. An ACK or a refusal cannot prove an effect. A roll-up must
+preserve failures and must not turn a mix of passes, refusals or missing
+observations into a hardware PASS.
 
 ## Verify and exit
 
 **Checks.** Run the inventory checker, `python scripts/generate_ess_registers.py --check`
-and `python scripts/coverage_matrix.py --cases MAP --strict --json JSON --markdown MD`
-using the new dated paths. Include the companion validation and record
-the exact command. Run the two named test files.
+and both named test files. Extend
+`python scripts/coverage_matrix.py --cases MAP --strict --json JSON --markdown MD`
+to include the companion and expected keys. Run and record the complete
+command with the new dated paths.
 
-**Acceptance.** Strict validation fails on any unmapped field, choice,
-route or required variant. Every open case has an owner and a reproducible
-procedure or exclusion. Reconcile counts and keys against both the November
-snapshot and the reviewed inventory. Stage 12 can repeat the check on its
-own images without inheriting historical credit.
+**Acceptance.** Strict validation of the map and companion fails on any
+unmapped field, choice, route or required variant. Each open case has a
+current owner and a reproducible procedure or exclusion. Reconcile counts
+and keys against the November snapshot and the reviewed inventory.
+Stage 12 can repeat the check on its own images without inheriting
+historical credit.
 
 **Blockers.** Record inaccessible logs or ambiguous evidence without guessing.
 
 ## Documentation
 
-Publish the crosswalk, map, companion and matrix in the stage report. Link it from the
-[backlog](../../backlog.md), inventory guide and status table.
+Publish the expected keys, crosswalk, map, companion and matrix in the
+stage report. Link it from the [backlog](../../backlog.md), inventory
+guide and status table.

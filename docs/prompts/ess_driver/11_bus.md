@@ -19,8 +19,10 @@ Keep wired case IDs distinct from old multi-drive stage numbers.
 
 [Wired 19](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md)
 and [G3 settling](../../reports/2026-12-14_group_stop_settling.md) cover
-independent staging and stop observations. Compare [camera G1/B1](../../reports/2026-12-16_camera_campaign_2.md)
-and B1p late samples. [Broadcast acceptance](../../reports/2026-11-13_multi_drive_01_broadcast_acceptance.md)
+independent staging and stop observations. In the [camera runs](../../reports/2026-12-16_camera_campaign_2.md)
+G1 passed. B1 passed controller timing but failed the drive 4 endpoint
+after R2. Keep the [B1p spacing result](../../reports/2026-12-15_existing_bench_leftovers.md#b1p-20-ms-polling-with-three-members-is-not-achievable)
+indeterminate. [Broadcast acceptance](../../reports/2026-11-13_multi_drive_01_broadcast_acceptance.md)
 remains NO-GO. Four of 113 effects were missed, including a stop.
 
 ## Files and interfaces
@@ -44,10 +46,13 @@ reconciliation, `InputStartApp.h`, `group_app_test.cpp`,
 
 ## Bench procedure
 
-Use `bench_multi.py --group MOTION` G1/G2/G3/G4/R1 as applicable, with
-the required image and run options. Compare independent unicast requests
-with `input-start-shared` B1. Retain each first and last state sample, TX
-spread, trigger, observed arrival and post-stop settling. Compare one failed
+Use `bench_multi.py --group MOTION` with explicit `--cases` and the
+required image and run options. Run R1 separately from G1–G4 unless the
+group's original profiles are verified restored before R1 takes its own
+snapshots. Check start-speed readiness again before the next group or B1.
+Compare independent unicast requests with `input-start-shared` B1.
+Retain each first and last state sample, TX spread, trigger, observed
+arrival and post-stop settling. Compare one failed
 member with healthy peers offline. The measured three-drive 20 ms polling
 request was unsustainable. Report achieved intervals and missing samples.
 
@@ -60,13 +65,24 @@ a silent member, stale mode, partial staging, input already active, late
 state, stop during setup and one failed stop. Never infer every member
 stopped from a group response.
 
+Test [settling](../../../scripts/bench_multi.py#L570-L610) offline before
+wired 19 G3 or the [K1 soak](12_qualification.md). After a stop or completed
+plan, require two consecutive samples per member with RUNNING clear, zero speed
+and position stable within one count. Reproduce drift from 900 to 902
+with speed zero, and timeout with only one sample per member. Both must
+fail even if the last samples appear stationary. A refused initial plan
+or unconfirmed stop must prevent a resume or return move. Retain the
+failed evidence and the independent stop path. Keep K-01 unchanged.
+
 ## Verify and exit
 
 **Checks.** Run group, input-start, discovery and multi-drive harness tests.
 Verify independent results, restoration and no unsafe retry.
 
-**Acceptance.** Give each member an outcome and evidence interval. Compare
-sampled and camera spread separately. No synchronized-start claim.
+**Acceptance.** Give each member an outcome and evidence interval. Prove
+that a refused initial plan, uncertain stop or failed settling prevents
+a resume or return move. Compare sampled and camera spread separately.
+No synchronized-start claim.
 
 **Blockers.** Broadcast investigation 07 and wired 19 B1–B5/K1 remain
 deferred. Multi-drive 03 stays inapplicable. These are distinct from

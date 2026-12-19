@@ -21,8 +21,10 @@ function pp. 8, 13–16, 25, 30 and 68–71, and Modbus Application Protocol
 
 Keep HW-01, Q04, Q05 and HW-14 separate. The [camera](../../reports/2026-12-16_camera_campaign_2.md)
 confirmed physical overshoot after normal stop, creep during R2 and a later
-8–10 count absolute offset. In F3 a direct input stopped creep. Neither result
-identifies the internal cause. Recheck [N05](../../reports/2026-11-29_standalone_03_n05_evidence.md)
+8–10 count absolute offset. Wired 16 left F3 unrun. In the [15 December
+rerun](../../reports/2026-12-15_existing_bench_leftovers.md) X3 function 6
+cleared RUNNING and position held before the separate `stop fast`.
+The internal cause remains open. Recheck [N05](../../reports/2026-11-29_standalone_03_n05_evidence.md)
 and [settling](../../reports/2026-12-14_group_stop_settling.md).
 
 ## Files and interfaces
@@ -73,9 +75,13 @@ record the gap. A raw round trip alone cannot prove target interpretation.
 Exercise stale arrival, lost stop reply, stopped original, busy bus, partial
 staging and contradictory speed. A late reply cannot satisfy a new move.
 A drive that remains RUNNING cannot supply a new trusted reference.
-Inject a pair restore mismatch and lost reply offline. Require failed
-cleanup on mismatch and unknown execution without replay on lost ACK.
-Keep D22 order-1 typed writes refused before TX.
+Inject a pair restore mismatch and lost reply offline through an admitted
+owner route. Require failed cleanup on mismatch and unknown execution
+without replay on lost ACK. A five-word profile restore cannot prove a
+pair-only route. Keep [missing pair checks](../../backlog.md#L484-L490)
+open if that route is unavailable. Keep D22 order-1 typed writes refused
+before TX. Recheck the reported `invalid` versus `unsupported` discrepancy
+at each public entry point, including [candidate staging](../../../test/motion_profile_app_test.cpp).
 
 ## Verify and exit
 
