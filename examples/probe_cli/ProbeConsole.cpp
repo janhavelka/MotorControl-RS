@@ -679,8 +679,8 @@ HelpText helpText(const Entry& entry, const Host& host) {
         if (host.inspectHomeQualification && reads && motion && setter)
             text.syntax = "home methods | home qualification | home read [address] | home auxiliary <0..11> | home method search_native return_native ramp_native zero|OFFSET [address]";
         if (host.qualification && host.inspectHomeQualification && reads && motion && setter) {
-            text.syntax = "home methods | home qualification | home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] [reference] [offset] | home qualification revoke | home read [address] | home restore SNAPSHOT_ID|inspect | home auxiliary <0..11> | home method search_native return_native ramp_native zero|OFFSET [address]";
-            text.description = "Read homing parameters, state qualification facts, select auxiliary configuration, list methods or request qualified homing.";
+            text.syntax = "home methods | home qualification | home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] [reference] [offset] [soft-limits] | home qualification revoke | home read [address] | home restore SNAPSHOT_ID|inspect | home auxiliary <0..11> | home method search_native return_native ramp_native zero|OFFSET [address]";
+            text.description = "Read parameters, select auxiliary, list methods or home. Install requires zero-offset even with offset. soft-limits requires reference.";
         }
     } else if (entry.command == Command::VELOCITY) {
         const bool motion = host.startVelocity && host.snapshot && host.axis;

@@ -49,7 +49,10 @@ class Coverage(unittest.TestCase):
         # Wired bench 16: the named position-limits install calls its public API.
         self.assertEqual(routes["position-limits"]["api"], "installPositionLimits")
         self.rejected(lambda value: next(row for row in value["host_routes"] if row["wire_command"] == "position-limits").update(api="velocityLimits"))
-        self.assertEqual(routes["home-qualification-install"]["api"], "installHomeQualification")
+        home = routes["home-qualification-install"]
+        self.assertEqual(home["api"], "installHomeQualification")
+        self.assertEqual(home["facts"], ["mechanics", "rates", "ramp", "zero-offset", "auxiliary",
+                                         "inputs", "index", "reference", "offset", "soft-limits"])
         self.assertEqual(routes["io-qualification-install"]["api"], "installIoQualification")
         self.assertEqual(routes["io-qualification-inspect"]["api"], "copyIoQualification")
         self.rejected(lambda value: next(row for row in value["host_routes"] if row["wire_command"] == "io-qualification-install")["facts"].append("all"))

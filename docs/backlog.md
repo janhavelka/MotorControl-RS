@@ -727,14 +727,14 @@ calibrated-torque measurement exists.
   Wired bench 15 T7 found that the brake edge does not track the lock time
   `0x0107`. Handed to wired bench 16, which did not run it; no later session
   did. Owner: this backlog.
-- [x] Observe `home 35` completion from an already-homed state. The drive
-  clears HOMED for about 13 ms only (Y0 function 3 showed a 12.7 ms off
-  pulse), so serial sampling cannot see the new completion (wired bench 06
-  O7, [report](reports/2026-11-19_wired_bench_06_outputs.md)). Done 15 December
-  2026 (O7h, drive 4, two runs of five homes): Y0 off pulse 12.70-12.74 ms in
-  every home, HOMED set and stationary at 0 after each; the serial terminal is
-  `observation_limit`, so Y0 is the completion witness
-  ([report](reports/2026-12-15_existing_bench_leftovers.md)).
+- [x] Observe the `home 35` Y0 output from an already-homed state. See
+  [wired bench 06 O7](reports/2026-11-19_wired_bench_06_outputs.md) and
+  [O7h](reports/2026-12-15_existing_bench_leftovers.md). After the first
+  session failed its restoration check, the rerun on drive 4 recorded a
+  12.70–12.73 ms off pulse in each of five homes. Final state was HOMED
+  and stationary at 0. Serial observation ended at `observation_limit`.
+  The HOMED bit duration and serial renewal remain open in
+  [stage 04](prompts/ess_driver/04_homing.md).
 - [x] Declare the fixture wiring at boot ([wired bench 02](archive/prompts/ess_wired_bench/02_fixture_wiring_declarations.md)).
   Implementation: done. A validated board table (`BoardPins.h`, menuconfig)
   applies at boot, after `useaddr` and to new group members, with visible
@@ -902,9 +902,9 @@ calibrated-torque measurement exists.
   travel equivalence and the repeatability of homing methods 33 and 34 (within
   0.66 degrees) are measured by the camera (15 December 2026). Direct-positioning
   negative targets and signed feedback are bench-verified on firmware `0x0029`
-  (3 November 2026); stored segment targets stay open above, and home offsets
-  are measured only for method 35 with auxiliary 6 at order 0 (wired bench 10).
-  Linear travel needs an actual configured mechanism.
+  (3 November 2026). For signed stored targets see [wired 21](reports/2026-12-10_wired_bench_21_signed_records.md).
+  Home offsets have order-0 evidence for method 35 with auxiliary 6 and
+  [method 20](reports/2026-11-19_wired_bench_12_switch_homing.md). Linear travel needs a mechanism.
 - [ ] Qualify switch homing on actual fixtures, dynamic stop latency and external
   input/output activation/precedence. Methods 33/34/35 and stop during a search
   have free-shaft evidence from 2 November. This does not qualify switch methods

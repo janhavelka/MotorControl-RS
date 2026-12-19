@@ -1174,12 +1174,13 @@ Missing facts leave the operation refused with `qualification_required`.
 | --- | --- | --- |
 | `home qualification install METHOD SEARCH RETURN RAMP` | `mechanics` | Method trajectory, direction and travel suit this installation |
 | | `rates`, `ramp` | The exact native search/return and ramp words |
-| | `zero-offset` | Zero offset is the intended reference offset |
-| | `auxiliary` | The stored auxiliary choice is the active policy: 7, or 6 with `offset`, for method 35; any of 0-11 for a moving method (wired bench 12) |
+| | `zero-offset` | Qualifies zero offset. Required on every install, even with `offset`. The home request selects the actual value. |
+| | `auxiliary` | The stored choice is active. Method 35 admits 7 with zero or 6 with `offset`. Moving methods admit 0–11. All choices except 7 require order 0 even at zero offset. |
 | | `inputs` | Terminal assignments and levels suit this method |
 | | `index` | Internal Z is usable; required only by methods 1-14, 33, 34, refused elsewhere |
-| | `reference` | Optional: homing zero maps to command coordinates. Without it no reference is published |
-| | `offset` | Optional: the measured offset encoding and the stored choice's end coordinate hold for this drive (wired bench 10; every implemented method since wired bench 12). Needs `read config` with a known word order. Without it a nonzero offset is `unresolved` |
+| | `reference` | The homing coordinate maps to command coordinates. Required to publish a reference. |
+| | `offset` | Qualifies the measured encoding and end coordinate. Requires a known word order in `read config`. Needed for a stored or requested nonzero offset and for method 35 with auxiliary 6. Nonzero requests require order 0. |
+| | `soft-limits` | Optional for every implemented method with `reference`. Only a published reference from method 35 or a moving method with auxiliary 7 can qualify the [enable route](#limit-inputs-and-soft-limits-wired-bench-11). |
 | `velocity qualification install` | `rpm`, `ramp`, `inputs` | Native signed rpm, the stored ramp words, serial inputs permit motion |
 | | `negative` | Optional: two's-complement negative speed. Without it negative speeds are refused |
 | | `ramp-time` | Optional: each ramp word is the ms from standstill to the commanded speed (camera, 16 December 2026). Needed by `velocity ... accel` ([acceleration ramp](ess_velocity.md#acceleration-ramp)) |
@@ -1193,7 +1194,7 @@ with `result` `done` on success. A refusal is named:
 | --- | --- | --- |
 | `missing_fact`, `unknown_fact`, `duplicate_fact`, `fact_not_applicable` | `fact` | The offending fact, or `unprintable` for an unsafe token |
 | `reads_required` | `read_first` | Run this command first: `read config`, `read state`, `home read`, `velocity read` or `motion-profile read` |
-| `stored_auxiliary_differs` | | Home needs stored auxiliary 7 (or 6 with the `offset` fact), which it never writes; use `home auxiliary 7`, then read again |
+| `stored_auxiliary_differs` | | Stored choice outside 0–11, or method 35 without choice 7 or qualified choice 6. Home never writes the auxiliary. After a separate change, read again. |
 | `stated_offset_required` | | A stored nonzero offset needs the `offset` fact, so that each home states the offset it stages instead of silently erasing it (replaced `stored_offset_nonzero` in wired bench 10) |
 | `stored_ramp_out_of_range`, `stored_word_differs` | | The velocity ramp words exceed 2000, or the start-speed word differs from the fresh profile read |
 | `drive_not_ready` | `read_first` | Fresh state shows an alarm, motion or release |
@@ -1202,7 +1203,7 @@ with `result` `done` on success. A refusal is named:
 | `limit_input_active` | `read_first`, `terminal` | A limit the method does not use is active (method 35 does not move and accepts it) |
 | `trigger_input_active` | `read_first`, `terminal` | A motion trigger input (functions 7-13) is active |
 | `trigger_input_wired` | `terminal` | A motion trigger input is not stated `unconnected`; nothing may drive it during a home. Reassign it or state the wiring |
-| `word_order_unsupported` | | The stored word order is not 0 or 1; offsets and every auxiliary except 7 need it. A re-read returns the same value |
+| `word_order_unsupported` | | The stored order is unknown. The `offset` fact and every auxiliary except 7 require a known order. Order 1 is known but cannot be used for a nonzero offset or a choice other than 7. |
 | `input_polarity_unknown` | | The stored input polarity has bits outside X0-X3. A re-read returns the same value |
 | `axis_conflict`, `busy` | | Unresolved motion needs a checked stop, or work is still running; `alarm-clear` is admitted against the historical conflict only on the selected axis, only when an uncertain finite move is among the conflict's causes (a failed stop alone is not), with fresh reads after the conflict began showing alarm 5, motion word 28 (RUNNING, ALARM, RELEASED, no other bit), speed 0 and the same position in two consecutive feedback samples (wired bench 15, 16 G1; narrowed after wired bench 20 F1) |
 
@@ -1769,10 +1770,9 @@ home METHOD SEARCH RETURN RAMP zero|OFFSET [address]
   `home methods` reports `offset` `zero_or_measured_encoding`, `auxiliary` 7
   (the 1.0.0 integer: method 35, zero offset), `auxiliary_choices` `[0..11]`
   and `auxiliary_method_35` `[7,6]`.
-- `home qualification install` accepts the `offset` fact for every implemented
-  method (wired bench 12) and `soft-limits` for every implemented method; the
-  application keeps `soft-limits` for the enable route only from method 35 or a
-  moving method with stored auxiliary 7.
+- `home qualification install` requires `zero-offset` even when `offset`
+  is supplied. Every implemented method accepts `offset` and can also state
+  `soft-limits` with `reference`.
 - `caps` reports `limit_pair_writes` true, `limit_pair_word_order` 0 and
   `home_offset` `order_0_method_35_auxiliary_6_moving_any_auxiliary`. Since
   wired bench 13 it reports `segment_pulse_writes` true, `segment_pulse_claim`
@@ -1796,13 +1796,14 @@ Added by [wired bench 11](reports/2026-11-19_wired_bench_11_limits.md) (19 Novem
 firmware `0x0029`).
 
 ```text
-home qualification install 35 SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs reference soft-limits
+home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] reference [offset] soft-limits
 driver set soft-limit 1|0 [address]
 ```
 
-- `soft-limits` is an optional home fact for method 35 only (else
-  `fact_not_applicable`) and needs `reference` (else `missing_fact` naming
-  `reference`). The home admitted under it may bind the drive's soft limits.
+- Every implemented method accepts `soft-limits` with `reference`. Omitting
+  `reference` returns `missing_fact` naming `reference`. The owner retains
+  the fact only after a published reference from method 35 or a moving
+  method with auxiliary 7 ([wired bench 12 H13](reports/2026-11-19_wired_bench_12_switch_homing.md)).
 - `driver set soft-limit 1` (the enable route) derives its prerequisites from
   that home's published reference (same binding and generation), a checked
   `driver read` of both pairs after the home decoded at order 0, and the

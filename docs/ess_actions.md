@@ -26,9 +26,15 @@ as the native ESS preparations, including `prepareNormalStop` and
 
 These are status reports, not independent measurements of winding current,
 shaft standstill or stopping latency. Already-matching flags do not establish
-that the action caused a transition. Alarm clear does not reset faults for which
-the hardware manual requires power cycling. Enable does not override an
-assigned external release input: on drive 4 (`0x4EEA`/`0x0029`, wired bench 07
+that the action caused a transition. Hardware manual p12 lists a power cycle
+for Err5. On the tested ESS23-RS20 revision (`0x4EEA`/`0x0029`), `alarm-clear`
+cleared alarm 5 on [drives 2 and 4](reports/2026-11-19_wired_bench_16_alarms_and_failures.md)
+and later on [drive 1](reports/2026-12-04_owner_session.md#a2-drive-1).
+Check the alarm word and ALARM bit in a fresh `0x0006/2` reply after the ACK.
+This result gives no reset guarantee for other faults or firmware.
+
+Enable does not override an assigned external release input. On drive 4
+(`0x4EEA`/`0x0029`, wired bench 07
 R3) an acknowledged enable left the drive released for as long as X3 = 4 was
 active, and the drive re-enabled by itself at the first sample after the input
 went inactive. The standalone application therefore refuses `enable` before TX
@@ -64,26 +70,30 @@ acknowledged start.
 
 ## Standalone enable wait
 
-The standalone application holds each address for the post-enable wait (1 s
-by default) from the first service that sees accepted enable or alarm-clear bytes. This is the existing host
-policy for HW-15, not a documented drive-ready signal. Alarm clear joined it
-in wired bench 16 (A3, drive 4, `0x4EEA`/`0x0029`, 19 November 2026): the
-drive re-enables itself on `alarm-clear`, and a start acknowledged 0.59 s
-after the clear's acknowledgement was ignored three times (no RUNNING, no
-position change, motion word 0), while starts at 0.91, 1.15 and 1.40 s were
-acted on. The 1 s window keeps about 0.1 s over the latest ignored-start
-bound; it is one drive's measurement, not a family bound. The wait starts at
-the first service that sees the accepted TX of the enable or alarm-clear write,
-not at its acknowledgement or its observed completion, so it covers the whole
-reply and observation. Possible or incomplete writes also hold
-the address; a lost ACK remains UNKNOWN. A cancelled enable with no accepted
-bytes leaves any earlier wait unchanged.
+The standalone application holds each address for 1 s by default. The timer
+starts at the first service that sees accepted enable or alarm-clear bytes.
+It does not wait for a reply or completion. Possible or incomplete writes also hold
+the address. A lost ACK leaves execution UNKNOWN. Cancelling before the first
+accepted byte leaves any earlier wait unchanged.
+
+The wait is host policy. Two measurements use different timing points.
+
+- Wired bench 16 A3 on drive 4 (`0x4EEA`/`0x0029`) measured from alarm-clear ACK
+  to start ACK. The drive re-enabled itself but ignored three starts at 0.59 s
+  (no RUNNING, no position change, motion word 0). Starts at 0.91, 1.15 and
+  1.40 s took effect.
+- [E1S](reports/2026-12-15_existing_bench_leftovers.md) used the 200 ms
+  measurement image and timed from enable ACK to the relative position input
+  trigger. After release, drives 2 and 4 ignored starts through 588 and
+  581 ms respectively. The earliest observed starts were at 676 and 680 ms.
+  When already enabled, both drives started at every tested delay, down to
+  368 and 369 ms respectively. These trials did not measure home or velocity.
 
 The App keeps one fixed slot for each unicast address 1..247 on its bus. Each
 slot retains the original target/binding, host tuple/generation, operation ID,
 time and settled write evidence. There is no active-slot eviction. Only a new
-transmitted enable to the same address replaces that slot and starts a later
-wait. Other addresses keep their own times. Ordinary action results remain
+transmitted enable or alarm clear to the same address replaces that slot and
+starts a later wait. Other addresses keep their own times. Ordinary action results remain
 independent and may be released without erasing the wait.
 
 Selection, group clear/redeclare, failed declarations, cache invalidation,
@@ -163,10 +173,13 @@ unsigned bits. Zero verification needs no guessed signed decoding or word order
 and establishes neither homing, host origin nor feedback-to-command mapping.
 No arbitrary counter write or motion is substituted for this command.
 
-Accepted clear TX invalidates origins, reference confidence and dependent limits
-in the application. Lost acknowledgement retains UNKNOWN execution and a
-coordinate conflict; result release or host recovery cannot restore the old
-origin. Unsent cancellation preserves previous confidence. Use
+Accepted clear TX invalidates origins, reference confidence and dependent host
+limits. The application advances the axis generation without wrapping. At
+exhaustion the generation becomes invalid. A prior stage cannot authorize
+`USE_STORED` until matching current evidence is available. A lost ACK leaves
+execution UNKNOWN and a coordinate conflict. Never replay the write
+automatically. Result release or host recovery cannot restore the old origin.
+Unsent cancellation preserves previous confidence. Use
 `invalidateAxisReference` in other consumers to apply the same explicit host
 invalidation to caller-owned configuration/reference state.
 
@@ -474,11 +487,19 @@ and operation-specific requirements still apply. The short motion campaign
 records enable/release and moving-stop behavior separately from electrical
 measurement and independent shaft observation.
 
-Device position clear hardware remains NOT RUN, independently of its native
-tests and zero-TX admission gates. It is never added to read/load campaigns;
-the one-attempt Python `position-clear` command is explicit. See the
-[device-position-clear report](archive/reports/ess_release_10_2026-10-04.md) for its
-software tests and retained no-TX bench evidence.
+Device position clear is an explicit, one-attempt Python `position-clear`
+command. Read/load campaigns omit it. The [initial report](archive/reports/ess_release_10_2026-10-04.md)
+covers software tests and refusals before TX. Later trials checked the drive counter.
+
+- The [November regression](reports/2026-11-16_hil_regression.md) recorded
+  16,903 to 0 on drive 1 (`e56d4c0`) and 34,005 to 0 and 34,309 to 0 on
+  drives 2 and 4 respectively (`baa91c9`).
+- [Standalone 18 G2](reports/2026-12-09_standalone_18_application_api.md#bench-g2)
+  on image U (`3b4fb17`) ran `g2` at zero, so it showed no change. A second
+  attempt was refused while drive 1 was selected. With drive 4 selected,
+  `g2p_b` recorded 3961 to 0 and qualification revoked.
+
+The counter readings establish neither a machine origin nor shaft position.
 
 ## Finite-move integration
 

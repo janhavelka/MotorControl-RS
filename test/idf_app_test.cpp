@@ -240,10 +240,11 @@ void testSharedCompleteInventoryAndRejectedRequestsNoTx() {
     fresh(); startOwner(); command("@1 help\n");
     for (const char* name : {"discover", "debug", "motion-profile", "host", "wiring", "communication", "persistence", "read", "profile", "driver", "io", "segment", "control", "tuning", "home", "move", "velocity", "position-clear", "monitor", "axis", "prepare", "result", "cancel", "recover", "load"})
         contains((std::string("\"") + name + "\"").c_str());
-    for (const char* route : {"home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] [reference]",
+    for (const char* route : {"home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] [reference] [offset] [soft-limits]",
                               "home qualification revoke"}) {
         command("@7 help home\n"); contains(route);
     }
+    command("help home\n"); contains("soft-limits requires reference");
     for (const char* route : {"velocity qualification install rpm ramp inputs [negative] [ramp-time]", "velocity qualification revoke"}) {
         command("@7 help velocity\n"); contains(route);
     }

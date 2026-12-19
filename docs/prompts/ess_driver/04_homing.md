@@ -108,6 +108,7 @@ Check the required `zero-offset` fact even when `offset` is supplied.
 retains it after a published reference from method 35 or a moving method
 with auxiliary 7.
 Check the [ledger](../../reference/ess_rs_operations.json) coverage notes,
-`home_start` and `home qualification install`, and regenerate the catalogue
-from the corrected `HOMING_OFFSET` entry. Correct the O7h timing claim.
+`home_start` and `home qualification install`. Verify the generated
+catalogue against `HOMING_OFFSET`. Keep the O7h Y0 timing separate from
+any serial renewal evidence.
 Distinguish renewed device reference from a calibrated machine origin.

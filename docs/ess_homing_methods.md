@@ -121,14 +121,18 @@ homing enable is input function 11 and is unnecessary for a serial trigger.
 | Search `0x0032` | 5–3000 r/min, p72 | Default 120 is annotated 60 r/min; p20 writes 60 for 60 r/min. Physical encoding remains unresolved. |
 | Return `0x0033` | 5–300 r/min, p73 | Default 60 is annotated 60 r/min; p20 writes 30 for 30 r/min. Reuse only qualified native words. |
 | Ramp `0x0034` | 30–2000 ms, p73 | Default 50 is annotated 100 ms; p20 writes 100 for 100 ms. Physical encoding remains unresolved. |
-| Offset `0x0035/2` | `−0xFFFFFFF` to `0xFFFFFFF`, p73 | Word-order applicability, negative encoding and native scale remain unresolved. |
+| Offset `0x0035/2` | `−0xFFFFFFF` to `0xFFFFFFF`, p73 | The manual leaves order, sign and scale unresolved. Qualified homing uses the measured order-0 encoding below. |
 
 Rates/ramp are explicit native register words bound to caller qualification;
 these ranges do not establish a physical conversion or permission to assume
 the annotated defaults. The only reviewed complete homing write is FC10
-`0x0031/6`. No `0x0035/2` or split FC06 offset write is permitted. Zero in both
-offset words is invariant under order/sign/scale; every nonzero offset fails
-before staging. See the [pair disposition](ess_pair_writes.md).
+`0x0031/6`. No isolated `0x0035/2` or split FC06 offset write is permitted.
+Zero words are order-independent. Nonzero offsets use signed native position
+increments, two's complement, high word first. Order 0 is required for every
+nonzero offset and for every auxiliary except 7 even at zero. Method 35 admits
+7 with zero or 6 with offset qualification. Moving methods admit 0–11.
+See the [measured cases](ess_homing.md#nonzero-home-offset) and
+[pair disposition](ess_pair_writes.md).
 
 Auxiliary `0x0030` is a choice 0–11, not independently combinable bit flags:
 
@@ -139,10 +143,13 @@ Auxiliary `0x0030` is a choice 0–11, not independently combinable bit flags:
 
 Value 7 keeps position after reference acquisition and requests
 coordinate zero; the end-coordinate rule of every choice is in the
-[homing guide](ess_homing.md#auxiliary-choices-and-offsets-with-moving-methods). It does not remove the limit-reference movement of 1/2/17 or index search of 33/34. An
-acknowledged write or an old homed flag establishes no new reference. Require
-correlated, fresh post-trigger completion evidence and checked zero feedback;
-missed completion transitions, stop, alarm, cancellation and uncertainty leave
+[homing guide](ess_homing.md#auxiliary-choices-and-offsets-with-moving-methods).
+Choice 7 still requires the limit-reference movement of 1/2/17/18 or index
+search of 33/34. An acknowledged write or an old homed flag establishes no
+new reference. Serial completion requires HOMED low then high, RUNNING clear
+at completion and a fresh position pair satisfying the selected rule. Moving
+methods must show RUNNING and HOMED low after the trigger. Only method 35
+may use a fresh pre-start low. Missed transitions, stop, alarm, cancellation and uncertainty leave
 the new reference unavailable. Device homing, explicit device-position clear
 and host-origin setting remain separate actions.
 

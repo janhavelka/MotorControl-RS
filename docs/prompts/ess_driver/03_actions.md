@@ -19,7 +19,8 @@ and [stop inputs](../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md
 [Wired 16](../../reports/2026-11-19_wired_bench_16_alarms_and_failures.md)
 measured alarm 5 silence and the first effective start after alarm clear.
 Hardware p. 12 calls for a power cycle for Err5. Preserve the observed serial
-clear on the tested revision without extending it to other faults or drives.
+clear on drives 2 and 4 and [later on drive 1](../../reports/2026-12-04_owner_session.md#a2-drive-1).
+Keep this result specific to the tested fault and revision.
 [E1S](../../reports/2026-12-15_existing_bench_leftovers.md) measured
 the delay from enable ACK to the position input trigger on drives 2 and 4.
 A redundant enable differed from enable after release. These measurements
@@ -100,5 +101,5 @@ alarm modes and restart-only recovery stay unqualified.
 ## Documentation
 
 Update the action and I/O guides with the observed distinction between
-terminal timing, reported state and physical motion. Correct the action
-guide's position-clear NOT RUN entry and unconditional alarm-reset claim.
+terminal timing, reported state and physical motion. Check the action
+guide's counter-clear evidence and Err5 exception against new trials.

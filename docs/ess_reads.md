@@ -213,9 +213,11 @@ The original function manual physical pages 19/20/72/73 establish these records,
 positive method membership and numerically listed ranges with unresolved scaling;
 page 30 omits `0x0035/0x0036`
 from its configurable-word-order list. Conflicting default annotations remain
-unresolved. Existing homing execution still stages exactly FC10 `0x0031/6`
-with zero offset and requires independent qualification. This read adds no
-setter, support flag, collision encoding or nonzero-offset permission.
+unresolved. [Homing execution](ess_homing.md#nonzero-home-offset) uses
+separate qualification to stage signed nonzero offsets in FC10 `0x0031/6`
+at order 0 for moving methods with auxiliary 0–11 or method 35 with
+auxiliary 6. This read grants no such permission. The isolated offset pair
+and split FC06 writes remain unavailable.
 
 The ordinary application exports `submitHomingParameterRead(id)` with the same
 service-task, selected-axis, admission, copied `copyReadResult` and terminal

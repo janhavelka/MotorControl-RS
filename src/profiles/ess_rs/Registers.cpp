@@ -207,7 +207,7 @@ const RegisterDescriptor CATALOGUE[] = {
      RegisterWordOrder::UNRESOLVED, 0x0000008Cu, 73,
      "HOMING_OFFSET", "native position; scale unresolved",
      "-0xFFFFFFF to 0xFFFFFFF", "0 (combined pair)", "RW",
-     "High/low pair documented; omitted from p30 list of configurable-order pairs. Do not silently assume applies. Measured 2026-11-19 (wired bench 10; model 0x4EEA, firmware 0x0029): E1 as stated in the write constraint. Auxiliary 3 (E2, one trial) ran the offset (+500 from coordinate -500, RUNNING) and ended at coordinate 0 = start + offset: the coordinate is not reset; not admitted (prompt 12)."},
+     "The manual documents a high/low pair but omits it from the configurable-order list on p30. Wired bench 10 E1/E2 tested method 35 on drive 4 (model 0x4EEA, firmware 0x0029). In E2 auxiliary 3 ran the offset (+500 from -500 with RUNNING observed) and ended at 0. Method 35 refuses this choice. Wired bench 12 H8/H9 measured all choices 0-11 with moving method 20, an emulated origin and offsets 0 and \u00b12000 on drive 1."},
     // Function PDF pages 73, 29, 30.
     {0x0037, 2, RegisterAccess::READ_WRITE, RegisterSignedness::SIGNED_ENCODING_UNRESOLVED,
      RegisterWordOrder::CONFIGURABLE, 0x0000000Cu, 73,

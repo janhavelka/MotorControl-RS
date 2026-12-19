@@ -22,7 +22,7 @@ through −4 have unresolved source semantics.
 See the [complete method table](ess_homing_methods.md) for trajectories,
 prerequisites, source conflicts and external-input fixture requirements.
 
-## Limit-reference methods 1, 2 and 17
+## Limit-reference methods 1, 2, 17 and 18
 
 These methods use the same preparation, staging, trigger and observation path
 as 33/34/35. The drive performs the trajectory. Both initially inactive and
@@ -47,7 +47,7 @@ alarm or motion-status soft-limit flag rejects or fails. An assigned origin is
 never a fault here: these paths do not use it and may pass it, including factory-default
 X0. See [input levels](#input-levels-during-home) for the rule shared by every method.
 An unchanged sampled limit does not prove a stuck sensor: missed input edges
-are tolerated when the qualified status/zero completion contract below is met.
+are tolerated when the required status and end coordinate are observed.
 If RUNNING or the fresh HOMED transition is missing, poll/deadline exhaustion
 leaves completion unobserved. No atomic input/status snapshot is promised.
 Method 18 is the mirror of method 17 on the positive limit. Its figure captions
@@ -88,15 +88,17 @@ standalone `startHome` names an active stop/release input (`stop_input_active`,
 shows the input active revokes the home qualification (`homeReadiness`), and
 the home ends `cancelled` with `QUALIFICATION_REVOKED` at once; that is how all
 six bench trials ended, because the harness read state throughout. A home's
-own poll that sees the input ends it `INPUT_REQUIRED`. Without either, an
-input-stopped search would poll to its deadline: not exercised on the bench
-(12 and 20 did not run it); open in the [backlog](backlog.md).
+own poll that sees the input ends it `INPUT_REQUIRED`. A pulse entirely
+between polls without the extra harness read remains untested. Without
+renewed completion evidence, leave the reference unavailable and verify
+the stop separately.
 
 Wired bench 11: a home also needs the soft limits known disabled (`0x0018` read
 0 in a current configuration read); while bound or unknown it refuses before TX
 (`soft_limits_enabled`, `soft_limit_state_unknown`). Bits 5/6 stay home faults.
-Method 35, or a moving method with auxiliary 7 (wired bench 12), may carry the
-`soft-limits` fact (with `reference`) for the enable route. Wired bench 12 L8
+Every implemented method accepts the `soft-limits` fact with `reference`.
+The [enable route](#auxiliary-choices-and-offsets-with-moving-methods)
+retains it only for eligible published references. Wired bench 12 L8
 (drive 1): X1 = 2 asserted during a method 20 search toward it stopped the drive
 (140 increments past the emulated threshold); the home ended `cancelled`
 (`QUALIFICATION_REVOKED`, the fresh read showed the unused limit) with no
@@ -171,9 +173,9 @@ The drive performs all intermediate motion after native staging and one trigger.
 Both required inputs may appear active in sampled evidence. The host records
 those facts without asserting which physical branch occurred. Missed edges or
 constant samples alone cannot establish a stuck switch or prove a reversal.
-Completion still requires the qualified fresh status transition/activity and
-checked zero contract below; neither HOMED nor zero alone proves the physical
-path, internal Z or wiring. Missing required status evidence fails within the
+Completion still requires the fresh status transition, activity and checked
+end coordinate. HOMED alone cannot prove the physical path, internal Z or
+wiring. Missing required status evidence fails within the
 poll/deadline bounds. An active assigned negative limit remains
 a failure, as do alarm and soft-limit status. No new write or automatic retry
 is introduced.
@@ -216,8 +218,8 @@ retained explicitly. The active captions for 11, 12, 27 and 28 say **valid**.
 The drive owns every intermediate movement. Required negative-limit activation
 is distinct from a soft-limit fault; an active assigned positive limit
 still fails. Missing/constant samples do not prove a stuck sensor, a reversal,
-or a completed physical edge. Fresh qualified status/activity and subsequent
-checked zero remain necessary under the shared contract below. No extra writes,
+or a completed physical edge. Fresh qualified status/activity and a subsequent
+end-coordinate check remain necessary under the shared contract below. No extra writes,
 poll assumptions, buffer growth or automatic replay are introduced. Physical
 reversal, direction, switch edges and index qualification remain separate.
 
@@ -226,20 +228,17 @@ reversal, direction, switch edges and index qualification remain separate.
 `home read [address]` reads the six native records in one seven-word checked
 FC03 operation. The installed `prepareHomingParameters` / `getHomingParameters`
 API preserves raw words and separates known auxiliary/method codes from
-executable method support. Offset words stay raw in this read; wired bench 10
-measured their order, sign and scale only for the
-[nonzero offset subset](#nonzero-home-offset). Raw zero does not establish a
-mechanical origin. Ordinary
-application submission/copy/release and Python inspection are documented in
+executable method support. Offset words stay raw in this read. The
+[nonzero offset](#nonzero-home-offset) rules apply separately to a qualified
+home. Raw zero does not establish a mechanical origin. Application
+submission/copy/release and Python inspection are documented in
 [typed reads](ess_reads.md#native-homing-parameter-read). This observation never
 qualifies or starts a home; current execution prerequisites below remain.
 
 ## Admission and yielded work
 
 `HomeRequest` supplies a method, configuration generation, native search and
-return speed words, native shared ramp word and offset. Offset zero is
-available with auxiliary 7; a nonzero offset only in the
-[nonzero offset subset](#nonzero-home-offset) (method 35, auxiliary 6).
+return speed words, native shared ramp word and offset.
 Conservative implementation bounds are 5–3000 for search, 5–300 for
 return and 30–2000 for ramp; the documented physical units/defaults do not
 resolve their wire scaling. Applications qualify the exact native values and
@@ -256,7 +255,7 @@ The reusable core keeps its native bounds and caller qualification contract.
 
 `HomePrerequisites` binds qualification to the exact target and configuration
 generation. It requires qualified method/mechanics/direction, rates, ramp,
-zero offset, enabled stationary alarm-free readiness and actual interfering
+offset, enabled stationary alarm-free readiness and actual interfering
 input configuration. `qualifiedMethod`, `qualifiedSearchSpeed`,
 `qualifiedReturnSpeed` and `qualifiedRampTime` retain the exact independently
 qualified request. Preparation compares all four witnesses before publishing
@@ -268,16 +267,24 @@ staged method/rate/ramp words.
 
 Methods 1–14 and 33/34 additionally need qualified internal Z;
 35 needs neither Z nor an external sensor. Unknown input assignments are not
-qualified by unplugged wiring. Existing active auxiliary `0x0030` must already
-be qualified as `KEEP_POSITION_SET_ZERO` (7), or for method 35 with a qualified
-offset as `KEEP_POSITION_SET_OFFSET` (6). Every other choice, auxiliary 3
-included, is refused with `AUXILIARY_REQUIRED`. Homing never writes that auxiliary
-setting or changes input functions/polarities.
+qualified by unplugged wiring. The caller must qualify the active auxiliary
+`0x0030`. Homing leaves it, input functions and polarities unchanged.
+
+| Method | Qualified auxiliary | Core offset requirements |
+| --- | --- | --- |
+| Moving (1–14, 17–30, 33, 34) | 0–11 | Zero needs `zeroOffsetQualified` or `offsetQualified`. Nonzero needs `offsetQualified`. |
+| 35 | 7 (`KEEP_POSITION_SET_ZERO`) | Zero only, with `zeroOffsetQualified`. |
+| 35 | 6 (`KEEP_POSITION_SET_OFFSET`) | Zero or nonzero, with `offsetQualified`. |
+
+Every nonzero offset requires order 0. A zero pair is order-independent,
+but the end-coordinate policy still requires order 0 except for auxiliary 7. The
+[console](cli_contract.md#qualification-routes) requires the `zero-offset` fact on every
+install, including one with `offset`.
 
 Rejected preparation leaves the output unchanged and yields no traffic. Valid
 preparation yields exactly FC10 `0x0031/6`, containing method/rates/ramp and the
-two offset words (zero with auxiliary 7; with auxiliary 6 the offset encoded by
-`encodeInt32` in `offsetOrder`), followed by FC06 `0x0027 = 0x0010`. Offset
+two offset words (both zero or a [signed offset](#nonzero-home-offset)).
+After checked setup, FC06 `0x0027 = 0x0010` starts the home. Offset
 subsets, split writes and collision aliases are unavailable. No staging
 atomicity, rollback, activation or persistence guarantee is inferred.
 
@@ -302,9 +309,9 @@ automatic replay. Partial or uncertain setup remains visible on failure.
 
 A valid, qualified, on-time trigger echo with an unconfirmed source or supplied
 execution uncertainty permits bounded read-only observations. Required transitions
-and final zero can then set `completion=observed`, but `execution=unknown`,
+and a checked end coordinate can then set `completion=observed`, but `execution=unknown`,
 `outcome=unconfirmed_response`, failed state and uncertainty remain. The original
-trigger stays in `failureEvidence`; the final zero stays in `zeroEvidence`.
+trigger stays in `failureEvidence`. The position reply stays in `zeroEvidence`.
 No reference is published: status has no command identity that can resolve this
 ambiguity. A lost ACK, malformed frame, exception, late closure or unqualified
 trigger timing still ends the sequence. There is no recovery or trigger replay.
@@ -316,20 +323,23 @@ with it clear ends with it clear. Method 35 requires HOMED-low to high; its
 fresh admission baseline may supply low because no search motion is required.
 Old HOMED-high, a missed transition, start echo or interrupted search cannot
 establish a new reference. Retained low/activity/completion evidence records
-the relevant observations. A subsequent checked current-position pair must
-equal the expected end coordinate before completion is published: two zero
-words for auxiliary 1 and 7, the offset (0, 6) or its negation (2, 8) decoded
-in `offsetOrder`, and any decodable pair for 3-5 and 9-11, which is published as
-observed (`homeEndRule`, wired bench 12); otherwise the home fails `ZERO_NOT_OBSERVED`. `rawPositionWords` publishes
-only a qualified, confirmed, on-time zero-check frame; `zeroEvidence` retains any other.
+the relevant observations. A subsequent checked FC03 `0x000A/2` reply must
+satisfy the [end-coordinate rule](#auxiliary-choices-and-offsets-with-moving-methods).
+A mismatch fails `ZERO_NOT_OBSERVED`. `rawPositionWords` publishes only a
+qualified, confirmed, on-time position reply. `zeroEvidence` retains the
+settled frame even on failure.
 
-From a homed state the drive clears HOMED for about 13 ms only (wired bench 06
-and 10), so polls can miss the transition and a method 35 home started with
-HOMED set can end without observed completion. A motor release clears HOMED
-(wired bench 10); a position clear (`0x002D`) does not. Starting method 35 from
-HOMED low (motor release, then enable) lets the fresh admission baseline
-supply the low state. Completion from a homed state is not measured (12 and
-20 did not run it); open in the [backlog](backlog.md).
+In [O7h](reports/2026-12-15_existing_bench_leftovers.md) drive 4 started
+method 35 five times with HOMED already high. Y0 (function 3) went off for
+12.70–12.73 ms each time. Serial observation ended at `observation_limit`
+despite a final stationary, homed state at zero. The duration of any HOMED
+register transition remains unknown. On the tested drive motor release
+cleared HOMED and position clear did not ([wired bench 10](reports/2026-11-19_wired_bench_10_paired_value_encodings.md)).
+Only method 35 can use a fresh HOMED-low admission baseline.
+
+The owner refuses `arm home` (input function 11) before TX. The input-start observer
+records HOMED at the first stationary completion sample after a change.
+That sample alone cannot prove a new HOMED transition or publish a reference.
 
 Only MOTION bits 0..6 have documented meanings (function manual physical p68).
 Unknown bits reject admission or fail a checked poll with `READINESS`; raw
@@ -349,11 +359,11 @@ Method 35 also fails if a fresh report shows RUNNING, since activity contradicts
 its nonmoving current-position procedure and cannot establish the reference.
 
 `getHomeReference` additionally requires caller-qualified correspondence
-between homing zero, feedback zero and actual command coordinates. It returns
+between the homing coordinate, feedback and command coordinates. It returns
 an `AxisReference` at the reported end coordinate (zero for the `ZERO` rule,
 otherwise the decoded end pair), bound to the admitted target/configuration and
 aged from the completing status request's eligibility, rather than response
-delivery or the later zero read. Errors leave its output unchanged. It changes
+delivery or the later position read. Errors leave its output unchanged. It changes
 neither host origin nor generation. Explicit device-position clear and host
 origin setting remain separate operations.
 
@@ -379,48 +389,35 @@ publication; any accepted write and its uncertainty remain retained.
 
 ## Nonzero home offset
 
-Added by [wired bench 10](reports/2026-11-19_wired_bench_10_paired_value_encodings.md)
-(19 November 2026). One subset only: method 35 with active auxiliary 6
-(`KEEP_POSITION_SET_OFFSET`: no offset motion, the coordinate becomes the
-offset) at `0x0019` = 0.
+`HomeRequest.offset` is a signed value in native position increments within
+±`0x0FFFFFFF`. A nonzero value requires `HomePrerequisites.offsetQualified`
+for this target's encoding and end-coordinate rule, and `offsetOrder` matching
+active `0x0019` = 0. Method 35 allows it with auxiliary 6 only. Moving
+methods allow it with any qualified auxiliary from 0 to 11, including 7.
 
-- `HomeRequest.offset` is a native signed value within ±`0x0FFFFFFF`. Zero is
-  the only offset with auxiliary 7.
-- `HomePrerequisites.offsetQualified` states that the offset encoding at
-  `offsetOrder` (the active `0x0019` of the same read generation) and the
-  chosen auxiliary's end coordinate are qualified for this target. The core
-  admits auxiliary 6 only with method 35 and that qualification.
-- Staging stays the reviewed `0x0031/6` window; the offset words come from
-  `encodeInt32` in `offsetOrder`. There is no standalone `0x0035/2` or split write.
-- Completion needs the fresh position pair, decoded in `offsetOrder`, to equal
-  the offset exactly (`HomeContext::expectedPosition`, `endPosition`,
-  `endKnown`). `getHomeReference` publishes that end coordinate as `nativePosition`.
-- Auxiliary 3 is refused (`AUXILIARY_REQUIRED`). Wired bench 10 E2 ran it once
-  on an experimental image: a +500 home from coordinate -500 ran (RUNNING
-  observed), set HOMED and ended at coordinate 0, start plus offset. The
-  coordinate is not reset, so end = offset does not hold. Method 35 keeps
-  refusing every choice but 7 and 6; moving methods admit all twelve since
-  wired bench 12 ([below](#auxiliary-choices-and-offsets-with-moving-methods)).
-- The standalone application admits a nonzero offset with the home `offset`
-  fact and `0x0019` known 0 in `read config`: method 35 with stored auxiliary 6,
-  or a moving method with any stored choice; otherwise `startHome` returns `unresolved`. Order 1 is
-  refused before TX by the core (`prepareHome` and `checkHomeQualification`
-  return `UNSUPPORTED`, `UNRESOLVED_OFFSET` wherever the order is used): the offset did not follow `0x0019` = 1 within a power cycle
-  ([paired writes](ess_pair_writes.md#measured-on-wired-bench-10)).
+`encodeInt32` stages the two's-complement value high word first in FC10
+`0x0031/6`. The core refuses order 1 wherever order is required. The offset
+did not follow a change to order 1 within the tested power cycle. Writes
+after a restart at order 1 remain unqualified. No isolated `0x0035/2` or
+split FC06 write is admitted. See [paired writes](ess_pair_writes.md#measured-on-wired-bench-10).
 
-Measured on drive 4 (model `0x4EEA`, firmware `0x0029`): E1 staged
-[35,60,30,100,0,500] and the coordinate read [0,500] (+500); with
-[..,65535,65036] it read -500. R10 on the production image ran +500 and -500,
-each from a HOMED-low start (motor release, then enable); both completed at
-the offset.
+[Wired bench 10](reports/2026-11-19_wired_bench_10_paired_value_encodings.md)
+tested method 35 on drive 4 (model `0x4EEA`, firmware `0x0029`).
+
+- E1 with auxiliary 6 staged [35,60,30,100,0,500] and read [0,500] (+500).
+  With the last two words [65535,65036] the coordinate was -500. R10 on
+  the production image ran both from HOMED low. Each ended at the offset.
+- E2 with auxiliary 3 on an experimental image ran once from -500 with
+  offset +500. RUNNING was observed and the drive ended homed at 0.
+  Method 35 refuses this choice (`AUXILIARY_REQUIRED`) because its
+  procedure requires no motion.
 
 ## Auxiliary choices and offsets with moving methods
 
 Added by [wired bench 12](reports/2026-11-19_wired_bench_12_switch_homing.md).
-A moving method (1-14, 17-30, 33, 34) admits every stored auxiliary choice
-0-11 under the `auxiliary` fact, with a zero offset (`zero-offset` or `offset`
-fact) or a nonzero one (`offset` fact, `0x0019` known 0). `homeEndRule` maps the
-choice to the end coordinate the home checks:
+For moving methods (1–14, 17–30, 33, 34), `homeEndRule` maps each qualified
+auxiliary to a check on the fresh position pair. Reference publication also
+requires the separate [reference qualification](#completion-stop-and-reference).
 
 | Choice | Rule | Completion needs | Published reference |
 | --- | --- | --- | --- |
@@ -430,11 +427,13 @@ choice to the end coordinate the home checks:
 | 3-5, 9-11 | `OBSERVED` | a decodable end pair | the observed end coordinate |
 
 `HomeContext::expectedKnown` (console `expected_known`) is false for the
-observed choices. Choices other than 7 decode the end pair in `offsetOrder`, so
-they need `offsetOrder` 0; order 1 is refused before TX. Method 35 keeps wired bench 10's subset. The
-soft-limit enable route takes its reference from method 35 or from a moving
-method with auxiliary 7 (end coordinate 0). The measured coordinate of each
-choice with method 20 is in the [wired bench 12 report](reports/2026-11-19_wired_bench_12_switch_homing.md#h8-and-h9-auxiliary-choices-and-offsets).
+observed choices. [Wired bench 12 H8/H9](reports/2026-11-19_wired_bench_12_switch_homing.md#h8-and-h9-auxiliary-choices-and-offsets)
+tested all twelve choices with method 20, an emulated origin and offsets
+0, +2000 and -2000 on drive 1. This covers one moving method on that fixture.
+
+The owner retains a stated `soft-limits` fact only after a reference is
+published by method 35 or by a moving method with auxiliary 7. H13 tested
+the enable route on drive 4 with method 24 and auxiliary 7.
 
 <a id="planned-auxiliary-setting-and-switch-method-integration-not-implemented"></a>
 
@@ -463,20 +462,16 @@ not independent flags. The ESS-RS function manual physical p72 documents one RW
 | 11 | Do not run offset | Actual value minus offset |
 
 The table does not establish write activation timing or an immediate counter
-change. Physical p73 does not resolve offset order/sign/scale or the sampling
-instant of its term actual value. Selecting a stored policy implements no new
-coordinate policy as motion. `prepareHome` still requires the stated
-qualification of the active choice: method 35 with 7 (zero offset) or 6 (qualified
-offset, [above](#nonzero-home-offset)); a moving method with any choice 0-11 and a
-zero or qualified offset ([below](#auxiliary-choices-and-offsets-with-moving-methods));
-exact native parameters and methods1–14/17–30/33–35. A stored/readback choice
-never grants any of those qualifications.
+change. Physical p73 leaves offset order, sign, scale and the sampling instant
+of “actual value” unresolved. Readback of the stored choice grants none of
+the [home qualifications](#admission-and-yielded-work).
 
 Bench, 16 November 2026: every choice 0..11 was written and read back on drives
 1, 2 and 4, ending at 0 ([unattended bench tests](reports/2026-11-16_unattended_bench_tests.md)).
 Choices 0 and 7 then ran a home. Wired bench 10 (19 November) ran choice 6
 (end coordinate equal to the offset) and choice 3 once (the coordinate kept
-the start plus the offset). The coordinate behavior of the other choices is untested.
+the start plus the offset). For all twelve choices see the separate
+[method 20 observations](#auxiliary-choices-and-offsets-with-moving-methods).
 
 Use `prepareDriverRead`/`getDriver` for prior FC03 `0x0030/1`; the update uses
 `prepareDriverSettings`/`nextDriver`/`advanceDriver` for FC06 `0x0030` and separate
@@ -542,7 +537,7 @@ The public [ProbeApp.h](../examples/probe_cli/ProbeApp.h) exposes `installHomeQu
 `inspectHomeQualification`, `revokeHomeQualification`, `submitHome` and
 `copyHomeResult(id, HomeContext&)`, using one copied retained qualification and
 the existing `startHome`/owner path. `HomePrerequisites` retains exact target/binding/configuration, method,
-native search/return/ramp, zero-offset, active auxiliary, direction/mechanics,
+native search/return/ramp, offset qualification and order, active auxiliary, direction/mechanics,
 required wiring/index and coordinate correspondence. No qualifier may be filled
 from the requested method or from a successful write/readback. Copy/inspect
 functions are passive; wrong IDs leave output unchanged. Programmatic results
@@ -570,25 +565,23 @@ records a copied revoked-admission disposition, independent of the
 immutable prerequisite snapshot. It forbids further yielded work and reference
 publication without performing I/O. Settle and validate any in-flight reply,
 retain its raw/effect evidence, then terminate CANCELLED with revocation taking
-precedence over success, including the final status/zero-read race.
+precedence over success, including the final status or position read.
 `getHomeReference` rejects that copied disposition even if completion evidence
 arrived concurrently; guarding only the live app cache is insufficient.
 Already-terminal historical results are not rewritten by a later revoke.
 Application cancellation and stop use the same disposition before consuming
 in-flight replies. Terminal status reports `QUALIFICATION_REVOKED`; the underlying
-settled frame/status remains in phase/failure evidence, even a valid zero reply.
+settled frame/status remains in phase/failure evidence, even a valid position reply.
 
 Actual `ConfigObservation` supplies functions/polarity, `StateBlock::IO` supplies
 live logical levels and `MOTION` supplies readiness. A current parameter read
 supplies stored auxiliary/method/rate/offset facts; it does not qualify them.
-Installation and submission require a current read with auxiliary 7, or 6 with the
-`offset` fact, for method 35, and any stored choice 0-11 for a moving method (wired
-bench 12; every choice but 7 also needs a known word order). Home never writes auxiliary. Both stored offset words must
-be zero unless the `offset` fact is stated, because staging would otherwise
-silently erase the stored offset; with the fact each home states the offset it
-stages, `zero` included. The `offset` fact also needs a `read config` with a
-known word order; admission refuses while the current configuration shows
-another order than the installed one. Stored method, search, return and ramp
+Installation and submission require a current read with an
+[admitted auxiliary](#admission-and-yielded-work). Home never writes auxiliary.
+A stored nonzero offset needs `offset` even when staging `zero`. This prevents
+silent erasure. The `offset` fact needs a known word order from `read config`.
+Admission refuses a change from the installed order and requires order 0
+for any nonzero request or any auxiliary except 7. Stored method, search, return and ramp
 need not match the candidate, because the `0x0031/6` staging overwrites them before
 the trigger. A later read in this generation that shows one of them changed still
 revokes the installed facts, and so does any read differing from an active home's
@@ -610,9 +603,9 @@ The drive executes each trajectory. Host I/O samples support admission and
 diagnostics; they cannot prove every edge, reversal, Z passage or physical travel.
 Do not add a host trajectory controller or require a complete sampled edge trace.
 Moving methods retain fresh post-trigger RUNNING and HOMED-low, followed by
-stopped HOMED-high and checked zero words. A missed required status
-transition remains unobserved; a missed I/O edge alone is not failure when the
-qualified status/zero completion contract is met. Fault, release and motion-status
+stopped HOMED-high and a checked end coordinate. A missed required status
+transition remains unobserved. A missed I/O edge alone is acceptable when the
+completion contract is met. Fault, release and motion-status
 soft-limit flags retain bounded failure. Required physical limit-input activation
 is normal in the documented homing branches, not a blanket fault; retain it as
 sampled trajectory evidence and distinguish a contradictory observation.
@@ -624,7 +617,7 @@ The app enables `observeInputs`: each home poll reads alarm, motion and logical
 inputs together through FC03 `0x0006/3`, retaining11-byte evidence. Core callers
 default to the existing two-word poll for source compatibility. No atomic drive
 snapshot is promised. Setup remains step0, trigger step1, then at most64 polls
-and one zero check (maximum step66), within the existing19-byte evidence and
+and one end-coordinate check (maximum step 66), within the existing 19-byte evidence and
 21-byte request storage. Polled inputs are diagnostics, not edge witnesses.
 Latest checked ordinary MOTION/IO/parameter contradictions cancel unsent work
 even after own staging consumed the slot. Existing in-flight frames settle.
@@ -643,7 +636,8 @@ qualification do not qualify physical motion.
 
 ## Console and finite host scenarios
 
-The command calls the public preparation/execution API:
+Each example uses the public preparation/execution API. Choose the install
+and home that match the drive's active auxiliary and prerequisites.
 
 ```text
 home methods
@@ -659,6 +653,7 @@ home 33 60 30 100 zero [address]
 home 1 60 30 100 zero [address]
 home 2 60 30 100 zero [address]
 home 17 60 30 100 zero [address]
+home 18 60 30 100 zero [address]
 ```
 
 The parameter names in help are `search_native`, `return_native` and
@@ -666,9 +661,12 @@ The parameter names in help are `search_native`, `return_native` and
 The last argument is `zero` or `OFFSET`: a signed decimal native offset,
 nonzero, within ±`0x0FFFFFFF` (zero is stated as `zero`). The parser checks
 only its form; the application and core decide admission
-([nonzero offset](#nonzero-home-offset)). The optional `offset` qualification
-fact applies to every implemented method since wired bench 12 (method 35 only
-before). `home methods` reports implemented, unimplemented and unresolved choices with
+([nonzero offset](#nonzero-home-offset)). Every console install requires
+`zero-offset`, including one with `offset`. Add `offset` for a stored or
+requested nonzero offset and for method 35 with auxiliary 6. The optional
+`soft-limits` fact requires `reference`.
+
+`home methods` reports implemented, unimplemented and unresolved choices with
 input/index/movement prerequisites, `offset` `zero_or_measured_encoding`,
 `auxiliary` 7 (the 1.0.0 integer: method 35, zero offset), `auxiliary_choices` `[0..11]`
 and `auxiliary_method_35` `[7,6]`. Terminal results and retained `result`
@@ -684,7 +682,8 @@ needs `home auxiliary 7` (or `home auxiliary 6` with the `offset` fact), then ne
 is refused with `stored_auxiliary_differs` until then. A moving method accepts the stored
 choice 0-11 as it is ([auxiliary with moving methods](#auxiliary-choices-and-offsets-with-moving-methods)). A stored nonzero offset is refused
 with `stated_offset_required` unless the `offset` fact is stated; each home then states
-the offset it stages. With no qualification installed, `home` replies `qualification_required`.
+the offset it stages. With no qualification installed, a zero-offset home
+replies `qualification_required` and a nonzero request replies `unresolved`.
 
 Sending the staging frame consumes the qualification and expires cached state. A `home
 read` after the run shows the staged words and restores nothing. For another home,
@@ -736,10 +735,12 @@ bench 10 `offset`, `expected_position`, `end_known`, `end_position` and
 evidence remains independent of cancellation status. Python validates both the
 legacy two-word core path and the application's three-word observation path.
 
-The finite Python `home` scenario offers methods 33, 34 and 35 with an explicit
-normal/direct cleanup stop, retained-result inspection and final state/health reads.
-Repeat `--fact NAME` for each fact you state; the script takes the reads, installs
-exactly those facts, and with none installs nothing. Switch methods also need
-`--fact inputs` and `--wiring TERMINAL STATE`. The current firmware has no qualified
-homing method/parameter fixture; no physical homing or independent zero/return measurement is established by
-native tests or a read-only bench regression.
+The finite `bench_probe.py home` scenario accepts only `zero` as its
+offset argument. It supports methods 33, 34, 35 and explicitly wired switch
+methods. Select `--cleanup-stop normal` or `--cleanup-stop fast`. The script
+inspects the retained result and takes final state and health reads. Repeat
+`--fact NAME` for each commissioning fact. The script supplies none on its own.
+Switch methods also require `--fact inputs` and `--wiring TERMINAL STATE`.
+For nonzero trials see the separate [H8/H9 switch cases](reports/2026-11-19_wired_bench_12_switch_homing.md#h8-and-h9-auxiliary-choices-and-offsets).
+The simulated switches establish no mechanical reference or independent
+shaft measurement.

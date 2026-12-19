@@ -780,9 +780,9 @@
         "SCALE_UNRESOLVED",
         "WORD_ORDER_UNRESOLVED"
       ],
-      "notes": "High/low pair documented; omitted from p30 list of configurable-order pairs. Do not silently assume applies. Measured 2026-11-19 (wired bench 10; model 0x4EEA, firmware 0x0029): E1 as stated in the write constraint. Auxiliary 3 (E2, one trial) ran the offset (+500 from coordinate -500, RUNNING) and ended at coordinate 0 = start + offset: the coordinate is not reset; not admitted (prompt 12).",
+      "notes": "The manual documents a high/low pair but omits it from the configurable-order list on p30. Wired bench 10 E1/E2 tested method 35 on drive 4 (model 0x4EEA, firmware 0x0029). In E2 auxiliary 3 ran the offset (+500 from -500 with RUNNING observed) and ended at 0. Method 35 refuses this choice. Wired bench 12 H8/H9 measured all choices 0-11 with moving method 20, an emulated origin and offsets 0 and ±2000 on drive 1.",
       "choices": null,
-      "write_constraint": "Only complete 0x0031/6; 0x0035/2 and split FC06 unavailable. Wired bench 10 E1 (method 35, auxiliary 6): +500 staged [0,500] and -500 staged [65535,65036] at 0x0019 = 0 gave coordinates +500 and -500 (high word at the lower address, two's complement, native position increments). At 0x0019 = 1 the low-first words [500,0] gave coordinate words [500,0] = 0x01F40000: the offset does not follow 0x0019 within the power cycle (P3D). Production: nonzero offset for method 35 with auxiliary 6 at order 0 only."
+      "write_constraint": "Only complete FC10 0x0031/6. Isolated 0x0035/2 and split FC06 are unavailable. Qualified nonzero offsets use signed native position increments, two's complement, high word first. Moving methods admit auxiliaries 0-11. Method 35 admits 7 with qualified zero or 6 with offset qualification. Order 0 is required for every nonzero offset and every auxiliary except 7 even at zero. In wired bench 10 E1 with auxiliary 6, [0,500] and [65535,65036] at 0x0019 = 0 gave +500 and -500. At 0x0019 = 1 the low-first words [500,0] gave coordinate words [500,0] = 0x01F40000. The offset did not follow 0x0019 within that power cycle (P3D)."
     },
     {
       "address": "0x0037",

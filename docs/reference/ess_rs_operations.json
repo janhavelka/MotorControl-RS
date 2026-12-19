@@ -873,9 +873,10 @@
         "state": "PASS",
         "evidence": [
           "docs/reports/2026-11-16_hil_regression.md",
-          "docs/reports/2026-11-26_wired_bench_20_soak_regression_closeout.md"
+          "docs/reports/2026-11-26_wired_bench_20_soak_regression_closeout.md",
+          "docs/reports/2026-12-09_standalone_18_application_api.md"
         ],
-        "reason": "Qualified zero-only clear (clear-semantics fact) observed by fresh readback: drive 1 16,903 to 0 on e56d4c0; drives 2 and 4 34,005 and 34,309 to 0 on baa91c9. No independent shaft or origin measurement."
+        "reason": "Qualified zero-only clear confirmed by fresh readback. Drive 1 went from 16,903 to 0 on e56d4c0. Drives 2 and 4 went from 34,005 and 34,309 to 0 on baa91c9. On image U (3b4fb17), g2 at zero showed no change. A second attempt with drive 1 selected was refused. With drive 4 selected, g2p_b recorded 3961 to 0 and qualification revoked. No independent shaft or origin measurement."
       },
       "reason": "Explicit zero-only auxiliary clear followed by new checked current-position pair zero observation; nonzero setters reject before traffic. Current-position read coverage remains under read_state. Clear never establishes homing or host origin, and accepted or uncertain execution invalidates dependent coordinate confidence."
     },
@@ -1147,11 +1148,12 @@
           "docs/archive/reports/ess_release_13_2026-10-04.md",
           "docs/reports/2026-11-16_unattended_bench_tests.md",
           "docs/reports/2026-11-18_wired_bench_03_connected_setters.md",
-          "docs/reports/2026-11-19_wired_bench_11_limits.md"
+          "docs/reports/2026-11-19_wired_bench_11_limits.md",
+          "docs/reports/2026-11-19_wired_bench_12_switch_homing.md"
         ],
-        "reason": "Direction, subdivision, word order, over-limit stop, PV interruption and external position mode changed and restored on drive 1, over-limit stop on drives 2 and 4; every write acknowledged and read back (16 November 2026). Soft-limit enable: see wired bench 11 below; external effects of these fields are not measured. Wired bench 03: with connected X0-X3 and CONFIGURE records, drive 1 subdivision 1000->1600->1000 and external position mode 0->1->0 acknowledged and read back; refused before TX without records. Stored-value evidence only. Wired bench 11 (19 November 2026, drive 4, 0x4EEA/0x0029): over-limit stop 0 and 1 measured against hardware and soft limits (0 decelerates, 1 stops directly; neither releases nor alarms); soft-limit enable through the production route (home 35 with the soft-limits and reference facts, checked pair read, driver set soft-limit 1) read back 1, bound the host limits after the readback, and disable read back 0 (S1-S4, S6, S7)."
+        "reason": "Direction, subdivision, word order, over-limit stop, PV interruption and external position mode changed and restored on drive 1, over-limit stop on drives 2 and 4; every write acknowledged and read back (16 November 2026). Soft-limit enable: see wired bench 11 below; external effects of these fields are not measured. Wired bench 03: with connected X0-X3 and CONFIGURE records, drive 1 subdivision 1000->1600->1000 and external position mode 0->1->0 acknowledged and read back; refused before TX without records. Stored-value evidence only. Wired bench 11 (19 November 2026, drive 4, 0x4EEA/0x0029): over-limit stop 0 and 1 measured against hardware and soft limits (0 decelerates, 1 stops directly; neither releases nor alarms); soft-limit enable through the production route (home 35 with the soft-limits and reference facts, checked pair read, driver set soft-limit 1) read back 1, bound the host limits after the readback, and disable read back 0 (S1-S4, S6, S7). Wired bench 12 H13 on drive 4 repeated the enable route with method 24 and auxiliary 7. Host limits [-500, 500] were installed after readback."
       },
-      "reason": "All seven single-word candidates validate before traffic. Per-terminal CONFIGURE facts replace the private input gate; the passive subdivision path remains. Independent live IO and caller-fact ages cap writes. Checked ACK/readback and possible-change effects remain separate; no rollback, retry or implicit save. Wired bench 11: 0x0018 = 1 is admitted only with prerequisites derived from the application's own home (method 35, `soft-limits` and `reference` facts, same binding and generation), a checked DRIVE read of both pairs after that home decoded at order 0, and model 0x4EEA/firmware 0x0029; the binding and host soft limits are installed after the confirmed readback (SoftLimitApp.h).",
+      "reason": "All seven single-word candidates validate before traffic. Per-terminal CONFIGURE facts replace the private input gate; the passive subdivision path remains. Independent live IO and caller-fact ages cap writes. Checked ACK/readback and possible-change effects remain separate; no rollback, retry or implicit save. For 0x0018 = 1 the owner needs a published reference from method 35 or a moving method with auxiliary 7, with the soft-limits and reference facts for the same binding and generation. It also needs a checked DRIVE read of both pairs after that home decoded at order 0 and model 0x4EEA/firmware 0x0029. The host limits are installed after confirmed readback (SoftLimitApp.h).",
       "choices": [
         "DefaultDirection.NORMAL",
         "DefaultDirection.REVERSED",
@@ -1368,7 +1370,7 @@
         ],
         "reason": "Zero words staged within 0x0031/6 and position read 0 after homing (method 35/33/34). Wired bench 10 E1 (drive 4): method 35 with auxiliary 6 staged +500 [0,500] and -500 [65535,65036] at 0x0019 = 0 and the coordinate read +500 and -500; R10 production regression on the production image. Wired bench 12 (drive 1, method 20, emulated origin): auxiliary 0-11 with offset 0 and +-2000 through the ordinary home route; end coordinates per choice in the report."
       },
-      "reason": "Zero offset, and a nonzero signed offset within +-0x0FFFFFFF under the `offset` home fact at 0x0019 = 0, staged high word first in the exact 0x0031/6 window through the home route. Method 35: auxiliary 7 (zero) or 6 (end = offset). Moving methods (wired bench 12): every auxiliary choice 0-11; 0/6 end at the offset, 1/7 at zero, 2/8 at -offset (checked), 3-5/9-11 publish the observed coordinate. In progress: order 1 (an open decision, see the homing_nonzero_offset gap) and the standalone 0x0035/2 form stay refused."
+      "reason": "Zero offset, and a nonzero signed offset within +-0x0FFFFFFF under the `offset` home fact at 0x0019 = 0, staged high word first in the exact 0x0031/6 window through the home route. Method 35: auxiliary 7 with qualified zero or 6 with offset qualification (end = offset). Every auxiliary except 7 requires order 0 even at zero. Moving methods (wired bench 12): every auxiliary choice 0-11; 0/6 end at the offset, 1/7 at zero, 2/8 at -offset (checked), 3-5/9-11 publish the observed coordinate. In progress: order 1 (an open decision, see the homing_nonzero_offset gap) and the standalone 0x0035/2 form stay refused."
     },
     {
       "id": "homing_parameter_read",
@@ -1454,9 +1456,9 @@
           "docs/reports/2026-11-19_wired_bench_12_switch_homing.md",
           "docs/reports/2026-12-01_standalone_05_homing.md"
         ],
-        "reason": "Methods 33, 34 and 35 and stop during a method 34 search on a free shaft; switch methods 1-14, 17 and 19-30 on drive 1 with host-driven switches (wired bench 12): every branch completed through the ordinary home route; representatives on drives 2 and 4. Wired bench 07 S4 (19 November 2026, drive 4): a 200 ms stop input during the method 33 and 34 search stopped it; no home reported HOMED (cancelled when a fresh read showed the input, QUALIFICATION_REVOKED)."
+        "reason": "Methods 33, 34 and 35 and stop during a method 34 search on a free shaft; switch methods 1-14, 17 and 19-30 on drive 1 with host-driven switches (wired bench 12): every branch completed through the ordinary home route; representatives on drives 2 and 4. In standalone 05 both method 18 branches passed twice with the emulated positive limit through the ordinary route. Wired bench 07 S4 (19 November 2026, drive 4): a 200 ms stop input during the method 33 and 34 search stopped it; no home reported HOMED (cancelled when a fresh read showed the input, QUALIFICATION_REVOKED). A pulse missed by every read was not tested."
       },
-      "reason": "Ordinary submitHome/copyHomeResult and home route consume install/inspect/revoke qualification, from the public API or the typed console routes in host_routes, bound to checked CONFIG/MOTION/IO/HOMING_PARAMETERS. Explicit start after checked staging, qualified transitions and stopped/arrival plus zero. Copied revokeHome cancels before new reference publication while retaining settled zero/effects; stop uses existing urgent path. Methods1/2/17/33/34/35 use the same production path; sampled I/O does not establish every physical edge or internal Z passage.",
+      "reason": "Ordinary submitHome/copyHomeResult and home route consume install/inspect/revoke qualification, from the public API or the typed console routes in host_routes, bound to checked CONFIG/MOTION/IO/HOMING_PARAMETERS. Checked 0x0031/6 staging precedes a serial trigger. Completion needs HOMED low then high, RUNNING clear and a fresh position pair satisfying the stored auxiliary's end rule. Moving methods must also show RUNNING and HOMED low after the trigger. Only method 35 may use a fresh pre-start low. Publication requires reference qualification. Revoke cancels active work and preserves settled evidence. Sampled I/O cannot establish every physical edge or internal Z passage.",
       "choices": [
         "MotionCommandBit.START_HOMING"
       ]
@@ -3124,10 +3126,10 @@
     "Source certainty is derived from source-access and issue metadata. No recorded issue is not hardware qualification.",
     "Native and hardware states are independent. Hardware evidence does not resolve unknown model availability or undocumented firmware interpretation.",
     "Prompt09 re-audit enforces readiness through both write budgets and current-time consumed reference validation; docs/archive/reports/ess_release_09_audit_2026-10-04.md records fresh software and read-only evidence. Relative motion/staging hardware dispositions remain NOT_RUN.",
-    "Prompt10 implements absolute/wrapped finite positioning and explicit zero-only device clear through the same owner and public preparation/operation APIs. Motion/clear physical qualification remains NOT_RUN; host arithmetic/read-only checks never replace independent shaft or linear travel evidence.",
+    "Prompt10 implements absolute/wrapped finite positioning and explicit zero-only device clear through the same owner and public preparation/operation APIs. The clear_position entry records later counter readbacks. Independent shaft and origin measurement remain separate.",
     "Prompt12 derives pair_write_policy for every writable pair from the same register ledger: exact reviewed FC10 windows, split-FC06 denial and unresolved interpretation/wire-form reasons. This adds no typed-write or hardware credit; see docs/ess_pair_writes.md.",
     "Prompt13 implements seven typed single-word settings and raw paired-limit reads; unavailable limit-pair writes remain UNSUPPORTED. Settings enum choices receive WRITE coverage separately from native action choices. ACK/readback never imply active or saved settings.",
-    "All35 homing methods remain accounted for; executable1-14/17-30/33-35 receive native staging/trigger coverage. The28 switch methods, including18 (positive limit, standalone 05), are implemented; collision methods remain unresolved. Physical qualification is separate. Existing auxiliary7 is a prerequisite, never typed setter coverage. Offset write obligation is IN_PROGRESS: order-0 nonzero offsets go through the containing 0x0031/6 window (method 35 with auxiliary 6, moving methods; wired bench 10 and 12, method 20 on the bench); order 1 and the standalone 0x0035/2 pair stay refused.",
+    "All 35 homing methods remain accounted for. Methods 1-14, 17-30 and 33-35 have native staging and trigger coverage. Method 18 uses the positive limit (standalone 05). Collision methods remain unresolved. Home requires a qualified active auxiliary and never writes it. Moving methods admit 0-11. Method 35 admits 7 with zero or 6 with offset qualification. Offset write coverage remains IN_PROGRESS. Order 0 is required for nonzero offsets in 0x0031/6 and for every auxiliary except 7 even at zero. The isolated 0x0035/2 pair and split FC06 remain refused.",
     "Prompt15 implements all18 documented input assignments and eight resolved output assignments; custom2 remains unresolved. Register readback is distinct from physical switch/load operation and unconfirmed FC06 execution. No external switch/load is required for independent serial-only modes.",
     "Prompt16 accounts separately for all16 PT records, all16 PV records and all16 shared start-speed words; all16 PT reserved slots remain ACCOUNTED_RESERVED. Stored PT target-pair setters remained UNSUPPORTED until wired bench 13 W0a promoted them (order 0; stored_position_pair_write) and wired bench 21 signed them; negative PV speeds are two's complement since wired bench 21 PV4, and the negative START encoding remains guarded. Storage16 is distinct from maximum8 externally selected combinations on four-input ESS drives. PT5ms setup/hold is not inherited by PV. No serial segment execution command exists. Shared EXTERNAL_POSITION_MODE and PV_TRIGGER_MODE reuse existing driver_settings_read/update coverage rather than duplicate operations.",
     "Prompt17 control settings are native configuration, not commanded torque/current modes. Raw algorithm3 remains unknown; RS20 peak-current dial ratings do not establish maximum-effective-current0102 limits, and percent prose referencing2042 does not establish an0102 denominator. Exact independent qualification is required before affected writes.",
@@ -3170,7 +3172,7 @@
       ],
       "owner": "12",
       "disposition": "PARTIAL",
-      "reason": "Method 35 with auxiliary 6 (wired bench 10) and every moving method with auxiliary 0-11 (wired bench 12) at order 0 are implemented and ran on drive 1 (method 20). Order 1 and the standalone 0x0035/2 form remain refused. Order 1 is an open decision: after a save and restart drive 1 reported its position words low word first (owner session 2, 5 December 2026); writes at order 1 after a restart are not witnessed."
+      "reason": "At order 0 the core supports nonzero offsets for method 35 with auxiliary 6 and for moving methods with any qualified auxiliary 0-11. Wired bench 10 tested method 35 on drive 4. Wired bench 12 H8/H9 tested method 20 with an emulated origin on drive 1. Order 1 and the standalone 0x0035/2 form remain refused. After a save and restart drive 1 reported its position words low word first (owner session 2, 5 December 2026). Writes at order 1 after a restart remain unverified."
     },
     {
       "id": "earlier_collision_access",
@@ -3933,7 +3935,7 @@
     {
       "route": "home qualification install",
       "wire_command": "home-qualification-install",
-      "syntax": "home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] [reference] [offset]",
+      "syntax": "home qualification install METHOD SEARCH RETURN RAMP mechanics rates ramp zero-offset auxiliary inputs [index] [reference] [offset] [soft-limits]",
       "api": "installHomeQualification",
       "facts": [
         "mechanics",
@@ -3944,9 +3946,10 @@
         "inputs",
         "index",
         "reference",
-        "offset"
+        "offset",
+        "soft-limits"
       ],
-      "reason": "Each fact is stated by name and copied into HomePrerequisites; live checks stay in homeReadiness. Stored auxiliary must be 7 and the offset zero; stored method, rates and ramp may differ because home staging overwrites them."
+      "reason": "Every installation requires zero-offset. A stored or requested nonzero offset needs offset. Moving methods admit stored auxiliary 0-11. Method 35 admits 7 with zero or 6 with offset qualification. Order 0 is required for a nonzero request or any auxiliary except 7. Staging overwrites method, rates and ramp. The owner tracks soft-limits separately from HomePrerequisites. It requires reference and is retained only after a published reference from method 35 or a moving method with auxiliary 7."
     },
     {
       "route": "home qualification revoke",
