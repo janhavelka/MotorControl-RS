@@ -1,7 +1,7 @@
 """Wired bench 16: alarms, failed stops and drive failures.
 
 Alarm 5 (position tolerance) is provoked with a lowered deviation threshold
-(prompt 15's table: 1..4000 ordinary) on drives 2 and 4 only (D15). Drive 4's
+on drives 2 and 4 by default. Drive 1 requires ``--owner-present``. Drive 4's
 Y0 is wired to the board input ``aux1``, read inverted (Y0 on -> aux1
 inactive). While it latches alarm 5, firmware 0x0029 does not answer Modbus
 for 1.0-1.9 s; the move or velocity result then ends ``transport_error`` with
@@ -20,7 +20,7 @@ prepared ``stop fast``. Every trial loop sends the prepared ``stop fast`` when
 it raises. Pure analysis functions are unit-tested (``test/bench_alarms_test.py``).
 
 R1 (HW-01) and R3 (Q04) run on drive 4 only with the owner at the bench
-(``--owner-present``, D16); without it they stay NOT RUN (D15). R1 repeats the
+(``--owner-present``). Without it they stay NOT RUN. R1 repeats the
 interrupted move and classifies each try with ``hw01_class``; R3 runs the Q04
 move with Y0 = 9 and custom bit 0 on as a RAM canary and classifies each try
 with ``q04_class``. Both stop at the first reproduction, which needs an owner
@@ -37,8 +37,8 @@ import bench_tuning as tuning
 import bench_velocity as velocity
 
 OWNER = records.FIXTURE["y0_owner"]
-ALARM_DRIVES = (2, 4)              # D15 item 3: drives that have cleared alarm 5 with alarm-clear before.
-OWNER_ALARM_DRIVES = (1, 2, 4)     # D16: with the owner at the bench (--owner-present) a restart-only alarm is allowed.
+ALARM_DRIVES = (2, 4)              # Default targets for the alarm 5 cases.
+OWNER_ALARM_DRIVES = (1, 2, 4)     # The attended route also admits drive 1.
 IN_POSITION, RUNNING, ALARM, RELEASED = 1, 4, 8, 16  # 0x0007 motion word bits (p68).
 THRESHOLD_KEY = "filters.deviation-threshold"
 ALARM_THRESHOLD = 1                # Prompt 15's lowest admitted value (A1, A2, A4, A5).
@@ -81,7 +81,7 @@ CASES = {
                assertion="drive 4, Y0 = 1, threshold 1, +2000 at 60 rpm x3: alarm 5; first poll 0 RX; aux1 inactive "
                          "(Y0 on) inside the silence bracket; alarm 5 read >= 2 s after the start ACK"),
     "A2": dict(kind="alarm", owner=False, levels=["drive-reported"],
-               assertion="drive 2, or drive 1 with the owner present (D16), threshold 1, the same move x2: alarm 5, "
+               assertion="drive 2, or drive 1 with the owner present, threshold 1, the same move x2: alarm 5, "
                          "silence bracketed"),
     "A3": dict(kind="clear-start", levels=["drive-reported", "controller-timestamped"],
                assertion="A1 latched: stop fast, alarm-clear, a start 0.2, 0.5, 1.0 s after the clear's ACK; Y0 off "
@@ -103,11 +103,11 @@ CASES = {
                          "(at most 30 tries), then bench on mosfet2 200 through the interlock's failed-stop member "
                          "(row S); read state for 0.6 s; stop fast within 2 s of the failed stop's terminal; the "
                          "input stop ends the creep or not, recorded either way; X3 read back equal to its baseline"),
-    "F4": dict(kind="not-run", levels=["drive-reported"], reason="deferred: owner away (D15; cable pull)",
+    "F4": dict(kind="not-run", levels=["drive-reported"], reason="deferred: cable pull requires hands-on work",
                assertion="owner pulls drive 4's RS485 plug during a long run; stop fast; reconnect; step 5"),
     "R1": dict(kind="hw01", levels=["drive-reported", "controller-timestamped"],
-               reason="deferred: owner away (D15 item 3: HW-01 needed a power cycle)",
-               assertion="drive 4, owner present (D16), subdivision 1000, Y0 = 2, ramps 100/100: +3000 at 60 rpm, "
+               reason="deferred: R1 requires --owner-present for possible HW-01 restart",
+               assertion="drive 4, owner present, subdivision 1000, Y0 = 2, ramps 100/100: +3000 at 60 rpm, "
                          "position interrupt at about 1.75 s, read state every 50 ms for 6 s, stop normal, three reads; "
                          "at most 20 tries, stop at the first reproduction (RUNNING at speed 0 with the position frozen, "
                          "or stop normal observation_limit with RUNNING), then stop fast once and a power cycle"),
@@ -115,8 +115,8 @@ CASES = {
                assertion="drive 4, subdivision 51200, limits 2000/1706667/100 case q05: 51200/100/900/12800 x3 with Y0 = 2 "
                          "and x3 with Y0 = 4, control 51200/100/2000/12800 x3; persistent RUNNING ended by stop fast"),
     "R3": dict(kind="q04", levels=["drive-reported", "controller-timestamped"],
-               reason="deferred: owner away (D15 item 3: Q04 lost volatile settings)",
-               assertion="drive 4, owner present (D16), subdivision 4000, limits 2700/180000/100 case q04, Y0 = 9 with "
+               reason="deferred: R3 requires --owner-present for possible loss of RAM settings",
+               assertion="drive 4, owner present, subdivision 4000, limits 2700/180000/100 case q04, Y0 = 9 with "
                          "custom bit 0 on, ramps 100/100: +20000 at 2700 rpm at most 3 times, stop at the first "
                          "reproduction (a missing reply, a RAM word not as written, or the Y0 drop on aux1); 500/500 "
                          "control once; cause unresolved without supply data"),
@@ -502,13 +502,13 @@ def alarm_edges(trial: dict, polarity: int) -> dict:
 # Cases
 
 def owner_present(args) -> bool:
-    """--owner-present: the owner is at the bench for a restart (D16)."""
+    """--owner-present: the owner is at the bench for a possible restart."""
     return bool(getattr(args, "owner_present", False))
 
 
 def alarm_drives(args) -> tuple:
     """Drives that may latch alarm 5: drive 1 has no alarm-clear record, so it
-    needs the owner present for a possible restart (D16)."""
+    needs the owner present for a possible restart."""
     return OWNER_ALARM_DRIVES if owner_present(args) else ALARM_DRIVES
 
 
@@ -563,7 +563,7 @@ def case_alarm(live, cid, out):
         out["not_run"] = "Y0 timing needs drive 4"
         return out
     if not case.get("owner") and live.address == OWNER and cid == "A2":
-        out["not_run"] = "A2 runs on drive 2"
+        out["not_run"] = "A2 runs on drive 2 or on drive 1 with --owner-present"
         return out
     base = tuning.baseline_value(live, THRESHOLD_KEY)
     polarity = case.get("polarity", 0)

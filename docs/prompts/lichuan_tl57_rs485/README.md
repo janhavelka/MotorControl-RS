@@ -1,32 +1,24 @@
 # Lichuan TLO57R / TLC57R RS485 promptset
 
-**Stages 01 to 11 are software complete and archived; stage 11
-(`9cc1c77`) exact-commit CI is pending.** The checked codec,
-ordinary responder probe, bounded scan, typed observations, explicit actions,
-finite signed moves, finite JOG, stored path configuration, homing, soft
-limits, I/O, direction and subdivision settings, serial commissioning and save
-are available; factory restore is refused. The stage 12 software closeout is
-done ([report](../../reports/2026-12-14_tl57_12_software_closeout.md)): 37
-operations implemented, 6 unresolved, 7 unsupported, none unstarted. Its
-physical items stay open. Hardware is NOT TESTED and no TL57 fixture has been
-identified. See the [stage handoff](progress.md).
+**Software closeout is complete. Physical qualification remains open.**
+Stages 01–11 are archived. The [stage handoffs](progress.md) record the
+verified commits and CI runs. The [stage 12 software review](../../reports/2026-12-14_tl57_12_software_closeout.md)
+counts 37 implemented, 6 unresolved and 7 unsupported operations. No TL57
+fixture has been identified. Hardware testing has not started.
 
-Add a distinct TL57-R profile to the existing **MotorControl-RS** package.
-The scope is TLO57R-36V-1/-2/-3 and TLC57R-36V-1/-2/-3 from the requested
-[listing](https://www.aliexpress.com/item/1005008320426474.html). The screenshot
-selects RS485 and 1 Nm; loop type, nameplate and firmware remain unconfirmed.
-Pulse, CANopen, EtherCAT and other frame sizes/families are excluded.
+The TL57-R profile covers TLO57R-36V-1/-2/-3 and TLC57R-36V-1/-2/-3 from
+the requested [listing](https://www.aliexpress.com/item/1005008320426474.html).
+The screenshot selects RS485 and 1 Nm. Loop type, nameplate and firmware
+remain unconfirmed. Pulse, CANopen, EtherCAT and other frame sizes are excluded.
 
-This needs its own promptset: TL57-R has different control/status registers,
-signed high-word-first targets, auxiliary actions and externally triggered paths.
-It must not be added as an LC57BK alias. The
-[LC57BK set](../lichuan_lc57bk_rs485/README.md) remains independent; TL57 stage
-02b extended the shared probe and owner route that LC57BK landed.
+TL57-R has its own control and status registers, signed high-word-first
+targets, auxiliary actions and externally triggered paths. It shares the
+probe and owner route with [LC57BK](../lichuan_lc57bk_rs485/README.md).
+See the [shared prerequisites](../../archive/prompts/lichuan_shared/README.md).
 
-For each stage, provide the [execution contract](execution_contract.md),
-[engineering review](../../reference/14_lichuan_tl57_rs485.md), selected numbered
-prompt and the previous stage's handoff. Run one bounded stage at a time on the
-existing branch.
+For stage 12, use the [execution contract](execution_contract.md),
+[engineering review](../../reference/14_lichuan_tl57_rs485.md) and
+[handoffs](progress.md) on the existing branch.
 
 | Stage | Deliverable | Dependency / principal gate |
 | --- | --- | --- |
@@ -43,17 +35,6 @@ existing branch.
 | 10 | [Communication and persistence](../../archive/prompts/lichuan_tl57_rs485/10_commissioning_and_persistence.md) | 03/04/07/09; backup/activation/uncertainty; restart qualification separate. Software complete; hardware NOT RUN |
 | 11 | [Shared console and profile integration](../../archive/prompts/lichuan_tl57_rs485/11_console_and_integration.md) | Landed supported stages; same API on Arduino/IDF. Software complete; hardware NOT RUN |
 | 12 | [Qualification and release scope](12_qualification_and_release.md) | Exact fixture/firmware and all retained implementation evidence. Software closeout done 14 December 2026; physical items open, need a TL57 fixture |
-
-Independently implementable work may continue when an unrelated operation is
-evidence-gated. A guard is not implementation completion. The per-stage handoff
-must enumerate implemented, unsupported, unresolved and hardware-tested behavior.
-See the [23 October correctness audit](../../reports/2026-10-23_lichuan_promptset_audit.md)
-for source-checked corrections made before implementation.
-The [2 November audit](audit.md) is retained as reviewed input. The
-[15 November dispositions](audit_application.md) record corrections applied here,
-including narrowed completion/qualification claims. The
-[shared prerequisites](../../archive/prompts/lichuan_shared/README.md) own cross-family source and
-tooling work; both stages are complete.
 
 ## Reference data
 

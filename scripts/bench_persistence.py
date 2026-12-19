@@ -1,11 +1,9 @@
 """Wired bench 17: communication changes and persistence, harness side.
 
-During the owner's absence (D15) only S0 reaches the bench: a read-only live
-snapshot of each drive with its field table. Every case that saves,
-factory-restores, changes 0x0013-0x0015, needs a power cycle, a DIP switch or
-the owner is refused here before any traffic with "deferred: owner away".
+Only S0 is implemented in this runner. It takes a read-only snapshot of
+each drive. Additional cases record NOT RUN with no case-specific traffic.
 
-The pure helpers serve the owner-return session: the field table and its
+The helpers support the separate console procedures with the field table and its
 token, the live/stored difference, the gate before a save, the address policy
 for this bus, the host-side restart witness and the guard against a second
 factory command in one run.
@@ -21,32 +19,32 @@ import bench_records as records
 
 LEDGER = records.ROOT / "docs" / "reference" / "ess_rs_registers.json"
 IMAGE_LEVEL = "17"
-DEFERRED = "deferred: owner away (D15); see the owner-return run plan in the prompt 17 report"
+DEFERRED = "deferred: this runner implements only S0. See the wired bench 17 report."
 CASES = {
-    "S0": {"owner": False, "levels": ("read back",),
+    "S0": {"levels": ("read back",),
            "assertion": "live snapshot of each scenario drive: every baseline field read fresh, the field table "
                         "(register, storage class, live value, restore route, readback) written with its SHA-256; "
                         "readable ledger words without a read route named"},
-    "P0": {"owner": True, "levels": ("drive-reported", "controller-timestamped"),
+    "P0": {"levels": ("drive-reported", "controller-timestamped"),
            "assertion": "owner power-cycles drive 2; the controller stays up, drives 1/4 answer, drive 2 returns"},
-    "S1": {"owner": True, "levels": ("read back",),
+    "S1": {"levels": ("read back",),
            "assertion": "stored snapshot after an owner power cycle with no write; live minus stored listed"},
-    "S2": {"owner": True, "levels": ("read back",),
+    "S2": {"levels": ("read back",),
            "assertion": "two budgeted proof saves on drive 4; full stored image equals S1"},
-    "P2": {"owner": True, "levels": ("read back",), "assertion": "unsaved writes revert after a power cycle"},
-    "P3": {"owner": True, "levels": ("read back",), "assertion": "saved writes survive; VERIFIED_FIELDS"},
-    "P4a": {"owner": True, "levels": ("read back", "drive-reported", "controller-timestamped"),
+    "P2": {"levels": ("read back",), "assertion": "unsaved writes revert after a power cycle"},
+    "P3": {"levels": ("read back",), "assertion": "saved writes survive; VERIFIED_FIELDS"},
+    "P4a": {"levels": ("read back", "drive-reported", "controller-timestamped"),
             "assertion": "saved stop function right after power-up"},
-    "P4b": {"owner": True, "levels": ("read back", "sent"), "assertion": "mosfet2 held across power-up"},
-    "P4c": {"owner": True, "levels": ("read back", "sent"), "assertion": "relay2 held across power-up"},
-    "P5": {"owner": True, "levels": ("read back",), "assertion": "P2 fields restored, saved; stored image equals S1"},
-    "F1": {"owner": True, "levels": ("read back",), "assertion": "factory restore; measured defaults table"},
-    "F2": {"owner": True, "levels": ("read back",), "assertion": "restricted recommissioning back to S1"},
-    "C1": {"owner": True, "levels": ("drive-reported",), "assertion": "baud 38400 without save, power cycle"},
-    "C2": {"owner": True, "levels": ("drive-reported",), "assertion": "the eight-tuple chain and back"},
-    "D1": {"owner": True, "levels": ("drive-reported",), "assertion": "drive 2 at custom address 20"},
-    "D2": {"owner": True, "levels": ("read back",), "assertion": "drive 2 back at DIP 2, custom node as in S1"},
-    "S3": {"owner": True, "levels": ("drive-reported",), "assertion": "discovery: 1, 2, 4 at 115200 8N1 only"},
+    "P4b": {"levels": ("read back", "sent"), "assertion": "mosfet2 held across power-up"},
+    "P4c": {"levels": ("read back", "sent"), "assertion": "relay2 held across power-up"},
+    "P5": {"levels": ("read back",), "assertion": "P2 fields restored, saved; stored image equals S1"},
+    "F1": {"levels": ("read back",), "assertion": "factory restore; measured defaults table"},
+    "F2": {"levels": ("read back",), "assertion": "restricted recommissioning back to S1"},
+    "C1": {"levels": ("drive-reported",), "assertion": "baud 38400 without save, power cycle"},
+    "C2": {"levels": ("drive-reported",), "assertion": "the eight-tuple chain and back"},
+    "D1": {"levels": ("drive-reported",), "assertion": "drive 2 at custom address 20"},
+    "D2": {"levels": ("read back",), "assertion": "drive 2 back at DIP 2, custom node as in S1"},
+    "S3": {"levels": ("drive-reported",), "assertion": "discovery: 1, 2, 4 at 115200 8N1 only"},
 }
 # Bus check (12 November) and prompt 17: a drive that loses a frame's first byte
 # reads the function byte as an address, so the function codes this application
@@ -236,27 +234,30 @@ def factory_guard(lines) -> str | None:
 
 
 def plan(args, baseline, facts_):
-    """Scenario-record fields: S0 is read-only; owner cases are refused before TX."""
+    """Plan read-only S0 snapshots and name deferred cases."""
     drives = list(args.drives or records.FIXTURE["input_drives"])
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
-    commands = ["S0 per drive: useaddr A; every baseline read (identity, config, state, settings groups, 48 records, "
-                "home, velocity, motion-profile read/forget); field table and SHA-256 (no write)"]
-    commands += ["%s: refused before TX, %s" % (c, DEFERRED) for c in args.cases if CASES[c]["owner"]]
+    commands = []
+    expected = {}
+    if "S0" in args.cases:
+        expected["read back"] = ("s0_drive<address>.json per drive with the field table, SHA-256, backup token, "
+                                 "unread words and differences against the committed baseline")
+        commands.append("S0 per drive: useaddr A; every baseline read (identity, config, state, settings groups, "
+                        "48 records, home, velocity, motion-profile read/forget); field table and SHA-256 (no write)")
+    commands += ["%s: refused before TX, %s" % (c, DEFERRED) for c in args.cases if c != "S0"]
     bounds = {"drives": drives, "writes": 0, "saves": 0, "factory_restores": 0, "communication_writes": 0,
               "max_saves_per_drive": MAX_SAVES_PER_DRIVE, "custom_address": CUSTOM_ADDRESS,
               "forbidden_addresses": list(FORBIDDEN_ADDRESSES)}
-    expected = {"read back": "s0_drive_A.json per drive: field table, SHA-256, backup token, unread words, "
-                             "differences against the committed baseline"}
     restoration = {"admissible": True, "steps": [], "refused": []}
     return [], restoration, cases, commands, bounds, expected, []
 
 
 def run_cases(console, run, baseline, args, timeout) -> dict:
-    """S0 on every scenario drive; owner cases recorded NOT RUN without traffic."""
+    """Record deferred cases and read each selected drive for S0."""
     detail = {"cases": {}}
     for cid in args.cases:
-        if CASES[cid]["owner"]:
+        if cid != "S0":
             for level in CASES[cid]["levels"]:
                 run.verdict(cid, level, "NOT RUN", DEFERRED)
             detail["cases"][cid] = {"verdict": "NOT RUN", "reason": DEFERRED, "traffic": False}

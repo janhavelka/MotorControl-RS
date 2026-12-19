@@ -15,8 +15,8 @@ separate implementation from native and hardware evidence.
 
 The options below describe possible behavior. Today's API and qualification
 limits remain in the detailed backlog. See the
-[owner-return checklist](archive/prompts/ess_wired_bench/README.md#deferred-to-owner-return)
-for tests that need someone at the bench.
+[current bench guidance](hardware_bench.md#fixture-and-standing-authorization)
+for the available fixture and deferred hands-on work.
 
 ### Confirming a move that finishes between polls (K-01)
 
@@ -618,12 +618,12 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   Owner: this backlog.
 
 - [ ] Resolve the [2 November persistent RUNNING failure](reports/2026-11-02_standalone_14_bench_regression.md#the-failure): once in four
-  interrupted moves at 1,000 increments/s, far below earlier cases, clearing only with a power cycle. Capture supply voltage and continuous status on a rerun.
-  Wired bench 16 R1 (HW-01 x20) was deferred: owner away (D15 item 3); the
-  owner's return row in the wired bench README unlocks it. Not run in the
-  4 December owner session either: R1 has no harness runner yet. 5 December
-  ([owner session 2](reports/2026-12-05_owner_session_2.md)): R1 NOT REPRODUCED in 24 tries on drive 4
-  (image P); supply data still missing.
+  interrupted moves at 1,000 increments/s, far below earlier cases. Only a
+  power cycle cleared it. The [5 December R1 trials](reports/2026-12-05_owner_session_2.md)
+  did not reproduce HW-01 in 24 attempts on drive 4 (image P).
+  The R1 harness is in [bench_alarms.py](../scripts/bench_alarms.py).
+  The cause remains open. Continuous status and supply voltage during a
+  failure are missing. Additional instrumentation is deferred.
 - [x] Close R-16's application home rate policy in 16. Physical rate qualification
   remains open. Stage 15's R-17 release contract permits no hidden release,
   enable or motion restart.
@@ -758,10 +758,10 @@ calibrated-torque measurement exists.
   Bench on image `07b0f65`: `assign_facts_required` and `_differ` on x1 of
   drive 1, no TX ([bench 14 December](reports/2026-12-14_d21_named_refusals_bench.md)).
 - [ ] Distinguish supply transients from internal firmware failure in the
-  reproduced reset-like loss of volatile settings (Q04). Wired bench 16 R3 was
-  deferred (owner away, D15 item 3; it needs a power cycle and ideally a supply
-  instrument); the question is in the vendor bundle. 5 December ([owner session 2](reports/2026-12-05_owner_session_2.md)):
-  R3 NOT REPRODUCED in 3 Q04 moves plus the 500/500 control. Failure occurred both above
+  reproduced reset-like loss of volatile settings (Q04). The vendor question
+  remains open. Additional supply instrumentation is deferred.
+  The [5 December R3 trials](reports/2026-12-05_owner_session_2.md) did not
+  reproduce it in three Q04 moves or the 500/500 control. Failure occurred both above
   and below 200,000 command increments/s; ramp comparisons narrow the case but
   do not identify its cause. [Boundary experiment](reports/2026-10-07_rate_boundary.md).
 - [ ] Resolve persistent RUNNING and normal-stop failure at the recorded high
@@ -1471,10 +1471,9 @@ more drives (now addresses 1, 2 and 4, star wiring).
   50/50 attributed on every member and `group stop` stopped every member short;
   the spread is bounded by sampling to below about 95 ms, not measured as skew.
 
-- [x] Check strict coverage, group settling and soak outcomes
-  [offline](reports/2026-12-19_ess_driver_prompt_review.md#offline-corrections-and-verification).
-- [ ] Reconcile the per-image map in stage 01. Prove per-drive cleanup on
-  success, abort and selection changes before the affected stage 11 and 12 runs.
+- [ ] Reconcile the [strict per-image map](prompts/ess_driver/01_coverage.md).
+  Verify [per-drive restoration](bench_scenarios.md#wired-soak-and-stress-results)
+  on success, abort and selection changes before the affected stage 11 and 12 runs.
 
 ## Release and future profiles
 
@@ -1572,15 +1571,6 @@ more drives (now addresses 1, 2 and 4, star wiring).
   evidence named, or unsupported. Hardware NOT RUN.
 - [ ] Identify and qualify an actual TL57 model/firmware/fixture; no TL57
   communication, motion, I/O, restart or persistence test has been performed.
-- [x] [Audit both Lichuan promptsets against original manuals and current code](reports/2026-10-23_lichuan_promptset_audit.md).
-  Corrected access guards, coordinate/trigger requirements, source-policy claims
-  and reference verification. Implementation and hardware milestones remain open.
-- [x] Check both 2 November Lichuan audits against current code and original
-  sources and apply valid prompt/evidence corrections. The
-  [LC57BK](archive/prompts/lichuan_lc57bk_rs485/audit_application.md),
-  [TL57](prompts/lichuan_tl57_rs485/audit_application.md) and
-  [shared](archive/prompts/lichuan_shared/audit_application.md) records retain each
-  disposition, including rejected or narrowed audit proposals.
 - [x] Verify both preserved Lichuan bundles during quick/full verification.
   The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
   records the checked metadata, the independent audit of both standalone

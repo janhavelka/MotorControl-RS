@@ -66,7 +66,7 @@ a silent member, stale mode, partial staging, input already active, late
 state, stop during setup and one failed stop. Never infer every member
 stopped from a group response.
 
-Test [settling](../../../scripts/bench_multi.py#L581-L651) offline before
+Test [settling](../../../scripts/bench_multi.py#L575-L645) offline before
 wired 19 G3 or the [K1 soak](12_qualification.md). After a stop or completed
 plan, require two consecutive samples per member with RUNNING clear, zero speed
 and position stable within one count. Reproduce drift from 900 to 902

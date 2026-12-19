@@ -1132,7 +1132,7 @@ def case_verdicts(run, cid, detail, error):
     out = (detail.get("cases") or {}).get(cid)
     if case["kind"] == "not-run":
         for level in case["levels"]:
-            run.verdict(cid, level, "NOT RUN", "no drive-side stop on a free terminal (D15 safeguard for 13)", ["pt.json"])
+            run.verdict(cid, level, "NOT RUN", "no drive-side stop on a free terminal", ["pt.json"])
         return
     if not out or not out.get("trials"):
         for level in case["levels"]:

@@ -1167,13 +1167,13 @@ def pv6_verdict(trial) -> tuple:
     return ("FAIL" if bad else "PASS"), "; ".join(notes)
 
 
-# --------------------------------------------- phase C (drive 2, D15 safeguard)
+# --------------------------------------------- phase C (drive 2 only)
 
 def alarm_check(live) -> dict:
     """After a run: a fresh read; if the drive is silent or the owner needs
     recovery (alarm 5 makes the drive silent 1.0-1.9 s), wait 2 s, one explicit
     recovery, read again. An alarm is cleared with alarm-clear only on drives 2
-    and 4 (D15 item 3); nothing is resent."""
+    and 4. Nothing is resent."""
     out = {}
     reply = live.call("read-state", address=live.address)
     if not reply.get("ok"):
@@ -1376,7 +1376,7 @@ def run_cases(live, args, cases):
     live.partial = detail["cases"]
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
-    velocity_snapshot(live)  # The restoration's velocity restore source (D15 item 4).
+    velocity_snapshot(live)  # Capture the source for velocity restore.
     live.checked("velocity-limits", host_args=("reset",))
     for cid in cases:
         case = CASES[cid]

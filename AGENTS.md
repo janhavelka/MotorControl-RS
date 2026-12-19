@@ -76,16 +76,13 @@ application bus owners. Extract shared units/types only after the second
 implementation demonstrates concrete reuse; do not add a universal transport
 engine or a speculative common framework here. The accepted package name is
 `MotorControl-RS`; C++ namespace, include directory and CMake identity are
-`MotorControlRS`. The repository rename to `janhavelka/MotorControl-RS` is
-complete and this checkout uses that remote. See [rename steps](docs/archive/reports/2026-10-11_repository_rename.md)
-for generated-cache handling; never delete bench evidence with build caches.
+`MotorControlRS`. Keep firmware backups and bench evidence separate from
+disposable build caches.
 
 ## Delivery workflow
 
-Session boundary, confirmed by the user on 2026-10-03: treat the FieldCore-node
-repository as read-only reference. Do not edit it during this session. Develop
-and test the transport reference in this repository; eventual FieldCore changes
-belong to a separately authorized integration step.
+Treat FieldCore-node as a read-only reference. Develop and test the transport
+in this repository. Changes to FieldCore require separate authorization.
 
 Follow the CI and local verification policy above. Include relevant local checks
 and any major-change CI requirements in delegated tasks; the lead owns shared
@@ -123,69 +120,36 @@ If evidence is insufficient, keep the issue explicitly unresolved and state
 which measurement is missing. Deliberate test reruns must still respect the
 existing prohibition on automatically replaying an uncertain motor write.
 
-The user has authorized future communication and motion testing on the motor
-bench described in [hardware bench notes](docs/hardware_bench.md). As reported
-on 2026-10-02, COM13 connects to a board running CO2control firmware with the
-motor on its RS485 bus. The motor has a green indicator, was left at defaults,
-is bolted to the table, and has a free shaft. This authorization persists for
-that setup; routine tests within it do not need repeated permission. Inspect
-the current port/firmware and actual settings when testing becomes relevant.
-This is recorded availability, not a claim that communication has been tested.
+### Current bench authorization
 
-Reconfirmed on 2026-10-04: only power and RS485 are connected to the ESS23-RS20.
-The motor is bolted securely to the table and its shaft is free and uncoupled;
-there are no external switches, output loads or driven mechanics. Standing
-authorization includes bounded physical free-shaft tests without another
-permission question. Establish the tested command/stop prerequisites from actual
-evidence; optional unwired I/O is not a blanket blocker for serial-only tests.
-Unwired terminals do not establish disabled drive function assignments.
+The owner authorizes unattended tests on the existing three clamped,
+free-shaft ESS23-RS20 drives at addresses 1, 2 and 4. Routine tests on
+this fixture need no further permission. See the [bench guide](docs/hardware_bench.md)
+and [wired I/O](docs/bench_io.md). Follow the [ESS execution contract](docs/prompts/ess_driver/COMMON.md#gates-and-live-work)
+for test gates, interlocks and restoration. Archived instructions and the
+expired absence rules do not govern current runs.
 
-Updated user direction on 2026-10-04: short functional free-shaft tests may run
-unattended without a logic analyzer or a person at the motor/power switch. Use
-small finite position commands with explicit stop and restoration commands
-prepared in advance, checked drive feedback and retained firmware/transport
-evidence. Independent electrical timing and shaft observation remain unmeasured,
-not admission prerequisites for this subset. Preserve actual encoding, framing,
-stale-evidence and no-replay checks; an echo is still not a confirmed write.
-Defer the several-hour run. Actual motor restart control remains necessary for
-restart-dependent communication/persistence experiments; no remote power control
-is implied. Do not replace finite position tests with unbounded velocity or
-moving link-loss experiments. (The 2026-11-18 authorization below supersedes
-these limits.)
+- Verify COM13, USB identity, firmware, drive settings and actual I/O
+  assignments before use. Preserve framing, encoding and freshness checks.
+  A write echo alone cannot confirm execution.
+- The owner permits velocity, JOG, input starts, wired I/O, homing, limits,
+  stored segments, long runs, link loss, communication changes, saves,
+  factory restore and faults that require a restart. Respect each case's
+  bounds. Prepare stops and the route back first. Record before-values,
+  retain evidence and never automatically replay an uncertain write.
+- Leave every drive at its baseline address, serial setting and values.
+  Document any uncertainty, deviation or required owner action.
+- Under the 11 December direction, defer hands-on steps, including power
+  cycles, plug pulls, DIP changes, rewiring and new equipment. No remote
+  power control exists. Keep the wiring as found. Record any later change
+  in owner direction here and in the bench guide.
 
-Broadened owner authorization, 2026-11-18, at the owner's responsibility: all
-three drives are clamped to the bench with free shafts, and agents may run any
-test the work needs without asking again. This includes velocity, JOG and
-input-started motion, wired I/O functions, homing, limits, segments, long or
-unattended runs, link-loss experiments, communication-setting changes and
-persistence writes (save, factory restore), on any of the three drives. It
-does not change engineering rules: prepare stop and restoration first, retain
-evidence, never automatically replay an uncertain write, and restore settings
-that later tests depend on. Remote power control still does not exist; ask the
-owner to power-cycle when a test needs a restart. The wired I/O fixture is in
-[bench I/O](docs/bench_io.md).
+### Production and diagnostic paths
 
-Owner back, 8 December 2026 (D19): the absence rules of 20 November to
-6 December (D15) and the attended-session exception (D16) have ended.
-Unattended bench runs follow the 18 November authorization above without the
-absence limits: saves, factory restore, communication-setting writes and
-faults that only a restart clears are allowed with nobody at the bench.
-Hands-on steps (power cycle, plug pull, rewiring, DIP switch) are asked for
-once with the exact action and not waited on. Record before-values and the
-route back before a persistent or communication write; end each run with every
-drive at its baseline address, serial setting and values, or name the owner
-step it needs. The wiring stays as found. Details are in the wired-bench
-[COMMON contract](docs/archive/prompts/ess_wired_bench/COMMON.md#unattended-runs-after-the-owners-return-8-december-2026).
-
-Owner direction, 11 December 2026: wiring and hardware changes are deferred
-until the owner says otherwise. Do not plan rewiring, new fixtures or
-instruments, DIP changes or other hands-on steps; list work that needs them as
-deferred. Bench runs on the existing setup stay authorized as above.
-
-Latest user direction: supported motor behavior belongs in the regular library
-API and ordinary firmware. A coherent runtime debug mode observes and exercises
-that same production path; it must not introduce separate motor semantics or an
-analyzer admission flag. The user owns correct wiring/electrical installation; firmware
+Supported motor behavior belongs in the regular library API and ordinary
+firmware. Runtime debug mode observes and exercises that same production
+path. Do not introduce separate motor semantics or an analyzer admission
+flag. The user owns correct wiring and electrical installation. Firmware
 owns documented commands, sequencing, framing, timing and evidence handling.
 HIL-specific diagnostics may measure software timing. Passive raw/decoded RS485
 observation must copy owner traffic without consuming bytes from normal protocol

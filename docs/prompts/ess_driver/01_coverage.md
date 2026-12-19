@@ -21,7 +21,6 @@ Record both revisions and the installed API each caller would need.
 
 ### Primary evidence to recheck
 
-Check [A02](audit.md#confirmed-corrections) against the [assignment review](../../reports/2026-12-19_ess_driver_prompt_review.md).
 Display the [November map](../../reports/2026-11-26_wired_bench_20_case_map.json)
 without `--strict`. Verify that the map alone fails strict validation.
 Compare keys against the [625-row snapshot](../../reports/2026-11-26_wired_bench_20_coverage_matrix.md).
@@ -51,7 +50,7 @@ and `InputStartApp.h` in the reference application.
    page, applicable revision, installed call, example route, native check
    and runnable case or precise exclusion for each variant. Account for
    host routes and helpers separately. Explain differences from the
-   [reviewed inventory](audit.md#findings-retained-with-narrower-scope)
+   [API inventory](../../ess_api_cli_coverage.md#installed-api-roles)
    of 221 records, 135 choices, 57 operations and 15 host routes.
 2. Map `prepareProbe` and `checkProbe` to the [discovery tests](../../../test/discovery_test.cpp).
    Map identity, configuration and state blocks to the [read tests](../../../test/reads_test.cpp).
@@ -107,9 +106,9 @@ None: gate G0. Validate plans offline. Label planned cases unexecuted.
 
 Check the negative fixtures and fill any gaps. Include unknown or duplicate
 keys, a missing companion, a field-only map, a variant omitted from both
-files, stale cases or
-exclusions and B08v substituted for B08. Change the step, level, drive,
-firmware, image or record independently and require rejection.
+files, stale cases or exclusions and B08v substituted for B08. Change the
+step, level, drive, firmware, image or record independently and require
+rejection.
 
 Use `read_state:AlarmCode.OVERVOLTAGE` for two regressions. A routine K1
 read cannot credit activation of all 12 choices. Adding an exclusion to

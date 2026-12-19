@@ -85,16 +85,22 @@ class Policies(unittest.TestCase):
         self.assertIsNone(bp.factory_guard(["@4 persistence plan factory-restore", "@5 persistence begin save"]))
         self.assertIn("second", bp.factory_guard(["@9 persistence begin factory-restore"]))
 
-    def test_owner_cases_refused_without_traffic(self):
+    def test_deferred_cases_refused_without_traffic(self):
         verdicts = []
         run = types.SimpleNamespace(verdict=lambda *a, **k: verdicts.append(a), scenario={"drives": []})
         args = types.SimpleNamespace(cases=["P0", "C1", "F1"], drives=None)
         detail = bp.run_cases(None, run, {}, args, 1.0)  # No console: nothing may reach it.
         self.assertEqual(set(detail["cases"]), {"P0", "C1", "F1"})
-        self.assertTrue(all(v[2] == "NOT RUN" and v[3].startswith("deferred: owner away") for v in verdicts))
+        self.assertTrue(verdicts)
+        self.assertTrue(all(v[2] == "NOT RUN" and "only S0" in v[3] for v in verdicts))
+        deferred = bp.plan(args, {}, {})
+        self.assertFalse(any(c.startswith("S0 per drive") for c in deferred[3]))
+        self.assertEqual(deferred[5], {})
         plan = bp.plan(types.SimpleNamespace(cases=["S0", "D1"], drives=None), {}, {})
         self.assertEqual(plan[0], [])
         self.assertEqual(plan[4]["writes"], 0)
+        self.assertIn("s0_drive", plan[5]["read back"])
+        self.assertEqual(sum(c.startswith("S0 per drive") for c in plan[3]), 1)
 
 
 class Grammar(unittest.TestCase):

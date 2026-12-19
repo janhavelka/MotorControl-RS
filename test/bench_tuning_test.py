@@ -81,7 +81,7 @@ class PlanAndVerdictTest(unittest.TestCase):
             self.assertIn(case["kind"], ("baseline", "candidates", "threshold", "gains", "closed-loop", "not-run",
                                          "algorithm", "collision", "encoder"), cid)
         self.assertEqual(tun.CASES["T12"]["kind"], "encoder")
-        self.assertIn("owner away", tun.CASES["T12"]["reason"])
+        self.assertIn("--owner-present", tun.CASES["T12"]["reason"])
 
     def test_plan_has_an_admissible_restoration(self):
         class Args:
@@ -229,7 +229,7 @@ class T12AnalysisTest(unittest.TestCase):
         tun.case_verdicts(run, "T12", {"cases": {"T12": {"not_run": tun.CASES["T12"]["reason"]}}}, None)
         verdict, reason = run.out[("T12", "drive-reported")]
         self.assertEqual(verdict, "NOT RUN")
-        self.assertIn("owner away", reason)
+        self.assertIn("--owner-present", reason)
 
     def test_plan_entry(self):
         baseline = records.load_baseline()

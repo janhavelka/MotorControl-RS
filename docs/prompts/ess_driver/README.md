@@ -30,30 +30,6 @@ result, including any exclusions. Carry those exclusions forward and skip
 only dependent cases. A failed stop or unsafe ending state blocks further
 live work until resolved.
 
-## Reviewed findings
-
-The [19 December review](audit.md) retained four corrections and narrowed
-seven findings. The table gives their primary assignments. The [six
-filtered findings](audit.md#filtered-out-as-new-work) add no new work.
-A01 would expand scope. A07 and A13–A16 retain the existing stop, setting,
-commissioning, transport and group contracts.
-The [assignment review](../../reports/2026-12-19_ess_driver_prompt_review.md)
-records the offline reproductions and the limits of the historical runs.
-
-| Finding | Stages | What to check |
-| --- | --- | --- |
-| A02 | 01, 12 | Validate the map and companion against the expected variants and each image. |
-| A03 | 01 | Map the four historical owners. Carry the seven DIP bits into 09. |
-| A04 | 01, 04, 07 | Separate installed operations from owner setup and restoration without a start. |
-| A05 | 01, 12 | Apply COMMON's terminal success and failure checks to changed installed procedures. |
-| A06 | 01, 02, 08 | Map read and move tests, then check the active target pair and ordinary start speed. |
-| A08 | 03 | Reconcile counter clear, reference loss and the Err5 exception. |
-| A09 | 04 | Reconcile homing prerequisites, end coordinates and renewal evidence. |
-| A10 | 05 | Separate trigger margins, selector timing and the two limit refusals. |
-| A11 | 06 | Identify the failed shared start speed and distinguish PT designs from runs. |
-| A12 | 07, 10 | Test stop recovery at expiry and review moving link loss offline. |
-| A17 | 12 | Apply COMMON and the 06 and 11 restoration checks. Verify K1 and K2 separately. |
-
 ## Status
 
 These states track the new assignments. Existing evidence stays credited

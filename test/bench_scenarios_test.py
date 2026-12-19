@@ -854,6 +854,17 @@ class FolderScenarioTest(FolderBase):
         self.assertTrue(any('baseline-capture refused' in d for d in result['deviations']))
         self.assertFalse((folder / 'baseline_capture.json').exists())
 
+    def test_persistence_requires_s0_before_board_checks(self):
+        argv = ['--scenario', 'comm-persistence', '--image-level', '17', '--firmware', str(self.image),
+                '--run-dir', str(Path(self.tmp.name) / '2026-11-19_wb17_test'), '--cases', 'S1', 'P4a']
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit):
+            scenarios.arguments(argv)
+        self.assertIn('only S0', errors.getvalue())
+        planned = scenarios.arguments(argv + ['--plan-only'])
+        self.assertEqual(planned.cases, ['S1', 'P4a'])
+        self.assertEqual(scenarios.arguments(argv + ['S0']).cases, ['S1', 'P4a', 'S0'])
+
     def test_existing_run_folder_fails_before_the_port_opens(self):
         folder = Path(self.tmp.name) / '2026-11-19_wb04_taken'
         folder.mkdir()

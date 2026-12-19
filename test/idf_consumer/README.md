@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Force $coreStage
 Copy-Item CMakeLists.txt $coreStage
 Copy-Item include,src $coreStage -Recurse
 $consumerBuild = Join-Path $consumerRepository build/idf-core-consumer
-idf.py -C test/idf_consumer -B $consumerBuild -D "MOTORCONTROLRS_COMPONENT_PATH=$coreStage" build
+idf.py -C test/idf_consumer -B $consumerBuild -D "SDKCONFIG=$consumerBuild/sdkconfig" -D "MOTORCONTROLRS_COMPONENT_PATH=$coreStage" build
 ```
 
 Use an empty stage/build directory for a clean check. The application compiles

@@ -3,18 +3,15 @@
 Follow the [execution contract](execution_contract.md). Audit all stage handoffs,
 actual code/callers/tests and outstanding TL-D issues before choosing a test subset.
 
-Status: software closeout done 14 December 2026 under owner decision D23
-([report](../../reports/2026-12-14_tl57_12_software_closeout.md)). Item 1 is
-done; item 2 is the lead's exact-commit CI. Items 3-6 are NOT RUN: no TL57
-fixture exists and the COM13 ESS bench is not one. This prompt stays active
-until a fixture is identified.
+Items 1 and 2 closed on 14 December 2026 under owner decision D23.
+The [software review](../../reports/2026-12-14_tl57_12_software_closeout.md)
+covers the API, console, guards and tests. The [handoff](progress.md)
+records passing CI for `75dbda1`. Recheck the exact commit, packaging and
+both framework consumers after any software change.
 
-1. Reconcile every native operation/register family against callable typed API,
-   CLI, failure tests and guards. Distinguish complete implementation from unresolved
-   factory domains, external-trigger paths and unsupported model/revision features.
-2. Verify the exact final software commit through local checks and required remote
-   CI, including package and both framework consumers. Do not cite an older green
-   commit or mark physical behavior qualified by parser tests.
+Items 3–6 remain open. No TL57 fixture has been identified. Do not send
+TL57 commands to the COM13 ESS bench.
+
 3. Identify an actual authorized TL57 fixture, exact nameplate/options/firmware,
    serial tuple, I/O assignments, free-shaft/load state and stop/restoration contract.
    If unavailable, finish the software audit and record physical work as NOT RUN;

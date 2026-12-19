@@ -899,7 +899,9 @@ consumer binaries retained their previous sizes.
 Software only, under owner decision D23: no Lichuan fixture, no serial port
 opened. **No LC57BK hardware was tested; physical qualification is NOT RUN.**
 The [closeout report](../../reports/2026-12-14_lc57bk_12b_software_closeout.md)
-holds the matrix and reconciliation. Commits are recorded by the lead.
+holds the matrix and reconciliation. The combined commit `07b0f65` passed
+[all four CI jobs](https://github.com/janhavelka/MotorControl-RS/actions/runs/49340665826),
+including the TL57 check that failed during development below.
 
 The ledger has 76 entries: 39 implemented, 20 partial and 17 not implemented.
 59 have a callable API and passing native tests, 55 a console route on both

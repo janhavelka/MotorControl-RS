@@ -3,8 +3,6 @@
 Shared 01 was executed on 1 December 2026. See the [implementation and
 verification record](../../../reports/2026-12-01_lichuan_shared_prerequisite.md).
 Review the landed source before each dependent family stage.
-The [audit application](audit_application.md) records the 15 November review;
-it is evidence, not a claim that the work below is implemented.
 
 Read `AGENTS.md`, the root/documentation READMEs, affected contracts, current
 FieldCore motor/owner source read-only, and `.github/workflows/verify.yml`.

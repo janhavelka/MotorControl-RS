@@ -92,9 +92,8 @@ FOLDER_SCENARIOS = {
                        'the silence diagnostics and the Implement 3 classification, alarm-clear, the named position-limits '
                        'install for the HW-14 and Q05 attempts, step 5 for every failed stop, the prepared stop fast on any '
                        'harness failure; restoration from the baseline',
-    'comm-persistence': 'wired bench 17: communication changes and persistence (--cases S0, P0, S1, S2, P2..P5, F1, F2, '
-                        'C1, C2, D1, D2, S3): S0 is the read-only live snapshot of each drive (--drives, default 1 2 4) '
-                        'with its field table and token; every owner case is refused before TX under D15',
+    'comm-persistence': 'wired bench 17: --cases S0 takes a read-only snapshot of each drive (--drives, default 1 2 4) '
+                        'with its field table and token. Other cases are deferred. Use --plan-only to inspect them.',
 }
 
 SCENARIOS = {
@@ -195,8 +194,8 @@ def arguments(argv=None):
     parser.add_argument('--fields', nargs='+', help='control-tuning T5/T6: only these gain fields (a resumed run)')
     parser.add_argument('--delays', nargs='+', type=float, help='alarms-failures A3: starts after the alarm-clear ACK (s)')
     parser.add_argument('--owner-present', action='store_true',
-                        help='alarms-failures, control-tuning: the owner is at the bench (D16); alarm 5 may also run on drive 1, '
-                             'R1, R3 and T12 run')
+                        help='owner at the bench for alarms-failures or control-tuning. Required for alarm 5 on drive 1, '
+                             'R1, R3 and the T12 admission check')
     parser.add_argument('--terminals', nargs='+', choices=records.TERMINALS,
                         help='status-mapping: terminals in order (default x0 x1 x2 x3)')
     parser.add_argument('--filter-value', type=int, help='input-timing: input-filter coefficient for the run')
@@ -668,7 +667,7 @@ def _folder_arguments(parser, args):
         if args.address not in records.FIXTURE['input_drives']:
             parser.error('velocity-jog-pv runs on drive 1, 2 or 4')
         if {c for c in args.cases if c.startswith('C')} and args.address != 2:
-            parser.error('phase C runs on drive 2 (D15 safeguard for prompt 14)')
+            parser.error('phase C runs on drive 2 only')
         if 'PV6' in args.cases and len(args.cases) > 1:
             # PV6 selects every drive, which ends the velocity snapshot's binding:
             # `velocity restore` of the JOG words other cases changed is refused.
@@ -683,7 +682,7 @@ def _folder_arguments(parser, args):
         if args.address not in records.FIXTURE['input_drives']:
             parser.error('control-tuning runs on drive 1, 2 or 4')
         if {'T3', 'T9'} & set(args.cases) and args.address not in bench_tuning.ALARM_DRIVES:
-            parser.error('T3 and T9 run on drives 2 and 4 only (D15 safeguard for prompt 15)')
+            parser.error('T3 and T9 run on drives 2 and 4 only')
     if args.scenario == 'alarms-failures':
         if not args.cases or any(c not in bench_alarms.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('alarms-failures needs --cases from %s' % ', '.join(bench_alarms.CASES))
@@ -695,7 +694,7 @@ def _folder_arguments(parser, args):
             parser.error('alarms-failures runs on drive 1, 2 or 4')
         alarm = {c for c in args.cases if bench_alarms.CASES[c]['kind'] in ('regression', 'alarm', 'clear-start', 'velocity-alarm')}
         if alarm and args.address not in bench_alarms.alarm_drives(args):
-            parser.error('alarm 5 runs on drives 2 and 4 only; drive 1 needs --owner-present (D16)')
+            parser.error('alarm 5 runs on drives 2 and 4 by default. Drive 1 needs --owner-present')
         if args.repetitions is not None and not 1 <= args.repetitions <= 5:
             parser.error('alarms-failures --repetitions sets the A1/A2 trials within 1..5')
         if args.delays is not None and (len(args.delays) > 6 or any(not 0 <= d <= 2.0 for d in args.delays)):
@@ -703,6 +702,8 @@ def _folder_arguments(parser, args):
     if args.scenario == 'comm-persistence':
         if not args.cases or any(c not in bench_persistence.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('comm-persistence needs --cases from %s' % ', '.join(bench_persistence.CASES))
+        if 'S0' not in args.cases and not args.plan_only:
+            parser.error(bench_persistence.DEFERRED + ' Use --plan-only to inspect deferred cases.')
         if args.image_level is None or int(args.image_level) < 17:
             parser.error('comm-persistence needs --image-level 17 (the stated-facts routes)')
         if args.case is not None:
@@ -3191,7 +3192,7 @@ def _alarms(console, args, record, run, baseline):
 
 
 def _comm_persistence(console, args, record, run, baseline):
-    """Wired bench 17: S0 live snapshots; owner cases refused before TX (bench_persistence.py)."""
+    """Wired bench 17: take S0 snapshots and record deferred cases."""
     _preflight(console, run, args.timeout)
     detail = bench_persistence.run_cases(console, run, baseline, args, args.timeout)
     run.folder.write_json('comm_persistence.json', detail)

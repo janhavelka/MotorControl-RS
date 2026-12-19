@@ -1,22 +1,14 @@
 # Lichuan LC57BK-R / RC RS485 implementation evidence
 
-Reviewed 2026-10-23, with audit corrections checked 2026-11-15. **Checked wire
-codecs and the non-changing FC03 0x0010/1 responsiveness probe are implemented.
-LC hardware NOT TESTED.** The requested family is the
-backpack integrated NEMA23 LC57BK-R (open loop) / LC57BK-RC (closed loop).
-The selected listing option suggests LC57BK-RC-102N300, but a delivered nameplate,
-hardware revision and firmware have not been observed.
+The [LC57BK software review](../reports/2026-12-14_lc57bk_12b_software_closeout.md)
+records the implemented subset. The [operation ledger](lichuan_lc57bk_rs485_operations.json)
+lists source pages, host policy and remaining gaps. Hardware qualification
+is open in [stages 12A and 12B](../prompts/lichuan_lc57bk_rs485/README.md).
 
-This review feeds the [staged promptset](../prompts/lichuan_lc57bk_rs485/README.md).
-The [stage 01 operation ledger](lichuan_lc57bk_rs485_operations.json) records
-page sources, guarded features and the reviewed host windows for the first codec.
-The [2026-10-23 correctness audit](../reports/2026-10-23_lichuan_promptset_audit.md)
-records the subsequent source/code recheck and corrections.
-The [November audit dispositions](../archive/prompts/lichuan_lc57bk_rs485/audit_application.md)
-separate verified source facts, host policy and remaining qualification.
-It adds a prospective profile inside MotorControl-RS. It does not add CANopen,
-pulse/PC variants, Lichuan TL/CL/OL families, or support for unrelated brands.
-Those may share concepts; their register maps are not interchangeable evidence.
+This review covers the backpack integrated NEMA23 LC57BK-R (open loop)
+and LC57BK-RC (closed loop). The selected listing suggests LC57BK-RC-102N300.
+The nameplate, hardware revision and firmware remain unconfirmed. Pulse/PC
+variants, CANopen and TL/CL/OL register maps are outside this review.
 
 ## Preserved sources and extraction
 

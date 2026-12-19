@@ -18,9 +18,9 @@ that the hardware permits.
 | 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |
 | 12 | Image-specific regression, endurance results, remaining limits and handoff |
 
-The [offline review](reports/2026-12-19_ess_driver_prompt_review.md#offline-corrections-and-verification)
-corrected the evidence and workload checks. The per-image map, per-drive
-restoration checks and live qualification remain open.
+Use the [strict matrix](ess_api_cli_coverage.md#strict-coverage-matrix) for
+each image. Verify [per-drive restoration](bench_scenarios.md#wired-soak-and-stress-results)
+before the affected group and soak runs.
 
 Close a driver gap with a tested operation, a measured limit or an explicit
 refusal. Track unresolved failures and missing physical evidence independently.
@@ -157,9 +157,7 @@ console routes and tests: 37 implemented, 6 unresolved and 7 unsupported
 operations, none unstarted, with no missing code that software alone can add.
 Physical qualification needs a TL57 fixture and remains open.
 
-Both sets received the [October source/code audit](reports/2026-10-23_lichuan_promptset_audit.md)
-and independent November audits; the
-[shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
+The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
 records the ESS sequence and owner contracts each family uses. Advertised
 hardware support requires a qualified fixture.
 

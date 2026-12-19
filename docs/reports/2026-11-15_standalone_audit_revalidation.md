@@ -12,9 +12,8 @@ findings below retain the state inspected during this audit.
 Baseline: `13cf955` on `main`. This review checks the findings in the
 [2 November independent audit](2026-11-02_standalone_promptset_audit.md)
 against current code and its callers/tests. It also checks the shared ESS C
-findings in the [LC57BK audit](../archive/prompts/lichuan_lc57bk_rs485/audit.md) and
-[TL57 audit](../prompts/lichuan_tl57_rs485/audit.md). It does not dispatch either
-Lichuan implementation set.
+findings in the 2 November LC57BK and TL57 planning reviews. It does not
+dispatch either Lichuan implementation set.
 
 At the audit baseline, stop delivery had reachable gaps, including the finite
 velocity run's own stop. Standalone 15a/15b corrected those paths in `6ee9f01`

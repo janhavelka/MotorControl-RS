@@ -6,46 +6,20 @@ start of each test session; old readback is not fresh admission evidence.
 
 ## Fixture and standing authorization
 
-Last on 16 November, the owner asked for every test that does not need them at
-the bench and accepted the risks. The [unattended bench tests](reports/2026-11-16_unattended_bench_tests.md)
-flashed `f7368a2` and ran:
-- the remaining setting round trips and negative velocity;
-- an 8-hour soak and one hour of group motion;
-- a direction move;
-- a latched alarm 5 cleared by `alarm-clear`, on drives 4 and 2.
+The owner permits unattended testing on the existing three free-shaft
+drives, including wired inputs, motion, homing, limits, stored records,
+long runs, link loss, serial changes, saves and factory restore. Apply
+the [current instructions](../AGENTS.md#current-bench-authorization)
+and the [ESS test gates](prompts/ess_driver/COMMON.md#gates-and-live-work).
+Check the [baseline](#restoration-baseline) before changes. Prepare stops,
+record before-values and verify a restoration route for each drive.
+Never automatically replay an uncertain write.
 
-Terminals stayed declared unconnected. The motors were not restarted.
-
-Earlier on 16 November, the [04/09 audit](reports/2026-11-16_multi_drive_04_09_audit.md)
-flashed `8982a98` on the same board. Unconnected I/O updates, a finite move,
-different-member group moves, urgent group stop and exact restoration passed.
-A separate diagnostic confirmed zero-traffic refusal after candidate-write
-relation revocation. Group motion was then checked in a fresh controller session
-under the existing startup policy. The motors were not restarted.
-
-On 16 November, [M04 terminal checks](reports/2026-11-16_multi_drive_04_input_programming.md)
-flashed `e43c8d0` on the recorded COM13 board. Address 1 passed 64 unconnected
-I/O updates, exact restoration, one finite move and an explicit stop. Addresses
-2 and 4 were not accessed. Wired effects and drive restart were not tested.
-
-Later on 15 November, all three model probes answered. The
-[M09 regression](reports/2026-11-15_multi_drive_09_member_motion_requests.md)
-flashed `7a97050` and passed different-member staged/sequential moves, urgent
-group stop, profile restoration and enable/reselection checks. This supersedes
-the earlier failed preflights below; the audit above is the latest session.
-
-Read-only preflight on 15 November for multi-drive 08: the recorded COM13 USB
-device answered the protocol-3 console handshake, but one address-1 model probe
-returned NO_RESPONSE (8 TX bytes, 0 RX bytes). No retry, flash or motion followed.
-The running image hash was not established. See the
-[retained preflight](reports/2026-11-15_multi_drive_08_enable_wait_lifetime.md).
-This does not establish the drives' present power or settings.
-
-Later standalone 02 preflight reached the same board. After one explicit host
-recovery, one address-1 model read again returned NO_RESPONSE (8 TX bytes,
-0 RX bytes). No flash, motor write or motion followed. The new candidate-stage
-regression remains NOT RUN; see the
-[standalone 02 record](reports/2026-11-15_standalone_02_profile_staging.md).
+The 11 December direction defers all hands-on work, including a power
+cycle, plug pull, DIP change, rewiring or new equipment. There is no
+remote power control. Defer a write if its activation or safe restoration
+requires a restart. The [existing camera](bench_camera.md) has recorded
+measurements on this fixture. It does not establish electrical timing.
 
 | Item | Recorded setup |
 | --- | --- |
@@ -55,7 +29,7 @@ regression remains NOT RUN; see the
 | Connections | Power, RS485 and, since 18 November, the bench board's wired I/O: X0-X3 of drives 1, 2 and 4 in parallel, drive 4's Y0 to `aux1` ([bench I/O](bench_io.md)); no real switches, output loads or driven mechanics. Each drive's power and RS485 share one 6-pin plug (1 B-, 2 A+, 3 RGND, 4 NC, 5 GND, 6 +DC), so no drive-only RS485 break exists. One shared 24 V supply: every power cycle restarts all three drives ([owner session 2](reports/2026-12-05_owner_session_2.md), [bus faults](reports/2026-12-07_bus_faults.md)) |
 | Board | ESP32-S3, 16 MB flash / 8 MB PSRAM; historical board identity E2 revision 2.0.0 |
 | UART / pins | UART2; TX GPIO47, RX GPIO48, combined DE/RE GPIO21, high for transmit |
-| Motor serial link | Address 1, 115200 baud, 8N1 in the recorded campaigns |
+| Motor serial link | Addresses 1, 2 and 4 at 115200 baud, 8N1 in the baseline |
 | Host console | COM13; ordinary MotorControl-RS firmware, not a transparent RTU bridge |
 | USB identity | Espressif `303A:1001`, serial `3C:0F:02:CD:6B:98`; never open or flash another device. COM15 (`303A:1002`) is a separate device. |
 
@@ -70,37 +44,11 @@ the drives' supply, which the owner measured at 24 V (Y0/YCOM readings
 test needs them. Earlier "unconnected terminal" entries describe the older
 setup. Wiring, checks and the test plan are in the [bench I/O guide](bench_io.md).
 
-**Current authorization, 18 November, at the owner's responsibility:** all three
-drives are clamped to the bench with free shafts, and agents may run any test
-the work needs without asking again: velocity, JOG and input-started motion,
-wired I/O functions, homing, limits, segments, long or unattended runs,
-link-loss experiments, communication-setting changes and persistence writes,
-on any drive. Prepare stop and restoration first, keep evidence, never replay
-an uncertain write automatically, and restore settings later tests rely on.
-There is still no remote power control; ask the owner for a power cycle. The
-narrower limits in the next three paragraphs are history.
-
-The user authorized communication and motion tests on 2 October and reconfirmed
-the fixture and bounded unattended free-shaft testing on 4 October. Routine
-tests within this setup do not require repeated permission. Use small finite
-position commands with explicit stop and restoration prepared in advance,
-checked drive feedback and retained firmware/transport evidence. Supported
-behavior uses the regular API and firmware; runtime debug observes that same
-path. No analyzer or person at the power switch is required for this subset.
-
-The user owns wiring/electrical installation; firmware owns documented commands,
-sequencing, framing, timing and evidence handling. Unwired terminals do not
-establish disabled function assignments. Read the affected configuration and
-retain operation-specific prerequisites; never silently disable inputs, limits
-or stops to admit a test. External-switch/load and linear-mechanics tests need
-their actual fixtures. Do not substitute unbounded velocity or moving link-loss
-experiments for finite position tests.
-
-No remote motor restart control is available. Restart-dependent communication
-and persistence experiments need actual motor restart control and an established
-restoration route. The later overnight campaigns had their own extended-test
-authorization; they do not change the default short-test scope or authorize a
-new unattended soak during maintenance.
+The owner handles electrical installation. Firmware handles command
+sequencing, framing, timing and evidence. Use the regular API and firmware
+for all tests. Debug mode observes that same path. Verify assignments even
+on unwired terminals. Preserve limits, stops and all prerequisites for the
+requested operation. Follow the [session checklist](#starting-and-ending-a-test-session).
 
 ## Latest recorded image and settings
 
@@ -109,6 +57,11 @@ ended on Arduino `bench_s3_load_timer` from `8320447` (SHA-256
 `AF272F9F…92F8482D`). Drives 1, 2 and 4 at 115200 8N1 were stopped,
 enabled and alarm-free. All 573 baseline fields matched, outputs were off
 and COM13 was closed.
+
+## Earlier wired sessions
+
+These entries describe the listed image and date. Permissions, planned
+next steps and drive states in them are historical.
 
 Velocity acceleration ramp (16 December 2026,
 [report](reports/2026-12-16_acceleration_ramp_bench.md)): image `ce946be`
@@ -879,7 +832,9 @@ changes only through `baseline-capture --reason TEXT --prompt NN`, committed
 with the report of the prompt that intended the change
 ([rules](bench_scenarios.md#wired-bench-scenarios-and-run-folders)).
 
-Earlier sessions follow, newest first; before 18 November the terminals were unwired.
+## Earlier fixture and wiring records
+
+Before 18 November the terminals were unwired.
 
 On 18 November the [bench I/O relay check](reports/2026-11-18_bench_io_relay_check.md)
 flashed `bench_s3_load_timer` from `afe3588`, SHA-256
@@ -893,7 +848,7 @@ board ends on `afe3588` with all bench outputs off and COM13 closed. The
 drive state below is from the earlier session.
 
 The [16 November unattended bench tests](reports/2026-11-16_unattended_bench_tests.md)
-were the latest motor session.
+used the unwired fixture.
 
 - **Image:** `bench_s3_load_timer` from `f7368a2`, SHA-256
   `C1E33A28318D6848C08888C174688F95D7EBABBD5527F93473770D913DF79866`.
@@ -940,6 +895,11 @@ unchanged. Drives 2/4 were not accessed; their earlier ending state is below.
 No EEPROM write or drive power cycle occurred. Drive 1 is selected, group
 empty, monitor/debug/injected load off, DE off, owner idle with no retained
 work and COM13 closed. A new move needs fresh ordinary readiness evidence.
+
+Two preflights on 15 November received no response to the address 1
+model read. See [multi-drive 08](reports/2026-11-15_multi_drive_08_enable_wait_lifetime.md)
+and [standalone 02](reports/2026-11-15_standalone_02_profile_staging.md).
+The later M09 run reached all three drives.
 
 The [15 November M09 checks](reports/2026-11-15_multi_drive_09_member_motion_requests.md)
 used ordinary `bench_s3_load_timer` from `7a97050`, SHA-256
@@ -1016,9 +976,10 @@ not a universal drive rating or proof of absolute reliability. The rate was
 leave this drive creeping ([report](reports/2026-11-04_stop_normal_rate_ceiling.md)).
 Bench scripts that raise the limit must have `stop fast` ready for that case.
 
-Independent TX/RX/DE timing, shaft speed/displacement, loaded mechanics,
-external I/O, physical homing, broader velocity behavior, alternate motor
-serial tuples and restart/persistence qualification remain separate work.
+The [wired tests](bench_io.md) and [camera runs](bench_camera.md) apply
+only to their recorded cases. Independent TX/RX/DE timing, calibrated shaft
+accuracy, loaded mechanics and real switches remain unqualified. Check the
+specific image and case before relying on a serial or persistence result.
 Software timestamps bound observations; an echo is not a confirmed write and
 an acknowledgement is not completed motion. The [backlog](backlog.md) and
 [release scope](releases/1.2.0.md) retain the unresolved cases.
@@ -1026,7 +987,8 @@ an acknowledgement is not completed motion. The [backlog](backlog.md) and
 ## Starting and ending a test session
 
 1. Confirm the intended port, controller firmware and actual host-to-motor path.
-   Use one process and one bus owner. Inspect before flashing or sending commands.
+   Use one process and one bus owner. Before a flash or controller reset,
+   apply the [three-drive interlock](prompts/ess_driver/COMMON.md#gates-and-live-work).
    Keep the host quiet during soaks and other long runs: no parallel builds or
    other heavy disk work. Single evidence writes have blocked for up to 8.5 s,
    most during parallel native builds

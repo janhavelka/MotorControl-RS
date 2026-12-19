@@ -42,11 +42,6 @@ The [roadmap](../../../roadmap.md), [backlog](../../../backlog.md) and current
 [profile](../../../profile_contract.md), [CLI](../../../cli_contract.md) and
 [discovery](../../../discovery_contract.md) contracts remain authoritative.
 The [coverage map](coverage.md) connects those obligations to prompt owners.
-The historical [preparation/source audit](../../reports/2026-10-03_promptset_audit.md)
-and [follow-up source audit](../../reports/2026-10-03_promptset_reaudit.md)
-retain earlier source evidence. Names and board references in those reports
-predate the platform-boundary cleanup. Current paths and requirements below
-supersede their implementation instructions; timing observations remain evidence.
 
 ## Dispatch
 

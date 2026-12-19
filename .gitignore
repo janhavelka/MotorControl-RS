@@ -24,3 +24,6 @@ examples/probe_idf/managed_components/
 test/idf_consumer/sdkconfig
 test/idf_consumer/sdkconfig.*
 !test/idf_consumer/sdkconfig.defaults
+test/portability_consumer/sdkconfig
+test/portability_consumer/sdkconfig.*
+!test/portability_consumer/sdkconfig.defaults

@@ -12,14 +12,14 @@ restore of the pinned read, whose admission is first checked without a frame
 by ``tuning candidates check``), reads it back and runs M again.
 
 Alarm 5 (deviation) is a stop condition except in T3 and T9, and only on drives
-2 and 4 (D15): the move ends without a reply, the drive is read after 2 s, an
+2 and 4. The move ends without a reply, the drive is read after 2 s, an
 explicit recovery runs only when needed, then ``stop fast`` and ``alarm-clear``;
 an alarm that ``alarm-clear`` does not clear ends the run. Every trial loop
 sends the prepared ``stop fast`` when it raises. Pure analysis functions are
 unit-tested (``test/bench_tuning_test.py``).
 
-T12 runs only with ``--owner-present`` (D16); without it, it stays NOT RUN with
-no frame. It needs the live algorithm word equal to the baseline word and not 1
+T12 requires ``--owner-present``. The current encoder admission guard refuses
+the change before a write. The original trial needs the live algorithm word equal to the baseline word and not 1
 (open loop), the D7 restore proof and the admission of encoder resolution 2000
 from ``tuning candidates check``, both without a frame. Then: the write (RAM,
 never saved) and its readback, three reads (alarm, drift), one +200 move at
@@ -42,7 +42,7 @@ import bench_switch
 import bench_velocity as velocity
 
 OWNER = records.FIXTURE["y0_owner"]
-ALARM_DRIVES = (2, 4)          # D15 item 3: drives that have cleared alarm 5 with alarm-clear before.
+ALARM_DRIVES = (2, 4)          # The tuning alarm cases run only on these drives.
 M_STEPS, M_RPM, M_FAST_RPM = 2000, 120, 600
 MOVES, RETURNS = 5, 2          # Per candidate: M five times, restore, M twice.
 BASELINE_MOVES = 10
@@ -52,7 +52,7 @@ THRESHOLD_STEPS = 12           # T3 bisection bound per speed.
 POLL_PAUSE_S = 0.02            # Between read-state polls of a move: bounds the evidence of long series.
 SILENT_S = 1.0                 # Failed reads this long during a move: alarm 5 silence, recover before waiting.
 
-# T12 (owner present, D16): encoder resolution in RAM and one watched move.
+# T12 (owner present): encoder resolution in RAM and one watched move.
 T12_KEY = "control.encoder-resolution"
 T12_VALUE, T12_STEPS, T12_RPM = 2000, 200, 30
 T12_POLL_S, T12_WATCH_S = 0.05, 3.0       # Read state every 50 ms for at most 3 s.
@@ -99,9 +99,8 @@ CASES = {
                 assertion="open-loop maximum under algorithm 1"),
     "T11": dict(kind="algorithm", levels=["sent"],
                 assertion="control set algorithm 1 and 2 refuse before TX (no qualified forward transition)"),
-    # Runs only with --owner-present (D16); ``reason`` is its NOT RUN reason without it.
-    "T12": dict(kind="encoder", levels=["drive-reported"], reason="deferred: owner away (D15; encoder change supervision)",
-                assertion="owner present (D16): encoder resolution 4000 -> 2000 in RAM (never saved) at the baseline "
+    "T12": dict(kind="encoder", levels=["drive-reported"], reason="deferred: T12 requires --owner-present for encoder change supervision",
+                assertion="owner present: encoder resolution 4000 -> 2000 in RAM (never saved) at the baseline "
                           "algorithm word, one +200 move at 30 rpm read every 50 ms for <= 3 s: feedback scale change, "
                           "alarm or no effect; runaway: stop fast, motor-release (after a failed stop: release after it, stop fast); "
                           "restore, read back, +200 check move exact"),
@@ -190,7 +189,7 @@ def brake_edges(edges, stop_us, end_us):
 
 
 def owner_present(args) -> bool:
-    """D16: the owner is at the bench (``--owner-present``); T12 runs only then."""
+    """Return whether the operator supplied the T12 attendance flag."""
     return bool(getattr(args, "owner_present", False))
 
 
@@ -405,7 +404,7 @@ def recover_alarm(live) -> dict:
         out["alarm"] = s["alarm"] or "flag"
         if live.address not in ALARM_DRIVES:
             prepared_stop(live)
-            raise probe.BenchError("alarm %s on drive %d, which may not hold alarm 5 under D15" % (out["alarm"], live.address))
+            raise probe.BenchError("alarm %s on drive %d, outside the tuning alarm targets" % (out["alarm"], live.address))
         out["stop"] = prepared_stop(live).get("outcome")
         time.sleep(0.5)
         # alarm-clear against a held conflict needs two fresh reads after it began:
@@ -417,7 +416,7 @@ def recover_alarm(live) -> dict:
         s = stops.sample(live.call("read-state", address=live.address))
         if s is None or s["alarm"] or s["motion"] & ALARM:
             prepared_stop(live)
-            raise probe.BenchError("alarm on drive %d not cleared by alarm-clear; tuning stops (D15)" % live.address)
+            raise probe.BenchError("alarm on drive %d not cleared by alarm-clear; tuning stops" % live.address)
         if s["motion"] & RELEASED:
             out["enable"] = live.call("enable", address=live.address).get("outcome")
             time.sleep(1.1)
@@ -660,7 +659,7 @@ def case_gains(live, cid, out):
             if live.args.fields and name not in live.args.fields:
                 continue
             base = baseline_value(live, key)
-            values = [percent(base, 75), percent(base, 125)]  # Decreases first (D15).
+            values = [percent(base, 75), percent(base, 125)]  # Decrease first.
             candidate_series(live, key, values, case["y0"], out.setdefault(key, []))
             if any(r.get("stopped") for r in out[key]):
                 out["stopped"] = key
@@ -680,7 +679,7 @@ def threshold_move(live, value, rpm):
 
 def case_threshold(live, out):
     if live.address not in ALARM_DRIVES:
-        out["not_run"] = "alarm 5 only on drives 2 and 4 (D15)"
+        out["not_run"] = "alarm 5 only on drives 2 and 4"
         return out
     key = "filters.deviation-threshold"
     base = baseline_value(live, key)
@@ -742,7 +741,7 @@ def refused_write(live, key, value):
 
 def case_closed_loop(live, out):
     if live.address not in ALARM_DRIVES:
-        out["not_run"] = "alarm 5 possible; drives 2 and 4 only (D15)"
+        out["not_run"] = "alarm 5 possible on this case. Drives 2 and 4 only."
         return out
     key = "control.closed-maximum-current"
     y0 = 2 if live.address == OWNER else None
@@ -1009,7 +1008,7 @@ def t12_check(live) -> dict:
 
 
 def case_encoder(live, out):
-    """T12 with the owner present (D16): encoder resolution T12_VALUE in RAM,
+    """T12 with the owner present: encoder resolution T12_VALUE in RAM,
     never saved. Gates without a frame first: the algorithm word equal to the
     baseline word and not open loop, the live encoder word equal to the
     baseline, the D7 restore proof and the admission of T12_VALUE. Then the
@@ -1141,7 +1140,7 @@ def plan(args, baseline, facts_):
                 "restoration: stop fast, alarm-clear/enable if needed, the plan (Y0, settings, profile stage)"]
     if "T12" in args.cases:
         commands.insert(-1, (
-            "T12 (--owner-present, D16): control read A (algorithm word = baseline and not 1, encoder word = baseline); "
+            "T12 (--owner-present): control read A (algorithm word = baseline and not 1, encoder word = baseline); "
             "tuning candidates check control encoder-resolution BASELINE A and %d A (restore proof and admission, no "
             "frame); read state; control set encoder-resolution %d A, read back (RAM, never saved); read state x%d; "
             "move relative %d steps native %d configured, read state every %d ms for <= %.0f s; runaway (position "

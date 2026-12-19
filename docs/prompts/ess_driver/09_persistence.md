@@ -25,7 +25,7 @@ with [S1/S2 and the first saves](../../reports/2026-12-04_owner_session.md),
 [save silence study](../../reports/2026-12-05_post_save_silence.md).
 A controller reset does not witness a drive restart. Distinguish the old
 D1 run from the later software correction to the wiring view. The
-[host restart witness](../../../scripts/bench_persistence.py#L201-L207)
+[host restart witness](../../../scripts/bench_persistence.py#L199-L205)
 uses a JOG marker after the session. The [in-app witness](../../backlog.md#L1203-L1207)
 would need that operation inside the session and remains deferred.
 

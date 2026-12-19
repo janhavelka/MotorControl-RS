@@ -1,5 +1,9 @@
 # Finite Python bench scenarios
 
+Follow the [current ESS gates](prompts/ess_driver/COMMON.md#gates-and-live-work)
+before a live run. Defer hands-on work, including cable pulls and power
+cycles. The `--owner-present` checks below belong to specific runners.
+
 The [cross-platform qualification matrix](archive/reports/ess_release_29_2026-10-05.md) records
 bounded combined load, owner-delay, result-pressure and finite feature campaigns
 using these helpers. Its evidence archive includes exact plans and orchestration.
@@ -308,10 +312,10 @@ poll spacing and the width class.
 ### Outputs (wired bench 06)
 
 [Prompt 06](archive/prompts/ess_wired_bench/06_outputs.md) added the `outputs`
-scenario (`scripts/bench_outputs.py`). It needs `--image-level 06` and runs one
-case per folder: `--case O1`..`O9`, with `--repetitions` overriding the case's
-default count. O10 and O11 were the D9 experiment. They ran on the experiment
-image only and are refused before the port opens on later images.
+scenario (`scripts/bench_outputs.py`). Use `--image-level 06` or later and
+select one case per folder with `--case` (O1 through O9 or O7h).
+`--repetitions` overrides the default count. The current runner refuses
+retired experiment cases O10 and O11 before opening the port.
 
 | Case | Stimulus on drive 4 | Verdicts |
 | --- | --- | --- |
@@ -320,6 +324,7 @@ image only and are refused before the port opens on later images.
 | O4, O5 | Y0 = 2 (O5 polarity 1); ±1000/±3000-step moves at 60 rpm, O4 adds a `stop fast` 0.8 s into a +3000 move | ON at start, OFF at completion or stop; no missing or extra edge |
 | O6 | Y0 = 4; moves, a `stop fast` short of target, `position-clear` | Set/clear events against `0x0007` bit 0 |
 | O7 | `home auxiliary 7`, Y0 = 3; `home 35` only when HOMED is clear, then repetitions of a ±200 move and `home 33` | Set/clear events against bit 1; the homing words are restored by `home restore` from the pre-run read |
+| O7h | Y0 = 3, auxiliary 7. After a ±200-step move, verify stationary and HOMED away from zero, then request `home 35` | Measure one Y0 off/on pulse through `aux1`. Independently check HOMED, zero position, standstill and no alarm. The pulse alone cannot prove renewal of the HOMED bit. |
 | O8 | Y0 = 5; one setup release/enable cycle, then `motor-release`/`enable` with 1 s waits | Edges against the action writes and bit 4 |
 | O9 | Threshold 1 by the CONFIGURE route, Y0 = 1; 2000-step move (alarm 5), 2 s wait, `recover` when required, `stop fast`, `alarm-clear` | Edge inside the no-reply interval; OFF edge at `alarm-clear`; never resends the move |
 
@@ -332,10 +337,9 @@ which drops records), and the closure bound from the operation's own evidence.
 The drive's transition bracket is [request start of the last sample with the
 old value, reply end of the first sample with the new value] relative to the
 edge, and overlap is reported as a relationship. `outputs.json` keeps the
-edges, writes, samples, rows and analysis; O10/O11 wrote
-`experiment_class.json`. Restoration follows the run's plan, homing and JOG
-words included (snapshot routes `home restore` and `velocity restore`), with
-the prepared `stop fast` sent first.
+edges, writes, samples, rows and analysis. Restoration begins with the
+prepared `stop fast`. The plan covers the profile for motion cases and
+`home restore` for O7 and O7h.
 
 ### Stop inputs (wired bench 07)
 
@@ -515,9 +519,10 @@ of that drive connected, the table is invalid or the image does not report the
 board declaration. Use `--wiring declared` for the wired fixture.
 `--cross-reads` reads another drive's state at each poll while one
 moves. The run fails with `OTHER_DRIVE` if that drive runs, alarms or changes
-position. After each case the reference position is taken only once the drive
-has held still for 2 s: after a stop, firmware `0x0029` can still change its
-reported position by one increment for about 1.5 s
+position. Only `--cross-reads` waits for 2 s of standstill before recording
+the reference position after a case. Other runs check one state sample.
+Firmware `0x0029` can change its reported position by one increment for
+about 1.5 s after a stop
 ([three-drive tests](reports/2026-11-12_multi_drive_write_motion_stress.md)).
 `--subdivision` is refused with more than one drive.
 
@@ -529,10 +534,10 @@ replied, `input_dropped` and the uncounted loss, the unanswered IDs and the
 console ring. Omitting home with `--skip home` or selecting only a different
 case leaves the auxiliary word as found. The summary records the host OS, pyserial and USB
 driver versions (wired bench 18). Before every move the tool states
-`motion-profile start-speed relation WORD WORD` from its fresh profile read:
-a profile stage (a restoration, for example) locks moves on that address until
-the relation is stated or the controller restarts. After a failed or
-interrupted run the harness attempts `stop fast` on each drive. Inspect
+`motion-profile start-speed relation WORD WORD` from its fresh profile read.
+A possible change to the start-speed word can lock moves on that drive.
+See the [start-speed rules](ess_position.md) for when the relation must be
+renewed. After a failed or interrupted run the harness attempts `stop fast` on each drive. Inspect
 the recorded stop outcomes and verify standstill independently.
 
 Use a new `--out` directory. It holds case results, health samples, a summary
@@ -656,7 +661,7 @@ runs once, then a trigger asking 3000 ms whose PIN0 hold was renewed to end
 ## Velocity, JOG and PV (wired bench 14)
 
 `--scenario velocity-jog-pv --cases ID... --address A --image-level 14`
-(`scripts/bench_velocity.py`; phase C cases only with `--address 2`, D15).
+uses `scripts/bench_velocity.py`. Phase C requires `--address 2`.
 Phase C needs `--evidence-records 200000 --evidence-mib 64`; `--c1-rows
 RAMP:SIGN` resumes C1 rows and `--c4-rpm` names C4's speed when C1 ran in an
 earlier folder. One run folder runs the named cases in order on drive A.
@@ -696,8 +701,8 @@ subdivision). Results: [wired bench 14](reports/2026-11-19_wired_bench_14_veloci
 ## Control and tuning (wired bench 15)
 
 `--scenario control-tuning --cases ID... --address A --image-level 15`
-(`scripts/bench_tuning.py`; T3 and T9 only with `--address 2` or `4`, D15;
-`--fields` resumes T5/T6 with named gain fields). Use
+uses `scripts/bench_tuning.py`. T3 and T9 require `--address 2` or `4`.
+`--fields` resumes T5/T6 with named gain fields. Use
 `--evidence-records 200000 --evidence-mib 64`. The run reads every control and
 tuning group of drive A first (the pinned D7 sources), then per candidate:
 `tuning candidates check` of the baseline word after the setter's fresh reads
@@ -717,7 +722,7 @@ after 1 s of silence, then `stop fast`, `alarm-clear` and a reconciling stop.
 | T7, T8 | Lock time 1000/3000 and lock current 50 % with Y0 = 5 on after one release/enable cycle |
 | T9 | Closed-loop maximum 50/25/10 % at 600 rpm, restore proven before each |
 | T11, T13 | Algorithm 1/2 refused with no frame; collision 200/50 and the exact restore of 0/0 |
-| T12 | Only with `--owner-present` (D16), else NOT RUN with no frame: encoder resolution 2000 in RAM, one +200 move at 30 rpm read every 50 ms for at most 3 s, runaway handling, restore and a check move. Since its 5 December 2026 FAIL the admission check refuses the write (`encoder_change_refused`) |
+| T12 | Without `--owner-present`, the case records NOT RUN. With the flag, admission still refuses the encoder write (`encoder_change_refused`) after the 5 December failure. |
 | T10, T14 | NOT RUN with their reasons; T14 ran outside this scenario through the console `experiment-read` route |
 
 Results: [wired bench 15](reports/2026-11-19_wired_bench_15_control_tuning.md);
@@ -727,10 +732,10 @@ T12 in [owner session 2](reports/2026-12-05_owner_session_2.md), T14 in
 ## Alarms and failed stops (wired bench 16)
 
 `--scenario alarms-failures --cases ID... --address A --image-level 16`
-(`scripts/bench_alarms.py`; alarm cases only with `--address 2` or `4`, D15,
-and also drive 1 with `--owner-present`, D16;
-`--repetitions` sets the A1/A2 trials, 1..5; `--delays` the A3 starts after
-the clear's acknowledgement, at most six within 0..2 s). Use
+uses `scripts/bench_alarms.py`. Alarm cases default to drive 2 or 4.
+Drive 1 also supports A2 with `--owner-present`.
+`--repetitions` sets the A1/A2 trials, 1..5. `--delays` sets the A3 starts
+after the clear's acknowledgement, at most six within 0..2 s. Use
 `--evidence-mib 48` or more: the run records raw traffic (`debug raw`) for the
 stop-frame count and the vendor bundle. The planner routes the deviation
 threshold, Y0, output polarity, subdivision, the profile window (one `motion-
@@ -745,8 +750,8 @@ profile stage`) and, for A5, the JOG words; the host limits are dropped with
 | A5 | Velocity at the baseline JOG speed (a D6 cell above 60 rpm) under threshold 1; its end stop counted in the raw traffic |
 | F1, F2 | Subdivision 4000, ramps 500, `position limits set 2000 133334 100 case hw14`, +40000 at 2000 rpm, `stop normal` at a random delay targeting 0.362-0.392 s after the start frame, at most 30 tries; a failed stop gets two fresh reads and step 5; eligible and moving runs F2 (release after stop, refused enable and alarm clear, `stop fast`, enable, +200) |
 | R2 | Subdivision 51200, ramps 100, `position limits set 2000 1706667 100 case q05`: +12800 at 900 rpm x3 with Y0 = 2 and x3 with Y0 = 4, 2000 rpm x3; read state every 50 ms for 3 s, `stop fast` on persistent RUNNING |
-| R1, R3 | Only with `--owner-present` (D16) on drive 4, else NOT RUN: R1 the HW-01 interrupted move (+3000 at 60 rpm, `position interrupt` at about 1.75 s, `stop normal`), at most 20 tries; R3 the Q04 move (+20000 at 2700 rpm, Y0 = 9 with custom bit 0 as a RAM canary), at most 3 tries and the 500/500 control. Each stops at the first reproduction |
-| F3, F4, N1 | NOT RUN with their reasons; F4 is recorded by wired bench 18 L1 |
+| R1, R3 | Only with `--owner-present` on drive 4, else NOT RUN: R1 the HW-01 interrupted move (+3000 at 60 rpm, `position interrupt` at about 1.75 s, `stop normal`), at most 20 tries; R3 the Q04 move (+20000 at 2700 rpm, Y0 = 9 with custom bit 0 as a RAM canary), at most 3 tries and the 500/500 control. Each stops at the first reproduction |
+| F3, F4, N1 | The harness records NOT RUN. F4 shares L1's deferred single-drive cable pull. |
 
 Results: [wired bench 16](reports/2026-11-19_wired_bench_16_alarms_and_failures.md);
 A2 on drive 1 in [owner session](reports/2026-12-04_owner_session.md), R1 and
@@ -755,34 +760,37 @@ R3 (not reproduced) in [owner session 2](reports/2026-12-05_owner_session_2.md).
 ## Communication changes and persistence (wired bench 17)
 
 `--scenario comm-persistence --cases ID... --image-level 17 [--drives 1 2 4]`
-(`scripts/bench_persistence.py`). S0 is read-only: per drive the 61 baseline
-reads, the field table (register, ledger storage class, live value, stored
-value once S1 read it, restore route, readback), its SHA-256 and the
-`backup TOKEN` (first 32 bits), the readable ledger words no read covers, and
-the difference against the committed baseline (`s0_drive_A.json`). Every other
-case (P0, S1, S2, P2-P5, F1, F2, C1, C2, D1, D2, S3) needs the owner and is
-recorded NOT RUN `deferred: owner away` with no traffic. The module also holds
-the owner-return helpers: `differences` (live minus stored), `save_gate` (the
-RAM image must equal the stored image plus only the named changes),
+uses `scripts/bench_persistence.py`. Only S0 runs. It reads the live baseline
+and produces a field table, SHA-256, `backup TOKEN` (first 32 bits),
+uncovered readable words and differences from the committed baseline for
+each drive (for example, `s0_drive4.json`). Stored values require a
+separate post-restart snapshot.
+
+With S0, additional requested cases record NOT RUN. Without S0, the runner
+rejects the request before board access. Use `--plan-only` to see the
+deferred cases. Helpers for separate console procedures include
+`differences` (live minus stored), `save_gate` (RAM must equal the stored image plus only the named changes),
 `factory_gate` (fields without a route), `address_problem` (0, 3, 6, 16, 131,
 134, 144 and addresses in use refused), `witness_plan`/`witness_verdict` (the
 host-side restart witness through prompt 14's JOG setter after `persistence
-finish`) and
-`factory_guard` (a second factory command in one run log is refused).
+finish`) and `factory_guard` (a second factory command in one run log is refused).
 
-The scenario itself still runs only S0. The owner-present cases ran outside
-it, through the console `persistence` and `communication` routes with the
-save gate and a host-side restart witness: S1, S2, P2 and P3 on 4 December
-2026; C1, P2-P5 and C2 at 38400 on drive 2 alone (FAIL, routed back) on
-5 December; on 7 December a 38400 8N1 change of all three drives with the
-D17 reply gap, then ten-minute soaks with all three drives at 115200,
-38400, 19200 and 9600 8N1. F1, F2, D1, D2, S3 and the 8N2, 8E1 and 8O1
-formats are not run.
+Earlier sessions used the console `persistence` and `communication` routes
+with the save gate and a host-side restart witness. Keep the results
+separate from the [original wired 17 run](reports/2026-11-19_wired_bench_17_communication_and_persistence.md).
 
-Results: [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md),
-[owner session](reports/2026-12-04_owner_session.md),
-[owner session 2](reports/2026-12-05_owner_session_2.md) and
-[bus faults](reports/2026-12-07_bus_faults.md).
+- [4 December](reports/2026-12-04_owner_session.md) covered S1, S2, P2 and P3.
+  [5 December](reports/2026-12-05_owner_session_2.md) covered C1 and P2–P5.
+  C2 failed with only drive 2 at 38400 and the session restored the bus.
+- [7 December](reports/2026-12-07_bus_faults.md) covered all three drives
+  at 38400 8N1 with the D17 reply gap and ten-minute soaks at 115200,
+  38400, 19200 and 9600 8N1.
+- [9 December](reports/2026-12-09_owner_session_3.md) covered P0 and C2 at
+  115200 8E1. Image S failed. Image T passed after the D20 fix.
+- [10 December](reports/2026-12-10_owner_session_4.md) covered C2 at 115200
+  8O1, 8N2 and back to 8N1 after restart. D1 and D2 took drive 2 to address
+  20 and back. S3 passed on the active tuple. Foreign tuples remain
+  incomplete. Factory restore F1/F2 remains untested.
 
 ## Link loss, controller reset and USB faults (wired bench 18)
 
@@ -799,10 +807,8 @@ Every reset or reflash follows `before_flash_check` in the same session; the
 drive under test then starts its motion, the deliberate D11 deviation. Cases:
 R0 (image regression), RV (`recover` during velocity), H1, H2, W1, W2, W3, G1,
 G2, PR (profile words of 1, 2, 4 back to the baseline after stress runs).
-L1-L4 and U1 run only with `--owner-present` (D16); without it they are NOT
-RUN with no traffic. The harness starts the motion, waits for RUNNING, prints
-one `PULL NOW: ...` line and brackets the loss and return from host reads;
-L1 also records 16 F4. L2, L4 and U1 ran on 7 December 2026
+L1–L4 and U1 require hands-on cable pulls and are deferred. The harness
+requires `--owner-present` for these cases. L2, L4 and U1 ran on 7 December 2026
 ([bus faults](reports/2026-12-07_bus_faults.md)). L1 and L3 need an RS485
 break at one drive, which this fixture lacks: each drive's power and RS485
 share one plug.

@@ -16,8 +16,8 @@ root using absolute stage/build paths:
 $portableRepository = (Get-Location).Path
 $portableCore = Join-Path $portableRepository build/core-package/MotorControlRS
 $portableBuild = Join-Path $portableRepository build/idf-s2-portable
-idf.py -C test/portability_consumer -B $portableBuild -D "MOTORCONTROLRS_COMPONENT_PATH=$portableCore" set-target esp32s2
-idf.py -C test/portability_consumer -B $portableBuild -D "MOTORCONTROLRS_COMPONENT_PATH=$portableCore" build
+idf.py -C test/portability_consumer -B $portableBuild -D "SDKCONFIG=$portableBuild/sdkconfig" -D "MOTORCONTROLRS_COMPONENT_PATH=$portableCore" set-target esp32s2
+idf.py -C test/portability_consumer -B $portableBuild -D "SDKCONFIG=$portableBuild/sdkconfig" -D "MOTORCONTROLRS_COMPONENT_PATH=$portableCore" build
 ```
 
 Use a new stage/build directory for a clean check. The separate core-only

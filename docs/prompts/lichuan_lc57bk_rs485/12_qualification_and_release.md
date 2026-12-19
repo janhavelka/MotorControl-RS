@@ -1,32 +1,21 @@
 # 12B — LC57BK qualification and release reconciliation
 
 Execute this stage under [the execution contract](execution_contract.md).
-Status: NOT STARTED. Software closeout is actionable; physical work requires an
-identified, available and authorized Lichuan fixture. The ESS bench is not that fixture.
 
 ## Software closeout
 
-1. Reconcile all 127 source rows, prose-only functions and LC-D01..LC-D19 against
-   actual callable APIs, CLI coverage and tests. Mark missing code separately
-   from unresolved device behavior, unavailable fixtures and unsupported modes.
-2. Exercise clean source/install/PlatformIO packages, standalone headers,
-   C++11/C++17/no-RTTI consumption, codec-only linking and both profile regressions.
-   Verify exact final commit through all required existing CI jobs.
-3. Update README, profile/discovery/CLI contracts, native coverage, backlog,
-   roadmap and release notes to the actual supported subset. Preserve the
-   existing 1.0.0 tag; choose any new version under the real release policy.
-   Packaging and a green build do not qualify every listed model or operation.
-4. Audit demonstrated reuse: neutral RTU envelopes, correlation/evidence helpers
-   and one LC settings context. Remove accidental duplicate implementations
-   introduced by this profile while retaining distinct device semantics and
-   public overload compatibility. Re-run affected profile/installed tests.
+Completed on 14 December 2026. The [software review](../../reports/2026-12-14_lc57bk_12b_software_closeout.md)
+covers the 127 source rows, unresolved questions, API, console, tests and
+packaging. See the [handoff](progress.md#stage-12b-software-closeout-handoff-2026-12-14)
+for the verified scope. Recheck affected packages, profiles and consumers
+on the exact final commit after software changes.
 
 ## Physical qualification when the fixture exists
 
-Begin with [12A first-contact questions](12a_first_contact.md) as soon as the
-relevant API route and fixture exist. They do not wait for software closeout
-and do not grant hardware authorization. This stage qualifies the resulting
-named subset; it does not automatically execute every research experiment.
+Stage 12A and physical qualification remain open. Begin with the
+[12A first-contact questions](12a_first_contact.md) on an identified,
+authorized LC57BK fixture. The COM13 fixture has only ESS drives.
+Qualify only the named subset.
 
 1. Record nameplate/model, open/closed-loop hardware, firmware/raw identity if
    available, source revision, supply, wiring, shaft/load condition, serial tuple,

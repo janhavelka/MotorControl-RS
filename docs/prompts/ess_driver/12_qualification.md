@@ -90,8 +90,9 @@ use the declared wiring on 1, 2 and 4 and the following workloads.
   including input starts, serial group plans and stops, velocity and PT.
 - K2 uses `bench_stress.py` for one hour each with `--mix standard` and
   `--mix extended`. The retained image H summaries (seeds 5001 and 5002)
-  show 5 and 12 case types, cross-reads and no home cases. Match them
-  with `--addresses 1,2,4 --wiring declared --cross-reads --skip home`.
+  show 5 and 12 case types, 504 and 526 completions and 1,295 and 1,117
+  peer reads respectively. Both omitted home. Match the mixes with
+  `--addresses 1,2,4 --wiring declared --cross-reads --skip home`.
   This reproduces the comparison mix. Report any home-enabled run
   separately. The wired runner now rejects `--case-id K2`. Older versions
   changed the label only.

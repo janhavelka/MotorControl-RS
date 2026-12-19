@@ -6,13 +6,10 @@ for [AliExpress item 1005008320426474](https://www.aliexpress.com/item/100500832
 positioning, finite JOG and velocity, stored path configuration, homing and
 soft limits, I/O, direction and subdivision settings, serial commissioning,
 save and the bounded scan). The stage 12 software closeout is done
-([report](../reports/2026-12-14_tl57_12_software_closeout.md)); its physical
-items stay open. Hardware testing remains open.** Physical PDF page numbers below start at 1, not at
-the manuals' inconsistent printed page numbers.
-The [23 October audit](../reports/2026-10-23_lichuan_promptset_audit.md) records
-corrections against the originals and current source. The
-[15 November audit application](../prompts/lichuan_tl57_rs485/audit_application.md)
-records the later independent checks and current prompt corrections.
+([report](../reports/2026-12-14_tl57_12_software_closeout.md)). Physical
+qualification remains open.** See the [operation ledger](lichuan_tl57_rs485_operations.json)
+for source pages, host policy and outstanding questions. Page numbers below
+count physical PDF pages from 1.
 
 ## Scope and profile decision
 

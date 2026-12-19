@@ -33,8 +33,8 @@ Cases (drive 4, drives 1 and 2 idle and read before and after):
 - PR profile words of drives 1, 2 and 4 back to the baseline after the
   stress and saturation runs (stage route, read back).
 
-Owner cases (``--owner-present``, D16; without it they are NOT RUN before any
-traffic, D15). The harness starts the motion, waits for RUNNING and prints one
+Cable pulls need hands-on work and are deferred. Without ``--owner-present``
+these cases record NOT RUN before any traffic. The attended route prints one
 line, ``PULL NOW: <what>, hold <N> s, then reconnect``:
 
 - L1 drive 4 velocity 60 rpm, 12 s (one-run cell); drive 4's RS485 plug out
@@ -94,7 +94,7 @@ STOP_INPUT = 5
 MOVES = {"R0": (2000, 60), "H1": (15000, 60), "W2": (10000, 60), "G1": (12000, 60), "G2": (40000, 60),
          "L3": (20000, 60), "L4": (20000, 60), "U1": (20000, 60)}
 FRAME_COUNTER = "started"           # `stats` runner frames started (wired bench 17 refusals).
-OWNER_ABSENT = "deferred: owner away (D15)"
+OWNER_ABSENT = "deferred: cable pull requires --owner-present"
 PROFILE_KEYS = ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target")
 JOG_KEYS = records.SNAPSHOT_ROUTES["velocity"]["keys"]
 LINK_RPM = 60
@@ -156,7 +156,7 @@ CASES = {
                "continues (no restart, board on 24 V) and `result ID` returns the move's intact result; the drive "
                "reaches the target alone"),
 }
-# Prompt 16 F4 is the same physical step as L1 and is recorded in the L1 run folder.
+# L1 and prompt 16 F4 share a single-drive cable pull and run folder.
 F4_CASE = dict(levels=["drive-reported"], assertion="prompt 16 F4 inside L1: one explicit stop fast 4 while drive 4's "
                "plug is out; after the reconnect the stop record and two fresh reads decide step 5 (eligible and "
                "moving: release after stop, refused enable and alarm-clear, stop fast, enable, +200; not eligible and "
@@ -1689,7 +1689,7 @@ def arguments(argv=None):
     parser.add_argument("--flash-dir", type=Path, help="G2: folder with bootloader, partitions, boot_app0 and the image")
     parser.add_argument("--esptool", default=r"C:\pio\penv\Scripts\esptool.exe")
     parser.add_argument("--owner-present", action="store_true",
-                        help="L1-L4, U1: the owner is at the bench for the pull (D16); otherwise NOT RUN (D15)")
+                        help="L1-L4, U1: the owner is at the bench for the pull. Without this flag the cases stay NOT RUN.")
     args = parser.parse_args(argv)
     if args.port != records.FIXTURE["board"]["port"]:
         parser.error("the wired bench is on %s" % records.FIXTURE["board"]["port"])

@@ -193,9 +193,9 @@ copy of the reply; the original RX buffer may be reused immediately.
 
 Consult `auxiliaryKnown` before `auxiliary` (known native codes 0..11), and
 `methodKnown` before `method` or `methodSupport`. Positive documented IDs are
-1..14, 17..30 and 33..35. Support comes from the existing `homeMethod` descriptor:
-33..35 IMPLEMENTED, 18 UNRESOLVED and the other positive methods UNIMPLEMENTED.
-This reports software implementation, not readiness or physical qualification.
+1..14, 17..30 and 33..35. `homeMethod` reports `IMPLEMENTED` for all 31,
+including [method 18 on the positive limit](reports/2026-12-01_standalone_05_homing.md#method-18).
+Readiness and physical qualification require separate evidence.
 Unknown codes, including `0xFFFC..0xFFFF`, remain successful raw observations;
 negative semantic collision enums do not establish their wire encoding.
 

@@ -40,10 +40,9 @@ P/PC pulse variants, TL/CL/OL families, other manufacturers and CANopen are excl
 | 12A | [First-contact questions](12a_first_contact.md) | Open: needs a Lichuan fixture |
 | 12B | [Physical qualification and release reconciliation](12_qualification_and_release.md) | Software closeout done 14 December 2026; physical items open, need a fixture |
 
-The [2 November audit](../../archive/prompts/lichuan_lc57bk_rs485/audit.md),
-its [finding dispositions](../../archive/prompts/lichuan_lc57bk_rs485/audit_application.md)
-and the [independent stage 01–11 audit](progress.md#independent-audit-of-stages-01-through-11) are dated inputs. Mark
-implementation, native verification and physical qualification separately.
+The [independent review of stages 01–11](progress.md#independent-audit-of-stages-01-through-11)
+records software findings. Track implementation, native verification
+and physical qualification separately.
 Every unimplemented native feature stays in the coverage denominator.
 
 ## Reference data
