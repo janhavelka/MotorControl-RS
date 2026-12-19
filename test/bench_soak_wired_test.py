@@ -179,7 +179,8 @@ class LoopTests(unittest.TestCase):
         moved = {a: a for a in soak.DRIVES}
         live = types.SimpleNamespace(read_state=lambda a: {"motion": 0, "speed": 0, "position_words": [0, a]})
         stop = dict(ok=True, members=[dict(address=a, completion="observed") for a in soak.DRIVES])
-        terminal = dict(members=[dict(address=a, outcome="cancelled") for a in soak.DRIVES])
+        terminal = dict(members=[dict(address=a, start="started", outcome="cancelled", interrupted_by_stop=True)
+                                 for a in soak.DRIVES])
         first = dict(label="first", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
                      stop=stop, settling=soak.multi.stopped_states(live), stop_problems=[])
         back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)

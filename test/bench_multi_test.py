@@ -95,12 +95,17 @@ class MultiTests(unittest.TestCase):
         words = [0, 100, 100, 60, 0, 1000]
         row = {"address": 1, "probe": "success", "identity": True, "config": True, "state": True,
                "move": {"ok": True, "outcome": "observed", "travel": 1000, "settled": True},
-               "stop_fast": {"travel": 950, "settled": True, "stop": "observed"},
+               "stop_fast": {"travel": 950, "settled": True, "stop": "observed", "accepted": True,
+                             "execution": "acknowledged", "outcome": "cancelled", "interrupted_by_stop": True},
                "group": {"ok": True, "state": "succeeded", "travel": 500},
                "profile": {"original": words, "restored": words, "readback": words, "equal": True}}
         self.assertEqual(multi.r1_problems([row]), [])
         self.assertTrue(multi.r1_problems([dict(row, stop_fast=dict(row["stop_fast"], travel=3000))]))
         self.assertTrue(multi.r1_problems([dict(row, stop_fast=dict(row["stop_fast"], stop="unknown"))]))
+        for change in (dict(outcome="deadline"), dict(outcome="transport_error"), dict(interrupted_by_stop=False),
+                       dict(execution="unknown"), dict(accepted=False)):
+            with self.subTest(change=change):
+                self.assertTrue(multi.r1_problems([dict(row, stop_fast=dict(row["stop_fast"], **change))]))
         self.assertTrue(multi.r1_problems([dict(row, group={"ok": True, "state": "succeeded", "travel": 0})]))
         # Audit F3: a row without the same-drive restore comparison, or with a different readback, fails.
         self.assertTrue(multi.r1_problems([{k: v for k, v in row.items() if k != "profile"}]))
@@ -249,7 +254,9 @@ class R1OrderTests(unittest.TestCase):
         def move(live, a, steps, stop_after=None):
             log.append(("move", a, steps))
             travel = 0 if failure == "stop travel" else 950
-            return {"ok": failure != "move" and not stop_after, "outcome": "observed",
+            outcome = "transport_error" if failure == "move during stop" else "cancelled"
+            return {"ok": failure != "move" and not stop_after, "outcome": outcome if stop_after else "observed",
+                    "accepted": True, "execution": "acknowledged", "interrupted_by_stop": bool(stop_after),
                     "travel": travel if stop_after else steps + (3 if failure == "move drift" else 0),
                     "settled": True, "stop": "unknown" if failure == "stop" else "observed"}
 
@@ -295,12 +302,27 @@ class R1OrderTests(unittest.TestCase):
 
     def test_a_failed_move_or_uncertain_stop_ends_r1(self):
         for failure, moves in (("read-state", []), ("group", []), ("group drift", []), ("move", [1000]),
-                               ("move drift", [1000]), ("stop", [1000, 3000]), ("stop travel", [1000, 3000])):
+                               ("move drift", [1000]), ("stop", [1000, 3000]), ("stop travel", [1000, 3000]),
+                               ("move during stop", [1000, 3000])):
             with self.subTest(failure=failure):
                 log, rows, error = self.run_r1(failure=failure)
                 self.assertIsNotNone(error)
                 self.assertEqual([r["address"] for r in rows], [1])
                 self.assertEqual([e[2] for e in log if e[0] == "move"], moves)
+
+    def test_selected_stop_keeps_the_move_terminal(self):
+        live = mock.Mock(detail={}, timeout=1.0)
+        sample = dict(motion=0, speed=0, position_words=[0, 950])
+        live.read_state.side_effect = [dict(sample, position_words=[0, 0]), sample, sample]
+        live.console.begin.return_value.accepted = True
+        live.call.return_value = dict(ok=True, outcome="observed")
+        live.console.wait.return_value = dict(ok=False, outcome="cancelled", execution="acknowledged",
+                                              interrupted_by_stop=True)
+        with mock.patch.object(multi, "selected_ready"), mock.patch.object(multi.time, "sleep"):
+            result = multi.selected_move(live, 1, multi.R1_STOP_MOVE, stop_after=1.0)
+        self.assertTrue(multi._r1_stop_ok(result))
+        self.assertEqual(result["execution"], "acknowledged")
+        self.assertTrue(result["interrupted_by_stop"])
 
 
 class BaselineBeforeTests(unittest.TestCase):
@@ -366,7 +388,8 @@ class GroupAdmissionTests(unittest.TestCase):
                                           read_state=lambda a: {"motion": 0, "speed": 0, "position_words": [0, a]})
         self.refusal = dict(accepted=False, state="refused", error="unavailable", frames=0, start=self.origins, ok=False)
         self.stop = dict(ok=True, members=[dict(address=a, completion="observed") for a in multi.DRIVES])
-        self.interrupted = dict(members=[dict(address=a, outcome="cancelled") for a in multi.DRIVES])
+        self.interrupted = dict(members=[dict(address=a, start="started", outcome="cancelled", interrupted_by_stop=True)
+                                         for a in multi.DRIVES])
         self.stopped = dict(accepted=True, ok=False, state="failed", start=self.origins, end={a: a for a in multi.DRIVES},
                             stop=self.stop, terminal=self.interrupted, settling=multi.stopped_states(self.live), stop_problems=[])
 
@@ -380,6 +403,11 @@ class GroupAdmissionTests(unittest.TestCase):
                        dict(stop_problems=["uncertain"]), dict(end=self.origins), dict(settling={})):
             with self.subTest(change=change):
                 self.assertTrue(multi.stopped_plan_problems(dict(self.stopped, **change)))
+        for change in (dict(start="unknown"), dict(interrupted_by_stop=False)):
+            with self.subTest(change=change):
+                members = [dict(m) for m in self.interrupted["members"]]
+                members[0].update(change)
+                self.assertTrue(multi.stopped_plan_problems(dict(self.stopped, terminal=dict(members=members))))
 
     def test_g3_rejects_refusal_or_incomplete_stop_before_any_resume(self):
         for trial in (self.refusal, dict(self.stopped, stop=None), dict(self.stopped, stop_problems=["uncertain"]),

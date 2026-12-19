@@ -50,11 +50,16 @@ no result on another image.
   Err5 exception. They describe the homing prerequisites, optional offset,
   soft limits and evidence for renewing a reference.
 - [Group checks](../../scripts/bench_multi.py) require a stop outcome and
-  two stationary samples for each member. An interrupted group also needs
-  the expected move cancellations. Refusal, missing evidence or a missed
-  endpoint blocks follow-up moves. R1 runs separately from G1–G4.
-  Offline checks used retained replies from the 16 December G3 runs and
-  simulated refusals, drift and timeouts.
+  two stationary samples for each member. G3, R1 and interrupted K1 plans
+  also require each move to start and be cancelled by the requested stop.
+  Refusal, missing evidence or a missed endpoint blocks follow-up moves.
+  R1 runs separately from G1–G4.
+- At `69c8d60`, replacing an R1 move outcome with `deadline` or
+  `transport_error` in memory still passed when its stop succeeded. Both
+  changes now fail. The checks accepted the original console replies for
+  all three drives in `2026-12-15_wb19_r1_reorder` and the retained
+  settling samples for all six G3 plans in `2026-12-16_wb19_cam_motion3`.
+  The original files were read only.
 - [K1 and K2](../bench_scenarios.md#wired-soak-and-stress-results) now
   check the selected workload, active time and completed cases. A shortfall,
   exhausted budget or USB stall fails the run. K1 propagates integrity and

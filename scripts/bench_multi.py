@@ -324,9 +324,10 @@ def stopped_plan_problems(trial: dict) -> list[str]:
     # A successful stop can follow an unrelated move failure. Check both terminals.
     members = (trial.get("terminal") or {}).get("members") or []
     for a in DRIVES:
-        outcomes = [m.get("outcome") for m in members if m.get("address") == a]
-        if outcomes != ["cancelled"]:
-            return ["drive %d move %s instead of cancellation" % (a, outcomes)]
+        outcomes = [(m.get("start"), m.get("outcome"), m.get("interrupted_by_stop"))
+                    for m in members if m.get("address") == a]
+        if outcomes != [("started", "cancelled", True)]:
+            return ["drive %d move %s lacks a confirmed start and interruption by stop" % (a, outcomes)]
     return stop_problems(trial.get("stop"), trial.get("settling") or {}, trial.get("start") or {}, trial.get("end") or {})
 
 
@@ -756,7 +757,8 @@ def selected_move(live, address, steps, *, stop_after=None):
             out["stop_problems"] = ["drive %d stop %s" % (address, out["stop"])]
             end_on_uncertain_stop(live, out["stop_problems"], pending=handle)
     terminal = live.console.wait(handle, release=True)
-    out.update(outcome=terminal.get("outcome"), ok=terminal.get("ok"))
+    out.update(outcome=terminal.get("outcome"), ok=terminal.get("ok"), execution=terminal.get("execution"),
+               interrupted_by_stop=terminal.get("interrupted_by_stop"))
     check_settling(live, out, (address,))
     end = stops.position(out["settling"][address])
     out.update(end=end, travel=None if start is None else end - start, settled=True)
@@ -803,8 +805,10 @@ def _r1_move_ok(move, target):
 
 
 def _r1_stop_ok(stop):
-    return (stop.get("stop") == "observed" and stop.get("settled") and stop["travel"] is not None
-            and 0 < stop["travel"] < R1_STOP_MOVE)
+    return (stop.get("accepted") is True and stop.get("execution") == "acknowledged"
+            and stop.get("outcome") == "cancelled" and stop.get("interrupted_by_stop") is True
+            and stop.get("stop") == "observed" and stop.get("settled") is True
+            and stop.get("travel") is not None and 0 < stop["travel"] < R1_STOP_MOVE)
 
 
 def run_r1(live, rows):
@@ -830,7 +834,7 @@ def run_r1(live, rows):
             raise probe.BenchError("drive %d selected move failed or did not settle at the target" % a)
         row["stop_fast"] = selected_move(live, a, R1_STOP_MOVE, stop_after=1.0)
         if not _r1_stop_ok(row["stop_fast"]):
-            raise probe.BenchError("drive %d stop not confirmed" % a)
+            raise probe.BenchError("drive %d move interruption or stop not confirmed" % a)
         row["profile"] = restore_selected(live, a)
         if not row["profile"]["equal"]:
             raise probe.BenchError("drive %d profile words read back %s after the restore of %s; no other drive selected"
@@ -849,7 +853,8 @@ def r1_problems(rows):
             problems.append("%d move %s travel %s" % (a, m["outcome"], m["travel"]))
         s = r["stop_fast"]
         if not _r1_stop_ok(s):
-            problems.append("%d stop fast %s travel %s settled %s" % (a, s.get("stop"), s["travel"], s["settled"]))
+            problems.append("%d move %s interrupted %s stop fast %s travel %s settled %s" %
+                            (a, s.get("outcome"), s.get("interrupted_by_stop"), s.get("stop"), s.get("travel"), s.get("settled")))
         g = r["group"]
         if not _r1_move_ok(g, R1_GROUP):
             problems.append("%d group %s travel %s" % (a, g["state"], g["travel"]))

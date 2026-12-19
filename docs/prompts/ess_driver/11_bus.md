@@ -66,15 +66,17 @@ a silent member, stale mode, partial staging, input already active, late
 state, stop during setup and one failed stop. Never infer every member
 stopped from a group response.
 
-Test [settling](../../../scripts/bench_multi.py#L583-L650) offline before
+Test [settling](../../../scripts/bench_multi.py#L581-L651) offline before
 wired 19 G3 or the [K1 soak](12_qualification.md). After a stop or completed
 plan, require two consecutive samples per member with RUNNING clear, zero speed
 and position stable within one count. Reproduce drift from 900 to 902
 with speed zero, and timeout with only one sample per member. Both must
-fail even if the last samples appear stationary. Test the interrupted
-move and the stop terminals separately. A refused initial plan,
-failed member or unconfirmed stop must prevent a resume or return move. Retain the
-failed evidence and the independent stop path. Keep K-01 unchanged.
+fail even if the last samples appear stationary. For G3, R1 and the
+interrupted K1 plans, check the move and stop terminals separately.
+Require an acknowledged start, cancellation by the requested stop and
+observed standstill. A refused initial plan, failed member or unconfirmed
+stop must prevent a resume, return move or move on another drive. Retain
+the failed evidence and the independent stop path. Keep K-01 unchanged.
 
 ## Verify and exit
 
