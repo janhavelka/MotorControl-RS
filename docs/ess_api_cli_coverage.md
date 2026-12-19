@@ -220,6 +220,49 @@ Independent shaft accuracy, electrical timing and thermal behavior remain
 unmeasured. Historical I/O/segment write uncertainty and the shared-start
 readback failure remain open; passing later reads do not resolve them.
 
+## Strict coverage matrix
+
+Run the [offline checker](../scripts/coverage_matrix.py) once per target
+image. Freeze the expected variants before assigning results. Use the
+[test fixture](../test/coverage_matrix_test.py) for a small synthetic example.
+
+```sh
+python scripts/coverage_matrix.py --strict --expected expected.json --cases cases.json --companion companion.json --json matrix.json --markdown matrix.md
+```
+
+The three JSON files have distinct roles.
+
+1. **Expected** contains `image`, `fixture` and a `variants` object. Use
+   the image SHA-256 and one `ID:KEY` entry for every operation record,
+   choice and CLI command in the [inventory](reference/ess_rs_operations.json).
+   Use the literal key, as in `read_state:AlarmCode.OVERVOLTAGE`. Append
+   `#name` for additional variants, drives or levels. Each entry gives
+   `gate` (G0–G3), `drive` (one address), `firmware`, `level` and either
+   `case` and `step` or a precise `exclusion` reason.
+2. **Cases** contains the same `image` and `variants` keys. Each entry
+   repeats the planned `exclusion` or the `case`. A case without `trials`
+   stays NOT_RUN. For an executed case, `trials` maps each trial ID to
+   its `date` (YYYY-MM-DD) and `record` (repository-relative path to an
+   existing report or raw file, optionally with a fragment).
+3. **Companion** maps each trial ID to the observed `case`, `step`,
+   `drive`, `firmware`, `image`, `level`, `date`, `record`, `verdict`
+   and `keys`. List exactly the variant keys this observation supports.
+   Give separate trials for different steps, levels or outcomes. Include
+   a `reason` for FAIL, BLOCKED, INDETERMINATE or REFUSED. REFUSED uses
+   the local level. Use an empty object when nothing ran.
+
+Levels follow [bench records](../scripts/bench_records.py) and include
+`local`, `sent`, `acknowledged`, `read back`, `drive-reported`,
+`controller-timestamped` and `independently observed`. A local check,
+transmission or ACK can pass its own trial without earning an operation
+PASS. Readback proves the stored value only. A successful check establishes
+consistent mappings and file presence. Review the referenced observations
+and their limits before assigning hardware credit.
+
+Omit `--strict`, `--expected` and `--companion` to display the
+[November map](reports/2026-11-26_wired_bench_20_case_map.json). Its
+operation defaults can show PASS for choices the run never observed.
+
 ## Position defaults and completion
 
 `PositionLimits` is shared by native `PositionCommand` and observation-aware

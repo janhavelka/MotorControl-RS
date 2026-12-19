@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
-"""Coverage matrix of the ESS operation inventory (wired bench 20 item 5).
+"""Offline coverage matrix of the ESS operation inventory.
 
-One row per inventory ID and field (record), index (choice) or console route,
-with the historical evidence, the final-image case, gate, drive, fixture,
-evidence level and remaining reason. Final-image cases come from a JSON case
-map (``--cases``) keyed by ``ID`` or ``ID:KEY``; each entry may name ``case``,
-``gate``, ``drives``, ``fixture``, ``level``, ``verdict`` and ``reason``, or
-``exclusion`` instead of a case.
-
-Rules: a G3 row cites its wired bench 16-19 evidence and never gets a
-final-image PASS; an UNSUPPORTED row gets a refusal check only (verdict
-REFUSED, level ``sent``) and no hardware-effect credit; a roll-up never erases
-a known FAIL or widens an earlier PASS. Reads files only; no bench traffic.
+Use --strict with an independent plan, case map and observations for one
+image. Without --strict, display the legacy wired bench 20 map, including
+operation defaults. See docs/ess_api_cli_coverage.md for the JSON formats.
 """
 import argparse
+from datetime import date
 import json
 from pathlib import Path
 import sys
 
+from _bench_evidence import invalid_constant, unique_object
+
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / "docs/reference/ess_rs_operations.json"
-VERDICTS = ("PASS", "FAIL", "NOT_RUN", "BLOCKED", "REFUSED")
+VERDICTS = ("PASS", "FAIL", "NOT_RUN", "BLOCKED", "REFUSED", "INDETERMINATE")
+LEVELS = ("local", "sent", "acknowledged", "read back", "drive-reported",
+          "controller-timestamped", "independently observed")
 COLUMNS = ("id", "key", "historical", "case", "gate", "drives", "fixture", "level", "verdict", "reason")
+TRIAL_COLUMNS = ("variant", "step", "trial", "date", "firmware", "image", "record")
+
+
+def load(path):
+    """Reject duplicate keys before a later value can hide an earlier trial."""
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object, parse_constant=invalid_constant)
 
 
 def historical(operation):
@@ -38,12 +41,17 @@ def keys(operation):
 
 
 def rows(inventory, cases=None):
-    """Matrix rows from the inventory and the case map."""
+    """Display historical defaults. These rows cannot establish strict coverage."""
     cases = cases or {}
     out = []
     for operation in inventory["operations"]:
         for kind, key in keys(operation):
-            entry = dict(cases.get(operation["id"], {}), **cases.get(f"{operation['id']}:{key}", {}))
+            entry = cases.get(operation["id"], {})
+            override = cases.get(f"{operation['id']}:{key}", {})
+            if "exclusion" in override or ("exclusion" in entry and "case" in override):
+                entry = override
+            else:
+                entry = dict(entry, **override)
             row = dict(id=operation["id"], key=f"{kind} {key}", implementation=operation["implementation"],
                        inventory=operation["hardware"]["state"], historical=historical(operation),
                        case=entry.get("case"), gate=entry.get("gate"), drives=entry.get("drives"),
@@ -51,72 +59,215 @@ def rows(inventory, cases=None):
                        verdict=entry.get("verdict", "NOT_RUN"), exclusion=entry.get("exclusion"),
                        reason=entry.get("reason") or entry.get("exclusion") or operation.get("reason"))
             if row["implementation"] == "UNSUPPORTED":
-                row["level"] = "sent"  # Refused before TX: no hardware-effect credit.
+                row["level"] = "sent"  # Historical refusal label, no hardware-effect credit.
             out.append(row)
     return out
 
 
+def fields(obj, required, label, optional=()):
+    if not isinstance(obj, dict):
+        raise ValueError(f"{label}: expected an object")
+    missing = set(required) - obj.keys()
+    extra = obj.keys() - set(required) - set(optional)
+    if missing or extra:
+        raise ValueError(f"{label}: missing {sorted(missing)}, unknown {sorted(extra)}")
+
+
+def nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_trial(trial, observation, reference, row):
+    """Match one independently listed observation to its plan and case record."""
+    fields(reference, ("date", "record"), trial)
+    fields(observation, ("keys", "case", "step", "drive", "firmware", "image", "level",
+                         "date", "record", "verdict"), trial, ("reason",))
+    for field in ("case", "step", "firmware", "image", "level"):
+        if observation[field] != row[field]:
+            raise ValueError(f"{trial}: {field} differs from plan for {row['variant']}")
+    if type(observation["drive"]) is not int or observation["drive"] != row["drives"][0]:
+        raise ValueError(f"{trial}: drive differs from plan for {row['variant']}")
+    if any(not nonempty(value) or observation[key] != value for key, value in reference.items()):
+        raise ValueError(f"{trial}: missing or mismatched date or record")
+    if date.fromisoformat(reference["date"]).isoformat() != reference["date"]:
+        raise ValueError(f"{trial}: date must be YYYY-MM-DD")
+    record = Path(reference["record"].partition("#")[0])
+    path = (ROOT / record).resolve()
+    if record.is_absolute() or not path.is_relative_to(ROOT) or not path.is_file():
+        raise ValueError(f"{trial}: missing or nonlocal record {record}")
+    verdict = observation["verdict"]
+    if verdict not in VERDICTS or verdict == "NOT_RUN":
+        raise ValueError(f"{trial}: invalid observation verdict {verdict!r}")
+    if (verdict != "PASS" or "reason" in observation) and not nonempty(observation.get("reason")):
+        raise ValueError(f"{trial}: missing reason")
+    if verdict == "REFUSED" and row["level"] != "local":
+        raise ValueError(f"{trial}: a refusal establishes only a local guard")
+    return dict(row, **reference, trial=trial, verdict=verdict, reason=observation.get("reason"))
+
+
+def strict_rows(inventory, cases, expected, companion):
+    """Join the frozen inventory and plan to explicit trials, with no inherited results."""
+    fields(expected, ("image", "fixture", "variants"), "expected")
+    fields(cases, ("image", "variants"), "cases")
+    if not nonempty(expected["image"]) or expected["image"] != cases["image"]:
+        raise ValueError("missing or mismatched target image")
+    if not nonempty(expected["fixture"]):
+        raise ValueError("missing fixture")
+    base = {}
+    for row in rows(inventory):
+        key = row["id"] + ":" + row["key"].split(" ", 1)[1]
+        if key in base:
+            raise ValueError(f"duplicate inventory key {key}")
+        base[key] = row
+    plans = expected["variants"]
+    if not base or not isinstance(plans, dict) or not isinstance(companion, dict):
+        raise ValueError("need a nonempty inventory, expected variants and companion object")
+    missing = base.keys() - plans.keys()
+    if missing:
+        raise ValueError(f"missing inventory keys in expected variants: {sorted(missing)}")
+    fields(cases["variants"], plans, "case map")
+    result = []
+    uses = {}
+    for key, plan in plans.items():
+        parent, marker, suffix = key.partition("#")
+        if parent not in base or (marker and not nonempty(suffix)):
+            raise ValueError(f"unknown variant {key}")
+        fields(plan, ("drive", "firmware", "level", "gate"), key, ("case", "step", "exclusion"))
+        if (type(plan["drive"]) is not int or not 1 <= plan["drive"] <= 247 or
+                not nonempty(plan["firmware"]) or plan["level"] not in LEVELS or
+                plan["gate"] not in ("G0", "G1", "G2", "G3")):
+            raise ValueError(f"{key}: invalid drive, firmware, level or gate")
+        row = dict(base[parent], variant=key, image=expected["image"], fixture=expected["fixture"],
+                   drives=[plan["drive"]], firmware=plan["firmware"], level=plan["level"],
+                   gate=plan["gate"], step=plan.get("step"), reason=None)
+        entry = cases["variants"][key]
+        if "exclusion" in plan:
+            fields(entry, ("exclusion",), key)
+            if ("case" in plan or "step" in plan or not nonempty(plan["exclusion"]) or
+                    plan["exclusion"] != entry["exclusion"]):
+                raise ValueError(f"{key}: conflicting, empty or stale exclusion")
+            result.append(dict(row, exclusion=entry["exclusion"], reason=entry["exclusion"]))
+            continue
+        fields(entry, ("case",), key, ("trials",))
+        if not nonempty(plan.get("case")) or plan["case"] != entry["case"] or not nonempty(row["step"]):
+            raise ValueError(f"{key}: missing or mismatched case or step")
+        row["case"] = entry["case"]
+        if "trials" not in entry:
+            result.append(row)  # Planned, NOT_RUN.
+            continue
+        trials = entry["trials"]
+        if not isinstance(trials, dict) or not trials:
+            raise ValueError(f"{key}: trials must be a nonempty object")
+        for trial, reference in trials.items():
+            if not nonempty(trial) or trial not in companion:
+                raise ValueError(f"{key}: missing observation {trial!r}")
+            uses.setdefault(trial, set()).add(key)
+            result.append(check_trial(trial, companion[trial], reference, row))
+    fields(companion, uses, "companion")
+    for trial, variants in uses.items():
+        listed = companion[trial]["keys"]
+        if (not isinstance(listed, list) or not all(nonempty(key) for key in listed) or
+                len(listed) != len(variants) or set(listed) != variants):
+            raise ValueError(f"{trial}: companion keys differ from case map or contain duplicates")
+    errors = problems(result, strict=True)
+    if errors:
+        raise ValueError("\n".join(errors))
+    return result
+
+
 def problems(matrix, strict=False):
-    """Rule violations; ``strict`` also requires a case or an exclusion on every field row."""
+    """Check disposition rules. Strict rows require the independent input checks above."""
+    if strict and (not matrix or any("variant" not in row for row in matrix)):
+        return ["strict coverage requires an explicit case map, expected variants and companion"]
     found = []
     for row in matrix:
-        name = f"{row['id']} {row['key']}"
+        name = row.get("variant") or f"{row['id']} {row['key']}"
         if row["verdict"] not in VERDICTS:
             found.append(f"{name}: unknown verdict {row['verdict']}")
         if row["gate"] == "G3" and row["verdict"] == "PASS":
             found.append(f"{name}: a G3 row cannot get a final-image PASS; cite 16-19")
-        if row["implementation"] == "UNSUPPORTED" and row["verdict"] not in ("REFUSED", "NOT_RUN", "FAIL"):
-            found.append(f"{name}: UNSUPPORTED gets a refusal check only, no hardware-effect credit")
-        if row["implementation"] != "UNSUPPORTED" and row["verdict"] == "REFUSED":
+        if (row["implementation"] in ("UNSUPPORTED", "NOT_IMPLEMENTED") and
+                row["verdict"] not in ("REFUSED", "NOT_RUN", "FAIL")):
+            found.append(f"{name}: {row['implementation']} gets a refusal check only, no hardware-effect credit")
+        if "variant" not in row and row["implementation"] != "UNSUPPORTED" and row["verdict"] == "REFUSED":
             found.append(f"{name}: REFUSED is the UNSUPPORTED refusal check only")
         if row["verdict"] != "NOT_RUN" and not row["case"]:
             found.append(f"{name}: verdict without a final-image case")
-        if strict and row["key"].startswith("field ") and not (row["case"] or row["exclusion"]):
-            found.append(f"{name}: testable field without a case or an exclusion")
+        if row["exclusion"] and row["case"]:
+            found.append(f"{name}: case conflicts with exclusion")
+        if strict and not (row["case"] or row["exclusion"]):
+            found.append(f"{name}: missing case or exclusion")
+        if strict and row["gate"] == "G0" and row["level"] != "local":
+            found.append(f"{name}: G0 cannot observe a hardware effect")
     return found
 
 
 def rollup(inventory_state, verdicts):
-    """One operation's result: a known FAIL stays FAIL; only refusals give REFUSED;
-    PASS needs every row PASS and never widens a non-PASS inventory state; an
-    inventory PASS with rows not rerun is PARTIAL (the historical PASS stands)."""
+    """Keep known failures. Only unanimous passes or refusals earn that verdict."""
     verdicts = list(verdicts)
     if inventory_state == "FAIL" or "FAIL" in verdicts:
         return "FAIL"
     if verdicts and all(v == "REFUSED" for v in verdicts):
-        return "REFUSED"  # UNSUPPORTED: refusal credit only, never a hardware PASS.
-    if verdicts and all(v in ("PASS", "REFUSED") for v in verdicts):
+        return "REFUSED"
+    if verdicts and all(v == "PASS" for v in verdicts):
         return "PASS" if inventory_state in ("PASS", "NOT_RUN") else inventory_state
+    if "INDETERMINATE" in verdicts:
+        return "INDETERMINATE"
     if "BLOCKED" in verdicts:
         return "BLOCKED"
-    return "NOT_RUN" if inventory_state != "PASS" or not verdicts else "PARTIAL"
+    if verdicts and (inventory_state == "PASS" or any(v != "NOT_RUN" for v in verdicts)):
+        return "PARTIAL"
+    return "NOT_RUN"
 
 
 def operations(matrix):
     grouped = {}
     for row in matrix:
-        grouped.setdefault(row["id"], (row["inventory"], []))[1].append(row["verdict"])
+        verdict = row["verdict"]
+        if "variant" in row and verdict == "PASS" and row["level"] in ("local", "sent", "acknowledged"):
+            verdict = "PARTIAL"  # A valid ACK can pass its own check without proving an effect.
+        grouped.setdefault(row["id"], (row["inventory"], []))[1].append(verdict)
     return {key: rollup(state, verdicts) for key, (state, verdicts) in grouped.items()}
 
 
 def markdown(matrix):
     cell = lambda v: "" if v is None else (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("|", "\\|")
-    lines = ["| " + " | ".join(COLUMNS) + " |", "|" + " --- |" * len(COLUMNS)]
-    lines += ["| " + " | ".join(cell(row[c]) for c in COLUMNS) + " |" for row in matrix]
+    columns = COLUMNS + TRIAL_COLUMNS if matrix and "variant" in matrix[0] else COLUMNS
+    lines = ["| " + " | ".join(columns) + " |", "|" + " --- |" * len(columns)]
+    lines += ["| " + " | ".join(cell(row.get(c)) for c in columns) + " |" for row in matrix]
     return "\n".join(lines) + "\n"
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--inventory", type=Path, default=INVENTORY)
-    parser.add_argument("--cases", type=Path, help="JSON case map keyed by ID or ID:KEY")
+    parser.add_argument("--cases", type=Path, help="JSON case map")
+    parser.add_argument("--expected", type=Path, help="strict mode: frozen image and expected variants")
+    parser.add_argument("--companion", type=Path, help="strict mode: JSON observations by trial ID")
     parser.add_argument("--markdown", type=Path, help="write the matrix table here")
     parser.add_argument("--json", type=Path, help="write rows and roll-ups here")
-    parser.add_argument("--strict", action="store_true", help="require a case or exclusion on every field row")
+    parser.add_argument("--strict", action="store_true", help="verify the plan, case map and observations together")
     args = parser.parse_args(argv)
-    matrix = rows(json.loads(args.inventory.read_text(encoding="utf-8")),
-                  json.loads(args.cases.read_text(encoding="utf-8")) if args.cases else None)
-    found = problems(matrix, args.strict)
+    try:
+        inventory = load(args.inventory)
+        if args.strict:
+            if not (args.cases and args.expected and args.companion):
+                raise ValueError("--strict requires --cases, --expected and --companion")
+            matrix = strict_rows(inventory, load(args.cases), load(args.expected), load(args.companion))
+            found = []
+        else:
+            if args.expected or args.companion:
+                raise ValueError("--expected and --companion require --strict")
+            cases = load(args.cases) if args.cases else {}
+            if not isinstance(cases, dict) or "variants" in cases:
+                raise ValueError("use --strict with an image-specific map")
+            matrix = rows(inventory, cases)
+            found = problems(matrix)
+            if cases:
+                print("Historical view only. Operation defaults may include unobserved choices.", file=sys.stderr)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        print(f"coverage matrix: {error}", file=sys.stderr)
+        return 1
     if args.markdown:
         args.markdown.write_text(markdown(matrix), encoding="utf-8")
     if args.json:

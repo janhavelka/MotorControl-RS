@@ -21,8 +21,10 @@ Record both revisions and the installed API each caller would need.
 
 ### Primary evidence to recheck
 
-Reproduce [A02](audit.md#confirmed-corrections) with the [November map](../../reports/2026-11-26_wired_bench_20_case_map.json)
-before changing the checker. Compare keys against the [625-row snapshot](../../reports/2026-11-26_wired_bench_20_coverage_matrix.md).
+Check [A02](audit.md#confirmed-corrections) against the [assignment review](../../reports/2026-12-19_ess_driver_prompt_review.md).
+Display the [November map](../../reports/2026-11-26_wired_bench_20_case_map.json)
+without `--strict`. Verify that the map alone fails strict validation.
+Compare keys against the [625-row snapshot](../../reports/2026-11-26_wired_bench_20_coverage_matrix.md).
 The only added key, `home_parameters:HomingMethod.METHOD_18`, brings
 the total to 626. Its inherited D15 exclusion belongs to November.
 Keep the [December trials](../../reports/2026-12-01_standalone_05_homing.md)
@@ -65,10 +67,11 @@ and `InputStartApp.h` in the reference application.
    or unsupported independently of the bench result.
 3. Record the expected keys from the inventory and the additional variants
    identified in step 1 before assigning results. Reconcile changes to that
-   list. Generate a new dated map, companion table and matrix. Extend the
-   existing checker to validate the map and companion together against the
-   expected keys. Each variant needs an explicit case or a current exclusion
-   with a reason. An operation default cannot confer a verdict or exclude
+   list. Generate a new dated map, companion table and matrix. Use the
+   [strict checker](../../ess_api_cli_coverage.md#strict-coverage-matrix)
+   to validate both inputs against the expected keys. Check the contents
+   of the cited records. Each variant needs an explicit case or a current
+   exclusion with a reason. An operation default cannot confer a verdict or exclude
    a new choice. Reject a case and an exclusion for the same observation
    on the same drive, image and evidence level.
    Link each observation to the procedure, variant, case and step, evidence
@@ -102,8 +105,9 @@ None: gate G0. Validate plans offline. Label planned cases unexecuted.
 
 ## Error cases and negative tests
 
-Add failing fixtures for unknown or duplicate keys, a missing companion,
-a field-only map, a variant omitted from both files, stale cases or
+Check the negative fixtures and fill any gaps. Include unknown or duplicate
+keys, a missing companion, a field-only map, a variant omitted from both
+files, stale cases or
 exclusions and B08v substituted for B08. Change the step, level, drive,
 firmware, image or record independently and require rejection.
 
@@ -118,10 +122,12 @@ observations into a hardware PASS.
 ## Verify and exit
 
 **Checks.** Run the inventory checker, `python scripts/generate_ess_registers.py --check`
-and both named test files. Extend
-`python scripts/coverage_matrix.py --cases MAP --strict --json JSON --markdown MD`
-to include the companion and expected keys. Run and record the complete
-command with the new dated paths.
+and both named test files. Run the following check once per image.
+Record the command with the actual dated paths.
+
+```sh
+python scripts/coverage_matrix.py --strict --expected EXPECTED --cases MAP --companion COMPANION --json JSON --markdown MD
+```
 
 **Acceptance.** Strict validation of the map and companion fails on any
 unmapped field, choice, route or required variant. Each open case has a
