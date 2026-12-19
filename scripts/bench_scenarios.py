@@ -47,7 +47,7 @@ FOLDER_SCENARIOS = {
     'input-timing': 'wired bench 05: one input-filter value on one drive (CONFIGURE path, read back), interlocked '
                     'mosfet2 pulses with back-to-back read state: delay intervals, width table, optional relay '
                     'against MOSFET; the filter restored from the baseline',
-    'outputs': 'wired bench 06: one Y0 case (--case O1..O11) on drive 4: Y0 set through the ordinary I/O route '
+    'outputs': 'wired bench 06: one Y0 case (--case O1..O9 or O7h) on drive 4: Y0 set through the ordinary I/O route '
                '(load indicator, levels either), the case stimulus with read-state polls, aux1 edges and debug '
                'decoded traffic tabulated per COMMON Timing, restoration from the baseline',
     'input-start': 'wired bench 08: one function 7 start on the selected drive: optional --change X3 = 7 with '
@@ -568,15 +568,14 @@ def _folder_arguments(parser, args):
             parser.error('--terminals names distinct terminals')
         args.mapping_cases = args.mapping_cases or 'map'
     if args.scenario == 'outputs':
+        if args.case in ('O10', 'O11'):
+            parser.error('%s was retired with the wired bench 06 D9 experiment' % args.case)
         if args.case not in bench_out.CASES:
-            parser.error('outputs needs --case O1..O11 (prompt 06 case table)')
-        if bench_out.CASES[args.case].get('removed'):
-            parser.error('%s is a D9 experiment case: it ran on the experiment image of wired bench 06; the '
-                         'experiment admission was removed with the ledger record (Implement 3)' % args.case)
+            parser.error('outputs needs --case %s' % ', '.join(bench_out.CASES))
         if args.address != records.FIXTURE['y0_owner']:
             parser.error('outputs runs on the Y0 owner, drive %d (--address)' % records.FIXTURE['y0_owner'])
         if args.image_level is None or int(args.image_level) < 6:
-            parser.error('outputs needs --image-level 06 or later (restore routes, either-level polarity, D9)')
+            parser.error('outputs needs --image-level 06 or later (restore routes and either-level polarity)')
         if args.repetitions is None:
             args.repetitions = bench_out.CASES[args.case]['repetitions']
         if not 0 <= args.repetitions <= 20:
@@ -853,7 +852,6 @@ def folder_plan(args, baseline):
         write_list = _mapping_write_list(args)
     if name == 'input-timing' and args.filter_value != 2:
         write_list = [{'drive': args.address, 'key': 'filters.input-filter', 'index': None, 'candidate': args.filter_value}]
-    experiment = None
     if name == 'stop-inputs':
         write_list, plan, cases, commands, bounds, expected = _stop_plan(args, baseline, facts)
         if args.leave_profile:
@@ -893,7 +891,7 @@ def folder_plan(args, baseline):
         forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name == 'outputs':
-        write_list, plan, cases, commands, bounds, expected, experiment = _outputs_plan(args, baseline, facts)
+        write_list, plan, cases, commands, bounds, expected = _outputs_plan(args, baseline, facts)
         forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     else:
@@ -1009,8 +1007,6 @@ def folder_plan(args, baseline):
                         'select the originally selected drive', 'close COM13'],
             'max_age_ms': args.max_age_ms if name == 'input-map' else records.MAX_AGE_MS, 'facts': facts,
             'image_level': args.image_level}
-    if experiment is not None:
-        record['experiment'] = experiment
     return record
 
 
@@ -2295,8 +2291,6 @@ OUTPUT_WRITES = {
     'O7h': (('io.y0', 3), ('homing.auxiliary', 7), ('homing.method', 35)),
     'O8': (('io.y0', 5),),
     'O9': (('io.y0', 1), ('filters.deviation-threshold', 1)),
-    'O10': (('io.y0', 10),),
-    'O11': (('io.y0', 11),),
 }
 PROFILE_KEYS = ('profile.acceleration', 'profile.deceleration', 'profile.speed', 'profile.target')
 MOTION_CASES = ('O4', 'O5', 'O6', 'O7', 'O7h', 'O9')
@@ -2311,7 +2305,6 @@ def _outputs_write_list(args):
 
 
 def _outputs_plan(args, baseline, facts):
-    owner = records.FIXTURE['y0_owner']
     case = bench_out.CASES[args.case]
     write_list = _outputs_write_list(args)
     context = {'snapshots': {'home': {}}} if case['kind'] in ('homing', 'home-homed') else None
@@ -2338,8 +2331,6 @@ def _outputs_plan(args, baseline, facts):
               args.repetitions,
         'O9': 'Y0 = 1, threshold 1: %d x (2000-step move at 60 rpm latching alarm 5, recovery, stop fast, '
               'alarm-clear); edge inside the silence, off edge at alarm-clear' % args.repetitions,
-        'O10': 'D9 experiment: Y0 = 10, custom 1, 2, 3, 0, Y0 0; outcome class',
-        'O11': 'D9 experiment: Y0 = 11, custom 1, 2, 3, 4, 0, Y0 0; outcome class',
     }
     cases = [_case(cid, assertions[args.case], case['levels'])]
     commands = ['useaddr 4', 'debug decoded', 'read config/io read/read state 4 (baseline compare of the I/O words)',
@@ -2367,33 +2358,23 @@ def _outputs_plan(args, baseline, facts):
                  'brake': ['io set y0 5 4', 'per cycle: motor-release, read state x3, enable, read state x3, 1 s'],
                  'alarm': ['CONFIGURE facts', 'tuning filters set deviation-threshold 1 4', 'io set y0 1 4',
                            'motion-profile read', 'per cycle: move relative 2000 (no reply expected), 2 s, read state '
-                           '(recover only if required), stop fast, alarm-clear, read state'],
-                 'experiment': ['per step: read config, io read, read state; io experiment d9 FIELD VALUE 4 indicator '
-                                'either; io experiment inspect until done; read state; bench']}[case['kind']]
-    commands += ['restoration: experiment custom 0 then Y0 0 (O10/O11), motion-profile restore, home restore of the '
-                 'first home read (O7), the plan steps', 'debug (previous mode)']
-    bounds = {'repetitions': args.repetitions, 'moves_max_steps': 3000, 'speed_rpm': 60,
-              'experiment': case['kind'] == 'experiment'}
+                           '(recover only if required), stop fast, alarm-clear, read state']}[case['kind']]
+    commands.append('stop fast, read state, handle alarm or release if present')
+    if cid in MOTION_CASES:
+        commands.append('restore the motion profile from its snapshot or the baseline')
+    if context:
+        commands.append('home restore from the first home read')
+    commands += ['apply and verify the restoration plan', 'debug (previous mode)']
+    bounds = {'repetitions': args.repetitions, 'moves_max_steps': 3000, 'speed_rpm': 60}
     expected = {level: {'controller-timestamped': 'aux1 edges against the write request start and reply end and '
-                                                  'the drive transition brackets (bench_out.json)',
+                                                  'the drive transition brackets (outputs.json)',
                         'read back': 'I/O readback after each write; 0x0009 per step',
                         'drive-reported': 'drive status samples around each edge'}[level] for level in case['levels']}
-    experiment = None
-    if case['kind'] == 'experiment':
-        experiment = {'decision': 'D9', 'prompt': '06', 'date': '2026-11-19', 'drive': owner, 'terminal': 'y0',
-                      'polarity': 0, 'load': Y0_FACTS_TEXT, 'function': case['function'],
-                      'custom_candidates': case['custom'],
-                      'restoration': ['io experiment d9 custom 0 4 indicator either (from any candidate)',
-                                      'io experiment d9 y0 0 4 indicator either (then the plan finds Y0 equal)']}
-    return write_list, plan, cases, commands, bounds, expected, experiment
-
-
-Y0_FACTS_TEXT = 'indicator either'
+    return write_list, plan, cases, commands, bounds, expected
 
 
 def _outputs_restore(console, live, run, plan, timeout):
-    """Restoration per the step 2 table: stop and alarm first, then the
-    experiment words, the profile snapshot and the plan."""
+    """Stop, check the alarm and release state, then restore snapshots and planned fields."""
     owner = records.FIXTURE['y0_owner']
     # The prepared stop first: harmless on a stopped drive, and it reconciles
     # the address conflict an uncertain action leaves (home or release).

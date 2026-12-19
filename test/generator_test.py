@@ -1,14 +1,13 @@
 """Reject corrupt audited gap metadata before generating an access policy."""
 import copy
-import importlib.util
 import json
 from pathlib import Path
+import sys
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("catalogue", ROOT / "scripts/generate_ess_registers.py")
-catalogue = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(catalogue)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import generate_ess_registers as catalogue
+
 SOURCE = json.loads(catalogue.LEDGER.read_text(encoding="utf-8"))
 
 

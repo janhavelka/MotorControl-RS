@@ -2,19 +2,16 @@
 """Check typed ESS coverage against the original register ledger; never generate addresses."""
 import argparse
 from collections import Counter
-import importlib.util
 import json
 from pathlib import Path
 import re
 import sys
 
-from _profile_surface import public_functions
+import generate_ess_registers as catalogue
+from _profile_surface import public_functions, source_text
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / "docs/reference/ess_rs_operations.json"
-spec = importlib.util.spec_from_file_location("ess_register_catalogue", ROOT / "scripts/generate_ess_registers.py")
-catalogue = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(catalogue)
 
 DEFAULT = {"implementation": "NOT_IMPLEMENTED", "cli": "NOT_REACHABLE",
            "native": "NOT_RUN", "hardware": "NOT_RUN"}
@@ -59,7 +56,7 @@ def check_producing_api(operation_id, api, sources):
         path = ROOT / f"src/profiles/ess_rs/{module}.cpp"
         if not path.is_file():
             raise ValueError("missing producing source: " + operation_id)
-        sources[module] = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+        sources[module] = source_text(path)
     for symbol in required:
         name = "PositionCommand::" + symbol if module == "Position" and symbol.startswith("prepare") else symbol
         result_type = r"std::size_t" if operation_id == "position_profile_candidate_staging" else "Status"
@@ -67,8 +64,7 @@ def check_producing_api(operation_id, api, sources):
         if not re.search(definition, sources[module], re.MULTILINE):
             raise ValueError("missing producing API definition: " + operation_id + ":" + symbol)
     if operation_id == "position_profile_candidate_staging":
-        source = (ROOT / "examples/probe_cli/ProbeApp.cpp").read_text(encoding="utf-8")
-        source = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.DOTALL)
+        source = source_text(ROOT / "examples/probe_cli/ProbeApp.cpp")
         for symbol in ("submitProfileCandidate", "copyProfileCandidate", "releaseProfileCandidate"):
             if not re.search(r"^(?:MotorControlRS::Status|bool)\s+" + symbol + r"\([^;{}]*\)\s*\{", source, re.MULTILINE):
                 raise ValueError("missing candidate application definition: " + symbol)
@@ -99,7 +95,6 @@ def check_cli_route(command, metadata, operation_kind):
         raise ValueError("profile is inventory only; use the canonical operation command: " + command)
 
     tail = tokens[1:]
-    valid = True
     effects = set()
     if root in {"driver", "io", "control"}:
         valid = tail in [["read"], ["set"], ["set", "FIELD", "INTEGER"]]
@@ -123,14 +118,9 @@ def check_cli_route(command, metadata, operation_kind):
         valid = len(tail) == 2 and tail[0] == "begin" and tail[1] in {"save", "factory-restore"}
         effects = {"ACTION"}
     elif root == "motion-profile":
-        valid = len(tail) == 1 and tail[0] in {"read", "inspect", "restore", "forget"}
-        if valid: effects = {"READ"} if tail[0] == "read" else {"WRITE"} if tail[0] == "restore" else set()
-        elif tail == ["start-speed", "NATIVE"]:
-            valid = True
-            effects = {"WRITE"}
-        elif tail == ["stage", "ACC", "DEC", "RPM", "TARGET_W0", "TARGET_W1", "ORDER", "ADDRESS", "[model", "firmware]"]:
-            valid = True
-            effects = {"WRITE"}
+        valid = tail in (["read"], ["restore"], ["start-speed", "NATIVE"],
+                         ["stage", "ACC", "DEC", "RPM", "TARGET_W0", "TARGET_W1", "ORDER", "ADDRESS", "[model", "firmware]"])
+        effects = {"READ"} if tail == ["read"] else {"WRITE"}
     elif root == "move":
         valid = len(tail) == 1 and tail[0] in {"relative", "absolute", "angle"}
         effects = {"WRITE", "ACTION"}
@@ -146,7 +136,7 @@ def check_cli_route(command, metadata, operation_kind):
     elif root == "position":
         valid = tail == ["interrupt", "ORIGINAL_ID"]
         effects = {"ACTION"}
-    elif root == "stop" and tokens[0] == "stop":
+    elif root == "stop":
         valid = len(tail) == 1 and tail[0] in {"normal", "fast"}
         effects = {"ACTION"}
     elif root == "read":
@@ -159,16 +149,14 @@ def check_cli_route(command, metadata, operation_kind):
         valid = tail == ["read"] or not tail or auxiliary or restore or jog
         effects = {"READ"} if tail == ["read"] else {"WRITE"} if auxiliary or restore or jog else {"WRITE", "ACTION"}
     elif root == "discover":
-        valid = not tail or tail in [["inspect"], ["cancel"], ["restore"], ["finish"]]
-        # Session inspection/control are mapped in the separate host surface.
-        effects = {"READ"} if not tail else set()
+        valid = not tail  # Session controls are host operations.
+        effects = {"READ"}
     elif root == "monitor":
         valid = tail == ["INTERVAL_MS", "COUNT"]
         effects = {"READ"}
     else:
         valid = not tail
         if root == "probe": effects = {"READ"}
-        elif root in {"home", "velocity", "move-relative", "move-absolute", "move-angle"}: effects = {"WRITE", "ACTION"}
         elif root in {"enable", "motor-release", "alarm-clear", "position-clear"}: effects = {"ACTION"}
     if not valid or operation_kind not in effects:
         raise ValueError("invalid operation CLI prefix: " + command)
@@ -187,6 +175,7 @@ def check_host_routes(routes, keys):
     limits_handler = LIMITS_ROUTE_HANDLER.read_text(encoding="utf-8")
     facts_handlers = {prefix: path.read_text(encoding="utf-8") for prefix, path in FACTS_ROUTE_HANDLERS.items()}
     produced = set(re.findall(r'"([a-z-]+-qualification-(?:install|revoke)|io-qualification-inspect|motion-profile-start-speed-relation|position-limits)"', console))
+    help_entries = {part.strip() for literal in re.findall(r'"([^"]*)"', console) for part in literal.split("|")}
     listed = set()
     for route in routes:
         keys(route, "route wire_command syntax api facts reason", "host route")
@@ -196,7 +185,7 @@ def check_host_routes(routes, keys):
         listed.add(name)
         if name not in produced or route.get("route", "").replace(" ", "-") != name:
             raise ValueError("host route has no producing console reply: " + str(name))
-        if route.get("syntax") not in {part.strip() for literal in re.findall(r'"([^"]*)"', console) for part in literal.split("|")}:
+        if route.get("syntax") not in help_entries:
             raise ValueError("host route grammar absent from production help: " + str(name))
         symbol = route.get("api", "")
         facts_prefix = next((prefix for prefix in facts_handlers if name.startswith(prefix)), None)
@@ -315,7 +304,7 @@ def check(inventory, ledger):
         selected = operation.get("choices", [])
         if selected and len(selected) != len(set(selected)):
             raise ValueError("setting/action choices must be distinct")
-        if kind == "ACTION" and (not selected or len(selected) != len(set(selected))):
+        if kind == "ACTION" and not selected:
             raise ValueError("action requires distinct explicit source choices")
         linked = operation.get("records", [])
         if not linked or len(linked) != len(set(linked)):

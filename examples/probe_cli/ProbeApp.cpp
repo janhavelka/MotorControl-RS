@@ -553,7 +553,6 @@ struct App {
         uint8_t participantCount = 0, step = 0;
         Rtu::RequestId triggerRequest;
         uint8_t triggerTx[8] = {};
-        uint64_t triggerRequestUs = 0;
         uint32_t triggerOperationMark = 0; ///< a.nextOperationId when the reads began (D14 ordering).
         uint8_t output = 0;
         uint32_t widthMs = 0;
@@ -1608,7 +1607,7 @@ Rtu::BusAdmission admitActionStep(App& a, App::Record& record, const ESS::Prepar
     return record.action.request.kind == MotorControlRS::ActionKind::STOP ?
         a.owner.admitUrgent(request, now, record.requestId) : a.owner.admit(request, now, record.requestId);
 }
-// HW-15: actions whose accepted bytes start the 1 s enable wait. Wired bench 16
+// HW-15: actions whose accepted bytes start the configured enable wait. Wired bench 16
 // A3 (drive 4, 0x4EEA/0x0029): alarm-clear re-enables the drive; starts sent
 // 0.59 s after the clear's acknowledgement were ignored 3 of 3 times (no
 // RUNNING, no position change), starts from 0.91 s were acted on.
@@ -2353,8 +2352,7 @@ void cancelInvalidHomes(App& a, uint64_t now) {
 // coordinate must equal it; 3 ran the offset (E2) and stays refused with 35.
 // Moving methods (wired bench 12): every stored choice 0-11; a nonzero offset
 // needs the `offset` fact. The core applies the end rule of the choice.
-Probe::Action homeOffsetAdmission(const App& a, uint8_t address, const ESS::HomeRequest& r, const ESS::HomePrerequisites& p) {
-    (void)address;
+Probe::Action homeOffsetAdmission(const App& a, const ESS::HomeRequest& r, const ESS::HomePrerequisites& p) {
     const auto* method = ESS::homeMethod(r.method);
     if (!method || p.offsetOrder != ESS::WordOrder::HIGH_WORD_FIRST || !a.configuration.wordOrderKnown ||
         a.configuration.wordOrder != ESS::WordOrder::HIGH_WORD_FIRST || static_cast<uint16_t>(p.auxiliary) > 11 ||
@@ -2410,10 +2408,9 @@ Probe::Action startHome(void* context, uint32_t commandId, uint8_t address,
         return Probe::Action::UNAVAILABLE;
     }
     if (!homeReadiness(a, prerequisites, now)) return Probe::Action::UNAVAILABLE;
-    // Nonzero offset (wired bench 10): only the measured subset, decided by
-    // homeOffsetAdmission; the core checks the qualified encoding and auxiliary.
+    // Only auxiliary 7 with a zero offset can skip the order check.
     if (supplied.offset != 0 || prerequisites.auxiliary != ESS::HomingAuxiliary::KEEP_POSITION_SET_ZERO) {
-        const auto offset = homeOffsetAdmission(a, address, supplied, prerequisites);
+        const auto offset = homeOffsetAdmission(a, supplied, prerequisites);
         if (offset != Probe::Action::OK) return offset;
     }
     if (a.configuration.raw.subdivision < 400 || a.configuration.raw.subdivision > 51200) return Probe::Action::UNAVAILABLE;

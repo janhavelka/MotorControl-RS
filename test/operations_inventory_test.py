@@ -11,6 +11,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import check_ess_operations as operations
 INVENTORY = json.loads(operations.INVENTORY.read_text(encoding="utf-8"))
 LEDGER = json.loads(operations.catalogue.LEDGER.read_text(encoding="utf-8"))
+IMPLEMENTED_HOME_METHODS = {f"HomingMethod.METHOD_{method}"
+                            for method in (*range(1, 15), *range(17, 31), 33, 34, 35)}
 
 
 class Coverage(unittest.TestCase):
@@ -119,42 +121,32 @@ class Coverage(unittest.TestCase):
         result = operations.check(INVENTORY, LEDGER)
         implemented = {choice["id"] for choice in result["named_choices"]
                        if choice["disposition"]["implementation"] == "IMPLEMENTED"}
-        self.assertEqual(implemented, {"AuxiliaryCommand.ENABLE", "AuxiliaryCommand.RELEASE",
+        groups = {"InputFunction", "OutputFunction", "InputBit", "OutputBit", "BaudRateCode",
+                  "SerialFormatCode", "MotionStatusBit", "AlarmCode", "HomingAuxiliary"}
+        named_choices = {group["name"] + "." + value["name"] for group in LEDGER["enums"]
+                         if group["name"] in groups for value in group["values"]
+                         if not (group["name"] == "OutputFunction" and value["value"] == 11)}
+        self.assertEqual(implemented, IMPLEMENTED_HOME_METHODS | named_choices | {
+            "AuxiliaryCommand.ENABLE", "AuxiliaryCommand.RELEASE",
             "AuxiliaryCommand.SAVE_PARAMETERS", "AuxiliaryCommand.RESTORE_FACTORY",
             "AuxiliaryCommand.CLEAR_ALARM", "AuxiliaryCommand.CLEAR_POSITION", "MotionCommandBit.STOP",
             "MotionCommandBit.EMERGENCY_STOP", "MotionCommandBit.START_POSITION", "MotionCommandBit.ABSOLUTE_POSITION",
             "MotionCommandBit.START_SPEED", "MotionCommandBit.INTERRUPT_POSITION", "DefaultDirection.NORMAL", "DefaultDirection.REVERSED",
             "WordOrder.HIGH_WORD_FIRST", "WordOrder.LOW_WORD_FIRST", "SoftLimitEnable.LIMITS_OFF",
             "SoftLimitEnable.AFTER_HOMING", "OverLimitStop.FREE_PARKING", "OverLimitStop.EMERGENCY_STOP",
-            "PvTriggerMode.LEVEL", "PvTriggerMode.RISING_EDGE", "PositionMode.RELATIVE", "PositionMode.ABSOLUTE", "HomingMethod.METHOD_1", "HomingMethod.METHOD_2", "HomingMethod.METHOD_17", "HomingMethod.METHOD_18",
-            "HomingMethod.METHOD_3", "HomingMethod.METHOD_4", "HomingMethod.METHOD_5", "HomingMethod.METHOD_6",
-            "HomingMethod.METHOD_19", "HomingMethod.METHOD_20", "HomingMethod.METHOD_21", "HomingMethod.METHOD_22",
-            "HomingMethod.METHOD_7", "HomingMethod.METHOD_8", "HomingMethod.METHOD_9", "HomingMethod.METHOD_10",
-            "HomingMethod.METHOD_23", "HomingMethod.METHOD_24", "HomingMethod.METHOD_25", "HomingMethod.METHOD_26",
-            "HomingMethod.METHOD_11", "HomingMethod.METHOD_12", "HomingMethod.METHOD_13", "HomingMethod.METHOD_14",
-            "HomingMethod.METHOD_27", "HomingMethod.METHOD_28", "HomingMethod.METHOD_29", "HomingMethod.METHOD_30",
-            "HomingMethod.METHOD_33", "HomingMethod.METHOD_34",
-            "HomingMethod.METHOD_35", "MotionCommandBit.START_HOMING",
-            "ControlAlgorithm.OPEN_LOOP", "ControlAlgorithm.ALGORITHM_1"} | {e["name"] + "." + v["name"] for e in LEDGER["enums"] if e["name"] in ("InputFunction", "OutputFunction", "InputBit", "OutputBit", "BaudRateCode", "SerialFormatCode", "MotionStatusBit", "AlarmCode", "HomingAuxiliary") for v in e["values"] if not (e["name"] == "OutputFunction" and v["value"] == 11)})
+            "PvTriggerMode.LEVEL", "PvTriggerMode.RISING_EDGE", "PositionMode.RELATIVE", "PositionMode.ABSOLUTE",
+            "MotionCommandBit.START_HOMING", "ControlAlgorithm.OPEN_LOOP", "ControlAlgorithm.ALGORITHM_1"})
         self.assertEqual(result["summary"]["choice_implementation"], {"NOT_IMPLEMENTED": 11, "IMPLEMENTED": 122, "UNSUPPORTED": 1, "NOT_APPLICABLE": 1})
         for record in result["records"]:
             if record["id"] in ("AUXILIARY_COMMAND", "MOTION_COMMAND"):
                 self.assertEqual(record["obligations"]["write"], "IN_PROGRESS")
                 self.assertEqual(record["obligations"]["action"], "IN_PROGRESS")
 
-    def test_home_subset_never_claims_auxiliary_or_other_methods(self):
+    def test_remaining_home_methods_and_offset_stay_open(self):
         result = operations.check(INVENTORY, LEDGER)
         choices = {row["id"]: row["disposition"] for row in result["named_choices"]}
         for choice, disposition in choices.items():
-            if choice.startswith("HomingMethod.") and choice not in {
-                    "HomingMethod.METHOD_1", "HomingMethod.METHOD_2", "HomingMethod.METHOD_17", "HomingMethod.METHOD_18",
-                    "HomingMethod.METHOD_3", "HomingMethod.METHOD_4", "HomingMethod.METHOD_5", "HomingMethod.METHOD_6",
-                    "HomingMethod.METHOD_19", "HomingMethod.METHOD_20", "HomingMethod.METHOD_21", "HomingMethod.METHOD_22",
-                    "HomingMethod.METHOD_7", "HomingMethod.METHOD_8", "HomingMethod.METHOD_9", "HomingMethod.METHOD_10",
-                    "HomingMethod.METHOD_23", "HomingMethod.METHOD_24", "HomingMethod.METHOD_25", "HomingMethod.METHOD_26",
-                    "HomingMethod.METHOD_11", "HomingMethod.METHOD_12", "HomingMethod.METHOD_13", "HomingMethod.METHOD_14",
-                    "HomingMethod.METHOD_27", "HomingMethod.METHOD_28", "HomingMethod.METHOD_29", "HomingMethod.METHOD_30",
-                    "HomingMethod.METHOD_33", "HomingMethod.METHOD_34", "HomingMethod.METHOD_35"}:
+            if choice.startswith("HomingMethod.") and choice not in IMPLEMENTED_HOME_METHODS:
                 self.assertEqual(disposition, operations.DEFAULT)
         offset = next(row for row in result["records"] if row["id"] == "HOMING_OFFSET")
         self.assertEqual(offset["obligations"]["write"], "IN_PROGRESS")
@@ -410,6 +402,15 @@ class Coverage(unittest.TestCase):
         self.rejected(lambda value: update(value).update(cli_commands=["driver read"]))
         self.rejected(lambda value: update(value).update(cli_commands=["driver set invented garbage"]))
         self.rejected(lambda value: update(value).update(cli_commands=["driver set invented INTEGER"]))
+
+    def test_move_routes_use_the_command_prefix_instead_of_the_reply_name(self):
+        commands = operations.console_commands()
+        for kind in ("WRITE", "ACTION"):
+            for mode in ("relative", "absolute", "angle"):
+                with self.subTest(kind=kind, mode=mode):
+                    operations.check_cli_route("move " + mode, commands, kind)
+                    with self.assertRaises(ValueError):
+                        operations.check_cli_route("move-" + mode, commands, kind)
 
     def test_group_plan_only_submit_produces_motion(self):
         for kind in ("WRITE", "ACTION"):

@@ -1,6 +1,6 @@
 """Wired bench 06: drive 4 Y0 output functions against aux1 and serial state.
 
-One case per run (O1-O11, prompt 06 case table). Each run reads I/O and
+One case per run (O1-O9 or O7h). Each run reads I/O and
 state, sets Y0 through the ordinary I/O route with stated facts (load
 indicator, levels either), runs the case's stimulus, collects aux1 edges and
 debug traffic and tabulates them through the analysis below, then restores
@@ -50,12 +50,6 @@ CASES = {
            'levels': ['controller-timestamped', 'drive-reported']},
     'O9': {'function': 1, 'polarity': 0, 'kind': 'alarm', 'repetitions': 3,
            'levels': ['controller-timestamped', 'drive-reported']},
-    # D9 experiment cases: run on image A (the experiment admission was removed
-    # with the ledger record, Implement 3); later images refuse them before the port opens.
-    'O10': {'function': 10, 'polarity': 0, 'kind': 'experiment', 'custom': [1, 2, 3, 0], 'repetitions': 1,
-            'levels': ['controller-timestamped', 'read back'], 'removed': True},
-    'O11': {'function': 11, 'polarity': 0, 'kind': 'experiment', 'custom': [1, 2, 3, 4, 0], 'repetitions': 1,
-            'levels': ['controller-timestamped', 'read back'], 'removed': True},
 }
 MOVE_STEPS = (1000, -1000, 3000, -3000)
 
@@ -332,24 +326,6 @@ def mapping_class(custom: int, polarity: int, status_bit: int) -> str:
     if status_bit == custom ^ polarity:
         return 'after'
     return 'contradiction'
-
-
-def experiment_class(observations: list) -> str:
-    """O10/O11 class (Implement 3) from rows {custom, y0_on}: Y0 follows bit 0,
-    bit 1 or experimental bit 2, no response to the tested bits, or bit 2 not
-    tested (a planned bit-2 step without a measurement). ``y0_on`` is None for
-    a step that was not measured. Anything else is indeterminate."""
-    measured = [o for o in observations if o.get('y0_on') is not None]
-    if not measured:
-        return 'not measured'
-    for bit, name in ((0, 'follows bit 0'), (1, 'follows bit 1'), (2, 'follows experimental bit 2')):
-        if any((o['custom'] >> bit) & 1 for o in measured) and                 all(bool((o['custom'] >> bit) & 1) == bool(o['y0_on']) for o in measured):
-            return name
-    if any(o['y0_on'] for o in measured):
-        return 'indeterminate'
-    if any(o['custom'] & 4 for o in observations) and not any(o['custom'] & 4 for o in measured):
-        return 'bit 2 not tested'
-    return 'no response to the tested bits'
 
 
 # --------------------------------------------------------------------------

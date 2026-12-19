@@ -328,7 +328,9 @@ def source_file(data, rows):
     modes = next(e for e in data["enums"] if e["name"] == "HomingMethod")["values"]
     for mode in modes:
         n = mode["value"]
-        lines.append("    {%d, %d, %s, %s, %s},\n" % (n, mode["pages"][0], str(1 <= n <= 14 or n in (33, 34)).lower(), str(n < 0 or n == 18).lower(), quoted(mode["description"])))
+        requires_index = 1 <= n <= 14 or n in (33, 34)
+        lines.append("    {%d, %d, %s, %s, %s},\n" % (
+            n, mode["pages"][0], str(requires_index).lower(), str(n < 0).lower(), quoted(mode["description"])))
     lines += ["};\n} // namespace\n\n", """std::size_t registerCount() noexcept {
     return sizeof(CATALOGUE) / sizeof(CATALOGUE[0]);
 }

@@ -9,8 +9,8 @@
 // - BOUND: a current configuration read, newer than this application's own
 //   enable write, shows 0x0018 = 1, and that write read back 1 with its
 //   binding still current: the same target, binding and axis generation as the
-//   write's completion, the home it was derived from (method 35 with the
-//   `soft-limits` and `reference` facts), both pairs read back and decoded at
+//   write's completion, an eligible home (noteSoftLimitHome) with the
+//   `soft-limits` and `reference` facts, both pairs read back and decoded at
 //   word order 0, the host axis soft limits installed after the readback, and
 //   HOMED set and not released in a fresh state.
 // - UNKNOWN: everything else: startup before a read, a lost ACK on 0x0018 or a
@@ -121,8 +121,8 @@ bool softLimitReadRebase(const App& a, const ESS::RawConfig& old, const ESS::Raw
 }
 // A home that published a reference: remember it for the enable route. The
 // `soft-limits` fact was stated in the home qualification that admitted it.
-// Method 35 (wired bench 11), or a moving method with auxiliary 7, so the
-// reference coordinate is zero as in 11's measurement (wired bench 12, H13).
+// Method 35 qualifies with either admitted auxiliary. Moving methods require
+// auxiliary 7, which ends at zero (wired bench 12 H13).
 void noteSoftLimitHome(App& a, const App::Record& r) {
     a.softLimitHome = App::SoftLimitHome();
     const auto* method = ESS::homeMethod(r.home.request.method);

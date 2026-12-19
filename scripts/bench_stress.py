@@ -4,9 +4,10 @@
 Runs randomized finite cases through the ordinary console, within the default
 PositionLimits, and classifies every result. A console timeout runs a bounded
 USB check, reopens the port and sends one new normal stop if communication
-returns. A stall always ends the run, even after a confirmed stop. Other anomalies
-capture the drive state with reads only and exit, unless --recover selects
-bounded recovery (alarm clear, MCU reset, release/enable) with a verification ladder.
+returns. A stall always ends the run, even after a confirmed stop. Signs of
+continued motion trigger an immediate safety stop. Other case failures end the
+workload after read-only diagnosis. ``--recover`` permits an interlocked reset,
+alarm clear if needed, release/enable and verification moves.
 Never replays an uncertain write. A motor power cycle is not available here.
 With --addresses, each case runs on one drive chosen at random and selected
 with useaddr; --cross-reads also reads the other drives while one moves and
@@ -20,8 +21,8 @@ among them, and reports the uncounted loss (sent - replied - input_dropped).
 The host OS, pyserial and USB driver versions go into the summary and every
 stall record.
 
-Exit codes: 0 requested work completed, 3 anomaly or incomplete, 4 USB stall, 5 still
-degraded after recovery (needs a motor power cycle).
+Exit code 0 means the requested work completed, 3 an anomaly or incomplete
+run, 4 a USB stall and 5 a failed or unverified recovery.
 """
 import argparse
 import collections
@@ -32,7 +33,6 @@ import math
 import pathlib
 import platform
 import random
-import re
 import subprocess
 import sys
 import time
@@ -42,7 +42,7 @@ import bench_records as records  # noqa: E402  (no pyserial import)
 
 IDENTITY = (0x303A, 0x1001, "3C:0F:02:CD:6B:98")
 HOME_FACTS = "mechanics rates ramp zero-offset auxiliary inputs"
-RUNNING, HOMED, ARRIVED, ALARM_BIT, RELEASED = 4, 2, 1, 8, 16
+RUNNING, HOMED, ALARM_BIT, RELEASED = 4, 2, 8, 16
 
 # Soak plan (wired bench 20 item 3). Every bench edge names its role; the plan
 # check compares the role with the input functions planned for drives 1, 2
@@ -492,11 +492,9 @@ class Run:
         self.anomalies = []
         self.usb_stalls = []
         self.health = None
-        self.refused = None
         self.subdivision, self.ceiling = 1000, 2000
         self.started = time.time()
         self.moved = 0
-        self.last = None
         self.host = host_info()
         self.completed = 0
         self.active_s, self.rest_s, self.ended = 0.0, 0.0, "preflight"
@@ -524,7 +522,6 @@ class Run:
 
     def state(self, check=True):
         fields = state_fields(self.read("state"))
-        self.last = fields
         if check and fields.get("raw_alarm"):
             raise Anomaly("ALARM", fields)
         return fields
@@ -641,7 +638,7 @@ class Run:
     def prepare(self):
         self.read("config")
         before = self.state()
-        reply = self.console.send("motion-profile read")
+        self.console.send("motion-profile read")
         self.console.pump(0.05)
         for _ in range(100):
             self.console.pump(0.01)
@@ -654,9 +651,8 @@ class Run:
         return before
 
     def relation(self, view):
-        """A profile stage on this address (a restoration, for example) locks
-        moves until the start-speed relation is stated from a fresh profile
-        read (CLI contract); state it for the stored word, as the scenarios do."""
+        """A profile write or start-speed drift can revoke the relation.
+        State it for the stored word from the fresh profile read."""
         current = view.get("current") if isinstance(view, dict) else None
         if not (isinstance(current, list) and current):
             return
@@ -757,11 +753,10 @@ class Run:
         self.console.release_all()
         return f"sub={self.subdivision} policy={policy} rpm={rpm}"
 
-    def check_terminal(self, item, kind, allow=()):
+    def check_terminal(self, item, kind):
         if item is None:
             raise Anomaly(f"{kind}_NO_TERMINAL", "")
-        outcome = item.get("outcome")
-        if item.get("ok") or outcome in allow:
+        if item.get("ok"):
             return
         raise Anomaly(f"{kind}_FAILED", {k: item.get(k) for k in ("outcome", "execution", "completion", "raw_motion", "raw_alarm", "uncertain", "detail", "status")})
 
@@ -783,7 +778,7 @@ class Run:
         return f"steps={steps} rpm={rpm} delta={delta}"
 
     def case_interrupt_finish(self):
-        """The failing shape: interrupt, let it finish, then a checked stop."""
+        """Interrupt the move, let it finish, then check a stop."""
         return self.interrupt_finish(self.random.choice([1000, 3000, 3000, 3000]), self.random.choice([60, 60, 60, 120]))
 
     def case_fast_interrupt(self):
@@ -812,12 +807,13 @@ class Run:
         reply = self.start_move(steps, rpm)
         current = reply["operation_id"]
         interrupts = 0
+        refused = None
         for _ in range(self.random.choice([2, 2, 3])):
             self.console.pump(self.random.uniform(0.05, duration * 0.8))
             interrupt = self.console.send(f"position interrupt {current}")
             if not interrupt.get("ok"):
                 self.counts["interrupt_refused"] += 1
-                self.refused = interrupt.get("result")
+                refused = interrupt.get("result")
                 break
             interrupts += 1
             current = interrupt["operation_id"]
@@ -833,7 +829,7 @@ class Run:
             raise Anomaly("RUNNING_AFTER_STOP", after)
         self.console.release_all()
         self.moved += delta
-        return f"rpm={rpm} interrupts={interrupts} delta={delta} refused={self.refused}"
+        return f"rpm={rpm} interrupts={interrupts} delta={delta} refused={refused}"
 
     def reset_interlock(self):
         """COMMON "Before every flash or controller reset", read back just before
@@ -862,8 +858,6 @@ class Run:
     def case_mcu_reset(self):
         """Controller reset at standstill after the before-reset interlock; resets
         during motion stay wired bench 18's evidence."""
-        moving = False
-        steps, rpm = 3000, 60
         before = self.prepare()
         self.reset_interlock()
         self.console.reset_mcu()
@@ -872,15 +866,14 @@ class Run:
         self.after_reset()
         self.console.pump(0.3)
         self.read("config")
-        self.settle(self.duration(steps, rpm) + 3)
+        self.settle(self.duration(3000, 60) + 3)  # Keep the original observation window.
         after = self.state()
         delta = (after["position"] - before["position"]) & 0xFFFFFFFF
-        expected = steps if moving else 0
-        if abs(delta - expected) > 20:
-            raise Anomaly("POSITION", {"expected": expected, "delta": delta, "motion": after["raw_motion"]})
+        if delta > 20:
+            raise Anomaly("POSITION", {"expected": 0, "delta": delta, "motion": after["raw_motion"]})
         self.moved += delta
         self.prepare_auxiliary()
-        return f"moving={moving} delta={delta}"
+        return f"moving=False delta={delta}"
 
     def simple_ramps(self):
         rpm = min(self.random.choice([60, 120, 300, 600]), self.ceiling)
@@ -966,7 +959,6 @@ class Run:
             self.console.release_all()
             return f"steps={steps} refused={interrupt.get('result')}"
         wait_before = self.random.choice(["sample", "sample", "silent"])
-        samples = []
         if wait_before == "sample":
             samples = self.settle(duration * 2 + 3)
         else:
@@ -1106,7 +1098,6 @@ class Run:
         time.sleep(0.5)
         c.open()
         c.pump(1.5)
-        drv = None
         try:
             reply = c.send("drv", 3.0)
             drv = {k: reply.get(k) for k in ("output_queued", "output_blocked", "output_short_writes", "reset_reason", "usb_stall")}
@@ -1160,7 +1151,7 @@ class Run:
         return path
 
     def postmortem(self):
-        """Reads only. The drive stays exactly as it failed."""
+        """Read the state after the failure and any immediate safety stop."""
         samples = []
         end = time.time() + 15
         while time.time() < end:
@@ -1242,10 +1233,10 @@ class Run:
 
     def flood(self, count, stop_at=None):
         """Write ``count`` numbered `version` lines as fast as the port takes them,
-        reading between writes; one `stop fast` replaces line ``stop_at``. Returns
-        (first id, ids sent, stop id)."""
+        reading between writes. One `stop fast` replaces line ``stop_at``.
+        Return the sent IDs and the stop ID."""
         c = self.console
-        first, stop_id, sent = c.next_id, None, []
+        stop_id, sent = None, []
         for n in range(count):
             ident = c.next_id
             c.next_id += 1
@@ -1259,7 +1250,7 @@ class Run:
             if n % 16 == 0:
                 c.pump(0)
         c.pump(3.0)
-        return first, sent, stop_id
+        return sent, stop_id
 
     def saturate(self, count):
         """Q13: saturation idle, then during a finite move with one stop fast in the middle."""
@@ -1275,7 +1266,7 @@ class Run:
                 row["move_operation_id"] = start.get("operation_id")
                 c.pump(1.0)
             begun = time.time()
-            first, sent, stop_id = self.flood(count, stop_at=count // 2 if phase == "move" else None)
+            sent, stop_id = self.flood(count, stop_at=count // 2 if phase == "move" else None)
             row["seconds"] = round(time.time() - begun, 2)
             replied = sum(1 for i in sent if i in c.replies)
             after = c.send("drv", 3.0).get("input_dropped")
@@ -1303,9 +1294,8 @@ class Run:
         return out
 
     def safety_stop(self):
-        """After a failed or interrupted run (and its read-only postmortem): one
-        new stop fast per drive, so no harness exit leaves a drive moving
-        (wired bench 12 deviation 1). Never a replay; failures are recorded."""
+        """Attempt one fresh stop fast per drive and retain each result.
+        A failed console leaves the state unknown."""
         self.safety_stops = []
         for address in self.addresses:
             try:
@@ -1465,7 +1455,7 @@ def main():
     parser.add_argument("--usb", choices=("off", "slow-reader", "saturate"), default="off",
                         help="wired bench 18: pause host reads in result waits, or the Q13 saturation run")
     parser.add_argument("--count", type=int, default=10000, help="--usb saturate: commands per phase")
-    parser.add_argument("--skip", nargs="+", default=(), help="cases left out of the mix (home under D15)")
+    parser.add_argument("--skip", nargs="+", default=(), help="cases left out of the selected mix")
     parser.add_argument("--cases", type=int, help="end the run after this many completed cases")
     parser.add_argument("--wiring", choices=("as-found", "declared"), default="as-found",
                         help="declared: require prompt 02's board declaration on every selected drive")

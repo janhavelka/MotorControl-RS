@@ -1,4 +1,4 @@
-"""Shared parity check of actual restore and D9 experiment console replies (wired bench 06)."""
+"""Check home and velocity restore replies from the Arduino and ESP-IDF examples."""
 import copy
 import json
 from pathlib import Path
@@ -8,12 +8,6 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from bench_probe import BenchError, Console, MAX_LINE, unique_object
-
-
-def _tokens(command, record, requested):
-    if record["request"] == "inspect":
-        return ("inspect",)
-    return requested[record["id"]]
 
 
 def check_parameter_write_replies(executable, flag, command, requested, expected_errors):

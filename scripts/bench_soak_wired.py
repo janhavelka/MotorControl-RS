@@ -10,30 +10,29 @@ checks, the arm-trigger isolation and the restorations are the qualified ones:
   Y0 = 2 / ``aux1`` bracket, B1 the group start with per-member results, B2
   group stops of an armed group, A7 the X3 stop input (function 5,
   ``mosfet2``) of an input-started move, I1 the serial stored-profile interrupt;
-- group moves (``bench_multi.submit``): relative and absolute plans, staged and
-  sequential, each followed by its return plan, and group stop normal/fast of a
-  long absolute plan;
+- group moves (``bench_multi.submit``) include staged and sequential plans and
+  normal or fast stops during a long absolute plan. Only a verified first
+  trial permits the return plan.
 - the PT trigger with its PIN selector (``bench_pt.run_regression``, prompt 13
-  G1): on drive 1, 2 or 4, stored records 1-8 set to that drive's
-  non-negative table through the typed PT setter, the layout X0 = 12, X1-X3 =
-  PIN0-PIN2, record 2 selected by PIN0 (``relay2``), armed and triggered, then
-  a trigger refused for a short PIN hold; the layout, the sixteen record words
-  and the position mode restored on the same drive inside the case. The relay
+  G1) sets records 1-8 to the drive's table and 9-16 to sentinel values.
+  The layout uses X0 = 12 and X1-X3 = PIN0-PIN2. PIN0 (``relay2``) selects
+  record 2 for the trigger. A short PIN hold must refuse a second trigger.
+  The case restores the layout, targets and speeds of all sixteen records,
+  and position mode on the same drive. The relay
   rate (one ON per 2 s) and budget apply; each case's ``relay2`` operations are
   counted from ``bench`` views;
 - velocity inside prompt 14's envelope (``bench_velocity.velocity_run`` with
   the qualified 100/100 ms cell at subdivision 1000, 120-600 rpm, 2 s) on
-  drives 2 and 4 (D15 safeguard 14), its words restored by ``velocity
-  restore`` on the same drive at once (D15 item 4).
+  drives 2 and 4. Each case restores its velocity snapshot on the same drive.
 
 Before the soak the plan check (``bench_stress.plan_check``) validates every
 edge's role against the planned assignments of all three drives. After every
 case: group clear, the baseline I/O state through the ordinary setters with
 readback (``enter_state BASE``), a per-field diff of the I/O words of 1, 2
 and 4 against the 01 baseline and fresh stopped, alarm-free reads. The
-profile words 0x0021/5 are restored once at the end through the stage route:
-restoring them after each case revokes the start-speed relation and refuses
-group moves until a controller restart. A run with group cases first reads the
+profile words 0x0021/5 are restored once at the end through the stage route.
+A profile write or start-speed drift can revoke the relation and block group
+moves until a controller restart. A run with group cases first reads the
 relation of 1, 2 and 4 (``revoked_relation``) and stops before any write when
 one is revoked, for example by an earlier run's final restore. Any exception or failed case sends
 the prepared ``group stop fast`` and ``stop fast`` to every drive at once,
@@ -65,15 +64,15 @@ import bench_stop_inputs as stops
 import bench_stress as stress
 import bench_switch
 import bench_velocity as velocity
-from bench_scenarios import _Run, _finish, _preflight, _stop_restore
+from bench_scenarios import _Run, _finish, _stop_restore
 from bench_session import run_recorded
 
 DRIVES = tuple(records.FIXTURE["input_drives"])
-VELOCITY_DRIVES = (2, 4)           # D15 safeguard 14: velocity phase on drive 2 (and 4), not drive 1.
+VELOCITY_DRIVES = (2, 4)
 VELOCITY_RPM = (120, 300, 600)     # Inside 14's C1 cells: ramps 100 ms, subdivision 1000, 2 s.
 VELOCITY_MS = 2000
 RELATIVE = {1: 1000, 2: -800, 4: 500}
-PT_DRIVES = tuple(sorted(pt.TABLES))      # Non-negative tables only (prompt 13, D15 safeguard 13).
+PT_DRIVES = tuple(sorted(pt.TABLES))      # The soak uses prompt 13's non-negative tables.
 PT_RECORD = pt.CASES["G1"]["record"]      # Record 2: PIN0 on, the others off.
 PT_RELAY = pt.PIN_OUTPUTS[0]              # relay2 on X1.
 PT_RELAY_OPS_MAX = 3                      # relay2 ONs one regression may make (two selections, one renewal).
@@ -110,8 +109,8 @@ GROUP_CASES = frozenset(n for n, (family, _weight, argument) in CASES.items()
 def revoked_relation(console, names, timeout):
     """Members whose start-speed relation is revoked (or not reported), read before any write.
 
-    A profile restore through the stage route revokes it, including the end of an earlier soak
-    run, and a group move or arm then refuses before TX until an interlocked controller restart
+    An earlier soak's profile restore can revoke it. A group move or arm then
+    refuses before TX until an interlocked controller restart
     (2026-12-04, B2 after a group_stop_fast run). Reads only: group set, group show, group clear.
     Returns [] when no selected case uses the group."""
     if not GROUP_CASES.intersection(names):
@@ -399,7 +398,7 @@ class Soak:
             run["settle"] = velocity.settle(v)
             detail["run"] = run
         finally:
-            # D15 item 4: the snapshot restored on the same drive before another selection.
+            # Restore the snapshot on the same drive before another selection.
             detail["restored"] = [{k: r.get(k) for k in ("key", "restored", "uncertain", "reason")} for r in
                                   _stop_restore(v.console, v, v.run, self.velocity_plans[v.address], v.timeout,
                                                 owner=v.address)]
@@ -598,8 +597,7 @@ def pt_plan(baseline, address, image_level):
 
 
 def final_plan(plan):
-    """The ending restoration without the velocity snapshot steps: each velocity
-    case restored its words on its own drive at once (D15 item 4)."""
+    """Each velocity case handles its snapshot on its own drive before the final restoration."""
     return dict(plan, steps=[s for s in plan["steps"] if not s.get("snapshot")])
 
 
@@ -629,8 +627,10 @@ def scenario_record(args, image, baseline):
                 drives=[{"address": a, "required_enabled": True} for a in DRIVES], terminals=["x0", "x1", "x2", "x3", "y0"],
                 commands=["per case: bench_input_starts.run_case (enter state, arm position/trigger/inspect, disarm), "
                           "bench_multi.submit (group plans, group stop), bench_velocity.velocity_run (velocity cell, "
-                          "velocity restore on the same drive), bench_pt.setup_table + run_regression (records 1-8, layout, PIN0 on relay2, arm segment, arm trigger; restore_layout and the records/mode plan on the same drive); then group clear, enter state BASE, io diff, read state 1 2 4",
-                          "restore: stop fast 1, 2, 4; restoration plan (profile stage, I/O words, velocity restore)"],
+                          "velocity restore on the same drive), bench_pt.setup_table + run_regression (records 1-8, "
+                          "sentinels 9-16, layout, PIN0 on relay2, arm segment, arm trigger, restore_layout and "
+                          "records/mode plan on the same drive), then group clear, enter state BASE, io diff, read state 1 2 4",
+                          "restore: stop fast 1, 2, 4; restoration plan (profile stage, I/O words, PT records and position mode)"],
                 cases=[{"id": cid, "required": True, "assertion": "wired segment: requested count or time, zero anomalies, restoration clean",
                         "required_levels": ["drive-reported", "controller-timestamped"]}],
                 running_members=[], write_list=entries,

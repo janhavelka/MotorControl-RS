@@ -5,7 +5,7 @@
 // with the core InputStart contexts, disarm. Function 7 is delivered, PT
 // records (function 12, wired bench 13: `arm segment`), speed input and JOG
 // (8-10) and PV records (13, wired bench 14: `arm velocity`, `arm pv`, PV also
-// for the declared group); home (11) staging refuses before any traffic (prompt 12).
+// for the declared group). Home (11) staging refuses before any traffic.
 //
 // - PT arm (`arm segment xN relative RECORD`): no write; `absolute` refuses
 //   (wired bench 13 P2: records ran relative with 0x0050 = 1). Per drive the
@@ -34,7 +34,6 @@
 // - Disarm closes observation and turns the owned output off; it neither stops
 //   a drive nor changes an assignment.
 
-using InputSession = App::InputStartSession;
 constexpr uint16_t INPUT_IO_FIRST = 0x0040, INPUT_IO_WORDS = 5; // Input polarity and X0..X3 functions.
 
 bool inputStartActive(const App& a) {
@@ -1144,7 +1143,6 @@ void serviceInputSource(App& a, uint64_t now) {
     for (uint8_t i = 0; i < v.count; ++i)
         if (s.members[i].context.state == MotorControlRS::ActionState::ACTIVE)
             ESS::noteInputStartSource(s.members[i].context, v.offUs, false);
-    (void)now;
 }
 Probe::Action admitInputRead(App& a, Rtu::RequestId& id, uint8_t* tx, uint8_t address, uint16_t first, uint16_t count, uint64_t now) {
     Rtu::BusRequest request;

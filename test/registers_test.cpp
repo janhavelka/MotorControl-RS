@@ -175,7 +175,7 @@ static void testNamedChoices() {
         if (entry) {
             assert(entry->method == method);
             assert(entry->requiresMotorIndex == ((method >= 1 && method <= 14) || method == 33 || method == 34));
-            if (method < 0) assert(entry->semanticsUnresolved);
+            assert(entry->semanticsUnresolved == (method < 0));
         }
     }
     assert(findHomingMethod(-32768) == nullptr);

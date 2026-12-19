@@ -38,6 +38,17 @@ class PlanTests(unittest.TestCase):
         plan = {"admissible": True, "steps": [{"key": "io.x0"}, {"key": "jog.speed", "snapshot": "velocity"}]}
         self.assertEqual(soak.final_plan(plan)["steps"], [{"key": "io.x0"}])
 
+    def test_scenario_names_velocity_restore_only_inside_the_case(self):
+        args = soak.arguments(["--run-dir", "x", "--firmware", "f.bin", "--commit", "c",
+                               "--relay-used", "relay1=0,relay2=0"])
+        record = soak.scenario_record(args, {"path": "f.bin", "sha256": "0" * 64}, soak.records.load_baseline())
+        plan = record["restoration_plan"]
+        self.assertTrue(any(step.get("snapshot") == "velocity" for step in plan["steps"]))
+        final = soak.final_plan(plan)
+        self.assertFalse(any(step.get("snapshot") == "velocity" for step in final["steps"]))
+        self.assertIn("velocity restore on the same drive", record["commands"][0])
+        self.assertNotIn("velocity", record["commands"][-1])
+
     def test_options(self):
         base = ["--run-dir", "x", "--firmware", "f.bin", "--commit", "c"]
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):

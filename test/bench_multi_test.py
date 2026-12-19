@@ -87,8 +87,9 @@ class MultiTests(unittest.TestCase):
         self.assertTrue(multi.stop_problems(stop, still, start, {1: 1500, 2: 0, 4: 1500}))  # unmoved member
         running = {**still, 4: {"motion": multi.RUNNING_BIT, "speed": 60}}
         self.assertTrue(multi.stop_problems(stop, running, start, end))                       # still running
-        self.assertFalse(multi.all_stopped(running))
-        self.assertTrue(multi.all_stopped(still))
+        with self.assertRaisesRegex(multi.probe.BenchError, r"members \[4\] not stationary"):
+            multi.require_stationary(running)
+        multi.require_stationary(still)
         self.assertTrue(multi.stop_problems(None, still, start, end))
 
     def test_r1_rows(self):
@@ -540,7 +541,7 @@ class StoppedStatesTests(unittest.TestCase):
     def assert_unsettled(self, states):
         stop = {"ok": True, "members": [{"address": a, "completion": "observed"} for a in multi.DRIVES]}
         self.assertTrue(multi.stop_problems(stop, states, {1: 0, 2: 0, 4: 0}, {1: 902, 2: 500, 4: 500}))
-        self.assertFalse(multi.all_stopped(states))
+        self.assertTrue(any(not sample["settled"] for sample in states.values()))
         with self.assertRaisesRegex(multi.probe.BenchError, "not stationary"):
             multi.require_stationary(states)
 

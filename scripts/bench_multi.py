@@ -24,11 +24,10 @@ console session, ordinary console routes only (``bench_probe.Console``):
   The words the group plans changed (0x0021/5) are restored at the end through
   the stage route.
 
-Every motion case is finite. What ends motion is the move's own end, the
-prepared ``group stop fast`` and ``stop fast`` to every drive (sent if a trial
-raises or loses the console), or a group stop of the case itself. No write is
-replayed. Deferred and NOT RUN cases (B1-B5, K1, E1) are recorded in the
-report; this tool sends nothing for them.
+Every move is finite. The case may also request an explicit stop. On failure
+the runner attempts ``group stop fast`` and ``stop fast`` to each drive while
+the console remains synchronized. No uncertain write is replayed.
+Deferred and NOT RUN cases (B1-B5, K1, E1) are recorded in the report.
 """
 import argparse
 import json
@@ -331,10 +330,6 @@ def stopped_plan_problems(trial: dict) -> list[str]:
     return stop_problems(trial.get("stop"), trial.get("settling") or {}, trial.get("start") or {}, trial.get("end") or {})
 
 
-def all_stopped(states: dict) -> bool:
-    return all(_settled(states.get(a)) for a in DRIVES)
-
-
 # --------------------------------------------------------------------------
 # Session helpers
 
@@ -511,16 +506,15 @@ def install_coordinates(live):
     group_state(live)
     for a in DRIVES:
         live.checked("group-axis", host_args=(str(a), "config", "set", "command", SCALE))
-    origins = dict(reference(live))
+    origins = reference(live)
     for a in DRIVES:
         live.checked("group-axis", host_args=(str(a), "origin", str(origins[a])))
     return origins
 
 
-def reference(live, positions=None):
+def reference(live):
     """Reinstall each member's command-coordinate reference from a fresh group read."""
-    if positions is None:
-        _, positions = group_state(live)
+    _, positions = group_state(live)
     show = live.checked("group-show")
     for m in show["members"]:
         a = m["address"]
@@ -739,7 +733,6 @@ def selected_ready(live, address):
     profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
     word = str(profile["current"][0])
     live.call("motion-profile-start-speed-relation", host_args=(word, word))
-    return profile
 
 
 def selected_move(live, address, steps, *, stop_after=None):

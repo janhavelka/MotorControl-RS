@@ -113,7 +113,7 @@ class UsbStopTests(unittest.TestCase):
         self.assertEqual(incident["stop_confirmed"], confirmed)
         run.summary.assert_called()
 
-    def test_matching_observed_stop_continues_and_keeps_results(self):
+    def test_matching_observed_stop_confirms_and_keeps_results(self):
         run = self.run_fixture(stopped())
         self.assertTrue(run.usb_stall("console timeout"))
         self.check_record(run, True)
@@ -122,7 +122,7 @@ class UsbStopTests(unittest.TestCase):
         self.assertEqual(record["stop_reply"], run.console.reply)
         self.assertEqual(record["stop_terminal"]["operation_id"], 91)
 
-    def test_unproven_stop_never_continues(self):
+    def test_unproven_stop_never_confirms(self):
         cases = [None, stopped(ok=False, outcome="transport_error"),
                  stopped(completion="not_observed", outcome="acknowledged"),
                  stopped(id=999), stopped(command_id=999), stopped(operation_id=999),
@@ -225,6 +225,20 @@ class MultiDriveTests(unittest.TestCase):
         run.counts = collections.Counter()
         run.random = random.Random(3)
         return run
+
+    def test_double_interrupt_refusal_belongs_only_to_its_case(self):
+        run = self.run_fixture(mock.Mock())
+        run.subdivision, run.moved = 1000, 0
+        run.random.choice = mock.Mock(side_effect=[60, 2, 60, 2])
+        run.prepare = mock.Mock(return_value={"position": 0})
+        run.start_move = mock.Mock(return_value={"operation_id": 1})
+        run.console.send.side_effect = [{"ok": False, "result": "busy"}, {"ok": True, "operation_id": 2},
+                                        {"ok": True, "operation_id": 3}]
+        run.settle, run.stop = mock.Mock(), mock.Mock()
+        run.state = mock.Mock(return_value={"position": 3000, "raw_motion": 0})
+        self.assertIn("interrupts=0 delta=3000 refused=busy", run.case_double_interrupt())
+        self.assertIn("interrupts=2 delta=3000 refused=None", run.case_double_interrupt())
+        self.assertEqual(run.counts["interrupt_refused"], 1)
 
     def test_selection_releases_the_snapshot_and_selects_the_drive(self):
         console = ScriptedConsole()
@@ -342,6 +356,12 @@ class UsbModeTests(unittest.TestCase):
         self.assertEqual(bench.saturation_loss(10000, 9990, 5, 12)["uncounted"], 3)
         self.assertEqual(bench.saturation_loss(10000, 10000, 0, 0)["uncounted"], 0)
         self.assertIsNone(bench.saturation_loss(10, 9, None, 4)["uncounted"])
+
+    def test_flood_preserves_ids_and_one_stop_on_the_selected_drive(self):
+        run = bench.Run.__new__(bench.Run)
+        run.address, run.console = 4, Console(Clock(), None)
+        self.assertEqual(run.flood(3, stop_at=1), ([1, 2, 3], 2))
+        self.assertEqual(run.console.ring, [b"@1 version\n", b"@2 stop fast 4\n", b"@3 version\n"])
 
     def test_slow_reader_pause_extends_the_wait_it_interrupts(self):
         console = bench.Console.__new__(bench.Console)
@@ -618,6 +638,21 @@ class SoakSafetyTests(unittest.TestCase):
         with self.assertRaises(bench.Anomaly):
             run.case_mcu_reset()
         run.console.reset_mcu.assert_not_called()
+
+    def test_reset_case_observes_standstill_without_submitting_a_move(self):
+        run = self.run_fixture(mock.Mock())
+        run.args.debug, run.subdivision, run.moved = "off", 1000, 0
+        run.prepare = mock.Mock(return_value={"position": 100})
+        run.reset_interlock, run.after_reset, run.read = mock.Mock(), mock.Mock(), mock.Mock()
+        run.settle, run.prepare_auxiliary, run.start_move = mock.Mock(), mock.Mock(), mock.Mock()
+        run.state = mock.Mock(side_effect=[{"position": 100}, {"position": 121, "raw_motion": 0}])
+        self.assertEqual(run.case_mcu_reset(), "moving=False delta=0")
+        run.settle.assert_called_once_with(6.2)
+        with self.assertRaises(bench.Anomaly) as caught:
+            run.case_mcu_reset()
+        self.assertEqual(caught.exception.kind, "POSITION")
+        self.assertEqual(caught.exception.detail["expected"], 0)
+        run.start_move.assert_not_called()
 
     def test_incident_file_and_index_are_written_at_once(self):
         import tempfile, gzip, json

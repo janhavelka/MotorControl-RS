@@ -29,8 +29,8 @@ def load(path):
 
 def historical(operation):
     """Latest dated report among the operation's hardware evidence, or None."""
-    reports = sorted(p for p in operation.get("hardware", {}).get("evidence", []) if "/reports/" in p)
-    return reports[-1] if reports else None
+    evidence = operation.get("hardware", {}).get("evidence", [])
+    return max((path for path in evidence if "/reports/" in path), default=None)
 
 
 def keys(operation):
@@ -45,6 +45,7 @@ def rows(inventory, cases=None):
     cases = cases or {}
     out = []
     for operation in inventory["operations"]:
+        report = historical(operation)
         for kind, key in keys(operation):
             entry = cases.get(operation["id"], {})
             override = cases.get(f"{operation['id']}:{key}", {})
@@ -53,7 +54,7 @@ def rows(inventory, cases=None):
             else:
                 entry = dict(entry, **override)
             row = dict(id=operation["id"], key=f"{kind} {key}", implementation=operation["implementation"],
-                       inventory=operation["hardware"]["state"], historical=historical(operation),
+                       inventory=operation["hardware"]["state"], historical=report,
                        case=entry.get("case"), gate=entry.get("gate"), drives=entry.get("drives"),
                        fixture=entry.get("fixture"), level=entry.get("level"),
                        verdict=entry.get("verdict", "NOT_RUN"), exclusion=entry.get("exclusion"),
@@ -185,7 +186,7 @@ def problems(matrix, strict=False):
         if row["verdict"] not in VERDICTS:
             found.append(f"{name}: unknown verdict {row['verdict']}")
         if row["gate"] == "G3" and row["verdict"] == "PASS":
-            found.append(f"{name}: a G3 row cannot get a final-image PASS; cite 16-19")
+            found.append(f"{name}: a G3 row cannot get a final-image PASS")
         if (row["implementation"] in ("UNSUPPORTED", "NOT_IMPLEMENTED") and
                 row["verdict"] not in ("REFUSED", "NOT_RUN", "FAIL")):
             found.append(f"{name}: {row['implementation']} gets a refusal check only, no hardware-effect credit")
@@ -270,10 +271,11 @@ def main(argv=None):
         return 1
     if args.markdown:
         args.markdown.write_text(markdown(matrix), encoding="utf-8")
+    summary = operations(matrix)
     if args.json:
-        args.json.write_text(json.dumps(dict(rows=matrix, operations=operations(matrix), problems=found), indent=1),
+        args.json.write_text(json.dumps(dict(rows=matrix, operations=summary, problems=found), indent=1),
                              encoding="utf-8")
-    print(f"{len(matrix)} rows, {len(operations(matrix))} operations, {len(found)} problems")
+    print(f"{len(matrix)} rows, {len(summary)} operations, {len(found)} problems")
     for problem in found:
         print(problem)
     return 1 if found else 0

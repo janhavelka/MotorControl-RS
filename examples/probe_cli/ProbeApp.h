@@ -467,8 +467,8 @@ MotorControlRS::Status submitStop(uint8_t address, const MotorControlRS::StopPol
  * active: copySettingsRefusal names it), AXIS_CONFLICT (work on that address),
  * BUSY (discovery, commissioning or a group sequence), RECOVERY_REQUIRED,
  * RESULTS_FULL or QUEUE_FULL.
- * - ENABLE and CLEAR_ALARM: transmitted bytes start the 1 s enable settling
- *   wait for motion on that address. Alarm clear is admitted against a stuck
+ * - ENABLE and CLEAR_ALARM start the ApplicationOptions::enableWaitMs hold
+ *   at the first service that sees accepted bytes. Alarm clear is admitted against a stuck
  *   historical conflict only in the witnessed wired bench 15 state (alarm 5,
  *   motion word 28, speed 0, equal positions) after an uncertain finite move.
  * - RELEASE: ordinary winding release. Observation lasts up to the configured
@@ -540,7 +540,7 @@ MotorControlRS::Status submitReleaseAfterStop(uint32_t failedStopId,
  * Scales come from ApplicationOptions::positionUnits or host axis configuration.
  * Optional setup policy defaults to full write. USE_STORED requires a matching
  * remembered profile/binding in this example; it does not detect an unseen reset.
- * During the 1 s enable settling window, these API calls return BUSY without
+ * During the configured enable wait, these API calls return BUSY without
  * traffic. The console's moveby/moveto commands wait through that window.
  * Each bus address retains its wait across selection, group changes and recovery;
  * fresh readiness reads do not shorten it.
@@ -619,13 +619,15 @@ MotorControlRS::Status submitRead(uint8_t address, MotorControlRS::ESS_RS::ReadK
 /** Serial velocity run on the selected axis, through the admission path of the
  * console `velocity` command, which calls this function. The request's
  * configurationGeneration must equal the current axis generation
- * (positionConfiguration); ramp VERIFIED_CONFIGURED only; durationUs is
- * 1 ms..Probe::VELOCITY_MAX_DURATION_MS. Needs installVelocityQualification, a
+ * (positionConfiguration). Use VERIFIED_CONFIGURED or ACCELERATION with
+ * rampTimeVerified. The positive durationUs must fit the active limits.
+ * Runs outside the legacy limits require whole milliseconds.
+ * Needs installVelocityQualification, a
  * checked configuration read of the selected axis, fresh I/O with no active
  * stop, release or limit input, and a known soft-limit state; copySettingsRefusal
  * names an input cause. The run must fit the active velocity limits
  * (velocityLimits), else INVALID. BUSY while other bus work is active or within
- * the 1 s enable settling window. The run writes the speed, starts, observes and
+ * the configured enable wait. The run writes the speed, starts, observes and
  * sends request.stop when the duration ends. Rejection preserves operationId;
  * the status detail is the Probe::Action. Call from the service task. Copy with
  * copyVelocityResult and release with releaseOperation once it ends. SUCCEEDED is
@@ -735,9 +737,12 @@ MotorControlRS::Status submitHomingAuxiliary(MotorControlRS::ESS_RS::HomingAuxil
 bool copySettingsResult(uint32_t operationId, MotorControlRS::ESS_RS::DriverContext& output);
 /** Install exact externally supplied fixture/method/native-word qualification
  * against current checked CONFIG, MOTION, IO and HOMING_PARAMETERS reads.
- * Call from the service task while idle. Stored auxiliary must be 7 and the stored
- * offset zero. Stored method, rates and ramp may differ, because home staging writes
- * them. Reads never supply mechanical, index or reference qualification.
+ * Call from the service task while idle. Moving methods accept stored auxiliary
+ * 0..11. Method 35 accepts 7 with zero or 6 with offsetQualified. Supply
+ * zeroOffsetQualified for submitHome even with offsetQualified. A stored or
+ * requested nonzero offset needs offsetQualified. Any nonzero request or
+ * auxiliary other than 7 needs order 0. Staging overwrites method, rates and
+ * ramp. Reads never supply mechanical, index or reference qualification.
  * Replacement during an active home rejects without changing its snapshot. */
 MotorControlRS::Status installHomeQualification(const MotorControlRS::ESS_RS::HomePrerequisites&);
 /** Passive future-slot inspection. Absent returns false and preserves outputs.
@@ -769,7 +774,7 @@ MotorControlRS::Status revokePositionClearQualification();
 /** Ordinary selected-axis home route. Zero generation selects current config;
  * nonzero is checked. Rejection preserves operationId. Results are retained
  * until releaseOperation; the console uses the same admission/owner path.
- * Returns BUSY without traffic during the 1 s enable settling window.
+ * Returns BUSY without traffic during the configured enable wait.
  * Application policy requires checked subdivision and both native rate words
  * times subdivision / 60 <= 50,000 increments/s. This is a nominal host ceiling,
  * not physical rate qualification or a vendor limit; values are never clamped. */

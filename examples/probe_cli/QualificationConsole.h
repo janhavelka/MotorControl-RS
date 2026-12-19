@@ -24,9 +24,9 @@ struct QualificationCommand {
     MotorControlRS::ESS_RS::HomeRequest home; ///< Home: method and native words.
     bool mechanics = false, rates = false, ramp = false, zeroOffset = false;
     bool auxiliary = false, inputs = false, index = false, reference = false; ///< Home facts; ramp and inputs are shared with velocity.
-    bool offset = false; ///< Home: measured nonzero offset encoding with auxiliary 6 (wired bench 10).
-    /** Home, method 35 with `reference` only: this home may bind the drive's
-     * soft limits (0x0018 = 1) through the enable route (wired bench 11). */
+    bool offset = false; ///< Qualifies the offset encoding and the stored auxiliary's end rule.
+    /** Requires `reference`. Only a published reference from method 35 or a
+     * moving method with auxiliary 7 can qualify the soft-limit enable route. */
     bool softLimits = false;
     bool rpm = false, negative = false; ///< Velocity facts.
     /** Velocity: each JOG ramp word is the ms between standstill and the
@@ -119,11 +119,7 @@ inline const char* parseHomeQualification(const char* const* tokens, std::size_t
     named = "index";
     if (method->requiresIndex && !command.index) return "missing_fact";
     if (!method->requiresIndex && command.index) return "fact_not_applicable";
-    // The offset fact (wired bench 10 E1) applies to method 35 and, since wired
-    // bench 12, to every implemented moving method; the core applies the end rule
-    // of the stored auxiliary choice. soft-limits (wired bench 11): method 35 or a
-    // moving method (wired bench 12, H13); the application keeps the fact only for
-    // a home with auxiliary 7. The home must publish its reference.
+    // noteSoftLimitHome checks the method and auxiliary after reference publication.
     named = "reference";
     if (command.softLimits && !command.reference) return "missing_fact";
     named = nullptr;

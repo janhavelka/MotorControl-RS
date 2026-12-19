@@ -67,33 +67,28 @@ class PromptsetCheck(unittest.TestCase):
     def test_repository_set_passes(self):
         self.assertEqual(checker.check(ESS), [])
 
-    def test_primary_assignments_match_reviewed_findings(self):
-        audit = (ESS / "audit.md").read_text(encoding="utf-8")
-        index = (ESS / "README.md").read_text(encoding="utf-8")
-        assigned = re.findall(r"^### (A\d+) · .+ · ([\d, ]+)$", audit, re.M)
-        self.assertTrue(assigned)
-        self.assertCountEqual(re.findall(r"^\| (A\d+) \| ([\d, ]+) \|", index, re.M), assigned)
+    def test_ess_gates_and_final_prerequisites(self):
+        sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
+        stages = {p["id"]: p for p in sequence["prompts"]}
+        self.assertEqual(set(stages), set(range(1, 13)))
+        self.assertEqual(stages[1]["gate"], "G0")
+        for stage in range(2, 13):
+            self.assertEqual(stages[stage]["gate"], "G1" if stage in (9, 10) else "G2")
+        self.assertCountEqual(stages[12]["depends_on"], range(1, 12))
 
     def test_historical_gap_owners_and_current_links(self):
         ledger = json.loads((ROOT / "docs/reference/ess_rs_operations.json").read_text(encoding="utf-8"))
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
         files = {f"{p['id']:02}": p["file"] for p in sequence["prompts"]}
 
-        def crosswalk(name):
-            return re.findall(r"^\| `(\w+)` \| (\d\d) \| \[(\d\d)\]\(([^)]+)\)",
-                              (ESS / name).read_text(encoding="utf-8"), re.M)
-
-        rows = crosswalk(files["01"])
-        historical = crosswalk("audit.md")
-        self.assertTrue(historical)
-        for row in historical:
-            self.assertIn(row, rows)
-        owners = {gap: owner for gap, owner, _, _ in rows}
-        self.assertEqual(len(owners), len(rows))
-        for gap in ledger["gaps"]:
-            self.assertEqual(owners[gap["id"]], gap["owner"])
-        for _, _, stage, link in rows:
-            self.assertEqual(files[stage], link)
+        current = {"homing_methods_remaining": "04", "homing_nonzero_offset": "04",
+                   "earlier_collision_access": "08", "position_interrupt": "02"}
+        assignment = (ESS / files["01"]).read_text(encoding="utf-8")
+        rows = re.findall(r"^\| `(\w+)` \| (\d\d) \| \[(\d\d)\]\(([^)]+)\)", assignment, re.M)
+        previous = {gap["id"]: gap["owner"] for gap in ledger["gaps"]}
+        self.assertEqual(previous.keys(), current.keys())
+        self.assertCountEqual(rows, [(gap, previous[gap], stage, files[stage])
+                                     for gap, stage in current.items()])
 
     def test_archived_wired_set_passes(self):
         self.assertEqual(checker.check(ROOT / "docs/archive/prompts/ess_wired_bench"), [])

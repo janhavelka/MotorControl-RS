@@ -1,6 +1,5 @@
 """Wired bench 06 outputs analysis: rows, edges, brackets, events and classes
 from recorded reply shapes; scenario arguments and plans (no port)."""
-import copy
 import io
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -159,20 +158,6 @@ class ClassTest(unittest.TestCase):
         self.assertEqual(outputs.mapping_class(1, 1, 1), "before")
         self.assertEqual(outputs.mapping_class(1, 0, 1), "not_separated")
 
-    def test_experiment_classes(self):
-        def obs(pairs):
-            return [{"custom": c, "y0_on": on} for c, on in pairs]
-        self.assertEqual(outputs.experiment_class(obs([(1, True), (2, False), (3, True), (0, False)])), "follows bit 0")
-        self.assertEqual(outputs.experiment_class(obs([(1, False), (2, True), (3, True), (0, False)])), "follows bit 1")
-        self.assertEqual(outputs.experiment_class(obs([(1, False), (2, False), (3, False), (4, True), (0, False)])),
-                         "follows experimental bit 2")
-        self.assertEqual(outputs.experiment_class(obs([(1, False), (2, False), (3, False), (4, False), (0, False)])),
-                         "no response to the tested bits")
-        self.assertEqual(outputs.experiment_class(obs([(1, False), (2, False), (3, False), (4, None), (0, False)])),
-                         "bit 2 not tested")
-        self.assertEqual(outputs.experiment_class(obs([(1, True), (2, True), (3, False), (0, False)])), "indeterminate")
-        self.assertEqual(outputs.experiment_class(obs([(1, None)])), "not measured")
-
 
 FIRMWARE = ROOT / "test" / "bench_outputs_test.py"  # Any existing file: the record hashes it, no flash.
 
@@ -196,13 +181,22 @@ class ScenarioArgumentsTest(unittest.TestCase):
         self.refused("--case", "O1", "--address", "4", "--image-level", "06", "--repetitions", "21")
         self.refused("--scenario", "y0-map", "--repetitions", "3")
 
+    def test_only_runnable_cases_have_write_plans(self):
+        self.assertEqual(set(outputs.CASES), {"O1", "O2", "O3", "O4", "O5", "O6", "O7", "O7h", "O8", "O9"})
+        self.assertEqual(outputs.CASES.keys(), scenarios.OUTPUT_WRITES.keys())
+        self.assertEqual({case["kind"] for case in outputs.CASES.values()}, outputs.RUNNERS.keys())
+
     def test_every_case_plans_an_admissible_restoration_before_the_port(self):
         baseline = records.load_baseline()
-        for case in ("O1", "O2", "O3", "O4", "O5", "O6", "O7", "O8", "O9"):
+        for case in outputs.CASES:
             plan = scenarios.folder_plan(self.args("--case", case, "--address", "4", "--image-level", "06"), baseline)
             self.assertTrue(plan["restoration_plan"]["admissible"], (case, plan["restoration_plan"]["refused"]))
             self.assertEqual(plan["cases"][0]["id"], case)
             self.assertFalse([w for w in plan["case_writes"] if w["refusal"]], case)
+            commands = " ".join(plan["commands"])
+            self.assertNotIn("experiment", commands)
+            self.assertEqual("home restore" in commands, case in ("O7", "O7h"))
+            self.assertIn("outputs.json", plan["expected_evidence"]["controller-timestamped"])
         o7 = scenarios.folder_plan(self.args("--case", "O7", "--address", "4", "--image-level", "06"), baseline)
         snapshot = [s for s in o7["restoration_plan"]["steps"] if s["route"] == "snapshot"]
         self.assertEqual([(s["snapshot"], s["words"]) for s in snapshot], [("home", [24, 120, 60, 100, 0, 0])])
