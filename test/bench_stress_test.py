@@ -1,4 +1,4 @@
-"""Offline checks for the stress tool's USB stop boundary."""
+"""Offline checks for stress workloads, state evidence and USB stops."""
 import collections
 import importlib.util
 import io
@@ -19,6 +19,10 @@ bench = importlib.util.module_from_spec(spec)
 with mock.patch.dict(sys.modules, {"serial": serial, "serial.tools": serial.tools,
                                   "serial.tools.list_ports": serial.tools.list_ports}):
     spec.loader.exec_module(bench)
+
+
+def idle(position=0, **changes):
+    return dict(position=position, raw_motion=0, raw_alarm=0, raw_speed=0) | changes
 
 
 class Clock:
@@ -85,7 +89,7 @@ def stopped(**changes):
     return item
 
 
-class UsbStopTests(unittest.TestCase):
+class UsbStopFixture(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
         self.time_patch = mock.patch.object(bench.time, "time", self.clock.time)
@@ -104,6 +108,8 @@ class UsbStopTests(unittest.TestCase):
         run.summary = mock.Mock()
         return run
 
+
+class UsbStopTests(UsbStopFixture):
     def check_record(self, run, confirmed):
         self.assertEqual(run.console.sent.count("stop normal 1"), 1)
         self.assertEqual(run.usb_stalls[-1]["stop_confirmed"], confirmed)
@@ -157,11 +163,10 @@ class UsbStopTests(unittest.TestCase):
         run.started = self.clock.time()
         run.random = random.Random(1)
         run.cases = io.StringIO()
-        run.prepare_auxiliary = mock.Mock()
         run.addresses, run.positions, run.per_drive = [1], {}, collections.Counter()
         run.relays, run.completed, run.by_design, run.group_active = bench.RelayCounter(), 0, set(), False
         run.select = mock.Mock()
-        run.state = mock.Mock(return_value={"position": 0})
+        run.state = mock.Mock(return_value=idle())
         run.case_plain = mock.Mock(side_effect=bench.Unresponsive("move relative"))
         run.recover = mock.Mock(side_effect=AssertionError("must not start recovery motion"))
         self.assertEqual(run.loop(), 4)
@@ -211,12 +216,13 @@ class ScriptedConsole:
     def terminal(self, reply, wait):
         address = reply["address"]
         motion, alarm, position = self.states[address]
-        return dict(ok=True, state_blocks=[dict(raw_motion=motion, raw_alarm=alarm,
+        return dict(ok=True, state_blocks=[dict(raw_motion=motion, raw_alarm=alarm, raw_speed=0,
                                                 position_words=[position >> 16, position & 0xFFFF])])
 
 
 class MultiDriveTests(unittest.TestCase):
-    def run_fixture(self, console, addresses=(1, 2, 4), cross_reads=True):
+    @staticmethod
+    def run_fixture(console, addresses=(1, 2, 4), cross_reads=True):
         run = bench.Run.__new__(bench.Run)
         run.console = console
         run.args = types.SimpleNamespace(cross_reads=cross_reads)
@@ -225,6 +231,51 @@ class MultiDriveTests(unittest.TestCase):
         run.counts = collections.Counter()
         run.random = random.Random(3)
         return run
+
+    def test_refused_home_read_cannot_start_a_write(self):
+        run = self.run_fixture(mock.Mock())
+        run.console.send.return_value = dict(ok=False, result="busy")
+        with self.assertRaises(bench.Anomaly) as caught:
+            run.prepare_auxiliary()
+        self.assertEqual(caught.exception.kind, "AUX_READ")
+        run.console.send.assert_called_once_with("home read")
+        run.console.terminal.assert_not_called()
+
+    def test_auxiliary_write_needs_the_requested_home_read(self):
+        reply = dict(ok=True, result="accepted", _id=42, operation_id=56, address=1)
+        home = dict(ok=True, type="read", id=42, command_id=42, operation_id=56, address=1,
+                    target=1, read_kind="homing_parameters",
+                    homing_parameters=dict(raw_auxiliary=6, auxiliary_known=True))
+        for item in (None, dict(home, ok=False), dict(home, address=4), dict(home, operation_id=3),
+                     dict(home, target=4), dict(home, command_id=3), dict(home, homing_parameters={}),
+                     dict(home, homing_parameters=dict(raw_auxiliary=42, auxiliary_known=False))):
+            run = self.run_fixture(mock.Mock())
+            run.read, run.state = mock.Mock(), mock.Mock()
+            run.console.send.return_value = reply
+            run.console.terminal.return_value = item
+            with self.subTest(item=item):
+                with self.assertRaises(bench.Anomaly) as caught:
+                    run.prepare_auxiliary()
+                self.assertEqual(caught.exception.kind, "AUX_READ")
+                run.console.send.assert_called_once_with("home read")
+        for value in (6, 7):
+            run = self.run_fixture(mock.Mock())
+            run.read, run.state = mock.Mock(), mock.Mock()
+            run.console.send.return_value = reply
+            run.console.terminal.side_effect = [dict(home, homing_parameters=dict(raw_auxiliary=value, auxiliary_known=True)),
+                                                dict(ok=True)]
+            run.prepare_auxiliary()
+            self.assertEqual([c.args[0] for c in run.console.send.call_args_list],
+                             ["home read"] + (["home auxiliary 7"] if value == 6 else []))
+
+    def test_reset_prepares_the_selected_drive_only_once(self):
+        run = self.run_fixture(ScriptedConsole(), addresses=(1,))
+        run.args.debug, run.subdivision, run.moved = "off", 1000, 0
+        run.prepare = mock.Mock(return_value=idle())
+        run.reset_interlock, run.read, run.state = mock.Mock(), mock.Mock(), mock.Mock(return_value=idle())
+        run.console.reset_mcu, run.settle, run.prepare_auxiliary = mock.Mock(), mock.Mock(), mock.Mock()
+        run.case_mcu_reset()
+        run.prepare_auxiliary.assert_called_once_with()
 
     def test_double_interrupt_refusal_belongs_only_to_its_case(self):
         run = self.run_fixture(mock.Mock())
@@ -312,6 +363,37 @@ class MultiDriveTests(unittest.TestCase):
                     run.cross_read()
                 self.assertEqual(caught.exception.kind, "OTHER_DRIVE")
 
+    def test_idle_peer_needs_zero_speed_and_no_alarm_flag(self):
+        run = self.run_fixture(mock.Mock(), addresses=(1, 2))
+        run.positions = {2: 500}
+        for fields in (idle(500, raw_speed=1), idle(500, raw_motion=bench.ALARM_BIT),
+                       idle(500, raw_speed=None), {"position": 500}):
+            run.read_other = mock.Mock(return_value=fields)
+            with self.subTest(fields=fields):
+                with self.assertRaises(bench.Anomaly) as caught:
+                    run.cross_read()
+                self.assertEqual(caught.exception.kind, "OTHER_DRIVE")
+
+    def test_constant_position_with_running_flag_cannot_settle(self):
+        clock = Clock()
+        run = self.run_fixture(mock.Mock(), addresses=(2,))
+        run.state = mock.Mock(return_value=idle(500, raw_motion=bench.RUNNING))
+        run.console.pump.side_effect = clock.sleep
+        with mock.patch.object(bench.time, "monotonic", clock.time):
+            with self.assertRaises(bench.Anomaly) as caught:
+                run.settled_position()
+        self.assertEqual(caught.exception.kind, "NOT_SETTLED")
+
+    def test_residual_speed_delays_the_start_of_the_hold(self):
+        for hold in (0, 0.5):
+            clock = Clock()
+            run = self.run_fixture(mock.Mock(), addresses=(2,))
+            run.console.pump.side_effect = clock.sleep
+            run.state = mock.Mock(side_effect=[idle(42, raw_speed=1), idle(42), idle(42), idle(42)])
+            with self.subTest(hold=hold), mock.patch.object(bench.time, "monotonic", clock.time):
+                self.assertEqual(run.settled_position(hold=hold), 42)
+                self.assertEqual(clock.now, 0.25 + hold)
+
     def test_reference_position_waits_for_post_stop_settling(self):
         clock = Clock()
         positions = iter([100, 100, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99])
@@ -322,8 +404,8 @@ class MultiDriveTests(unittest.TestCase):
 
         console = Settling()
         run = self.run_fixture(console, addresses=(2,))
-        run.state = lambda check=True: {"position": next(positions), "raw_speed": 0}
-        with mock.patch.object(bench.time, "time", clock.time):
+        run.state = lambda check=True: idle(next(positions))
+        with mock.patch.object(bench.time, "monotonic", clock.time):
             self.assertEqual(run.settled_position(hold=2.0), 99)
         self.assertEqual(run.counts["settle_change"], 1)
 
@@ -336,8 +418,8 @@ class MultiDriveTests(unittest.TestCase):
                 clock.sleep(seconds)
 
         run = self.run_fixture(Settling(), addresses=(2,))
-        run.state = lambda check=True: {"position": next(counter), "raw_speed": 0}
-        with mock.patch.object(bench.time, "time", clock.time):
+        run.state = lambda check=True: idle(next(counter))
+        with mock.patch.object(bench.time, "monotonic", clock.time):
             with self.assertRaises(bench.Anomaly) as caught:
                 run.settled_position(hold=2.0, limit=8.0)
         self.assertEqual(caught.exception.kind, "NOT_SETTLED")
@@ -556,7 +638,7 @@ class WiringAndOptionTests(unittest.TestCase):
     def test_declared_wiring_is_checked_after_each_selection(self):
         console = ScriptedConsole()
         console.send = mock.Mock(side_effect=lambda c, wait=None: self.wiring(2) if c == "wiring" else dict(ok=True))
-        run = MultiDriveTests.run_fixture(None, console)
+        run = MultiDriveTests.run_fixture(console)
         run.args.wiring = "declared"
         run.select(2)
         sent = [call.args[0] for call in console.send.call_args_list]
@@ -597,7 +679,7 @@ class InterlockConsole(ScriptedConsole):
 
 class SoakSafetyTests(unittest.TestCase):
     def run_fixture(self, console):
-        run = MultiDriveTests.run_fixture(None, console)
+        run = MultiDriveTests.run_fixture(console)
         run.by_design, run.group_active = set(), False
         return run
 
@@ -644,8 +726,8 @@ class SoakSafetyTests(unittest.TestCase):
         run.args.debug, run.subdivision, run.moved = "off", 1000, 0
         run.prepare = mock.Mock(return_value={"position": 100})
         run.reset_interlock, run.after_reset, run.read = mock.Mock(), mock.Mock(), mock.Mock()
-        run.settle, run.prepare_auxiliary, run.start_move = mock.Mock(), mock.Mock(), mock.Mock()
-        run.state = mock.Mock(side_effect=[{"position": 100}, {"position": 121, "raw_motion": 0}])
+        run.settle, run.start_move = mock.Mock(), mock.Mock()
+        run.state = mock.Mock(side_effect=[idle(100), idle(121)])
         self.assertEqual(run.case_mcu_reset(), "moving=False delta=0")
         run.settle.assert_called_once_with(6.2)
         with self.assertRaises(bench.Anomaly) as caught:
@@ -653,6 +735,22 @@ class SoakSafetyTests(unittest.TestCase):
         self.assertEqual(caught.exception.kind, "POSITION")
         self.assertEqual(caught.exception.detail["expected"], 0)
         run.start_move.assert_not_called()
+
+    def test_reset_uses_the_same_20_count_bound_in_both_directions(self):
+        run = self.run_fixture(mock.Mock())
+        run.args.debug, run.subdivision, run.moved = "off", 1000, 0
+        run.reset_interlock, run.after_reset, run.read, run.settle = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+        run.prepare = mock.Mock(return_value=idle(0))
+        for delta in (-21, -20, -1, 1, 20, 21):
+            with self.subTest(delta=delta):
+                run.state = mock.Mock(return_value=idle(delta & 0xFFFFFFFF))
+                if abs(delta) > 20:
+                    with self.assertRaises(bench.Anomaly) as caught:
+                        run.case_mcu_reset()
+                    self.assertEqual(caught.exception.kind, "POSITION")
+                else:
+                    run.case_mcu_reset()
+        self.assertEqual(run.moved, 42)
 
     def test_incident_file_and_index_are_written_at_once(self):
         import tempfile, gzip, json
@@ -675,7 +773,7 @@ class SoakSafetyTests(unittest.TestCase):
         run.relays, run.completed, run.by_design, run.group_active = bench.RelayCounter(), 0, set(), False
         run.counts, run.anomalies, run.usb_stalls, run.moved = collections.Counter(), [], [], 0
         run.select, run.sample_health, run.summary = mock.Mock(), mock.Mock(), mock.Mock()
-        run.state = mock.Mock(return_value={"position": 0})
+        run.state = mock.Mock(return_value=idle())
         run.case_plain = case
         return run
 
@@ -696,9 +794,17 @@ class SoakSafetyTests(unittest.TestCase):
         self.assertEqual((run.ended, run.completed, run.rest_s), ("duration", 3, 60))
         self.assertTrue(1803 <= run.active_s < 1807)
 
+    def test_running_drive_does_not_earn_case_credit(self):
+        run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
+        run.state.side_effect = [idle(), idle(raw_motion=bench.RUNNING)]
+        run.safety_stop, run.incident, run.postmortem = mock.Mock(), mock.Mock(return_value=Path("incident")), mock.Mock()
+        self.assertEqual(run.loop(), 3)
+        self.assertEqual(run.completed, 0)
+        run.safety_stop.assert_called_once_with()
+
     def test_post_case_read_failure_does_not_count_a_case(self):
         run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
-        run.state.side_effect = [{"position": 0}, bench.Anomaly("POSITION", "changed")]
+        run.state.side_effect = [idle(), bench.Anomaly("POSITION", "changed")]
         run.incident = mock.Mock(return_value=Path("incident"))
         run.postmortem = mock.Mock(return_value=[])
         self.assertEqual(run.loop(), 3)
@@ -730,7 +836,6 @@ class SoakSafetyTests(unittest.TestCase):
         run.incident = mock.Mock(return_value=Path("incident"))
         run.postmortem = mock.Mock(return_value=[])
         run.recover = mock.Mock(return_value=(True, []))
-        run.prepare_auxiliary = mock.Mock()
         self.assertEqual(run.loop(), 3)
         self.assertEqual((run.completed, case.call_count), (0, 1))
         run.recover.assert_called_once()
@@ -745,7 +850,7 @@ class SoakSafetyTests(unittest.TestCase):
         self.assertEqual(order[:3], ["stop fast", "RUNNING_STUCK", "postmortem"])
 
 
-class GroupStallTests(UsbStopTests):
+class GroupStallTests(UsbStopFixture):
     """The USB-stall stop covers every moving drive, with a group stop for group cases."""
 
     def test_group_case_sends_group_stop_and_one_stop_per_moving_drive(self):
@@ -782,7 +887,7 @@ class GroupStallTests(UsbStopTests):
                 run.started, run.random, run.cases = self.clock.time(), random.Random(1), io.StringIO()
                 run.addresses, run.positions, run.per_drive = [1], {}, collections.Counter()
                 run.relays, run.completed, run.by_design, run.group_active = bench.RelayCounter(), 0, set(), False
-                run.select, run.state = mock.Mock(), mock.Mock(return_value={"position": 0})
+                run.select, run.state = mock.Mock(), mock.Mock(return_value=idle())
                 run.case_plain = mock.Mock(side_effect=bench.Unresponsive("move relative"))
                 run.recover = mock.Mock(side_effect=AssertionError("must not start recovery motion"))
                 self.assertEqual(run.loop(), 4)

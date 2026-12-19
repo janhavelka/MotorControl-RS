@@ -499,31 +499,39 @@ segment alone cannot establish that the sequence met this requirement.
 It is separate from the named scenarios above and has its own console parser.
 It requires Python 3.10+ and `pyserial`. `--help` opens no port.
 
-The tool checks the USB identity. A mix including home can set homing
-auxiliary 7. The default duration is one active hour. The extended mix
-includes `mcu_reset` and `simple_boot`. Before either reset the harness
-checks drives 1, 2 and 4 for RUNNING clear, zero speed, no alarm and no
-input function 7–17 assigned. The boot case requires drive 1. When it
-is absent, the plan records the exclusion and omits the case from the
-draw. An empty mix is refused before opening the port.
+The tool checks the USB identity. The default duration is one active
+hour. A mix including home can set auxiliary 7 only after a successful
+`home read` for the selected drive and operation with a known auxiliary
+word. A missing, failed or mismatched read stops setup before that write.
+
+The extended mix includes `mcu_reset` and `simple_boot`. Before either
+reset the harness checks drives 1, 2 and 4 for RUNNING clear, zero speed,
+no alarm and no input function 7–17 assigned. The reset case compares
+the 32-bit position before and after the reset with a 20-count tolerance
+in either direction. The boot case requires drive 1. When it is absent,
+the plan records the exclusion and omits the case from the draw. An empty
+mix is refused before opening the port.
 
 `--addresses 1,2,4` selects drives at random, except that `simple_boot`
-uses drive 1. Before a case
-on another drive, the tool releases the profile snapshot (stress runs never
-restore it), selects the drive with `useaddr` and probes it. It reselects after
-an MCU reset. `--declare-unconnected` states that no terminal of any drive is
-wired and declares this again after each `useaddr`; use it only when that is
-the fixture. As with the scenario option, it first reads `wiring` and refuses
-(`SELECT` anomaly, nothing declared) when the board table declares a terminal
-of that drive connected, the table is invalid or the image does not report the
-board declaration. Use `--wiring declared` for the wired fixture.
-`--cross-reads` reads another drive's state at each poll while one
-moves. The run fails with `OTHER_DRIVE` if that drive runs, alarms or changes
-position. Only `--cross-reads` waits for 2 s of standstill before recording
-the reference position after a case. Other runs check one state sample.
-Firmware `0x0029` can change its reported position by one increment for
-about 1.5 s after a stop
-([three-drive tests](reports/2026-11-12_multi_drive_write_motion_stress.md)).
+uses drive 1. Before a case on another drive, the tool releases the profile
+snapshot (stress runs never restore it), selects the drive with `useaddr`
+and probes it. It reselects after an MCU reset. `--declare-unconnected`
+states that no terminal of any drive is wired and declares this again after
+each `useaddr`. Use it only when that matches the fixture. The tool reads
+`wiring` first and refuses the declaration with `SELECT` if the table shows
+a connected terminal, the table is invalid or the image omits the board
+declaration. Use `--wiring declared` for the wired fixture.
+
+Before the workload and after each case, the harness requires RUNNING
+clear, no alarm and a zero speed word. A residual speed word can delay
+the sample. With `--cross-reads`, the reported position must also hold
+for 2 s at zero speed. Both modes allow up to 8 s to settle. Firmware
+`0x0029` can change its reported position by one increment for about
+1.5 s after a stop ([three-drive tests](reports/2026-11-12_multi_drive_write_motion_stress.md)).
+
+`--cross-reads` also samples another drive during motion polls. An idle
+peer reporting RUNNING, speed, an alarm, a different position or
+incomplete evidence ends the run with `OTHER_DRIVE`.
 `--subdivision` is refused with more than one drive.
 
 `--usb slow-reader` pauses host reads for 0.5-5 s in 30 % of the result waits

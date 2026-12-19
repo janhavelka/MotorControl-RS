@@ -456,9 +456,19 @@ def state_fields(item):
     return out
 
 
+def alarm_free(fields):
+    alarm, motion = fields.get("raw_alarm"), fields.get("raw_motion")
+    return (type(alarm) is int and alarm == 0 and type(motion) is int
+            and 0 <= motion <= 0xFFFF and not motion & ALARM_BIT)
+
+
+def stationary(fields):
+    speed = fields.get("raw_speed")
+    return alarm_free(fields) and not fields["raw_motion"] & RUNNING and type(speed) is int and speed == 0
+
+
 def stop_confirmed(reply, item, address):
     """A fresh normal stop of ``address`` whose terminal proves observed standstill."""
-    motion = (item or {}).get("raw_motion")
     return bool(
         reply.get("ok") and reply.get("result") == "accepted"
         and item and item.get("ok") is True and item.get("type") == "action"
@@ -468,8 +478,7 @@ def stop_confirmed(reply, item, address):
         and item.get("target") == address and item.get("address") == address
         and item.get("state") == "succeeded" and item.get("outcome") == "observed"
         and item.get("execution") == "acknowledged" and item.get("completion") == "observed"
-        and item.get("observation_known") is True and item.get("raw_alarm") == 0
-        and type(motion) is int and 0 <= motion <= 0xFFFF and not motion & (RUNNING | ALARM_BIT))
+        and item.get("observation_known") is True and alarm_free(item) and not item["raw_motion"] & RUNNING)
 
 
 class Run:
@@ -550,15 +559,15 @@ class Run:
         self.counts["cross_read"] += 1
         known = self.positions.get(other)
         if other in getattr(self, "by_design", ()):
-            if fields.get("raw_alarm"):
+            if not alarm_free(fields):
                 raise Anomaly("OTHER_DRIVE", {"address": other, "fields": fields, "by_design": True,
                                               "moving": self.address})
             return
-        if (fields.get("raw_alarm") or fields.get("raw_motion", 0) & RUNNING or
-                (known is not None and fields.get("position") != known)):
+        if (not stationary(fields) or type(fields.get("position")) is not int or
+                (known is not None and fields["position"] != known)):
             raise Anomaly("OTHER_DRIVE", {"address": other, "fields": fields, "expected_position": known,
                                           "moving": self.address})
-        self.positions[other] = fields.get("position")
+        self.positions[other] = fields["position"]
 
     def settled_position(self, hold=2.0, limit=8.0):
         """Position of the selected drive once unchanged for `hold` seconds.
@@ -566,18 +575,26 @@ class Run:
         After a stop, firmware 0x0029 can still change its reported position by
         one increment for about 1.5 s. Other drives are compared with this value.
         """
-        first = time.time()
-        fields = self.state()
-        since, position = time.time(), fields["position"]
-        while time.time() - since < hold:
-            if time.time() - first > limit:
-                raise Anomaly("NOT_SETTLED", {"address": self.address, "position": position})
-            self.console.pump(0.25)
+        first = time.monotonic()
+        since = position = None
+        while True:
             fields = self.state()
-            if fields["position"] != position or fields.get("raw_speed"):
-                since, position = time.time(), fields["position"]
+            now = time.monotonic()
+            current = fields.get("position")
+            if (now - first > limit or type(current) is not int or not alarm_free(fields)
+                    or fields["raw_motion"] & RUNNING or type(fields.get("raw_speed")) is not int):
+                raise Anomaly("NOT_SETTLED", {"address": self.address, "fields": fields})
+            # A residual speed word can outlast RUNNING. Start the hold at the first zero.
+            if position is not None and (current != position or fields["raw_speed"]):
                 self.counts["settle_change"] += 1
-        return position
+            if fields["raw_speed"]:
+                since = None
+            elif since is None or current != position:
+                since = now
+            if since is not None and now - since >= hold:
+                return current
+            position = current
+            self.console.pump(0.25)
 
     def select(self, address, force=False):
         """Local drive selection. The stress run never restores profiles, so its snapshot is released."""
@@ -846,8 +863,7 @@ class Run:
                 problems.append("input functions not known")
             elif any(type(f) is not int or 7 <= f <= 17 for f in functions):
                 problems.append(f"input function 7-17 assigned: {functions}")
-            if (fields.get("raw_alarm") != 0 or fields.get("raw_motion", RUNNING) & RUNNING or
-                    "raw_speed" not in fields or fields["raw_speed"]):
+            if not stationary(fields):
                 problems.append("not reported stopped, alarm-free and at zero speed")
             rows[address] = dict(functions=functions, problems=problems)
         self.counts["reset_interlock"] += 1
@@ -868,11 +884,12 @@ class Run:
         self.read("config")
         self.settle(self.duration(3000, 60) + 3)  # Keep the original observation window.
         after = self.state()
-        delta = (after["position"] - before["position"]) & 0xFFFFFFFF
+        if not stationary(after):
+            raise Anomaly("NOT_SETTLED", {"address": self.address, "fields": after})
+        delta = offset(after["position"], before["position"])
         if delta > 20:
             raise Anomaly("POSITION", {"expected": 0, "delta": delta, "motion": after["raw_motion"]})
         self.moved += delta
-        self.prepare_auxiliary()
         return f"moving=False delta={delta}"
 
     def simple_ramps(self):
@@ -918,10 +935,9 @@ class Run:
         for target in sorted([self.random.randrange(-3000, 3000), self.random.randrange(-3000, 3000)]) + [0]:
             self.simple_move(f"moveto {target}", 3000, ramps)
             after = self.state()
-            offset = (after["position"] - zero) & 0xFFFFFFFF
-            if min((offset - target) & 0xFFFFFFFF, (target - offset) & 0xFFFFFFFF) > 20 or after["raw_motion"] & RUNNING:
-                raise Anomaly("POSITION", {"target": target, "zero": zero, "offset": offset, "ramps": ramps, "motion": after["raw_motion"]})
-        self.prepare_auxiliary()
+            delta = (after["position"] - zero) & 0xFFFFFFFF
+            if offset(delta, target) > 20 or after["raw_motion"] & RUNNING:
+                raise Anomaly("POSITION", {"target": target, "zero": zero, "offset": delta, "ramps": ramps, "motion": after["raw_motion"]})
         return f"zero={zero} ramps={ramps}"
 
     def case_position_clear(self):
@@ -1066,8 +1082,17 @@ class Run:
         reply = self.console.send("home read")
         item = self.console.terminal(reply, 2) if reply.get("ok") else None
         self.console.release_all()
-        words = (item or {}).get("homing_parameters") or item or {}
-        if (words.get("raw_auxiliary") if isinstance(words, dict) else None) == 7:
+        words = (item or {}).get("homing_parameters")
+        if (reply.get("result") != "accepted" or not reply.get("operation_id") or reply.get("address") != self.address
+                or not item or item.get("ok") is not True or item.get("type") != "read"
+                or item.get("id") != reply["_id"] or item.get("command_id") != reply["_id"]
+                or item.get("operation_id") != reply["operation_id"] or item.get("address") != self.address
+                or item.get("target") != self.address or item.get("read_kind") != "homing_parameters"
+                or not isinstance(words, dict)
+                or words.get("auxiliary_known") is not True or type(words.get("raw_auxiliary")) is not int
+                or not 0 <= words["raw_auxiliary"] <= 11):
+            raise Anomaly("AUX_READ", {"address": self.address, "reply": reply, "terminal": item})
+        if words["raw_auxiliary"] == 7:
             return
         self.read("config")
         self.state()
@@ -1342,9 +1367,10 @@ class Run:
         self.console.send("debug " + self.args.debug)
         self.console.pump(0.2)
         self.relays.observe(self.console.send("bench").get("outputs"))
+        hold = 2.0 if getattr(self.args, "cross_reads", False) else 0.0
         for address in reversed(self.addresses):  # Probe every drive, end on the first.
             self.select(address, force=True)
-            self.positions[address] = self.settled_position() if getattr(self.args, "cross_reads", False) else self.state()["position"]
+            self.positions[address] = self.settled_position(hold=hold)
         self.console.pump(0.3)
         if self.args.subdivision:
             self.set_subdivision(self.args.subdivision)
@@ -1376,8 +1402,7 @@ class Run:
                 note = table[name]()
                 self.by_design.clear()
                 self.group_active = False
-                self.positions[self.address] = (self.settled_position() if getattr(self.args, "cross_reads", False)
-                                                else self.state()["position"])
+                self.positions[self.address] = self.settled_position(hold=hold)
                 self.completed += 1
                 self.counts[name] += 1
                 self.per_drive[self.address] += 1
