@@ -21,12 +21,14 @@ and [input starts](../../ess_input_start.md).
 establish signed relative targets at order 0. P2 observed displacements
 even with `0x0050 = 1`. P2r is the refusal check. Reconcile P1 and
 trigger rereads on the [December image](../../reports/2026-12-15_camera_campaign.md).
-Keep the [record 1 failure](../../reports/2026-11-16_unattended_bench_tests.md)
-at `0x0130` visible.
+The [slot 1 failure](../../reports/2026-11-16_unattended_bench_tests.md#L71-L93)
+concerns only the shared PT/PV starting speed at `0x0130`. Writes of 1, 10,
+60 and 180 echoed but read back zero. Compare the successful readbacks
+at slots 2 and 16 and the separate [PT target 1 evidence](../../ess_segments.md#L53-L62).
 
 ## Files and interfaces
 
-Trace `Segments.cpp`, `InputStart.cpp`, `InputStartApp.h`,
+Trace `Segments.cpp`, `DriverSettings.cpp`, `InputStart.cpp`, `InputStartApp.h`,
 `segments_test.cpp`, `input_start_app_test.cpp`, `input_start_test.cpp`
 and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
 
@@ -34,15 +36,17 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
 
 1. For slots 1–16 map the target pair, speed, ramps, reserved sixth word
    and shared start speed. Test signed limits ±0x0FFFFFFF, order 0, whole
-   pair FC10 only, prior read, readback and restoration. Record 1 echoes
-   writes but reads zero. Compare records 2 and 16 without repeated attempts
-   to force a mismatch through.
+   pair FC10 only, prior read, readback and restoration. For shared start
+   speed, function p. 77 gives ±180 rpm. Keep the 0–180 setter while
+   negative encoding remains unresolved. Preserve any mismatch without retry.
 2. Check three selector bits plus trigger for records 1–8, and two plus
    trigger and dead-man for 1–4. Use upper slots for storage and sentinel
-   checks. Require `record_unreachable` where appropriate.
+   checks. Require `record_unreachable` where appropriate. Separate the
+   observer's endpoint interpretation of `0x0050 = 1` for functions 7
+   and 12 from arm admission. Keep absolute PT refused before TX or ON.
 3. Design missing P4 late selection, P6 retrigger during motion and P7
-   start-speed effect cases. Respect selector setup and hold, firmware
-   interlocks and an independent stop. Bound possible travel for every
+   start-speed effect cases. Respect [selector timing](05_terminals.md),
+   firmware interlocks and an independent stop. Bound travel for every
    reachable record, including unintended selection.
 
 ## Bench procedure
@@ -61,10 +65,15 @@ Never synthesize a serial record trigger or split a failed pair.
 
 ## Verify and exit
 
-**Checks.** Run segment, input-start, parity and PT harness suites.
+**Checks.** Run segment, input-start, parity and PT harness suites. Reuse
+the [start-speed tests](../../../test/segments_test.cpp#L113-L125) for
+−1 (unsupported) and 181 (out of range).
 
 **Acceptance.** Separate storage coverage from physical selection. Record
 start-speed and absolute-mode failures alongside successful relative cases.
+P2r earns refusal credit only. P4, P6 and P7 are absent from
+[`bench_pt.py`](../../../scripts/bench_pt.py#L71-L117). Record each design
+and its remaining constraints. Credit execution only after an admitted run.
 
 **Blockers.** Absolute PT after restart is deferred to 09. Maintain its
 refusal. Four inputs cannot select records 9–16 with the documented trigger.

@@ -53,9 +53,12 @@ request was unsustainable. Report achieved intervals and missing samples.
 
 ## Error cases and negative tests
 
-Cover duplicate addresses in a request, a silent member, stale mode, partial
-stage, input already active, late state, stop during setup and one failed
-stop. Never infer every member stopped from a group response.
+Reuse [group tests](../../../test/group_app_test.cpp#L636-L692) for no
+starts on a staging mismatch, no replay or later start after an uncertain
+start, and per-member stop policy. Cover duplicate addresses in a request,
+a silent member, stale mode, partial staging, input already active, late
+state, stop during setup and one failed stop. Never infer every member
+stopped from a group response.
 
 ## Verify and exit
 
@@ -71,5 +74,6 @@ shared input B1 and the soak K1.
 
 ## Documentation
 
-Record tested group sizes, timing bounds and admission limits. Keep the
-consumer responsible for deciding whether the spread suits its application.
+Record timing bounds and admission limits. Distinguish the three bench
+drives from the software capacity of 15. The consumer decides whether
+the measured spread suits its application.

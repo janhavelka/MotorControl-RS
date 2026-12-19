@@ -11,7 +11,8 @@ and axis coordination belong to the consumer.
 ## Read and audit
 
 Check the [method table](../../ess_homing_methods.md), [homing guide](../../ess_homing.md),
-[pair rules](../../ess_pair_writes.md), function pp. 19–20, 32–67 and 72–73.
+[pair rules](../../ess_pair_writes.md), function pp. 19–20, 27, 30,
+32–68 and 72–73.
 Inspect the specific method drawing before changing any trajectory claim.
 
 ### Primary evidence to recheck
@@ -19,30 +20,45 @@ Inspect the specific method drawing before changing any trajectory claim.
 [Wired 12](../../reports/2026-11-19_wired_bench_12_switch_homing.md)
 used simulated switches. H8/H9 measured method 20 and auxiliary choices on
 drive 1. [Method 18](../../reports/2026-12-01_standalone_05_homing.md)
-used the positive limit despite the conflicting drawing. O7h on drive 4
-observed a roughly 12.7 ms Y0 pulse for method 35 from homed. The serial
-observer correctly reported an observation limit.
+used the positive limit despite the conflicting drawing label.
+[O7h](../../reports/2026-12-15_existing_bench_leftovers.md) observed a
+roughly 12.7 ms Y0 pulse on drive 4 for method 35 from homed. Serial
+polling reached its observation limit. The duration of the HOMED
+register transition remains unknown.
 
 ## Files and interfaces
 
 Inspect `Homing.cpp`, `InputStart.cpp`, `InputStartApp.h`, `ProbeApp.h`,
-`homing_test.cpp`, `home_app_test.cpp`, `home_console_parity_test.py` and
+`QualificationApp.h`, `ParameterWriteApp.h`, `homing_test.cpp`,
+`home_app_test.cpp`, `input_start_test.cpp`, `home_console_parity_test.py` and
 `scripts/bench_switch.py`. Use the existing home prerequisites and
 `inputStartSession`. Keep serial and terminal starts distinct.
 
 ## Implement
 
 1. Map all 31 admitted methods to required input, index, auxiliary, position
-   and renewed completion evidence. Preserve order 0 nonzero offset staging
-   in `0x0031/6`, including method 35 auxiliary 6. Keep order 1 and an
-   isolated offset write refused.
+   and renewed completion evidence. Moving methods admit qualified
+   auxiliaries 0–11. Method 35 admits 7 with zero offset or 6 with offset
+   qualification. Require order 0 for nonzero offsets in `0x0031/6` and
+   for endpoint decoding where needed. A zero pair alone is independent
+   of order. Keep nonzero order-1 offsets and isolated writes refused.
 2. Resolve a stop pulse between home polls. Qualify how an already homed
    drive can demonstrate a new reference. Retain the inconclusive outcome
    when a caller lacks an independent witness.
+   Serial homing checks HOMED low then high, activity for moving methods
+   and the end coordinate. The input observer captures HOMED at the first
+   stationary completion sample after a change. That flag alone cannot
+   establish renewal.
 3. For H10 identify the missing function 11 arm procedure. Add a typed path
    only if staging, readback, expiry, one trigger, independent stop and disarm
-   are representable. D0 needs a verified overlapping-output interlock.
-   Keep the existing refusal until those requirements hold per case.
+   are representable. Keep `arm home` refused until then. H10 assigns X3
+   to input 11. D0 uses X3 for a dead-man stop. Require a verified
+   interlock for each actual output overlap.
+4. Compare the installed API with the owner's exact home restore and H10
+   setup needs. Verify six-word staging and readback at `0x0031/6` without writing
+   `0x0027`. Keep auxiliary `0x0030` separate. Keep snapshots, peer checks
+   and fixture outputs in the owner. Add a typed operation only for a
+   demonstrated caller gap.
 
 ## Bench procedure
 
@@ -56,7 +72,10 @@ immediately. Credit only the tested simulated branches.
 
 Reject stale HOMED, wrong polarity, changed auxiliary, missing index,
 out-of-order evidence and ambiguous offsets. Exercise stop before the edge,
-failed ON and loss of state during homing.
+failed ON and loss of state during homing. For H10 test HOMED already
+high through a position change and a delayed clear. Reuse home restore
+tests for wrong binding, mismatched readback and lost ACK. Unknown
+execution requires a fresh checked read before reuse, with no replay.
 
 ## Verify and exit
 
@@ -65,11 +84,16 @@ newly admitted operation through C++ and the reference console.
 
 **Acceptance.** Each trajectory, completion rule and input start is linked
 to an actual observation or an explicit refusal with its missing fact.
+Distinguish parameter-only readback, observed activity and renewed
+reference. Credit H8/H9 only to the tested method and conditions.
 
 **Blockers.** Collision −1 through −4 lack encoding and trajectory evidence.
 Real switches, mechanical reference and hard-stop tests stay deferred.
 
 ## Documentation
 
-Update the method table, arm prerequisites and offset limits. Distinguish
-renewed device reference from a calibrated machine origin.
+Update the method table, arm prerequisites and offset limits. Reconcile
+the homing guide's admission rules and the `home qualification install`
+description in the [ledger](../../reference/ess_rs_operations.json) with
+the moving-method rules. Distinguish renewed device reference from a
+calibrated machine origin.

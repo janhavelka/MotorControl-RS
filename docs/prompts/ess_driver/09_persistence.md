@@ -21,12 +21,15 @@ with [C1 and P2–P5](../../reports/2026-12-05_owner_session_2.md),
 [D1/D2 and C2](../../reports/2026-12-10_owner_session_4.md) and the
 [save silence study](../../reports/2026-12-05_post_save_silence.md).
 A controller reset does not witness a drive restart. Distinguish the old
-D1 run from the later software correction to the wiring view.
+D1 run from the later software correction to the wiring view. The
+[host restart witness](../../../scripts/bench_persistence.py#L201-L207)
+uses a JOG marker after the session. The [in-app witness](../../backlog.md#L1203-L1207)
+would need that operation inside the session and remains deferred.
 
 ## Files and interfaces
 
 Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
-`PersistenceApp.h`, `communication_app_test.cpp`, `persistence_test.cpp`,
+`PersistenceApp.h`, `communication_test.cpp`, `communication_app_test.cpp`, `persistence_test.cpp`,
 `persistence_app_test.cpp` and `scripts/bench_persistence.py`.
 
 ## Implement
@@ -35,6 +38,9 @@ Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
    effective route, save, observed restart and rollback. Preserve the active
    address and evidence across host changes. Account for D1, D2, C2, P0
    and S3 results separately. Stage 10 owns foreign-format faults.
+   Reconcile the seven raw bits of `0x0003` (function p. 68) with SW1
+   termination and SW2–SW5 addressing (hardware p. 11). The [photos](../../reports/2026-12-09_owner_session_3.md#L118-L123)
+   identify physical settings. Leave unverified bit mappings raw.
 2. Track remaining `0x0018` durability, `0x0050` absolute PT after restart,
    startup under held inputs P4b/P4c and wiring after address change.
    Keep host refusals separate from drive responses. Order 1 stays refused.
@@ -48,15 +54,19 @@ Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
 Use `comm-persistence` S0 for the existing non-changing control. Exercise
 route transitions and lost replies offline first. For any separately
 admissible save record the saved baseline, quiet interval and evidence of
-readiness. Respect `SAVE_QUIET_US` for 2 s after possible execution, even
-on a lost reply. Do not time a power removal from this bound. Defer cases
+readiness. After possible execution, even on a lost reply, hold traffic to
+that drive until `writeEvidence.deliveredUs + SAVE_QUIET_US` (2 s).
+Do not time a power removal from this bound. Defer cases
 requiring restart, access to switches or an unverified route back.
 
 ## Error cases and negative tests
 
-Cover an occupied address, partial backup, refused route, first reply at
-the old endpoint, stale lease, lost save ACK and unknown durability. No
-automatic second write or guessed scan at mixed speeds.
+Use existing tests for occupied or excluded address candidates, partial
+backup, refused routes, old and new address echoes, lost save ACK and
+unknown durability. Check one communication write and at most two explicit
+confirmation reads. Expired facts prevent dispatch. The commissioning
+token requires explicit release. No automatic second write or guessed
+scan at mixed speeds.
 
 ## Verify and exit
 

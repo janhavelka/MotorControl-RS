@@ -18,8 +18,10 @@ pp. 5–12 and hardware pp. 9 and 11 before changing a rule.
 
 ### Primary evidence to recheck
 
-The [exception examples](../../reports/2026-12-10_standalone_09_exception_examples.md)
-already ran. Revisit [F9/E5](../../archive/reports/ess_release_19_audit_2026-10-04.md),
+Of the [three FC03 examples](../../reports/2026-12-10_standalone_09_exception_examples.md)
+on function p. 11, only `0x0020/32` returned a five-byte exception (05)
+on firmware `0x0029`. Preserve its vendor meaning and the normal replies to
+examples 03 and 06. Revisit [F9/E5](../../archive/reports/ess_release_19_audit_2026-10-04.md),
 [S3](../../reports/2026-12-10_owner_session_4.md) foreign tuples and
 [link loss](../../reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md).
 Separate HW-12 USB stalls and Q13 RX loss from the [host stall](../../reports/2026-12-14_soak_host_stall.md).
@@ -34,13 +36,21 @@ and the runner, bus owner, UART, capture and discovery app tests.
 
 1. Map exception, silent, malformed, partial, echo and late outcomes to
    the actual bytes and timing bounds. Preserve actual TX completion,
-   RX watermark and full t3.5 admission and closure. Keep D17/D20 scoped
-   to measured first replies. Reject ambiguous intervals.
+   RX watermark and full t3.5 admission and closure. The [D17/D20 allowance](../../host_serial.md#timing-policy-and-limits)
+   of 35 bit times applies only to first replies at 115200 on reviewed
+   formats and 38400 8N1. Keep this policy separate from standard RTU
+   timers. Reject ambiguous intervals.
 2. Establish what the adapter retains on a UART error. Add only missing
    bounded diagnostics for status bits, affected bytes, direction and
    service gaps. Record observer loss and overhead separately.
 3. Check default fail-fast and optional single-tuple `past-silent` behavior
    through the existing owner. Keep minimal probes independent of identity.
+   Indistinguishable replies cannot prove a unique responder.
+4. Review [moving link loss](../../backlog.md#L1083-L1112) offline. Compare
+   drive 4 continuing through 60.7 s of silence with L2 at 60 rpm.
+   Neither observation establishes general watchdog behavior. Keep the
+   moving-reset restriction. [Stage 07](07_velocity.md) owns stop service
+   and the wb18 F2 recovery boundary.
 
 ## Bench procedure
 

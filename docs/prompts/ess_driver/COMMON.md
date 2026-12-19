@@ -100,6 +100,14 @@ original wired IDs, JSONL, image, baseline, traces and results. Run
 Report polling intervals and clock limits. Camera and filtered edges have
 finite resolution. Never infer synchronized motion from host send times.
 
+For a new or changed public procedure, use the existing
+[consumer](../../../test/installed_consumer/main.cpp) to show a terminal
+success and a relevant failure through public headers. Supply time and
+matching replies, check both the event status and retained outcome, and
+verify no replay after uncertain writes. Quick verification runs the
+staged-source and installed clients under C++11 and C++17. Keep variant
+tests in the native suites and result copying and release in the owner.
+
 Run focused tests, `python scripts/check_promptset.py` and
 `python scripts/check_repository.py`. For implementation changes run
 `python scripts/verify.py --mode quick` and relevant firmware checks under
@@ -108,6 +116,9 @@ exact-commit CI rules in AGENTS. No tag or release by default.
 
 Write a dated report under `docs/reports/` for each assignment. Update the
 [status table](README.md#status), guides, coverage, backlog and roadmap.
+From stage 02 onward, update the [stage 01 map and companion](01_coverage.md)
+for affected variants and repeat their joint validation. Record new evidence
+against the exact step and image. Preserve old verdicts and explain changes.
 Separate software status from PASS, FAIL, NOT RUN, BLOCKED or indeterminate
 for each evidence level. Name the case, revision, fixture, limits, proof,
 missing observation and next owner. A tested refusal earns refusal credit

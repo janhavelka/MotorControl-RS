@@ -11,12 +11,12 @@ A documented refusal is a valid result for a disputed operation.
 | Stage | Assignment | Depends on | Earlier wired cases or set | Gate |
 | --- | --- | --- | --- | --- |
 | [01](01_coverage.md) | Reconcile the driver inventory and physical evidence | None | 01–04, 20, 21 | G0 |
-| [02](02_stops.md) | Stop failures, position evidence and interruption | 01 | 09, 16, 18 | G2 |
-| [03](03_actions.md) | Enable, release, brake and alarms | 01 | 06, 07, 16, 19 | G2 |
-| [04](04_homing.md) | Homing and reference evidence | 01, 03 | 07, 10, 12 | G2 |
+| [02](02_stops.md) | Stop failures, position evidence and interruption | 01 | 09, 16, 18, standalone 04 | G2 |
+| [03](03_actions.md) | Enable, release, brake, alarms and position clear | 01 | 06, 07, 16, 19, standalone 18 | G2 |
+| [04](04_homing.md) | Homing and reference evidence | 01, 03 | 07, 10, 12, standalone 05 | G2 |
 | [05](05_terminals.md) | Terminal functions and limits | 01, 03 | 02–07, 11 | G2 |
 | [06](06_position_records.md) | Stored position records and selection | 01, 05 | 09, 10, 13, 21 | G2 |
-| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05 | 09, 14, 21 | G2 |
+| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05 | 09, 14, 18 F2, 21 | G2 |
 | [08](08_tuning.md) | Drive configuration and tuning | 01 | 10, 15, 16 | G2 |
 | [09](09_persistence.md) | Communication settings, save and restart | 01 | 17 | G1 |
 | [10](10_transport.md) | RTU framing, failures and discovery | 01 | 17–19, standalone 09 | G1 |
@@ -30,6 +30,22 @@ result, including any exclusions. Carry those exclusions forward and skip
 only dependent cases. A failed stop or unsafe ending state blocks further
 live work until resolved.
 
+## Reviewed findings
+
+The [19 December review](audit.md) explains the evidence behind the
+assignments. Use the stage instructions for execution. A01, A07 and
+A13–A16 add no new work.
+
+| Finding | Where to apply it |
+| --- | --- |
+| A02, A03 | 01 validates the map and companion table and assigns historical gaps. 09 checks the DIP interpretation. 12 repeats validation for the final images. |
+| A04, A05 | 01 records the installed API boundary. 04 and 07 check setup and restoration without starting motion. COMMON and 12 cover package clients. |
+| A06 | 01 maps existing read and move tests. 02 checks the active target pair. 08 checks ordinary start speed. |
+| A08, A09 | 03 reconciles position clear and Err5. 04 reconciles homing prerequisites and evidence of a renewed reference. |
+| A10, A11 | 05 separates trigger timing and limit refusals. 06 distinguishes shared start speed from the PT target. |
+| A12 | 07 tests stop recovery at expiry. 10 reviews moving link loss offline. |
+| A17 | 12 proves cleanup before live soak and checks K1 and K2 workloads separately. |
+
 ## Status
 
 These states track the new assignments. Existing evidence stays credited
@@ -38,9 +54,9 @@ dated report link and remaining limits as each stage runs.
 
 | Stage | State | Expected result |
 | --- | --- | --- |
-| 01 | Pending | Source and coverage baseline |
-| 02 | Pending | Failure reproductions and refusal rules |
-| 03 | Pending | Timing and action outcomes |
+| 01 | Pending | Validated map, companion table and matrix |
+| 02 | Pending | Failure reproductions, pair evidence and refusal rules |
+| 03 | Pending | Timing, action outcomes and counter clear |
 | 04 | Pending | Mode, offset and start coverage |
 | 05 | Pending | Effect and precedence by terminal |
 | 06 | Pending | PT record and trigger evidence |
@@ -49,7 +65,7 @@ dated report link and remaining limits as each stage runs.
 | 09 | Pending | Route, durability and refusal matrix |
 | 10 | Pending | Protocol and reference adapter limits |
 | 11 | Pending | Per-address outcomes and broadcast decision |
-| 12 | Pending | Image-specific qualification report |
+| 12 | Pending | Image-specific qualification and workload results |
 
 ## How to read old records
 

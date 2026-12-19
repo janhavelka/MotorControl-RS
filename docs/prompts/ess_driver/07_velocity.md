@@ -26,7 +26,8 @@ already maps each ramp independently.
 
 ## Files and interfaces
 
-Inspect `Velocity.cpp`, `Segments.cpp`, `InputStartApp.h`, `VelocityLimitsApp.h`,
+Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`,
+`VelocityLimitsApp.h`, `ProbeApp.cpp`, `RtuBusOwner.cpp`,
 `velocity_test.cpp`, `velocity_app_test.cpp`, `input_start_app_test.cpp`,
 `bench_velocity.py` and `bench_input_starts.py`.
 
@@ -42,10 +43,25 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `InputStartApp.h`, `VelocityLimitsApp.h`
 3. Examine the measured velocity cells by sign, speed, duration, subdivision,
    ramp and stop. Keep one-shot opt-in and defaults until evidence justifies
    a table change. The camera aliased at 3000 rpm.
+4. Trace JOG setup and exact velocity restoration for a firmware caller.
+   Check the prior velocity read and its binding. The example writes
+   `0x001D/3` by FC10 and checks all three words by FC03 after
+   acknowledgement. Neither operation writes `0x0027`. Compare the
+   installed API with that procedure. `prepareVelocity` includes a start.
+   Add a typed operation only for a demonstrated gap. Keep snapshots,
+   peer isolation and trigger control in the owner.
+5. Serial duration starts at admission and includes setup. The caller must
+   service the stop. Extend [the late-poll test](../../../test/velocity_app_test.cpp#L616-L658)
+   for [wb18 F2](../../backlog.md#L1118-L1119) offline. For normal and direct
+   stops, make recovery ready 1 µs before, exactly at and 1 µs after its
+   deadline. Hold other conditions valid. Distinguish the recovery deadline
+   from `stopDueUs` and the overall operation deadline.
 
 ## Bench procedure
 
-Use `velocity-jog-pv` J1/J2/J3n and PV1/PV4 as controls. Run PV6 alone.
+Use `velocity-jog-pv` J1/J2/J3n and PV1/PV4 as controls. Retain
+[PV3n](../../reports/2026-12-10_wired_bench_21_signed_records.md#L179)
+as a negative-speed edge control. Run PV6 alone.
 Compare a fresh control with a previous positive or negative limit stop,
 an idle limit press, both directions, JOG and speed input as admissible.
 Track the first attempted start per drive without automatic repetition.
@@ -56,16 +72,24 @@ check the stop and restored words.
 ## Error cases and negative tests
 
 Exercise sign inversion, stale arm data, ambiguous first edge, failed trigger
-after possible ON, no start, missed stop and late speed samples. A measured
-dead-man case cannot justify an unguarded mixed-mode start.
+after possible ON, no start, missed stop and late speed samples.
+Mixed PT/PV needs edge mode (function pp. 29, 75). The edge route requires
+a different dead-man layout. Keep PV5 refused before TX or ON in both
+modes. Reuse the [existing tests](../../../test/input_start_app_test.cpp#L1668-L1678).
+For JOG setup and restore, check wrong binding, readback mismatch and lost
+reply. Require a fresh checked read after unknown execution before reuse.
 
 ## Verify and exit
 
 **Checks.** Run velocity, input-start, group and harness tests. Verify both
 effective ramp words, end reason and restored state.
 
-**Acceptance.** Each transition has a result or specific evidence limit.
-No hidden second pulse, tolerance change or inferred first-start success.
+**Acceptance.** Show setup and restoration without a start. In F2 only
+recovery before expiry permits the unsent stop to proceed once. If recovery
+expires, verify no stop TX and retained `needsStop`. Preserve the poll failure,
+stop execution and observation separately. No replay. Each transition has
+a result or specific evidence limit. No hidden second pulse, tolerance
+change or inferred first-start success.
 
 **Blockers.** Internal command position at A11e and some overlapping inputs
 remain unavailable. Retain the FAIL or exclusion as applicable.

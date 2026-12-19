@@ -11,8 +11,9 @@ or infer physical torque from register percentages.
 ## Read and audit
 
 Check ESS appendix pp. 69–70, 73 and 77–79 against [control](../../ess_control_settings.md),
-[driver settings](../../ess_driver_settings.md), [tuning](../../ess_tuning.md)
-and [encoder units](../../reference/06_encoder_units.md).
+[driver settings](../../ess_driver_settings.md), [tuning](../../ess_tuning.md),
+[encoder units](../../reference/06_encoder_units.md) and
+[position start speed](../../ess_position.md#native-position-start-speed-setting).
 
 ### Primary evidence to recheck
 
@@ -26,7 +27,8 @@ caused hunting at encoder resolution 2000. Preserve that failure and refusal.
 
 Trace `ControlSettings.cpp`, `DriverSettings.cpp`, `Tuning.cpp`,
 `SettingCandidatesApp.h`, `control_settings_test.cpp`, `driver_app_test.cpp`,
-`tuning_app_test.cpp` and `scripts/bench_tuning.py`.
+`tuning_app_test.cpp`, `position_start_speed_app_test.cpp` and
+`scripts/bench_tuning.py`.
 
 ## Implement
 
@@ -36,11 +38,22 @@ Trace `ControlSettings.cpp`, `DriverSettings.cpp`, `Tuning.cpp`,
    changing algorithm until the target-mode current tuple is qualified.
 2. Identify missing evidence for effective current, percentage denominator,
    lock behavior, input filter, deviation threshold, current-loop and LA gains.
-   Keep the input filter starting-value policy explicit. Do not treat
-   readback or a null result on a free shaft as proof of tuning effect.
+   The example accepts a measured filter candidate even from a stored value
+   outside the set. Keep [F9](../../backlog.md#L975-L988) open for the owner's
+   decision. Readback or a null result on a free shaft cannot prove an effect.
 3. Check D7 exact restoration from a pinned, drive-specific read. A successful
    verified update changes the comparison baseline. Require the original
    source operation ID for an exact restore outside normal candidates.
+   The [pinned source](../../../test/control_settings_test.cpp#L374-L405)
+   can predate a binding generation change. Check drive, group, words and
+   timing. Apply freshness to current admission facts, including the latest
+   prior read. Age alone does not invalidate the pin.
+4. Assess scaling, activation timing and persistence of ordinary position
+   start speed `0x0020` (function p. 70) separately from shared PT/PV start
+   speeds `0x0130–0x013F`. Check loss of move readiness after a possible
+   write. Require renewed qualification of the start-speed relation before
+   the next position move. Restore the word through its own setter.
+   Profile restoration covers only `0x0021/5`.
 
 ## Bench procedure
 
@@ -62,7 +75,9 @@ reply invalidates reuse until explicit recovery and fresh evidence.
 suites. Verify the catalogue generator if the source ledger changes.
 
 **Acceptance.** Distinguish every accepted write, restored value and observed
-physical effect. Unknown algorithm and collision values stay raw.
+physical effect. For `0x0020` give evidence or a specific gap for scaling,
+activation and persistence. Matching readback establishes the stored word
+only. Unknown algorithm and collision values stay raw.
 
 **Blockers.** Vendor definitions, loaded current and collision effects are
 deferred. No speculative field aliases or unrestricted writes.
