@@ -58,6 +58,59 @@ class PlanTest(unittest.TestCase):
             with self.assertRaises(probe.BenchError):
                 starts.pin_interrupt_profile(live, plan)
 
+    def test_unsettled_cleanup_keeps_selection_through_ending_reads(self):
+        from unittest.mock import Mock, patch
+        run = scenarios._Run(dict(cases=[], drives=[dict(address=4, required_enabled=True)]), Mock())
+        run.original = 1
+        stage = {"drive": 4, "write": {"command": "motion-profile-stage"}}
+        plan = dict(steps=[stage], admissible=True)
+        pin = dict(address=4, pending=True, words=[30, 100, 100, 60, 0, 5000])
+        self.assertEqual(scenarios._interrupt_cleanup(run, plan, pin)["steps"], [])
+        target = run.fields[(4, "profile.target", None)]
+        self.assertTrue(target["uncertain"])
+        self.assertIsNone(target["ending"])
+        console = Mock(synchronized=True)
+        console.command.return_value = {"ok": False}
+        with patch.object(starts.records, "outputs_off", return_value={"outputs_off": True, "view": {}}), \
+                patch.object(starts.records, "use_drive") as select:
+            scenarios._finish(console, run, 5)
+            select.assert_not_called()
+        self.assertEqual([c.args[0] for c in console.command.call_args_list], ["read-state", "io"])
+        self.assertFalse(run.drives[0]["stopped"])
+        pin["pending"] = False
+        scenarios._interrupt_cleanup(run, plan, pin)
+        self.assertEqual(target["ending"], [0, 5000])
+        self.assertTrue(target["restored"])
+        self.assertFalse(run.hold_selection)
+
+    def test_interrupted_trial_abort_cleanup(self):
+        from unittest.mock import Mock, patch
+        live = Mock(timeout=5)
+        live.console.synchronized = True
+        live.checked.return_value = {"outcome": "unknown"}
+        with patch.object(starts, "restore_interrupt_profile") as restore, \
+                patch.object(probe, "observe_stopped") as observe:
+            with self.assertRaises(probe.BenchError):
+                starts.settle_interrupt(live, {}, {})
+            live.checked.assert_called_once_with("stop", stop_policy="fast", address=4)
+            restore.assert_not_called()
+            live.checked.return_value = {"outcome": "observed"}
+            observe.side_effect = probe.BenchError("running")
+            with self.assertRaises(probe.BenchError):
+                starts.settle_interrupt(live, {}, {})
+            restore.assert_not_called()
+            observe.side_effect = None
+            with patch.object(starts.stops, "sample", return_value={"position_words": [0, 7]}):
+                starts.settle_interrupt(live, {}, {})
+            observe.assert_called_with(live.console, address=4, timeout_s=5, stable=True)
+            restore.assert_called_once_with(live, {})
+
+    def test_interrupt_admission_alone_never_proves_effect(self):
+        detail = {"runs": 1, "trials": [{"interrupt_accepted": True}]}
+        for case in ("I1", "I3", "I4"):
+            for verdict, _ in starts.case_verdicts(case, detail, None).values():
+                self.assertNotEqual(verdict, "PASS")
+
     def test_case_shape(self):
         case = starts.CASES["E1S"]
         self.assertEqual(case["kind"], "enable-wait")

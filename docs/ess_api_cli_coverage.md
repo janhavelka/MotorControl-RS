@@ -224,6 +224,11 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+[Stage 02](reports/2026-12-20_ess_02.md) updates the same inputs to
+1,685 keys per image. It separates signed endpoints, dynamic stops,
+interrupt frame counts, arrival edges and pair-only restoration.
+Only Arduino has new trials. Keep the original stage 01 counts as history.
+
 The [stage 01 report](reports/2026-12-20_ess_01.md) links both release
 plans, maps, companions, source extracts, results and exact commands. The
 [reviewed crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) in the

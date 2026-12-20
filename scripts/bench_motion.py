@@ -106,7 +106,7 @@ def phase_plan(phase, address=None, comparison=None):
         steps[phase][3] = 'move %s %s steps native 60 configured 1' % (form, target)
         common.insert(0, 'verify COM13, identity, all three idle with baseline inputs and outputs off')
         common.append('P0 = two matching stopped signed order-0 positions, profile [30,100,100,60,0,5000]')
-        settling.append('confirm the same position again after 50 ms with RUNNING clear and zero speed')
+        settling.append('within those ten reads require consecutive zeros at the same position with RUNNING clear')
     plan = common + steps[phase] + settling + cleanup + restoration + ['stats', 'load', 'drv', 'memory', 'host']
     if address is None:
         return plan
@@ -256,14 +256,9 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
             retain_command('read-state', dict(address=address), result)
             state_blocks(result, False)
         try:
-            result = observe_stopped(console, address=address, timeout_s=5, on_sample=sample)
+            result = observe_stopped(console, address=address, timeout_s=5, on_sample=sample,
+                                     stable=comparison is not None)
             standing = state_blocks(result)
-            if comparison:
-                console.sleep(.05)
-                later = state()
-                if signed_position(standing) != signed_position(later):
-                    raise BenchError('position changed after zero speed')
-                standing = later
             return standing
         except BaseException:
             settlement_failed = True

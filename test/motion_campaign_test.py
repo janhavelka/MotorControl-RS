@@ -92,6 +92,20 @@ class FakeConsole:
 
 
 class FunctionalCampaignTest(unittest.TestCase):
+    def test_fast_negative_speed_rebounds_after_first_zero(self):
+        console = FakeConsole(speeds=(0, 65526, 0, 0), raw_position=176489)
+        samples = []
+        with patch.object(console, 'sleep'):
+            campaign.observe_stopped(console, address=1, timeout_s=5, stable=True,
+                                     on_sample=samples.append)
+        self.assertEqual(len(samples), 4)
+        for args in (dict(speeds=[0, 65526] * 5), dict(states=[True] * 10)):
+            stuck = FakeConsole(**args)
+            with patch.object(stuck, 'sleep'), self.assertRaises(campaign.BenchError):
+                campaign.observe_stopped(stuck, address=1, timeout_s=5, stable=True)
+            self.assertEqual(len(stuck.commands('read-state')), 10)
+            self.assertFalse(stuck.commands('stop'))
+
     def test_comparison_signed_baseline_and_restoration(self):
         class Fixture(FakeConsole):
             def command(self, name, **kwargs):

@@ -713,6 +713,9 @@ def _folder_arguments(parser, args):
     if args.scenario in bench_starts.FAMILIES:
         family = bench_starts.FAMILIES[args.scenario]
         allowed = [c for c, case in bench_starts.CASES.items() if case['family'] == family]
+        if args.leave_profile and any(bench_starts.CASES.get(c, {}).get('kind') == 'interrupt'
+                                      for c in args.cases or []):
+            parser.error('position interrupt requires profile restoration before the next selection')
         if not args.cases or any(c not in allowed for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('%s needs --cases from %s' % (args.scenario, ', '.join(allowed)))
         if args.image_level is None or int(args.image_level) < 8:
@@ -1023,6 +1026,7 @@ class _Run:
         self.outputs_off = False
         self.deviations = []
         self.original = None
+        self.hold_selection = False
 
     def verdict(self, cid, level, verdict, reason=None, evidence=()):
         case = self.cases[cid]
@@ -1081,7 +1085,7 @@ def _finish(console, run, timeout):
         run.drives.append({'address': address, 'stopped': s['ok'] and s['running'] is False and s['raw_speed'] == 0,
                            'alarm': bool(s['raw_alarm']) or s['alarm_flag'] is not False, 'enabled': s['enabled'],
                            'required_enabled': drive['required_enabled']})
-    if run.original is not None:
+    if run.original is not None and not run.hold_selection:
         records.use_drive(console, run.original, timeout_s=timeout)
     run.folder.write_json('ending_reads.json', ending)
 
@@ -3375,7 +3379,7 @@ def _starts_plan(args, baseline, facts):
                 'arm trigger ID mosfet1 W; arm inspect and bench views until done; disarm/release; read state',
                 'unarmed pulses: bench_records.bench_on with the named start, running or session member (D14 interlock)',
                 'interrupt trials: move relative|absolute, read state, position interrupt ORIGINAL at the delay, read '
-                'state to rest and 2 s after, stop fast (settles the possible-motion interlock)',
+                'state to rest and 2 s after, stop fast, two stable zeros, restore pinned 0021/5 before next trial',
                 'restoration: stop fast on 1, 2, 4, group clear, plan steps (X0 7 -> baseline first, X3, Y0, 0x0050, '
                 'velocity restore, profile stage unless left)']
     bounds = {'moves_max_steps': bench_starts.MAX_STEPS, 'speed_rpm': bench_starts.FINITE_RPM, 'velocity_rpm': 30,
@@ -3390,6 +3394,21 @@ def _starts_plan(args, baseline, facts):
                 'read back': 'the restoration of every written field, each read back (result.json restoration)'}
     levels = sorted({lv for c in cases for lv in bench_starts.CASES[c]['levels']})
     return write_list, plan, cases_out, commands, bounds, {lv: expected[lv] for lv in levels}
+
+
+def _interrupt_cleanup(run, plan, pin):
+    """Report the per-trial restore. Never stage again from the outer cleanup."""
+    if pin and 'pending' in pin:
+        run.hold_selection = pin['pending']
+        verified = not run.hold_selection
+        for key in bench_starts.stops.PROFILE_KEYS:
+            field = {'drive': pin['address'], 'key': key, 'read': 'motion-profile'}
+            original = records.field_value(field, pin['words'])
+            run.field(field, baseline=original, ending=original if verified else None,
+                      restored=verified, uncertain=not verified,
+                      reason=None if verified else 'interrupt cleanup incomplete',
+                      restoration=pin.get('restore'))
+    return dict(plan, steps=[step for step in plan['steps'] if not records.stage_step(step)])
 
 
 def _input_starts(console, args, record, run, baseline):
@@ -3434,11 +3453,16 @@ def _input_starts(console, args, record, run, baseline):
                 detail['cases'].setdefault(cid, {})['error'] = str(caught)
                 break
     finally:
+        pin = live.snapshots.get('interrupt')
+        if (pin and pin.get('pending')) or all(bench_starts.CASES[c]['kind'] == 'interrupt' for c in args.cases):
+            plan = _interrupt_cleanup(run, plan, pin)
         if console.synchronized:
             try:
                 records.outputs_off(console, timeout_s=timeout)
                 if live.group:
                     console.command('group-clear', timeout_s=timeout)
+                if run.hold_selection:
+                    raise probe.BenchError('interrupt cleanup incomplete; no replay or drive selection')
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)

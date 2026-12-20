@@ -7,6 +7,7 @@ No report makes its recorded bench state a fresh observation.
 
 | Record | Current significance |
 | --- | --- |
+| [ESS driver 02](2026-12-20_ess_02.md) | Normal and fast stops, signed endpoints and I1–I4 on Arduino 1.2.0. Repeated standstill, one recovered cleanup failure, exact misses and incomplete interrupt traces. |
 | [ESS driver 01](2026-12-20_ess_01.md) | Offline inventory and separate Arduino and ESP-IDF 1.2.0 matrices. Includes open procedures, refusal limits and the earlier trial index. |
 | [1.2.0 verification](2026-12-16_release_1.2.0.md) | Release commit and annotated tag passed all four CI jobs. Arduino and ESP-IDF regression on drives 1, 2 and 4. Arduino restored, 573/573 baseline fields equal. |
 | [Velocity acceleration ramp](2026-12-16_acceleration_ramp_bench.md) | Image `ce946be`. Drive 2: three ACCELERATION runs staged and read back [30, 250, 500], [-60, 600, 857] and [30, 250, 500] (deg/s2); drive-reported ramp fits 0.25, 0.59 and 0.23 s; EXACT and missing-fact refusals sent nothing. `driver set` without a read refused `settings_stale`. `quick` PASS on 1, 2, 4; ending 573/573 equal |

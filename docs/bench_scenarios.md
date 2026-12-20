@@ -383,7 +383,12 @@ firmware pins that read, later reads rotate through seven slots, and a later
 folder scenarios on `scripts/bench_input_starts.py`, each taking `--cases` in
 order and `--image-level 08` or later: `input-start-single` (A1-A11, drive 4),
 `input-start-shared` (B1-B3, drives 1, 2, 4 as one group) and
-`position-interrupt` (I1-I4). `--repetitions` overrides the case runs (pilots);
+`position-interrupt` (I1–I4 and controls I3K, I3N and I1R). Interrupt
+trials require the baseline drive 4 profile and restore it before the next
+trial. Use separate folders with 64 MiB and 200000 records. Passive raw
+capture can have gaps. Treat a partial count as a lower bound. See
+[stage 02](reports/2026-12-20_ess_02.md) for run commands and limits.
+`--repetitions` overrides the case runs (pilots). For other cases,
 `--leave-profile` keeps the `0x0021/5` words changed in RAM for a later run of
 the same controller session (a profile stage revokes group members' start-speed
 relation until the controller restarts). Pass `--evidence-mib 64`: three-member

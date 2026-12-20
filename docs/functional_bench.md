@@ -1,5 +1,16 @@
 # Short unattended motion checks
 
+For the [stage 02 fixture](reports/2026-12-20_ess_02.md), use
+`scripts/bench_motion.py --address 1 --phase forward --comparison relative-positive`
+with `--port COM13`, the deployed `--firmware` artifact and a new `--out`
+prefix. Inspect `--plan-only` first. The comparison accepts relative or
+absolute and positive or negative. Forward requests 100 signed steps.
+Phases `stop-normal` and `stop-fast` request 250 and interrupt on RUNNING.
+Compare settled endpoint error separately from the command outcome.
+Require consecutive non-running zero speeds at the same position within
+ten reads. If settlement fails, retain the original snapshot and establish
+standstill before any separate restoration.
+
 Supported operations use the regular library API and ordinary firmware. There is
 no separate motor execution path or analyzer admission flag. Runtime debug
 mode groups raw/decoded observation around those same operations.

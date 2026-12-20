@@ -52,6 +52,11 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
+On 20 December 2026 [ESS driver 02](reports/2026-12-20_ess_02.md)
+ended on the same Arduino 1.2.0 image. No reset, save or relay operation.
+All 573 fields matched. Drives 1, 2 and 4 were enabled, stopped, alarm-free
+at 115200 8N1 with baseline I/O. Outputs off and COM13 closed.
+
 On 16 December 2026 the [1.2.0 regression](reports/2026-12-16_release_1.2.0.md)
 ended on Arduino `bench_s3_load_timer` from `8320447` (SHA-256
 `AF272F9F…92F8482D`). Drives 1, 2 and 4 at 115200 8N1 were stopped,

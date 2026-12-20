@@ -239,6 +239,12 @@ it does not stage parameters or observe the result. Raw builders remain API-only
 Ordinary CLI moves use `prepareMove*`; the restricted `position interrupt`
 route below uses native intent with an independently retained original witness.
 
+For an ordinary `USE_STORED` request, qualify the exact stored values
+independently. The interrupt-only binding checks below do not run on an
+ordinary start. The [signed endpoint and interruption checks](reports/2026-12-20_ess_02.md)
+show why to record observed error separately. A one-count miss remains
+a miss even when the drive reports arrival.
+
 ## Candidate profile staging
 
 `submitProfileCandidate`, `copyProfileCandidate` and `releaseProfileCandidate`

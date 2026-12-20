@@ -21,6 +21,13 @@ Stages 02 and 11 own repeated stop evidence and group freshness. Stage 04
 owns collision methods and offset forms, 08 earlier collision access and
 09 the seven raw switch bits. No hardware status changed with the audit.
 
+[Stage 02](reports/2026-12-20_ess_02.md) exercised signed normal and fast
+stops on 1. One zero followed by −10 failed cleanup. A separate verified
+restore and a bounded consecutive-sample check followed. Keep the failed
+trial, one-count misses and I3K changes. N05 still needs complete traffic,
+a fresh end witness, staging isolation and independent replacement
+attribution. Do not infer completion from an ACK or a common arrival edge.
+
 ## Open engineering choices
 
 The options below describe possible behavior. Today's API and qualification
@@ -496,8 +503,11 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   treats an unconfirmed pair write as unknown and never replays it.
 - [ ] Minor pair items from [standalone 04](reports/2026-11-30_standalone_04_paired_values.md#open-items):
   no deliberate asymmetric order witness for `0x0024/25`; no dedicated pair
-  restore route or application failed-restore test; at order 1 the standalone
-  stage refuses `invalid` instead of `unsupported`.
+  restore route or application failed-restore test. Stage 02 needs the
+  same no-start window both ways before injecting a mismatch or lost ACK.
+- [x] [D22 refusal audit](reports/2026-12-20_ess_02.md). The candidate
+  console returns `unsupported`. The C++ wrapper reports INVALID_CONFIG
+  with detail UNSUPPORTED. Neither transmits.
 - [x] W0b stored-target sign witness. Not run in the 5 December owner session
   (fixture change). [Wired bench 21](archive/prompts/ess_wired_bench/21_signed_stored_records.md)
   gave X3 to a dead-man stop with the `pt2-deadman` layout (RAM assignments).

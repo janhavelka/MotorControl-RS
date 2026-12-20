@@ -111,7 +111,9 @@ Measured on drives 1, 2 and 4 (model `0x4EEA`, firmware `0x0029`) on
   after a save and restart is unmeasured (prompt 17). Every typed pair write
   refuses order 1 before TX in the library: moves, native position commands,
   `buildWritePositionProfile`, the home offset, limits and stored targets.
-  Reads still decode either order; order-1 reads are not witnessed.
+  [Owner session 2](reports/2026-12-05_owner_session_2.md) observed a
+  position word swap after restart. That read does not qualify target
+  interpretation, offset handling or typed writes at order 1.
 
 ### Measured on wired bench 13
 
@@ -240,6 +242,14 @@ motor-compatibility claim accompanies this review.
 
 ## Qualification and further experiments
 
+[Stage 02](reports/2026-12-20_ess_02.md) found no admitted parameter-only
+owner route for the active pair in both directions. Selective move setup
+leads to a start. The no-start profile stage and restore use five words.
+Keep pair-only readback, restoration, mismatch and lost restore ACK tests
+open. For the latter, require unknown execution and no automatic replay.
+Order 1 candidate staging returns `unsupported` on the console and
+`INVALID_CONFIG` with `UNSUPPORTED` detail through submitProfileCandidate.
+
 The [repeat-motion comparison](archive/reports/2026-10-05_repeat_motion_timing.md)
 records a successful `0x0024/2` selective-update case. That does not qualify the
 other paired-write families, negative encoding or atomicity. Wired bench 10
@@ -250,8 +260,8 @@ each), read them decoded and restored [0,0], ran home 35 with auxiliary 6 and
 offsets +500 and -500 to the offset, and saw `driver experiment` refused
 `unsupported` before TX. Wired bench 11 admitted soft-limit enable, wired
 bench 12 the auxiliary choices of the moving methods and wired bench 13 W0a
-the stored-target word order. Still open: order 1 after a save and restart
-(prompt 17). Negative stored targets were measured in wired bench 21. An analyzer is not an admission
+the stored-target word order. Order-1 write interpretation after restart
+remains open. Negative stored targets were measured in wired bench 21. An analyzer is not an admission
 requirement. A separate parameter-only experiment may examine the already
 reviewed `0x0024/2` parameter on the
 identified firmware, with exclusive bus ownership, checked software TX/RX/DE timing

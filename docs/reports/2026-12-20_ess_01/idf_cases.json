@@ -7724,28 +7724,28 @@
    "exclusion": "Q05 creep at subdivision 51200. Need independent command position during RUNNING and after direct stop"
   },
   "normal_stop:MOTION_COMMAND#relative-positive": {
-   "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison relative-positive"
   },
   "normal_stop:MOTION_COMMAND#relative-negative": {
-   "exclusion": "Need bounded relative-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison relative-negative"
   },
   "normal_stop:MOTION_COMMAND#absolute-positive": {
-   "exclusion": "Need bounded absolute-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison absolute-positive"
   },
   "normal_stop:MOTION_COMMAND#absolute-negative": {
-   "exclusion": "Need bounded absolute-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison absolute-negative"
   },
   "direct_stop:MOTION_COMMAND#relative-positive": {
-   "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison relative-positive"
   },
   "direct_stop:MOTION_COMMAND#relative-negative": {
-   "exclusion": "Need bounded relative-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison relative-negative"
   },
   "direct_stop:MOTION_COMMAND#absolute-positive": {
-   "exclusion": "Need bounded absolute-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison absolute-positive"
   },
   "direct_stop:MOTION_COMMAND#absolute-negative": {
-   "exclusion": "Need bounded absolute-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison absolute-negative"
   },
   "release:motor-release#alarm5-silence": {
    "exclusion": "Need timed comparison and fresh reference after alarm5-silence"
@@ -9195,6 +9195,36 @@
   },
   "move_relative:group move relative#B08v-idle-ack-d4": {
    "case": "B08v"
+  },
+  "move_relative:MOTION_COMMAND#relative-positive": {
+   "case": "forward --comparison relative-positive"
+  },
+  "move_relative:MOTION_COMMAND#relative-negative": {
+   "case": "forward --comparison relative-negative"
+  },
+  "move_absolute:MOTION_COMMAND#absolute-positive": {
+   "case": "forward --comparison absolute-positive"
+  },
+  "move_absolute:MOTION_COMMAND#absolute-negative": {
+   "case": "forward --comparison absolute-negative"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3-sent": {
+   "case": "position-interrupt I3"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3K-sent": {
+   "case": "position-interrupt I3K"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3N-sent": {
+   "case": "position-interrupt I3N"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped": {
+   "case": "position-interrupt I4"
+  },
+  "finite_position_staging:POSITION_PULSES#pair-readback": {
+   "exclusion": "Need no-start 0024/2 write and two-word readback"
+  },
+  "finite_position_staging:POSITION_PULSES#pair-restore": {
+   "exclusion": "Need same-window pinned restore and two-word readback"
   }
  },
  "record_files": {

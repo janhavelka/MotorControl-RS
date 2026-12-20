@@ -1,5 +1,12 @@
 # ESS bounded actions and priority stop
 
+After the ACK, stop polls `0x0006/2` for alarm and RUNNING. An observed
+stop does not sample speed or position. Before renewing a reference, use
+fresh state reads and check for repeated zero speed at the same position.
+A later nonzero sample breaks the sequence even if the first speed was zero.
+Retain uncertainty about the interrupted move. See the [signed stop
+comparisons](reports/2026-12-20_ess_02.md).
+
 The regular API follows a fully transmitted, valid, timely FC06 frame with
 read-only observations even when the caller cannot confirm its source. That
 case retains UNKNOWN execution. The ordinary board uses its declared combined

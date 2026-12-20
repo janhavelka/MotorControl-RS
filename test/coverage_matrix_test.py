@@ -373,8 +373,24 @@ class ReviewedImages(unittest.TestCase):
             if image == "idf":
                 self.assertEqual({item["case"] for item in self.companion.values()}, {"B12"})
             else:
-                self.assertEqual({item["case"] for item in self.companion.values()},
-                                 {"B%02d" % i for i in range(1, 12) if i != 8} | {"B08v", "M2", "M3"})
+                release = {"B%02d" % i for i in range(1, 12) if i != 8} | {"B08v", "M2", "M3"}
+                interrupts = {"position-interrupt " + c for c in ("I1", "I2", "I3", "I4", "I1R", "I3K", "I3N")}
+                comparisons = {f"{phase} --comparison {form}-{sign}"
+                               for phase in ("forward", "stop-normal", "stop-fast")
+                               for form in ("relative", "absolute") for sign in ("positive", "negative")}
+                for prefix, cases in (("s02-", interrupts | comparisons), ("", release)):
+                    self.assertEqual({item["case"] for name, item in self.companion.items()
+                                      if name.startswith("s02-") == bool(prefix)}, cases)
+                self.assertEqual(self.companion["s02-stopfast_relativenegative"]["verdict"], "FAIL")
+                self.assertEqual(self.companion["s02-repeat_stopfast_relativenegative"]["verdict"], "PASS")
+                self.assertEqual(self.companion["s02-I3K-4"]["verdict"], "FAIL")
+                self.assertEqual(self.companion["s02-I3K-4-sent"]["verdict"], "PASS")
+                self.assertEqual(self.companion["s02-I3N-1-sent"]["verdict"], "INDETERMINATE")
+                self.assertEqual(self.companion["s02-I4-7"]["verdict"], "FAIL")
+                self.assertEqual(self.companion["s02-I4-7-edge"]["verdict"], "PASS")
+            for suffix in ("pair-readback", "pair-restore"):
+                key = "finite_position_staging:POSITION_PULSES#" + suffix
+                self.assertIn("exclusion", self.cases["variants"][key])
             summary = matrix.operations(rows)
             saved = matrix.load(self.root / (image + "_matrix.json"))
             self.assertEqual(saved, dict(rows=rows, operations=summary, problems=[]))

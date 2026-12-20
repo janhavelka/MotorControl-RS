@@ -1,0 +1,1415 @@
+{
+ "s02-end_forward_relativenegative": {
+  "source": "build/bench/2026-12-20_wb02_end_forward_relativenegative/trial.json",
+  "observed": "Move 6543 from 176569 toward 176469. RUNNING then arrival. Endpoint error -1. Fresh state from 6544, RUNNING clear, speeds [0, 0, 0, 0], positions [176468, 176468, 176468, 176468]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "move_relative:MOTION_COMMAND#relative-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "forward --comparison relative-negative",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Observed arrival but missed the exact target by one increment."
+  }
+ },
+ "s02-forward_absolutenegative": {
+  "source": "build/bench/2026-12-20_wb02_forward_absolutenegative/trial.json",
+  "observed": "Move 694 from 176586 toward 176486. RUNNING then arrival. Endpoint error -1. Fresh state from 695, RUNNING clear, speeds [0, 0, 0, 0], positions [176485, 176485, 176485, 176485]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "move_absolute:MOTION_COMMAND#absolute-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "forward --comparison absolute-negative",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Observed arrival but missed the exact target by one increment."
+  }
+ },
+ "s02-forward_absolutepositive": {
+  "source": "build/bench/2026-12-20_wb02_forward_absolutepositive/trial.json",
+  "observed": "Move 477 from 176486 toward 176586. RUNNING then arrival. Endpoint error 0. Fresh state from 478, RUNNING clear, speeds [0, 0, 0, 0], positions [176586, 176586, 176586, 176586]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "move_absolute:MOTION_COMMAND#absolute-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "forward --comparison absolute-positive",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-forward_relativenegative": {
+  "source": "build/bench/2026-12-20_wb02_forward_relativenegative/trial.json",
+  "observed": "Move 453 from 176587 toward 176487. RUNNING then arrival. Endpoint error -1. Fresh state from 454, RUNNING clear, speeds [0, 0, 0, 0], positions [176486, 176486, 176486, 176486]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "move_relative:MOTION_COMMAND#relative-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "forward --comparison relative-negative",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Observed arrival but missed the exact target by one increment."
+  }
+ },
+ "s02-forward_relativepositive": {
+  "source": "build/bench/2026-12-20_wb02_forward_relativepositive/trial.json",
+  "observed": "Move 429 from 176487 toward 176587. RUNNING then arrival. Endpoint error 0. Fresh state from 430, RUNNING clear, speeds [0, 0, 0, 0], positions [176587, 176587, 176587, 176587]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "move_relative:MOTION_COMMAND#relative-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "forward --comparison relative-positive",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-regression_forward_relativepositive": {
+  "source": "build/bench/2026-12-20_wb02_regression_forward_relativepositive/trial.json",
+  "observed": "Move 957 from 176469 toward 176569. RUNNING then arrival. Endpoint error 0. Fresh state from 958, RUNNING clear, speeds [0, 0, 0, 0], positions [176569, 176569, 176569, 176569]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "move_relative:MOTION_COMMAND#relative-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "forward --comparison relative-positive",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-repeat_stopfast_relativenegative": {
+  "source": "build/bench/2026-12-20_wb02_repeat_stopfast_relativenegative/trial.json",
+  "observed": "Move 879 from 176489 toward 176239. RUNNING then stop 882 01060027020038A1 polls 1 motion 0, move cancelled. Fresh state from 883, RUNNING clear, speeds [-10, -10, 0, 0], positions [176471, 176471, 176471, 176471]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "direct_stop:MOTION_COMMAND#relative-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-fast --comparison relative-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopfast_absolutenegative": {
+  "source": "build/bench/2026-12-20_wb02_stopfast_absolutenegative/trial.json",
+  "observed": "Move 931 from 176485 toward 176235. RUNNING then stop 934 01060027020038A1 polls 1 motion 0, move cancelled. Fresh state from 935, RUNNING clear, speeds [-4, -5, 0, 0], positions [176469, 176469, 176469, 176469]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "direct_stop:MOTION_COMMAND#absolute-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-fast --comparison absolute-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopfast_absolutepositive": {
+  "source": "build/bench/2026-12-20_wb02_stopfast_absolutepositive/trial.json",
+  "observed": "Move 905 from 176471 toward 176721. RUNNING then stop 908 01060027020038A1 polls 1 motion 0, move cancelled. Fresh state from 909, RUNNING clear, speeds [3, 5, 0, 0], positions [176485, 176485, 176485, 176485]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "direct_stop:MOTION_COMMAND#absolute-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-fast --comparison absolute-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopfast_relativenegative": {
+  "source": "build/bench/2026-12-20_wb02_stopfast_relativenegative/trial.json",
+  "observed": "Move 845 from 176506 toward 176256. RUNNING then stop 848 01060027020038A1 polls 1 motion 0, move cancelled. Fresh state from 849, RUNNING clear, speeds [0, -10], positions [176489, 176489]. Cleanup unknown.",
+  "result": {
+   "keys": [
+    "direct_stop:MOTION_COMMAND#relative-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-fast --comparison relative-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Second speed nonzero. Cleanup withheld. Separate recovery.json verified the pinned profile."
+  }
+ },
+ "s02-stopfast_relativepositive": {
+  "source": "build/bench/2026-12-20_wb02_stopfast_relativepositive/trial.json",
+  "observed": "Move 819 from 176486 toward 176736. RUNNING then stop 822 01060027020038A1 polls 1 motion 0, move cancelled. Fresh state from 823, RUNNING clear, speeds [8, 4, 0, 0], positions [176506, 176506, 176506, 176506]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "direct_stop:MOTION_COMMAND#relative-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-fast --comparison relative-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopnormal_absolutenegative": {
+  "source": "build/bench/2026-12-20_wb02_stopnormal_absolutenegative/trial.json",
+  "observed": "Move 794 from 176532 toward 176282. RUNNING then stop 797 0106002701003851 polls 2 motion 0, move cancelled. Fresh state from 798, RUNNING clear, speeds [-11, 0, 0], positions [176486, 176486, 176486]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "normal_stop:MOTION_COMMAND#absolute-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-normal --comparison absolute-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopnormal_absolutepositive": {
+  "source": "build/bench/2026-12-20_wb02_stopnormal_absolutepositive/trial.json",
+  "observed": "Move 769 from 176486 toward 176736. RUNNING then stop 772 0106002701003851 polls 2 motion 0, move cancelled. Fresh state from 773, RUNNING clear, speeds [23, 0, 0], positions [176532, 176532, 176532]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "normal_stop:MOTION_COMMAND#absolute-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-normal --comparison absolute-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopnormal_relativenegative": {
+  "source": "build/bench/2026-12-20_wb02_stopnormal_relativenegative/trial.json",
+  "observed": "Move 744 from 176537 toward 176287. RUNNING then stop 747 0106002701003851 polls 2 motion 0, move cancelled. Fresh state from 748, RUNNING clear, speeds [-22, 0, 0], positions [176486, 176486, 176486]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "normal_stop:MOTION_COMMAND#relative-negative"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-normal --comparison relative-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-stopnormal_relativepositive": {
+  "source": "build/bench/2026-12-20_wb02_stopnormal_relativepositive/trial.json",
+  "observed": "Move 718 from 176485 toward 176735. RUNNING then stop 721 0106002701003851 polls 2 motion 0, move cancelled. Fresh state from 722, RUNNING clear, speeds [26, 4, 0, 0], positions [176537, 176537, 176537, 176537]. Cleanup stopped_and_restored.",
+  "result": {
+   "keys": [
+    "normal_stop:MOTION_COMMAND#relative-positive"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-normal --comparison relative-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-1-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21916. Last position 22855 at RUNNING=1. Original 1457 cancelled. Replacement 1489 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21916. Last position 22855 at RUNNING=1. Original 1457 cancelled. Replacement 1489 ACK 040600270009F992, completion not observed. Final 25918, after stop 25918, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-2-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25918. Last position 24974 at RUNNING=1. Original 1594 cancelled. Replacement 1626 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-2": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25918. Last position 24974 at RUNNING=1. Original 1594 cancelled. Replacement 1626 ACK 040600270009F992, completion not observed. Final 21911, after stop 21911, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-3-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21911. Last position 22847 at RUNNING=1. Original 1732 cancelled. Replacement 1764 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-3": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21911. Last position 22847 at RUNNING=1. Original 1732 cancelled. Replacement 1764 ACK 040600270009F992, completion not observed. Final 25915, after stop 25915, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-4-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25915. Last position 24989 at RUNNING=1. Original 1869 cancelled. Replacement 1901 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-4": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25915. Last position 24989 at RUNNING=1. Original 1869 cancelled. Replacement 1901 ACK 040600270009F992, completion not observed. Final 21923, after stop 21923, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-5-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21923. Last position 22859 at RUNNING=1. Original 2007 cancelled. Replacement 2039 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-5": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21923. Last position 22859 at RUNNING=1. Original 2007 cancelled. Replacement 2039 ACK 040600270009F992, completion not observed. Final 25933, after stop 25933, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-6-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25933. Last position 24991 at RUNNING=1. Original 2145 cancelled. Replacement 2177 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-6": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25933. Last position 24991 at RUNNING=1. Original 2145 cancelled. Replacement 2177 ACK 040600270009F992, completion not observed. Final 21923, after stop 21923, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-7-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21923. Last position 22842 at RUNNING=1. Original 2283 cancelled. Replacement 2315 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-7": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21923. Last position 22842 at RUNNING=1. Original 2283 cancelled. Replacement 2315 ACK 040600270009F992, completion not observed. Final 25905, after stop 25905, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-8-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25905. Last position 24981 at RUNNING=1. Original 2420 cancelled. Replacement 2452 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-8": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25905. Last position 24981 at RUNNING=1. Original 2420 cancelled. Replacement 2452 ACK 040600270009F992, completion not observed. Final 21916, after stop 21916, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-9-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21916. Last position 22855 at RUNNING=1. Original 2557 cancelled. Replacement 2590 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-9": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative 3000 from 21916. Last position 22855 at RUNNING=1. Original 2557 cancelled. Replacement 2590 ACK 040600270009F992, completion not observed. Final 25926, after stop 25926, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-10-ack": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25926. Last position 24992 at RUNNING=1. Original 2695 cancelled. Replacement 2727 ACK 040600270009F992, completion not observed. ",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND",
+    "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION",
+    "position_interrupt_stored:position interrupt ORIGINAL_ID"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Exact stored replacement. Check original ID and ACK only",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1-10": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1/input_starts.json",
+  "observed": "relative -3000 from 25926. Last position 24992 at RUNNING=1. Original 2695 cancelled. Replacement 2727 ACK 040600270009F992, completion not observed. Final 21927, after stop 21927, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I1R-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i1r/input_starts.json",
+  "observed": "relative 3000 from 17917. Last position 18848 at RUNNING=1. Original 1217 cancelled. Replacement 1249 ACK 040600270009F992, completion not observed. Final 21916, after stop 21916, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I1R"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I1R",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I2-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i2/input_starts.json",
+  "observed": "absolute 3000 from 21927. Last position 22848 at RUNNING=1. Original 2934 cancelled. Replacement 2966 ACK 04060027000DF851, completion not observed. Final 24927, after stop 24927, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I2"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I2",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I2-2": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i2/input_starts.json",
+  "observed": "absolute -3000 from 24927. Last position 24011 at RUNNING=1. Original 3072 cancelled. Replacement 3104 ACK 04060027000DF851, completion not observed. Final 21927, after stop 21927, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I2"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I2",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I2-3": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i2/input_starts.json",
+  "observed": "absolute 3000 from 21927. Last position 22873 at RUNNING=1. Original 3210 cancelled. Replacement 3243 ACK 04060027000DF851, completion not observed. Final 24927, after stop 24927, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I2"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I2",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I2-4": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i2/input_starts.json",
+  "observed": "absolute -3000 from 24927. Last position 23985 at RUNNING=1. Original 3348 cancelled. Replacement 3380 ACK 04060027000DF851, completion not observed. Final 21927, after stop 21927, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I2"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I2",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I2-5": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i2/input_starts.json",
+  "observed": "absolute 3000 from 21927. Last position 22858 at RUNNING=1. Original 3486 cancelled. Replacement 3518 ACK 04060027000DF851, completion not observed. Final 24927, after stop 24927, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I2"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I2",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3/input_starts.json",
+  "observed": "relative 1000 from 24927. Last position 25726 at RUNNING=1. Original 3726 cancelled. Replacement 3754 ACK 040600270009F992, completion not observed. Final 26786, after stop 26786, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3-1-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3/input_starts.json",
+  "observed": "Original 3726, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3-2": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3/input_starts.json",
+  "observed": "relative -1000 from 26786. Last position 25895 at RUNNING=1. Original 3832 cancelled. Replacement 3862 ACK 040600270009F992, completion not observed. Final 24831, after stop 24831, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3-2-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3/input_starts.json",
+  "observed": "Original 3832, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3-3": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3/input_starts.json",
+  "observed": "relative 1000 from 24831. Last position 25807 at RUNNING=1. Original 3940 cancelled. Replacement 3974 ACK 040600270009F992, completion not observed. Final 26830, after stop 26830, open_race. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3-3-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3/input_starts.json",
+  "observed": "Original 3940, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3K-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "relative 1000 from 33815. Last position 34625 at RUNNING=1. Original 5633 cancelled. Replacement 5661 ACK 040600270009F992, completion not observed. Final 35690, after stop 35690, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3K",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3K-1-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "Original 5633, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3K-2": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "relative -1000 from 35690. Last position 34830 at RUNNING=1. Original 5739 cancelled. Replacement 5770 ACK 040600270009F992, completion not observed. Final 33765, after stop 33765, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3K",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3K-2-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "Original 5739, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3K-3": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "relative 1000 from 33765. Last position 34758 at RUNNING=1. Original 5848 cancelled. Replacement 5882 ACK 040600270009F992, completion not observed. Final 35764, after stop 35764, open_race. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3K",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3K-3-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "Original 5848, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3K-4": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "relative -1000 from 35764. Last position 34766 at RUNNING=0. Original 5960 observed. already_terminal. Final 34765, after stop 34765, fail. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "position-interrupt I3K",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "One increment changed after refusal with RUNNING clear."
+  }
+ },
+ "s02-I3K-4-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "Original 5960, starts seen 0, complete True.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3K-5": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "relative 1000 from 34765. Last position 35747 at RUNNING=1. Original 6073 cancelled. Replacement 6108 ACK 040600270009F992, completion not observed. Final 36764, after stop 36764, open_race. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3K",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3K-5-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "Original 6073, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I3K-6": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "relative -1000 from 36764. Last position 35766 at RUNNING=0. Original 6186 observed. already_terminal. Final 35765, after stop 35765, fail. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "position-interrupt I3K",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "One increment changed after refusal with RUNNING clear."
+  }
+ },
+ "s02-I3K-6-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3k/input_starts.json",
+  "observed": "Original 6186, starts seen 0, complete True.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3K-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3N-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3n/input_starts.json",
+  "observed": "relative 1000 from 35765. Last position 35765 at RUNNING=1. Original 6403 cancelled. Replacement 6405 ACK 040600270009F992, completion not observed. Final 37764, after stop 37764, open_race. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3N"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I3N",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I3N-1-sent": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i3n/input_starts.json",
+  "observed": "Original 6403, starts seen 1, complete False.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I3N-sent"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "position-interrupt I3N",
+   "step": "Count starts after marker only with complete traffic",
+   "drive": 4,
+   "level": "sent",
+   "firmware": "0x0029",
+   "reason": "Passive trace does not bound the full window."
+  }
+ },
+ "s02-I4-1": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "relative 3000 from 26830. Last position 27753 at RUNNING=1. Original 4154 cancelled. Replacement 4186 ACK 040600270009F992, completion not observed. Final 30814, after stop 30814, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-1-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4154, aux1 edges in us from marker [{'at_us': 3081507, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-2": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "relative -3000 from 30814. Last position 29895 at RUNNING=1. Original 4291 cancelled. Replacement 4323 ACK 040600270009F992, completion not observed. Final 26828, after stop 26828, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-2-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4291, aux1 edges in us from marker [{'at_us': 3085892, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-3": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "relative 3000 from 26828. Last position 27765 at RUNNING=1. Original 4429 cancelled. Replacement 4461 ACK 040600270009F992, completion not observed. Final 30826, after stop 30826, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-3-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4429, aux1 edges in us from marker [{'at_us': 3081834, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-4": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "relative -3000 from 30826. Last position 29896 at RUNNING=1. Original 4567 cancelled. Replacement 4599 ACK 040600270009F992, completion not observed. Final 26830, after stop 26830, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-4-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4567, aux1 edges in us from marker [{'at_us': 3085804, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-5": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "relative 3000 from 26830. Last position 27750 at RUNNING=1. Original 4705 cancelled. Replacement 4737 ACK 040600270009F992, completion not observed. Final 30813, after stop 30813, retrigger. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-5-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4705, aux1 edges in us from marker [{'at_us': 3083022, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-6": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "absolute 3000 from 30813. Last position 31739 at RUNNING=1. Original 4843 cancelled. Replacement 4874 ACK 04060027000DF851, completion not observed. Final 33813, after stop 33813, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-6-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4843, aux1 edges in us from marker [{'at_us': 2096741, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-7": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "absolute -3000 from 33813. Last position 32874 at RUNNING=1. Original 4980 cancelled. Replacement 5013 ACK 04060027000DF851, completion not observed. Final 30814, after stop 30814, fail. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Absolute endpoint differs by one increment."
+  }
+ },
+ "s02-I4-7-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 4980, aux1 edges in us from marker [{'at_us': 2080639, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-8": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "absolute 3000 from 30814. Last position 31766 at RUNNING=1. Original 5119 cancelled. Replacement 5151 ACK 04060027000DF851, completion not observed. Final 33814, after stop 33814, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-8-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 5119, aux1 edges in us from marker [{'at_us': 2065561, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-9": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "absolute -3000 from 33814. Last position 32894 at RUNNING=1. Original 5256 cancelled. Replacement 5288 ACK 04060027000DF851, completion not observed. Final 30815, after stop 30815, fail. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Absolute endpoint differs by one increment."
+  }
+ },
+ "s02-I4-9-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 5256, aux1 edges in us from marker [{'at_us': 2100035, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-10": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "absolute 3000 from 30815. Last position 31753 at RUNNING=1. Original 5394 cancelled. Replacement 5426 ACK 04060027000DF851, completion not observed. Final 33815, after stop 33815, exact. Profile restored.",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Compare running and endpoint against control without claiming attribution",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s02-I4-10-edge": {
+  "source": "build/bench/2026-12-20_wb09_ess02_i4/input_starts.json",
+  "observed": "Original 5394, aux1 edges in us from marker [{'at_us': 2083880, 'active': False}].",
+  "result": {
+   "keys": [
+    "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped"
+   ],
+   "date": "2026-12-20",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ }
+}

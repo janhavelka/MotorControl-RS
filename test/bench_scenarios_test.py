@@ -1710,6 +1710,16 @@ class FakeDebugLive:
 class InterruptDebugCleanupTest(unittest.TestCase):
     CASE = dict(form='relative', steps=1000, at_s=1.15, runs=1, expect='refuse_after_end')
 
+    def test_unknown_interrupt_ack_ends_series_without_replay(self):
+        live = FakeDebugLive([{'ok': True, 'mode': 'off'}, {'ok': True, 'mode': 'raw'},
+                              {'ok': True}, {'ok': True, 'mode': 'off'}])
+        trial = {'interrupt_accepted': True, 'interrupt': {'execution': 'unknown'}}
+        with patch.object(starts, 'interrupt_trial', return_value=trial) as attempt:
+            with self.assertRaisesRegex(probe.BenchError, 'uncertain'):
+                starts.run_interrupt(live, dict(self.CASE, runs=2))
+        attempt.assert_called_once()
+        self.assertEqual(live.run.deviations, [])
+
     def test_refused_restore_is_a_recorded_deviation(self):
         live = FakeDebugLive([{'ok': True, 'mode': 'off'}, {'ok': True, 'mode': 'raw'},
                               {'ok': False, 'result': 'busy'}, {'ok': True, 'mode': 'raw'}])

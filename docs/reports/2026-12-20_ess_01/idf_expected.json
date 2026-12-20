@@ -9256,56 +9256,64 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison relative-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "normal_stop:MOTION_COMMAND#relative-negative": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded relative-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison relative-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "normal_stop:MOTION_COMMAND#absolute-positive": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded absolute-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison absolute-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "normal_stop:MOTION_COMMAND#absolute-negative": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded absolute-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison absolute-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "direct_stop:MOTION_COMMAND#relative-positive": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison relative-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "direct_stop:MOTION_COMMAND#relative-negative": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded relative-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison relative-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "direct_stop:MOTION_COMMAND#absolute-positive": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded absolute-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison absolute-positive",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "direct_stop:MOTION_COMMAND#absolute-negative": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need bounded absolute-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison absolute-negative",
+   "step": "Interrupt 250 steps after RUNNING and check cancellation, stop observation and two stable zeros"
   },
   "release:motor-release#alarm5-silence": {
    "drive": 4,
@@ -12850,6 +12858,84 @@
    "level": "acknowledged",
    "case": "B08v",
    "step": "idle stop after refusal"
+  },
+  "move_relative:MOTION_COMMAND#relative-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "forward --comparison relative-positive",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros"
+  },
+  "move_relative:MOTION_COMMAND#relative-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "forward --comparison relative-negative",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros"
+  },
+  "move_absolute:MOTION_COMMAND#absolute-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "forward --comparison absolute-positive",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros"
+  },
+  "move_absolute:MOTION_COMMAND#absolute-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "forward --comparison absolute-negative",
+   "step": "Compare 100-step arrival with exact endpoint after RUNNING and two stable zeros"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3-sent": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "sent",
+   "gate": "G2",
+   "case": "position-interrupt I3",
+   "step": "Count starts after marker only with complete traffic"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3K-sent": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "sent",
+   "gate": "G2",
+   "case": "position-interrupt I3K",
+   "step": "Count starts after marker only with complete traffic"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3N-sent": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "sent",
+   "gate": "G2",
+   "case": "position-interrupt I3N",
+   "step": "Count starts after marker only with complete traffic"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "controller-timestamped",
+   "gate": "G2",
+   "case": "position-interrupt I4",
+   "step": "Check aux1 edges after marker"
+  },
+  "finite_position_staging:POSITION_PULSES#pair-readback": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "Need no-start 0024/2 write and two-word readback"
+  },
+  "finite_position_staging:POSITION_PULSES#pair-restore": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "Need same-window pinned restore and two-word readback"
   }
  }
 }

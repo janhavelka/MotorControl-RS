@@ -1277,13 +1277,139 @@
    "exclusion": "Need per-member original profile and start-speed readiness after group move relative"
   },
   "position_interrupt_stored:MOTION_COMMAND": {
-   "case": "position-interrupt I1"
+   "case": "position-interrupt I1",
+   "trials": {
+    "s02-I1-1-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-1-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-2-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-2-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-3-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-3-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-4-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-4-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-5-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-5-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-6-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-6-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-7-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-7-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-8-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-8-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-9-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-9-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-10-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-10-ack",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MotionCommandBit.INTERRUPT_POSITION": {
-   "case": "position-interrupt I1"
+   "case": "position-interrupt I1",
+   "trials": {
+    "s02-I1-1-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-1-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-2-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-2-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-3-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-3-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-4-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-4-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-5-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-5-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-6-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-6-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-7-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-7-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-8-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-8-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-9-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-9-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-10-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-10-ack",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:position interrupt ORIGINAL_ID": {
-   "case": "position-interrupt I1"
+   "case": "position-interrupt I1",
+   "trials": {
+    "s02-I1-1-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-1-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-2-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-2-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-3-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-3-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-4-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-4-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-5-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-5-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-6-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-6-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-7-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-7-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-8-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-8-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-9-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-9-ack",
+     "date": "2026-12-20"
+    },
+    "s02-I1-10-ack": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-10-ack",
+     "date": "2026-12-20"
+    }
+   }
   },
   "enable:AUXILIARY_COMMAND": {
    "case": "B05",
@@ -10703,25 +10829,183 @@
    "exclusion": "Need independent evidence separating original and replacement for replacement-completion"
   },
   "position_interrupt_stored:MOTION_COMMAND#I1": {
-   "case": "position-interrupt I1"
+   "case": "position-interrupt I1",
+   "trials": {
+    "s02-I1-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-1",
+     "date": "2026-12-20"
+    },
+    "s02-I1-2": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-2",
+     "date": "2026-12-20"
+    },
+    "s02-I1-3": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-3",
+     "date": "2026-12-20"
+    },
+    "s02-I1-4": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-4",
+     "date": "2026-12-20"
+    },
+    "s02-I1-5": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-5",
+     "date": "2026-12-20"
+    },
+    "s02-I1-6": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-6",
+     "date": "2026-12-20"
+    },
+    "s02-I1-7": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-7",
+     "date": "2026-12-20"
+    },
+    "s02-I1-8": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-8",
+     "date": "2026-12-20"
+    },
+    "s02-I1-9": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-9",
+     "date": "2026-12-20"
+    },
+    "s02-I1-10": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1-10",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MOTION_COMMAND#I2": {
-   "case": "position-interrupt I2"
+   "case": "position-interrupt I2",
+   "trials": {
+    "s02-I2-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I2-1",
+     "date": "2026-12-20"
+    },
+    "s02-I2-2": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I2-2",
+     "date": "2026-12-20"
+    },
+    "s02-I2-3": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I2-3",
+     "date": "2026-12-20"
+    },
+    "s02-I2-4": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I2-4",
+     "date": "2026-12-20"
+    },
+    "s02-I2-5": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I2-5",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MOTION_COMMAND#I3": {
-   "case": "position-interrupt I3"
+   "case": "position-interrupt I3",
+   "trials": {
+    "s02-I3-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3-1",
+     "date": "2026-12-20"
+    },
+    "s02-I3-2": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3-2",
+     "date": "2026-12-20"
+    },
+    "s02-I3-3": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3-3",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MOTION_COMMAND#I4": {
-   "case": "position-interrupt I4"
+   "case": "position-interrupt I4",
+   "trials": {
+    "s02-I4-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-1",
+     "date": "2026-12-20"
+    },
+    "s02-I4-2": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-2",
+     "date": "2026-12-20"
+    },
+    "s02-I4-3": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-3",
+     "date": "2026-12-20"
+    },
+    "s02-I4-4": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-4",
+     "date": "2026-12-20"
+    },
+    "s02-I4-5": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-5",
+     "date": "2026-12-20"
+    },
+    "s02-I4-6": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-6",
+     "date": "2026-12-20"
+    },
+    "s02-I4-7": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-7",
+     "date": "2026-12-20"
+    },
+    "s02-I4-8": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-8",
+     "date": "2026-12-20"
+    },
+    "s02-I4-9": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-9",
+     "date": "2026-12-20"
+    },
+    "s02-I4-10": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-10",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MOTION_COMMAND#I3K": {
-   "case": "position-interrupt I3K"
+   "case": "position-interrupt I3K",
+   "trials": {
+    "s02-I3K-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-1",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-2": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-2",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-3": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-3",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-4": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-4",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-5": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-5",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-6": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-6",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MOTION_COMMAND#I3N": {
-   "case": "position-interrupt I3N"
+   "case": "position-interrupt I3N",
+   "trials": {
+    "s02-I3N-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3N-1",
+     "date": "2026-12-20"
+    }
+   }
   },
   "position_interrupt_stored:MOTION_COMMAND#I1R": {
-   "case": "position-interrupt I1R"
+   "case": "position-interrupt I1R",
+   "trials": {
+    "s02-I1R-1": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I1R-1",
+     "date": "2026-12-20"
+    }
+   }
   },
   "normal_stop:stop normal#F1": {
    "exclusion": "No new discriminating stop measurement for wb16 F1. Require time, speed, position and independent stop"
@@ -10736,28 +11020,80 @@
    "exclusion": "Q05 creep at subdivision 51200. Need independent command position during RUNNING and after direct stop"
   },
   "normal_stop:MOTION_COMMAND#relative-positive": {
-   "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison relative-positive",
+   "trials": {
+    "s02-stopnormal_relativepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopnormal_relativepositive",
+     "date": "2026-12-20"
+    }
+   }
   },
   "normal_stop:MOTION_COMMAND#relative-negative": {
-   "exclusion": "Need bounded relative-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison relative-negative",
+   "trials": {
+    "s02-stopnormal_relativenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopnormal_relativenegative",
+     "date": "2026-12-20"
+    }
+   }
   },
   "normal_stop:MOTION_COMMAND#absolute-positive": {
-   "exclusion": "Need bounded absolute-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison absolute-positive",
+   "trials": {
+    "s02-stopnormal_absolutepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopnormal_absolutepositive",
+     "date": "2026-12-20"
+    }
+   }
   },
   "normal_stop:MOTION_COMMAND#absolute-negative": {
-   "exclusion": "Need bounded absolute-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-normal --comparison absolute-negative",
+   "trials": {
+    "s02-stopnormal_absolutenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopnormal_absolutenegative",
+     "date": "2026-12-20"
+    }
+   }
   },
   "direct_stop:MOTION_COMMAND#relative-positive": {
-   "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison relative-positive",
+   "trials": {
+    "s02-stopfast_relativepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopfast_relativepositive",
+     "date": "2026-12-20"
+    }
+   }
   },
   "direct_stop:MOTION_COMMAND#relative-negative": {
-   "exclusion": "Need bounded relative-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison relative-negative",
+   "trials": {
+    "s02-repeat_stopfast_relativenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-repeat_stopfast_relativenegative",
+     "date": "2026-12-20"
+    },
+    "s02-stopfast_relativenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopfast_relativenegative",
+     "date": "2026-12-20"
+    }
+   }
   },
   "direct_stop:MOTION_COMMAND#absolute-positive": {
-   "exclusion": "Need bounded absolute-positive run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison absolute-positive",
+   "trials": {
+    "s02-stopfast_absolutepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopfast_absolutepositive",
+     "date": "2026-12-20"
+    }
+   }
   },
   "direct_stop:MOTION_COMMAND#absolute-negative": {
-   "exclusion": "Need bounded absolute-negative run with stop in flight and repeated standstill samples"
+   "case": "stop-fast --comparison absolute-negative",
+   "trials": {
+    "s02-stopfast_absolutenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-stopfast_absolutenegative",
+     "date": "2026-12-20"
+    }
+   }
   },
   "release:motor-release#alarm5-silence": {
    "exclusion": "Need timed comparison and fresh reference after alarm5-silence"
@@ -12687,9 +13023,160 @@
      "record": "docs/reports/2026-12-20_ess_01/arduino_records.json#samples-4-idle-stop"
     }
    }
+  },
+  "move_relative:MOTION_COMMAND#relative-positive": {
+   "case": "forward --comparison relative-positive",
+   "trials": {
+    "s02-forward_relativepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-forward_relativepositive",
+     "date": "2026-12-20"
+    },
+    "s02-regression_forward_relativepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-regression_forward_relativepositive",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "move_relative:MOTION_COMMAND#relative-negative": {
+   "case": "forward --comparison relative-negative",
+   "trials": {
+    "s02-end_forward_relativenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-end_forward_relativenegative",
+     "date": "2026-12-20"
+    },
+    "s02-forward_relativenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-forward_relativenegative",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "move_absolute:MOTION_COMMAND#absolute-positive": {
+   "case": "forward --comparison absolute-positive",
+   "trials": {
+    "s02-forward_absolutepositive": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-forward_absolutepositive",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "move_absolute:MOTION_COMMAND#absolute-negative": {
+   "case": "forward --comparison absolute-negative",
+   "trials": {
+    "s02-forward_absolutenegative": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-forward_absolutenegative",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3-sent": {
+   "case": "position-interrupt I3",
+   "trials": {
+    "s02-I3-1-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3-1-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3-2-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3-2-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3-3-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3-3-sent",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3K-sent": {
+   "case": "position-interrupt I3K",
+   "trials": {
+    "s02-I3K-1-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-1-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-2-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-2-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-3-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-3-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-4-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-4-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-5-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-5-sent",
+     "date": "2026-12-20"
+    },
+    "s02-I3K-6-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3K-6-sent",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I3N-sent": {
+   "case": "position-interrupt I3N",
+   "trials": {
+    "s02-I3N-1-sent": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I3N-1-sent",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "position_interrupt_stored:MOTION_COMMAND#I4-controller-timestamped": {
+   "case": "position-interrupt I4",
+   "trials": {
+    "s02-I4-1-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-1-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-2-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-2-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-3-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-3-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-4-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-4-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-5-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-5-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-6-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-6-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-7-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-7-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-8-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-8-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-9-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-9-edge",
+     "date": "2026-12-20"
+    },
+    "s02-I4-10-edge": {
+     "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-10-edge",
+     "date": "2026-12-20"
+    }
+   }
+  },
+  "finite_position_staging:POSITION_PULSES#pair-readback": {
+   "exclusion": "Need no-start 0024/2 write and two-word readback"
+  },
+  "finite_position_staging:POSITION_PULSES#pair-restore": {
+   "exclusion": "Need same-window pinned restore and two-word readback"
   }
  },
  "record_files": {
-  "docs/reports/2026-12-20_ess_01/arduino_records.json": "5d81f6f64f6adb5717f02a6d25c72e569eab5deed493bda08e407387b175b9a6"
+  "docs/reports/2026-12-20_ess_01/arduino_records.json": "5d81f6f64f6adb5717f02a6d25c72e569eab5deed493bda08e407387b175b9a6",
+  "docs/reports/2026-12-20_ess_02_records.json": "508bc1e55bf5d5774957397de04a139464ea13c8eecee21b1e06763954b1150e"
  }
 }

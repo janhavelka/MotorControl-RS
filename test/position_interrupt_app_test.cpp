@@ -215,7 +215,12 @@ void testRejectedCandidatesAndPhases() {
         }
         const auto beforeId=app->nextOperationId, writes=hardware.writes;
         const Saved<ESS::MoveContext> before(*view(old).moveContext);
-        assert(!submitPositionInterrupt(originalId,request,bits,relative,untouched) && untouched==77);
+        const auto refusal=submitPositionInterrupt(originalId,request,bits,relative,untouched);
+        assert(!refusal && untouched==77);
+        if (bad==9) {
+            assert(refusal.code==Err::INVALID_CONFIG);
+            assert(refusal.detail==static_cast<int32_t>(Probe::Action::INVALID));
+        }
         before.unchanged(*view(old).moveContext);
         assert(app->nextOperationId==beforeId && hardware.writes==writes && view(old).pending);
     }

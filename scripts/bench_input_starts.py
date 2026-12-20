@@ -1511,16 +1511,11 @@ def run_interrupt(live, case):
     out = {"trials": []}
     forms = case.get("forms") or [case["form"]]
     delays = case["at_s"] if isinstance(case["at_s"], tuple) else None
-    # Cases with an expectation count start frames in raw traffic (the
-    # non-consuming production observer, queue prompt 4); the prior mode is
-    # restored and verified after, without masking a trial error.
-    switched, prior = False, None
+    # The passive observer may drop records. Keep its completeness separate.
+    prior = live.checked("debug", host_args=()).get("mode")
+    out["debug_before"] = prior
     try:
-        if case.get("expect"):
-            prior = live.checked("debug", host_args=()).get("mode")
-            out["debug_before"] = prior
-            switched = True  # A lost reply to the switch may still have changed the mode.
-            live.checked("debug", host_args=("raw",))
+        live.checked("debug", host_args=("raw",))
         for form in forms:
             for index in range(case["runs"]):
                 at_s = delays[index % len(delays)] if delays else case["at_s"]
@@ -1530,9 +1525,12 @@ def run_interrupt(live, case):
                 t = out["trials"][-1]
                 if t.get("continued_motion"):
                     raise probe.BenchError("motion continued after the interruption trial; prepared stop sent; case ended")
+                # Cancellation preserves uncertainty about completion even with both ACKs.
+                if (t.get("refused") or (t.get("original") or {}).get("execution") == "unknown"
+                        or interrupt_execution(t) == "unknown"):
+                    raise probe.BenchError("original refused or execution uncertain; no further trial")
     finally:
-        if switched:
-            out["debug_after"] = restore_debug(live, prior, out)
+        out["debug_after"] = restore_debug(live, prior, out)
     return out
 
 
@@ -1593,20 +1591,82 @@ def start_frames(lines: list, address: int, start_us: int, end_us: int) -> dict:
     return {"observed": count, "complete": complete}
 
 
+def interrupt_stage(plan):
+    steps = [s for s in plan["steps"] if s["drive"] == OWNER and records.stage_step(s)]
+    if (not plan["admissible"] or len(steps) != 1 or
+            tuple(steps[0]["write"]["kwargs"]["host_args"][5:]) != ("0", str(OWNER))):
+        raise probe.BenchError("interrupt needs one admitted profile restore on drive 4")
+    return steps[0]
+
+
+def pin_interrupt_profile(live, plan):
+    stage = interrupt_stage(plan)
+    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+    words = [30, *map(int, stage["write"]["kwargs"]["host_args"][:5])]
+    if profile["address"] != OWNER or profile["original"] != words or profile["current"] != words:
+        raise probe.BenchError("interrupt profile differs from the original baseline")
+    pin = {"words": words, "address": OWNER, "closure_earliest_us": profile["closure_earliest_us"]}
+    live.snapshots["interrupt"] = pin
+    return pin
+
+
+def restore_interrupt_profile(live, plan):
+    pin = live.snapshots["interrupt"]
+    stage = interrupt_stage(plan)
+    if pin["address"] != OWNER or pin["words"][1:] != list(map(int, stage["write"]["kwargs"]["host_args"][:5])):
+        raise probe.BenchError("interrupt restoration does not match the pinned words")
+    result, = records.restore(live.console, dict(plan, steps=[stage]), timeout_s=live.timeout)
+    pin["restore"] = result
+    if not result["restored"] or result["uncertain"]:
+        raise probe.BenchError("interrupt profile restore failed or uncertain")
+    pin["pending"] = False
+
+
+def settle_interrupt(live, plan, trial):
+    """Stop once even on abort. Never select another drive after uncertain cleanup."""
+    if not live.console.synchronized:
+        raise probe.BenchError("console lost during interrupt")
+    stop = live.checked("stop", stop_policy="fast", address=OWNER)
+    if stop.get("outcome") != "observed":
+        raise probe.BenchError("interrupt stop not observed")
+    state = probe.observe_stopped(live.console, address=OWNER, timeout_s=live.timeout, stable=True)
+    trial["settle"] = {OWNER: {"stop": stop["outcome"], "stopped": True,
+                               "position": stops.position(stops.sample(state))}}
+    for operation in trial.get("release_ids", []):
+        live.checked("release", operation_id=operation)
+    restore_interrupt_profile(live, plan)
+
+
 def interrupt_trial(live, form, steps, at_s, index, read_before=True):
     """One serial move, ``position interrupt`` at ``at_s``, observation to rest
     and 2 s after; the prepared stop fast settles the possible-motion interlock.
     ``read_before`` False reads state only until the RUNNING witness and then
     waits, so only the original's observer polls before the interrupt."""
+    require_headroom(live)
     records.use_drive(live.console, OWNER, timeout_s=live.timeout)
-    live.checked("read-config", address=OWNER)
-    live.call("motion-profile", host_args=("forget",))
-    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    word = str(profile["current"][0])
-    live.call("motion-profile-start-speed-relation", host_args=(word, word))
-    before = live.read_state(OWNER)
-    start = stops.position(before) if before else None
-    trial = {"index": index, "form": form, "steps": steps, "at_s": at_s, "start_position": start}
+    config = live.checked("read-config", address=OWNER)["config"]["raw"]
+    if (config["word_order"], config["subdivision"], config["algorithm"]) != (0, 1000, 3):
+        raise probe.BenchError("interrupt requires the baseline scale and order")
+    plan = live.run.scenario["restoration_plan"]
+    pin = pin_interrupt_profile(live, plan)
+    word = str(pin["words"][0])
+    live.checked("motion-profile-start-speed-relation", host_args=(word, word))
+    before = probe.observe_stopped(live.console, address=OWNER, timeout_s=live.timeout, stable=True)
+    start = stops.position(stops.sample(before))
+    if start is None or abs(start) + 2 * abs(steps) > 0x0fffffff:
+        raise probe.BenchError("interrupt outside the measured position range")
+    trial = {"index": index, "form": form, "steps": steps, "at_s": at_s, "start_position": start,
+             "profile": pin}
+    pin["pending"] = True
+    try:
+        run_retrigger(live, trial, read_before)
+    finally:
+        settle_interrupt(live, plan, trial)
+    return trial
+
+
+def run_retrigger(live, trial, read_before):
+    form, steps, start, at_s = (trial[k] for k in ("form", "steps", "start_position", "at_s"))
     line_check(live, live.current)
     if form == "absolute":
         trial["target"] = start + steps
@@ -1623,10 +1683,9 @@ def interrupt_trial(live, form, steps, at_s, index, read_before=True):
     first = len(live.samples)
     live.view()
     trial["read_before"] = read_before
-    if read_before:
-        stops.wait_running(live, accepted, at_s)
-    else:
-        stops.wait_running(live, accepted, 0.0)
+    if not stops.wait_running(live, accepted, at_s if read_before else 0.0):
+        raise probe.BenchError("no RUNNING witness for interrupt")
+    if not read_before:
         time.sleep(max(0.0, at_s - (time.monotonic() - accepted)))
     last = live.samples[-1] if live.samples else None
     trial["interrupt_position"] = stops.position(last) if last else None
@@ -1655,11 +1714,7 @@ def interrupt_trial(live, form, steps, at_s, index, read_before=True):
     # The prepared stop settles the possible-motion interlock of an ACK-only replacement.
     if trial["samples"] and stops.moving(trial["samples"][-1]):
         trial["continued_motion"] = True
-    trial["settle"] = stops.reconcile(live, [OWNER])
-    for h in (interrupt, handle):
-        if getattr(h, "operation_id", None):
-            live.call("release", operation_id=h.operation_id)
-    return trial
+    trial["release_ids"] = [h.operation_id for h in (interrupt, handle) if getattr(h, "operation_id", None)]
 
 
 def run_regression(live, case):
@@ -2223,13 +2278,27 @@ def case_verdicts(cid, detail, error, tolerance=0):
             return all_levels("NOT RUN", stopped_early or "no trial")
         if case.get("expect"):
             return interrupt_expectation(case, detail, trials, levels, stopped_early)
-        refused = [t for t in trials if t.get("refused") or not t.get("interrupt_accepted")]
-        out = all_levels("PASS", "recorded")
-        if case["form"] == "absolute" if "form" in case else False:
-            bad = [t["index"] for t in trials if not (t.get("analysis") or {}).get("ends_at_target")]
-            out = all_levels("FAIL" if bad else "PASS", "trials %s did not end at the target" % bad if bad else None)
-        if refused:
-            out = {level: (v if v == "FAIL" else "indeterminate", "%d interrupts not accepted" % len(refused))
-                   for level, (v, _) in out.items()}
+        if case.get("form") == "relative":
+            expectation = "observe" if "sent" in levels else "retrigger"
+            return interrupt_expectation(dict(case, expect=expectation), detail, trials, levels, stopped_early)
+        planned = detail.get("runs", case["runs"]) * len(case.get("forms", [None]))
+        complete = len(trials) == planned and not stopped_early
+        drive = "PASS" if complete else "indeterminate"
+        edges = complete
+        for t in trials:
+            analysis = t.get("analysis") or {}
+            edges = edges and bool(analysis.get("edges_after_interrupt"))
+            if interrupt_execution(t) != "transmitted":
+                verdict = "indeterminate"
+            elif t.get("form") == "absolute":
+                verdict = "PASS" if analysis.get("ends_at_target") else (
+                    "FAIL" if analysis.get("final") is not None else "indeterminate")
+            else:
+                verdict = {"fail": "FAIL", "retrigger": "PASS"}.get(interrupt_class(t), "indeterminate")
+            if drive == "PASS" or verdict == "FAIL":
+                drive = verdict
+        out = {"drive-reported": (drive, "relative restart displacement or exact absolute endpoint")}
+        if "controller-timestamped" in levels:
+            out["controller-timestamped"] = ("PASS" if edges else "indeterminate", "aux1 edges after each marker")
         return out
     return all_levels("NOT RUN", "unknown case kind")

@@ -171,7 +171,22 @@ void setupPolicies() {
             else {
                 assert(c.step == 1 && w.write);
                 if (difference <= 3) assert(w.function == 6 && w.reg == 0x20 + difference && w.count == 1);
-                else if (difference <= 5) assert(w.function == 16 && w.reg == 0x24 && w.count == 2);
+                else if (difference <= 5) {
+                    assert(w.function == 16 && w.reg == 0x24 && w.count == 2 && w.length == 13);
+                    assert(w.bytes[7] == 0x01 && w.bytes[8] == 0x23 && w.bytes[9] == 0x45 && w.bytes[10] == 0x67);
+                    // Partial TX and a lost ACK both leave setup unknown. No trigger or replay.
+                    auto failed = c;
+                    ActionEvent loss; loss.transport.target = c.target; loss.transport.operationId = c.operationId;
+                    loss.transport.step = c.step; loss.transport.kind = ReadEventKind::TRANSPORT_FAILURE;
+                    loss.transport.txAccepted = difference == 4 ? 9 : w.length;
+                    loss.txComplete = difference == 5;
+                    assert(E::advanceMove(failed, loss, 16));
+                    assert(failed.setupExecution == ActionExecution::UNKNOWN && failed.uncertain);
+                    assert(failed.execution == ActionExecution::NOT_TRANSMITTED && !failed.stagingApplied);
+                    E::PreparedMove done;
+                    assert(E::nextMove(failed, 16, done) && done.kind == E::ActionWork::DONE && !done.length);
+                    assert(!E::advanceMove(failed, loss, 17));
+                }
                 else assert(w.function == 16 && w.reg == 0x21 && w.count == 5);
                 b.assign(w.bytes,w.bytes+6); b=crc(b);
                 e.transport.step = 1; e.transport.txAccepted = w.length;

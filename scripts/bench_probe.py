@@ -5582,8 +5582,9 @@ def drive_reported_stopped(state: dict) -> bool:
 
 
 def observe_stopped(console: Console, *, address: int, timeout_s: float,
-                    attempts: int = 10, interval_s: float = .05, on_sample=None) -> dict:
-    """Bounded read-only settlement; never repeat a motor stop or motion write."""
+                    attempts: int = 10, interval_s: float = .05, on_sample=None, stable=False) -> dict:
+    """Optional stable check needs two consecutive stopped reads at one raw position."""
+    previous = None
     if type(attempts) is not int or not 1 <= attempts <= 10:
         raise ValueError("standstill observation budget must be within 1..10")
     if not math.isfinite(interval_s) or not 0 <= interval_s <= .05:
@@ -5600,7 +5601,16 @@ def observe_stopped(console: Console, *, address: int, timeout_s: float,
         if not state["ok"]:
             raise BenchError("standstill observation was rejected or failed")
         if drive_reported_stopped(state):
-            return state
+            if not stable:
+                return state
+            position = next(b.get("raw_position") for b in state["state_blocks"] if b.get("block") == 2)
+            if type(position) is not int or not 0 <= position <= 0xffffffff:
+                raise BenchError("missing position during standstill check")
+            if position == previous:
+                return state
+            previous = position
+        else:
+            previous = None
         if index + 1 < attempts:
             console.sleep(min(interval_s, max(0, deadline - console.clock())))
     raise BenchError("zero-speed/non-running observation bound exhausted")

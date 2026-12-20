@@ -843,6 +843,21 @@ static void testOneIncrementShortStaysUnconfirmed() {
 }
 // K-01: a known contradiction is exposed without failing tested motion.
 static void testRunningCompletionReportsEndpointMismatch() {
+    for (int32_t error : {-2, -1, 1, 2}) {
+        auto missed = prepareEndpointMove();
+        observeEndpointMove(missed, 125);
+        while (missed.state == ActionState::ACTIVE && missed.polls < 10)
+            observeEndpointMove(missed, 125 + error);
+        assert(missed.outcome == ActionOutcome::OBSERVATION_LIMIT && !missed.positionConfirmed);
+        assert(!missed.positionMatchEvidence.length && missed.observedPosition == 125 + error);
+        auto seen = prepareEndpointMove();
+        observeEndpointMove(seen, 110, 4);
+        observeEndpointMove(seen, 125 + error, 1, 0xfff6);
+        assert(seen.state == ActionState::ACTIVE && seen.observedSpeed == 0xfff6);
+        observeEndpointMove(seen, 125 + error);
+        assert(seen.outcome == ActionOutcome::OBSERVED && seen.positionMismatch && !seen.positionConfirmed);
+        assert(seen.observedPosition - seen.prepared.endpointNative == error);
+    }
     auto far = prepareEndpointMove(); observeEndpointMove(far, 110, 4); observeEndpointMove(far, 200);
     assert(far.state == ActionState::SUCCEEDED && far.outcome == ActionOutcome::OBSERVED && far.completion == ActionCompletion::OBSERVED);
     assert(far.positionMismatch && !far.positionConfirmed && far.observedPosition == 200 && !far.uncertain);
