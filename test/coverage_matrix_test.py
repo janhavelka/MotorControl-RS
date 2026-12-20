@@ -225,5 +225,86 @@ class StrictCoverageTests(unittest.TestCase):
             self.assertEqual(matrix.main(args), 1)
 
 
+class ReviewedImages(unittest.TestCase):
+    root = ROOT / "docs/reports/2026-12-20_ess_01"
+
+    def setUp(self):
+        self.ledger = matrix.load(matrix.INVENTORY)
+        self.expected, self.cases, self.companion = (
+            matrix.load(self.root / ("arduino_" + name + ".json"))
+            for name in ("expected", "cases", "companion"))
+
+    def build(self):
+        return matrix.strict_rows(self.ledger, self.cases, self.expected, self.companion)
+
+    def test_archived_keys_and_current_denominator(self):
+        archived = matrix.load(ROOT / "docs/reports/2026-11-26_wired_bench_20_coverage_matrix.json")
+        def identifiers(rows):
+            return {r["id"] + ":" + r["key"].split(" ", 1)[1] for r in rows}
+        before = identifiers(archived["rows"])
+        current = identifiers(matrix.rows(self.ledger))
+        self.assertEqual(len(before), 625)
+        self.assertEqual(current, before | {"home_parameters:HomingMethod.METHOD_18"})
+        reviewed = matrix.crosswalk(self.ledger)
+        self.assertTrue(current <= reviewed.keys())
+        for host in self.ledger["host_routes"]:
+            self.assertTrue(any(k.endswith("#host-" + host["wire_command"]) for k in reviewed))
+        for key, entry in reviewed.items():
+            self.assertTrue((ROOT / "test" / entry["native"]).is_file(), key)
+
+    def test_no_inherited_alarm_or_selector_credit(self):
+        rows = self.build()
+        alarms = [r for r in rows if r["id"] == "read_state" and r["key"].startswith("index ")
+                  and "#" not in r["variant"]]
+        self.assertEqual(len(alarms), 12)
+        self.assertEqual({r["verdict"] for r in alarms}, {"NOT_RUN"})
+        key = "read_state:AlarmCode.OVERVOLTAGE"
+        self.assertTrue(next(r for r in alarms if r["variant"] == key)["exclusion"])
+        self.assertEqual(self.expected["variants"][key + "#decode"]["level"], "local")
+        self.cases["variants"][key]["case"] = "K1"
+        with self.assertRaises(ValueError):
+            self.build()
+        for suffix in ("PT_TRIGGER#pin3-9", "PV_TRIGGER#pv2-deadman-5"):
+            item = next(r for r in rows if r["variant"].endswith(suffix))
+            self.assertEqual((item["software"], item["level"], item["verdict"]),
+                             ("UNSUPPORTED", "local", "NOT_RUN"))
+
+    def test_an_extra_variant_cannot_disappear_even_from_the_plan(self):
+        key = "move_relative:group move relative#B08-staged"
+        for data in (self.cases, self.expected):
+            del data["variants"][key]
+        with self.assertRaisesRegex(ValueError, "missing.*B08-staged"):
+            self.build()
+
+    def test_cited_contents_must_agree_even_after_coordinated_edits(self):
+        item = self.companion["probe-1"]
+        item["verdict"] = "FAIL"
+        item["reason"] = "unsubstantiated"
+        with self.assertRaisesRegex(ValueError, "cited record"):
+            self.build()
+        self.setUp()
+        item = self.companion["probe-1"]
+        for key in item["keys"]:
+            ref = self.cases["variants"][key]["trials"]["probe-1"]
+            ref["record"] = item["record"].replace("arduino_records", "idf_records")
+        item["record"] = ref["record"]
+        with self.assertRaisesRegex(ValueError, "cited record"):
+            self.build()
+
+    def test_image_local_history_and_reproducible_outputs(self):
+        for image in ("arduino", "idf"):
+            self.expected, self.cases, self.companion = (
+                matrix.load(self.root / (image + "_" + name + ".json"))
+                for name in ("expected", "cases", "companion"))
+            rows = self.build()
+            summary = matrix.operations(rows)
+            saved = matrix.load(self.root / (image + "_matrix.json"))
+            self.assertEqual(saved, dict(rows=rows, operations=summary, problems=[]))
+            self.assertEqual(matrix.markdown(rows), (self.root / (image + "_matrix.md")).read_text(encoding="utf-8"))
+            self.assertEqual(summary["stored_start_speed_write"], "NOT_RUN")
+            self.assertEqual(summary["move_relative"], "FAIL" if image == "arduino" else "NOT_RUN")
+            self.assertTrue(all(r["verdict"] == "NOT_RUN" for r in rows if r["case"] == "B08"))
+
+
 if __name__ == "__main__":
     unittest.main()

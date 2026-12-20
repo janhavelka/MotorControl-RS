@@ -93,10 +93,11 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Remembered intent and subdivision | `speed`, `accel`, `decel`, `subdivision [INTEGER|options]` | Speed/ramps are host intent until a move; subdivision uses the typed driver setter/readback |
 | Velocity parameters | `velocity read [address]` | ESS `Reads.h` producing single-window read, copied raw observation and ordinary application submit/copy/release API |
 | Velocity | `velocity` | Common target preparation and ESS velocity sequence; configured ramp words or the ACCELERATION ramp (`ramp-time` fact) |
+| No-start parameter writes | `velocity jog set SPEED ACCEL DECEL`, `velocity restore SNAPSHOT_ID`, `home restore SNAPSHOT_ID` | Example setJogParameters, restoreVelocityParameters and restoreHomingParameters use installed FC10/FC03 codecs. Pin the source read and verify the same words. Neither triggered sequence substitutes for this session. |
 | Homing auxiliary | `home auxiliary CHOICE` | One-field checked prior/FC06/readback API, all twelve stored choices; active-policy qualification remains independent |
 | Homing parameters | `home read [address]` | ESS `Reads.h` single seven-word read, raw result, explicit interpretation/support and ordinary application submit/copy/release |
 | Qualification routes | `home qualification install`/`revoke`, `velocity qualification install`/`revoke`, `position-clear qualification [install clear-semantics|revoke]`, `motion-profile start-speed relation`, `io qualification install`/`inspect`/`revoke`, `position limits set`, `communication qualification install`/`revoke`, `persistence qualification install`/`revoke` | Named facts to `installHomeQualification`/`revokeHomeQualification`, `installVelocityQualification`/`revokeVelocityQualification`, `installPositionClearQualification`/`inspectPositionClearQualification`/`revokePositionClearQualification`, `installPositionStartSpeedRelation`, `installIoQualification`/`copyIoQualification`/`revokeIoQualification`, `installPositionLimits`, `installCommunicationFacts`/`revokeCommunicationFacts` and `installPersistenceFacts`/`revokePersistenceFacts`; local, no register effect |
-| Homing | `home methods`, `home qualification`, `home ...` | `installHomeQualification`/`inspectHomeQualification`/`revokeHomeQualification`, `submitHome`/`copyHomeResult` and ESS bounded sequence; only1-14/17-30/33-35 implemented; qualification inspection performs no device operation |
+| Homing | `home methods`, `home qualification`, `home ...` | `installHomeQualification`/`inspectHomeQualification`/`revokeHomeQualification`, `submitHome`/`copyHomeResult` and ESS bounded sequence; only 1-14/17-30/33-35 implemented; qualification inspection performs no device operation |
 | Driver and optional I/O | `driver read|set`, `io read|set` | ESS whole-candidate driver preparation and checked readback |
 | Stored records | `segment position|speed|start INDEX read|set` | One indexed helper per real layout; no serial record trigger |
 | Input-started motion | `arm position|segment|velocity|pv ...`, `arm trigger`, `arm inspect`, `disarm` | `prepareInputStart` and the application's arm, trigger and inspect calls; PT layouts `pin3` and `pt2-deadman` (X3 a dead-man stop, records 1-4), PV layouts `pin3`, `pv2-deadman`, `pv-pt-mix`; `stop_input_observed` reports a stop input seen after the ON |
@@ -112,8 +113,8 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 
 `help COMMAND` describes exact syntax. Equivalent common, profile and simple routes reuse public preparations and the same application callbacks. Relative previews require an
 explicit basis. Integers/rational values are checked before admission; a
-generic bare-address setter is not provided. Only ESS is implemented, so there
-is no second profile to select. `flush` remains unavailable; recovery is the
+generic bare-address setter is not provided. This inventory covers ESS. Discovery
+also supports explicit LC57BK and TL57 selection. `flush` remains unavailable; recovery is the
 explicit settled host discard path.
 
 ## Context and retained outcomes
@@ -222,6 +223,15 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+The [stage 01 report](reports/2026-12-20_ess_01.md) links both release
+plans, maps, companions, source extracts, results and exact commands. The
+[reviewed crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) in the
+operation ledger fixes the complete ESS key set independently of the
+image plan. Add or retire variants there with a reason and reconcile the
+plans before assigning observations. A suffix names a distinct check.
+Keep a single disposition per observation and list repeated trials under
+the same key. Host facts, refusals and synthetic decoding use local checks.
+
 Run the [offline checker](../scripts/coverage_matrix.py) once per target
 image. Freeze the expected variants before assigning results. Use the
 [test fixture](../test/coverage_matrix_test.py) for a small synthetic example.
@@ -243,7 +253,11 @@ The three JSON files have distinct roles.
    repeats the planned `exclusion` or the `case`. A case without `trials`
    stays NOT_RUN. For an executed case, `trials` maps each trial ID to
    its `date` (YYYY-MM-DD) and `record` (repository-relative path to an
-   existing report or raw file, optionally with a fragment).
+   existing record). For the ESS ledger use `path/to/records.json#TRIAL_ID`.
+   Each cited JSON entry contains `source` (original report or log locator),
+   `observed` (the measured facts or checked refusal) and `result` (the exact
+   companion entry without its `record` field). Copy the reviewed facts from
+   the source before assigning credit. Keep raw logs and images intact.
 3. **Companion** maps each trial ID to the observed `case`, `step`,
    `drive`, `firmware`, `image`, `level`, `date`, `record`, `verdict`
    and `keys`. List exactly the variant keys this observation supports.
@@ -255,9 +269,13 @@ Levels follow [bench records](../scripts/bench_records.py) and include
 `local`, `sent`, `acknowledged`, `read back`, `drive-reported`,
 `controller-timestamped` and `independently observed`. A local check,
 transmission or ACK can pass its own trial without earning an operation
-PASS. Readback proves the stored value only. A successful check establishes
-consistent mappings and file presence. Review the referenced observations
-and their limits before assigning hardware credit.
+PASS. Readback proves the stored value only. The checker matches the key list,
+plan, map, companion and cited result, including drive, image, level and
+verdict. It cannot establish physical meaning or authenticate the original
+log. Review each extract. For a new image retain the required keys, update
+the SHA-256, fixture, cases and exclusions, remove all trials and begin with
+an empty companion. Run strict validation before and after the campaign.
+Historical inventory states stay visible outside image roll-ups.
 
 Omit `--strict`, `--expected` and `--companion` to display the
 [November map](reports/2026-11-26_wired_bench_20_case_map.json). Its

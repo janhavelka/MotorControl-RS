@@ -1,0 +1,156 @@
+variant,case,step,drive,level,verdict,date,firmware,image,record
+home_parameters:HomingMethod.METHOD_18,H11 q6h11_x,"session aborted after checker rejected method 18, no ending reads",1,local,FAIL,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L73
+home_parameters:HomingMethod.METHOD_18,H11 _restore_b,"separate recovery, auxiliary 0 and original home words",1,read back,PASS,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L78
+home_parameters:HomingMethod.METHOD_18,H11 q6h11_x_b,X1 approaching trial 1 HOMED,1,drive-reported,PASS,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L36
+home_parameters:HOMING_METHOD#H11-negative-caption,H11 q6h11_x_b,X2 approaching trial 1 reached travel guard,1,controller-timestamped,INDETERMINATE,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L38
+home_parameters:HomingMethod.METHOD_18,H11 q6h11_x_b,X1 active trial 1 HOMED,1,drive-reported,PASS,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L37
+home_parameters:HOMING_METHOD#H11-negative-caption,H11 q6h11_x_b,X2 active trial 1 reached travel guard,1,controller-timestamped,INDETERMINATE,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L39
+home_parameters:HomingMethod.METHOD_18,H11 q6h11_x_b,X1 approaching trial 2 HOMED,1,drive-reported,PASS,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L36
+home_parameters:HOMING_METHOD#H11-negative-caption,H11 q6h11_x_b,X2 approaching trial 2 reached travel guard,1,controller-timestamped,INDETERMINATE,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L38
+home_parameters:HomingMethod.METHOD_18,H11 q6h11_x_b,X1 active trial 2 HOMED,1,drive-reported,PASS,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L37
+home_parameters:HOMING_METHOD#H11-negative-caption,H11 q6h11_x_b,X2 active trial 2 reached travel guard,1,controller-timestamped,INDETERMINATE,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L39
+home_parameters:HOMING_METHOD#H11-negative-caption,H11 q6h11_x_b,guard stops counted by session checker,1,local,FAIL,2026-12-01,0x0029,X 949a829 C18D2067,docs/reports/2026-12-01_standalone_05_homing.md#L44
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit approaching trial 1,1,drive-reported,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit approaching trial 1,1,controller-timestamped,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit active trial 1,1,drive-reported,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit active trial 1,1,controller-timestamped,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit approaching trial 2,1,drive-reported,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit approaching trial 2,1,controller-timestamped,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit active trial 2,1,drive-reported,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+home_parameters:HomingMethod.METHOD_18,H1 q6h1m18_p,positive limit active trial 2,1,controller-timestamped,PASS,2026-12-01,0x0029,P cc767f6 F41D5A33,docs/reports/2026-12-01_standalone_05_homing.md#L62
+bounded_discovery:discover#W1,wb18 W1,drive still reported 120 rpm after 60.7 s silence,4,drive-reported,PASS,2026-11-20,0x0029,X 5a7d9e3 + 873929FE 5E716447,docs/reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md#L146
+save_parameters:AUXILIARY_COMMAND#S1,wb17 S1,191 fields each,1,read back,PASS,2026-12-04,0x0029,N 9147703 68FB06D2,docs/reports/2026-12-04_owner_session.md#L53
+save_parameters:AUXILIARY_COMMAND#S1,wb17 S1,191 fields each,2,read back,PASS,2026-12-04,0x0029,N 9147703 68FB06D2,docs/reports/2026-12-04_owner_session.md#L53
+save_parameters:AUXILIARY_COMMAND#S1,wb17 S1,191 fields each,4,read back,PASS,2026-12-04,0x0029,N 9147703 68FB06D2,docs/reports/2026-12-04_owner_session.md#L53
+save_parameters:AUXILIARY_COMMAND#P2,wb17 P2,unsaved lock delay reverted to 200,1,read back,PASS,2026-12-04,0x0029,N 9147703 68FB06D2,docs/reports/2026-12-04_owner_session.md#L54
+save_parameters:AUXILIARY_COMMAND#P3,wb17 P3,saved lock delay remained 300,4,read back,PASS,2026-12-04,0x0029,N 9147703 68FB06D2,docs/reports/2026-12-04_owner_session.md#L54
+clear_alarm:AUXILIARY_COMMAND,wb16 A2,alarm 5 leg,1,drive-reported,PASS,2026-12-04,0x0029,N 9147703 68FB06D2,docs/reports/2026-12-04_owner_session.md#L20
+control_settings_update:ENCODER_RESOLUTION,wb15 T12,"hunting after 2000, fast stop ineffective",4,drive-reported,FAIL,2026-12-05,0x0029,P 50470bc BF0DC532,docs/reports/2026-12-05_owner_session_2.md#L16
+communication_setting:CUSTOM_NODE#C2,wb17 C2,38400 check on mixed-speed bus,2,drive-reported,FAIL,2026-12-05,0x0029,P 50470bc BF0DC532,docs/reports/2026-12-05_owner_session_2.md#L26
+driver_settings_update:WordOrder.LOW_WORD_FIRST,wb10 pre1,position order swapped after restart only,1,read back,PASS,2026-12-05,0x0029,P 50470bc BF0DC532,docs/reports/2026-12-05_owner_session_2.md#L87
+bounded_discovery:discover#L2,wb18 L2,first pull too late,4,drive-reported,NOT_RUN,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L138
+bounded_discovery:discover#L2b,wb18 L2b,one attempted end stop,4,sent,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L139
+bounded_discovery:discover#L2b,wb18 L2b,"recorded bracket failure, continued turning",4,drive-reported,FAIL,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L139
+bounded_discovery:discover#L2b,wb18 L2b,offline bracket correction 7bcc10f,4,local,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L139
+bounded_discovery:discover#L4,wb18 L4,finite group members completed alone,1,drive-reported,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L140
+bounded_discovery:discover#L4,wb18 L4,finite group members completed alone,2,drive-reported,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L140
+bounded_discovery:discover#L4,wb18 L4,finite group members completed alone,4,drive-reported,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L140
+bounded_discovery:discover#U1,wb18 U1,harness terminal line failure,4,local,FAIL,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L141
+bounded_discovery:discover#U1,wb18 U1,operation 668 completed +20000,4,drive-reported,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L141
+bounded_discovery:discover#U1,wb18 U1,offline correction 1bc6f39,4,local,PASS,2026-12-07,0x0029,Q 396128e 0C51DAA9,docs/reports/2026-12-07_bus_faults.md#L141
+bounded_discovery:discover#U1,PR,restore profile low word 20000 to 5000,4,read back,PASS,2026-12-07,0x0029,R e57ea1e A3EC3D63,docs/reports/2026-12-07_bus_faults.md#L88
+bounded_discovery:discover#D17,wb17 C2,homogeneous 38400 8N1 with 912 us policy,1,drive-reported,PASS,2026-12-07,0x0029,R e57ea1e A3EC3D63,docs/reports/2026-12-07_bus_faults.md#L91
+bounded_discovery:discover#D17,wb17 C2,homogeneous 38400 8N1 with 912 us policy,2,drive-reported,PASS,2026-12-07,0x0029,R e57ea1e A3EC3D63,docs/reports/2026-12-07_bus_faults.md#L91
+bounded_discovery:discover#D17,wb17 C2,homogeneous 38400 8N1 with 912 us policy,4,drive-reported,PASS,2026-12-07,0x0029,R e57ea1e A3EC3D63,docs/reports/2026-12-07_bus_faults.md#L91
+communication_setting:CUSTOM_NODE#P0,wb17 P0 p0_r5,single drive restart,2,drive-reported,PASS,2026-12-09,0x0029,S 11b8ef3 A63E3E0B,docs/reports/2026-12-09_owner_session_3.md#L16
+communication_setting:CUSTOM_NODE#C2,wb17 C2,115200 8E1 EARLY_REPLY,1,drive-reported,FAIL,2026-12-09,0x0029,S 11b8ef3 A63E3E0B,docs/reports/2026-12-09_owner_session_3.md#L73
+communication_setting:CUSTOM_NODE#C2,wb17 C2,115200 8E1 EARLY_REPLY,2,drive-reported,FAIL,2026-12-09,0x0029,S 11b8ef3 A63E3E0B,docs/reports/2026-12-09_owner_session_3.md#L73
+communication_setting:CUSTOM_NODE#C2,wb17 C2,115200 8E1 EARLY_REPLY,4,drive-reported,FAIL,2026-12-09,0x0029,S 11b8ef3 A63E3E0B,docs/reports/2026-12-09_owner_session_3.md#L73
+bounded_discovery:discover#D20,wb17 C2 e1r,115200 8E1 checked probes,1,drive-reported,PASS,2026-12-09,0x0029,T ec30d01 797A4507,docs/reports/2026-12-09_owner_session_3.md#L93
+bounded_discovery:discover#D20,wb17 C2 e1r,115200 8E1 checked probes,2,drive-reported,PASS,2026-12-09,0x0029,T ec30d01 797A4507,docs/reports/2026-12-09_owner_session_3.md#L93
+bounded_discovery:discover#D20,wb17 C2 e1r,115200 8E1 checked probes,4,drive-reported,PASS,2026-12-09,0x0029,T ec30d01 797A4507,docs/reports/2026-12-09_owner_session_3.md#L93
+communication_setting:CUSTOM_NODE#C2,wb17 C2 o1c,8O1 before restart,1,drive-reported,FAIL,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L22
+communication_setting:CUSTOM_NODE#C2,wb17 C2 o1d,8O1 before restart,1,drive-reported,FAIL,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L22
+communication_setting:CUSTOM_NODE#C2,wb17 C2 o1e,115200 8O1 after restart,1,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L12
+communication_setting:CUSTOM_NODE#C2,wb17 C2 o1e,115200 8O1 after restart,2,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L12
+communication_setting:CUSTOM_NODE#C2,wb17 C2 o1e,115200 8O1 after restart,4,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L12
+communication_setting:CUSTOM_NODE#C2,wb17 C2 n2c,115200 8N2 after restart,1,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L13
+communication_setting:CUSTOM_NODE#C2,wb17 C2 n2c,115200 8N2 after restart,2,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L13
+communication_setting:CUSTOM_NODE#C2,wb17 C2 n2c,115200 8N2 after restart,4,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L13
+communication_setting:CUSTOM_NODE#C2,wb17 C2 n1c,115200 8N1 after restart,1,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L14
+communication_setting:CUSTOM_NODE#C2,wb17 C2 n1c,115200 8N1 after restart,2,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L14
+communication_setting:CUSTOM_NODE#C2,wb17 C2 n1c,115200 8N1 after restart,4,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L14
+communication_setting:CUSTOM_NODE#D1,wb17 D1,old address echo,2,acknowledged,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L70
+communication_setting:CUSTOM_NODE#D1,wb17 D1,"custom 20 active after restart, DIP off",2,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L15
+communication_setting:CUSTOM_NODE#D2,wb17 D2,"DIP 2 restored, custom word 0",2,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L16
+bounded_discovery:discover#S3,wb17 S3,active tuple,1,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L17
+bounded_discovery:discover#S3,wb17 S3,active tuple,2,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L17
+bounded_discovery:discover#S3,wb17 S3,active tuple,4,drive-reported,PASS,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L17
+bounded_discovery:discover#S3,wb17 S3,foreign sweep interrupted by transport faults,2,drive-reported,INDETERMINATE,2026-12-10,0x0029,T ec30d01 797A4507,docs/reports/2026-12-10_owner_session_4.md#L110
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc,legacy high-word checker rejected signed readback,1,local,FAIL,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L81
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc2,ran -200,1,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L92
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc2,ran -200,2,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L92
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc2,"record cap during restore, no ending reads",4,local,FAIL,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L94
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc_d1,"signed -200, delta -201",1,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L111
+io_settings_write:InputFunction.PT_TRIGGER#W0c,wb21 w0bc_d1,"signed -70000, delta -70002",1,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L111
+io_settings_write:InputFunction.PV_TRIGGER#PV4,wb21 pv4_d1,negative and positive speed controls,1,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L126
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc_d2,"signed -200, delta -200",2,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L112
+io_settings_write:InputFunction.PT_TRIGGER#W0c,wb21 w0bc_d2,"signed -70000, delta -70001",2,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L112
+io_settings_write:InputFunction.PV_TRIGGER#PV4,wb21 pv4_d2,negative and positive speed controls,2,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L127
+io_settings_write:InputFunction.PT_TRIGGER#W0b,wb21 w0bc_d4,"signed -200, delta -200",4,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L113
+io_settings_write:InputFunction.PT_TRIGGER#W0c,wb21 w0bc_d4,"signed -70000, delta -70001",4,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L113
+io_settings_write:InputFunction.PV_TRIGGER#PV4,wb21 pv4_d4,negative and positive speed controls,4,drive-reported,PASS,2026-12-10,0x0029,C 2b5f62a + D18 candidate F2F4B25A,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L128
+io_settings_write:InputFunction.PT_TRIGGER#P11,wb21 P11,negative slots 1-8,1,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L175
+io_settings_write:InputFunction.PT_TRIGGER#P2r,wb21 P2r,absolute refused before ON,1,local,REFUSED,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L176
+io_settings_write:InputFunction.PT_TRIGGER#P9s,wb21 P9s,mixed signed group slots 1-8,1,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L177
+io_settings_write:InputFunction.PT_TRIGGER#P9s,wb21 P9s,mixed signed group slots 1-8,2,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L177
+io_settings_write:InputFunction.PT_TRIGGER#P9s,wb21 P9s,mixed signed group slots 1-8,4,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L177
+io_settings_write:InputFunction.PT_TRIGGER#P3s,wb21 P3s,sentinels never selected,1,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L178
+io_settings_write:InputFunction.PT_TRIGGER#P3s,wb21 P3s,sentinels never selected,2,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L178
+io_settings_write:InputFunction.PT_TRIGGER#P3s,wb21 P3s,sentinels never selected,4,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L178
+io_settings_write:InputFunction.PV_TRIGGER#PV3n,wb21 PV3n,"record 2 negative edge, dead-man stop",1,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L179
+io_settings_write:InputFunction.PV_TRIGGER#PV3n,wb21 PV3n,"record 2 negative edge, dead-man stop",2,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L179
+io_settings_write:InputFunction.PV_TRIGGER#PV3n,wb21 PV3n,"record 2 negative edge, dead-man stop",4,drive-reported,PASS,2026-12-10,0x0029,P ceeecab 0354396d,docs/reports/2026-12-10_wired_bench_21_signed_records.md#L179
+home_parameters:HOMING_METHOD#O7h-serial,wb06 o7h_home35_homed,harness restoration comparison failed,4,local,FAIL,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L118
+home_parameters:HomingMethod.METHOD_35,wb06 o7h_rerun,trial 1 Y0 off 12.70-12.73 ms,4,controller-timestamped,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HOMING_METHOD#O7h-serial,wb06 o7h_rerun,"trial 1 observation_limit, HOMED already set",4,drive-reported,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HomingMethod.METHOD_35,wb06 o7h_rerun,trial 2 Y0 off 12.70-12.73 ms,4,controller-timestamped,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HOMING_METHOD#O7h-serial,wb06 o7h_rerun,"trial 2 observation_limit, HOMED already set",4,drive-reported,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HomingMethod.METHOD_35,wb06 o7h_rerun,trial 3 Y0 off 12.70-12.73 ms,4,controller-timestamped,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HOMING_METHOD#O7h-serial,wb06 o7h_rerun,"trial 3 observation_limit, HOMED already set",4,drive-reported,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HomingMethod.METHOD_35,wb06 o7h_rerun,trial 4 Y0 off 12.70-12.73 ms,4,controller-timestamped,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HOMING_METHOD#O7h-serial,wb06 o7h_rerun,"trial 4 observation_limit, HOMED already set",4,drive-reported,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HomingMethod.METHOD_35,wb06 o7h_rerun,trial 5 Y0 off 12.70-12.73 ms,4,controller-timestamped,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+home_parameters:HOMING_METHOD#O7h-serial,wb06 o7h_rerun,"trial 5 observation_limit, HOMED already set",4,drive-reported,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L26
+io_settings_write:InputFunction.POSITION_MOVE#A11e,wb09 widths_a11e,edge travel excludes +100,4,drive-reported,FAIL,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L24
+move_relative:group move relative#B1p,wb09 b1p_poll20r,"requested 20 ms, late samples",1,controller-timestamped,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L25
+move_relative:group move relative#B1p,wb09 b1p_poll20r,"requested 20 ms, late samples",2,controller-timestamped,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L25
+move_relative:group move relative#B1p,wb09 b1p_poll20r,"requested 20 ms, late samples",4,controller-timestamped,INDETERMINATE,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L25
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_group,"record 2, delta 0",1,drive-reported,FAIL,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L53
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_group,"record 2, delta 0",2,drive-reported,FAIL,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L53
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_group,"record 2, delta 1329",4,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L53
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_rerun,"record 2, delta 662",1,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L62
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_rerun,"record 2, delta 996",2,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L62
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_rerun,"record 2, delta 1331",4,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L62
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_repro,"record 2, delta 665",1,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L63
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_repro,"record 2, delta 997",2,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L63
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_repro,"record 2, delta 1330",4,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L63
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_l1,"record 2, delta 0",1,drive-reported,FAIL,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L64
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_l1,"record 2, delta 997",2,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L64
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_l1,"record 2, delta 1327",4,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L64
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_l1_b,"record 2, delta 664",1,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L65
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_l1_b,"record 2, delta 997",2,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L65
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_l1_b,"record 2, delta 1329",4,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L65
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_stop,"record 2, delta 0",1,drive-reported,FAIL,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L66
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_stop,"record 2, delta 996",2,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L66
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 pv6_after_stop,"record 2, delta 1330",4,drive-reported,PASS,2026-12-15,0x0029,84db225 B3077ACA,docs/reports/2026-12-15_existing_bench_leftovers.md#L66
+enable:enable#post-input,HW-15 E1S,"ignored through 588 ms, accepted from 676 ms",2,controller-timestamped,PASS,2026-12-15,0x0029,84db225 measurement F17A69D0,docs/reports/2026-12-15_existing_bench_leftovers.md#L39
+enable:enable#post-input,HW-15 E1S,"ignored through 581 ms, accepted from 680 ms",4,controller-timestamped,PASS,2026-12-15,0x0029,84db225 measurement F17A69D0,docs/reports/2026-12-15_existing_bench_leftovers.md#L40
+io_settings_write:InputFunction.POSITION_MOVE#effect,wb09 cam_a1,single starts,4,controller-timestamped,PASS,2026-12-15,0x0029,c31eb41 D6787680,docs/reports/2026-12-15_camera_campaign.md#L92
+io_settings_write:InputFunction.POSITION_MOVE#effect,wb09 cam_a1,-2001/-2002 versus -2000,4,drive-reported,FAIL,2026-12-15,0x0029,c31eb41 D6787680,docs/reports/2026-12-15_camera_campaign.md#L92
+move_relative:group move relative#B1,wb09 c31_b1b,move_readiness before write,1,local,REFUSED,2026-12-15,0x0029,c31eb41 D6787680,docs/reports/2026-12-15_camera_campaign.md#L94
+move_relative:group move relative#B1,wb09 c31_b1b,move_readiness before write,2,local,REFUSED,2026-12-15,0x0029,c31eb41 D6787680,docs/reports/2026-12-15_camera_campaign.md#L94
+move_relative:group move relative#B1,wb09 c31_b1b,move_readiness before write,4,local,REFUSED,2026-12-15,0x0029,c31eb41 D6787680,docs/reports/2026-12-15_camera_campaign.md#L94
+move_relative:group move relative#B1,wb09 c31_b1c,105.9 ms spacing,1,controller-timestamped,INDETERMINATE,2026-12-15,0x0029,c31eb41 D6787680,docs/reports/2026-12-15_camera_campaign.md#L95
+move_relative:group move relative#B1,wb09 b35_b1,"single starts, no late samples",1,controller-timestamped,PASS,2026-12-15,0x0029,b3571ab 080D0374,docs/reports/2026-12-15_camera_campaign.md#L97
+move_relative:group move relative#B1,wb09 b35_b1,"single starts, no late samples",2,controller-timestamped,PASS,2026-12-15,0x0029,b3571ab 080D0374,docs/reports/2026-12-15_camera_campaign.md#L97
+move_relative:group move relative#B1,wb09 b35_b1,"single starts, no late samples",4,controller-timestamped,PASS,2026-12-15,0x0029,b3571ab 080D0374,docs/reports/2026-12-15_camera_campaign.md#L97
+io_settings_write:InputFunction.POSITION_MOVE#effect,wb09 b35_a1,attribution,4,controller-timestamped,PASS,2026-12-15,0x0029,b3571ab 080D0374,docs/reports/2026-12-15_camera_campaign.md#L98
+io_settings_write:InputFunction.POSITION_MOVE#effect,wb09 b35_a1,trial 18 -2001,4,drive-reported,FAIL,2026-12-15,0x0029,b3571ab 080D0374,docs/reports/2026-12-15_camera_campaign.md#L98
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 PV6,within 17 ms at 3 degree threshold,1,independently observed,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L32
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 PV6,within 17 ms at 3 degree threshold,2,independently observed,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L32
+io_settings_write:InputFunction.PV_TRIGGER#PV6,wb14 PV6,within 17 ms at 3 degree threshold,4,independently observed,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L32
+normal_stop:stop normal#F1,wb16 cam_f1r2,try 3 overshoot +45079 for +40000,4,drive-reported,FAIL,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L33
+normal_stop:stop normal#F1,wb16 cam_f1r2,try 3 overshoot +11.230 turns,4,independently observed,FAIL,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L33
+io_settings_write:InputFunction.POSITION_MOVE#A11e,wb09 cam_a11e,all three brackets exclude +100,4,drive-reported,FAIL,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L35
+move_relative:group move relative#B1,wb09 cam_b1b,start attribution,1,controller-timestamped,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L36
+move_relative:group move relative#B1,wb09 cam_b1b,start attribution,2,controller-timestamped,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L36
+move_relative:group move relative#B1,wb09 cam_b1b,start attribution,4,controller-timestamped,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L36
+move_relative:group move relative#B1,wb09 cam_b1b,drive 4 endpoint offset,4,drive-reported,FAIL,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L36
+move_relative:group move relative#G1,wb19 cam_motion3,"first motion staged 15.5-27.7 ms, sequential 46.5-57.6 ms spread",1,independently observed,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L37
+move_relative:group move relative#G1,wb19 cam_motion3,"first motion staged 15.5-27.7 ms, sequential 46.5-57.6 ms spread",2,independently observed,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L37
+move_relative:group move relative#G1,wb19 cam_motion3,"first motion staged 15.5-27.7 ms, sequential 46.5-57.6 ms spread",4,independently observed,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L37
+move_relative:group move relative#K1,wb20 cam_soak,"one hour, 403 cases, zero harness anomalies",1,local,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L40
+move_relative:group move relative#K1,wb20 cam_soak,"one hour, 403 cases, zero harness anomalies",2,local,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L40
+move_relative:group move relative#K1,wb20 cam_soak,"one hour, 403 cases, zero harness anomalies",4,local,PASS,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L40
+move_relative:group move relative#K1,wb20 cam_soak,40.6 ms frame gap lost a turn in unwrap,2,independently observed,INDETERMINATE,2026-12-16,0x0029,b3571ab 080D0374,docs/reports/2026-12-16_camera_campaign_2.md#L40

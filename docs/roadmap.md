@@ -3,7 +3,8 @@
 ## Maintenance and integration
 
 The [ESS driver completion plan](prompts/ess_driver/README.md) is the
-remaining work for this repository. Begin with [01](prompts/ess_driver/01_coverage.md).
+remaining work for this repository. Use the [stage 01 inventory](reports/2026-12-20_ess_01.md)
+for each image. Continue with [02](prompts/ess_driver/02_stops.md).
 Use the [drive](reference/16_ess_driver_reaudit.md) and
 [transport](reference/15_ess_transport_reaudit.md) reviews alongside the
 original manuals. Keep supported behavior available through the installed
@@ -12,7 +13,7 @@ that the hardware permits.
 
 | Stages | Deliverable |
 | --- | --- |
-| 01 | Current evidence map by operation, setting, choice and refusal |
+| 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. Carry open observations into their assigned stages. |
 | 02–03 | Stop and completion reliability, enable, brake and alarm behavior |
 | 04–08 | Homing, terminals, limits, PT, velocity, JOG, PV and tuning |
 | 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |

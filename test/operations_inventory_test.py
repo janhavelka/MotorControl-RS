@@ -533,19 +533,26 @@ class Coverage(unittest.TestCase):
 
     def test_missing_writable_choice_has_an_owner_even_when_register_is_linked(self):
         gap = next(row for row in INVENTORY["gaps"] if row["id"] == "position_interrupt")
-        self.assertEqual(gap["owner"], "09")
+        self.assertEqual(gap["owner"], "02")
         self.assertEqual(gap["choices"], ["MotionCommandBit.INTERRUPT_POSITION"])
         self.assertEqual(gap["disposition"], "PARTIAL")
         self.rejected(lambda value: value.update(gaps=[row for row in value["gaps"] if row["id"] != "position_interrupt"]))
         self.rejected(lambda value: next(row for row in value["gaps"] if row["id"] == "position_interrupt").update(choices=["MotionCommandBit.START_POSITION"]))
         self.rejected(lambda value: next(row for row in value["gaps"] if row["id"] == "position_interrupt").update(records=["DRIVER_MODEL"]))
         self.rejected(lambda value: next(row for row in value["gaps"] if row["id"] == "position_interrupt").update(kinds=["READ"]))
-        # Prior implementing prompts remain valid owners; future blocks cannot
-        # silently absorb a missing prerequisite.
-        for owner in ("01", "06", "13/16", "23", "27"):
-            value = copy.deepcopy(INVENTORY)
-            value["gaps"][0]["owner"] = owner
-            operations.check(value, LEDGER)
+        self.assertEqual({gap["id"]: gap["owner"] for gap in INVENTORY["gaps"]}, {
+            "homing_methods_remaining": "04", "homing_nonzero_offset": "04",
+            "earlier_collision_access": "08", "position_interrupt": "02"})
+        for owner in ("01", "13", "13/16", "27"):
+            self.rejected(lambda value: value["gaps"][0].update(owner=owner))
+
+    def test_read_and_probe_producers_need_the_checked_path(self):
+        for name in ("probe", "bounded_discovery", "read_identity", "read_state", "read_config"):
+            with self.subTest(operation=name):
+                def incomplete(value):
+                    op = next(row for row in value["operations"] if row["id"] == name)
+                    op["api"]["symbols"].pop()
+                self.rejected(incomplete)
 
     def test_stored_interrupt_route_keeps_broader_gap_open(self):
         operation = next(row for row in INVENTORY["operations"] if row["id"] == "position_interrupt_stored")

@@ -85,8 +85,9 @@ class PromptsetCheck(unittest.TestCase):
                    "earlier_collision_access": "08", "position_interrupt": "02"}
         assignment = (ESS / files["01"]).read_text(encoding="utf-8")
         rows = re.findall(r"^\| `(\w+)` \| (\d\d) \| \[(\d\d)\]\(([^)]+)\)", assignment, re.M)
-        previous = {gap["id"]: gap["owner"] for gap in ledger["gaps"]}
-        self.assertEqual(previous.keys(), current.keys())
+        previous = {"homing_methods_remaining": "14", "homing_nonzero_offset": "12",
+                    "earlier_collision_access": "18", "position_interrupt": "09"}
+        self.assertEqual({gap["id"]: gap["owner"] for gap in ledger["gaps"]}, current)
         self.assertCountEqual(rows, [(gap, previous[gap], stage, files[stage])
                                      for gap, stage in current.items()])
 

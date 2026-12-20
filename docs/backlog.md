@@ -11,6 +11,13 @@ The [changelog](../CHANGELOG.md) and [reports](reports/README.md) record deliver
 The [release scope](releases/1.2.0.md) and [operation inventory](ess_api_cli_coverage.md)
 separate implementation from native and hardware evidence.
 
+[Stage 01](reports/2026-12-20_ess_01.md) reconciled the release images
+offline. Use its [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) to
+find each open observation and owner. Keep B08v separate from staged B08.
+Stages 02 and 11 own repeated stop evidence and group freshness. Stage 04
+owns collision methods and offset forms, 08 earlier collision access and
+09 the seven raw switch bits. No hardware status changed with the audit.
+
 ## Open engineering choices
 
 The options below describe possible behavior. Today's API and qualification

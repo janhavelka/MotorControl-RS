@@ -1,0 +1,3737 @@
+{
+ "idf-1-identity": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read identity 1 op 30 raw {\"raw_model\":20202,\"raw_version\":41,\"raw_active_node\":1,\"raw_dip\":1}",
+  "result": {
+   "keys": [
+    "read_identity:DRIVER_MODEL",
+    "read_identity:DRIVER_VERSION",
+    "read_identity:ACTIVE_NODE",
+    "read_identity:DIP_STATUS",
+    "read_identity:read identity"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "identity",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-config": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read config 1 op 31 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}",
+  "result": {
+   "keys": [
+    "read_config:DEFAULT_DIRECTION",
+    "read_config:SUBDIVISION",
+    "read_config:CUSTOM_NODE",
+    "read_config:BAUD_RATE",
+    "read_config:SERIAL_FORMAT",
+    "read_config:OVER_LIMIT_STOP",
+    "read_config:SOFT_LIMIT_ENABLE",
+    "read_config:WORD_ORDER",
+    "read_config:INPUT_POLARITY",
+    "read_config:INPUT_X0_FUNCTION",
+    "read_config:INPUT_X1_FUNCTION",
+    "read_config:INPUT_X2_FUNCTION",
+    "read_config:INPUT_X3_FUNCTION",
+    "read_config:CONTROL_ALGORITHM",
+    "read_config:ENCODER_RESOLUTION",
+    "read_config:read config"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "config",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-state": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read state 1 op 32 raw [{\"block\":0,\"raw_alarm\":0,\"raw_motion\":0},{\"block\":1,\"raw_inputs\":0,\"raw_outputs\":0},{\"block\":2,\"position_words\":[2,45415],\"raw_speed\":0,\"raw_position\":176487,\"raw_encoder_counts\":null}]",
+  "result": {
+   "keys": [
+    "read_state:ERROR_CODE",
+    "read_state:MOTION_STATUS",
+    "read_state:INPUT_STATUS",
+    "read_state:OUTPUT_STATUS",
+    "read_state:CURRENT_POSITION",
+    "read_state:CURRENT_SPEED",
+    "read_state:read state"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "state",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-driver": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "driver read 1 op 33 raw {\"raw\":[0,1000,0,0,0,0,0],\"positive_words\":[0,0],\"negative_words\":[0,0]}",
+  "result": {
+   "keys": [
+    "driver_settings_read:DEFAULT_DIRECTION",
+    "driver_settings_read:SUBDIVISION",
+    "driver_settings_read:WORD_ORDER",
+    "driver_settings_read:SOFT_LIMIT_ENABLE",
+    "driver_settings_read:OVER_LIMIT_STOP",
+    "driver_settings_read:PV_TRIGGER_MODE",
+    "driver_settings_read:EXTERNAL_POSITION_MODE",
+    "driver_settings_read:POSITIVE_SOFT_LIMIT",
+    "driver_settings_read:NEGATIVE_SOFT_LIMIT",
+    "driver_settings_read:driver read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "driver",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-io": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "io read 1 op 34 raw [0,1,2,3,0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "io_settings_read:INPUT_POLARITY",
+    "io_settings_read:INPUT_X0_FUNCTION",
+    "io_settings_read:INPUT_X1_FUNCTION",
+    "io_settings_read:INPUT_X2_FUNCTION",
+    "io_settings_read:INPUT_X3_FUNCTION",
+    "io_settings_read:OUTPUT_POLARITY",
+    "io_settings_read:OUTPUT_Y0_FUNCTION",
+    "io_settings_read:OUTPUT_Y1_FUNCTION",
+    "io_settings_read:CUSTOM_OUTPUT",
+    "io_settings_read:io read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "io",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-control": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "control read 1 op 35 raw [3,4000,5600,100,40,100,40,200]",
+  "result": {
+   "keys": [
+    "control_settings_read:CONTROL_ALGORITHM",
+    "control_settings_read:ENCODER_RESOLUTION",
+    "control_settings_read:MAXIMUM_CURRENT",
+    "control_settings_read:CLOSED_LOOP_CURRENT_PERCENT",
+    "control_settings_read:BASE_CURRENT_PERCENT",
+    "control_settings_read:OPEN_LOOP_CURRENT_PERCENT",
+    "control_settings_read:LOCK_CURRENT_PERCENT",
+    "control_settings_read:LOCK_TIME",
+    "control_settings_read:control read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "control",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-tuning.filters": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning filters read 1 op 36 raw [2,5,4000,5,10,512]",
+  "result": {
+   "keys": [
+    "tuning_filters_read:INPUT_FILTER",
+    "tuning_filters_read:PULSE_LOW_PASS_FILTER",
+    "tuning_filters_read:POSITION_ERROR_ALARM_THRESHOLD",
+    "tuning_filters_read:POSITION_ARRIVAL_WINDOW",
+    "tuning_filters_read:ARRIVAL_TIME",
+    "tuning_filters_read:PULSE_MEAN_FILTER",
+    "tuning_filters_read:tuning filters read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.filters",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-tuning.current-loop": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning current-loop read 1 op 37 raw [6553,1024,102,409]",
+  "result": {
+   "keys": [
+    "tuning_current_loop_read:CURRENT_LOOP_KP_MULTIPLIER",
+    "tuning_current_loop_read:CURRENT_LOOP_KP",
+    "tuning_current_loop_read:CURRENT_LOOP_KI",
+    "tuning_current_loop_read:CURRENT_LOOP_KC",
+    "tuning_current_loop_read:tuning current-loop read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.current-loop",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-tuning.la": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning la read 1 op 38 raw [2560,256,20,2560,128,100,10,2]",
+  "result": {
+   "keys": [
+    "tuning_la_read:LA_SPEED_KP1",
+    "tuning_la_read:LA_SPEED_KV1",
+    "tuning_la_read:LA_SPEED_NODE1",
+    "tuning_la_read:LA_SPEED_KP2",
+    "tuning_la_read:LA_SPEED_KV2",
+    "tuning_la_read:LA_SPEED_NODE2",
+    "tuning_la_read:LA_SPEED_FEEDFORWARD_KVF",
+    "tuning_la_read:LA_POSITION_KI",
+    "tuning_la_read:tuning la read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.la",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-tuning.collision": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning collision read 1 op 39 raw [0,0]",
+  "result": {
+   "keys": [
+    "tuning_collision_read:COLLISION_THRESHOLD_0122",
+    "tuning_collision_read:COLLISION_CURRENT_0123",
+    "tuning_collision_read:tuning collision read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.collision",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 1 read 1 op 40 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_01_PULSES",
+    "stored_position_read:POSITION_SEGMENT_01_SPEED",
+    "stored_position_read:POSITION_SEGMENT_01_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_01_DECELERATION_TIME",
+    "stored_position_read:segment position INDEX read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.1",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 2 read 1 op 41 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_02_PULSES",
+    "stored_position_read:POSITION_SEGMENT_02_SPEED",
+    "stored_position_read:POSITION_SEGMENT_02_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_02_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.2",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 3 read 1 op 42 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_03_PULSES",
+    "stored_position_read:POSITION_SEGMENT_03_SPEED",
+    "stored_position_read:POSITION_SEGMENT_03_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_03_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.3",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 4 read 1 op 43 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_04_PULSES",
+    "stored_position_read:POSITION_SEGMENT_04_SPEED",
+    "stored_position_read:POSITION_SEGMENT_04_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_04_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.4",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 5 read 1 op 44 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_05_PULSES",
+    "stored_position_read:POSITION_SEGMENT_05_SPEED",
+    "stored_position_read:POSITION_SEGMENT_05_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_05_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.5",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 6 read 1 op 45 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_06_PULSES",
+    "stored_position_read:POSITION_SEGMENT_06_SPEED",
+    "stored_position_read:POSITION_SEGMENT_06_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_06_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.6",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 7 read 1 op 46 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_07_PULSES",
+    "stored_position_read:POSITION_SEGMENT_07_SPEED",
+    "stored_position_read:POSITION_SEGMENT_07_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_07_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.7",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 8 read 1 op 47 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_08_PULSES",
+    "stored_position_read:POSITION_SEGMENT_08_SPEED",
+    "stored_position_read:POSITION_SEGMENT_08_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_08_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.8",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 9 read 1 op 48 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_09_PULSES",
+    "stored_position_read:POSITION_SEGMENT_09_SPEED",
+    "stored_position_read:POSITION_SEGMENT_09_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_09_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.9",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 10 read 1 op 49 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_10_PULSES",
+    "stored_position_read:POSITION_SEGMENT_10_SPEED",
+    "stored_position_read:POSITION_SEGMENT_10_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_10_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.10",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 11 read 1 op 50 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_11_PULSES",
+    "stored_position_read:POSITION_SEGMENT_11_SPEED",
+    "stored_position_read:POSITION_SEGMENT_11_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_11_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.11",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 12 read 1 op 51 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_12_PULSES",
+    "stored_position_read:POSITION_SEGMENT_12_SPEED",
+    "stored_position_read:POSITION_SEGMENT_12_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_12_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.12",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 13 read 1 op 52 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_13_PULSES",
+    "stored_position_read:POSITION_SEGMENT_13_SPEED",
+    "stored_position_read:POSITION_SEGMENT_13_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_13_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.13",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 14 read 1 op 53 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_14_PULSES",
+    "stored_position_read:POSITION_SEGMENT_14_SPEED",
+    "stored_position_read:POSITION_SEGMENT_14_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_14_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.14",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 15 read 1 op 54 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_15_PULSES",
+    "stored_position_read:POSITION_SEGMENT_15_SPEED",
+    "stored_position_read:POSITION_SEGMENT_15_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_15_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.15",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.position.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 16 read 1 op 55 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_16_PULSES",
+    "stored_position_read:POSITION_SEGMENT_16_SPEED",
+    "stored_position_read:POSITION_SEGMENT_16_ACCELERATION_TIME",
+    "stored_position_read:POSITION_SEGMENT_16_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.16",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 1 read 1 op 56 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_01_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_01_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_01_DECELERATION_TIME",
+    "stored_speed_read:segment speed INDEX read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.1",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 2 read 1 op 57 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_02_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_02_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_02_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.2",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 3 read 1 op 58 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_03_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_03_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_03_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.3",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 4 read 1 op 59 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_04_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_04_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_04_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.4",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 5 read 1 op 60 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_05_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_05_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_05_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.5",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 6 read 1 op 61 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_06_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_06_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_06_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.6",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 7 read 1 op 62 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_07_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_07_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_07_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.7",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 8 read 1 op 63 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_08_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_08_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_08_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.8",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 9 read 1 op 64 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_09_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_09_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_09_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.9",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 10 read 1 op 65 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_10_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_10_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_10_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.10",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 11 read 1 op 66 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_11_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_11_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_11_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.11",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 12 read 1 op 67 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_12_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_12_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_12_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.12",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 13 read 1 op 68 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_13_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_13_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_13_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.13",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 14 read 1 op 69 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_14_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_14_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_14_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.14",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 15 read 1 op 70 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_15_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_15_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_15_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.15",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.speed.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 16 read 1 op 71 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_16_SPEED",
+    "stored_speed_read:SPEED_SEGMENT_16_ACCELERATION_TIME",
+    "stored_speed_read:SPEED_SEGMENT_16_DECELERATION_TIME"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.16",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 1 read 1 op 72 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_01_VALUE",
+    "stored_start_speed_read:segment start INDEX read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.1",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 2 read 1 op 73 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_02_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.2",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 3 read 1 op 74 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_03_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.3",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 4 read 1 op 75 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_04_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.4",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 5 read 1 op 76 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_05_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.5",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 6 read 1 op 77 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_06_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.6",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 7 read 1 op 78 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_07_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.7",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 8 read 1 op 79 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_08_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.8",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 9 read 1 op 80 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_09_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.9",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 10 read 1 op 81 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_10_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.10",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 11 read 1 op 82 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_11_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.11",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 12 read 1 op 83 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_12_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.12",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 13 read 1 op 84 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_13_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.13",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 14 read 1 op 85 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_14_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.14",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 15 read 1 op 86 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_15_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.15",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-segment.start.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 16 read 1 op 87 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_16_VALUE"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.16",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-home": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "home read 1 op 88 raw {\"raw_auxiliary\":0,\"raw_method\":24,\"raw_search_speed\":120,\"raw_return_speed\":60,\"raw_ramp_time\":100,\"raw_offset_words\":[0,0]}",
+  "result": {
+   "keys": [
+    "homing_parameter_read:HOMING_AUXILIARY",
+    "homing_parameter_read:HOMING_METHOD",
+    "homing_parameter_read:HOMING_SPEED",
+    "homing_parameter_read:HOMING_QUERY_SPEED",
+    "homing_parameter_read:HOMING_RAMP_TIME",
+    "homing_parameter_read:HOMING_OFFSET",
+    "homing_parameter_read:home read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "home",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-velocity": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "velocity read 1 op 89 raw {\"raw_speed\":120,\"raw_acceleration_time\":100,\"raw_deceleration_time\":100}",
+  "result": {
+   "keys": [
+    "velocity_parameter_read:JOG_SPEED",
+    "velocity_parameter_read:JOG_ACCELERATION_TIME",
+    "velocity_parameter_read:JOG_DECELERATION_TIME",
+    "velocity_parameter_read:velocity read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "velocity",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-1-motion-profile": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "motion-profile read op None raw [30,100,100,60,0,5000]",
+  "result": {
+   "keys": [
+    "position_profile_read:POSITION_START_SPEED",
+    "position_profile_read:POSITION_ACCELERATION_TIME",
+    "position_profile_read:POSITION_DECELERATION_TIME",
+    "position_profile_read:POSITION_SPEED",
+    "position_profile_read:POSITION_PULSES",
+    "position_profile_read:motion-profile read"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "motion-profile",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-identity": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read identity 2 op 90 raw {\"raw_model\":20202,\"raw_version\":41,\"raw_active_node\":2,\"raw_dip\":2}",
+  "result": {
+   "keys": [
+    "read_identity:DRIVER_MODEL#d2",
+    "read_identity:DRIVER_VERSION#d2",
+    "read_identity:ACTIVE_NODE#d2",
+    "read_identity:DIP_STATUS#d2",
+    "read_identity:read identity#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "identity",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-config": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read config 2 op 91 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}",
+  "result": {
+   "keys": [
+    "read_config:DEFAULT_DIRECTION#d2",
+    "read_config:SUBDIVISION#d2",
+    "read_config:CUSTOM_NODE#d2",
+    "read_config:BAUD_RATE#d2",
+    "read_config:SERIAL_FORMAT#d2",
+    "read_config:OVER_LIMIT_STOP#d2",
+    "read_config:SOFT_LIMIT_ENABLE#d2",
+    "read_config:WORD_ORDER#d2",
+    "read_config:INPUT_POLARITY#d2",
+    "read_config:INPUT_X0_FUNCTION#d2",
+    "read_config:INPUT_X1_FUNCTION#d2",
+    "read_config:INPUT_X2_FUNCTION#d2",
+    "read_config:INPUT_X3_FUNCTION#d2",
+    "read_config:CONTROL_ALGORITHM#d2",
+    "read_config:ENCODER_RESOLUTION#d2",
+    "read_config:read config#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "config",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-state": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read state 2 op 92 raw [{\"block\":0,\"raw_alarm\":0,\"raw_motion\":2},{\"block\":1,\"raw_inputs\":0,\"raw_outputs\":0},{\"block\":2,\"position_words\":[3,63623],\"raw_speed\":0,\"raw_position\":260231,\"raw_encoder_counts\":null}]",
+  "result": {
+   "keys": [
+    "read_state:ERROR_CODE#d2",
+    "read_state:MOTION_STATUS#d2",
+    "read_state:INPUT_STATUS#d2",
+    "read_state:OUTPUT_STATUS#d2",
+    "read_state:CURRENT_POSITION#d2",
+    "read_state:CURRENT_SPEED#d2",
+    "read_state:read state#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "state",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-driver": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "driver read 2 op 93 raw {\"raw\":[0,1000,0,0,0,0,0],\"positive_words\":[0,0],\"negative_words\":[0,0]}",
+  "result": {
+   "keys": [
+    "driver_settings_read:DEFAULT_DIRECTION#d2",
+    "driver_settings_read:SUBDIVISION#d2",
+    "driver_settings_read:WORD_ORDER#d2",
+    "driver_settings_read:SOFT_LIMIT_ENABLE#d2",
+    "driver_settings_read:OVER_LIMIT_STOP#d2",
+    "driver_settings_read:PV_TRIGGER_MODE#d2",
+    "driver_settings_read:EXTERNAL_POSITION_MODE#d2",
+    "driver_settings_read:POSITIVE_SOFT_LIMIT#d2",
+    "driver_settings_read:NEGATIVE_SOFT_LIMIT#d2",
+    "driver_settings_read:driver read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "driver",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-io": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "io read 2 op 94 raw [0,1,2,3,0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "io_settings_read:INPUT_POLARITY#d2",
+    "io_settings_read:INPUT_X0_FUNCTION#d2",
+    "io_settings_read:INPUT_X1_FUNCTION#d2",
+    "io_settings_read:INPUT_X2_FUNCTION#d2",
+    "io_settings_read:INPUT_X3_FUNCTION#d2",
+    "io_settings_read:OUTPUT_POLARITY#d2",
+    "io_settings_read:OUTPUT_Y0_FUNCTION#d2",
+    "io_settings_read:OUTPUT_Y1_FUNCTION#d2",
+    "io_settings_read:CUSTOM_OUTPUT#d2",
+    "io_settings_read:io read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "io",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-control": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "control read 2 op 95 raw [3,4000,5600,100,40,100,40,200]",
+  "result": {
+   "keys": [
+    "control_settings_read:CONTROL_ALGORITHM#d2",
+    "control_settings_read:ENCODER_RESOLUTION#d2",
+    "control_settings_read:MAXIMUM_CURRENT#d2",
+    "control_settings_read:CLOSED_LOOP_CURRENT_PERCENT#d2",
+    "control_settings_read:BASE_CURRENT_PERCENT#d2",
+    "control_settings_read:OPEN_LOOP_CURRENT_PERCENT#d2",
+    "control_settings_read:LOCK_CURRENT_PERCENT#d2",
+    "control_settings_read:LOCK_TIME#d2",
+    "control_settings_read:control read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "control",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-tuning.filters": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning filters read 2 op 96 raw [2,5,4000,5,10,512]",
+  "result": {
+   "keys": [
+    "tuning_filters_read:INPUT_FILTER#d2",
+    "tuning_filters_read:PULSE_LOW_PASS_FILTER#d2",
+    "tuning_filters_read:POSITION_ERROR_ALARM_THRESHOLD#d2",
+    "tuning_filters_read:POSITION_ARRIVAL_WINDOW#d2",
+    "tuning_filters_read:ARRIVAL_TIME#d2",
+    "tuning_filters_read:PULSE_MEAN_FILTER#d2",
+    "tuning_filters_read:tuning filters read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.filters",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-tuning.current-loop": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning current-loop read 2 op 97 raw [6553,1024,102,409]",
+  "result": {
+   "keys": [
+    "tuning_current_loop_read:CURRENT_LOOP_KP_MULTIPLIER#d2",
+    "tuning_current_loop_read:CURRENT_LOOP_KP#d2",
+    "tuning_current_loop_read:CURRENT_LOOP_KI#d2",
+    "tuning_current_loop_read:CURRENT_LOOP_KC#d2",
+    "tuning_current_loop_read:tuning current-loop read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.current-loop",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-tuning.la": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning la read 2 op 98 raw [2560,256,20,2560,128,100,10,2]",
+  "result": {
+   "keys": [
+    "tuning_la_read:LA_SPEED_KP1#d2",
+    "tuning_la_read:LA_SPEED_KV1#d2",
+    "tuning_la_read:LA_SPEED_NODE1#d2",
+    "tuning_la_read:LA_SPEED_KP2#d2",
+    "tuning_la_read:LA_SPEED_KV2#d2",
+    "tuning_la_read:LA_SPEED_NODE2#d2",
+    "tuning_la_read:LA_SPEED_FEEDFORWARD_KVF#d2",
+    "tuning_la_read:LA_POSITION_KI#d2",
+    "tuning_la_read:tuning la read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.la",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-tuning.collision": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning collision read 2 op 99 raw [0,0]",
+  "result": {
+   "keys": [
+    "tuning_collision_read:COLLISION_THRESHOLD_0122#d2",
+    "tuning_collision_read:COLLISION_CURRENT_0123#d2",
+    "tuning_collision_read:tuning collision read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.collision",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 1 read 2 op 100 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_01_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_01_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_01_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_01_DECELERATION_TIME#d2",
+    "stored_position_read:segment position INDEX read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.1",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 2 read 2 op 101 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_02_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_02_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_02_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_02_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.2",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 3 read 2 op 102 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_03_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_03_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_03_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_03_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.3",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 4 read 2 op 103 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_04_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_04_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_04_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_04_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.4",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 5 read 2 op 104 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_05_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_05_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_05_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_05_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.5",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 6 read 2 op 105 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_06_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_06_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_06_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_06_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.6",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 7 read 2 op 106 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_07_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_07_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_07_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_07_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.7",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 8 read 2 op 107 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_08_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_08_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_08_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_08_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.8",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 9 read 2 op 108 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_09_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_09_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_09_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_09_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.9",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 10 read 2 op 109 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_10_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_10_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_10_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_10_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.10",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 11 read 2 op 110 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_11_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_11_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_11_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_11_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.11",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 12 read 2 op 111 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_12_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_12_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_12_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_12_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.12",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 13 read 2 op 112 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_13_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_13_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_13_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_13_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.13",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 14 read 2 op 113 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_14_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_14_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_14_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_14_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.14",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 15 read 2 op 114 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_15_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_15_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_15_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_15_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.15",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.position.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 16 read 2 op 115 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_16_PULSES#d2",
+    "stored_position_read:POSITION_SEGMENT_16_SPEED#d2",
+    "stored_position_read:POSITION_SEGMENT_16_ACCELERATION_TIME#d2",
+    "stored_position_read:POSITION_SEGMENT_16_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.16",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 1 read 2 op 116 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_01_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_01_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_01_DECELERATION_TIME#d2",
+    "stored_speed_read:segment speed INDEX read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.1",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 2 read 2 op 117 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_02_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_02_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_02_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.2",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 3 read 2 op 118 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_03_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_03_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_03_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.3",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 4 read 2 op 119 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_04_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_04_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_04_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.4",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 5 read 2 op 120 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_05_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_05_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_05_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.5",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 6 read 2 op 121 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_06_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_06_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_06_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.6",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 7 read 2 op 122 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_07_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_07_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_07_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.7",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 8 read 2 op 123 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_08_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_08_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_08_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.8",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 9 read 2 op 124 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_09_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_09_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_09_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.9",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 10 read 2 op 125 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_10_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_10_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_10_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.10",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 11 read 2 op 126 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_11_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_11_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_11_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.11",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 12 read 2 op 127 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_12_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_12_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_12_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.12",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 13 read 2 op 128 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_13_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_13_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_13_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.13",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 14 read 2 op 129 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_14_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_14_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_14_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.14",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 15 read 2 op 130 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_15_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_15_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_15_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.15",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.speed.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 16 read 2 op 131 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_16_SPEED#d2",
+    "stored_speed_read:SPEED_SEGMENT_16_ACCELERATION_TIME#d2",
+    "stored_speed_read:SPEED_SEGMENT_16_DECELERATION_TIME#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.16",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 1 read 2 op 132 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_01_VALUE#d2",
+    "stored_start_speed_read:segment start INDEX read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.1",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 2 read 2 op 133 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_02_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.2",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 3 read 2 op 134 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_03_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.3",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 4 read 2 op 135 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_04_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.4",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 5 read 2 op 136 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_05_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.5",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 6 read 2 op 137 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_06_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.6",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 7 read 2 op 138 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_07_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.7",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 8 read 2 op 139 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_08_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.8",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 9 read 2 op 140 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_09_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.9",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 10 read 2 op 141 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_10_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.10",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 11 read 2 op 142 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_11_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.11",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 12 read 2 op 143 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_12_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.12",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 13 read 2 op 144 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_13_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.13",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 14 read 2 op 145 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_14_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.14",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 15 read 2 op 146 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_15_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.15",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-segment.start.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 16 read 2 op 147 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_16_VALUE#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.16",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-home": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "home read 2 op 148 raw {\"raw_auxiliary\":0,\"raw_method\":24,\"raw_search_speed\":120,\"raw_return_speed\":60,\"raw_ramp_time\":100,\"raw_offset_words\":[0,0]}",
+  "result": {
+   "keys": [
+    "homing_parameter_read:HOMING_AUXILIARY#d2",
+    "homing_parameter_read:HOMING_METHOD#d2",
+    "homing_parameter_read:HOMING_SPEED#d2",
+    "homing_parameter_read:HOMING_QUERY_SPEED#d2",
+    "homing_parameter_read:HOMING_RAMP_TIME#d2",
+    "homing_parameter_read:HOMING_OFFSET#d2",
+    "homing_parameter_read:home read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "home",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-velocity": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "velocity read 2 op 149 raw {\"raw_speed\":120,\"raw_acceleration_time\":100,\"raw_deceleration_time\":100}",
+  "result": {
+   "keys": [
+    "velocity_parameter_read:JOG_SPEED#d2",
+    "velocity_parameter_read:JOG_ACCELERATION_TIME#d2",
+    "velocity_parameter_read:JOG_DECELERATION_TIME#d2",
+    "velocity_parameter_read:velocity read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "velocity",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-2-motion-profile": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "motion-profile read op None raw [30,100,100,60,0,5000]",
+  "result": {
+   "keys": [
+    "position_profile_read:POSITION_START_SPEED#d2",
+    "position_profile_read:POSITION_ACCELERATION_TIME#d2",
+    "position_profile_read:POSITION_DECELERATION_TIME#d2",
+    "position_profile_read:POSITION_SPEED#d2",
+    "position_profile_read:POSITION_PULSES#d2",
+    "position_profile_read:motion-profile read#d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "motion-profile",
+   "drive": 2,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-identity": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read identity 4 op 150 raw {\"raw_model\":20202,\"raw_version\":41,\"raw_active_node\":4,\"raw_dip\":4}",
+  "result": {
+   "keys": [
+    "read_identity:DRIVER_MODEL#d4",
+    "read_identity:DRIVER_VERSION#d4",
+    "read_identity:ACTIVE_NODE#d4",
+    "read_identity:DIP_STATUS#d4",
+    "read_identity:read identity#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "identity",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-config": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read config 4 op 151 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}",
+  "result": {
+   "keys": [
+    "read_config:DEFAULT_DIRECTION#d4",
+    "read_config:SUBDIVISION#d4",
+    "read_config:CUSTOM_NODE#d4",
+    "read_config:BAUD_RATE#d4",
+    "read_config:SERIAL_FORMAT#d4",
+    "read_config:OVER_LIMIT_STOP#d4",
+    "read_config:SOFT_LIMIT_ENABLE#d4",
+    "read_config:WORD_ORDER#d4",
+    "read_config:INPUT_POLARITY#d4",
+    "read_config:INPUT_X0_FUNCTION#d4",
+    "read_config:INPUT_X1_FUNCTION#d4",
+    "read_config:INPUT_X2_FUNCTION#d4",
+    "read_config:INPUT_X3_FUNCTION#d4",
+    "read_config:CONTROL_ALGORITHM#d4",
+    "read_config:ENCODER_RESOLUTION#d4",
+    "read_config:read config#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "config",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-state": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "read state 4 op 152 raw [{\"block\":0,\"raw_alarm\":0,\"raw_motion\":2},{\"block\":1,\"raw_inputs\":0,\"raw_outputs\":0},{\"block\":2,\"position_words\":[0,17917],\"raw_speed\":0,\"raw_position\":17917,\"raw_encoder_counts\":null}]",
+  "result": {
+   "keys": [
+    "read_state:ERROR_CODE#d4",
+    "read_state:MOTION_STATUS#d4",
+    "read_state:INPUT_STATUS#d4",
+    "read_state:OUTPUT_STATUS#d4",
+    "read_state:CURRENT_POSITION#d4",
+    "read_state:CURRENT_SPEED#d4",
+    "read_state:read state#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "state",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-driver": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "driver read 4 op 153 raw {\"raw\":[0,1000,0,0,0,0,0],\"positive_words\":[0,0],\"negative_words\":[0,0]}",
+  "result": {
+   "keys": [
+    "driver_settings_read:DEFAULT_DIRECTION#d4",
+    "driver_settings_read:SUBDIVISION#d4",
+    "driver_settings_read:WORD_ORDER#d4",
+    "driver_settings_read:SOFT_LIMIT_ENABLE#d4",
+    "driver_settings_read:OVER_LIMIT_STOP#d4",
+    "driver_settings_read:PV_TRIGGER_MODE#d4",
+    "driver_settings_read:EXTERNAL_POSITION_MODE#d4",
+    "driver_settings_read:POSITIVE_SOFT_LIMIT#d4",
+    "driver_settings_read:NEGATIVE_SOFT_LIMIT#d4",
+    "driver_settings_read:driver read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "driver",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-io": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "io read 4 op 154 raw [0,1,2,3,0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "io_settings_read:INPUT_POLARITY#d4",
+    "io_settings_read:INPUT_X0_FUNCTION#d4",
+    "io_settings_read:INPUT_X1_FUNCTION#d4",
+    "io_settings_read:INPUT_X2_FUNCTION#d4",
+    "io_settings_read:INPUT_X3_FUNCTION#d4",
+    "io_settings_read:OUTPUT_POLARITY#d4",
+    "io_settings_read:OUTPUT_Y0_FUNCTION#d4",
+    "io_settings_read:OUTPUT_Y1_FUNCTION#d4",
+    "io_settings_read:CUSTOM_OUTPUT#d4",
+    "io_settings_read:io read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "io",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-control": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "control read 4 op 155 raw [3,4000,5600,100,40,100,40,200]",
+  "result": {
+   "keys": [
+    "control_settings_read:CONTROL_ALGORITHM#d4",
+    "control_settings_read:ENCODER_RESOLUTION#d4",
+    "control_settings_read:MAXIMUM_CURRENT#d4",
+    "control_settings_read:CLOSED_LOOP_CURRENT_PERCENT#d4",
+    "control_settings_read:BASE_CURRENT_PERCENT#d4",
+    "control_settings_read:OPEN_LOOP_CURRENT_PERCENT#d4",
+    "control_settings_read:LOCK_CURRENT_PERCENT#d4",
+    "control_settings_read:LOCK_TIME#d4",
+    "control_settings_read:control read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "control",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-tuning.filters": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning filters read 4 op 156 raw [2,5,4000,5,10,512]",
+  "result": {
+   "keys": [
+    "tuning_filters_read:INPUT_FILTER#d4",
+    "tuning_filters_read:PULSE_LOW_PASS_FILTER#d4",
+    "tuning_filters_read:POSITION_ERROR_ALARM_THRESHOLD#d4",
+    "tuning_filters_read:POSITION_ARRIVAL_WINDOW#d4",
+    "tuning_filters_read:ARRIVAL_TIME#d4",
+    "tuning_filters_read:PULSE_MEAN_FILTER#d4",
+    "tuning_filters_read:tuning filters read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.filters",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-tuning.current-loop": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning current-loop read 4 op 157 raw [6553,1024,102,409]",
+  "result": {
+   "keys": [
+    "tuning_current_loop_read:CURRENT_LOOP_KP_MULTIPLIER#d4",
+    "tuning_current_loop_read:CURRENT_LOOP_KP#d4",
+    "tuning_current_loop_read:CURRENT_LOOP_KI#d4",
+    "tuning_current_loop_read:CURRENT_LOOP_KC#d4",
+    "tuning_current_loop_read:tuning current-loop read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.current-loop",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-tuning.la": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning la read 4 op 158 raw [2560,256,20,2560,128,100,10,2]",
+  "result": {
+   "keys": [
+    "tuning_la_read:LA_SPEED_KP1#d4",
+    "tuning_la_read:LA_SPEED_KV1#d4",
+    "tuning_la_read:LA_SPEED_NODE1#d4",
+    "tuning_la_read:LA_SPEED_KP2#d4",
+    "tuning_la_read:LA_SPEED_KV2#d4",
+    "tuning_la_read:LA_SPEED_NODE2#d4",
+    "tuning_la_read:LA_SPEED_FEEDFORWARD_KVF#d4",
+    "tuning_la_read:LA_POSITION_KI#d4",
+    "tuning_la_read:tuning la read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.la",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-tuning.collision": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "tuning collision read 4 op 159 raw [0,0]",
+  "result": {
+   "keys": [
+    "tuning_collision_read:COLLISION_THRESHOLD_0122#d4",
+    "tuning_collision_read:COLLISION_CURRENT_0123#d4",
+    "tuning_collision_read:tuning collision read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "tuning.collision",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 1 read 4 op 160 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_01_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_01_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_01_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_01_DECELERATION_TIME#d4",
+    "stored_position_read:segment position INDEX read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.1",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 2 read 4 op 161 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_02_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_02_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_02_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_02_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.2",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 3 read 4 op 162 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_03_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_03_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_03_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_03_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.3",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 4 read 4 op 163 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_04_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_04_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_04_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_04_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.4",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 5 read 4 op 164 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_05_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_05_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_05_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_05_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.5",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 6 read 4 op 165 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_06_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_06_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_06_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_06_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.6",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 7 read 4 op 166 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_07_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_07_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_07_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_07_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.7",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 8 read 4 op 167 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_08_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_08_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_08_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_08_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.8",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 9 read 4 op 168 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_09_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_09_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_09_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_09_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.9",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 10 read 4 op 169 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_10_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_10_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_10_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_10_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.10",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 11 read 4 op 170 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_11_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_11_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_11_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_11_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.11",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 12 read 4 op 171 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_12_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_12_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_12_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_12_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.12",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 13 read 4 op 172 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_13_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_13_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_13_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_13_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.13",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 14 read 4 op 173 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_14_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_14_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_14_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_14_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.14",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 15 read 4 op 174 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_15_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_15_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_15_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_15_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.15",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.position.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment position 16 read 4 op 175 raw [120,100,100,0,5000]",
+  "result": {
+   "keys": [
+    "stored_position_read:POSITION_SEGMENT_16_PULSES#d4",
+    "stored_position_read:POSITION_SEGMENT_16_SPEED#d4",
+    "stored_position_read:POSITION_SEGMENT_16_ACCELERATION_TIME#d4",
+    "stored_position_read:POSITION_SEGMENT_16_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.position.16",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 1 read 4 op 176 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_01_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_01_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_01_DECELERATION_TIME#d4",
+    "stored_speed_read:segment speed INDEX read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.1",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 2 read 4 op 177 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_02_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_02_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_02_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.2",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 3 read 4 op 178 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_03_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_03_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_03_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.3",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 4 read 4 op 179 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_04_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_04_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_04_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.4",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 5 read 4 op 180 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_05_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_05_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_05_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.5",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 6 read 4 op 181 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_06_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_06_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_06_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.6",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 7 read 4 op 182 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_07_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_07_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_07_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.7",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 8 read 4 op 183 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_08_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_08_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_08_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.8",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 9 read 4 op 184 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_09_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_09_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_09_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.9",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 10 read 4 op 185 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_10_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_10_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_10_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.10",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 11 read 4 op 186 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_11_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_11_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_11_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.11",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 12 read 4 op 187 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_12_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_12_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_12_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.12",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 13 read 4 op 188 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_13_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_13_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_13_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.13",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 14 read 4 op 189 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_14_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_14_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_14_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.14",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 15 read 4 op 190 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_15_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_15_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_15_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.15",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.speed.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment speed 16 read 4 op 191 raw [100,100,100,0,0]",
+  "result": {
+   "keys": [
+    "stored_speed_read:SPEED_SEGMENT_16_SPEED#d4",
+    "stored_speed_read:SPEED_SEGMENT_16_ACCELERATION_TIME#d4",
+    "stored_speed_read:SPEED_SEGMENT_16_DECELERATION_TIME#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.speed.16",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.1": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 1 read 4 op 192 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_01_VALUE#d4",
+    "stored_start_speed_read:segment start INDEX read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.1",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.2": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 2 read 4 op 193 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_02_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.2",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.3": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 3 read 4 op 194 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_03_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.3",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.4": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 4 read 4 op 195 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_04_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.4",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.5": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 5 read 4 op 196 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_05_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.5",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.6": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 6 read 4 op 197 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_06_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.6",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.7": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 7 read 4 op 198 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_07_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.7",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.8": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 8 read 4 op 199 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_08_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.8",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.9": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 9 read 4 op 200 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_09_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.9",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.10": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 10 read 4 op 201 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_10_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.10",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.11": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 11 read 4 op 202 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_11_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.11",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.12": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 12 read 4 op 203 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_12_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.12",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.13": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 13 read 4 op 204 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_13_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.13",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.14": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 14 read 4 op 205 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_14_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.14",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.15": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 15 read 4 op 206 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_15_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.15",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-segment.start.16": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "segment start 16 read 4 op 207 raw [0,0,0,0,0]",
+  "result": {
+   "keys": [
+    "stored_start_speed_read:SEGMENT_START_SPEED_16_VALUE#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "segment.start.16",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-home": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "home read 4 op 208 raw {\"raw_auxiliary\":0,\"raw_method\":24,\"raw_search_speed\":120,\"raw_return_speed\":60,\"raw_ramp_time\":100,\"raw_offset_words\":[0,0]}",
+  "result": {
+   "keys": [
+    "homing_parameter_read:HOMING_AUXILIARY#d4",
+    "homing_parameter_read:HOMING_METHOD#d4",
+    "homing_parameter_read:HOMING_SPEED#d4",
+    "homing_parameter_read:HOMING_QUERY_SPEED#d4",
+    "homing_parameter_read:HOMING_RAMP_TIME#d4",
+    "homing_parameter_read:HOMING_OFFSET#d4",
+    "homing_parameter_read:home read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "home",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-velocity": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "velocity read 4 op 209 raw {\"raw_speed\":120,\"raw_acceleration_time\":100,\"raw_deceleration_time\":100}",
+  "result": {
+   "keys": [
+    "velocity_parameter_read:JOG_SPEED#d4",
+    "velocity_parameter_read:JOG_ACCELERATION_TIME#d4",
+    "velocity_parameter_read:JOG_DECELERATION_TIME#d4",
+    "velocity_parameter_read:velocity read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "velocity",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "idf-4-motion-profile": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
+  "observed": "motion-profile read op None raw [30,100,100,60,0,5000]",
+  "result": {
+   "keys": [
+    "position_profile_read:POSITION_START_SPEED#d4",
+    "position_profile_read:POSITION_ACCELERATION_TIME#d4",
+    "position_profile_read:POSITION_DECELERATION_TIME#d4",
+    "position_profile_read:POSITION_SPEED#d4",
+    "position_profile_read:POSITION_PULSES#d4",
+    "position_profile_read:motion-profile read#d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "motion-profile",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "probe-1": {
+  "source": "build/bench/2026-12-16_r120/b12_d1.json",
+  "observed": "10/10 probes. Latency us {'min': 6089, 'max': 6265, 'mean': 6166.5}",
+  "result": {
+   "keys": [
+    "probe:DRIVER_MODEL",
+    "probe:probe"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "10 probes",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "x3-1-level": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb01_r120idfmap/input_map.json",
+  "observed": "raw inputs 8 to 0",
+  "result": {
+   "keys": [
+    "read_state:read state#X3-level"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "X3 on/off",
+   "drive": 1,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "x3-1-timing": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb01_r120idfmap/input_map.json",
+  "observed": "GPIO on/off us 21781259/21873347, checked intervals",
+  "result": {
+   "keys": [
+    "read_state:read state#X3-timing"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "X3 on/off",
+   "drive": 1,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "x3-2-level": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb01_r120idfmap/input_map.json",
+  "observed": "raw inputs 8 to 0",
+  "result": {
+   "keys": [
+    "read_state:read state#X3-level-d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "X3 on/off",
+   "drive": 2,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "x3-2-timing": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb01_r120idfmap/input_map.json",
+  "observed": "GPIO on/off us 21781259/21873347, checked intervals",
+  "result": {
+   "keys": [
+    "read_state:read state#X3-timing-d2"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "X3 on/off",
+   "drive": 2,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "x3-4-level": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb01_r120idfmap/input_map.json",
+  "observed": "raw inputs 8 to 0",
+  "result": {
+   "keys": [
+    "read_state:read state#X3-level-d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "X3 on/off",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "x3-4-timing": {
+  "source": "build/bench/2026-12-16_r120/2026-12-16_wb01_r120idfmap/input_map.json",
+  "observed": "GPIO on/off us 21781259/21873347, checked intervals",
+  "result": {
+   "keys": [
+    "read_state:read state#X3-timing-d4"
+   ],
+   "date": "2026-12-16",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "verdict": "PASS",
+   "case": "B12",
+   "step": "X3 on/off",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ }
+}

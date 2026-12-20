@@ -6,9 +6,11 @@ image. Without --strict, display the legacy wired bench 20 map, including
 operation defaults. See docs/ess_api_cli_coverage.md for the JSON formats.
 """
 import argparse
+import csv
 from datetime import date
 import json
 from pathlib import Path
+import re
 import sys
 
 from _bench_evidence import invalid_constant, unique_object
@@ -78,7 +80,42 @@ def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def check_trial(trial, observation, reference, row):
+def crosswalk(inventory):
+    """The reviewed keys are independent of any image plan or result file."""
+    if "coverage_crosswalk" not in inventory:
+        if "register_ledger" in inventory:
+            raise ValueError("missing ESS coverage crosswalk")
+        return {}
+    path = (ROOT / inventory["coverage_crosswalk"]).resolve()
+    if not path.is_relative_to(ROOT):
+        raise ValueError("nonlocal crosswalk")
+    reviewed = {}
+    checked = set()
+    with path.open(encoding="utf-8", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError("missing or duplicate crosswalk columns")
+        for entry in reader:
+            fields(entry, ("variant", "pages", "api", "route", "native", "software",
+                           "owner", "disposition", "requirement"), "crosswalk")
+            key = entry["variant"]
+            if (not all(map(nonempty, entry.values())) or key in reviewed or
+                    entry["software"] not in ("IMPLEMENTED", "PARTIAL", "UNRESOLVED", "UNSUPPORTED") or
+                    entry["disposition"] not in ("runnable", "harness", "API", "external", "consumer") or
+                    not re.fullmatch(r"0[2-9]|1[0-2]|FieldCore|MachineCore", entry["owner"])):
+                raise ValueError(f"{key}: invalid or duplicate crosswalk row")
+            if entry["native"] not in checked:
+                check = (ROOT / "test" / entry["native"]).resolve()
+                if not check.is_relative_to(ROOT / "test") or not check.is_file():
+                    raise ValueError(f"{key}: missing native check")
+                checked.add(entry["native"])
+            reviewed[key] = entry
+    if not reviewed:
+        raise ValueError("empty crosswalk")
+    return reviewed
+
+
+def check_trial(trial, observation, reference, row, records):
     """Match one independently listed observation to its plan and case record."""
     fields(reference, ("date", "record"), trial)
     fields(observation, ("keys", "case", "step", "drive", "firmware", "image", "level",
@@ -92,10 +129,24 @@ def check_trial(trial, observation, reference, row):
         raise ValueError(f"{trial}: missing or mismatched date or record")
     if date.fromisoformat(reference["date"]).isoformat() != reference["date"]:
         raise ValueError(f"{trial}: date must be YYYY-MM-DD")
-    record = Path(reference["record"].partition("#")[0])
+    filename, _, fragment = reference["record"].partition("#")
+    record = Path(filename)
     path = (ROOT / record).resolve()
     if record.is_absolute() or not path.is_relative_to(ROOT) or not path.is_file():
         raise ValueError(f"{trial}: missing or nonlocal record {record}")
+    if "software" in row:
+        # ESS reports retain a keyed extract of each reviewed observation.
+        if path.suffix != ".json" or fragment != trial:
+            raise ValueError(f"{trial}: expected a JSON record keyed by trial")
+        if path not in records:
+            records[path] = load(path)
+            if not isinstance(records[path], dict):
+                raise ValueError(f"{trial}: expected an object of cited records")
+        cited = records[path].get(trial)
+        fields(cited, ("source", "observed", "result"), trial)
+        if (not nonempty(cited["source"]) or not nonempty(cited["observed"]) or
+                cited["result"] != {k: v for k, v in observation.items() if k != "record"}):
+            raise ValueError(f"{trial}: cited record differs from observation")
     verdict = observation["verdict"]
     if verdict not in VERDICTS or verdict == "NOT_RUN":
         raise ValueError(f"{trial}: invalid observation verdict {verdict!r}")
@@ -123,12 +174,18 @@ def strict_rows(inventory, cases, expected, companion):
     plans = expected["variants"]
     if not base or not isinstance(plans, dict) or not isinstance(companion, dict):
         raise ValueError("need a nonempty inventory, expected variants and companion object")
+    reviewed = crosswalk(inventory)
+    if reviewed:
+        fields(plans, reviewed, "expected variants")
+        if not re.fullmatch("[0-9a-fA-F]{64}", expected["image"]):
+            raise ValueError("expected image SHA-256")
     missing = base.keys() - plans.keys()
     if missing:
         raise ValueError(f"missing inventory keys in expected variants: {sorted(missing)}")
     fields(cases["variants"], plans, "case map")
     result = []
     uses = {}
+    records = {}
     for key, plan in plans.items():
         parent, marker, suffix = key.partition("#")
         if parent not in base or (marker and not nonempty(suffix)):
@@ -141,6 +198,9 @@ def strict_rows(inventory, cases, expected, companion):
         row = dict(base[parent], variant=key, image=expected["image"], fixture=expected["fixture"],
                    drives=[plan["drive"]], firmware=plan["firmware"], level=plan["level"],
                    gate=plan["gate"], step=plan.get("step"), reason=None)
+        if reviewed:
+            row["software"] = reviewed[key]["software"]
+            row["owner"] = reviewed[key]["owner"]
         entry = cases["variants"][key]
         if "exclusion" in plan:
             fields(entry, ("exclusion",), key)
@@ -163,7 +223,7 @@ def strict_rows(inventory, cases, expected, companion):
             if not nonempty(trial) or trial not in companion:
                 raise ValueError(f"{key}: missing observation {trial!r}")
             uses.setdefault(trial, set()).add(key)
-            result.append(check_trial(trial, companion[trial], reference, row))
+            result.append(check_trial(trial, companion[trial], reference, row, records))
     fields(companion, uses, "companion")
     for trial, variants in uses.items():
         listed = companion[trial]["keys"]
@@ -187,9 +247,11 @@ def problems(matrix, strict=False):
             found.append(f"{name}: unknown verdict {row['verdict']}")
         if row["gate"] == "G3" and row["verdict"] == "PASS":
             found.append(f"{name}: a G3 row cannot get a final-image PASS")
-        if (row["implementation"] in ("UNSUPPORTED", "NOT_IMPLEMENTED") and
+        software = row.get("software", row["implementation"])
+        if ((row["implementation"] in ("UNSUPPORTED", "NOT_IMPLEMENTED") or
+             software in ("UNSUPPORTED", "UNRESOLVED")) and
                 row["verdict"] not in ("REFUSED", "NOT_RUN", "FAIL")):
-            found.append(f"{name}: {row['implementation']} gets a refusal check only, no hardware-effect credit")
+            found.append(f"{name}: {software} gets a refusal check only, no hardware-effect credit")
         if "variant" not in row and row["implementation"] != "UNSUPPORTED" and row["verdict"] == "REFUSED":
             found.append(f"{name}: REFUSED is the UNSUPPORTED refusal check only")
         if row["verdict"] != "NOT_RUN" and not row["case"]:
@@ -227,13 +289,17 @@ def operations(matrix):
         verdict = row["verdict"]
         if "variant" in row and verdict == "PASS" and row["level"] in ("local", "sent", "acknowledged"):
             verdict = "PARTIAL"  # A valid ACK can pass its own check without proving an effect.
-        grouped.setdefault(row["id"], (row["inventory"], []))[1].append(verdict)
+        # Legacy summaries include inventory history. A strict summary is image-local.
+        state = "NOT_RUN" if "variant" in row else row["inventory"]
+        grouped.setdefault(row["id"], (state, []))[1].append(verdict)
     return {key: rollup(state, verdicts) for key, (state, verdicts) in grouped.items()}
 
 
 def markdown(matrix):
     cell = lambda v: "" if v is None else (", ".join(map(str, v)) if isinstance(v, list) else str(v)).replace("|", "\\|")
     columns = COLUMNS + TRIAL_COLUMNS if matrix and "variant" in matrix[0] else COLUMNS
+    if matrix and "software" in matrix[0]:
+        columns += ("software", "owner")
     lines = ["| " + " | ".join(columns) + " |", "|" + " --- |" * len(columns)]
     lines += ["| " + " | ".join(cell(row.get(c)) for c in columns) + " |" for row in matrix]
     return "\n".join(lines) + "\n"

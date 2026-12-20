@@ -33,6 +33,11 @@ FACTS_ROUTE_HANDLERS = {"communication-qualification-": ROOT / "examples/probe_c
 # source checks supplement the real native/package consumers; they do not parse
 # arbitrary C++ or prove the implementation's behavior.
 PRODUCING_APIS = {
+    "probe": ("Discovery", "probeCapabilities prepareProbe checkProbe"),
+    "bounded_discovery": ("Discovery", "probeCapabilities prepareProbe checkProbe"),
+    "read_identity": ("Reads", "prepareIdentity nextRead advanceRead getIdentity"),
+    "read_config": ("Reads", "prepareConfig nextRead advanceRead getConfig"),
+    "read_state": ("Reads", "prepareState nextRead advanceRead getStateBlock"),
     "position_profile_candidate_staging": ("Position", "buildReadPositionProfile buildWritePositionProfile"),
     "velocity_parameter_read": ("Reads", "prepareVelocityParameters nextRead advanceRead getVelocityParameters"),
     "homing_parameter_read": ("Reads", "prepareHomingParameters nextRead advanceRead getHomingParameters"),
@@ -60,6 +65,8 @@ def check_producing_api(operation_id, api, sources):
     for symbol in required:
         name = "PositionCommand::" + symbol if module == "Position" and symbol.startswith("prepare") else symbol
         result_type = r"std::size_t" if operation_id == "position_profile_candidate_staging" else "Status"
+        if symbol == "probeCapabilities":
+            result_type = "DiscoveryCapabilities"
         definition = r"^" + result_type + r"\s+" + name + r"\s*\([^;{}]*\)\s*(?:const\s+)?noexcept\s*\{"
         if not re.search(definition, sources[module], re.MULTILINE):
             raise ValueError("missing producing API definition: " + operation_id + ":" + symbol)
@@ -225,7 +232,9 @@ def check(inventory, ledger):
         if not isinstance(value, dict) or set(value) - set(allowed.split()):
             raise ValueError("unknown fields or invalid object: " + label)
 
-    keys(inventory, "schema_version register_ledger scope default_disposition model_availability shared_records operations coverage_notes gaps public_surface non_operation_choices host_routes", "inventory")
+    keys(inventory, "schema_version register_ledger coverage_crosswalk scope default_disposition model_availability shared_records operations coverage_notes gaps public_surface non_operation_choices host_routes", "inventory")
+    if not local_file(inventory.get("coverage_crosswalk")).is_file():
+        raise ValueError("missing coverage crosswalk")
     check_host_routes(inventory.get("host_routes", []), keys)
     if inventory.get("schema_version") != 1 or inventory.get("register_ledger") != "docs/reference/ess_rs_registers.json":
         raise ValueError("unsupported inventory or register ledger")
@@ -423,7 +432,7 @@ def check(inventory, ledger):
             raise ValueError("invalid or duplicate named gap")
         gap_ids.add(gap_id)
         if (gap.get("disposition") not in {"NOT_IMPLEMENTED", "UNRESOLVED", "PARTIAL"}
-                or not gap.get("reason") or not re.fullmatch(r"(?:0[1-9]|1[0-9]|2[0-7])(?:/(?:0[1-9]|1[0-9]|2[0-7]))*", gap.get("owner", ""))):
+                or not gap.get("reason") or not re.fullmatch(r"0[2-9]|1[0-2]", gap.get("owner", ""))):
             raise ValueError("gap needs implementation/semantic disposition and owning prompt: " + gap_id)
         if not gap.get("records") or any(name not in records for name in gap["records"]):
             raise ValueError("gap references missing records: " + gap_id)
