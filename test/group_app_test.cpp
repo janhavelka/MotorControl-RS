@@ -1228,6 +1228,71 @@ void testSelectedAxisStageThenStoredStart() {
     runUntil([&] { return copyPositionStage(stage, view) && !view.pending; }, 2000000);
     assert(!view.staged && view.execution == ActionExecution::UNKNOWN && app->rememberedMoveGeneration == 0);
 }
+void testPositionClearInvalidatesStagedStart() {
+    for (bool exhausted : {false, true}) {
+        fresh({1});
+        if (exhausted) app->axis.generation = UINT32_MAX;
+        readSelectedFacts();
+        const auto generation = app->axis.generation;
+        PositionRequest position;
+        position.value = Rational(150);
+        position.configurationGeneration = generation;
+        uint32_t stage = 0;
+        assert(stagePositionMove(position, 60, stage));
+        Probe::PositionStageView view;
+        runUntil([&] { return copyPositionStage(stage, view) && !view.pending; });
+        assert(view.staged && view.readbackKnown && app->rememberedMoveGeneration == generation);
+        MoveRequest request;
+        request.position = position;
+        request.speedRpm = 60;
+        request.ramp = MoveRamp::VERIFIED_CONFIGURED;
+        request.setup = MoveSetup::USE_STORED;
+        ESS::MovePrerequisites facts;
+        assert(moveRequirements(*app, request, hardware.time, facts));
+        app->axis.originKnown = app->axis.encoderOriginKnown = app->axis.softLimitsKnown = true;
+        auto& ref = app->coordinateReference;
+        ref.configurationGeneration = generation;
+        ref.target = app->axis.target;
+        ref.stationary = ref.nativeKnown = ref.idle = true;
+        assert(installPositionClearQualification());
+        ActionRequest clear;
+        clear.kind = ActionKind::CLEAR_POSITION;
+        uint32_t id = 0;
+        const auto before = frames.size();
+        assert(submitAction(1, clear, id));
+        assert(app->axis.originKnown && app->axis.softLimitsKnown && ref.nativeKnown);
+        runUntil([&] { return frames.size() > before; });
+        assert(frames.back() == crc({1, 6, 0, 0x2D, 0, 0x31}));
+        assert(!app->axis.originKnown && !app->axis.encoderOriginKnown && !app->axis.softLimitsKnown);
+        assert(!ref.nativeKnown && !ref.stationary && !ref.idle && !ref.configurationGeneration);
+        assert(app->axis.generation == (exhausted ? 0 : generation + 1));
+        ActionResult result;
+        runUntil([&] { return copyActionResult(id, result) && !result.pending; });
+        assert(result.action.completion == ActionCompletion::OBSERVED && releaseOperation(id));
+        assert(frames.size() == before + 2 && frames.back() == crc({1, 3, 0, 10, 0, 2}));
+
+        // Refresh readiness without replacing the staged words or selecting another axis.
+        command("@34 read state\n");
+        runUntil([] { return !reading(*app); });
+        position.configurationGeneration = app->axis.generation;
+        if (!exhausted) {
+            // Supply independent ramp and scale facts. The old profile binding also expired.
+            facts.configurationGeneration = app->axis.generation;
+            app->movePrerequisites = facts;
+            request.position = position;
+            ESS::MoveContext prepared;
+            assert(prepareSelectedMove(*app, request, hardware.time, hardware.time + 5000000, prepared, true)
+                   == Probe::Action::OK);
+            assert(!std::memcmp(prepared.words, app->rememberedMoveWords, sizeof(prepared.words)));
+            assert(app->rememberedMoveGeneration == generation);
+        }
+        const auto from = frames.size();
+        uint32_t untouched = 77;
+        assert(!submitMove(position, 60, untouched, MoveSetup::USE_STORED));
+        pump();
+        assert(untouched == 77 && frames.size() == from && !drives[1].startsApplied);
+    }
+}
 void testStopDuringStageReadbackKeepsEvidenceWithoutWitness() {
     fresh({1});
     for (const char* line : {"@1 read config\n", "@2 motion-profile read\n", "@3 read state\n"}) {
@@ -2245,6 +2310,7 @@ int main(int argc, char** argv) {
     testGenerationInvalidation();
     testIdleOnlyDeclarationAndExclusiveSequence();
     testSelectedAxisStageThenStoredStart();
+    testPositionClearInvalidatesStagedStart();
     testStopDuringStageReadbackKeepsEvidenceWithoutWitness();
     testGroupStageCannotRenewExpiredParentDeadline();
     testQueuedStageConfigurationChangePreventsTx();

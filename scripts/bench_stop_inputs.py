@@ -256,6 +256,7 @@ class Live:
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": OWNER}
         self.rng = random.Random(7)
         self.written = set()
+        self.stop_unconfirmed = False
 
     def call(self, name, **kwargs):
         reply = self.console.command(name, timeout_s=kwargs.pop("timeout_s", self.timeout), **kwargs)
@@ -412,9 +413,13 @@ def reconcile(live, addresses):
     fresh stopped read; an uncertain axis after an input stop needs it."""
     out = {}
     for address in addresses:
+        live.stop_unconfirmed = True
         stop = live.call("stop", stop_policy="fast", address=address)
-        st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout,
+        if not probe.stop_observed(stop):
+            raise probe.BenchError("unconfirmed stop on drive %d" % address)
+        st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True,
                                    on_sample=lambda r: live.samples.append(sample(r)) if sample(r) else None)
+        live.stop_unconfirmed = False
         out[address] = {"stop": stop.get("outcome"), "stopped": probe.drive_reported_stopped(st)}
     return out
 

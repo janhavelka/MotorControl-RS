@@ -2383,7 +2383,12 @@ def _outputs_restore(console, live, run, plan, timeout):
     owner = records.FIXTURE['y0_owner']
     # The prepared stop first: harmless on a stopped drive, and it reconciles
     # the address conflict an uncertain action leaves (home or release).
-    run.deviations_stop = console.command('stop', stop_policy='fast', address=owner, timeout_s=timeout).get('outcome')
+    run.hold_selection = True
+    stop = console.command('stop', stop_policy='fast', address=owner, timeout_s=timeout)
+    run.deviations_stop = stop.get('outcome')
+    if not probe.stop_observed(stop):
+        raise probe.BenchError('unconfirmed output cleanup stop; no restoration writes')
+    run.hold_selection = False
     state = console.command('read-state', address=owner, timeout_s=timeout)
     summary = _state_summary(state)
     if not state.get('ok') or summary['running'] or summary['raw_speed']:
@@ -2707,11 +2712,25 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
         if summary['released']:
             console.command('enable', address=address, timeout_s=timeout)
             time.sleep(1.1)
-    run.hold_selection = False
+    pin = live.snapshots.get('action_profile')
+    if pin:
+        probe.observe_stopped(console, address=pin['address'], timeout_s=timeout, stable=True)
+    run.hold_selection = bool(pin)
     console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
     results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots) if plan['steps'] else []
+    if pin:
+        if any(not entry['restored'] or entry['uncertain'] for entry in results):
+            raise probe.BenchError('action restoration incomplete')
+        checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
+        checked(console, 'read-config', address=pin['address'], timeout_s=timeout)
+        checked(console, 'read-state', address=pin['address'], timeout_s=timeout)
+        restored = motion.profile_snapshot(console, timeout_s=timeout)
+        live.snapshots['action_readback'] = restored
+        if restored['address'] != pin['address'] or restored['current'] != pin['original']:
+            raise probe.BenchError('action profile differs from the pinned read')
+        run.hold_selection = False
     owner = records.FIXTURE['y0_owner'] if owner is None else owner
     for result in results:
         if result['key'] == 'profile.start-speed-relation':
@@ -2730,6 +2749,25 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
         run.field(result, ending=result['ending'], restored=result['restored'], uncertain=result['uncertain'],
                   reason=result['reason'], restoration={k: result.get(k) for k in ('before', 'written', 'write')})
     return results
+
+
+def _pin_action_profile(live, plan):
+    """Match the exact drive 4 profile inverse before a release or alarm trial."""
+    owner = records.FIXTURE['y0_owner']
+    records.use_drive(live.console, owner, timeout_s=live.timeout)
+    live.checked('read-config', address=owner)
+    probe.observe_stopped(live.console, address=owner, timeout_s=live.timeout, stable=True)
+    profile = motion.profile_snapshot(live.console, timeout_s=live.timeout)
+    stages = [step for step in plan['steps'] if records.stage_step(step)]
+    if len(stages) != 1 or stages[0]['drive'] != owner:
+        raise probe.BenchError('missing drive 4 profile restore')
+    args = stages[0]['write']['kwargs']['host_args']
+    words = [30, *map(int, args[:5])]
+    if (tuple(args[5:]) != ('0', str(owner)) or profile['address'] != owner
+            or profile['original'] != words or profile['current'] != words
+            or profile.get('restore_unsettled') or profile.get('write_execution_unknown')):
+        raise probe.BenchError('profile differs from the planned restore')
+    live.snapshots['action_profile'] = profile
 
 
 def _stop_inputs(console, args, record, run, baseline):
@@ -2759,6 +2797,8 @@ def _stop_inputs(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_stop.Live(console, run, baseline, args, scenario['facts'], timeout)
+    if cid in ('R2a', 'R2b', 'R2d'):
+        _pin_action_profile(live, plan)
     live.record['declarations'] = declarations
     detail = {'case': cid, 'function': args.function, 'declarations': declarations['verdict'], 'filters': filters,
               'debug_mode': debug.get('mode')}
@@ -2773,6 +2813,9 @@ def _stop_inputs(console, args, record, run, baseline):
     finally:
         if console.synchronized:
             try:
+                if live.stop_unconfirmed:
+                    run.hold_selection = True
+                    raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)
@@ -3174,6 +3217,8 @@ def _alarms(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_alarms.Live(console, run, baseline, args, timeout)
+    if args.address == records.FIXTURE['y0_owner'] and list(args.cases) == ['A1']:
+        _pin_action_profile(live, plan)
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None
     try:

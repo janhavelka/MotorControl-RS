@@ -1491,6 +1491,31 @@ void testSoftLimitEnableRoute() {
 // (and its staging) until the enable-wait deadline; from the deadline an
 // otherwise valid move proceeds. The wait starts at the first service that
 // sees the accepted TX. Its length is ApplicationOptions::enableWaitMs.
+void testWaitFromAcceptedBytesWithoutReply() {
+    for (auto kind : {ActionKind::ENABLE, ActionKind::CLEAR_ALARM}) {
+        fresh(); qualify();
+        ActionRequest request; request.kind = kind;
+        uint32_t id = 0;
+        assert(submitAction(1, request, id));
+        const auto& slot = app->enableWaits[1];
+        assert(!slot.operationId);
+        waitTx(id);
+        const auto tx = hardware.writeStarted;
+        const auto service = slot.observedUs;
+        assert(slot.operationId == id && tx <= service && service <= hardware.time);
+        std::printf("wait test kind=%u TX=%llu service=%llu until=%llu us\n", static_cast<unsigned>(kind),
+                    static_cast<unsigned long long>(tx), static_cast<unsigned long long>(service),
+                    static_cast<unsigned long long>(slot.untilUs));
+        assert(slot.untilUs == service + 1000000 && slot.execution == ActionExecution::UNKNOWN);
+        for (unsigned i = 0; i < 30000 && view(id).pending; ++i) step();
+        ActionResult result;
+        assert(copyActionResult(id, result) && !result.pending);
+        assert(result.action.execution == ActionExecution::UNKNOWN && releaseOperation(id));
+        assert(slot.observedUs == service && slot.untilUs == service + 1000000);
+        assert(enableSettling(*app, 1, service + 999999) && !enableSettling(*app, 1, service + 1000000));
+        assert(hardware.writes == 1);
+    }
+}
 void testAlarmClearWaitHoldsMove(uint32_t waitMs) {
     fresh(0, ApplicationOptions().positionUnits, waitMs); qualify();
     ActionRequest clear; clear.kind = ActionKind::CLEAR_ALARM;
@@ -1539,6 +1564,7 @@ int main(int argc, char** argv) {
     testCheckedStagingExceptionRetainsPartialSetupUncertainty();
     testAbsoluteAngleApiCliAndLostReference(); testOriginIsHostOnlyAndConfidenceInvalidates();
     testHostPreferencesPreserveReferenceAge();
+    testWaitFromAcceptedBytesWithoutReply();
     testPositionClearApiCliAndUncertainInvalidation();
     testExternalFeedbackInvalidatesOnlyCurrentTarget();
     testExternalFeedbackDuringStopInvalidatesCoordinates(); testPositionClearBadObservationKeepsConflict();

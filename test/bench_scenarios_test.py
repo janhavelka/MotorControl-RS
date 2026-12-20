@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -1300,6 +1300,47 @@ class StopInputsPlanTest(unittest.TestCase):
                           'homing.ramp': 100, 'homing.offset': [0, 0]})
         self.assertEqual(scenarios.window_values('home', None), {})
 
+    def test_output_cleanup_requires_observed_stop(self):
+        console, run = Mock(), Mock()
+        console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observation_limit')
+        with self.assertRaises(probe.BenchError):
+            scenarios._outputs_restore(console, Mock(), run, {}, 5)
+        self.assertTrue(run.hold_selection)
+        self.assertEqual(console.command.call_count, 1)
+
+    def test_input_reconciliation_latches_failed_stop(self):
+        live = Mock()
+        live.call.return_value = dict(ok=False, execution='unknown')
+        with self.assertRaises(probe.BenchError):
+            scenarios.bench_stop.reconcile(live, [4])
+        self.assertTrue(live.stop_unconfirmed)
+        live.call.assert_called_once_with('stop', stop_policy='fast', address=4)
+
+    def test_action_restore_keeps_first_read_on_abort(self):
+        live = Mock(timeout=5, snapshots={})
+        original = [30, 100, 100, 60, 0, 5000]
+        changed = original[:-1] + [1000]
+        profile = dict(original=original, current=original, address=4)
+        stage = dict(command='motion-profile-stage', kwargs=dict(host_args=['100', '100', '60', '0', '5000', '0', '4']))
+        plan = dict(steps=[dict(write=stage, drive=4)])
+        run = Mock()
+        live.console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+        idle = dict(running=False, raw_speed=0, raw_alarm=0, alarm_flag=False, released=False)
+        with patch.object(scenarios.records, 'use_drive'), patch.object(probe, 'observe_stopped'), \
+                patch.object(scenarios, '_state_summary', return_value=idle), \
+                patch.object(scenarios.motion, 'profile_snapshot', return_value=profile) as read, \
+                patch.object(scenarios.records, 'restore', return_value=[]) as restore:
+            scenarios._pin_action_profile(live, plan)
+            live.snapshots['profile'] = dict(original=changed, current=changed)
+            read.return_value = dict(original=changed, current=changed, address=4)
+            with self.assertRaises(probe.BenchError):
+                scenarios._stop_restore(live.console, live, run, plan, 5)
+            self.assertTrue(run.hold_selection)
+            restore.assert_called_once()
+            self.assertEqual(live.snapshots['action_profile']['original'], original)
+            with self.assertRaises(probe.BenchError):
+                scenarios._pin_action_profile(live, plan)
+
     def test_outputs_restore_splits_the_home_window(self):
         # 15 December O7h: each homing field took the whole window as its ending,
         # so homing.method (baseline 24) read as [24, 120, ...] and failed the session check.
@@ -1313,7 +1354,8 @@ class StopInputsPlanTest(unittest.TestCase):
             def field(self, entry, **kw):
                 fields[entry['key']] = kw
         live = type('Live', (), {'snapshots': {'home': {'operation_id': 3, 'address': 4}}, 'baseline': {}})()
-        console = type('Console', (), {'command': lambda self, *a, **k: {'ok': True}})()
+        console = Mock()
+        console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
         result = {'key': 'home.window', 'drive': 4, 'index': None, 'baseline': words, 'ending': words,
                   'restored': True, 'uncertain': False, 'reason': None}
         idle = {'running': False, 'raw_speed': 0, 'raw_alarm': 0, 'alarm_flag': False, 'released': False}
