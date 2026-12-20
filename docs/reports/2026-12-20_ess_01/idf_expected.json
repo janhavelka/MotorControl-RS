@@ -5,7 +5,7 @@
   "probe:DRIVER_MODEL": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G1",
    "case": "B12",
    "step": "10 probes"
@@ -13,7 +13,7 @@
   "probe:DRIVER_MODEL#d2": {
    "drive": 2,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G1",
    "case": "B01",
    "step": "10 probes"
@@ -21,7 +21,7 @@
   "probe:DRIVER_MODEL#d4": {
    "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G1",
    "case": "B01",
    "step": "10 probes"
@@ -29,7 +29,7 @@
   "probe:probe": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G1",
    "case": "B12",
    "step": "10 probes"
@@ -37,7 +37,7 @@
   "probe:probe#d2": {
    "drive": 2,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G1",
    "case": "B01",
    "step": "10 probes"
@@ -45,7 +45,7 @@
   "probe:probe#d4": {
    "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G1",
    "case": "B01",
    "step": "10 probes"
@@ -733,7 +733,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require explicit bit/code capture at B07 moving sample. A routine read lacks this assertion"
+   "case": "B07",
+   "step": "RUNNING after start, clear after fast stop"
   },
   "read_state:MotionStatusBit.RUNNING#decode": {
    "drive": 1,
@@ -762,8 +763,9 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
-   "exclusion": "Require explicit bit/code capture at B05 release then enable. A routine read lacks this assertion"
+   "gate": "G1",
+   "case": "B05",
+   "step": "RELEASED after release, clear after enable"
   },
   "read_state:MotionStatusBit.RELEASED#decode": {
    "drive": 1,
@@ -978,7 +980,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "move relative",
+   "case": "position --phase forward",
    "step": "Check fresh motion, endpoint, standstill and profile restoration for MOTION_COMMAND"
   },
   "move_relative:MotionCommandBit.START_POSITION": {
@@ -986,7 +988,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "move relative",
+   "case": "position --phase forward",
    "step": "Check fresh motion, endpoint, standstill and profile restoration for MotionCommandBit.START_POSITION"
   },
   "move_relative:move relative": {
@@ -994,7 +996,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "move relative",
+   "case": "position --phase forward",
    "step": "Check fresh motion, endpoint, standstill and profile restoration for move relative"
   },
   "move_relative:group plan submit": {
@@ -1039,7 +1041,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "enable"
   },
@@ -1047,7 +1049,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "enable"
   },
@@ -1055,7 +1057,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "enable"
   },
@@ -1063,7 +1065,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "release"
   },
@@ -1071,7 +1073,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "release"
   },
@@ -1079,7 +1081,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "release"
   },
@@ -1111,7 +1113,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1119,7 +1121,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1127,7 +1129,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1135,7 +1137,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1143,7 +1145,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1151,7 +1153,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1159,7 +1161,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1167,7 +1169,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1175,7 +1177,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop normal"
   },
@@ -1183,7 +1185,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1191,7 +1193,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1199,7 +1201,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1207,7 +1209,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1215,7 +1217,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1223,7 +1225,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1231,7 +1233,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1239,7 +1241,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1247,7 +1249,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "idle stop fast"
   },
@@ -1256,7 +1258,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "move absolute",
+   "case": "position --phase absolute",
    "step": "Check fresh motion, endpoint, standstill and profile restoration for MOTION_COMMAND"
   },
   "move_absolute:MotionCommandBit.ABSOLUTE_POSITION": {
@@ -1264,7 +1266,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "move absolute",
+   "case": "position --phase absolute",
    "step": "Check fresh motion, endpoint, standstill and profile restoration for MotionCommandBit.ABSOLUTE_POSITION"
   },
   "move_absolute:move absolute": {
@@ -1272,7 +1274,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "move absolute",
+   "case": "position --phase absolute",
    "step": "Check fresh motion, endpoint, standstill and profile restoration for move absolute"
   },
   "move_absolute:move angle": {
@@ -1935,7 +1937,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H1 --methods 1",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate negative limit X2 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_2": {
    "drive": 1,
@@ -1943,7 +1945,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H1 --methods 2",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate positive limit X1 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_3": {
    "drive": 1,
@@ -1951,7 +1953,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H3 --methods 3",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_4": {
    "drive": 1,
@@ -1959,7 +1961,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H3 --methods 4",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_5": {
    "drive": 1,
@@ -1967,7 +1969,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H3 --methods 5",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_6": {
    "drive": 1,
@@ -1975,7 +1977,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H3 --methods 6",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_7": {
    "drive": 1,
@@ -1983,7 +1985,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 7",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_8": {
    "drive": 1,
@@ -1991,7 +1993,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 8",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_9": {
    "drive": 1,
@@ -1999,7 +2001,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 9",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_10": {
    "drive": 1,
@@ -2007,7 +2009,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 10",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_11": {
    "drive": 1,
@@ -2015,7 +2017,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 11",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_12": {
    "drive": 1,
@@ -2023,7 +2025,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 12",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_13": {
    "drive": 1,
@@ -2031,7 +2033,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 13",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_14": {
    "drive": 1,
@@ -2039,7 +2041,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 14",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 with index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_17": {
    "drive": 1,
@@ -2047,7 +2049,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H1 --methods 17",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate negative limit X2 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_18": {
    "drive": 1,
@@ -2055,7 +2057,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H1 --methods 18",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate positive limit X1 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_19": {
    "drive": 1,
@@ -2063,7 +2065,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H2 --methods 19",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_20": {
    "drive": 1,
@@ -2071,7 +2073,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H2 --methods 20",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_21": {
    "drive": 1,
@@ -2079,7 +2081,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H2 --methods 21",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_22": {
    "drive": 1,
@@ -2087,7 +2089,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H2 --methods 22",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_23": {
    "drive": 1,
@@ -2095,7 +2097,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 23",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_24": {
    "drive": 1,
@@ -2103,7 +2105,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 24",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_25": {
    "drive": 1,
@@ -2111,7 +2113,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 25",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_26": {
    "drive": 1,
@@ -2119,7 +2121,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H4 --methods 26",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and positive limit X1 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_27": {
    "drive": 1,
@@ -2127,7 +2129,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 27",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_28": {
    "drive": 1,
@@ -2135,7 +2137,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 28",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_29": {
    "drive": 1,
@@ -2143,7 +2145,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 29",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_30": {
    "drive": 1,
@@ -2151,7 +2153,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H5 --methods 30",
-   "step": "Emulate each branch, require phase order, fresh HOMED and bounded travel"
+   "step": "Emulate origin X0 and negative limit X2 without index. Check each branch, RUNNING, renewed HOMED, stationary pair and restore"
   },
   "home_parameters:HomingMethod.METHOD_33": {
    "drive": 1,
@@ -2963,7 +2965,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y0 11"
   },
@@ -2971,7 +2973,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y0 11"
   },
@@ -2979,7 +2981,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y0 11"
   },
@@ -2987,7 +2989,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y1 11"
   },
@@ -2995,7 +2997,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y1 11"
   },
@@ -3003,7 +3005,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y1 11"
   },
@@ -3011,7 +3013,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y0 11"
   },
@@ -3019,7 +3021,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y0 11"
   },
@@ -3027,7 +3029,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "M2",
    "step": "refuse Y0 11"
   },
@@ -8881,7 +8883,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "home-qualification-install"
   },
   "home_parameters:HOMING_METHOD#host-home-qualification-revoke": {
@@ -8889,7 +8891,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "home-qualification-revoke"
   },
   "velocity_start:velocity#host-velocity-qualification-install": {
@@ -8897,7 +8899,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "velocity-qualification-install"
   },
   "velocity_start:velocity#host-velocity-qualification-revoke": {
@@ -8905,7 +8907,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "velocity-qualification-revoke"
   },
   "clear_position:position-clear#host-position-clear-qualification-install": {
@@ -8913,7 +8915,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "position-clear-qualification-install"
   },
   "clear_position:position-clear#host-position-clear-qualification-revoke": {
@@ -8921,7 +8923,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "position-clear-qualification-revoke"
   },
   "finite_position_staging:move relative#host-motion-profile-start-speed-relation": {
@@ -8929,7 +8931,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "qualification_routes_app_test.cpp",
    "step": "motion-profile-start-speed-relation"
   },
   "io_settings_write:io set#host-io-qualification-install": {
@@ -8937,7 +8939,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "io_qualification_app_test.cpp",
    "step": "io-qualification-install"
   },
   "io_settings_write:io set#host-io-qualification-inspect": {
@@ -8945,7 +8947,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "io_qualification_app_test.cpp",
    "step": "io-qualification-inspect"
   },
   "io_settings_write:io set#host-io-qualification-revoke": {
@@ -8953,7 +8955,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "io_qualification_app_test.cpp",
    "step": "io-qualification-revoke"
   },
   "finite_position_staging:move relative#host-position-limits": {
@@ -8961,7 +8963,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "position_limits_app_test.cpp",
    "step": "position-limits"
   },
   "communication_setting:CUSTOM_NODE#host-communication-qualification-install": {
@@ -8969,7 +8971,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "communication_app_test.cpp",
    "step": "communication-qualification-install"
   },
   "communication_setting:CUSTOM_NODE#host-communication-qualification-revoke": {
@@ -8977,7 +8979,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "communication_app_test.cpp",
    "step": "communication-qualification-revoke"
   },
   "save_parameters:AUXILIARY_COMMAND#host-persistence-qualification-install": {
@@ -8985,7 +8987,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "persistence_app_test.cpp",
    "step": "persistence-qualification-install"
   },
   "save_parameters:AUXILIARY_COMMAND#host-persistence-qualification-revoke": {
@@ -8993,7 +8995,7 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "case": "operations_inventory_test.py",
+   "case": "persistence_app_test.cpp",
    "step": "persistence-qualification-revoke"
   },
   "move_absolute:move angle#SHORTEST": {
@@ -9240,14 +9242,14 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "No new discriminating stop measurement for wb16 F3. Require time, speed, position and independent stop"
+   "exclusion": "X3 ended creep in the rerun. Need synchronized feedback and an independent rest witness before repeating"
   },
   "normal_stop:stop normal#R2": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
-   "exclusion": "No new discriminating stop measurement for wb16 R2. Require time, speed, position and independent stop"
+   "gate": "G3",
+   "exclusion": "Q05 creep at subdivision 51200. Need independent command position during RUNNING and after direct stop"
   },
   "normal_stop:MOTION_COMMAND#relative-positive": {
    "drive": 1,
@@ -9367,7 +9369,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H7",
-   "step": "Check fresh completion or stopped search, offset and restoration"
+   "step": "Method 24. Interrupt search with normal and fast stops separately. No reference after abort"
   },
   "home_parameters:HOMING_METHOD#H8": {
    "drive": 1,
@@ -9375,7 +9377,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H8",
-   "step": "Check fresh completion or stopped search, offset and restoration"
+   "step": "Method 20, zero offset. Check each auxiliary end coordinate and restore"
   },
   "home_parameters:HOMING_METHOD#H9": {
    "drive": 1,
@@ -9383,7 +9385,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "switch H9",
-   "step": "Check fresh completion or stopped search, offset and restoration"
+   "step": "Method 20, offsets +2000 and -2000 at order 0. Check each auxiliary end coordinate and restore"
   },
   "home_parameters:HOMING_METHOD#H11-negative-caption": {
    "drive": 1,
@@ -9484,8 +9486,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "velocity-jog-pv V1",
-   "step": "Compare source event, observed displacement or speed, completion and stop for InputFunction.SPEED_MOVE"
+   "case": "velocity-jog-pv J3n",
+   "step": "J3n on X0 with X3 unassigned. Check direction follows both signs of the stored speed and the drive stops on release"
   },
   "io_settings_write:InputFunction.JOG_POSITIVE#effect": {
    "drive": 4,
@@ -10421,30 +10423,34 @@
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-1": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
-   "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 1 read before ON, bounded effect and original restore"
+   "level": "local",
+   "gate": "G0",
+   "case": "input_start_app_test.cpp",
+   "step": "Slot 1 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-2": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
-   "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 2 read before ON, bounded effect and original restore"
+   "level": "local",
+   "gate": "G0",
+   "case": "input_start_app_test.cpp",
+   "step": "Slot 2 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-3": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
-   "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 3 read before ON, bounded effect and original restore"
+   "level": "local",
+   "gate": "G0",
+   "case": "input_start_app_test.cpp",
+   "step": "Slot 3 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-4": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
-   "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 4 read before ON, bounded effect and original restore"
+   "level": "local",
+   "gate": "G0",
+   "case": "input_start_app_test.cpp",
+   "step": "Slot 4 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-5": {
    "drive": 1,
@@ -10452,7 +10458,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 5"
+   "step": "Slot 5 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-6": {
    "drive": 1,
@@ -10460,7 +10466,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 6"
+   "step": "Slot 6 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-7": {
    "drive": 1,
@@ -10468,7 +10474,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 7"
+   "step": "Slot 7 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-8": {
    "drive": 1,
@@ -10476,7 +10482,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 8"
+   "step": "Slot 8 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-9": {
    "drive": 1,
@@ -10484,7 +10490,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 9"
+   "step": "Slot 9 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-10": {
    "drive": 1,
@@ -10492,7 +10498,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 10"
+   "step": "Slot 10 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-11": {
    "drive": 1,
@@ -10500,7 +10506,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 11"
+   "step": "Slot 11 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-12": {
    "drive": 1,
@@ -10508,7 +10514,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 12"
+   "step": "Slot 12 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-13": {
    "drive": 1,
@@ -10516,7 +10522,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 13"
+   "step": "Slot 13 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-14": {
    "drive": 1,
@@ -10524,7 +10530,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 14"
+   "step": "Slot 14 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-15": {
    "drive": 1,
@@ -10532,7 +10538,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 15"
+   "step": "Slot 15 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-16": {
    "drive": 1,
@@ -10540,7 +10546,7 @@
    "level": "local",
    "gate": "G0",
    "case": "input_start_app_test.cpp",
-   "step": "Require record_unreachable before ON for slot 16"
+   "step": "Slot 16 refused before TX or ON. Mode 0 needs edge mode. Mode 1 needs a dead-man. Both checks precede selector range"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#serial-trigger": {
    "drive": 1,
@@ -10561,7 +10567,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G2",
    "case": "pt-segments P2r",
    "step": "Refuse absolute PT before trigger despite 0050 = 1"
   },
@@ -10616,7 +10622,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "velocity-jog-pv PV1",
-   "step": "Check signed speed, start, stop and restored words. Run PV6 alone"
+   "step": "Check level mode slopes of slots 1-8 and stop on release. Restore original words"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV3n": {
    "drive": 1,
@@ -10624,7 +10630,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "velocity-jog-pv PV3n",
-   "step": "Check signed speed, start, stop and restored words. Run PV6 alone"
+   "step": "Check slot 2 at -30 rpm in edge mode and standstill after the dead-man lapses. Restore original words"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV4": {
    "drive": 1,
@@ -10632,7 +10638,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "velocity-jog-pv PV4",
-   "step": "Check signed speed, start, stop and restored words. Run PV6 alone"
+   "step": "Check slot 2 at -30 and +30 rpm in level mode with dead-man held. Restore original words"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV6": {
    "drive": 1,
@@ -10640,7 +10646,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "velocity-jog-pv PV6",
-   "step": "Check signed speed, start, stop and restored words. Run PV6 alone"
+   "step": "PV6 alone. Level mode, record 2, one 2000 ms trigger. Verify 20 rpm within 5%, stopped feedback and restore"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#after-positive-limit": {
    "drive": 1,
@@ -10683,7 +10689,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "velocity-jog-pv J3n",
-   "step": "Check signed speed, start, stop and restored words. Run PV6 alone"
+   "step": "Function 8 follows the stored sign with X3 unassigned. Verify both directions and restore"
   },
   "velocity_start:velocity#acceleration": {
    "drive": 1,
@@ -10847,43 +10853,43 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G1",
-   "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for S3"
+   "gate": "G3",
+   "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
   },
   "bounded_discovery:discover#L1": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need isolated link or wire instrument for L1. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for L1. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L2b": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need isolated link or wire instrument for L2b. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for L2b. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L3": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need isolated link or wire instrument for L3. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for L3. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L4": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G1",
-   "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for L4"
+   "gate": "G3",
+   "exclusion": "Need owner access and an independently bounded stop for L4. No link interruption under current authorization"
   },
   "bounded_discovery:discover#U1": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need isolated link or wire instrument for U1. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for U1. No link interruption under current authorization"
   },
   "bounded_discovery:discover#D17": {
    "drive": 1,
@@ -10931,8 +10937,8 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G1",
-   "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for baud-mismatch"
+   "gate": "G3",
+   "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
   },
   "move_relative:group move relative#G1": {
    "drive": 1,
@@ -10944,9 +10950,10 @@
   "move_relative:group move relative#G2": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "local",
    "gate": "G2",
-   "exclusion": "Need per-member baseline, timing, outcome and restore for G2"
+   "case": "bench_multi G2",
+   "step": "Reject the invalid member before any group TX. Preserve all original profiles"
   },
   "move_relative:group move relative#G3": {
    "drive": 1,
@@ -10994,7 +11001,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
-   "gate": "G2",
+   "gate": "G3",
    "exclusion": "No checked broadcast start. Need vendor eligibility and independent per-drive confirmation"
   },
   "move_relative:group move relative#synchrony": {
@@ -11066,7 +11073,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "B06",
    "step": "POSITION_START_SPEED"
   },
@@ -11074,7 +11081,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "B06",
    "step": "HOMING_AUXILIARY"
   },
@@ -11082,7 +11089,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "B06",
    "step": "INPUT_FILTER"
   },
@@ -11090,7 +11097,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "B06",
    "step": "SUBDIVISION"
   },
@@ -11098,7 +11105,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G1",
    "case": "B06",
    "step": "POSITION_SEGMENT_02_SPEED"
   },
@@ -11258,7 +11265,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
-   "gate": "G0",
+   "gate": "G2",
    "case": "B08v",
    "step": "group admission"
   },
@@ -11266,7 +11273,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "enable echo"
   },
@@ -11274,23 +11281,23 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
-   "case": "B05",
+   "gate": "G1",
+   "case": "actions",
    "step": "enable echo"
   },
   "enable:enable#ack-d4": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
-   "case": "B05",
+   "gate": "G1",
+   "case": "actions",
    "step": "enable echo"
   },
   "release:motor-release#ack": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B05",
    "step": "release echo"
   },
@@ -11298,23 +11305,23 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
-   "case": "B05",
+   "gate": "G1",
+   "case": "actions",
    "step": "release echo"
   },
   "release:motor-release#ack-d4": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
-   "case": "B05",
+   "gate": "G1",
+   "case": "actions",
    "step": "release echo"
   },
   "normal_stop:stop normal#ack": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "normal_stop echo"
   },
@@ -11322,7 +11329,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "normal_stop echo"
   },
@@ -11330,7 +11337,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "normal_stop echo"
   },
@@ -11338,7 +11345,7 @@
    "drive": 1,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "direct_stop echo"
   },
@@ -11346,7 +11353,7 @@
    "drive": 2,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "direct_stop echo"
   },
@@ -11354,7 +11361,7 @@
    "drive": 4,
    "firmware": "0x0029",
    "level": "acknowledged",
-   "gate": "G2",
+   "gate": "G1",
    "case": "B04",
    "step": "direct_stop echo"
   },
@@ -11517,7 +11524,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Runner lacks safe ownership of every output and start for mixed PT and PV mode"
+   "exclusion": "No mixed arm can pass both mode guards. Need independent stop ownership and overlap interlock before a second trigger"
   },
   "velocity_start:velocity#wb18-F2-normal-before": {
    "drive": 1,
@@ -11584,7 +11591,7 @@
    "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for S1"
   },
   "save_parameters:AUXILIARY_COMMAND#S2": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
@@ -11598,7 +11605,7 @@
    "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P2"
   },
   "save_parameters:AUXILIARY_COMMAND#P3": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
@@ -12136,6 +12143,713 @@
    "level": "drive-reported",
    "gate": "G2",
    "exclusion": "Need separate checked observation evidence without conflating staged words with line ON"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#PV6-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "velocity-jog-pv PV6",
+   "step": "PV6 alone. Level mode, record 2, one 2000 ms trigger. Verify 30 rpm within 5%, stopped feedback and restore"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#PV6-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "velocity-jog-pv PV6",
+   "step": "PV6 alone. Level mode, record 2, one 2000 ms trigger. Verify 40 rpm within 5%, stopped feedback and restore"
+  },
+  "save_parameters:AUXILIARY_COMMAND#P4a": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "read back",
+   "exclusion": "Observe saved stop function at startup. Need a restart and verified rollback"
+  },
+  "save_parameters:AUXILIARY_COMMAND#P5": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "read back",
+   "exclusion": "Restore P2 fields, verify saved image against S1. Need a restart and verified rollback"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#original-stopped": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "position_interrupt_app_test.cpp",
+   "step": "Reject the interrupt before TX or cancel its unsent request after a newer stopped sample"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#end-between-polls": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "drive-reported",
+   "exclusion": "No fresh sample at acceptance. Need an independent end witness between last RUNNING and retrigger"
+  },
+  "finite_position_staging:move relative#stored-witness": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "group_app_test.cpp",
+   "step": "Accept only a matching prepared stage. Reject an unrelated or invalidated stored profile"
+  },
+  "finite_position_staging:move relative#candidate-no-witness": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "motion_profile_app_test.cpp",
+   "step": "Candidate readback does not install a prepared move witness"
+  },
+  "io_settings_write:InputFunction.START_HOMING#H10-refusal": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "input_start_app_test.cpp",
+   "step": "Reject arm home x3 before any traffic or trigger"
+  },
+  "home_parameters:HOMING_METHOD#H0": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "controller-timestamped",
+   "case": "switch H0",
+   "step": "Method 19 pilot, bound polling gaps and GPIO decisions"
+  },
+  "home_parameters:HOMING_METHOD#H6": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H6",
+   "step": "Method 20 without origin. Require travel guard and no reference"
+  },
+  "home_parameters:HOMING_METHOD#H12": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "controller-timestamped",
+   "case": "switch H12",
+   "step": "Method 24, Y0 function 3. Bracket inverted aux1 edge between HOMED samples"
+  },
+  "home_parameters:HOMING_METHOD#H13": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H13",
+   "step": "Method 24, auxiliary 7. Check reference and soft limits before enable and verify pair restoration"
+  },
+  "home_zero_offset:HOMING_OFFSET#method35-aux6": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "homing_test.cpp",
+   "step": "Auxiliary 6 requires offset qualification and order 0. Check signed offset in 0031/6"
+  },
+  "home_zero_offset:HOMING_OFFSET#method35-aux7": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "homing_test.cpp",
+   "step": "Auxiliary 7 permits qualified zero only. Reject nonzero before TX"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-0-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 0",
+   "step": "Method 20, order 0, auxiliary 0, positive 2000. Compare end to offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-0-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 0",
+   "step": "Method 20, order 0, auxiliary 0, negative 2000. Compare end to offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-1-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 1",
+   "step": "Method 20, order 0, auxiliary 1, positive 2000. Compare end to zero"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-1-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 1",
+   "step": "Method 20, order 0, auxiliary 1, negative 2000. Compare end to zero"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-2-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 2",
+   "step": "Method 20, order 0, auxiliary 2, positive 2000. Compare end to negative offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-2-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 2",
+   "step": "Method 20, order 0, auxiliary 2, negative 2000. Compare end to negative offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-3-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 3",
+   "step": "Method 20, order 0, auxiliary 3, positive 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-3-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 3",
+   "step": "Method 20, order 0, auxiliary 3, negative 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-4-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 4",
+   "step": "Method 20, order 0, auxiliary 4, positive 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-4-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 4",
+   "step": "Method 20, order 0, auxiliary 4, negative 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-5-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 5",
+   "step": "Method 20, order 0, auxiliary 5, positive 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-5-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 5",
+   "step": "Method 20, order 0, auxiliary 5, negative 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-6-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 6",
+   "step": "Method 20, order 0, auxiliary 6, positive 2000. Compare end to offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-6-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 6",
+   "step": "Method 20, order 0, auxiliary 6, negative 2000. Compare end to offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-7-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 7",
+   "step": "Method 20, order 0, auxiliary 7, positive 2000. Compare end to zero"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-7-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 7",
+   "step": "Method 20, order 0, auxiliary 7, negative 2000. Compare end to zero"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-8-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 8",
+   "step": "Method 20, order 0, auxiliary 8, positive 2000. Compare end to negative offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-8-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 8",
+   "step": "Method 20, order 0, auxiliary 8, negative 2000. Compare end to negative offset"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-9-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 9",
+   "step": "Method 20, order 0, auxiliary 9, positive 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-9-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 9",
+   "step": "Method 20, order 0, auxiliary 9, negative 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-10-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 10",
+   "step": "Method 20, order 0, auxiliary 10, positive 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-10-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 10",
+   "step": "Method 20, order 0, auxiliary 10, negative 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-11-positive": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 11",
+   "step": "Method 20, order 0, auxiliary 11, positive 2000. Retain observed coordinate without predicting an end"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-11-negative": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "switch H9 --choices 11",
+   "step": "Method 20, order 0, auxiliary 11, negative 2000. Retain observed coordinate without predicting an end"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#B1": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "pt-segments B1",
+   "step": "Check dead-man stop before +4000 at slot 1. Restore original words"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P5": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "pt-segments P5",
+   "step": "Count starts on one 2000 ms trigger at slot 2. Restore original words"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P8": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "pt-segments P8",
+   "step": "Check normal and fast stop separately in slot 8 and verify no restart. Restore original words"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P9": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P9"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P10": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P10"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P12": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "input_start_app_test.cpp",
+   "step": "Reject the 2500 rpm record above the position speed limit before TX or ON"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#pin3-edge": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G0",
+   "level": "local",
+   "case": "input_start_app_test.cpp",
+   "step": "Mode 1 requires pv2-deadman. Reject pin3 before TX or ON"
+  },
+  "move_relative:group move relative#G1-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G1-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G3-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G3-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G4-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G4-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#R1-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#R1-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#B1-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#B1-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "release:motor-release#O8": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for O8"
+  },
+  "release:motor-release#R2a": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2a"
+  },
+  "release:motor-release#R2b": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2b"
+  },
+  "release:motor-release#R2d": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2d"
+  },
+  "release:motor-release#R1s": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R1s"
+  },
+  "io_settings_write:io set#L1": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L3": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#S4": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L1-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L3-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#S4-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L1-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration"
+  },
+  "io_settings_write:io set#L3-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration"
+  },
+  "io_settings_write:io set#S4-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration"
+  },
+  "velocity_start:velocity#J1": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "velocity-jog-pv J1",
+   "step": "Check both stored speed signs, terminal direction and bounded stop before restoring the original words"
+  },
+  "velocity_start:velocity#J2": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "velocity-jog-pv J2",
+   "step": "Check both stored speed signs, terminal direction and bounded stop before restoring the original words"
+  },
+  "velocity_start:velocity#J3": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "velocity-jog-pv J3",
+   "step": "Check both stored speed signs, terminal direction and bounded stop before restoring the original words"
+  },
+  "move_absolute:move absolute#post-R2": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "drive-reported",
+   "exclusion": "Need independent command position after R2 to explain the 8-10 count absolute offset"
+  },
+  "normal_stop:stop normal#HW-01": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "drive-reported",
+   "exclusion": "Need correlated supply, command, feedback and independent motion capture for HW-01"
+  },
+  "normal_stop:stop normal#Q04": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "drive-reported",
+   "exclusion": "Need correlated supply, command, feedback and independent motion capture for Q04"
+  },
+  "normal_stop:stop normal#HW-14": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G3",
+   "level": "drive-reported",
+   "exclusion": "Need correlated supply, command, feedback and independent motion capture for HW-14"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-positive-limit-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need bounded first-start comparison and restore after a positive limit stop on this member"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-positive-limit-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need bounded first-start comparison and restore after a positive limit stop on this member"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-negative-limit-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need bounded first-start comparison and restore after a negative limit stop on this member"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-negative-limit-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "exclusion": "Need bounded first-start comparison and restore after a negative limit stop on this member"
+  },
+  "homing_parameter_read:home read#B03-defaults": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "read back",
+   "case": "B03",
+   "step": "Compare home words with printed defaults. Record ramp discrepancies without changing them"
+  },
+  "homing_parameter_read:home read#B03-defaults-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "read back",
+   "case": "B03",
+   "step": "Compare home words with printed defaults. Record ramp discrepancies without changing them"
+  },
+  "homing_parameter_read:home read#B03-defaults-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "read back",
+   "case": "B03",
+   "step": "Compare home words with printed defaults. Record ramp discrepancies without changing them"
+  },
+  "velocity_parameter_read:velocity read#B03-defaults": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "read back",
+   "case": "B03",
+   "step": "Compare velocity words with printed defaults. Record ramp discrepancies without changing them"
+  },
+  "velocity_parameter_read:velocity read#B03-defaults-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "read back",
+   "case": "B03",
+   "step": "Compare velocity words with printed defaults. Record ramp discrepancies without changing them"
+  },
+  "velocity_parameter_read:velocity read#B03-defaults-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "read back",
+   "case": "B03",
+   "step": "Compare velocity words with printed defaults. Record ramp discrepancies without changing them"
+  },
+  "normal_stop:stop normal#B07": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "B07",
+   "step": "stop normal"
+  },
+  "direct_stop:stop fast#B07": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "drive-reported",
+   "case": "B07",
+   "step": "stop fast"
+  },
+  "move_relative:group move relative#M3": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G1",
+   "level": "local",
+   "case": "M3",
+   "step": "memory and statistics"
+  },
+  "move_relative:group move relative#B08v-idle-ack": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "acknowledged",
+   "case": "B08v",
+   "step": "idle stop after refusal"
+  },
+  "move_relative:group move relative#B08v-idle-ack-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "acknowledged",
+   "case": "B08v",
+   "step": "idle stop after refusal"
+  },
+  "move_relative:group move relative#B08v-idle-ack-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "gate": "G2",
+   "level": "acknowledged",
+   "case": "B08v",
+   "step": "idle stop after refusal"
   }
  }
 }

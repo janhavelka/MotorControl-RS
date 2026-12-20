@@ -1,6 +1,7 @@
 """Offline checks of legacy and image-specific ESS coverage matrices."""
 from contextlib import redirect_stdout, redirect_stderr
 from copy import deepcopy
+import csv
 import io
 import json
 from pathlib import Path
@@ -257,17 +258,89 @@ class ReviewedImages(unittest.TestCase):
         alarms = [r for r in rows if r["id"] == "read_state" and r["key"].startswith("index ")
                   and "#" not in r["variant"]]
         self.assertEqual(len(alarms), 12)
-        self.assertEqual({r["verdict"] for r in alarms}, {"NOT_RUN"})
+        # Only the two explicitly witnessed transitions have trials.
+        self.assertEqual({r["variant"]: r["trial"] for r in alarms if r["verdict"] != "NOT_RUN"}, {
+            "read_state:MotionStatusBit.RUNNING": "running-bit",
+            "read_state:MotionStatusBit.RELEASED": "release-bit"})
+        self.assertTrue(all(r["case"] not in ("K1", "B02", "B12") for r in alarms))
         key = "read_state:AlarmCode.OVERVOLTAGE"
         self.assertTrue(next(r for r in alarms if r["variant"] == key)["exclusion"])
         self.assertEqual(self.expected["variants"][key + "#decode"]["level"], "local")
         self.cases["variants"][key]["case"] = "K1"
         with self.assertRaises(ValueError):
             self.build()
-        for suffix in ("PT_TRIGGER#pin3-9", "PV_TRIGGER#pv2-deadman-5"):
+        for suffix in ("PT_TRIGGER#pin3-9", "PV_TRIGGER#pv2-deadman-5",
+                       "PV_TRIGGER#pv-pt-mix-1", "PV_TRIGGER#pv-pt-mix-16"):
             item = next(r for r in rows if r["variant"].endswith(suffix))
             self.assertEqual((item["software"], item["level"], item["verdict"]),
                              ("UNSUPPORTED", "local", "NOT_RUN"))
+
+    def test_new_image_does_not_inherit_results_or_cited_files(self):
+        self.expected["image"] = self.cases["image"] = "a" * 64
+        self.companion.clear()
+        for case in self.cases["variants"].values():
+            case.pop("trials", None)
+        with self.assertRaisesRegex(ValueError, "record file"):
+            self.build()
+        del self.cases["record_files"]
+        rows = self.build()
+        self.assertEqual(set(matrix.operations(rows).values()), {"NOT_RUN"})
+
+    def test_reviewed_extracts_cannot_silently_drop_a_failed_trial(self):
+        trial = "group-1-first-zero"
+        observation = self.companion.pop(trial)
+        self.assertEqual(observation["verdict"], "FAIL")
+        for key in observation["keys"]:
+            entry = self.cases["variants"][key]
+            del entry["trials"][trial]
+            if not entry["trials"]:
+                del entry["trials"]
+        with self.assertRaisesRegex(ValueError, trial):
+            self.build()
+
+    def test_record_digest_and_address_conflicts(self):
+        self.cases["record_files"] = {}
+        with self.assertRaisesRegex(ValueError, "record file"):
+            self.build()
+        self.setUp()
+        key = "probe:probe#d2"
+        self.expected["variants"][key] = dict(drive=1, firmware="0x0029", gate="G1",
+                                               level="read back", exclusion="duplicate")
+        self.cases["variants"][key] = dict(exclusion="duplicate")
+        with self.assertRaisesRegex(ValueError, "duplicate observation"):
+            self.build()
+
+    def test_variant_constraints_even_when_plan_and_map_agree(self):
+        for suffix, change, error in (
+                ("#B08-staged", dict(case="B08v"), "staging"),
+                ("#decode", dict(gate="G1", level="drive-reported"), "local evidence"),
+                ("#host-position-limits", dict(gate="G1", level="read back"), "local evidence"),
+                ("#B08-staged-d2", dict(drive=3), "address suffix")):
+            with self.subTest(suffix=suffix):
+                key = next(k for k in self.expected["variants"] if k.endswith(suffix))
+                plan = self.expected["variants"][key]
+                case = self.cases["variants"][key]
+                self.expected["variants"][key] = dict(plan, **change)
+                if "case" in change:
+                    self.cases["variants"][key] = dict(case, **change)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.build()
+                self.expected["variants"][key] = plan
+                self.cases["variants"][key] = case
+
+    def test_historical_observations_have_current_keys_and_report_lines(self):
+        with (self.root / "history.csv").open(encoding="utf-8", newline="") as stream:
+            history = list(csv.DictReader(stream))
+        self.assertTrue(history)
+        for row in history:
+            self.assertIn(row["variant"], self.expected["variants"])
+            self.assertIn(row["verdict"], matrix.VERDICTS)
+            self.assertIn(row["level"], matrix.LEVELS)
+            self.assertTrue(all(row.values()))
+            report, line = row["record"].split("#L")
+            lines = (ROOT / report).read_text(encoding="utf-8").splitlines()
+            self.assertGreater(int(line), 0)
+            self.assertTrue(lines[int(line) - 1].strip(), row["record"])
 
     def test_an_extra_variant_cannot_disappear_even_from_the_plan(self):
         key = "move_relative:group move relative#B08-staged"
@@ -297,6 +370,11 @@ class ReviewedImages(unittest.TestCase):
                 matrix.load(self.root / (image + "_" + name + ".json"))
                 for name in ("expected", "cases", "companion"))
             rows = self.build()
+            if image == "idf":
+                self.assertEqual({item["case"] for item in self.companion.values()}, {"B12"})
+            else:
+                self.assertEqual({item["case"] for item in self.companion.values()},
+                                 {"B%02d" % i for i in range(1, 12) if i != 8} | {"B08v", "M2", "M3"})
             summary = matrix.operations(rows)
             saved = matrix.load(self.root / (image + "_matrix.json"))
             self.assertEqual(saved, dict(rows=rows, operations=summary, problems=[]))

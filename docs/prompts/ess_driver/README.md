@@ -38,7 +38,7 @@ dated report link and remaining limits as each stage runs.
 
 | Stage | State | Expected result |
 | --- | --- | --- |
-| 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · Arduino and IDF maps checked separately. Staged B08 and endurance remain open. |
+| 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Pending | Failure reproductions, pair evidence and refusal rules |
 | 03 | Pending | Timing, action outcomes and counter clear |
 | 04 | Pending | Mode, offset and start coverage |

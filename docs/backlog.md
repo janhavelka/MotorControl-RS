@@ -14,6 +14,9 @@ separate implementation from native and hardware evidence.
 [Stage 01](reports/2026-12-20_ess_01.md) reconciled the release images
 offline. Use its [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) to
 find each open observation and owner. Keep B08v separate from staged B08.
+The first speed sample after the group stop was nonzero on drives 1 and 4
+in the first run and on 2 after refresh. Preserve all three failures when
+checking repeated standstill.
 Stages 02 and 11 own repeated stop evidence and group freshness. Stage 04
 owns collision methods and offset forms, 08 earlier collision access and
 09 the seven raw switch bits. No hardware status changed with the audit.

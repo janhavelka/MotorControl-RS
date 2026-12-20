@@ -773,7 +773,7 @@
    "case": "reads_test.cpp"
   },
   "read_state:MotionStatusBit.RUNNING": {
-   "exclusion": "Require explicit bit/code capture at B07 moving sample. A routine read lacks this assertion"
+   "case": "B07"
   },
   "read_state:MotionStatusBit.RUNNING#decode": {
    "case": "reads_test.cpp"
@@ -785,7 +785,7 @@
    "case": "reads_test.cpp"
   },
   "read_state:MotionStatusBit.RELEASED": {
-   "exclusion": "Require explicit bit/code capture at B05 release then enable. A routine read lacks this assertion"
+   "case": "B05"
   },
   "read_state:MotionStatusBit.RELEASED#decode": {
    "case": "reads_test.cpp"
@@ -890,13 +890,13 @@
    "exclusion": "Need per-member original profile and start-speed readiness after group move relative"
   },
   "move_relative:MOTION_COMMAND": {
-   "case": "move relative"
+   "case": "position --phase forward"
   },
   "move_relative:MotionCommandBit.START_POSITION": {
-   "case": "move relative"
+   "case": "position --phase forward"
   },
   "move_relative:move relative": {
-   "case": "move relative"
+   "case": "position --phase forward"
   },
   "move_relative:group plan submit": {
    "exclusion": "Need per-member original profile and start-speed readiness after group plan submit"
@@ -995,13 +995,13 @@
    "case": "B04"
   },
   "move_absolute:MOTION_COMMAND": {
-   "case": "move absolute"
+   "case": "position --phase absolute"
   },
   "move_absolute:MotionCommandBit.ABSOLUTE_POSITION": {
-   "case": "move absolute"
+   "case": "position --phase absolute"
   },
   "move_absolute:move absolute": {
-   "case": "move absolute"
+   "case": "position --phase absolute"
   },
   "move_absolute:move angle": {
    "case": "angle"
@@ -7580,49 +7580,49 @@
    "case": "generate_ess_registers.py --check"
   },
   "home_parameters:HOMING_METHOD#host-home-qualification-install": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "home_parameters:HOMING_METHOD#host-home-qualification-revoke": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "velocity_start:velocity#host-velocity-qualification-install": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "velocity_start:velocity#host-velocity-qualification-revoke": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "clear_position:position-clear#host-position-clear-qualification-install": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "clear_position:position-clear#host-position-clear-qualification-revoke": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "finite_position_staging:move relative#host-motion-profile-start-speed-relation": {
-   "case": "operations_inventory_test.py"
+   "case": "qualification_routes_app_test.cpp"
   },
   "io_settings_write:io set#host-io-qualification-install": {
-   "case": "operations_inventory_test.py"
+   "case": "io_qualification_app_test.cpp"
   },
   "io_settings_write:io set#host-io-qualification-inspect": {
-   "case": "operations_inventory_test.py"
+   "case": "io_qualification_app_test.cpp"
   },
   "io_settings_write:io set#host-io-qualification-revoke": {
-   "case": "operations_inventory_test.py"
+   "case": "io_qualification_app_test.cpp"
   },
   "finite_position_staging:move relative#host-position-limits": {
-   "case": "operations_inventory_test.py"
+   "case": "position_limits_app_test.cpp"
   },
   "communication_setting:CUSTOM_NODE#host-communication-qualification-install": {
-   "case": "operations_inventory_test.py"
+   "case": "communication_app_test.cpp"
   },
   "communication_setting:CUSTOM_NODE#host-communication-qualification-revoke": {
-   "case": "operations_inventory_test.py"
+   "case": "communication_app_test.cpp"
   },
   "save_parameters:AUXILIARY_COMMAND#host-persistence-qualification-install": {
-   "case": "operations_inventory_test.py"
+   "case": "persistence_app_test.cpp"
   },
   "save_parameters:AUXILIARY_COMMAND#host-persistence-qualification-revoke": {
-   "case": "operations_inventory_test.py"
+   "case": "persistence_app_test.cpp"
   },
   "move_absolute:move angle#SHORTEST": {
    "case": "axis_test.cpp"
@@ -7718,10 +7718,10 @@
    "exclusion": "No new discriminating stop measurement for wb16 F2. Require time, speed, position and independent stop"
   },
   "normal_stop:stop normal#F3": {
-   "exclusion": "No new discriminating stop measurement for wb16 F3. Require time, speed, position and independent stop"
+   "exclusion": "X3 ended creep in the rerun. Need synchronized feedback and an independent rest witness before repeating"
   },
   "normal_stop:stop normal#R2": {
-   "exclusion": "No new discriminating stop measurement for wb16 R2. Require time, speed, position and independent stop"
+   "exclusion": "Q05 creep at subdivision 51200. Need independent command position during RUNNING and after direct stop"
   },
   "normal_stop:MOTION_COMMAND#relative-positive": {
    "exclusion": "Need bounded relative-positive run with stop in flight and repeated standstill samples"
@@ -7820,7 +7820,7 @@
    "case": "input-start-single A1"
   },
   "io_settings_write:InputFunction.SPEED_MOVE#effect": {
-   "case": "velocity-jog-pv V1"
+   "case": "velocity-jog-pv J3n"
   },
   "io_settings_write:InputFunction.JOG_POSITIVE#effect": {
    "case": "velocity-jog-pv J1"
@@ -8228,16 +8228,16 @@
    "case": "input_start_app_test.cpp"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-1": {
-   "exclusion": "Need checked selector levels, slot 1 read before ON, bounded effect and original restore"
+   "case": "input_start_app_test.cpp"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-2": {
-   "exclusion": "Need checked selector levels, slot 2 read before ON, bounded effect and original restore"
+   "case": "input_start_app_test.cpp"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-3": {
-   "exclusion": "Need checked selector levels, slot 3 read before ON, bounded effect and original restore"
+   "case": "input_start_app_test.cpp"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-4": {
-   "exclusion": "Need checked selector levels, slot 4 read before ON, bounded effect and original restore"
+   "case": "input_start_app_test.cpp"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pv-pt-mix-5": {
    "case": "input_start_app_test.cpp"
@@ -8399,22 +8399,22 @@
    "case": "bench_multi D3"
   },
   "bounded_discovery:discover#S3": {
-   "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for S3"
+   "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
   },
   "bounded_discovery:discover#L1": {
-   "exclusion": "Need isolated link or wire instrument for L1. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for L1. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L2b": {
-   "exclusion": "Need isolated link or wire instrument for L2b. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for L2b. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L3": {
-   "exclusion": "Need isolated link or wire instrument for L3. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for L3. No link interruption under current authorization"
   },
   "bounded_discovery:discover#L4": {
-   "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for L4"
+   "exclusion": "Need owner access and an independently bounded stop for L4. No link interruption under current authorization"
   },
   "bounded_discovery:discover#U1": {
-   "exclusion": "Need isolated link or wire instrument for U1. No pulls"
+   "exclusion": "Need owner access and an independently bounded stop for U1. No link interruption under current authorization"
   },
   "bounded_discovery:discover#D17": {
    "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for D17"
@@ -8435,13 +8435,13 @@
    "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for passive-overflow"
   },
   "bounded_discovery:discover#baud-mismatch": {
-   "exclusion": "Need bounded trace of TX, RX closure, gaps and recovery for baud-mismatch"
+   "exclusion": "Foreign tuples produced bus faults. Need an isolated segment before repeating the scan"
   },
   "move_relative:group move relative#G1": {
    "exclusion": "Need per-member baseline, timing, outcome and restore for G1"
   },
   "move_relative:group move relative#G2": {
-   "exclusion": "Need per-member baseline, timing, outcome and restore for G2"
+   "case": "bench_multi G2"
   },
   "move_relative:group move relative#G3": {
    "exclusion": "Need per-member baseline, timing, outcome and restore for G3"
@@ -8570,19 +8570,19 @@
    "case": "B05"
   },
   "enable:enable#ack-d2": {
-   "case": "B05"
+   "case": "actions"
   },
   "enable:enable#ack-d4": {
-   "case": "B05"
+   "case": "actions"
   },
   "release:motor-release#ack": {
    "case": "B05"
   },
   "release:motor-release#ack-d2": {
-   "case": "B05"
+   "case": "actions"
   },
   "release:motor-release#ack-d4": {
-   "case": "B05"
+   "case": "actions"
   },
   "normal_stop:stop normal#ack": {
    "case": "B04"
@@ -8666,7 +8666,7 @@
    "exclusion": "Runner lacks safe ownership of every output and start for second edge after disarm"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV5": {
-   "exclusion": "Runner lacks safe ownership of every output and start for mixed PT and PV mode"
+   "exclusion": "No mixed arm can pass both mode guards. Need independent stop ownership and overlap interlock before a second trigger"
   },
   "velocity_start:velocity#wb18-F2-normal-before": {
    "exclusion": "Need recovery-ready sample before deadline (1 us boundary), observe normal stop without replay"
@@ -8916,6 +8916,288 @@
   },
   "io_settings_write:InputFunction.POSITION_MOVE#observation": {
    "exclusion": "Need separate checked observation evidence without conflating staged words with line ON"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#PV6-d2": {
+   "case": "velocity-jog-pv PV6"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#PV6-d4": {
+   "case": "velocity-jog-pv PV6"
+  },
+  "save_parameters:AUXILIARY_COMMAND#P4a": {
+   "exclusion": "Observe saved stop function at startup. Need a restart and verified rollback"
+  },
+  "save_parameters:AUXILIARY_COMMAND#P5": {
+   "exclusion": "Restore P2 fields, verify saved image against S1. Need a restart and verified rollback"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#original-stopped": {
+   "case": "position_interrupt_app_test.cpp"
+  },
+  "position_interrupt_stored:MOTION_COMMAND#end-between-polls": {
+   "exclusion": "No fresh sample at acceptance. Need an independent end witness between last RUNNING and retrigger"
+  },
+  "finite_position_staging:move relative#stored-witness": {
+   "case": "group_app_test.cpp"
+  },
+  "finite_position_staging:move relative#candidate-no-witness": {
+   "case": "motion_profile_app_test.cpp"
+  },
+  "io_settings_write:InputFunction.START_HOMING#H10-refusal": {
+   "case": "input_start_app_test.cpp"
+  },
+  "home_parameters:HOMING_METHOD#H0": {
+   "case": "switch H0"
+  },
+  "home_parameters:HOMING_METHOD#H6": {
+   "case": "switch H6"
+  },
+  "home_parameters:HOMING_METHOD#H12": {
+   "case": "switch H12"
+  },
+  "home_parameters:HOMING_METHOD#H13": {
+   "case": "switch H13"
+  },
+  "home_zero_offset:HOMING_OFFSET#method35-aux6": {
+   "case": "homing_test.cpp"
+  },
+  "home_zero_offset:HOMING_OFFSET#method35-aux7": {
+   "case": "homing_test.cpp"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-0-positive": {
+   "case": "switch H9 --choices 0"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-0-negative": {
+   "case": "switch H9 --choices 0"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-1-positive": {
+   "case": "switch H9 --choices 1"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-1-negative": {
+   "case": "switch H9 --choices 1"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-2-positive": {
+   "case": "switch H9 --choices 2"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-2-negative": {
+   "case": "switch H9 --choices 2"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-3-positive": {
+   "case": "switch H9 --choices 3"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-3-negative": {
+   "case": "switch H9 --choices 3"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-4-positive": {
+   "case": "switch H9 --choices 4"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-4-negative": {
+   "case": "switch H9 --choices 4"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-5-positive": {
+   "case": "switch H9 --choices 5"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-5-negative": {
+   "case": "switch H9 --choices 5"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-6-positive": {
+   "case": "switch H9 --choices 6"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-6-negative": {
+   "case": "switch H9 --choices 6"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-7-positive": {
+   "case": "switch H9 --choices 7"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-7-negative": {
+   "case": "switch H9 --choices 7"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-8-positive": {
+   "case": "switch H9 --choices 8"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-8-negative": {
+   "case": "switch H9 --choices 8"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-9-positive": {
+   "case": "switch H9 --choices 9"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-9-negative": {
+   "case": "switch H9 --choices 9"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-10-positive": {
+   "case": "switch H9 --choices 10"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-10-negative": {
+   "case": "switch H9 --choices 10"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-11-positive": {
+   "case": "switch H9 --choices 11"
+  },
+  "home_zero_offset:HOMING_OFFSET#H9-11-negative": {
+   "case": "switch H9 --choices 11"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#B1": {
+   "case": "pt-segments B1"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P5": {
+   "case": "pt-segments P5"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P8": {
+   "case": "pt-segments P8"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P9": {
+   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P9"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P10": {
+   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P10"
+  },
+  "io_settings_write:InputFunction.PT_TRIGGER#P12": {
+   "case": "input_start_app_test.cpp"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#pin3-edge": {
+   "case": "input_start_app_test.cpp"
+  },
+  "move_relative:group move relative#G1-d2": {
+   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G1-d4": {
+   "exclusion": "Before G1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G3-d2": {
+   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G3-d4": {
+   "exclusion": "Before G3 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G4-d2": {
+   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#G4-d4": {
+   "exclusion": "Before G4 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#R1-d2": {
+   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#R1-d4": {
+   "exclusion": "Before R1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#B1-d2": {
+   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "move_relative:group move relative#B1-d4": {
+   "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
+  },
+  "release:motor-release#O8": {
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for O8"
+  },
+  "release:motor-release#R2a": {
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2a"
+  },
+  "release:motor-release#R2b": {
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2b"
+  },
+  "release:motor-release#R2d": {
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2d"
+  },
+  "release:motor-release#R1s": {
+   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R1s"
+  },
+  "io_settings_write:io set#L1": {
+   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L3": {
+   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#S4": {
+   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L1-d2": {
+   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L3-d2": {
+   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#S4-d2": {
+   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
+  },
+  "io_settings_write:io set#L1-d4": {
+   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration"
+  },
+  "io_settings_write:io set#L3-d4": {
+   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration"
+  },
+  "io_settings_write:io set#S4-d4": {
+   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration"
+  },
+  "velocity_start:velocity#J1": {
+   "case": "velocity-jog-pv J1"
+  },
+  "velocity_start:velocity#J2": {
+   "case": "velocity-jog-pv J2"
+  },
+  "velocity_start:velocity#J3": {
+   "case": "velocity-jog-pv J3"
+  },
+  "move_absolute:move absolute#post-R2": {
+   "exclusion": "Need independent command position after R2 to explain the 8-10 count absolute offset"
+  },
+  "normal_stop:stop normal#HW-01": {
+   "exclusion": "Need correlated supply, command, feedback and independent motion capture for HW-01"
+  },
+  "normal_stop:stop normal#Q04": {
+   "exclusion": "Need correlated supply, command, feedback and independent motion capture for Q04"
+  },
+  "normal_stop:stop normal#HW-14": {
+   "exclusion": "Need correlated supply, command, feedback and independent motion capture for HW-14"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-positive-limit-d2": {
+   "exclusion": "Need bounded first-start comparison and restore after a positive limit stop on this member"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-positive-limit-d4": {
+   "exclusion": "Need bounded first-start comparison and restore after a positive limit stop on this member"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-negative-limit-d2": {
+   "exclusion": "Need bounded first-start comparison and restore after a negative limit stop on this member"
+  },
+  "io_settings_write:InputFunction.PV_TRIGGER#after-negative-limit-d4": {
+   "exclusion": "Need bounded first-start comparison and restore after a negative limit stop on this member"
+  },
+  "homing_parameter_read:home read#B03-defaults": {
+   "case": "B03"
+  },
+  "homing_parameter_read:home read#B03-defaults-d2": {
+   "case": "B03"
+  },
+  "homing_parameter_read:home read#B03-defaults-d4": {
+   "case": "B03"
+  },
+  "velocity_parameter_read:velocity read#B03-defaults": {
+   "case": "B03"
+  },
+  "velocity_parameter_read:velocity read#B03-defaults-d2": {
+   "case": "B03"
+  },
+  "velocity_parameter_read:velocity read#B03-defaults-d4": {
+   "case": "B03"
+  },
+  "normal_stop:stop normal#B07": {
+   "case": "B07"
+  },
+  "direct_stop:stop fast#B07": {
+   "case": "B07"
+  },
+  "move_relative:group move relative#M3": {
+   "case": "M3"
+  },
+  "move_relative:group move relative#B08v-idle-ack": {
+   "case": "B08v"
+  },
+  "move_relative:group move relative#B08v-idle-ack-d2": {
+   "case": "B08v"
+  },
+  "move_relative:group move relative#B08v-idle-ack-d4": {
+   "case": "B08v"
   }
+ },
+ "record_files": {
+  "docs/reports/2026-12-20_ess_01/idf_records.json": "858ae7f617b72c00bee6c2d46fdd2891fdb12b534c64f1dfff6d6d4e36f58dc1"
  }
 }

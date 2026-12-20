@@ -1138,7 +1138,8 @@ void testPtArmRefusalsBeforeTx() {
         selectPins(record); ptFacts(1, record, mode);
     };
     setup(3, 0);
-    refusedBeforeTx("@8 arm segment x0 relative 9\n", "record_unreachable"); // PIN3 does not exist with a trigger.
+    for (int n = 9; n <= 16; ++n)
+        refusedBeforeTx("@8 arm segment x0 relative " + std::to_string(n) + "\n", "record_unreachable");
     refusedBeforeTx("@8 arm segment x0 relative 2\n", "pin_levels");          // Levels select record 3.
     refusedBeforeTx("@8 arm segment x0 absolute 3\n", "pt_absolute_unresolved");
     command("@9 segment position 2 read\n"); finish(latest());
@@ -1540,8 +1541,8 @@ void testPtDeadman() {
     velocityFacts(1, "@4 segment position 2 read\n", "after");
     refusedBeforeTx("@8 arm segment x0 relative 2\n", "selector_layout");     // pin3, the default, refuses X3 = 5.
     refusedBeforeTx("@8 arm segment x0 relative 2 pin3\n", "selector_layout");
-    for (const char* line : {"@8 arm segment x0 relative 5 pt2-deadman\n", "@8 arm segment x0 relative 16 pt2-deadman\n"})
-        refusedBeforeTx(line, "record_unreachable");                         // Two selectors reach records 1-4.
+    for (int n = 5; n <= 16; ++n)
+        refusedBeforeTx("@8 arm segment x0 relative " + std::to_string(n) + " pt2-deadman\n", "record_unreachable");
     for (const char* bad : {"@8 arm segment x0 relative 2 pt2-deadman pin3\n", "@8 arm segment x0 relative 2 pv2-deadman\n",
                             "@8 arm pv x0 2 pt2-deadman\n"}) {
         command(bad); contains("invalid_arguments");
@@ -1610,7 +1611,8 @@ void testPvArms() {
     }
     // Refusals: a record the layout cannot reach, PIN levels, the record read, the sign, the layout and 0x0051.
     selectPins(2); velocityFacts(1, "@4 segment speed 2 read\n");
-    refusedBeforeTx("@8 arm pv x0 9 pin3\n", "record_unreachable");
+    for (int n = 9; n <= 16; ++n)
+        refusedBeforeTx("@8 arm pv x0 " + std::to_string(n) + " pin3\n", "record_unreachable");
     refusedBeforeTx("@8 arm pv x0 3 pin3\n", "pin_levels");
     refusedBeforeTx("@8 arm pv x0 2 pv2-deadman\n", "selector_layout");
     command("@9 segment speed 3 read\n"); finish(latest());
@@ -1653,6 +1655,8 @@ void testPvArms() {
     command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
     velocityFacts(1, "@4 segment speed 2 read\n", "after");
     refusedBeforeTx("@8 arm pv x0 2 pin3\n", "selector_layout"); // The pin3 helper refuses X3 = 5.
+    for (int n = 5; n <= 16; ++n)
+        refusedBeforeTx("@8 arm pv x0 " + std::to_string(n) + " pv2-deadman\n", "record_unreachable");
     const auto id = armVelocity("pv x0 2 pv2-deadman window-ms 20000");
     assert(session().members[0].selectorCount == 2 && session().members[0].layout == Probe::InputStartLayout::PV2_DEADMAN);
     trigger(id, "mosfet1", 50);
@@ -1672,10 +1676,13 @@ void testPvArms() {
     for (uint8_t n = 1; n <= 4; ++n) setPv(m, n, 20);
     selectPins(1); velocityFacts(1, "@4 segment speed 1 read\n");
     refusedBeforeTx("@8 arm pv x0 1 pv2-deadman\n", "selector_layout");
-    refusedBeforeTx("@8 arm pv x0 1 pv-pt-mix\n", "pv_edge_needs_deadman");
+    // Both mode guards precede the record range check, even for slots 5-16.
+    for (int n = 1; n <= 16; ++n)
+        refusedBeforeTx("@8 arm pv x0 " + std::to_string(n) + " pv-pt-mix\n", "pv_edge_needs_deadman");
     m.regs[0x0051] = 0; command("@3 driver read\n"); finish(latest()); // The changed mode invalidates the configuration.
     velocityFacts(1, "@4 segment speed 1 read\n");
-    refusedBeforeTx("@8 arm pv x0 1 pv-pt-mix\n", "pv_pt_mix_needs_edge_mode");
+    for (int n = 1; n <= 16; ++n)
+        refusedBeforeTx("@8 arm pv x0 " + std::to_string(n) + " pv-pt-mix\n", "pv_pt_mix_needs_edge_mode");
     // Audit F3: edge mode in the three-selector layout (no dead-man) refuses before any frame or pulse.
     fresh(); auto& g = drives[1];
     g.regs[0x0041] = 13; g.regs[0x0042] = 14; g.regs[0x0043] = 15; g.regs[0x0044] = 16; g.regs[0x0051] = 1; setPv(g, 1, 20);

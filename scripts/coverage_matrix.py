@@ -8,11 +8,13 @@ operation defaults. See docs/ess_api_cli_coverage.md for the JSON formats.
 import argparse
 import csv
 from datetime import date
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
 import sys
 
+import generate_ess_registers as catalogue
 from _bench_evidence import invalid_constant, unique_object
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,7 +114,40 @@ def crosswalk(inventory):
             reviewed[key] = entry
     if not reviewed:
         raise ValueError("empty crosswalk")
+    if "register_ledger" in inventory:
+        check_inventory_keys(inventory, reviewed)
     return reviewed
+
+
+def check_inventory_keys(inventory, reviewed):
+    """Include host routes and catalogue entries outside producing operations."""
+    if inventory["register_ledger"] != catalogue.LEDGER.relative_to(ROOT).as_posix():
+        raise ValueError("unexpected register ledger")
+    ledger = load(catalogue.LEDGER)
+    base = {op["id"] + ":" + key for op in inventory["operations"] for _, key in keys(op)}
+    missing = base - reviewed.keys()
+    if missing:
+        raise ValueError(f"missing inventory keys in crosswalk: {sorted(missing)}")
+    covered = set()
+    hosts = {}
+    for key, row in reviewed.items():
+        parent, marker, suffix = key.partition("#")
+        if parent not in base or (marker and not nonempty(suffix)):
+            raise ValueError(f"unknown crosswalk variant {key}")
+        covered.add(suffix if marker else parent.split(":", 1)[1])
+        if suffix.startswith("host-"):
+            name = suffix[5:]
+            if name in hosts:
+                raise ValueError(f"duplicate host route {name}")
+            hosts[name] = row["route"]
+    routes = {item["wire_command"]: item["route"] for item in inventory["host_routes"]}
+    if hosts != routes or len(routes) != len(inventory["host_routes"]):
+        raise ValueError("host routes differ from coverage crosswalk")
+    required = {r["name"] for r in catalogue.expand(ledger)}
+    required.update(group["name"] + "." + choice["name"]
+                    for group in ledger["enums"] for choice in group["values"])
+    if required - covered:
+        raise ValueError(f"missing catalogue entries in crosswalk: {sorted(required - covered)}")
 
 
 def check_trial(trial, observation, reference, row, records):
@@ -157,10 +192,15 @@ def check_trial(trial, observation, reference, row, records):
     return dict(row, **reference, trial=trial, verdict=verdict, reason=observation.get("reason"))
 
 
+def record_digest(path):
+    """Pin the reviewed extract, including its source and observations, across checkouts."""
+    return sha256(path.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+
+
 def strict_rows(inventory, cases, expected, companion):
     """Join the frozen inventory and plan to explicit trials, with no inherited results."""
     fields(expected, ("image", "fixture", "variants"), "expected")
-    fields(cases, ("image", "variants"), "cases")
+    fields(cases, ("image", "variants"), "cases", ("record_files",))
     if not nonempty(expected["image"]) or expected["image"] != cases["image"]:
         raise ValueError("missing or mismatched target image")
     if not nonempty(expected["fixture"]):
@@ -186,6 +226,7 @@ def strict_rows(inventory, cases, expected, companion):
     result = []
     uses = {}
     records = {}
+    scopes = {}
     for key, plan in plans.items():
         parent, marker, suffix = key.partition("#")
         if parent not in base or (marker and not nonempty(suffix)):
@@ -195,6 +236,19 @@ def strict_rows(inventory, cases, expected, companion):
                 not nonempty(plan["firmware"]) or plan["level"] not in LEVELS or
                 plan["gate"] not in ("G0", "G1", "G2", "G3")):
             raise ValueError(f"{key}: invalid drive, firmware, level or gate")
+        # Address copies are the same observation when pointed back at the
+        # original drive. Different steps of a procedure keep their own suffix.
+        scope = (re.sub(r"[#-]d[0-9]+$", "", key), plan["drive"], plan["level"])
+        if scope in scopes:
+            raise ValueError(f"{key}: duplicate observation for {scopes[scope]}")
+        scopes[scope] = key
+        address = re.search(r"[#-]d([0-9]+)$", key)
+        if address and int(address[1]) != plan["drive"]:
+            raise ValueError(f"{key}: drive differs from address suffix")
+        if (suffix.startswith("host-") or suffix in ("decode", "AuxiliaryCommand.INVALID")) and plan["level"] != "local":
+            raise ValueError(f"{key}: local evidence only")
+        if suffix.startswith("B08-staged") and plan.get("case") == "B08v":
+            raise ValueError(f"{key}: verified-equal starts do not test staging")
         row = dict(base[parent], variant=key, image=expected["image"], fixture=expected["fixture"],
                    drives=[plan["drive"]], firmware=plan["firmware"], level=plan["level"],
                    gate=plan["gate"], step=plan.get("step"), reason=None)
@@ -230,6 +284,15 @@ def strict_rows(inventory, cases, expected, companion):
         if (not isinstance(listed, list) or not all(nonempty(key) for key in listed) or
                 len(listed) != len(variants) or set(listed) != variants):
             raise ValueError(f"{trial}: companion keys differ from case map or contain duplicates")
+    if records or "record_files" in cases:
+        # A dropped trial or altered extract must not silently erase a failure.
+        files = {path.relative_to(ROOT).as_posix(): record_digest(path) for path in records}
+        if cases.get("record_files") != files:
+            raise ValueError("missing, stale or changed cited record file")
+        for path, entries in records.items():
+            name = path.relative_to(ROOT).as_posix()
+            cited = {trial for trial, obs in companion.items() if obs["record"].partition("#")[0] == name}
+            fields(entries, cited, name)
     errors = problems(result, strict=True)
     if errors:
         raise ValueError("\n".join(errors))
@@ -332,7 +395,7 @@ def main(argv=None):
             found = problems(matrix)
             if cases:
                 print("Historical view only. Operation defaults may include unobserved choices.", file=sys.stderr)
-    except (OSError, ValueError, TypeError, KeyError) as error:
+    except (OSError, ValueError, TypeError, KeyError, csv.Error) as error:
         print(f"coverage matrix: {error}", file=sys.stderr)
         return 1
     if args.markdown:

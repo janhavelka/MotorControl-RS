@@ -393,11 +393,26 @@ void testStateConfiguredPairsAndUnknownAlarms() {
         assert(feedback.positionSignedResolution==ReadResolution::SIGNED_ENCODING_UNRESOLVED);
         assert(feedback.positionScaleResolution==ReadResolution::SCALE_UNRESOLVED);
     }
+    // Exercise one synthetic bit per reply so swapped flags cannot pass together.
+    for (uint8_t bit = 1; bit <= 64; bit <<= 1) {
+        ReadContext context = stateRead();
+        uint8_t bytes[19] = {1, 3, 14, 0, 0, 0, bit};
+        seal(bytes, sizeof(bytes));
+        assert(advanceRead(context, frame(context, bytes, sizeof(bytes)), 230));
+        StateObservation motion;
+        assert(getStateBlock(context, 0, motion));
+        assert(motion.inPosition == (bit == 1) && motion.homingComplete == (bit == 2));
+        assert(motion.running == (bit == 4) && motion.alarmFlag == (bit == 8));
+        assert(motion.released == (bit == 16) && motion.enabled == (bit != 16));
+        assert(motion.positiveSoftLimit == (bit == 32) && motion.negativeSoftLimit == (bit == 64));
+    }
     for(const uint16_t alarm : {uint16_t(0),uint16_t(1),uint16_t(2),uint16_t(3),uint16_t(4),uint16_t(5),uint16_t(0xBEEF)}) {
         ReadContext context=stateRead(); uint8_t bytes[19]={1,3,14,static_cast<uint8_t>(alarm>>8),static_cast<uint8_t>(alarm)};
         seal(bytes,sizeof(bytes)); assert(advanceRead(context,frame(context,bytes,sizeof(bytes)),230));
         StateObservation motion; assert(getStateBlock(context,0,motion));
         assert(motion.rawAlarm==alarm && motion.alarmKnown==(alarm<=3 || alarm==5));
+        if (motion.alarmKnown) assert(static_cast<uint16_t>(motion.alarm) == alarm);
+        if (alarm == 2) assert(motion.alarm == AlarmCode::OVERVOLTAGE);
         assert(motion.enabled && !motion.released && !motion.running); // polarity from original table
     }
     config.wordOrderKnown=false;config.algorithmKnown=false;

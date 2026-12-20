@@ -1,5 +1,6 @@
 """Validate coverage links and prevent source evidence from becoming API qualification."""
 import copy
+import csv
 import json
 from pathlib import Path
 import sys
@@ -545,6 +546,26 @@ class Coverage(unittest.TestCase):
             "earlier_collision_access": "08", "position_interrupt": "02"})
         for owner in ("01", "13", "13/16", "27"):
             self.rejected(lambda value: value["gaps"][0].update(owner=owner))
+
+    def test_crosswalk_accounts_for_non_operation_obligations(self):
+        matrix = operations.coverage_matrix
+        rows = matrix.crosswalk(INVENTORY)
+        for suffix in ("#DipStatusBit.SOURCE_SW1", "#HomingMethod.COLLISION_MINUS_4",
+                       "#POSITION_SEGMENT_16_RESERVED", "#COLLISION_CURRENT_003C",
+                       "#AuxiliaryCommand.INVALID", "#host-home-qualification-install"):
+            with self.subTest(suffix=suffix):
+                remaining = {key: row for key, row in rows.items() if not key.endswith(suffix)}
+                with self.assertRaises(ValueError):
+                    matrix.check_inventory_keys(INVENTORY, remaining)
+
+    def test_helper_table_matches_installed_surface(self):
+        table = (ROOT / INVENTORY["coverage_crosswalk"]).with_name("helpers.csv")
+        with table.open(encoding="utf-8", newline="") as stream:
+            actual = list(csv.DictReader(stream))
+        expected = [dict(header=item["header"], symbols=", ".join(item["symbols"]),
+                         role=item["classification"], topics=", ".join(item.get("cli_topics", [])) or "none",
+                         boundary=item["reason"]) for item in INVENTORY["public_surface"]]
+        self.assertEqual(actual, expected)
 
     def test_read_and_probe_producers_need_the_checked_path(self):
         for name in ("probe", "bounded_discovery", "read_identity", "read_state", "read_config"):

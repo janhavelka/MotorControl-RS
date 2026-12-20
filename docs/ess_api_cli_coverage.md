@@ -33,10 +33,11 @@ declarations and commented-out bodies cannot replace those producers. This
 bounded source check supplements the actual native/package link tests.
 
 The inventory separates twelve implemented read-only status/alarm decoders from
-setting and action choices. A passing state read does not prove physical
-activation of every alarm or flag, so those individual choice hardware rows
-remain NOT RUN. Raw DIP interpretation remains unresolved; reading a writable
-setting still creates no setter credit. The documented auxiliary INVALID value
+setting and action choices. Routine reads give no activation credit.
+The [image matrices](reports/2026-12-20_ess_01.md#release-evidence)
+record only directly observed transitions for specific flags. The operation
+ledger keeps the decoder checks separate. Raw DIP interpretation remains
+unresolved. Reading a writable setting still creates no setter credit. The documented auxiliary INVALID value
 is explicitly no-operation metadata, not a missing command to implement.
 
 The checked inventory retains 221 records/242 words, 135 choices, 57 operation
@@ -100,7 +101,7 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Homing | `home methods`, `home qualification`, `home ...` | `installHomeQualification`/`inspectHomeQualification`/`revokeHomeQualification`, `submitHome`/`copyHomeResult` and ESS bounded sequence; only 1-14/17-30/33-35 implemented; qualification inspection performs no device operation |
 | Driver and optional I/O | `driver read|set`, `io read|set` | ESS whole-candidate driver preparation and checked readback |
 | Stored records | `segment position|speed|start INDEX read|set` | One indexed helper per real layout; no serial record trigger |
-| Input-started motion | `arm position|segment|velocity|pv ...`, `arm trigger`, `arm inspect`, `disarm` | `prepareInputStart` and the application's arm, trigger and inspect calls; PT layouts `pin3` and `pt2-deadman` (X3 a dead-man stop, records 1-4), PV layouts `pin3`, `pv2-deadman`, `pv-pt-mix`; `stop_input_observed` reports a stop input seen after the ON |
+| Input-started motion | `arm position|segment|velocity|pv ...`, `arm trigger`, `arm inspect`, `disarm` | `prepareInputStart` and the application's arm, trigger and inspect calls; PT layouts `pin3` and `pt2-deadman` (X3 a dead-man stop, records 1-4), PV layouts `pin3` and `pv2-deadman`. The parser accepts `pv-pt-mix` but arming refuses both level and edge modes; `stop_input_observed` reports a stop input seen after the ON |
 | Control and tuning | `control read|set`, `tuning GROUP read|set` | ESS typed parameter validation and common settings sequence |
 | Commissioning/persistence | `communication ...`, `persistence ...` | Explicit public preparations and exclusive application sessions |
 | Drive group | `group set|show|status|clear|wiring`, `group read state`, `group move relative ... [start staged|sequential] on-failure ...`, `group stop normal|fast` | `declareGroup`, `clearGroup`, `declareGroupWiring`, `inspectGroup`, `submitGroupStateRead`, `submitGroupMove`, `submitGroupStop`, `copyGroupResult`, `releaseOperation`; up to 15 members; per-member typed reads, the shared move-readiness rules, staging without a start and the ESS position sequence, and urgent stops; physical claims beyond the bench's three drives NOT RUN |
@@ -230,7 +231,10 @@ operation ledger fixes the complete ESS key set independently of the
 image plan. Add or retire variants there with a reason and reconcile the
 plans before assigning observations. A suffix names a distinct check.
 Keep a single disposition per observation and list repeated trials under
-the same key. Host facts, refusals and synthetic decoding use local checks.
+the same key. Suffixes `#d2` and `-d2` denote address 2 and likewise for
+other addresses. They cannot duplicate a disposition for the same variant,
+image, address and level. Host facts, refusals and synthetic decoding use
+local checks.
 
 Run the [offline checker](../scripts/coverage_matrix.py) once per target
 image. Freeze the expected variants before assigning results. Use the
@@ -258,6 +262,12 @@ The three JSON files have distinct roles.
    `observed` (the measured facts or checked refusal) and `result` (the exact
    companion entry without its `record` field). Copy the reviewed facts from
    the source before assigning credit. Keep raw logs and images intact.
+   With ESS observations, include `record_files` at the top level of the
+   case map. Map each repository-relative extract path (forward slashes,
+   without the fragment) to the lowercase SHA-256 of its UTF-8 text with
+   LF newlines. Use `coverage_matrix.record_digest(path)` on the reviewed
+   file. Every trial in each extract must be cited. An omitted failure or
+   a changed extract fails validation.
 3. **Companion** maps each trial ID to the observed `case`, `step`,
    `drive`, `firmware`, `image`, `level`, `date`, `record`, `verdict`
    and `keys`. List exactly the variant keys this observation supports.
@@ -273,8 +283,9 @@ PASS. Readback proves the stored value only. The checker matches the key list,
 plan, map, companion and cited result, including drive, image, level and
 verdict. It cannot establish physical meaning or authenticate the original
 log. Review each extract. For a new image retain the required keys, update
-the SHA-256, fixture, cases and exclusions, remove all trials and begin with
-an empty companion. Run strict validation before and after the campaign.
+the SHA-256, fixture, cases and exclusions, remove all `trials` and
+`record_files` entries and begin with an empty companion. Run strict validation before
+and after the campaign.
 Historical inventory states stay visible outside image roll-ups.
 
 Omit `--strict`, `--expected` and `--companion` to display the

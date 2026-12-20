@@ -1318,7 +1318,7 @@
         ],
         "reason": "Drive 4, 19 November 2026 (image B): after ten home 33 runs staged [33,60,30,100,0,0], the restore wrote the pre-run snapshot [35,60,30,100,0,0] through 0x0031/6 and read it back. The baseline method/rates [24,120,60,100] were not restored because no snapshot of them existed (left by an earlier run, RAM). Offset words 0/0 only."
       },
-      "reason": "Application route (restoreHomingParameters, examples/probe_cli ParameterWriteApp.h): the exact six words of an earlier checked home read of the same drive, binding and host tuple (select the original read ID, with the first snapshot pinned), D7 raw offset included, through the reviewed FC10 0x0031/6 window with no start, then one FC03 readback. Needs fresh stopped, alarm-free state and no home-enable input unless inhibited; reserved until the readback; an unknown write refuses the next restore until a home read; never resent. No offset sign, order or scale is resolved: the offset words are written back raw (D7), so this route gives HOMING_OFFSET no write credit; its typed write stays with D10.",
+      "reason": "Application route (restoreHomingParameters, examples/probe_cli ParameterWriteApp.h): the exact six words of an earlier checked home read of the same drive, binding and host tuple (select the original read ID, with the first snapshot pinned), D7 raw offset included, through the reviewed FC10 0x0031/6 window with no start, then one FC03 readback. Needs fresh stopped, alarm-free state and no home-enable input unless inhibited; reserved until the readback; an unknown write refuses the next restore until a home read; never resent. D7 copies the raw offset pair. This restore earns no typed offset credit. See home_zero_offset for qualified 0x0031/6 staging.",
       "api": {
         "header": "include/MotorControlRS/profiles/ess_rs/Codec.h",
         "symbols": [
@@ -3201,7 +3201,7 @@
       ],
       "owner": "02",
       "disposition": "PARTIAL",
-      "reason": "The exact qualified native USE_STORED subset has core, ordinary owner/application API and position interrupt ORIGINAL_ID route with ACK-only results. Wired bench 09 measured the retrigger meaning; ARRIVED does not separate replacement from original, so completion attribution stays unsupported. Missing: when 0x0021-0x0025 writes take effect while moving and whether the drive holds them until the next trigger (staging isolation), a completion witness that separates the replacement, and a refusal of an interrupt after the original already ended by a newer checked state sample. The usable subset does not close N05."
+      "reason": "The exact qualified native USE_STORED subset has core, ordinary owner/application API and position interrupt ORIGINAL_ID route with ACK-only results. Wired bench 09 measured the retrigger meaning; ARRIVED does not separate replacement from original, so completion attribution stays unsupported. PositionInterruptApp.h refuses original_stopped on a fresh RUNNING-clear sample newer than the trigger ACK. N05 remains open for an end between observations and acceptance, the timing of live 0x0021-0x0025 changes and a completion witness that distinguishes the replacement."
     }
   ],
   "public_surface": [

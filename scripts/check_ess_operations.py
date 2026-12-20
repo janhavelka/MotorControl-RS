@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sys
 
+import coverage_matrix
 import generate_ess_registers as catalogue
 from _profile_surface import public_functions, source_text
 
@@ -485,6 +486,8 @@ def check(inventory, ledger):
     if missing:
         raise ValueError("unclassified installed public functions: " + ", ".join(sorted(str(header.relative_to(ROOT)) + ":" + symbol for header, symbol in missing)))
 
+    coverage_matrix.crosswalk(inventory)
+
     # Read-only decoding, settings/actions and reviewed no-op metadata retain
     # distinct roles. Reading a raw setting is never setting/action coverage.
     summary = {"records": len(records), "reserved": sum(row["signedness"] == "RESERVED" for row in rows),
@@ -507,8 +510,7 @@ def main():
     parser.add_argument("--details", action="store_true", help="Print derived record/choice dispositions instead of just counts.")
     args = parser.parse_args()
     try:
-        result = check(json.loads(INVENTORY.read_text(encoding="utf-8")),
-                       json.loads(catalogue.LEDGER.read_text(encoding="utf-8")))
+        result = check(coverage_matrix.load(INVENTORY), coverage_matrix.load(catalogue.LEDGER))
     except (ValueError, KeyError, OSError) as error:
         print("ESS operation inventory: " + str(error), file=sys.stderr)
         return 1

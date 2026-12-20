@@ -3076,7 +3076,7 @@
   "case": "B12",
   "step": "10 probes",
   "drive": 1,
-  "level": "drive-reported",
+  "level": "read back",
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-20_ess_01/idf_records.json#probe-1"
  },

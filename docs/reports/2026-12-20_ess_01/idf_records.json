@@ -22,7 +22,7 @@
  },
  "idf-1-config": {
   "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
-  "observed": "read config 1 op 31 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}",
+  "observed": "read config 1 op 31 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}. Inputs from console.log line 51, step 3 RX 01030A00000001000200030000BDB6",
   "result": {
    "keys": [
     "read_config:DEFAULT_DIRECTION",
@@ -1184,7 +1184,7 @@
  },
  "idf-1-motion-profile": {
   "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
-  "observed": "motion-profile read op None raw [30,100,100,60,0,5000]",
+  "observed": "motion-profile read (no operation ID in snapshot) raw [30,100,100,60,0,5000]",
   "result": {
    "keys": [
     "position_profile_read:POSITION_START_SPEED",
@@ -1227,7 +1227,7 @@
  },
  "idf-2-config": {
   "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
-  "observed": "read config 2 op 91 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}",
+  "observed": "read config 2 op 91 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}. Inputs from console.log line 365, step 3 RX 02030A00000001000200030000B875",
   "result": {
    "keys": [
     "read_config:DEFAULT_DIRECTION#d2",
@@ -2389,7 +2389,7 @@
  },
  "idf-2-motion-profile": {
   "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
-  "observed": "motion-profile read op None raw [30,100,100,60,0,5000]",
+  "observed": "motion-profile read (no operation ID in snapshot) raw [30,100,100,60,0,5000]",
   "result": {
    "keys": [
     "position_profile_read:POSITION_START_SPEED#d2",
@@ -2432,7 +2432,7 @@
  },
  "idf-4-config": {
   "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
-  "observed": "read config 4 op 151 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}",
+  "observed": "read config 4 op 151 raw {\"direction\":0,\"subdivision\":1000,\"custom_node\":0,\"baud\":0,\"format\":0,\"over_limit_stop\":0,\"soft_limit_enable\":0,\"word_order\":0,\"input_polarity\":0,\"algorithm\":3,\"encoder_resolution\":4000,\"input_functions\":[1,2,3,0]}. Inputs from console.log line 679, step 3 RX 04030A00000001000200030000B1B3",
   "result": {
    "keys": [
     "read_config:DEFAULT_DIRECTION#d4",
@@ -3594,7 +3594,7 @@
  },
  "idf-4-motion-profile": {
   "source": "build/bench/2026-12-16_r120/2026-12-16_wb21_r120idf/baseline_before.json",
-  "observed": "motion-profile read op None raw [30,100,100,60,0,5000]",
+  "observed": "motion-profile read (no operation ID in snapshot) raw [30,100,100,60,0,5000]",
   "result": {
    "keys": [
     "position_profile_read:POSITION_START_SPEED#d4",
@@ -3628,7 +3628,7 @@
    "case": "B12",
    "step": "10 probes",
    "drive": 1,
-   "level": "drive-reported",
+   "level": "read back",
    "firmware": "0x0029"
   }
  },

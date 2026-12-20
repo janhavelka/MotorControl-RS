@@ -13,7 +13,7 @@ that the hardware permits.
 
 | Stages | Deliverable |
 | --- | --- |
-| 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. Carry open observations into their assigned stages. |
+| 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. Carry the 1,675 checks per image forward with their owners and trial history. |
 | 02–03 | Stop and completion reliability, enable, brake and alarm behavior |
 | 04–08 | Homing, terminals, limits, PT, velocity, JOG, PV and tuning |
 | 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |
