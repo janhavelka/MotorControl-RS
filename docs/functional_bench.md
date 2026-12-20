@@ -6,10 +6,14 @@ with `--port COM13`, the deployed `--firmware` artifact and a new `--out`
 prefix. Inspect `--plan-only` first. The comparison accepts relative or
 absolute and positive or negative. Forward requests 100 signed steps.
 Phases `stop-normal` and `stop-fast` request 250 and interrupt on RUNNING.
-Compare settled endpoint error separately from the command outcome.
-Require consecutive non-running zero speeds at the same position within
-ten reads. If settlement fails, retain the original snapshot and establish
-standstill before any separate restoration.
+Verify the identity of all three drives and the pinned drive 1 profile.
+A forward comparison needs the exact target before and after the
+independent stop. Record signed error and `endpoint_verdict` separately
+from arrival. For an interrupted move keep both IDs, the cancelled move's
+uncertainty and the stop result. Require two consecutive non-running
+zero speeds at the same position within ten reads and five seconds.
+A lost stop or failed settlement blocks automatic restoration. Retain the
+original snapshot and verify standstill before a separate restore.
 
 Supported operations use the regular library API and ordinary firmware. There is
 no separate motor execution path or analyzer admission flag. Runtime debug

@@ -1624,7 +1624,8 @@ class InterruptRefusalTest(unittest.TestCase):
             [_sample(tx + 250_000 * (i + 1), 4 if i < 3 else 1, position=minus_start) for i in range(9)]
         t = {'index': index, 'at_s': 1.05, 'form': 'relative', 'steps': steps, 'interrupt_accepted': True,
              'interrupt': {'execution': execution, 'outcome': 'acknowledged' if tx_accepted else 'cancelled',
-                           'trigger_evidence': {'tx_accepted': tx_accepted}},
+                           'trigger_evidence': {'tx_accepted': tx_accepted, 'tx_complete': tx_accepted == 8,
+                                                'qualified': True, 'response_confirmed': True, 'execution_unknown': False}},
              'interrupt_position': 900, 'start_position': 0, 'interrupt_tx_us': tx, 'samples': samples,
              'read_before': read_before, 'start_frames': frames or {'observed': 1, 'complete': True}}
         t['analysis'] = starts.interrupt_analysis(t)
@@ -1639,6 +1640,61 @@ class InterruptRefusalTest(unittest.TestCase):
                          ('not_transmitted', 'unsent', 'ok'))
         lost = self.accepted(1900, execution='unknown')
         self.assertEqual((starts.interrupt_class(lost), starts.sent_class(lost)), ('indeterminate', 'indeterminate'))
+
+    def test_partial_or_unconfirmed_retrigger_is_unknown(self):
+        for change in (dict(tx_accepted=4), dict(tx_complete=False), dict(qualified=False),
+                       dict(response_confirmed=False), dict(execution_unknown=True)):
+            trial = self.accepted(1900)
+            trial['interrupt']['trigger_evidence'].update(change)
+            self.assertEqual(starts.interrupt_execution(trial), 'unknown')
+            self.assertEqual(starts.interrupt_class(trial), 'indeterminate')
+            self.assertEqual(starts.sent_class(trial), 'indeterminate')
+
+    def test_interrupt_needs_fresh_stationary_endpoint(self):
+        for fault in ('old', 'running', 'speed', 'alarm', 'address', 'position', 'late', 'gap', 'missing'):
+            trial = self.accepted(1900)
+            last = trial['samples'][-1]
+            trial['window_end_us'] = 3_300_000
+            if fault == 'old':
+                trial['samples'] = trial['samples'][:1]
+                trial['samples'][0].update(motion=1, position_words=[0, 1900])
+            elif fault == 'missing':
+                del last['windows']['feedback']
+            elif fault == 'gap':
+                del trial['samples'][-3:-1]
+            elif fault == 'late':
+                trial['window_end_us'] += starts.POST_GAP_US
+            else:
+                last.update({'running': dict(motion=5), 'speed': dict(speed=-10), 'alarm': dict(alarm=5),
+                             'address': dict(address=1), 'position': dict(position_words=[0, 1901])}[fault])
+            for cid in ('I1R', 'I2'):
+                if cid == 'I2':
+                    trial.update(form='absolute', target=starts.stops.position(trial['samples'][-1]))
+                trial['analysis'] = starts.interrupt_analysis(trial)
+                verdict = starts.case_verdicts(cid, {'trials': [trial], 'runs': 1}, None)
+                self.assertNotEqual(verdict['drive-reported'][0], 'PASS', (cid, fault))
+
+    def test_i4_requires_both_forms_and_arrival_edges(self):
+        relative = self.accepted(3900, steps=3000)
+        absolute = dict(self.accepted(3000, steps=3000), form='absolute', target=3000)
+        for t in (relative, absolute):
+            t['edges'] = [{'at_us': 2_000_000, 'active': False}]
+            t['analysis'] = starts.interrupt_analysis(t)
+        def verdicts(a, b):
+            return starts.case_verdicts('I4', {'runs': 1, 'trials': [a, b]}, None)
+        self.assertEqual({v[0] for v in verdicts(relative, absolute).values()}, {'PASS'})
+        self.assertNotIn('PASS', {v[0] for v in verdicts(relative, relative).values()})
+        absolute['edges'][0]['active'] = True
+        absolute['analysis'] = starts.interrupt_analysis(absolute)
+        outcome = verdicts(relative, absolute)
+        self.assertEqual(outcome['drive-reported'][0], 'PASS')
+        self.assertNotEqual(outcome['controller-timestamped'][0], 'PASS')
+
+    def test_open_race_cannot_pass_on_a_refusal(self):
+        refused = self.refused(self.samples([1000] * 9), read_before=False)
+        verdicts = starts.case_verdicts('I3N', {'trials': [refused]}, None)
+        self.assertNotEqual(verdicts['drive-reported'][0], 'PASS')
+        self.assertEqual(verdicts['sent'][0], 'PASS')
 
     def test_sent_level_is_separate_and_lossy_counts_never_prove_zero(self):
         covered = self.refused(self.samples([1000] * 9))

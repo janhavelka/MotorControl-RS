@@ -318,8 +318,8 @@ def step5_action(eligible: bool, branch: str) -> str:
     (``bench_alarms.stop_eligible``) and the fresh-read branch
     (``bench_alarms.fresh_branch``): 'release' (F2's sequence), 'stop_now'
     (one new stop fast at once), 'reconcile' (one new stop whose stopped report
-    settles the conflict, then enable and a short move) or 'end' (unavailable:
-    end live work)."""
+    settles the conflict, then enable and a short move) or 'end' (unavailable or
+    conflicting state)."""
     if branch == "moving":
         return "release" if eligible else "stop_now"
     if branch == "stopped":
@@ -848,7 +848,7 @@ def step5(live, f4, fresh, branch) -> dict:
     out["eligible"] = alarms.stop_eligible(stop, OWNER)
     out["action"] = action = step5_action(out["eligible"], branch)
     if action == "end":
-        raise probe.BenchError("drive 4 unreadable after the return (step 5 unavailable); live work ends")
+        raise probe.BenchError("drive 4 state %s after the return; live work ends" % branch)
     trial = {"stop_id": f4.get("stop_id"), "branch": branch}
     if action == "release":
         out["step5"] = alarms.release_sequence(live, trial)

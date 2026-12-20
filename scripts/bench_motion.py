@@ -10,7 +10,7 @@ from pathlib import Path
 import time
 
 from bench_probe import (BenchError, board_declares_connected, debug_session,
-                         drive_reported_stopped, observe_stopped)
+                         drive_reported_stopped, observe_stopped, stop_observed)
 from bench_session import run_recorded
 
 PHASES = ('inspect', 'actions', 'forward', 'absolute', 'return', 'stop-normal', 'stop-fast', 'restore', 'status')
@@ -55,6 +55,20 @@ def restore_profile(console, timeout_s=5, on_command=None):
     if not result['restored'] or result['original'] != result['current']:
         raise BenchError('exact motion profile restoration not established')
     return result
+
+
+def check_fixture_identities(console, timeout_s, first=None):
+    """Match all three wired ESS drives before changing any drive."""
+    identities = {}
+    for address in (1, 2, 4):
+        read = first if address == 1 and first is not None else console.command(
+            'read-identity', address=address, timeout_s=timeout_s)
+        identity = read.get('identity') or {}
+        if (not read.get('ok') or identity.get('raw_model') != 0x4eea
+                or identity.get('raw_version') != 0x29 or identity.get('raw_active_node') != address):
+            raise BenchError('unexpected fixture drive at address %d' % address)
+        identities[address] = read
+    return identities
 
 
 def signed_position(blocks):
@@ -121,6 +135,8 @@ def phase_plan(phase, address=None, comparison=None):
 def run_phase(console, phase, record, address=None, declare_unconnected=False, comparison=None):
     """Run one phase. address=None keeps node 1 without a selection step."""
     phase_plan(phase, address, comparison)  # Validate even direct callers before version/debug or device I/O.
+    if comparison and declare_unconnected:
+        raise ValueError('comparison requires the wired fixture')
     record['version'] = console.identify()
     with debug_session(console, record.get('debug_mode'), 5) as diagnostics:
         record['debug'] = diagnostics
@@ -244,7 +260,11 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
     def stop(policy):
         nonlocal stop_attempted, stop_confirmed, standing, settlement_failed
         stop_attempted = True
-        result = command('stop', stop_policy=policy, address=address)
+        result = console.command('stop', timeout_s=5, stop_policy=policy, address=address)
+        record['stop'] = result
+        retain_command('stop', dict(stop_policy=policy, address=address), result)
+        if not stop_observed(result):
+            raise BenchError('stop refused/failed: ' + str(result.get('result', result.get('outcome'))))
         stop_confirmed = True
         standing = None  # A report preceding this stop does not settle this command.
         settlement_failed = False
@@ -319,7 +339,9 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
                 raw = record['configuration_before'].get('config', {}).get('raw', {})
                 profile = record['profile']
                 if (raw.get('word_order') != 0 or raw.get('subdivision') != 1000 or raw.get('algorithm') != 3
-                        or profile['current'] != [30, 100, 100, 60, 0, 5000] or profile['original'] != profile['current']
+                        or profile['address'] != address or profile.get('restore_unsettled')
+                        or profile.get('write_execution_unknown') or profile['original'] != profile['current']
+                        or profile['current'] != [30, 100, 100, 60, 0, 5000]
                         or before_move[0]['released'] or signed_position(before_move) != signed_position(record['state_before'])):
                     raise BenchError('comparison needs the stopped baseline profile, scale and stable position')
                 start = signed_position(before_move)
@@ -328,7 +350,9 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
                     raise BenchError('comparison outside reviewed position range')
                 kind = 'move-' + form
                 value = str(start + delta if form == 'absolute' else delta)
-                record['comparison'] = dict(start=start, target=start + delta, command=kind, value=value)
+                pinned = list(profile['current'])
+                record['comparison'] = dict(start=start, target=start + delta, command=kind, value=value,
+                                            pinned=pinned)
                 console.emit('comparison', **record['comparison'])
             stop_attempted = False
             move_request_id = getattr(console, 'next_id', None)
@@ -350,10 +374,16 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
                 if activity is None:
                     raise BenchError('no running report before finite move ended; dynamic stop NOT RUN')
                 record['stop_host_started_s'] = time.monotonic()
-                record['stop'] = stop(phase[5:])
+                stop(phase[5:])
                 record['move'] = console.wait(move, release=True)
                 if record['move']['ok'] or not record['move']['interrupted_by_stop']:
                     raise BenchError('stop did not retain the interrupted operation')
+                if comparison:
+                    original = record['move']
+                    if (original.get('execution') != 'acknowledged' or original.get('outcome') != 'cancelled'
+                            or original.get('uncertain') is not True or original.get('operation_id') != move.operation_id
+                            or record['stop'].get('operation_id') in (None, move.operation_id)):
+                        raise BenchError('comparison lacks independent stop and cancelled move evidence')
             else:
                 record['move'] = console.wait(move, release=True)
                 if not record['move']['ok']:
@@ -364,6 +394,12 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
             if comparison:
                 final = signed_position(record['state_after'])
                 record['comparison'].update(final=final, error=final - (start + delta))
+                if phase == 'forward':
+                    arrival = signed_position(record['state_after_move'])
+                    exact = arrival == final == start + delta
+                    record['comparison'].update(arrival=arrival, endpoint_verdict='PASS' if exact else 'FAIL')
+                    if not exact:
+                        raise BenchError('settled endpoint differs from the requested target')
         elif phase == 'restore':
             stop('fast'); state()
             record['restore'] = restore_profile(console, on_command=retain_command)
@@ -386,15 +422,21 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False, 
                     raise BenchError('framing unavailable; no stop or restoration command sent')
                 if not stop_attempted:
                     record['failure_cleanup_stop'] = stop('fast')
+                if 'move' not in record and move.terminal is not None:
+                    record['move'] = move.terminal
                 if not stop_confirmed:
                     raise BenchError('stop outcome unknown; no restoration command sent')
                 if settlement_failed:
                     raise BenchError('standstill observation failed; no restoration command sent')
                 if standing is None:
-                    standing = state()
+                    standing = settled() if comparison else state()
                     record['failure_cleanup_state'] = standing
                 record['cleanup'] = 'drive_reported_stopped'
                 record['restoration'] = restore_profile(console, on_command=retain_command)
+                restored = record['restoration']
+                if comparison and (restored['address'] != address or restored['current'] != pinned
+                                   or restored.get('restore_unsettled') or restored.get('write_execution_unknown')):
+                    raise BenchError('restore does not confirm the pinned drive and profile')
                 record['cleanup'] = 'stopped_and_restored'
             except BaseException as error:
                 cleanup_error = error
@@ -446,16 +488,17 @@ def main():
     if args.plan_only:
         return
     if comparison:
+        if args.firmware is None:
+            parser.error('live comparison requires --firmware for the deployment record')
         import bench_records
         bench_records.check_board(args.port)
 
     def run(console, summary):
         if comparison:
-            identity = summary['before']['identity']['identity']
+            summary['comparison_identities'] = check_fixture_identities(console, 5, summary['before']['identity'])
             gate = summary['comparison_gate'] = bench_records.before_flash_check(console)
             outputs = (gate['bench'] or {}).get('outputs', {})
-            if (identity['raw_model'] != 0x4eea or identity['raw_version'] != 0x29 or identity['raw_active_node'] != 1
-                    or gate['verdict'] != 'PASS' or len(outputs) != 4 or any(o['active'] for o in outputs.values())
+            if (gate['verdict'] != 'PASS' or len(outputs) != 4 or any(o['active'] for o in outputs.values())
                     or any(row['io'] != [0, 1, 2, 3, 0, 0, 0, 0, 0] for row in gate['rows'])):
                 raise BenchError('fixture not ready for comparison')
         # Shared session owns debug selection, connection and artifacts. The

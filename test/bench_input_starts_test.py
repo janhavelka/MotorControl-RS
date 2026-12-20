@@ -46,6 +46,11 @@ class PlanTest(unittest.TestCase):
         with patch.object(starts.motion, "profile_snapshot", return_value=dict(
                 original=original, current=original, address=4, closure_earliest_us=80)):
             starts.pin_interrupt_profile(live, plan)
+        for flag in ("restore_unsettled", "write_execution_unknown"):
+            profile = dict(original=original, current=original, address=4, closure_earliest_us=80)
+            profile[flag] = True
+            with patch.object(starts.motion, "profile_snapshot", return_value=profile), self.assertRaises(probe.BenchError):
+                starts.pin_interrupt_profile(live, plan)
         original[5] = 123
         self.assertEqual(live.snapshots["interrupt"]["words"][-1], 5000)
         with patch.object(starts.records, "restore", return_value=[dict(restored=False, uncertain=True)]) as restore:
@@ -87,23 +92,54 @@ class PlanTest(unittest.TestCase):
         from unittest.mock import Mock, patch
         live = Mock(timeout=5)
         live.console.synchronized = True
-        live.checked.return_value = {"outcome": "unknown"}
+        live.call.return_value = {"ok": False, "outcome": "unknown"}
         with patch.object(starts, "restore_interrupt_profile") as restore, \
                 patch.object(probe, "observe_stopped") as observe:
             with self.assertRaises(probe.BenchError):
                 starts.settle_interrupt(live, {}, {})
-            live.checked.assert_called_once_with("stop", stop_policy="fast", address=4)
+            live.call.assert_called_once_with("stop", stop_policy="fast", address=4)
             restore.assert_not_called()
-            live.checked.return_value = {"outcome": "observed"}
+            live.call.return_value = {"ok": True, "execution": "acknowledged", "outcome": "observed"}
             observe.side_effect = probe.BenchError("running")
             with self.assertRaises(probe.BenchError):
                 starts.settle_interrupt(live, {}, {})
             restore.assert_not_called()
             observe.side_effect = None
             with patch.object(starts.stops, "sample", return_value={"position_words": [0, 7]}):
-                starts.settle_interrupt(live, {}, {})
+                trial = {}
+                live.console.wait.side_effect = [{"execution": "acknowledged"}, {"execution": "unknown"}]
+                starts.settle_interrupt(live, {}, trial, [("original", Mock(operation_id=7)),
+                                                        ("interrupt", Mock(operation_id=9))])
+                self.assertEqual(trial["interrupt"]["execution"], "unknown")
+                self.assertEqual(trial["original"]["execution"], "acknowledged")
+                self.assertEqual(trial["release_ids"], [9, 7])
+                self.assertEqual([c.kwargs["operation_id"] for c in live.checked.call_args_list], [9, 7])
             observe.assert_called_with(live.console, address=4, timeout_s=5, stable=True)
             restore.assert_called_once_with(live, {})
+
+    def test_outer_cleanup_does_not_restore_after_lost_stop(self):
+        from unittest.mock import Mock, patch
+        console = Mock()
+        run = Mock(hold_selection=False)
+        good = {"ok": True, "execution": "acknowledged", "outcome": "observed"}
+        console.command.side_effect = [good, {"ok": False, "execution": "unknown"}, good]
+        with patch.object(starts.records, "restore") as restore, self.assertRaises(probe.BenchError):
+            scenarios._stop_restore(console, Mock(), run, {}, 5)
+        self.assertEqual([c.args[0] for c in console.command.call_args_list], ["stop"] * 3)
+        self.assertEqual([c.kwargs["address"] for c in console.command.call_args_list], [1, 2, 4])
+        self.assertTrue(run.hold_selection)
+        restore.assert_not_called()
+
+    def test_cleanup_stop_transport_exception_holds_selection(self):
+        from unittest.mock import Mock, patch
+        console = Mock()
+        run = Mock(hold_selection=False)
+        console.command.side_effect = probe.BenchError("lost reply")
+        with patch.object(starts.records, "restore") as restore, self.assertRaises(probe.BenchError):
+            scenarios._stop_restore(console, Mock(), run, {}, 5)
+        console.command.assert_called_once_with("stop", stop_policy="fast", address=1, timeout_s=5)
+        self.assertTrue(run.hold_selection)
+        restore.assert_not_called()
 
     def test_interrupt_admission_alone_never_proves_effect(self):
         detail = {"runs": 1, "trials": [{"interrupt_accepted": True}]}

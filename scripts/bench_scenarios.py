@@ -2686,8 +2686,15 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
     enable/alarm-clear if needed, then the plan (X3, Y0, snapshots, profile).
     ``owner`` is the drive of the run's snapshots (default the Y0 owner)."""
     addresses = list(records.FIXTURE['input_drives'])
+    # Keep the current selection on a transport exception as well as a lost reply.
+    run.hold_selection = True
+    failed = []
     for address in addresses:
-        console.command('stop', stop_policy='fast', address=address, timeout_s=timeout)
+        result = console.command('stop', stop_policy='fast', address=address, timeout_s=timeout)
+        if not probe.stop_observed(result):
+            failed.append(address)
+    if failed:
+        raise probe.BenchError('unconfirmed cleanup stop on %s; no restoration writes' % failed)
     for address in addresses:
         state = console.command('read-state', address=address, timeout_s=timeout)
         summary = _state_summary(state)
@@ -2700,6 +2707,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
         if summary['released']:
             console.command('enable', address=address, timeout_s=timeout)
             time.sleep(1.1)
+    run.hold_selection = False
     console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
@@ -3178,9 +3186,12 @@ def _alarms(console, args, record, run, baseline):
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
     finally:
-        if console.synchronized:
+        if live.stop_unconfirmed:
+            run.hold_selection = True
+            detail['unconfirmed_stop'] = live.last_stop
+            run.deviations.append('fast stop unconfirmed; no replay or restoration writes')
+        elif console.synchronized:
             try:
-                console.command('stop', stop_policy='fast', address=args.address, timeout_s=timeout)
                 console.command('position-limits', host_args=('default',), timeout_s=timeout)
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address)
             except (Exception, KeyboardInterrupt) as caught:
@@ -3392,6 +3403,8 @@ def _starts_plan(args, baseline, facts):
                                   'state samples; move and interrupt terminals',
                 'sent': 'refusal replies with bus_traffic and the mosfet1 ons count before and after',
                 'read back': 'the restoration of every written field, each read back (result.json restoration)'}
+    if args.scenario == 'position-interrupt':
+        expected['sent'] = 'FC06 starts on drive 4 between controller markers, with continuous raw sequence coverage'
     levels = sorted({lv for c in cases for lv in bench_starts.CASES[c]['levels']})
     return write_list, plan, cases_out, commands, bounds, {lv: expected[lv] for lv in levels}
 
@@ -3437,6 +3450,12 @@ def _input_starts(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O or drive words differ from the baseline or declarations disagree; no write: %s'
                                % [d for d in diff if d['status'] != 'equal'])
+    if args.scenario == 'position-interrupt':
+        record['interrupt_identities'] = motion.check_fixture_identities(console, timeout)
+        for address, reads in before.items():
+            state = reads['state'].get('reply') or {}
+            if not probe.drive_reported_stopped(state) or not _state_summary(state)['enabled']:
+                raise probe.BenchError('drive %d not idle and enabled before interrupt preparation' % address)
     live = bench_starts.Live(console, run, baseline, args, timeout)
     live.record['declarations'] = declarations
     detail = {'cases': {}, 'declarations': declarations['verdict'], 'filters': filters, 'debug_mode': debug.get('mode')}
@@ -3450,7 +3469,7 @@ def _input_starts(console, args, record, run, baseline):
             except (Exception, KeyboardInterrupt) as caught:
                 errors[cid] = caught
                 run.deviations.append('case %s stopped: %s' % (cid, caught))
-                detail['cases'].setdefault(cid, {})['error'] = str(caught)
+                detail['cases'].setdefault(cid, live.interrupt_detail)['error'] = str(caught)
                 break
     finally:
         pin = live.snapshots.get('interrupt')
@@ -3561,6 +3580,9 @@ def run_folder(args, *, port_opener=None, check_board=None):
         cases.append({**case, 'verdicts': state['verdicts'], 'reason': state['reason'], 'evidence': evidence})
     for entry in scenario['write_list']:
         if (entry['drive'], entry['key'], entry.get('index')) not in run.fields:
+            if run.hold_selection:
+                run.field(entry, uncertain=True, reason='cleanup incomplete; no verified ending value')
+                continue
             run.field(entry, baseline=(records.baseline_field(baseline, entry['drive'], entry['key'],
                                                               entry.get('index')) or {}).get('value'),
                       ending=(records.baseline_field(baseline, entry['drive'], entry['key'],

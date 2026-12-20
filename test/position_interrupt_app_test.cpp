@@ -839,6 +839,24 @@ void testNewerStoppedSampleRefuses() {
             if (polling) schedule(words({0,4}));
             waitTx(id,INTERRUPT_RELATIVE);
             assert(hardware.writes==writes+1);
+            if (c==1) {
+                // RUNNING can clear between the last poll and acceptance. A later
+                // arrival cannot identify which start reached the endpoint.
+                moveReply(id,INTERRUPT_RELATIVE,INTERRUPT_RELATIVE);
+                terminalResult(id);
+                stateRead(10,1,0);
+                MoveRelation relation;
+                const auto replacement=copied(id,relation);
+                assert(replacement.outcome==ActionOutcome::ACKNOWLEDGED);
+                assert(replacement.completion==ActionCompletion::NOT_OBSERVED);
+                const auto previous=copied(old,relation);
+                assert(previous.outcome==ActionOutcome::CANCELLED && previous.uncertain);
+                assert(previous.execution==ActionExecution::ACKNOWLEDGED && relation.observationSuperseded);
+                assert(axisReserved(*app,1));
+                stopped(stop());
+                assert(!axisReserved(*app,1) && copied(old,relation).uncertain);
+                assert(copied(id,relation).completion==ActionCompletion::NOT_OBSERVED);
+            }
         }
     }
 }

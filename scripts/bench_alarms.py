@@ -218,15 +218,19 @@ def stop_eligible(terminal: dict, address: int) -> bool:
 
 
 def fresh_branch(samples: list) -> str:
-    """Step 5 branch from the last two fresh reads: 'moving' (RUNNING and the
-    position changed), 'stopped' or 'unavailable' (fewer than two reads)."""
-    good = [s for s in samples if s]
-    if len(good) < 2:
+    """Only a changing position with RUNNING qualifies the moving failure branch."""
+    if len(samples) < 2 or not all(samples[-2:]):
         return "unavailable"
-    a, b = good[-2], good[-1]
+    a, b = samples[-2:]
     pa, pb = stops.position(a), stops.position(b)
-    if (b["motion"] & RUNNING) and pa is not None and pb is not None and pa != pb:
-        return "moving"
+    if pa is None or pb is None:
+        return "unavailable"
+    if any(s["motion"] & ALARM or s.get("alarm") for s in (a, b)):
+        return "unsettled"
+    if b["motion"] & RUNNING:
+        return "moving" if pa != pb else "running"
+    if pa != pb or any(s["motion"] & RUNNING or s.get("speed") != 0 for s in (a, b)):
+        return "unsettled"
     return "stopped"
 
 
@@ -268,8 +272,8 @@ def hw01_class(samples, stop_terminal, after) -> str:
     terminal and the fresh rows after it. 'reproduced' is the HW-01 signature:
     RUNNING at speed 0 with one position through the last HW01 frozen_s of the
     wait, or stop normal ending observation_limit while every fresh row reports
-    RUNNING. 'normal': in position and not RUNNING at the end, the stop ok and
-    no fresh row RUNNING. Otherwise 'indeterminate' (unreadable or moving)."""
+    RUNNING. 'normal' needs arrival, a successful stop, no further RUNNING
+    and two stationary reads at one position. Otherwise 'indeterminate'."""
     good = [r for r in samples or () if r and r.get("motion") is not None]
     rows = list(after or ())
     fresh = [r for r in rows if r and r.get("motion") is not None]
@@ -281,8 +285,11 @@ def hw01_class(samples, stop_terminal, after) -> str:
             return "reproduced"
     if stop.get("outcome") == "observation_limit" and fresh and all(r["motion"] & RUNNING for r in fresh):
         return "reproduced"
-    if (good and fresh and len(fresh) == len(rows) and good[-1]["motion"] & IN_POSITION and
-            not good[-1]["motion"] & RUNNING and stop.get("ok") and not any(r["motion"] & RUNNING for r in fresh)):
+    if (good and len(fresh) == len(rows) >= 2 and good[-1]["motion"] & IN_POSITION and
+            not good[-1]["motion"] & (RUNNING | ALARM | RELEASED) and probe.stop_observed(stop)
+            and not any(r["motion"] & (RUNNING | ALARM | RELEASED) for r in fresh)
+            and fresh[-1]["position"] is not None and fresh[-1]["position"] == fresh[-2]["position"]
+            and fresh[-1]["speed"] == fresh[-2]["speed"] == 0):
         return "normal"
     return "indeterminate"
 
@@ -333,6 +340,24 @@ class Live(tuning.Live):
         self.reproductions = 0
         self.power_cycle_required = False  # An R1/R3 reproduction: no further motion in this invocation.
 
+        self.stop_unconfirmed = False
+        self.last_stop = None
+
+    def call(self, name, **kwargs):
+        # A lost fast stop must also block the outer cleanup handlers.
+        if self.stop_unconfirmed and name not in ("read-state", "release", "position-limits"):
+            raise probe.BenchError("fast stop unconfirmed; no further writes")
+        if name != "stop":
+            return super().call(name, **kwargs)
+        self.stop_unconfirmed = True
+        self.last_stop = None
+        reply = super().call(name, **kwargs)
+        self.last_stop = slim_terminal(reply)
+        if not probe.stop_observed(reply):
+            raise probe.BenchError("fast stop unconfirmed; no replay")
+        self.stop_unconfirmed = False
+        return reply
+
     def offset_us(self):
         """Controller minus host clock (us), from one bench view."""
         v = self.view()
@@ -346,6 +371,11 @@ class Live(tuning.Live):
 
 def prepared_stop(live):
     return tuning.prepared_stop(live)
+
+
+def abort_stop(live):
+    if not getattr(live, "stop_unconfirmed", False):
+        prepared_stop(live)
 
 
 def pick(reply: dict, keys) -> dict:
@@ -466,7 +496,7 @@ def alarm_trial(live) -> dict:
         trial["silence"] = silence(live, terminal, offset)
         trial["clear"] = clear_alarm(live)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     v1 = live.view()
     trial["t1_us"] = v1["now_us"]
@@ -543,14 +573,15 @@ def case_regression(live, out):
                                   "error": str(refused)}
         out["stop_2"] = prepared_stop(live).get("outcome")
         out["stopped"] = probe.drive_reported_stopped(probe.observe_stopped(live.console, address=live.address,
-                                                                            timeout_s=live.timeout))
+                                                                            timeout_s=live.timeout, stable=True))
         out["enable_after"] = pick(live.call("enable", address=live.address), ("ok", "outcome"))
         time.sleep(1.1)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     finally:
-        out["threshold_restored"] = write(live, THRESHOLD_KEY, base)
+        if not live.stop_unconfirmed:
+            out["threshold_restored"] = write(live, THRESHOLD_KEY, base)
     return out
 
 
@@ -582,11 +613,12 @@ def case_alarm(live, cid, out):
         if cid == "A1" and "A3" in live.args.cases:
             out["a3"] = clear_start_series(live)
     finally:
-        write(live, THRESHOLD_KEY, base)
-        if live.address == OWNER:
-            if polarity:
-                write(live, "io.output-polarity", tuning.baseline_value(live, "io.output-polarity"))
-            tuning.set_y0(live, tuning.baseline_value(live, "io.y0"))
+        if not live.stop_unconfirmed:
+            write(live, THRESHOLD_KEY, base)
+            if live.address == OWNER:
+                if polarity:
+                    write(live, "io.output-polarity", tuning.baseline_value(live, "io.output-polarity"))
+                tuning.set_y0(live, tuning.baseline_value(live, "io.y0"))
     out["check_move"] = check_move(live)
     return out
 
@@ -669,7 +701,7 @@ def clear_start_series(live) -> list:
                 out["reconcile"] = reconcile(live)
                 latched = False
         except BaseException:
-            prepared_stop(live)
+            abort_stop(live)
             raise
         v1 = live.view()
         found, _ = live.edges()
@@ -695,7 +727,7 @@ def alarm_trial_latched(live):
             return None
         silence(live, terminal, offset)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     return terminal
 
@@ -733,10 +765,11 @@ def case_velocity_alarm(live, out):
         out["clear"] = clear_alarm(live)
         out["window_us"] = [v0["now_us"], live.view()["now_us"]]
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     finally:
-        write(live, THRESHOLD_KEY, base)
+        if not live.stop_unconfirmed:
+            write(live, THRESHOLD_KEY, base)
     return out
 
 
@@ -824,8 +857,10 @@ def hw14_trial(live, n, member=False) -> dict:
         if begin and stop_tx:
             trial["stop_after_start_ms"] = round((stop_tx - begin) / 1000.0, 1)
             live.correction_s = 0.7 * live.correction_s + 0.3 * ((stop_tx - begin) / 1e6 - delay)
-        trial["stop_ok"] = bool(stop_terminal.get("ok"))
-        if not trial["stop_ok"]:
+        trial["stop_ok"] = probe.stop_observed(stop_terminal)
+        if trial["stop_ok"]:
+            probe.observe_stopped(live.console, address=live.address, timeout_s=live.timeout, stable=True)
+        else:
             trial["eligible"] = stop_eligible(stop_terminal, live.address)
             reads = [fresh()]
             time.sleep(0.2)
@@ -836,7 +871,7 @@ def hw14_trial(live, n, member=False) -> dict:
         if before and after:
             trial["delta"] = stops.position(after) - stops.position(before)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     return trial
 
@@ -858,12 +893,12 @@ def release_sequence(live, trial) -> dict:
         out["alarm_clear_refused"] = pick(live.call("alarm-clear", address=live.address), ("ok", "result"))
         out["stop_fast"] = prepared_stop(live).get("outcome")
         out["stopped"] = probe.drive_reported_stopped(probe.observe_stopped(live.console, address=live.address,
-                                                                            timeout_s=live.timeout))
+                                                                            timeout_s=live.timeout, stable=True))
         out["enable"] = pick(live.call("enable", address=live.address), ("ok", "outcome"))
         time.sleep(1.1)
         out["check_move"] = check_move(live)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     finally:
         if stop_id:
@@ -872,9 +907,7 @@ def release_sequence(live, trial) -> dict:
 
 
 def stop_branch(live, trial) -> dict:
-    """Step 5 for a failed stop that is not run through F2: moving -> one new
-    stop fast at once; stopped -> one new explicit stop reconciles, then enable
-    and a short move; unavailable -> raise (end live work)."""
+    """Reconcile a failed normal stop independently. Unreadable state ends live work."""
     branch = trial.get("branch")
     out = {"branch": branch}
     if branch == "unavailable":
@@ -882,7 +915,7 @@ def stop_branch(live, trial) -> dict:
         raise probe.BenchError("failed stop with drive %d unreadable; live work ends" % live.address)
     out["stop_fast"] = prepared_stop(live).get("outcome")
     out["stopped"] = probe.drive_reported_stopped(probe.observe_stopped(live.console, address=live.address,
-                                                                        timeout_s=live.timeout))
+                                                                        timeout_s=live.timeout, stable=True))
     if trial.get("stop_id"):
         live.call("release", operation_id=trial["stop_id"])
     return out
@@ -918,7 +951,8 @@ def case_hw14(live, detail):
             trial["step5"] = stop_branch(live, trial)
     finally:
         live.call("position-limits", host_args=("default",))
-        write(live, "drive.subdivision", base_sub)
+        if not live.stop_unconfirmed:
+            write(live, "drive.subdivision", base_sub)
 
 
 def failed_stop_member(live, trial) -> dict:
@@ -970,7 +1004,7 @@ def input_stop_sequence(live, trial) -> dict:
         out["stop_fast"] = prepared_stop(live).get("outcome")
         try:
             out["stopped"] = probe.drive_reported_stopped(probe.observe_stopped(live.console, address=live.address,
-                                                                                timeout_s=live.timeout))
+                                                                                timeout_s=live.timeout, stable=True))
         finally:
             if trial.get("stop_id"):
                 live.call("release", operation_id=trial["stop_id"])
@@ -1040,11 +1074,12 @@ def case_hw14_input_stop(live, detail):
             trial["step5"] = stop_branch(live, trial)
     finally:
         live.call("position-limits", host_args=("default",))
-        try:
-            out["x3_restored"] = write(live, "io.x3", base_x3)
-            out["x3_baseline"] = base_x3
-        finally:
-            write(live, "drive.subdivision", base_sub)
+        if not live.stop_unconfirmed:
+            try:
+                out["x3_restored"] = write(live, "io.x3", base_x3)
+                out["x3_baseline"] = base_x3
+            finally:
+                write(live, "drive.subdivision", base_sub)
 
 
 # --- R2: Q05 --------------------------------------------------------------
@@ -1083,16 +1118,16 @@ def q05_attempt(live, rpm) -> dict:
             out["reconcile"] = reconcile(live)
         after = [read_raw(live)[1] for _ in range(3)]
         out["after"] = [s and {k: s[k] for k in ("motion", "speed", "position_words")} for s in after]
-        if out.get("stop") and not out["stop"].get("ok"):
-            out["stop_eligible"] = stop_eligible(out["stop"], live.address)
-            out["branch"] = fresh_branch(after)
-            if out["branch"] != "stopped":
-                prepared_stop(live)
-                raise probe.BenchError("R2: drive %d still moving after stop fast" % live.address)
+        out["branch"] = fresh_branch(after)
+        if out["branch"] != "stopped":
+            extra = []
+            probe.observe_stopped(live.console, address=live.address, timeout_s=live.timeout, stable=True,
+                                  on_sample=lambda reply: extra.append(stops.sample(reply)))
+            out["settled"] = extra
         if before and after[-1]:
             out["delta"] = stops.position(after[-1]) - stops.position(before)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     v1 = live.view()
     found, _ = live.edges()
@@ -1121,9 +1156,10 @@ def case_q05(live, out):
         for _ in range(spec["attempts"]):
             out["rows"].append(dict(q05_attempt(live, spec["control_rpm"]), y0=2, control=True))
     finally:
-        tuning.set_y0(live, tuning.baseline_value(live, "io.y0"))
         live.call("position-limits", host_args=("default",))
-        write(live, "drive.subdivision", base_sub)
+        if not live.stop_unconfirmed:
+            tuning.set_y0(live, tuning.baseline_value(live, "io.y0"))
+            write(live, "drive.subdivision", base_sub)
     return out
 
 
@@ -1180,6 +1216,8 @@ def hw01_attempt(live, out) -> dict:
     held = [handle]
     try:
         out["running_seen"] = stops.wait_running(live, accepted, spec["interrupt_s"], address=live.address)
+        if not out["running_seen"]:
+            raise probe.BenchError("R1 lacks a RUNNING witness for interrupt")
         interrupt = live.console.begin("position-interrupt", host_args=(str(handle.operation_id),),
                                        timeout_s=max(live.timeout, 40))
         out["interrupt_at_s"] = round(time.monotonic() - accepted, 3)
@@ -1219,7 +1257,7 @@ def hw01_attempt(live, out) -> dict:
         else:
             out["settle"] = stops.reconcile(live, [live.address])
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     v1 = live.view()
     found, lost = live.edges()
@@ -1256,7 +1294,9 @@ def case_hw01(live, out):
                 out["power_cycle_required"] = True
                 break  # Stop at the first reproduction (Implement 2).
     finally:
-        if out.get("power_cycle_required"):
+        if live.stop_unconfirmed:
+            out["cleanup"] = "deferred after unconfirmed fast stop"
+        elif out.get("power_cycle_required"):
             # Setting writes need a stopped drive; the power cycle reverts the RAM words.
             out["cleanup"] = "deferred to the owner power cycle (Y0 and subdivision are RAM words)"
         else:
@@ -1351,7 +1391,7 @@ def q04_attempt(live, out, ramp) -> dict:
             out["reconcile"] = reconcile(live)
         out["settings"] = q04_settings(live)
     except BaseException:
-        prepared_stop(live)
+        abort_stop(live)
         raise
     v1 = live.view()
     out["aux1_after"] = v1["input"]["active"]
@@ -1398,7 +1438,9 @@ def case_q04(live, out):
             q04_attempt(live, out["control"], spec["control_ramp"])
     finally:
         live.call("position-limits", host_args=("default",))
-        if any(a.get("unavailable") for a in attempts + [out.get("control") or {}]):
+        if live.stop_unconfirmed:
+            out["cleanup"] = "deferred after unconfirmed fast stop"
+        elif any(a.get("unavailable") for a in attempts + [out.get("control") or {}]):
             out["cleanup"] = "deferred: drive 4 unreadable; the owner power cycle reverts the RAM words"
         else:
             set_custom(live, base["io.custom"])  # The custom bit off before Y0 leaves 9.
@@ -1439,7 +1481,7 @@ def run_cases(live, args, cases):
             elif kind == "q04":
                 case_q04(live, detail["cases"].setdefault(cid, {}))
         except BaseException:
-            prepared_stop(live)
+            abort_stop(live)
             raise
     detail["relay_operations"] = live.relay_operations
     return detail
@@ -1532,6 +1574,35 @@ def _verdicts(run, cid, levels, verdict, reason, ev=("alarms.json",)):
         run.verdict(cid, level, verdict, reason if i == 0 else None, list(ev))
 
 
+def q05_verdicts(rows, error):
+    """Score the failed moves, independent stops and controls apart from Y0."""
+    planned = [(rpm, y0) for rpm, y0 in ((Q05["rpm"], 2), (Q05["rpm"], 4), (Q05["control_rpm"], 2))
+               for _ in range(Q05["attempts"])]
+    if error or [(r.get("rpm"), r.get("y0")) for r in rows] != planned:
+        return "FAIL", "FAIL"
+    drive, controller = "PASS", "PASS"
+    for r in rows:
+        terminal = r.get("terminal") or {}
+        if terminal.get("execution") != "acknowledged" or fresh_branch(r.get("settled") or r.get("after") or []) != "stopped":
+            drive = "FAIL"
+        if r["rpm"] == Q05["control_rpm"]:
+            if not terminal.get("ok") or r.get("stuck_running"):
+                drive = "FAIL"
+            if [e.get("active") for e in r.get("edges", [])] != [False, True]:
+                controller = "indeterminate"
+        else:
+            stop = r.get("stop") or {}
+            if r.get("stuck_running"):
+                if not terminal.get("interrupted_by_stop") or not probe.stop_observed(stop):
+                    drive = "FAIL"
+            elif drive != "FAIL":
+                drive = "indeterminate" if terminal.get("ok") else "FAIL"
+            arrival = r["y0"] == 4
+            if r.get("aux1_while_running") is not arrival:
+                controller = "indeterminate"
+    return drive, controller
+
+
 def case_verdicts(run, cid, detail, error):
     case = CASES[cid]
     cases = detail.get("cases") or {}
@@ -1615,8 +1686,11 @@ def case_verdicts(run, cid, detail, error):
                                            for t in failed], len(reproduced))
             # A reproduction attempt is never a pass of the drive: PASS means reproduced
             # (eligible and moving); not reproduced is indeterminate (prompt 16 step 5).
-            _verdicts(run, cid, levels, "PASS" if reproduced else "indeterminate" if trials and not error else "FAIL",
+            drive = "PASS" if reproduced else "indeterminate" if trials and not error else "FAIL"
+            ack = any((t.get("stop") or {}).get("execution") == "acknowledged" for t in reproduced)
+            _verdicts(run, cid, ["acknowledged"], "indeterminate" if reproduced and not ack else drive,
                       ("reproduced: " if reproduced else "not reproduced: ") + reason)
+            _verdicts(run, cid, ["drive-reported"], drive, None)
             return
         if cid == "F2":
             f2 = cases.get("F2")
@@ -1625,6 +1699,8 @@ def case_verdicts(run, cid, detail, error):
                 return
             ok = (f2.get("release") or {}).get("ok") and (f2.get("enable_refused") or {}).get("result") == "axis_conflict" and \
                 (f2.get("alarm_clear_refused") or {}).get("result") == "axis_conflict" and f2.get("stopped") and \
+                f2.get("creep_after_release") == "stopped" and f2.get("stop_fast") == "observed" and \
+                (f2.get("enable") or {}).get("ok") and (f2.get("check_move") or {}).get("ok") and \
                 (f2.get("check_move") or {}).get("delta") == 200
             _verdicts(run, cid, levels, "PASS" if ok else "FAIL", "%s" % {k: f2.get(k) for k in (
                 "release", "creep_after_release", "enable_refused", "alarm_clear_refused", "stop_fast", "check_move")})
@@ -1634,7 +1710,9 @@ def case_verdicts(run, cid, detail, error):
         rows = out.get("rows") or []
         notes = ["%s rpm Y0 %s: stuck %s, %s" % (r.get("rpm"), r.get("y0"), r.get("stuck_running"),
                                                  (r.get("terminal") or {}).get("outcome")) for r in rows]
-        _verdicts(run, cid, levels, "PASS" if rows and not error else "FAIL", "; ".join(notes))
+        drive, controller = q05_verdicts(rows, error)
+        _verdicts(run, cid, ["drive-reported"], drive, "; ".join(notes))
+        _verdicts(run, cid, ["controller-timestamped"], controller, None)
         return
     if cid in ("R1", "R3"):
         # A reproduction attempt is never a pass of the drive: PASS means reproduced;
@@ -1685,7 +1763,8 @@ def f3_verdicts(out: dict, error) -> dict:
     row = member.get("row") if member.get("decision") == "admit" else None
     within = type(stop.get("stop_fast_after_terminal_s")) is float and stop["stop_fast_after_terminal_s"] <= 2.0
     timed = row == "S" and stop.get("on_us") is not None and stop.get("off_us") is not None and within
-    recorded = stop.get("outcome") in ("ended", "frozen", "creeping") and stop.get("stopped") is True and x3_ok
+    recorded = (stop.get("outcome") in ("ended", "frozen", "creeping") and stop.get("stop_fast") == "observed"
+                and stop.get("stopped") is True and x3_ok)
     if stop.get("interlock_refused") or stop.get("skipped"):
         reason = "reproduced at try %d; no pulse: %s" % (len(trials), stop.get("interlock_refused") or stop.get("skipped"))
     else:

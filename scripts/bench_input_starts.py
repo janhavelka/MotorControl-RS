@@ -511,6 +511,24 @@ def post_request_evidence(samples: list, tx: int, baseline, address: int = OWNER
             (False if baseline is not None and covered([t for t, _ in positions]) else None)}
 
 
+def stationary_endpoint(samples, marker, end):
+    """Two separate post-request arrivals at the same drive-reported position."""
+    if not marker or len(samples) < 2:
+        return False
+    first, last = samples[-2:]
+    for s in (first, last):
+        if (s.get("address") != OWNER or s.get("alarm") != 0 or s.get("speed") != 0
+                or s["motion"] & (RUNNING | ALARM | RELEASED) or not s["motion"] & IN_POSITION
+                or not s["windows"].get("feedback") or s["windows"]["motion"][0] <= marker
+                or s["windows"]["feedback"][0] <= marker):
+            return False
+    if not 0 < last["windows"]["motion"][0] - first["windows"]["feedback"][1] <= POST_GAP_US:
+        return False
+    if end is not None and not 0 <= end - last["windows"]["feedback"][1] <= POST_GAP_US:
+        return False
+    return stops.position(first) is not None and stops.position(first) == stops.position(last)
+
+
 def interrupt_analysis(trial: dict) -> dict:
     """I1-I4: final position against start + steps (relative: the original
     displacement), against the interrupt sample position + steps (a restart of
@@ -531,6 +549,8 @@ def interrupt_analysis(trial: dict) -> dict:
         out["target"] = trial.get("target")
         out["ends_at_target"] = final is not None and final == trial.get("target")
     tx = trial.get("interrupt_tx_us")
+    end = trial.get("window_end_us")
+    out["stationary_endpoint"] = stationary_endpoint(samples, tx, end)
     arrived, previous = [], None
     for s in sorted(samples, key=lambda s: s["windows"]["motion"][0]):
         bit = bool(s["motion"] & IN_POSITION)
@@ -547,7 +567,8 @@ def interrupt_analysis(trial: dict) -> dict:
                                     "age_at_marker_us": tx - b["windows"]["motion"][0]}
     edges = trial.get("edges") or []
     if tx:
-        out["edges_after_interrupt"] = [{"at_us": e["at_us"] - tx, "active": e["active"]} for e in edges if e["at_us"] >= tx]
+        out["edges_after_interrupt"] = [{"at_us": e["at_us"] - tx, "active": e["active"]} for e in edges
+                                        if tx < e["at_us"] and (end is None or e["at_us"] <= end)]
     out["running_episodes"] = count_starts(samples, None, None, 1)["running_episodes"]
     return out
 
@@ -585,6 +606,9 @@ class Live:
     def read_state(self, address):
         reply = self.call("read-state", address=address)
         s = stops.sample(reply)
+        if (self.snapshots.get("interrupt") or {}).get("pending"):
+            if not s or s["alarm"] or s["motion"] & (ALARM | RELEASED) or s["address"] != OWNER:
+                raise probe.BenchError("lost valid drive state during interrupt")
         if s:
             self.samples.append(s)
         return s
@@ -1508,7 +1532,7 @@ def run_group_stop(live, case):
 
 
 def run_interrupt(live, case):
-    out = {"trials": []}
+    out = live.interrupt_detail = {"trials": [], "runs": case["runs"]}
     forms = case.get("forms") or [case["form"]]
     delays = case["at_s"] if isinstance(case["at_s"], tuple) else None
     # The passive observer may drop records. Keep its completeness separate.
@@ -1526,8 +1550,9 @@ def run_interrupt(live, case):
                 if t.get("continued_motion"):
                     raise probe.BenchError("motion continued after the interruption trial; prepared stop sent; case ended")
                 # Cancellation preserves uncertainty about completion even with both ACKs.
-                if (t.get("refused") or (t.get("original") or {}).get("execution") == "unknown"
-                        or interrupt_execution(t) == "unknown"):
+                original = t.get("original") or {}
+                if (t.get("refused") or original.get("execution") == "unknown"
+                        or original.get("setup_execution") == "unknown" or interrupt_execution(t) == "unknown"):
                     raise probe.BenchError("original refused or execution uncertain; no further trial")
     finally:
         out["debug_after"] = restore_debug(live, prior, out)
@@ -1603,7 +1628,8 @@ def pin_interrupt_profile(live, plan):
     stage = interrupt_stage(plan)
     profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
     words = [30, *map(int, stage["write"]["kwargs"]["host_args"][:5])]
-    if profile["address"] != OWNER or profile["original"] != words or profile["current"] != words:
+    if (profile["address"] != OWNER or profile["original"] != words or profile["current"] != words
+            or profile.get("restore_unsettled") or profile.get("write_execution_unknown")):
         raise probe.BenchError("interrupt profile differs from the original baseline")
     pin = {"words": words, "address": OWNER, "closure_earliest_us": profile["closure_earliest_us"]}
     live.snapshots["interrupt"] = pin
@@ -1622,17 +1648,23 @@ def restore_interrupt_profile(live, plan):
     pin["pending"] = False
 
 
-def settle_interrupt(live, plan, trial):
+def settle_interrupt(live, plan, trial, handles=()):
     """Stop once even on abort. Never select another drive after uncertain cleanup."""
     if not live.console.synchronized:
         raise probe.BenchError("console lost during interrupt")
-    stop = live.checked("stop", stop_policy="fast", address=OWNER)
-    if stop.get("outcome") != "observed":
+    stop = live.call("stop", stop_policy="fast", address=OWNER)
+    trial["stop"] = stop
+    if not probe.stop_observed(stop):
         raise probe.BenchError("interrupt stop not observed")
     state = probe.observe_stopped(live.console, address=OWNER, timeout_s=live.timeout, stable=True)
     trial["settle"] = {OWNER: {"stop": stop["outcome"], "stopped": True,
                                "position": stops.position(stops.sample(state))}}
-    for operation in trial.get("release_ids", []):
+    # An abort can precede either terminal. Copy both before releasing either ID.
+    for name, handle in handles:
+        if name not in trial:
+            trial[name] = live.console.wait(handle, release=False)
+    trial["release_ids"] = [handle.operation_id for _, handle in reversed(handles)]
+    for operation in trial["release_ids"]:
         live.checked("release", operation_id=operation)
     restore_interrupt_profile(live, plan)
 
@@ -1657,15 +1689,22 @@ def interrupt_trial(live, form, steps, at_s, index, read_before=True):
         raise probe.BenchError("interrupt outside the measured position range")
     trial = {"index": index, "form": form, "steps": steps, "at_s": at_s, "start_position": start,
              "profile": pin}
+    handles = []
+    first = len(live.samples)
     pin["pending"] = True
     try:
-        run_retrigger(live, trial, read_before)
-    finally:
-        settle_interrupt(live, plan, trial)
+        try:
+            run_retrigger(live, trial, read_before, handles)
+        finally:
+            settle_interrupt(live, plan, trial, handles)
+    except BaseException:
+        trial.setdefault("samples", live.samples[first:])
+        live.interrupt_detail["trials"].append(trial)
+        raise
     return trial
 
 
-def run_retrigger(live, trial, read_before):
+def run_retrigger(live, trial, read_before, handles):
     form, steps, start, at_s = (trial[k] for k in ("form", "steps", "start_position", "at_s"))
     line_check(live, live.current)
     if form == "absolute":
@@ -1678,6 +1717,7 @@ def run_retrigger(live, trial, read_before):
     if not handle.accepted:
         trial["refused"] = live.console.wait(handle)
         return trial
+    handles.append(("original", handle))
     trial["original_id"] = handle.operation_id
     accepted = time.monotonic()
     first = len(live.samples)
@@ -1695,14 +1735,16 @@ def run_retrigger(live, trial, read_before):
     interrupt = live.console.begin("position-interrupt", host_args=(str(handle.operation_id),),
                                    timeout_s=max(live.timeout, 10))
     trial["interrupt_accepted"] = interrupt.accepted
-    if not interrupt.accepted:
+    if interrupt.accepted:
+        handles.append(("interrupt", interrupt))
+    else:
         refusal = interrupt.terminal if isinstance(interrupt.terminal, dict) else {}
         trial["interrupt_refusal"] = {k: refusal.get(k) for k in ("ok", "result", "reason")}
     sample_for(live, OWNER, abs(steps) / 1000.0 + 1.5 + POST_RELEASE_S)
     trial["window_end_us"] = live.view().get("now_us")
     trial["original"] = {k: v for k, v in live.console.wait(handle, release=False).items()
                          if k in ("ok", "state", "outcome", "status", "detail", "completion", "execution", "relation",
-                                  "uncertain", "polls")}
+                                  "uncertain", "polls", "setup_execution", "trigger_evidence", "operation_id")}
     trial["interrupt"] = {k: v for k, v in (live.console.wait(interrupt, release=False) if interrupt.accepted
                                             else trial.get("interrupt_refusal") or {}).items()
                           if k in ("ok", "result", "state", "outcome", "status", "detail", "completion", "execution",
@@ -1714,7 +1756,6 @@ def run_retrigger(live, trial, read_before):
     # The prepared stop settles the possible-motion interlock of an ACK-only replacement.
     if trial["samples"] and stops.moving(trial["samples"][-1]):
         trial["continued_motion"] = True
-    trial["release_ids"] = [h.operation_id for h in (interrupt, handle) if getattr(h, "operation_id", None)]
 
 
 def run_regression(live, case):
@@ -1988,6 +2029,7 @@ RUNNERS = {"restore-only": lambda live, case: {"note": "no motion; the run's res
 
 
 def run_case(live, cid):
+    live.interrupt_detail = {}
     case = dict(CASES[cid])
     if getattr(live.args, "repetitions", None):
         case["runs"] = live.args.repetitions  # A pilot or a shortened rerun; recorded in the scenario bounds.
@@ -2017,9 +2059,11 @@ def interrupt_execution(trial: dict) -> str:
         return "refused"
     r = trial.get("interrupt") or {}
     e = r.get("trigger_evidence") or {}
-    if r.get("execution") == "acknowledged" and e.get("tx_accepted"):
+    if (r.get("execution") == "acknowledged" and r.get("outcome") == "acknowledged"
+            and e.get("tx_accepted") == 8 and e.get("tx_complete") is True and e.get("qualified") is True
+            and e.get("response_confirmed") is True and e.get("execution_unknown") is False):
         return "transmitted"
-    if r.get("execution") == "not_transmitted" and not e.get("tx_accepted"):
+    if r.get("execution") == "not_transmitted" and e.get("tx_accepted") == 0:
         return "not_transmitted"
     return "unknown"
 
@@ -2043,7 +2087,7 @@ def interrupt_class(trial: dict) -> str:
         if a.get("running_after_tx") is not False or a.get("moved_after_tx") is not False:
             return "indeterminate"
         return "refused" if result == "original_stopped" else "refused_terminal"
-    if execution == "unknown" or trial.get("form") != "relative":
+    if execution == "unknown" or trial.get("form") != "relative" or not a.get("stationary_endpoint"):
         return "indeterminate"
     d, steps = a.get("minus_start"), trial.get("steps")
     if d is None or not steps or d * steps <= 0:
@@ -2083,13 +2127,17 @@ def interrupt_expectation(case, detail, trials, levels, stopped_early):
     its planned trial count and no stopped-early error."""
     expect = case["expect"]
     planned = detail.get("runs", case["runs"]) * len(case.get("forms") or [case.get("form")])
-    allowed = {"retrigger"} if expect == "retrigger" else {"retrigger", "open_race", "refused", "refused_terminal", "unsent"}
+    allowed = {"retrigger"}
+    if expect != "retrigger":
+        allowed.add("open_race")
+    if expect in ("refuse_after_end", "observe"):
+        allowed.update(("refused", "refused_terminal", "unsent"))
     rows, qualifying, residual = [], [], False
     for t in trials:
         a = t.get("analysis") or {}
         newest = a.get("newest_before") or {}
-        fresh_clear = (t.get("read_before", True) and newest and not newest.get("running") and
-                       newest.get("age_at_marker_us", STALE_US + 1) <= STALE_US)
+        fresh_clear = (t.get("read_before", True) and newest.get("running") is False and
+                       0 <= newest.get("age_at_marker_us", STALE_US + 1) <= STALE_US)
         execution, physical, sent = interrupt_execution(t), interrupt_class(t), sent_class(t)
         admission = "fail" if (expect == "refuse_after_end" and execution != "refused" and fresh_clear) else "ok"
         if physical == "refused" and fresh_clear and (t.get("interrupt_refusal") or {}).get("result") == "original_stopped":
@@ -2101,7 +2149,7 @@ def interrupt_expectation(case, detail, trials, levels, stopped_early):
         rows.append((t.get("index"), t.get("at_s"), execution, physical, sent, drive))
     text = "; ".join("%s@%ss %s/%s sent:%s" % r[:5] for r in rows)
     notes = []
-    if len(trials) < planned:
+    if len(trials) != planned:
         notes.append("%d of %d trials" % (len(trials), planned))
     if stopped_early:
         notes.append(stopped_early)
@@ -2113,9 +2161,9 @@ def interrupt_expectation(case, detail, trials, levels, stopped_early):
         values = [r[4] if kind == "sent" else r[5] for r in rows]
         if any(v == "fail" for v in values):
             return "FAIL"
-        if len(trials) < planned or stopped_early or any(v != "ok" for v in values):
+        if len(trials) != planned or stopped_early or any(v != "ok" for v in values):
             return "indeterminate"
-        if expect == "refuse_after_end" and not qualifying:
+        if kind == "drive" and expect == "refuse_after_end" and not qualifying:
             return "indeterminate"
         return "PASS"
     reason = text + ("; " + "; ".join(notes) if notes else "")
@@ -2281,14 +2329,18 @@ def case_verdicts(cid, detail, error, tolerance=0):
         if case.get("form") == "relative":
             expectation = "observe" if "sent" in levels else "retrigger"
             return interrupt_expectation(dict(case, expect=expectation), detail, trials, levels, stopped_early)
-        planned = detail.get("runs", case["runs"]) * len(case.get("forms", [None]))
-        complete = len(trials) == planned and not stopped_early
+        forms = case.get("forms") or [case["form"]]
+        runs = detail.get("runs", case["runs"])
+        complete = not stopped_early and [t.get("form") for t in trials] == [f for f in forms for _ in range(runs)]
         drive = "PASS" if complete else "indeterminate"
         edges = complete
         for t in trials:
             analysis = t.get("analysis") or {}
-            edges = edges and bool(analysis.get("edges_after_interrupt"))
-            if interrupt_execution(t) != "transmitted":
+            transmitted = interrupt_execution(t) == "transmitted"
+            # Drive 4 Y0 is inverted on aux1. An active edge is not arrival.
+            edges = edges and transmitted and any(e.get("active") is False
+                                                 for e in analysis.get("edges_after_interrupt", []))
+            if not transmitted or not analysis.get("stationary_endpoint"):
                 verdict = "indeterminate"
             elif t.get("form") == "absolute":
                 verdict = "PASS" if analysis.get("ends_at_target") else (
@@ -2299,6 +2351,6 @@ def case_verdicts(cid, detail, error, tolerance=0):
                 drive = verdict
         out = {"drive-reported": (drive, "relative restart displacement or exact absolute endpoint")}
         if "controller-timestamped" in levels:
-            out["controller-timestamped"] = ("PASS" if edges else "indeterminate", "aux1 edges after each marker")
+            out["controller-timestamped"] = ("PASS" if edges else "indeterminate", "aux1 arrival after each marker")
         return out
     return all_levels("NOT RUN", "unknown case kind")

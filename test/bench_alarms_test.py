@@ -121,9 +121,59 @@ class FailedStopTest(unittest.TestCase):
     def test_branch(self):
         s = lambda motion, position: {"motion": motion, "speed": 0, "position_words": [0, position]}
         self.assertEqual(alarms.fresh_branch([s(6, 100), s(6, 112)]), "moving")
-        self.assertEqual(alarms.fresh_branch([s(6, 100), s(6, 100)]), "stopped")
-        self.assertEqual(alarms.fresh_branch([s(2, 100), s(2, 112)]), "stopped")  # Position alone is not RUNNING.
+        self.assertEqual(alarms.fresh_branch([s(6, 100), s(6, 100)]), "running")
+        self.assertEqual(alarms.fresh_branch([s(2, 100), s(2, 112)]), "unsettled")
+        self.assertEqual(alarms.fresh_branch([s(2, 100), dict(s(2, 100), speed=-10)]), "unsettled")
+        self.assertEqual(alarms.fresh_branch([s(2, 100), None, s(2, 100)]), "unavailable")
+        self.assertEqual(alarms.fresh_branch([s(2, 100), s(2, 100)]), "stopped")
         self.assertEqual(alarms.fresh_branch([None, s(6, 100)]), "unavailable")
+
+    def test_failed_fast_stop_is_never_replayed_by_cleanup(self):
+        for loss in (probe.BenchError('lost reply'), {'ok': False, 'execution': 'unknown'},
+                     {'ok': True, 'execution': 'unknown', 'outcome': 'observed'}):
+            console = mock.Mock(synchronized=True)
+            console.command.side_effect = [loss, {'ok': True}]
+            live = alarms.Live(console, SimpleNamespace(), {}, SimpleNamespace(address=4), 5)
+            with self.assertRaises(probe.BenchError):
+                alarms.prepared_stop(live)
+            self.assertTrue(live.stop_unconfirmed)
+            with self.assertRaises(probe.BenchError):
+                alarms.prepared_stop(live)
+            console.command.assert_called_once()
+
+    def test_failure_verdicts_keep_ack_and_observation_independent(self):
+        def verdict(cid, out):
+            run = mock.Mock()
+            alarms.case_verdicts(run, cid, {"cases": {cid: out}}, None)
+            return {call.args[1]: call.args[2] for call in run.verdict.call_args_list}
+
+        lost = dict(n=1, eligible=True, branch="moving", stop_ok=False, stop={"execution": "unknown"})
+        f1 = verdict("F1", {"trials": [lost]})
+        self.assertNotEqual(f1["acknowledged"], "PASS")
+        self.assertEqual(f1["drive-reported"], "PASS")
+        refused = {"result": "axis_conflict"}
+        f2 = dict(release={"ok": True}, enable_refused=refused, alarm_clear_refused=refused,
+                  stop_fast="observed", stopped=True, enable={"ok": True},
+                  check_move={"ok": True, "delta": 200}, creep_after_release="stopped")
+        self.assertEqual(verdict("F2", f2)["drive-reported"], "PASS")
+        for changed in (dict(stop_fast="unknown"), dict(creep_after_release="running"),
+                        dict(check_move={"ok": False, "delta": 200}), dict(check_move={"ok": True, "delta": 199})):
+            self.assertEqual(verdict("F2", dict(f2, **changed))["drive-reported"], "FAIL")
+
+        stopped = dict(motion=0, speed=0, position_words=[0, 100])
+        rows = [dict(rpm=rpm, y0=y0, stuck_running=rpm == 900, control=rpm == 2000,
+                     terminal=dict(execution="acknowledged", ok=rpm == 2000, interrupted_by_stop=rpm == 900),
+                     stop=dict(ok=True, execution="acknowledged", outcome="observed") if rpm == 900 else None,
+                     after=[stopped, stopped], aux1_while_running=y0 == 4,
+                     edges=[dict(active=False), dict(active=True)])
+                for rpm, y0 in ((900, 2), (900, 4), (2000, 2)) for _ in range(3)]
+        self.assertEqual(set(verdict("R2", dict(rows=rows)).values()), {"PASS"})
+        self.assertNotIn("PASS", verdict("R2", dict(rows=rows[:1])).values())
+        rows[0]["stop"]["execution"] = "unknown"
+        self.assertNotEqual(verdict("R2", dict(rows=rows))["drive-reported"], "PASS")
+        rows[0]["stop"]["execution"] = "acknowledged"
+        rows[0].pop("aux1_while_running")
+        self.assertNotEqual(verdict("R2", dict(rows=rows))["controller-timestamped"], "PASS")
 
     def test_stop_frames(self):
         line = lambda at, raw: '< {"type":"traffic","kind":"TX","at_us":%d,"start_us":0,"raw_hex":"%s"}' % (at, raw)
@@ -158,7 +208,7 @@ class InputStopTest(unittest.TestCase):
     def stop(self, **changes):
         out = {"interlock": {"row": "L7"}, "member_row": {"address": 4, "row": "S", "decision": "admit"},
                "on_us": 5_000_000, "off_us": 5_200_000, "on_after_terminal_s": 0.52,
-               "stop_fast_after_terminal_s": 1.21, "stop_fast": "completed", "stopped": True, "outcome": "ended"}
+               "stop_fast_after_terminal_s": 1.21, "stop_fast": "observed", "stopped": True, "outcome": "ended"}
         out.update(changes)
         return out
 
@@ -183,6 +233,8 @@ class InputStopTest(unittest.TestCase):
                         dict(stop_fast_after_terminal_s=2.01)):
             self.assertEqual(alarms.f3_verdicts(self.out(self.stop(**changes)), None)["controller-timestamped"], "FAIL",
                              changes)
+        v = alarms.f3_verdicts(self.out(self.stop(stop_fast="unknown")), None)
+        self.assertEqual(v["drive-reported"], "FAIL")
         v = alarms.f3_verdicts(self.out(self.stop(stopped=False)), None)
         self.assertEqual(v["drive-reported"], "FAIL")
         v = alarms.f3_verdicts(self.out(self.stop(), x3_restored=6), None)
@@ -373,7 +425,7 @@ def row(t, motion, speed=0, position=6112):
 
 
 class Hw01ClassTest(unittest.TestCase):
-    STOP_OK = {"ok": True, "outcome": "completed"}
+    STOP_OK = {"ok": True, "outcome": "observed", "execution": "acknowledged"}
     STOP_LIMIT = {"ok": False, "outcome": "observation_limit"}
 
     def wait(self, end):
@@ -398,9 +450,15 @@ class Hw01ClassTest(unittest.TestCase):
     def test_normal(self):
         rows = self.wait(lambda t: row(t, 1, 0, 6000))
         self.assertEqual(alarms.hw01_class(rows, self.STOP_OK, [row(6.1, 1)] * 3), "normal")
+        for change in (dict(execution="unknown"), dict(outcome="acknowledged")):
+            stop = dict(self.STOP_OK, **change)
+            self.assertEqual(alarms.hw01_class(rows, stop, [row(6.1, 1)] * 3), "indeterminate")
 
     def test_indeterminate(self):
         in_position = self.wait(lambda t: row(t, 1, 0, 6000))
+        for last in (row(6.3, 1, -10), row(6.3, 1, 0, 7)):
+            after = [row(6.1, 1), row(6.2, 1), last]
+            self.assertEqual(alarms.hw01_class(in_position, self.STOP_OK, after), "indeterminate")
         unread = alarms.state_row(6.1, None)
         self.assertEqual(alarms.hw01_class(in_position, self.STOP_OK, [row(6.1, 1), unread, row(6.2, 1)]), "indeterminate")
         self.assertEqual(alarms.hw01_class(in_position, {"ok": False, "outcome": "transport_error"}, [row(6.1, 1)] * 3),

@@ -163,7 +163,8 @@ class Step5Tests(unittest.TestCase):
         self.assertEqual(link.step5_action(False, "moving"), "stop_now")
         self.assertEqual(link.step5_action(True, "stopped"), "reconcile")
         self.assertEqual(link.step5_action(False, "stopped"), "reconcile")
-        self.assertEqual(link.step5_action(True, "unavailable"), "end")
+        for branch in ("unavailable", "running", "unsettled"):
+            self.assertEqual(link.step5_action(True, branch), "end")
 
     def test_record_and_fresh_reads_choose_the_action(self):
         moving = [sample(motion=link.RUNNING | 1, position=1000, speed=60), sample(motion=link.RUNNING | 1, position=1200,

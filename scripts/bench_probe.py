@@ -5572,6 +5572,12 @@ def driver_read_campaign(console: Console, *, timeout_s: float, address: int, co
                          release_error=release_error)
 
 
+def stop_observed(result: dict) -> bool:
+    """A checked stop write followed by RUNNING clear. Speed is a separate read."""
+    return (result.get("ok") is True and result.get("execution") == "acknowledged"
+            and result.get("outcome") == "observed")
+
+
 def drive_reported_stopped(state: dict) -> bool:
     """Checked drive reports, not an independent shaft or exact sample time."""
     blocks = {block.get("block"): block for block in state.get("state_blocks", [])}

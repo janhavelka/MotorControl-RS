@@ -27,6 +27,9 @@ restore and a bounded consecutive-sample check followed. Keep the failed
 trial, one-count misses and I3K changes. N05 still needs complete traffic,
 a fresh end witness, staging isolation and independent replacement
 attribution. Do not infer completion from an ACK or a common arrival edge.
+Offline checks now reject stale endpoints, incomplete retriggers, lost
+cleanup stops and a restore against a replaced snapshot. Recheck those
+guards during the next applicable bench qualification. No new live credit.
 
 ## Open engineering choices
 

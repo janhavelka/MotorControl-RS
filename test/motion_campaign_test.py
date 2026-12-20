@@ -67,7 +67,8 @@ class FakeConsole:
                         position_signed_resolution=7, position_scale_resolution=5)])
         if name == "stop":
             self.stop_sent = True
-            return dict(ok=self.stop_ok, outcome="observed" if self.stop_ok else "unknown")
+            return dict(ok=self.stop_ok, outcome="observed" if self.stop_ok else "unknown",
+                        execution="acknowledged" if self.stop_ok else "unknown")
         if name == "motor-release":
             self.released = True
         if name == "enable":
@@ -91,7 +92,48 @@ class FakeConsole:
         return [kwargs for command, kwargs in self.calls if command == name]
 
 
+class ComparisonConsole(FakeConsole):
+    def command(self, name, **kwargs):
+        reply = super().command(name, **kwargs)
+        if name == 'read-config':
+            reply['config'] = dict(raw=dict(word_order=0, subdivision=1000, algorithm=3))
+        if name == 'motion-profile':
+            reply['address'] = 1
+            reply['current'][5] = reply['original'][5] = 5000
+        if name == 'stop':
+            reply['operation_id'] = 2
+        return reply
+
+    def wait(self, handle, **kwargs):
+        reply = super().wait(handle, **kwargs)
+        if reply['interrupted_by_stop']:
+            reply.update(operation_id=handle.operation_id, execution='acknowledged', outcome='cancelled', uncertain=True)
+        return reply
+
+
 class FunctionalCampaignTest(unittest.TestCase):
+    def test_comparison_rejects_unknown_neighbor(self):
+        console = FakeConsole()
+        def identity(name, address, **kwargs):
+            self.assertEqual(name, 'read-identity')
+            return dict(ok=True, identity=dict(raw_active_node=address, raw_version=41,
+                                               raw_model=0x4eea if address != 4 else 0))
+        with patch.object(console, 'command', side_effect=identity), self.assertRaises(campaign.BenchError):
+            campaign.check_fixture_identities(console, 5)
+
+    def test_comparison_keeps_unknown_execution_separate_from_stopped(self):
+        class Lost(ComparisonConsole):
+            def wait(self, handle, **kwargs):
+                return dict(super().wait(handle, **kwargs), execution='unknown')
+        console = Lost(states=(False, False, True), move_ok=False)
+        record = {}
+        with patch.object(console, 'sleep'), self.assertRaisesRegex(campaign.BenchError, 'independent stop'):
+            campaign.run_phase(console, 'stop-normal', record, comparison=('relative', 1))
+        self.assertEqual(len(console.commands('stop')), 1)
+        self.assertEqual(record['stop']['outcome'], 'observed')
+        self.assertEqual(record['move']['execution'], 'unknown')
+        self.assertEqual(record['cleanup'], 'stopped_and_restored')
+
     def test_fast_negative_speed_rebounds_after_first_zero(self):
         console = FakeConsole(speeds=(0, 65526, 0, 0), raw_position=176489)
         samples = []
@@ -107,19 +149,10 @@ class FunctionalCampaignTest(unittest.TestCase):
             self.assertFalse(stuck.commands('stop'))
 
     def test_comparison_signed_baseline_and_restoration(self):
-        class Fixture(FakeConsole):
-            def command(self, name, **kwargs):
-                reply = super().command(name, **kwargs)
-                if name == 'read-config':
-                    reply['config'] = dict(raw=dict(word_order=0, subdivision=1000, algorithm=3))
-                if name == 'motion-profile':
-                    reply['current'][5] = reply['original'][5] = 5000
-                return reply
-
         for form in ('relative', 'absolute'):
             for sign in (-1, 1):
                 for phase in ('stop-normal', 'stop-fast'):
-                    console = Fixture(states=(False, False, True), raw_position=0xffffff9c, move_ok=False)
+                    console = ComparisonConsole(states=(False, False, True), raw_position=0xffffff9c, move_ok=False)
                     record = {}
                     campaign.run_phase(console, phase, record, comparison=(form, sign))
                     target = sign * 250 - (100 if form == 'absolute' else 0)
@@ -129,6 +162,58 @@ class FunctionalCampaignTest(unittest.TestCase):
                     self.assertEqual(len(console.commands('motion-profile')), 2)
                     self.assertGreaterEqual(len(console.commands('read-state')), 5)
 
+    def test_abort_needs_stable_feedback_before_restore(self):
+        for speeds, restored in (([0, 65526, 0, 0], True), ([0, 65526] * 5, False)):
+            console = ComparisonConsole(move_ok=False, speeds=[0, 0] + speeds)
+            record = {}
+            with patch.object(console, 'sleep'), self.assertRaisesRegex(campaign.BenchError, 'finite move'):
+                campaign.run_phase(console, 'forward', record, comparison=('relative', 1))
+            self.assertEqual(len(console.commands('stop')), 1)
+            self.assertEqual(len(console.commands('read-state')), 2 + len(speeds))
+            self.assertEqual(len(console.commands('motion-profile')), 2 if restored else 1)
+            self.assertEqual(record['cleanup'], 'stopped_and_restored' if restored else 'unknown')
+
+    def test_unsettled_profile_cannot_start_a_comparison(self):
+        class Unsettled(ComparisonConsole):
+            def command(self, name, **kwargs):
+                reply = super().command(name, **kwargs)
+                if name == 'motion-profile':
+                    reply['write_execution_unknown'] = True
+                return reply
+        console = Unsettled()
+        with self.assertRaisesRegex(campaign.BenchError, 'baseline profile'):
+            campaign.run_phase(console, 'forward', {}, comparison=('relative', 1))
+        self.assertIsNone(console.handle)
+
+    def test_comparison_restore_is_checked_against_pinned_words(self):
+        class Replaced(ComparisonConsole):
+            def command(self, name, **kwargs):
+                reply = super().command(name, **kwargs)
+                if name == 'motion-profile' and kwargs['host_args'] == ('restore',):
+                    reply['original'][5] = reply['current'][5] = 250
+                return reply
+
+        console = Replaced(states=(False, False, True), move_ok=False)
+        record = {}
+        with patch.object(console, 'sleep'), self.assertRaisesRegex(campaign.BenchError, 'pinned'):
+            campaign.run_phase(console, 'stop-fast', record, comparison=('relative', 1))
+        self.assertEqual(len(console.commands('motion-profile')), 2)
+        self.assertEqual(record['cleanup'], 'drive_reported_stopped')
+
+    def test_arrival_and_exact_endpoint_are_independent(self):
+        class Short(ComparisonConsole):
+            def wait(self, *args, **kwargs):
+                self.raw_position = 99
+                return super().wait(*args, **kwargs)
+        console = Short()
+        record = {}
+        with patch.object(console, 'sleep'), self.assertRaisesRegex(campaign.BenchError, 'endpoint'):
+            campaign.run_phase(console, 'forward', record, comparison=('absolute', 1))
+        self.assertTrue(record['move']['ok'])
+        self.assertEqual(record['comparison']['error'], -1)
+        self.assertEqual(record['comparison']['endpoint_verdict'], 'FAIL')
+        self.assertEqual(record['cleanup'], 'stopped_and_restored')
+
     def test_comparison_rejects_unqualified_basis_and_unplanned_motion(self):
         for comparison in (('absolute', 0), ('relative', 2), ('unknown', 1)):
             with self.assertRaises(ValueError):
@@ -137,7 +222,6 @@ class FunctionalCampaignTest(unittest.TestCase):
         with self.assertRaises(campaign.BenchError):
             campaign.run_phase(console, 'forward', {}, comparison=('absolute', 1))
         self.assertIsNone(console.handle)
-
 
     def test_unknown_phase_fails_before_any_io(self):
         console = FakeConsole()

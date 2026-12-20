@@ -107,8 +107,7 @@ Measured on drives 1, 2 and 4 (model `0x4EEA`, firmware `0x0029`) on
   neither the position words `0x000A/0B` nor the active target `0x0024/25`
   changed their words within the same power cycle. A +500 home offset staged
   low word first [500,0] ended with the coordinate [500,0], which is
-  `0x01F40000` read high first: the offset does not follow `0x0019`. Whether order 1 takes effect
-  after a save and restart is unmeasured (prompt 17). Every typed pair write
+  `0x01F40000` read high first: the offset does not follow `0x0019`. Every typed pair write
   refuses order 1 before TX in the library: moves, native position commands,
   `buildWritePositionProfile`, the home offset, limits and stored targets.
   [Owner session 2](reports/2026-12-05_owner_session_2.md) observed a
@@ -272,8 +271,10 @@ polarity is silently rewritten to obtain those conditions.
 Read and retain both original target words and active `0x0019` order. Choose
 one understood positive asymmetric value within established bounds, for example
 `0x00010002` only if that value is qualified for the actual configuration.
-Transmit once through the checked `0x0024/2` codec, retain the acknowledgement
-and raw traffic, then read back exactly two words. Issue no motion trigger,
+First require an admitted no-start owner route for both the update and
+its inverse. Until then, defer this experiment. Through that route,
+send one checked `0x0024/2` update, retain the acknowledgement and raw
+traffic, then read back exactly two words. Issue no motion trigger,
 save, homing command or word-order change. While the same stopped/input
 conditions hold, explicitly restore the saved raw words with that same window
 and verify them by readback. Retain timing, errors, before/after words and

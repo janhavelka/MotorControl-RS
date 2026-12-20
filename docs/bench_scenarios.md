@@ -384,9 +384,17 @@ folder scenarios on `scripts/bench_input_starts.py`, each taking `--cases` in
 order and `--image-level 08` or later: `input-start-single` (A1-A11, drive 4),
 `input-start-shared` (B1-B3, drives 1, 2, 4 as one group) and
 `position-interrupt` (I1–I4 and controls I3K, I3N and I1R). Interrupt
-trials require the baseline drive 4 profile and restore it before the next
-trial. Use separate folders with 64 MiB and 200000 records. Passive raw
-capture can have gaps. Treat a partial count as a lower bound. See
+trials check the three drive identities and pin the drive 4 profile.
+Copy both terminals before release. Check the independent fast stop,
+repeated stationary feedback and exact profile restoration before the
+next trial. Failed cleanup holds drive selection. Use separate folders
+with 64 MiB and 200000 records.
+
+Score the endpoint from two separate, stationary ARRIVED samples after
+the marker. A retrigger needs a full checked FC06 acknowledgement. It
+does not establish completion. I3N needs a transmitted request. For I4
+score both forms and the inverted Y0 arrival edge on aux1 separately.
+Treat a partial passive frame count as a lower bound. See
 [stage 02](reports/2026-12-20_ess_02.md) for run commands and limits.
 `--repetitions` overrides the case runs (pilots). For other cases,
 `--leave-profile` keeps the `0x0021/5` words changed in RAM for a later run of
@@ -764,11 +772,21 @@ profile stage`) and, for A5, the JOG words; the host limits are dropped with
 | F1, F2 | Subdivision 4000, ramps 500, `position limits set 2000 133334 100 case hw14`, +40000 at 2000 rpm, `stop normal` at a random delay targeting 0.362-0.392 s after the start frame, at most 30 tries; a failed stop gets two fresh reads and step 5; eligible and moving runs F2 (release after stop, refused enable and alarm clear, `stop fast`, enable, +200) |
 | R2 | Subdivision 51200, ramps 100, `position limits set 2000 1706667 100 case q05`: +12800 at 900 rpm x3 with Y0 = 2 and x3 with Y0 = 4, 2000 rpm x3; read state every 50 ms for 3 s, `stop fast` on persistent RUNNING |
 | R1, R3 | Only with `--owner-present` on drive 4, else NOT RUN: R1 the HW-01 interrupted move (+3000 at 60 rpm, `position interrupt` at about 1.75 s, `stop normal`), at most 20 tries; R3 the Q04 move (+20000 at 2700 rpm, Y0 = 9 with custom bit 0 as a RAM canary), at most 3 tries and the 500/500 control. Each stops at the first reproduction |
-| F3, F4, N1 | The harness records NOT RUN. F4 shares L1's deferred single-drive cable pull. |
+| F3 | On drive 4, X3 function 6. After an eligible moving F1 failure, require interlock row S before a 200 ms mosfet2 pulse. Observe for 0.6 s and send the separate fast stop within 2 s of the failed stop terminal. |
+| F4, N1 | The harness records NOT RUN. F4 shares L1's deferred single-drive cable pull. |
+
+A frozen position with RUNNING set leaves the stop unresolved. With
+RUNNING clear, check two consecutive zero speeds at one position.
+On an unconfirmed fast stop end live work, retain its evidence and
+withhold further writes. Score F1 reproduction separately from its
+acknowledgement. F2 requires an exact +200 check. R2 compares the six
+900 rpm trials and three controls. Score the independent stops and
+stationary feedback separately from the Y0 observations.
 
 Results: [wired bench 16](reports/2026-11-19_wired_bench_16_alarms_and_failures.md);
 A2 on drive 1 in [owner session](reports/2026-12-04_owner_session.md), R1 and
 R3 (not reproduced) in [owner session 2](reports/2026-12-05_owner_session_2.md).
+F3 was unrun in November. See the [15 December rerun](reports/2026-12-15_existing_bench_leftovers.md).
 
 ## Communication changes and persistence (wired bench 17)
 
