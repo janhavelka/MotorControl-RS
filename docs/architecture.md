@@ -62,6 +62,18 @@ questions remain in the [implementation reference](reference/01_implementation_r
 
 ## Scope and compatibility
 
+For shared fixes, check `parseExactNumber` in `src/Axis.cpp` against
+the CAN library's exact parser. Compare signed decimals, reduction,
+overflow and unchanged output on invalid text. Keep a single source
+and regression for identical rules when each independent build can
+consume an exact revision. Retain the public error mapping here.
+
+Apply the same test to RTU code. The checksum in `src/rtu/Frame.h`
+is an internal implementation. A separately consumable helper would
+need a supported interface, fixed independent vectors and C++11
+coverage. Keep profile-specific reply checks in each codec. Firmware
+owns its UART, scheduling and decisions about replay.
+
 Use `MotorControl-RS` as the package name, `MotorControlRS` as the namespace
 and CMake identity, and `MotorControlRS/MotorControlRS.h` as the entry header.
 The recommended repository/folder name is `MotorControl-RS`; a checkout rename
