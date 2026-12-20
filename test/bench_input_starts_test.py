@@ -34,6 +34,30 @@ def trial(index, address, variant, delay_s, cls, low_us=None, high_us=None, outc
 
 
 class PlanTest(unittest.TestCase):
+    def test_interrupt_restore_before_selection(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        stage = {"drive": 4, "write": {"command": "motion-profile-stage",
+                 "kwargs": {"host_args": ("100", "100", "60", "0", "5000", "0", "4")}}}
+        other = {"drive": 1, "write": {"command": "io"}}
+        live = SimpleNamespace(snapshots={}, timeout=5, console=None)
+        original = [30, 100, 100, 60, 0, 5000]
+        plan = dict(steps=[other, stage], admissible=True)
+        with patch.object(starts.motion, "profile_snapshot", return_value=dict(
+                original=original, current=original, address=4, closure_earliest_us=80)):
+            starts.pin_interrupt_profile(live, plan)
+        original[5] = 123
+        self.assertEqual(live.snapshots["interrupt"]["words"][-1], 5000)
+        with patch.object(starts.records, "restore", return_value=[dict(restored=False, uncertain=True)]) as restore:
+            with self.assertRaises(probe.BenchError):
+                starts.restore_interrupt_profile(live, plan)
+            self.assertEqual(restore.call_count, 1)
+            self.assertEqual(restore.call_args.args[1]["steps"], [stage])
+        with patch.object(starts.motion, "profile_snapshot", return_value=dict(
+                original=original, current=original, address=4, closure_earliest_us=90)):
+            with self.assertRaises(probe.BenchError):
+                starts.pin_interrupt_profile(live, plan)
+
     def test_case_shape(self):
         case = starts.CASES["E1S"]
         self.assertEqual(case["kind"], "enable-wait")

@@ -57,7 +57,14 @@ def restore_profile(console, timeout_s=5, on_command=None):
     return result
 
 
-def phase_plan(phase, address=None):
+def signed_position(blocks):
+    value = blocks[2].get('raw_position')
+    if type(value) is not int or not 0 <= value <= 0xffffffff:
+        raise BenchError('missing order-0 feedback')
+    return value if value < 0x80000000 else value - 0x100000000
+
+
+def phase_plan(phase, address=None, comparison=None):
     """Exact plan. An explicit address adds the local drive selection steps."""
     if phase not in PHASES:
         raise ValueError('unknown finite experiment phase')
@@ -89,6 +96,17 @@ def phase_plan(phase, address=None):
     settling = ['after motion/stop: read-state 1 up to ten times, 50ms apart, until not running and raw speed zero'] if phase in MOTION_PHASES else []
     restoration = ['before closing this same connection: restore the saved original motion profile once, only after successful stop and fresh non-running/zero-speed evidence; verify exact readback',
                    'on failed/unknown stop or broken framing: no restore write; retain backup and unknown cleanup'] if phase in MOTION_PHASES else []
+    if comparison is not None:
+        form, sign = comparison
+        if (phase not in ('forward', 'stop-normal', 'stop-fast') or form not in ('relative', 'absolute')
+                or sign not in (-1, 1) or address not in (None, 1)):
+            raise ValueError('comparison requires drive 1, forward or dynamic stop, and a signed direction')
+        delta = sign * (100 if phase == 'forward' else 250)
+        target = ('P0' if form == 'absolute' else '') + '%+d' % delta
+        steps[phase][3] = 'move %s %s steps native 60 configured 1' % (form, target)
+        common.insert(0, 'verify COM13, identity, all three idle with baseline inputs and outputs off')
+        common.append('P0 = two matching stopped signed order-0 positions, profile [30,100,100,60,0,5000]')
+        settling.append('confirm the same position again after 50 ms with RUNNING clear and zero speed')
     plan = common + steps[phase] + settling + cleanup + restoration + ['stats', 'load', 'drv', 'memory', 'host']
     if address is None:
         return plan
@@ -100,13 +118,13 @@ def phase_plan(phase, address=None):
     return plan[:5] + selection + plan[5:]
 
 
-def run_phase(console, phase, record, address=None, declare_unconnected=False):
+def run_phase(console, phase, record, address=None, declare_unconnected=False, comparison=None):
     """Run one phase. address=None keeps node 1 without a selection step."""
-    phase_plan(phase, address)  # Validate even direct callers before version/debug or device I/O.
+    phase_plan(phase, address, comparison)  # Validate even direct callers before version/debug or device I/O.
     record['version'] = console.identify()
     with debug_session(console, record.get('debug_mode'), 5) as diagnostics:
         record['debug'] = diagnostics
-        return _run_phase(console, phase, record, address, declare_unconnected)
+        return _run_phase(console, phase, record, address, declare_unconnected, comparison)
 
 
 TERMINALS = ('x0', 'x1', 'x2', 'x3', 'y0', 'y1')
@@ -185,7 +203,7 @@ def select_drive(console, address, on_command=None, declare_unconnected=False):
     return _select(console, address, command, declare_unconnected)
 
 
-def _run_phase(console, phase, record, address=None, declare_unconnected=False):
+def _run_phase(console, phase, record, address=None, declare_unconnected=False, comparison=None):
     select = address is not None
     address = 1 if address is None else address
     record['events'] = []
@@ -240,6 +258,12 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False):
         try:
             result = observe_stopped(console, address=address, timeout_s=5, on_sample=sample)
             standing = state_blocks(result)
+            if comparison:
+                console.sleep(.05)
+                later = state()
+                if signed_position(standing) != signed_position(later):
+                    raise BenchError('position changed after zero speed')
+                standing = later
             return standing
         except BaseException:
             settlement_failed = True
@@ -295,6 +319,22 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False):
                 raise BenchError('absolute experiment requires recorded raw feedback fixture window 0..250')
             value = '0' if phase == 'return' else '100' if phase in ('forward', 'absolute') else '250'
             kind = 'move-absolute' if phase in ('return', 'absolute') else 'move-relative'
+            if comparison:
+                form, sign = comparison
+                raw = record['configuration_before'].get('config', {}).get('raw', {})
+                profile = record['profile']
+                if (raw.get('word_order') != 0 or raw.get('subdivision') != 1000 or raw.get('algorithm') != 3
+                        or profile['current'] != [30, 100, 100, 60, 0, 5000] or profile['original'] != profile['current']
+                        or before_move[0]['released'] or signed_position(before_move) != signed_position(record['state_before'])):
+                    raise BenchError('comparison needs the stopped baseline profile, scale and stable position')
+                start = signed_position(before_move)
+                delta = sign * int(value)
+                if abs(start) + abs(delta) > 0x0fffffff:
+                    raise BenchError('comparison outside reviewed position range')
+                kind = 'move-' + form
+                value = str(start + delta if form == 'absolute' else delta)
+                record['comparison'] = dict(start=start, target=start + delta, command=kind, value=value)
+                console.emit('comparison', **record['comparison'])
             stop_attempted = False
             move_request_id = getattr(console, 'next_id', None)
             move = console.begin(kind, move_args=(value, 'steps', 'native', '60', 'configured'), address=address, timeout_s=5)
@@ -315,7 +355,7 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False):
                 if activity is None:
                     raise BenchError('no running report before finite move ended; dynamic stop NOT RUN')
                 record['stop_host_started_s'] = time.monotonic()
-                stop(phase[5:])
+                record['stop'] = stop(phase[5:])
                 record['move'] = console.wait(move, release=True)
                 if record['move']['ok'] or not record['move']['interrupted_by_stop']:
                     raise BenchError('stop did not retain the interrupted operation')
@@ -326,6 +366,9 @@ def _run_phase(console, phase, record, address=None, declare_unconnected=False):
                 record['state_after_move'] = settled()
                 stop('fast')
             record['state_after'] = settled()
+            if comparison:
+                final = signed_position(record['state_after'])
+                record['comparison'].update(final=final, error=final - (start + delta))
         elif phase == 'restore':
             stop('fast'); state()
             record['restore'] = restore_profile(console, on_command=retain_command)
@@ -386,9 +429,19 @@ def main():
                         help='state that no terminal of the selected drive is wired; declared after useaddr; '
                              'refused when the board table declares a terminal of that drive connected or is invalid')
     parser.add_argument('--out', required=True, type=Path, help='new evidence filename prefix; existing files are never overwritten')
+    parser.add_argument('--comparison', choices=('relative-positive', 'relative-negative',
+                                                'absolute-positive', 'absolute-negative'),
+                        help='drive 1 only: forward endpoint or stop in flight from a fresh native position')
+    parser.add_argument('--firmware', type=Path, help='record image digest')
     parser.add_argument('--plan-only', action='store_true')
     args = parser.parse_args()
-    plan = phase_plan(args.phase, args.address)
+    comparison = None
+    if args.comparison:
+        if args.declare_unconnected:
+            parser.error('comparison requires the wired fixture')
+        form, direction = args.comparison.split('-')
+        comparison = (form, 1 if direction == 'positive' else -1)
+    plan = phase_plan(args.phase, args.address, comparison)
     if args.debug is not None:
         plan[1:1] = ['debug', 'debug ' + args.debug]
         plan.extend(['debug', 'restore previous debug mode if changed and console synchronized'])
@@ -397,16 +450,28 @@ def main():
     print(json.dumps(record, indent=2), flush=True)
     if args.plan_only:
         return
+    if comparison:
+        import bench_records
+        bench_records.check_board(args.port)
+
     def run(console, summary):
+        if comparison:
+            identity = summary['before']['identity']['identity']
+            gate = summary['comparison_gate'] = bench_records.before_flash_check(console)
+            outputs = (gate['bench'] or {}).get('outputs', {})
+            if (identity['raw_model'] != 0x4eea or identity['raw_version'] != 0x29 or identity['raw_active_node'] != 1
+                    or gate['verdict'] != 'PASS' or len(outputs) != 4 or any(o['active'] for o in outputs.values())
+                    or any(row['io'] != [0, 1, 2, 3, 0, 0, 0, 0, 0] for row in gate['rows'])):
+                raise BenchError('fixture not ready for comparison')
         # Shared session owns debug selection, connection and artifacts. The
         # same reusable phase receives no second debug-mode selection.
         details = dict(phase=args.phase, plan=plan)
         summary['motion'] = details
-        run_phase(console, args.phase, details, args.address, args.declare_unconnected)
+        run_phase(console, args.phase, details, args.address, args.declare_unconnected, comparison)
         summary['workload_verified'] = True
     run_recorded(port=args.port, out=args.out, scenario='motion-' + args.phase,
                  inputs=dict(phase=args.phase, address=args.address, debug=args.debug, plan=plan), run=run,
-                 address=args.address, debug=args.debug)
+                 address=args.address, debug=args.debug, firmware=args.firmware)
 
 
 if __name__ == '__main__':

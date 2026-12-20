@@ -92,6 +92,39 @@ class FakeConsole:
 
 
 class FunctionalCampaignTest(unittest.TestCase):
+    def test_comparison_signed_baseline_and_restoration(self):
+        class Fixture(FakeConsole):
+            def command(self, name, **kwargs):
+                reply = super().command(name, **kwargs)
+                if name == 'read-config':
+                    reply['config'] = dict(raw=dict(word_order=0, subdivision=1000, algorithm=3))
+                if name == 'motion-profile':
+                    reply['current'][5] = reply['original'][5] = 5000
+                return reply
+
+        for form in ('relative', 'absolute'):
+            for sign in (-1, 1):
+                for phase in ('stop-normal', 'stop-fast'):
+                    console = Fixture(states=(False, False, True), raw_position=0xffffff9c, move_ok=False)
+                    record = {}
+                    campaign.run_phase(console, phase, record, comparison=(form, sign))
+                    target = sign * 250 - (100 if form == 'absolute' else 0)
+                    self.assertEqual(console.commands('move-' + form)[0]['move_args'][0], str(target))
+                    self.assertEqual(record['comparison']['start'], -100)
+                    self.assertEqual(record['cleanup'], 'stopped_and_restored')
+                    self.assertEqual(len(console.commands('motion-profile')), 2)
+                    self.assertGreaterEqual(len(console.commands('read-state')), 5)
+
+    def test_comparison_rejects_unqualified_basis_and_unplanned_motion(self):
+        for comparison in (('absolute', 0), ('relative', 2), ('unknown', 1)):
+            with self.assertRaises(ValueError):
+                campaign.phase_plan('stop-fast', 1, comparison)
+        console = FakeConsole()
+        with self.assertRaises(campaign.BenchError):
+            campaign.run_phase(console, 'forward', {}, comparison=('absolute', 1))
+        self.assertIsNone(console.handle)
+
+
     def test_unknown_phase_fails_before_any_io(self):
         console = FakeConsole()
         with self.assertRaisesRegex(ValueError, 'unknown finite experiment'):
