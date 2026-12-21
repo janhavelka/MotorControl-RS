@@ -558,6 +558,9 @@ class Switcher:
 
     def release_all(self):
         off = records.outputs_off(self.console, timeout_s=self.live.timeout)
+        if not off["off"] or not off["outputs_off"]:
+            self.live.events.append({"event": "switch outputs not confirmed off", "result": off})
+            raise probe.BenchError("switch outputs not confirmed off")
         for output in self.level:
             self.level[output] = False
         return off
@@ -705,7 +708,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     trial["outputs_off"] = sw.release_all()
     st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, on_sample=lambda r: sw._add(r, "end"))
     trial["stopped"] = probe.drive_reported_stopped(st)
-    trial["terminal"] = {k: terminal.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
+    trial["terminal"] = {k: terminal.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "execution",
                                                      "running_observed", "interrupted_by_stop", "qualification_revoked",
                                                      "uncertain", "end_known", "end_position", "expected_position",
                                                      "expected_known", "polls", "raw_motion", "raw_inputs", "result")}
@@ -824,6 +827,12 @@ def auxiliary_result(trial: dict, choice: int) -> dict:
     return out
 
 
+def stopped_and_off(trial):
+    """Require the OFF command and the separate controller view."""
+    off = trial.get("outputs_off") or {}
+    return trial.get("stopped") and off.get("off") and off.get("outputs_off")
+
+
 def auxiliary_complete(trial):
     """Require the simulated origin edge and the coordinate from that home."""
     result = trial.get("auxiliary_result") or {}
@@ -831,7 +840,8 @@ def auxiliary_complete(trial):
     return (trial.get("method") == 20 and trial.get("branch") == "approaching"
             and len(edges) == 1 and edges[0].get("output") == "mosfet1" and edges[0].get("level")
             and edges[0].get("switched") and edges[0].get("valid")
-            and not trial.get("stop_path") and trial.get("stopped") and (trial.get("outputs_off") or {}).get("off")
+            and not any(e.get("event") == "hold lapsed" for e in trial.get("events", []))
+            and not trial.get("stop_path") and stopped_and_off(trial)
             and result.get("home_ok") and result.get("end") is not None
             and result.get("choice") == trial.get("auxiliary") == trial["terminal"].get("auxiliary")
             and (result.get("rule") == "observed" or result.get("documented")))
@@ -844,8 +854,9 @@ def run_cases(live, args, cases):
     live.partial = detail["cases"]
     budget = detail["budget"]
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
-    live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
-    records.use_drive(live.console, live.address, timeout_s=live.timeout)
+    agreement = live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
+    if agreement["verdict"] != "PASS":
+        raise probe.BenchError("switch input check failed: " + "; ".join(agreement["problems"]))
     # The restoration snapshot: the first home read, before any write of the run.
     home = live.checked("home-read", address=live.address)
     h = home["homing_parameters"]
@@ -906,6 +917,8 @@ def run_cases(live, args, cases):
                                            stop_during="normal" if case["kind"] == "stop" else None)
                         trial["index"] = index + 1
                         out["trials"].append(trial)
+                        if case["kind"] == "stop" and not interrupted_search(trial):
+                            raise probe.BenchError("H7 search interruption or stop not confirmed")
                         path = trial.get("stop_path") or ""
                         if path and case["kind"] != "no-switch" and not path.startswith("edge"):
                             raise probe.BenchError("stop path: %s" % path)
@@ -963,13 +976,15 @@ def soft_limit_home(live, args, budget):
     if live.address != records.FIXTURE["y0_owner"]:
         raise probe.BenchError("H13 runs on drive %d (prompt 11 soft-limit helpers)" % records.FIXTURE["y0_owner"])
     out = {"method": 24, "branch": "approaching", "offset": 0, "setup": limits.soft_setup(live)}
-    try:
-        trial = run_branch(live, 24, "approaching", search=args.search, returning=args.return_speed, budget=budget, auxiliary=7,
-                           soft_limits=True)
-        out["home"] = trial
-        if not (trial.get("terminal") or {}).get("ok"):
-            out["error"] = "switch home did not complete"
-            return out
+    # On an exception the run owner must settle stops before restoration.
+    trial = run_branch(live, 24, "approaching", search=args.search, returning=args.return_speed, budget=budget, auxiliary=7,
+                       soft_limits=True)
+    out["home"] = trial
+    if not (trial.get("terminal") or {}).get("ok"):
+        out["error"] = "switch home did not complete"
+    elif not stopped_and_off(trial):
+        raise probe.BenchError("H13 standstill or outputs off not confirmed")
+    else:
         live.checked("read-config", address=live.address)
         out["pairs"] = live.checked("driver", driver_args=("read",), address=live.address)["observation"].get("limits_decoded")
         out["axis_before"] = limits.axis_limits(live)
@@ -977,8 +992,7 @@ def soft_limit_home(live, args, budget):
         live.checked("read-config", address=live.address)
         out["axis_after"] = limits.axis_limits(live)
         out["moves"] = [limits.absolute_move(live, 400), limits.absolute_move(live, -400)]
-    finally:
-        out["restore"] = limits.soft_restore(live)
+    out["restore"] = limits.soft_restore(live)
     return out
 
 
@@ -986,9 +1000,10 @@ def interrupted_search(trial):
     """H7 needs both serial stops and the home owner's own interruption evidence."""
     home = trial.get("terminal") or {}
     normal = trial.get("serial_stop") or {}
-    return (not trial.get("stop_path") and normal.get("policy") == "normal" and normal.get("ok")
+    return (trial.get("method") == 24 and trial.get("branch") == "approaching"
+            and not trial.get("stop_path") and normal.get("policy") == "normal" and normal.get("ok")
             and normal.get("outcome") == trial.get("stop_fast") == "observed"
-            and (trial.get("outputs_off") or {}).get("off") and trial.get("stopped")
+            and stopped_and_off(trial) and home.get("execution") == "acknowledged"
             and home.get("running_observed") and home.get("interrupted_by_stop") and home.get("qualification_revoked")
             and home.get("outcome") == "cancelled" and home.get("completion") == "not_observed")
 
@@ -1047,7 +1062,7 @@ def case_verdicts(run, cid, detail, error):
     if case["kind"] in ("no-switch", "stop"):
         bad = [t for t in trials if (t.get("terminal") or {}).get("ok") or not t.get("stopped")]
         if case["kind"] == "stop":
-            bad = bad or any(not interrupted_search(t) for t in trials)
+            bad = bad or out.get("error") or any(not interrupted_search(t) for t in trials)
         reason = "; ".join("%s %s: home %s, stopped %s, stop path %s" % (
             t["method"], t["branch"], (t.get("terminal") or {}).get("outcome"), t.get("stopped"), t.get("stop_path"))
             for t in trials)

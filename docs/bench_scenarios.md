@@ -633,11 +633,18 @@ and offsets; L8 asserts an unused limit during a search; H12 (drive 4) times Y0
 run's plan restores the auxiliary, the homing words (`home restore` of the
 first read) and the case writes.
 
-H7 requires an observed running search interrupted by the normal stop,
+Before setup, compare I/O and configuration on all three drives. Pin the
+selected drive's first home read only if all six words and the auxiliary
+match the baseline. Check the requested auxiliary after setting it and
+again before qualification. Confirm each OFF command with a fresh view.
+An unconfirmed trial stop blocks cleanup writes, including H13. On a
+settled H13 abort, disable soft limits before restoring either pair.
+
+H7 requires a checked RUNNING poll interrupted by the normal stop,
 revoked qualification, both stop results, outputs off and stopped feedback.
-An unconfirmed trial stop blocks cleanup writes. Check the requested
-auxiliary after setting it and again before qualification. For H8/H9
-keep the observed end coordinate for 3–5 and 9–11. The other choices
+Stop the run on incomplete evidence. H8/H9 require one valid X0 rising
+edge held through the home for each requested choice at each offset.
+Keep the observed end coordinate for 3–5 and 9–11. The other choices
 require an exact match to the [end rule](ess_homing.md#auxiliary-choices-and-offsets-with-moving-methods).
 
 ## PT segments (wired bench 13)

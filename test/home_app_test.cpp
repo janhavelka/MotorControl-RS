@@ -1666,6 +1666,17 @@ void emitConsoleResults() {
         assert(Serial.output.find("\"qualification_revoked\":false") != std::string::npos);
         std::fwrite(Serial.output.data(),1,Serial.output.size(),stdout);
     }
+    // H7 interrupts a running search before completion.
+    fresh(); qualify(false,24); const auto search = admit(24);
+    reply(search); reply(search); reply(search,observed(4));
+    ActionRequest stop; stop.kind = ActionKind::STOP;
+    stop.stop.behavior = StopBehavior::CONFIGURED_DECELERATION;
+    uint32_t stopping = 0;
+    assert(startAction(app,82,1,stop,stopping) == Probe::Action::OK);
+    reply(stopping); reply(stopping,words(0,1));
+    assert(view(search).interruptedByStop && copiedHome(search).qualificationRevoked);
+    assert(!app->coordinateReference.nativeKnown && !axisReserved(*app,1));
+    emitRetainedResult(search);
     fresh(); qualify(); const auto id = admit(); reply(id); reply(id); reply(id,observed(3)); waitTx(id);
     assert(revokeHomeQualification()); reply(id,words(0,0));
     assert(copiedHome(id).zeroEvidence.length == 9 && copiedHome(id).outcome == ActionOutcome::CANCELLED);

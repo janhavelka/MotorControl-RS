@@ -284,6 +284,50 @@ class Moving(unittest.TestCase):
 
 
 class Analysis(unittest.TestCase):
+    def test_release_checks_fresh_output_view(self):
+        switch, live, _, _ = switcher([])
+        switch.level["mosfet1"] = True
+        live.console.command = Mock(side_effect=[dict(ok=True),
+            dict(ok=True, outputs=[dict(name="mosfet1", active=True)])])
+        with self.assertRaisesRegex(sw.probe.BenchError, "outputs not confirmed off"):
+            switch.release_all()
+        self.assertTrue(switch.level["mosfet1"])
+        self.assertFalse(live.events[-1]["result"]["outputs_off"])
+
+    def test_h13_lost_stop_blocks_in_case_restoration(self):
+        args = Mock(search=16, return_speed=12)
+        live = sw.Live(Mock(), Mock(), {}, args, {}, 5, 4)
+        live.console.command.return_value = dict(ok=False, execution="unknown")
+        def lost_stop(*args, **kwargs):
+            live.call("stop", stop_policy="fast", address=4)
+        with patch.object(sw.limits, "soft_setup"), patch.object(sw, "run_branch", side_effect=lost_stop), \
+                patch.object(sw.limits, "soft_restore") as restore:
+            with self.assertRaisesRegex(sw.probe.BenchError, "stop unconfirmed"):
+                sw.soft_limit_home(live, args, {})
+        self.assertTrue(live.stop_unconfirmed)
+        restore.assert_not_called()
+
+    def test_input_disagreement_blocks_setup_before_motion(self):
+        live = sw.Live(Mock(), Mock(), records.load_baseline(), Mock(), {}, 5, 1)
+        with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement",
+                return_value=dict(verdict="FAIL", problems=["drive 2: polarity"])):
+            with self.assertRaisesRegex(sw.probe.BenchError, "drive 2: polarity"):
+                sw.run_cases(live, live.args, ["H7"])
+        live.console.command.assert_not_called()
+        self.assertFalse(live.snapshots)
+
+    def test_incomplete_h7_stops_before_next_home(self):
+        args = Mock(methods=None, branches=None, repetitions=2, auxiliary=9)
+        live = sw.Live(Mock(), Mock(), records.load_baseline(), args, {}, 5, 1)
+        home = dict(raw_method=24, raw_search_speed=120, raw_return_speed=60, raw_ramp_time=100,
+                    raw_offset_words=[0, 0], raw_auxiliary=0)
+        live.console.command.return_value = dict(ok=True, operation_id=7, homing_parameters=home)
+        with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement", return_value={"verdict": "PASS"}), \
+                patch.object(sw, "ensure_auxiliary"), patch.object(sw, "run_branch", return_value={}) as branch:
+            with self.assertRaisesRegex(sw.probe.BenchError, "H7"):
+                sw.run_cases(live, args, ["H7"])
+        branch.assert_called_once()
+
     def test_baseline_drift_blocks_switch_writes(self):
         for key in ("raw_auxiliary", "raw_search_speed", "raw_offset_words"):
             args = Mock(methods=None, branches=None, choices=[7])
@@ -292,7 +336,7 @@ class Analysis(unittest.TestCase):
                         raw_offset_words=[0, 0], raw_auxiliary=0)
             home[key] = [0, 1] if key == "raw_offset_words" else 1
             live.console.command.return_value = dict(ok=True, operation_id=7, homing_parameters=home)
-            with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement"), \
+            with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement", return_value={"verdict": "PASS"}), \
                     patch.object(sw, "ensure_auxiliary") as write, patch.object(sw, "run_branch", return_value={"offset": 0}):
                 with self.assertRaisesRegex(sw.probe.BenchError, "baseline"):
                     sw.run_cases(live, live.args, ["H8"])
@@ -300,11 +344,13 @@ class Analysis(unittest.TestCase):
             self.assertNotIn("home", live.snapshots)
 
     def test_h7_needs_the_requested_stop_and_interruption(self):
-        terminal = dict(ok=False, outcome="cancelled", interrupted_by_stop=True, qualification_revoked=True,
+        terminal = dict(ok=False, outcome="cancelled", interrupted_by_stop=True, qualification_revoked=True, execution="acknowledged",
                         running_observed=True, completion="not_observed")
-        trial = dict(method=24, branch="approaching", stopped=True, terminal=terminal, outputs_off=dict(off=True),
+        trial = dict(method=24, branch="approaching", stopped=True, terminal=terminal, outputs_off=dict(off=True, outputs_off=True),
                      serial_stop=dict(policy="normal", ok=True, outcome="observed"), stop_fast="observed")
         for change in ({}, dict(serial_stop=None), dict(stop_fast="unknown"), dict(outputs_off=dict(off=False)),
+                       dict(outputs_off=dict(off=True, outputs_off=False)), dict(method=20),
+                       dict(terminal=dict(terminal, execution="unknown")),
                        dict(terminal=dict(terminal, interrupted_by_stop=False)),
                        dict(terminal=dict(terminal, running_observed=False)), dict(stop_path="travel guard")):
             run = Mock()
@@ -323,7 +369,7 @@ class Analysis(unittest.TestCase):
         edge = dict(output="mosfet1", level=True, switched=True, valid=True)
         def trial(offset, choice=6):
             return dict(method=20, branch="approaching", auxiliary=choice, stopped=True, offset=offset,
-                        outputs_off=dict(off=True), edges=[edge],
+                        outputs_off=dict(off=True, outputs_off=True), edges=[edge],
                         terminal=dict(ok=True, auxiliary=choice, end_known=True, end_position=offset))
         def verdict(trials, choice=6):
             for t in trials:
@@ -334,6 +380,7 @@ class Analysis(unittest.TestCase):
         self.assertEqual(verdict([trial(2000), trial(-2000)]), "PASS")
         self.assertEqual(verdict([trial(2000)]), "FAIL")
         for change in (dict(edges=[]), dict(edges=[dict(edge, valid=False)]), dict(outputs_off=dict(off=False)),
+                       dict(outputs_off=dict(off=True, outputs_off=False)), dict(events=[{"event": "hold lapsed"}]),
                        dict(stop_path="travel guard"), dict(auxiliary=9)):
             self.assertEqual(verdict([trial(2000), dict(trial(-2000), **change)]), "FAIL")
         for change in (dict(end_position=0), dict(auxiliary=9)):

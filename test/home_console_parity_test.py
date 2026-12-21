@@ -105,7 +105,7 @@ for executable in sys.argv[2:]:
     records = [json.loads(line, object_pairs_hook=unique_object) for line in
                subprocess.check_output([executable, "--emit-console-results"], text=True, timeout=20).splitlines() if line.startswith("{")]
     records = [r for r in records if r.get("home") is True and r.get("command") == "result"]
-    assert len(records) == 33 and [r["method"] for r in records] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 35, 35]
+    assert len(records) == 34 and [r["method"] for r in records] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 24, 35, 35]
     for record in records:
         Console._check_home(record, 1, None)
         if record["ok"]:
@@ -164,7 +164,7 @@ for executable in sys.argv[2:]:
             else: raise AssertionError((record["method"], type(method).__name__, "non-integer method accepted"))
         assert record["qualification"]["observe_inputs"] and record["inputs_observed"]
         assert len(json.dumps(record, separators=(",", ":"))) < MAX_LINE
-        if record["method"] in (1, 2, 17) + origin_methods + assisted_methods:
+        if record["ok"] and record["method"] in (1, 2, 17, 18) + origin_methods + assisted_methods:
             # Required origin/limit activation is expected. These altered
             # samples test host evidence validation, not a physical edge trace.
             for level in ((1, 2, 3) if record["method"] in assisted_methods else (1,)):
@@ -183,7 +183,7 @@ for executable in sys.argv[2:]:
             for failure in failures:
                 broken = copy.deepcopy(record)
                 if failure == "wrong_function":
-                    wrong = 3 if record["method"] == 2 else 2
+                    wrong = 3 if record["method"] in (2, 18) else 2
                     broken["qualification"]["input_functions"][0] = wrong
                 elif failure == "unwired":
                     broken["qualification"]["input_wiring"][0] = 1
@@ -204,7 +204,7 @@ for executable in sys.argv[2:]:
             for field in ("activity_evidence", "low_evidence", "completion_evidence"):
                 broken = copy.deepcopy(record)
                 # Only a limit outside the path is a contradiction; an assigned origin never is.
-                unexpected = 3 if record["method"] in positive_methods + (2,) else 2
+                unexpected = 3 if record["method"] in positive_methods + (2, 18) else 2
                 slot = 2 if record["method"] in assisted_methods else 1
                 broken["qualification"]["input_functions"][slot] = unexpected
                 broken["qualification"]["input_wiring"][slot] = 2
@@ -247,7 +247,16 @@ for executable in sys.argv[2:]:
                     try: Console._check_home(broken, 1, None)
                     except BenchError: pass
                     else: raise AssertionError((field, contradiction, "contradictory transition accepted"))
-    assert [r["ok"] for r in records] == [True] * 31 + [False, False]
+    assert [r["ok"] for r in records] == [True] * 31 + [False] * 3
+    stopped = records[-3]
+    assert stopped["interrupted_by_stop"] and stopped["running_observed"] and stopped["outcome"] == "cancelled"
+    for mutate in (lambda r: r.update(activity_evidence=copy.deepcopy(r["zero_evidence"])),
+                   lambda r: r["activity_evidence"].__setitem__(0, r["polls"] + 2),
+                   lambda r: r["activity_evidence"].__setitem__(6, False)):
+        broken = copy.deepcopy(stopped); mutate(broken)
+        try: Console._check_home(broken, 1, None)
+        except BenchError: pass
+        else: raise AssertionError("interrupted search without checked RUNNING accepted")
     assert records[-2]["qualification_revoked"] and records[-2]["zero_evidence"] == records[-2]["failure_evidence"]
     assert records[-1]["outcome"] == "reply_error" and records[-1]["detail"] == 15 and records[-1]["raw_motion"] == 0x8003
     # Checked unknown status precedes input/activity failure classification.
@@ -270,7 +279,7 @@ for executable in sys.argv[2:]:
         else: raise AssertionError("checked unknown status relabelled as exhausted observation budget")
     frontend_records.append(records)
 assert frontend_records[0] == frontend_records[1], "Arduino/IDF home evidence differs"
-print("PASS: both real application frontends, all30 methods, revoked final-zero and unqualified status evidence")
+print("PASS: both application frontends, all 31 methods, interrupted search, revoked final-zero and unqualified status")
 
 qualification_replies = []
 for executable in sys.argv[2:]:

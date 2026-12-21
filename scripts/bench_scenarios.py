@@ -2970,6 +2970,8 @@ def _switch_write_list(args):
 def _switch_plan(args, baseline, facts):
     write_list = _switch_write_list(args)
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts, context={'snapshots': {'home': {}}})
+    # H13 can abort with limits bound. Disable before restoring either pair.
+    plan['steps'].sort(key=lambda s: 0 if s['key'] == 'drive.soft-limit' and s['target'] == 0 else 1)
     cases = [_case(c, bench_sw.CASES[c]['assertion'], bench_sw.CASES[c]['levels']) for c in args.cases]
     v_high, v_low = bench_sw.rate(args.search), bench_sw.rate(args.return_speed)
     commands = ['wiring of 1, 2, 4; io read, read config, read state of 1, 2, 4 (baseline I/O words required)', 'bench clear',
@@ -3040,7 +3042,7 @@ def _switch(console, args, record, run, baseline):
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views),
-                      interlock=live.record.get('interlock', []))
+                      input_agreement=live.record.get('input_agreement'), interlock=live.record.get('interlock', []))
         found, lost = records._merge_edges([records._bench_view(v) for v in live.views if v.get('ok')])
         detail.update(edges=found, lost_edge_windows=lost)
         run.folder.write_json('switch.json', detail)

@@ -1383,6 +1383,17 @@ class StopInputsPlanTest(unittest.TestCase):
         self.assertTrue(live.stop_unconfirmed)
         live.call.assert_called_once_with('stop', stop_policy='fast', address=4)
 
+    def test_switch_h13_abort_plan_disables_before_pair_restores(self):
+        args = Mock(scenario='switch', address=4, cases=['H13'], auxiliary=9, search=16, return_speed=12,
+                    budget_gap_ms=180, budget_decision_ms=700, image_level='21')
+        _, plan, _, _, _, _ = scenarios._switch_plan(args, scenarios.records.load_baseline(), scenarios._facts(args))
+        self.assertTrue(plan['admissible'], plan['refused'])
+        steps = scenarios.snapshot_steps_first(plan)['steps']
+        self.assertEqual(steps[0]['snapshot'], 'home')
+        keys = [step['key'] for step in steps]
+        for key in ('drive.positive-limit', 'drive.negative-limit'):
+            self.assertLess(keys.index('drive.soft-limit'), keys.index(key))
+
     def test_switch_drift_does_not_run_restoration(self):
         baseline = scenarios.records.load_baseline()
         args = Mock(address=1, timeout=5, cases=['H8', 'H9'], choices=[6, 9], auxiliary=9, search=16,
@@ -1398,7 +1409,8 @@ class StopInputsPlanTest(unittest.TestCase):
                 patch.object(scenarios.records, 'check_declarations', return_value=dict(verdict='PASS')), \
                 patch.object(scenarios.records, 'diff_fields', side_effect=[[], scenarios.records.diff_fields(
                     baseline, {1: {'home': home}}, ('home',))]), patch.object(scenarios.records, 'use_drive'), \
-                patch.object(scenarios.records, 'check_input_agreement'), patch.object(scenarios, '_stop_restore') as restore:
+                patch.object(scenarios.records, 'check_input_agreement', return_value=dict(verdict='PASS')), \
+                patch.object(scenarios, '_stop_restore') as restore:
             scenarios._switch(console, args, {}, run, baseline)
         restore.assert_not_called()
         self.assertEqual(run.fields[1, 'homing.auxiliary', None]['ending'], 7)
