@@ -218,6 +218,9 @@ separate qualification to stage signed nonzero offsets in FC10 `0x0031/6`
 at order 0 for moving methods with auxiliary 0–11 or method 35 with
 auxiliary 6. This read grants no such permission. The isolated offset pair
 and split FC06 writes remain unavailable.
+An [exact restore](ess_homing.md#restoring-the-homing-words) copies the
+six snapshot words without interpreting the pair. Its readback confirms
+the parameters only. A reference needs a separate home and fresh feedback.
 
 The ordinary application exports `submitHomingParameterRead(id)` with the same
 service-task, selected-axis, admission, copied `copyReadResult` and terminal

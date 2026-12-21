@@ -13018,6 +13018,22 @@
    "gate": "G2",
    "case": "Err5 clear / velocity",
    "step": "Observe trigger, RUNNING and terminal for velocity after clearing Err5"
+  },
+  "home_parameters:HomingMethod.METHOD_33#d4": {
+   "case": "home 33 30 30 100 zero",
+   "gate": "G2",
+   "level": "drive-reported",
+   "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+   "drive": 4,
+   "firmware": "0x0029"
+  },
+  "home_parameters_restore:HOMING_METHOD#d4": {
+   "case": "home restore SNAPSHOT_ID",
+   "gate": "G1",
+   "level": "read back",
+   "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029"
   }
  }
 }

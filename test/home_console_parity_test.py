@@ -114,6 +114,47 @@ for executable in sys.argv[2:]:
             try: Console._check_home(interrupted, 1, None)
             except BenchError: pass
             else: raise AssertionError((record["method"], "interrupted home accepted as successful"))
+            # Only auxiliary 7 with two zero words is independent of order.
+            zero = copy.deepcopy(record)
+            zero["prerequisites"]["offset_order"] = 1
+            Console._check_home(zero, 1, None)
+            for mutate in (lambda r: r["prerequisites"].update(auxiliary=6, offset_qualified=True, offset_order=1),
+                           lambda r: r.update(expected_position=1),
+                           lambda r: r.update(end_known=False),
+                           lambda r: r.update(end_position=1)):
+                broken = copy.deepcopy(record); mutate(broken)
+                try: Console._check_home(broken, 1, None)
+                except BenchError: pass
+                else: raise AssertionError((record["method"], "contradictory offset or coordinate accepted"))
+            if record["method"] != 35:
+                # Auxiliary 7 still needs order 0 to stage a nonzero offset.
+                moved = copy.deepcopy(record)
+                moved["prerequisites"].update(offset_qualified=True, offset_order=0)
+                moved["offset"] = -2000
+                moved["staging_words"][4:] = [65535, 63536]
+                Console._check_home(moved, 1, None)
+                moved["prerequisites"]["offset_order"] = 1
+                moved["staging_words"][4:] = [63536, 65535]
+                try: Console._check_home(moved, 1, None)
+                except BenchError: pass
+                else: raise AssertionError("order-1 nonzero home accepted")
+                # The same poll cannot report two different status words.
+                broken = copy.deepcopy(record)
+                assert broken["low_evidence"] == broken["activity_evidence"]
+                raw = bytearray.fromhex(broken["low_evidence"][2])
+                raw[6] = 0
+                raw[-2:] = wire_crc(raw[:-2]).to_bytes(2, "little")
+                broken["low_evidence"][2] = raw.hex()
+                try: Console._check_home(broken, 1, None)
+                except BenchError: pass
+                else: raise AssertionError("contradictory low and activity from one poll accepted")
+                # Split the witnesses into two steps with overlapping times.
+                broken["polls"] += 1
+                for field in ("activity_evidence", "completion_evidence", "last_observation", "zero_evidence"):
+                    broken[field][0] += 1
+                try: Console._check_home(broken, 1, None)
+                except BenchError: pass
+                else: raise AssertionError("out-of-order polls accepted")
         # JSON booleans/floats compare equal to Python integer method IDs.
         # Only an actual integer can identify the admitted native method.
         for method in (True, float(record["method"]), str(record["method"])):

@@ -247,6 +247,11 @@ def summarize(trials: list) -> dict:
 class Live:
     """Run state of one stop-inputs case: samples, views, trials, events."""
 
+    # Switch and limit runs share call() but construct their own case state.
+    # The first command assigns these immutable defaults on the instance.
+    stop_unconfirmed = False
+    action_unconfirmed = None
+
     def __init__(self, console, run, baseline, args, facts, timeout):
         self.console, self.run, self.baseline, self.args, self.facts = console, run, baseline, args, facts
         self.timeout = timeout
@@ -256,8 +261,6 @@ class Live:
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": OWNER}
         self.rng = random.Random(7)
         self.written = set()
-        self.stop_unconfirmed = False
-        self.action_unconfirmed = None
 
     def call(self, name, **kwargs):
         reply = records.trial_command(self, self.console.command, name,

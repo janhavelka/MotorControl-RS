@@ -1452,6 +1452,10 @@ arm home xN
 disarm ID
 ```
 
+`arm home x3` returns `home_staging_prompt_12` before TX. No function 11
+edge is armed. The input observer's HOMED flag records a stationary sample
+and cannot publish a reference. See [H10](reports/2026-12-21_ess_04.md#h10-and-ownership).
+
 Each call answers one synchronous reply: `command` `arm-position`,
 `arm-trigger`, `arm-inspect`, `arm-home`, `arm-segment`, `arm-velocity` or
 `disarm`; `result` `accepted` (arm, trigger), `done` (inspect, disarm) or the
@@ -1774,7 +1778,9 @@ home METHOD SEARCH RETURN RAMP zero|OFFSET [address]
   is supplied. Every implemented method accepts `offset` and can also state
   `soft-limits` with `reference`.
 - `caps` reports `limit_pair_writes` true, `limit_pair_word_order` 0 and
-  `home_offset` `order_0_method_35_auxiliary_6_moving_any_auxiliary`. Since
+  `home_offset` `order_0_method_35_auxiliary_6_moving_any_auxiliary`.
+  The legacy `unresolved` list still includes `nonzero_home_offset`.
+  Use the specific field and the order and auxiliary rules above. Since
   wired bench 13 it reports `segment_pulse_writes` true, `segment_pulse_claim`
   `order_0_non_negative` and `segment_arm` `pt_records_1_8_three_selectors`.
   Since wired bench 21 `segment_pulse_claim` is `order_0_signed` and
@@ -1824,6 +1830,8 @@ driver set soft-limit 1|0 [address]
   only limit terminals declared connected.
 - `caps` adds `soft_limit_enable` `home_35_or_switch_auxiliary_7_soft_limits_fact`
   (wired bench 12; `home_35_soft_limits_fact` before) and `limit_input_starts` `refused`.
+  The legacy `switch` label also covers moving index methods 33 and 34
+  with auxiliary 7 after reference publication.
 
 ## Verification and qualification
 

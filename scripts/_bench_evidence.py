@@ -1935,24 +1935,26 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
     p = item.get("prerequisites")
     # Wired bench 10: method 35 stages zero with auxiliary 7 and the stated
     # offset with 6 (offset facts). Wired bench 12: moving methods admit every
-    # choice 0-11; a nonzero offset needs the offset facts, and choices other
-    # than 7 decode the end coordinate in the active word order.
+    # choice 0-11. Only auxiliary 7 with zero offset is order independent.
     offset = item.get("offset", 0)
     require(isinstance(p, dict) and type(p.get("auxiliary")) is int and 0 <= p["auxiliary"] <= 11 and
             type(offset) is int and abs(offset) <= 0x0FFFFFFF, "offset or auxiliary is invalid")
-    order = p.get("offset_order", 0)
     auxiliary = p["auxiliary"]
+    if offset or auxiliary != 7:
+        require(uint(p.get("offset_order"), 0), "offset or auxiliary requires measured order 0")
+    if offset or (item["method"] == 35 and auxiliary == 6):
+        require(p.get("offset_qualified") is True, "offset lacks its facts")
     if item.get("method") == 35:
         require(auxiliary in (7, 6), "method 35 admits auxiliary 7 or 6 only")
-        require(auxiliary == 7 or (p.get("offset_qualified") is True and order in (0, 1)), "offset auxiliary lacks its facts")
         require(auxiliary != 7 or offset == 0, "auxiliary 7 stages only a zero offset with method 35")
-    else:
-        require(offset == 0 or (p.get("offset_qualified") is True and order in (0, 1)), "nonzero offset lacks its facts")
-        require(auxiliary == 7 or order in (0, 1), "auxiliary end coordinate lacks a word order")
     rule = ("offset", "zero", "negative", "observed", "observed", "observed")[auxiliary % 6]
     require("expected_known" not in item or item["expected_known"] is (rule != "observed"), "expected coordinate kind differs")
+    expected_position = offset if rule == "offset" else -offset if rule == "negative" else 0
+    if "expected_position" in item:
+        require(type(item["expected_position"]) is int and item["expected_position"] == expected_position,
+                "expected coordinate differs from the auxiliary rule")
     bits = offset & 0xFFFFFFFF
-    staged = [bits >> 16, bits & 0xFFFF] if order == 0 else [bits & 0xFFFF, bits >> 16]
+    staged = [bits >> 16, bits & 0xFFFF]
     require(isinstance(words, list) and len(words) == 6 and all(uint(w, 65535) for w in words) and
             words[0] == item["method"] and 5 <= words[1] <= 3000 and 5 <= words[2] <= 300 and
             30 <= words[3] <= 2000 and words[4:] == staged, "staging differs from the reviewed window and stated offset")
@@ -1972,15 +1974,15 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
             type(p.get("reference_semantics_qualified")) is bool,
             "immutable prerequisites are invalid")
     def end_words(raw_words):
-        """Decoded position of a two-word pair in the stated order (signed)."""
-        value = (raw_words[0] << 16 | raw_words[1]) if order == 0 else (raw_words[1] << 16 | raw_words[0])
+        """Signed order-0 position. The zero pair reads the same in either order."""
+        value = raw_words[0] << 16 | raw_words[1]
         return value - (1 << 32) if value & 0x80000000 else value
     def end_ok(raw_words):
         if rule == "zero":
             return raw_words == [0, 0]
         if rule == "observed":
             return True
-        return end_words(raw_words) == (offset if rule == "offset" else -offset)
+        return end_words(raw_words) == expected_position
     qualified = p.get("qualified_parameters")
     require(isinstance(qualified, list) and len(qualified) == 4 and all(type(v) is int for v in qualified) and
             qualified == words[:4], "method/rate/ramp differs from exact qualified configuration")
@@ -2125,7 +2127,9 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
         require(len(zero_raw) == 9 and checked("zero_evidence", zero_raw[:-2]) and zero_raw[:3] == bytes((item["address"], 3, 4)) and
                 item["raw_position_words"] == [int.from_bytes(zero_raw[3:5], "big"), int.from_bytes(zero_raw[5:7], "big")] and
                 end_ok(item["raw_position_words"]) and
-                (rule == "zero" or (item.get("end_known") is True and item.get("end_position") == end_words(item["raw_position_words"]))) and
+                (("end_known" not in item and "end_position" not in item and rule == "zero") or
+                 (item.get("end_known") is True and type(item.get("end_position")) is int and
+                  item["end_position"] == end_words(item["raw_position_words"]))) and
                 comp["delivered_us"] < evidence["zero_evidence"][0]["earliest_us"] and
                 item["started_us"] <= item["completion_observed_us"] <= comp["earliest_us"] and
                 evidence["zero_evidence"][0]["delivered_us"] == item["serviced_us"] and evidence["zero_evidence"][0]["latest_us"] <= item["deadline_us"], "zero/reference evidence is inconsistent")
@@ -2140,7 +2144,12 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
             require(item["running_observed"] and len(raw) == status_length and checked("activity_evidence", raw[:-2]) and raw[:3] == bytes((item["address"], 3, status_bytes)) and
                     raw[3:5] == b"\0\0" and not int.from_bytes(raw[5:7], "big") & 0xFFF8 and int.from_bytes(raw[5:7], "big") & 4 and inputs_permit(raw) and
                     2 <= activity["step"] < comp["step"] and evidence["trigger_evidence"][0]["delivered_us"] < activity["earliest_us"] and
-                    activity["delivered_us"] < comp["earliest_us"], "index search lacks new running evidence")
+                    activity["delivered_us"] < comp["earliest_us"], "moving home lacks new running evidence")
+            if low["step"] == activity["step"]:
+                require(low == activity, "one poll has contradictory low and running evidence")
+            else:
+                first, second = (low, activity) if low["step"] < activity["step"] else (activity, low)
+                require(first["delivered_us"] < second["earliest_us"], "home polls out of order")
         else:
             require(not item["running_observed"] and not evidence["activity_evidence"][0]["delivered_us"], "current-position origin claims motion")
         if item["ok"]:

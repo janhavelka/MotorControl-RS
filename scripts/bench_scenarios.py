@@ -2694,6 +2694,9 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
     addresses = list(records.FIXTURE['input_drives'])
     # Keep the current selection on a transport exception as well as a lost reply.
     run.hold_selection = True
+    action_trial = isinstance(live, (bench_stop.Live, bench_alarms.Live))
+    if action_trial and live.stop_unconfirmed:
+        raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
     failed = []
     for address in addresses:
         result = console.command('stop', stop_policy='fast', address=address, timeout_s=timeout)
@@ -2701,7 +2704,6 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
             failed.append(address)
     if failed:
         raise probe.BenchError('unconfirmed cleanup stop on %s; no restoration writes' % failed)
-    action_trial = isinstance(live, (bench_stop.Live, bench_alarms.Live))
     for address in addresses:
         if action_trial:
             records.enabled_idle(live, address, enable_if_released=True)
@@ -2817,9 +2819,6 @@ def _stop_inputs(console, args, record, run, baseline):
     finally:
         if console.synchronized:
             try:
-                if live.stop_unconfirmed:
-                    run.hold_selection = True
-                    raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)

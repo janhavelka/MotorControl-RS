@@ -606,7 +606,7 @@ def initial_outputs(g: dict, start: int) -> list:
     return [o for o, on in levels(g, start).items() if on]
 
 
-def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, budget, origin=True,
+def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, budget, origin=True, auxiliary=None,
                stop_during=None, soft_limits=False, foreign_limit=None, freeze_after=None):
     """One home of ``method`` from ``branch``, emulated switches, analysis inputs.
 
@@ -637,6 +637,9 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     home = live.checked("home-read", address=address)
     h = home["homing_parameters"]
     trial["auxiliary"] = h["raw_auxiliary"]
+    expected_auxiliary = live.args.auxiliary if auxiliary is None else auxiliary
+    if trial["auxiliary"] != expected_auxiliary:
+        raise probe.BenchError("home auxiliary changed before trial")
     if "home" not in live.snapshots:
         live.snapshots["home"] = {"operation_id": home["operation_id"], "address": address,
                                   "words": [h["raw_method"], h["raw_search_speed"], h["raw_return_speed"], h["raw_ramp_time"],
@@ -653,7 +656,8 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     live.checked("read-config", address=address)
     sw.renew()
     live.checked("read-state", address=address)
-    live.checked("home-read", address=address)
+    if live.checked("home-read", address=address)["homing_parameters"]["raw_auxiliary"] != trial["auxiliary"]:
+        raise probe.BenchError("home auxiliary changed before qualification")
     sw.renew()
     installed = live.call("home-qualification-install", host_args=(str(method), str(search), str(returning), str(ramp), *facts))
     if not installed.get("ok"):
@@ -705,6 +709,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, on_sample=lambda r: sw._add(r, "end"))
     trial["stopped"] = probe.drive_reported_stopped(st)
     trial["terminal"] = {k: terminal.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
+                                                     "running_observed", "interrupted_by_stop", "qualification_revoked",
                                                      "uncertain", "end_known", "end_position", "expected_position",
                                                      "expected_known", "polls", "raw_motion", "raw_inputs", "result")}
     return finish_trial(trial, sw)
@@ -793,7 +798,9 @@ def ensure_auxiliary(live, value):
     current = live.checked("home-read", address=live.address)["homing_parameters"]["raw_auxiliary"]
     if current != value:
         stop.write_setting(live, live.address, "homing.auxiliary", value)
-    return live.checked("home-read", address=live.address)["homing_parameters"]["raw_auxiliary"]
+    if live.checked("home-read", address=live.address)["homing_parameters"]["raw_auxiliary"] != value:
+        raise probe.BenchError("home auxiliary readback differs")
+    return value
 
 
 def auxiliary_result(trial: dict, choice: int) -> dict:
@@ -851,11 +858,13 @@ def run_cases(live, args, cases):
                         # Method 20 from before the window: the reference is the first origin ON; the
                         # levels are held after it so the offset motion of 0-5 creates no edge.
                         trial = run_branch(live, 20, "approaching", search=args.search, returning=args.return_speed,
-                                           offset=offset, budget=budget, freeze_after=("mosfet1", 1))
+                                           offset=offset, budget=budget, auxiliary=choice, freeze_after=("mosfet1", 1))
                         trial["auxiliary_result"] = auxiliary_result(trial, choice)
                         out["trials"].append(trial)
                         if trial.get("stop_path"):
                             raise probe.BenchError("stop path: %s" % trial["stop_path"])
+                        if not trial["auxiliary_result"]["home_ok"] or not trial.get("stopped"):
+                            raise probe.BenchError("auxiliary trial did not complete and stop")
                 continue
             if case["kind"] == "homed-output":
                 out["trials"].append(homed_output(live, args, budget))
@@ -938,7 +947,7 @@ def soft_limit_home(live, args, budget):
         raise probe.BenchError("H13 runs on drive %d (prompt 11 soft-limit helpers)" % records.FIXTURE["y0_owner"])
     out = {"method": 24, "branch": "approaching", "offset": 0, "setup": limits.soft_setup(live)}
     try:
-        trial = run_branch(live, 24, "approaching", search=args.search, returning=args.return_speed, budget=budget,
+        trial = run_branch(live, 24, "approaching", search=args.search, returning=args.return_speed, budget=budget, auxiliary=7,
                            soft_limits=True)
         out["home"] = trial
         if not (trial.get("terminal") or {}).get("ok"):
@@ -954,6 +963,17 @@ def soft_limit_home(live, args, budget):
     finally:
         out["restore"] = limits.soft_restore(live)
     return out
+
+
+def interrupted_search(trial):
+    """H7 needs both serial stops and the home owner's own interruption evidence."""
+    home = trial.get("terminal") or {}
+    normal = trial.get("serial_stop") or {}
+    return (not trial.get("stop_path") and normal.get("policy") == "normal" and normal.get("ok")
+            and normal.get("outcome") == trial.get("stop_fast") == "observed"
+            and (trial.get("outputs_off") or {}).get("off") and trial.get("stopped")
+            and home.get("running_observed") and home.get("interrupted_by_stop") and home.get("qualification_revoked")
+            and home.get("outcome") == "cancelled" and home.get("completion") == "not_observed")
 
 
 def case_verdicts(run, cid, detail, error):
@@ -1009,6 +1029,8 @@ def case_verdicts(run, cid, detail, error):
         return
     if case["kind"] in ("no-switch", "stop"):
         bad = [t for t in trials if (t.get("terminal") or {}).get("ok") or not t.get("stopped")]
+        if case["kind"] == "stop":
+            bad = bad or any(not interrupted_search(t) for t in trials)
         reason = "; ".join("%s %s: home %s, stopped %s, stop path %s" % (
             t["method"], t["branch"], (t.get("terminal") or {}).get("outcome"), t.get("stopped"), t.get("stop_path"))
             for t in trials)
@@ -1016,7 +1038,10 @@ def case_verdicts(run, cid, detail, error):
         return
     if case["kind"] == "auxiliary":
         results = [t.get("auxiliary_result") or {} for t in trials]
-        failed = [r for r in results if not r.get("home_ok")]
+        failed = out.get("error") or any(
+            not r.get("home_ok") or not t.get("stopped") or r.get("choice") != t.get("auxiliary")
+            or (r.get("rule") != "observed" and not r.get("documented"))
+            for t, r in zip(trials, results))
         differs = [r for r in results if r.get("home_ok") and not r.get("documented")]
         reason = "; ".join("aux %s offset %s: end %s (%s)%s" % (
             r.get("choice"), r.get("offset"), r.get("end"), r.get("rule"),

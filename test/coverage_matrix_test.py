@@ -387,11 +387,17 @@ class ReviewedImages(unittest.TestCase):
                 actions.update("stop-inputs " + c for c in ("pulse", "held", "R1s", "R2a", "R2b", "R2d"))
                 actions.update(f"{action} / {start}" for action in ("enable after release", "Err5 clear")
                                for start in ("home", "velocity"))
-                history = {"release": set(), "s02": set(), "s03": set()}
+                history = {"release": set(), "s02": set(), "s03": set(), "s04": set()}
                 for name, item in self.companion.items():
                     stage = name.partition("-")[0]
-                    history[stage if stage in ("s02", "s03") else "release"].add(item["case"])
-                self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions})
+                    history[stage if stage in history else "release"].add(item["case"])
+                self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions,
+                                           "s04": {"home 33 30 30 100 zero", "home restore SNAPSHOT_ID"}})
+                for name, verdict in (("eh", "PASS"), ("ah", "FAIL"), ("ah2", "PASS")):
+                    home = self.companion[f"s04-{name}-home"]
+                    restore = self.companion[f"s04-{name}-restore"]
+                    self.assertEqual((home["drive"], home["level"], home["verdict"]), (4, "drive-reported", verdict))
+                    self.assertEqual((restore["drive"], restore["level"], restore["verdict"]), (4, "read back", "PASS"))
                 for name, verdict in (("r2a", "FAIL"), ("r2ar", "FAIL"), ("ah", "FAIL"), ("ah2", "PASS"),
                                       ("o8", "INDETERMINATE"), ("o8r", "PASS")):
                     self.assertEqual(self.companion["s03-" + name]["verdict"], verdict)

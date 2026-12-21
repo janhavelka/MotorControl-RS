@@ -1455,9 +1455,11 @@
           "docs/reports/2026-11-16_hil_regression.md",
           "docs/reports/2026-11-19_wired_bench_07_stop_release_inputs.md",
           "docs/reports/2026-11-19_wired_bench_12_switch_homing.md",
-          "docs/reports/2026-12-01_standalone_05_homing.md"
+          "docs/reports/2026-12-01_standalone_05_homing.md",
+          "docs/reports/2026-12-15_existing_bench_leftovers.md",
+          "docs/reports/2026-12-21_ess_04.md"
         ],
-        "reason": "Methods 33, 34 and 35 and stop during a method 34 search on a free shaft; switch methods 1-14, 17 and 19-30 on drive 1 with host-driven switches (wired bench 12): every branch completed through the ordinary home route; representatives on drives 2 and 4. In standalone 05 both method 18 branches passed twice with the emulated positive limit through the ordinary route. Wired bench 07 S4 (19 November 2026, drive 4): a 200 ms stop input during the method 33 and 34 search stopped it; no home reported HOMED (cancelled when a fresh read showed the input, QUALIFICATION_REVOKED). A pulse missed by every read was not tested."
+        "reason": "Methods 33, 34 and 35 and stop during a method 34 search on a free shaft. Wired 12 exercised the branches of 1-14, 17 and 19-30 on drive 1 with simulated switches and representatives on 2 and 4. In standalone 05 both method 18 branches passed twice with the emulated positive limit. S4 on drive 4 saw the 200 ms input during methods 33 and 34 and revoked qualification. An unseen pulse is covered in simulation only. O7h measured five Y0 pulses without serial renewal on method 35. Arduino 1.2.0 on drive 4 completed two method 33 trials and interrupted one. All three parameter restores matched."
       },
       "reason": "Ordinary submitHome/copyHomeResult and home route consume install/inspect/revoke qualification, from the public API or the typed console routes in host_routes, bound to checked CONFIG/MOTION/IO/HOMING_PARAMETERS. Checked 0x0031/6 staging precedes a serial trigger. Completion needs HOMED low then high, RUNNING clear and a fresh position pair satisfying the stored auxiliary's end rule. Moving methods must also show RUNNING and HOMED low after the trigger. Only method 35 may use a fresh pre-start low. Publication requires reference qualification. Revoke cancels active work and preserves settled evidence. Sampled I/O cannot establish every physical edge or internal Z passage.",
       "choices": [

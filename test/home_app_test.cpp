@@ -107,11 +107,12 @@ void emitRetainedResult(uint32_t id) {
     std::fwrite(Serial.output.data(),1,Serial.output.size(),stdout);
 }
 void checkedBaseline(int method = 35, bool oldHomed = false, uint16_t polarity = 0,
-                     uint16_t firstFunction = 0, uint16_t inputs = 0, uint16_t secondFunction = 0) {
+                     uint16_t firstFunction = 0, uint16_t inputs = 0, uint16_t secondFunction = 0,
+                     uint16_t fourthFunction = 0) {
     writeResponseConfirmed = true; // Explicit simulated UART topology only.
     command("@90 read config\n"); const uint32_t config = app->latestOperationId;
     readReply(config,words({0,1000})); readReply(config,words({0,0,0}));
-    readReply(config,words({0,0,0})); readReply(config,words({polarity,firstFunction,secondFunction,0,0}));
+    readReply(config,words({0,0,0})); readReply(config,words({polarity,firstFunction,secondFunction,0,fourthFunction}));
     readReply(config,words({3,4000})); pump(64);
     assert(app->configuration.operationId == config && releaseOperation(config));
     command("@91 read state\n"); const uint32_t state = app->latestOperationId;
@@ -826,6 +827,36 @@ void queuedReadContradictionPreventsTrigger() {
         assert(result.stagingEvidence.txAccepted && result.setupExecution == ActionExecution::ACKNOWLEDGED);
         assert(!result.triggerEvidence.txAccepted && result.execution == ActionExecution::NOT_TRANSMITTED);
         assert(!app->coordinateReference.nativeKnown && sentCount() == 2);
+    }
+}
+void stopPulseBetweenHomePolls() {
+    for (int method : {33,34}) {
+        fresh(); command("@89 wiring x3 connected\n");
+        checkedBaseline(method,true,0,0,0,0,5);
+        assert(installHomeQualification(supplied(method)));
+        const auto id = admit(method);
+        reply(id); reply(id); reply(id,observed(4)); reply(id,observed(4));
+        // X3 stops the simulated search during the slow poll interval.
+        // No extra state read sees the 200 ms pulse. HOMED stays low.
+        const auto before = hardware.writes;
+        const auto start = hardware.time + 10000;
+        assert(start + 200000 < copiedHome(id).eligibleUs);
+        advanceHardware(start); serviceApplication();
+        advanceHardware(start + 200000); serviceApplication();
+        assert(hardware.writes == before);
+        serveUntilTerminal(id,observed(1));
+        const auto result = copiedHome(id);
+        assert(result.outcome == ActionOutcome::DEADLINE && result.uncertain && !result.qualificationRevoked);
+        assert(result.runningObserved && result.homedLowObserved && result.inputsObserved && !result.rawInputs);
+        assert(result.completion == ActionCompletion::NOT_OBSERVED && !result.zeroEvidence.length);
+        assert(!app->coordinateReference.nativeKnown && axisReserved(*app,1));
+        ActionRequest stop; stop.kind = ActionKind::STOP;
+        stop.stop.behavior = StopBehavior::CONFIGURED_DECELERATION;
+        uint32_t stopping = 0;
+        assert(startAction(app,82,1,stop,stopping) == Probe::Action::OK);
+        reply(stopping); reply(stopping,words(0,1));
+        assert(view(stopping).actionContext->outcome == ActionOutcome::OBSERVED && !axisReserved(*app,1));
+        assert(!app->coordinateReference.nativeKnown && copiedHome(id).outcome == result.outcome);
     }
 }
 void movingMethodsAndInsufficientObservations() {
@@ -1664,7 +1695,7 @@ int main(int argc, char** argv) {
     qualificationLifecycleAndBindings(); qualificationMappingAndLogicalInputs(); revocationAndCancellationConserveEvidence();
     qualificationConsoleInspection();
     homeStagingCancelsEarlierGenerationStateRead();
-    queuedReadContradictionPreventsTrigger(); movingMethodsAndInsufficientObservations();
+    queuedReadContradictionPreventsTrigger(); movingMethodsAndInsufficientObservations(); stopPulseBetweenHomePolls();
     unknownMotionCannotEstablishReference();
     parameterReadApplicationPath(); parameterReadQualificationAndHistory(); parameterReadConsoleFailureAndCapacity(); parameterReadHumanTerminal();
     settingsAndDelayedParameterReads();

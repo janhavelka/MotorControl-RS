@@ -9249,6 +9249,12 @@
   },
   "clear_alarm:alarm-clear#post-velocity": {
    "case": "Err5 clear / velocity"
+  },
+  "home_parameters:HomingMethod.METHOD_33#d4": {
+   "case": "home 33 30 30 100 zero"
+  },
+  "home_parameters_restore:HOMING_METHOD#d4": {
+   "case": "home restore SNAPSHOT_ID"
   }
  },
  "record_files": {

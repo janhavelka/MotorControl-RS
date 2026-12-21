@@ -1383,6 +1383,36 @@ class StopInputsPlanTest(unittest.TestCase):
         self.assertTrue(live.stop_unconfirmed)
         live.call.assert_called_once_with('stop', stop_policy='fast', address=4)
 
+    def test_switch_stop_loss_blocks_cleanup_writes(self):
+        live = scenarios.bench_sw.Live(Mock(), Mock(), {}, Mock(), {}, 5, 1)
+        live.console.command.return_value = dict(ok=False, execution='unknown')
+        with self.assertRaises(probe.BenchError):
+            live.call('stop', stop_policy='fast', address=1)
+        self.assertTrue(live.stop_unconfirmed)
+        with self.assertRaises(probe.BenchError):
+            scenarios._stop_restore(live.console, live, live.run, {}, 5, owner=1)
+        self.assertTrue(live.run.hold_selection)
+        self.assertEqual(live.console.command.call_count, 1)
+
+    def test_switch_abort_restores_pinned_home_before_selection_change(self):
+        live = scenarios.bench_sw.Live(Mock(), Mock(), {}, Mock(), {}, 5, 1)
+        snap = dict(operation_id=7, address=1, words=[35, 60, 30, 100, 0, 0])
+        live.snapshots['home'] = snap
+        live.console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+        live.call('stop', stop_policy='fast', address=1)
+        idle = dict(state_blocks=[dict(block=0, released=False, enabled=True)])
+        with patch.object(probe, 'observe_stopped', return_value=idle) as read, \
+                patch.object(scenarios.records, 'restore', side_effect=probe.BenchError('lost ACK')) as restore:
+            with self.assertRaisesRegex(probe.BenchError, 'lost ACK'):
+                scenarios._stop_restore(live.console, live, live.run, dict(steps=[
+                    dict(route='setter'), dict(route='snapshot', snapshot='home')]), 5, owner=1)
+            self.assertEqual([call.kwargs['address'] for call in read.call_args_list], [1, 2, 4])
+            self.assertTrue(all(call.kwargs['stable'] for call in read.call_args_list))
+            self.assertIs(restore.call_args.kwargs['snapshots']['home'], snap)
+            self.assertEqual(restore.call_args.args[1]['steps'][0]['snapshot'], 'home')
+            self.assertTrue(live.run.hold_selection)
+            self.assertFalse(any(c.args[0] == 'useaddr' for c in live.console.command.call_args_list))
+
     def test_action_restore_keeps_first_read_on_abort(self):
         live = scenarios.bench_stop.Live(Mock(), Mock(), {}, Mock(case='R2d'), {}, 5)
         original = [30, 100, 100, 60, 0, 5000]

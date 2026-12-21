@@ -11,6 +11,11 @@ dispatch. Callback availability controls help and capability reporting.
 
 ## Installed API roles
 
+The [homing review](reports/2026-12-21_ess_04.md) separates serial
+completion, restore readback and input observation. The input-start
+observer accepts function 11 samples. The owner refuses `arm home`
+before traffic. No trigger or reference credit follows from that refusal.
+
 [Cross-platform testing](archive/reports/ess_release_26_2026-10-05.md) qualifies the shared Arduino/native
 IDF S3 paths for read/state/control, loaded capture, finite relative motion,
 normal/fast stop and reversible lock-delay updates. Other entries retain their

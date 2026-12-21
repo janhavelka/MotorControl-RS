@@ -152,6 +152,9 @@ methods must show RUNNING and HOMED low after the trigger. Only method 35
 may use a fresh pre-start low. Missed transitions, stop, alarm, cancellation and uncertainty leave
 the new reference unavailable. Device homing, explicit device-position clear
 and host-origin setting remain separate actions.
+The [evidence by method](reports/2026-12-21_ess_04.md#what-establishes-a-reference)
+links each row to a trial or refusal. Only the sampled serial path can
+publish a reference here. Function 11 observation cannot establish renewal.
 
 Collision modes −1 through −4 appear only in the ESS appendix. Their direction,
 trajectory and negative wire encoding are not defined by the positive-method

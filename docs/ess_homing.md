@@ -89,9 +89,11 @@ shows the input active revokes the home qualification (`homeReadiness`), and
 the home ends `cancelled` with `QUALIFICATION_REVOKED` at once; that is how all
 six bench trials ended, because the harness read state throughout. A home's
 own poll that sees the input ends it `INPUT_REQUIRED`. A pulse entirely
-between polls without the extra harness read remains untested. Without
-renewed completion evidence, leave the reference unavailable and verify
-the stop separately.
+between polls without the extra harness read is invisible to the owner.
+In the [native simulation](reports/2026-12-21_ess_04.md) RUNNING cleared,
+HOMED stayed low and the home reached its deadline. No reference was
+published. Verify stop separately. Actual drive behavior across an
+unsampled pulse remains unmeasured.
 
 Wired bench 11: a home also needs the soft limits known disabled (`0x0018` read
 0 in a current configuration read); while bound or unknown it refuses before TX
@@ -340,6 +342,11 @@ Only method 35 can use a fresh HOMED-low admission baseline.
 The owner refuses `arm home` (input function 11) before TX. The input-start observer
 records HOMED at the first stationary completion sample after a change.
 That sample alone cannot prove a new HOMED transition or publish a reference.
+This also applies when position changes under a stale high or the bit clears
+later. A serial start cannot stand in for a terminal edge. A restore writes
+only the captured words. Neither route arms function 11. The owner lacks
+checked candidate staging and readback tied to one expiring trigger,
+renewal and disarm. See [H10](reports/2026-12-21_ess_04.md#h10-and-ownership).
 
 Only MOTION bits 0..6 have documented meanings (function manual physical p68).
 Unknown bits reject admission or fail a checked poll with `READINESS`; raw

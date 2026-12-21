@@ -27,11 +27,20 @@ Keep the 1000 ms wait. R2a failed twice with Y0 = 5. A short input pulse
 can drop Y0 while the move completes. The drive's internal delay, the
 observed position shifts and physical brake force remain unresolved.
 Other faults and restart-only recovery need separate qualification.
-Stage 04 should keep observation reads separate from home staging.
 The first accepted home bytes invalidate queued state reads.
 The host now compares both feedback words for stable position, including
 reads without known word order. The action cleanup and alarm checks passed
 offline. Check them on the next applicable live run.
+
+[Stage 04](reports/2026-12-21_ess_04.md) separates a missed stop pulse
+from a sampled interruption. Keep state reads clear of staging. Both native
+owners withheld the reference when the simulated stop left HOMED low.
+The release image has two completed method 33 searches on 4, one interrupted
+search and three exact restores. COM13 open failed before any new traffic.
+Repeat the baseline, checked stops and switch regression with the corrected
+stop and auxiliary checks. H10 needs a verified arm, one edge, renewal,
+independent stop and disarm. Collision encoding and mechanics, nonzero
+order-1 offsets and isolated writes remain unresolved.
 
 [Stage 02](reports/2026-12-20_ess_02.md) exercised signed normal and fast
 stops on 1. One zero followed by −10 failed cleanup. A separate verified
@@ -948,9 +957,9 @@ calibrated-torque measurement exists.
   [wired bench 07](reports/2026-11-19_wired_bench_07_stop_release_inputs.md)
   on drive 4 (and drives 1, 2, 4 for group moves): function 5 stops with the
   configured deceleration, 6 directly, 4 releases and outranks a serial enable.
-  Open from it, owned by this backlog: a home whose own polls miss a short stop
-  input polls to its deadline. Not exercised: 07 handed it to 12 and 12 to 20;
-  neither ran it (12's H7 used a serial stop). The switch methods ran in 12.
+  An entire stop pulse between home polls is covered in simulation only.
+  A timed drive trial without extra reads is open. S4 saw the pulse and
+  H7 used a serial stop. The switch methods ran in 12.
   Limit inputs 2/3 were measured in [wired bench 11](reports/2026-11-19_wired_bench_11_limits.md) on drive 4
   (V-01 answered: the power-up X1/X2 functions act with no I/O write since a
   power cycle) and group members 1, 2: a limit stops motion toward it, motion

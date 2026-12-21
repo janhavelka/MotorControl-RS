@@ -288,6 +288,25 @@ void testStopFaultTransportDeadline() {
       r.time(); assert(r.c.outcome == InputStartOutcome::DEADLINE && (r.c.missing & INPUT_START_MISSING_SOURCE_EDGE)); }
 }
 void testHomeAndVelocityEffects() {
+    // Function 11 observes the flag at first standstill. A stale high and
+    // a later clear cannot distinguish a renewed reference from a stop.
+    for (bool delayedClear : {false,true}) {
+        auto p = facts(11); p.baselineWords[1] = HOMED_WORD;
+        Run r(p);
+        r.sample(HOMED_WORD, 500); r.wait(40000); r.isolation();
+        r.sample(HOMED_WORD, 500, 0, true); r.on();
+        r.wait(40000); r.sample(HOMED_WORD, 0, 8);
+        const auto first = r.c.completedUs;
+        r.off();
+        for (unsigned i = 0; i < 45; ++i) {
+            r.wait(40000); r.sample(delayedClear ? STOPPED_WORD : HOMED_WORD, 0);
+        }
+        r.time();
+        const auto x = r.result();
+        assert(first && r.c.completedUs == first && !r.c.runningObserved && r.c.homedObserved);
+        assert(x.completion == InputStartCompletion::HOMED && !x.expectedKnown);
+        assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.execution == InputStartExecution::OBSERVED);
+    }
     { Run r(facts(11)); armToEdge(r); r.wait(40000); r.sample(RUNNING_WORD, 300);
       r.wait(40000); r.sample(HOMED_WORD, 0); r.off(); r.settle(0);
       const auto x = r.result();

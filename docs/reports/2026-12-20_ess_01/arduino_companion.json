@@ -9511,5 +9511,90 @@
   "level": "drive-reported",
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d-hold"
+ },
+ "s04-eh-home": {
+  "keys": [
+   "home_parameters:HomingMethod.METHOD_33#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "home 33 30 30 100 zero",
+  "level": "drive-reported",
+  "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_04_records.json#s04-eh-home"
+ },
+ "s04-eh-restore": {
+  "keys": [
+   "home_parameters_restore:HOMING_METHOD#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "home restore SNAPSHOT_ID",
+  "level": "read back",
+  "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_04_records.json#s04-eh-restore"
+ },
+ "s04-ah-home": {
+  "keys": [
+   "home_parameters:HomingMethod.METHOD_33#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "home 33 30 30 100 zero",
+  "level": "drive-reported",
+  "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+  "drive": 4,
+  "firmware": "0x0029",
+  "reason": "Interrupted before the first status poll. No renewed reference.",
+  "record": "docs/reports/2026-12-21_ess_04_records.json#s04-ah-home"
+ },
+ "s04-ah-restore": {
+  "keys": [
+   "home_parameters_restore:HOMING_METHOD#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "home restore SNAPSHOT_ID",
+  "level": "read back",
+  "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_04_records.json#s04-ah-restore"
+ },
+ "s04-ah2-home": {
+  "keys": [
+   "home_parameters:HomingMethod.METHOD_33#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "home 33 30 30 100 zero",
+  "level": "drive-reported",
+  "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_04_records.json#s04-ah2-home"
+ },
+ "s04-ah2-restore": {
+  "keys": [
+   "home_parameters_restore:HOMING_METHOD#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "home restore SNAPSHOT_ID",
+  "level": "read back",
+  "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_04_records.json#s04-ah2-restore"
  }
 }

@@ -2,6 +2,7 @@
 skipped windows, hold renewal, travel guard and the branch analysis (no port)."""
 import sys
 import unittest
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -283,6 +284,36 @@ class Moving(unittest.TestCase):
 
 
 class Analysis(unittest.TestCase):
+    def test_h7_needs_the_requested_stop_and_interruption(self):
+        terminal = dict(ok=False, outcome="cancelled", interrupted_by_stop=True, qualification_revoked=True,
+                        running_observed=True, completion="not_observed")
+        trial = dict(method=24, branch="approaching", stopped=True, terminal=terminal, outputs_off=dict(off=True),
+                     serial_stop=dict(policy="normal", ok=True, outcome="observed"), stop_fast="observed")
+        for change in ({}, dict(serial_stop=None), dict(stop_fast="unknown"), dict(outputs_off=dict(off=False)),
+                       dict(terminal=dict(terminal, interrupted_by_stop=False)),
+                       dict(terminal=dict(terminal, running_observed=False)), dict(stop_path="travel guard")):
+            run = Mock()
+            sw.case_verdicts(run, "H7", {"cases": {"H7": {"trials": [dict(trial, **change)]}}}, None)
+            self.assertEqual(run.verdict.call_args.args[2], "FAIL" if change else "PASS")
+
+    def test_wrong_auxiliary_readback_aborts_before_home(self):
+        live = Mock(address=1)
+        live.checked.return_value = {"homing_parameters": {"raw_auxiliary": 7}}
+        with patch.object(sw.stop, "write_setting") as write:
+            with self.assertRaises(sw.probe.BenchError):
+                sw.ensure_auxiliary(live, 6)
+            write.assert_called_once()
+
+    def test_auxiliary_verdict_needs_a_complete_matching_trial(self):
+        trial = dict(auxiliary=6, stopped=True, offset=-2000, terminal=dict(ok=True, end_known=True, end_position=-2000))
+        for choice, end, error, expected in ((6, -2000, None, "PASS"), (6, 0, None, "FAIL"),
+                                              (6, -2000, "aborted", "FAIL"), (9, 123, None, "FAIL")):
+            trial["terminal"]["end_position"] = end
+            trial["auxiliary_result"] = sw.auxiliary_result(trial, choice)
+            run = Mock()
+            sw.case_verdicts(run, "H9", {"cases": {"H9": {"trials": [trial], "error": error}}}, error)
+            self.assertEqual(run.verdict.call_args.args[2], expected)
+
     @staticmethod
     def samples(points):
         return [{"track": x, "frame": 0, "windows": {"feedback": [t, t + 20000]}} for x, t in points]

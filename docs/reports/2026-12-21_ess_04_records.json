@@ -1,0 +1,105 @@
+{
+ "s04-eh-home": {
+  "source": "build/bench/2026-12-21_wb16_ess03_eh/console.log",
+  "observed": "Home 8158 staged [33, 30, 30, 100, 0, 0]. Trigger ACK by 389889136993 us. RUNNING and HOMED low by 389889180093 us. Stopped HOMED by 389891300174 us after 6 polls. Zero pair 04030400000000AF33 by 389891822990 us.",
+  "result": {
+   "keys": [
+    "home_parameters:HomingMethod.METHOD_33#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "home 33 30 30 100 zero",
+   "level": "drive-reported",
+   "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s04-eh-restore": {
+  "source": "build/bench/2026-12-21_wb16_ess03_eh/console.log",
+  "observed": "Read 8154 pinned [24, 120, 60, 100, 0, 0]. Read 8240 saw method 33. Restore 8243 TX 0410003100060C00180078003C006400000000E2F6, 0403003100069452. RX 0410003100061191, 04030C00180078003C006400000000A71A. Read 8245 matched the original six words.",
+  "result": {
+   "keys": [
+    "home_parameters_restore:HOMING_METHOD#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "home restore SNAPSHOT_ID",
+   "level": "read back",
+   "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s04-ah-home": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah/console.log",
+  "observed": "Home 8571 staged [33, 30, 30, 100, 0, 0]. Trigger ACK by 389985277341 us. Cancelled with interrupted_by_stop and no poll or position check.",
+  "result": {
+   "keys": [
+    "home_parameters:HomingMethod.METHOD_33#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "home 33 30 30 100 zero",
+   "level": "drive-reported",
+   "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+   "drive": 4,
+   "firmware": "0x0029",
+   "reason": "Interrupted before the first status poll. No renewed reference."
+  }
+ },
+ "s04-ah-restore": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah/console.log",
+  "observed": "Read 8567 pinned [24, 120, 60, 100, 0, 0]. Read 8577 saw method 33. Restore 8580 TX 0410003100060C00180078003C006400000000E2F6, 0403003100069452. RX 0410003100061191, 04030C00180078003C006400000000A71A. Read 8582 matched the original six words.",
+  "result": {
+   "keys": [
+    "home_parameters_restore:HOMING_METHOD#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "home restore SNAPSHOT_ID",
+   "level": "read back",
+   "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s04-ah2-home": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah2/console.log",
+  "observed": "Home 8876 staged [33, 30, 30, 100, 0, 0]. Trigger ACK by 390139760107 us. RUNNING and HOMED low by 390139792463 us. Stopped HOMED by 390141388801 us after 5 polls. Zero pair 04030400000000AF33 by 390141904900 us.",
+  "result": {
+   "keys": [
+    "home_parameters:HomingMethod.METHOD_33#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "home 33 30 30 100 zero",
+   "level": "drive-reported",
+   "step": "Drive 4 auxiliary 0. Check RUNNING and HOMED low after the trigger, stopped HOMED and zero feedback",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s04-ah2-restore": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah2/console.log",
+  "observed": "Read 8872 pinned [24, 120, 60, 100, 0, 0]. Read 8943 saw method 33. Restore 8946 TX 0410003100060C00180078003C006400000000E2F6, 0403003100069452. RX 0410003100061191, 04030C00180078003C006400000000A71A. Read 8948 matched the original six words.",
+  "result": {
+   "keys": [
+    "home_parameters_restore:HOMING_METHOD#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "home restore SNAPSHOT_ID",
+   "level": "read back",
+   "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ }
+}
