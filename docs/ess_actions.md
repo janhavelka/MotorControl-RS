@@ -52,6 +52,12 @@ refused by an input. The implementation changes no input function,
 polarity, ramp or persistent setting. Device position clear is an explicit
 coordinate change, separate from these other actions and host origin updates.
 
+For Y0 function 5, distinguish the [brake signal](ess_io.md) from RELEASED.
+In the [drive 4 comparison](reports/2026-12-21_ess_03.md), Y0 went inactive
+within 5 ms of the release reply end. The first matching RELEASED observation
+came about 1.28 s after ACK closure. With Y0 restored to 0 it came at the
+first poll, about 61 ms. Neither observation establishes brake force.
+
 The original function manual physical pages 25–26 and 70–71 establish these
 commands. The stop page has inconsistent copied table descriptions; its prose,
 wire examples, graph and register appendix agree on the two stop values.
@@ -95,6 +101,15 @@ The wait is host policy. Two measurements use different timing points.
   581 ms respectively. The earliest observed starts were at 676 and 680 ms.
   When already enabled, both drives started at every tested delay, down to
   368 and 369 ms respectively. These trials did not measure home or velocity.
+
+[Stage 03](reports/2026-12-21_ess_03.md) measured serial starts on drive 4
+with the 1000 ms policy. After release and enable, the home 33 and finite
+velocity trigger ACKs came 1097 and 1093 ms after the enable ACK. After
+clearing alarm 5, they came 2028 and 2066 ms after the clear ACK, including
+restoration and fresh checks. All four showed RUNNING and completed.
+These are observed successes. No lower bound was established. Check idle
+and position again after re-enable. The reported position shifted by nine
+increments in one enable trial and one alarm-clear trial.
 
 The App keeps one fixed slot for each unicast address 1..247 on its bus. Each
 slot retains the original target/binding, host tuple/generation, operation ID,
@@ -280,8 +295,13 @@ replacement order applies within each pool; exhausted capacity returns
 `results_full` without changing earlier work. Ordinary stop admission and result
 JSON carry `replaced_operation_id` (zero when none) and `stop_escalation`.
 
-Stop does not require a prior probe of the selected axis, so a controller reset cannot
-block it. Another address still needs checked knowledge of that target.
+Under [D21](reports/2026-12-14_d21_named_refusals_bench.md), an ordinary stop
+can target the selected axis, a declared group member or a listed address
+in the applied board table before first contact. The Arduino and ESP-IDF
+entries both pass the fixture table to the shared owner. An unconfigured
+address still needs checked target evidence. This exception grants no other
+action. Require the stop's own checked completion and separate stable
+feedback even on the first transaction after restart.
 
 A transport fault can hold an ordinary never-transmitted stop. This covers
 a stop submitted while recovery is needed, a stop queued when an in-flight transaction
@@ -505,6 +525,10 @@ covers software tests and refusals before TX. Later trials checked the drive cou
   on image U (`3b4fb17`) ran `g2` at zero, so it showed no change. A second
   attempt was refused while drive 1 was selected. With drive 4 selected,
   `g2p_b` recorded 3961 to 0 and qualification revoked.
+- [Stage 03](reports/2026-12-21_ess_03.md) on Arduino 1.2.0 (`8320447`)
+  recorded drive 4 pair [0,37758] to [0,0]. The installed qualification was
+  invalid before explicit revoke. The separate native tests check both
+  origins, dependent limits, generation exhaustion and stored-start refusal.
 
 The counter readings establish neither a machine origin nor shaft position.
 

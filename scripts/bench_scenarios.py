@@ -2514,7 +2514,11 @@ def _outputs(console, args, record, run, baseline):
             own = [r for r in detail['analysis']['rows'] if r['label'].startswith('setup io.') or r['label'] == 'restoration']
             function_edges = [e for r in own for e in r['edges']]
             stimulus_edges = [e for e in edges if e not in function_edges]
-            detail['events'] = bench_out.pair_events(stimulus_edges, bench_out.transitions(live.samples, key), on)
+            found = bench_out.transitions(live.samples, key)
+            if live.case['kind'] == 'brake':
+                detail['events'] = bench_out.brake_events(detail['analysis']['rows'], stimulus_edges, found)
+            else:
+                detail['events'] = bench_out.pair_events(stimulus_edges, found, on)
             detail['events']['function_write_edges'] = function_edges
         run.folder.write_json('outputs.json', detail)
         run.folder.write_json('traffic.json', live.traffic)
@@ -2559,7 +2563,10 @@ def _outputs_verdicts(run, live, cid, detail, error):
         events = detail.get('events') or {}
         unpaired = len(events.get('unpaired_edges', [])) + len(events.get('unpaired_transitions', []))
         measured = analysis['summary']['drive_unmeasured'] == 0
-        if kind in ('arrival', 'homing'):
+        if kind == 'brake' and (error or not events.get('cycles_complete') or
+                                len(events['pairs']) != 2 * live.args.repetitions):
+            run.verdict(cid, 'drive-reported', 'indeterminate', stopped or 'incomplete brake cycles', evidence)
+        elif kind in ('arrival', 'homing'):
             verdict = 'PASS' if events.get('pairs') and not unpaired and not error else 'indeterminate'
             run.verdict(cid, 'controller-timestamped', verdict,
                         '%d edges, %d paired, %d unpaired edges, %d unpaired transitions' % (

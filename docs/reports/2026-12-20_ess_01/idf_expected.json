@@ -12936,6 +12936,70 @@
    "level": "read back",
    "gate": "G2",
    "exclusion": "Need same-window pinned restore and two-word readback"
+  },
+  "clear_position:AUXILIARY_COMMAND#d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4"
+  },
+  "clear_position:AuxiliaryCommand.CLEAR_POSITION#d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4"
+  },
+  "clear_position:position-clear#d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4"
+  },
+  "clear_position:position-clear#ack-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "acknowledged",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check the 002D = 0031 echo"
+  },
+  "clear_position:position-clear#qualification-expiry-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Inspect installed qualification before and after transmission"
+  },
+  "clear_alarm:alarm-clear#no-alarm": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "empty",
+   "step": "Check zero alarm and clear bit before and after command"
+  },
+  "clear_alarm:alarm-clear#post-home": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "Err5 clear / home",
+   "step": "Observe trigger, RUNNING and terminal for home after clearing Err5"
+  },
+  "clear_alarm:alarm-clear#post-velocity": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "Err5 clear / velocity",
+   "step": "Observe trigger, RUNNING and terminal for velocity after clearing Err5"
   }
  }
 }

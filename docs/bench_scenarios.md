@@ -325,7 +325,7 @@ retired experiment cases O10 and O11 before opening the port.
 | O6 | Y0 = 4; moves, a `stop fast` short of target, `position-clear` | Set/clear events against `0x0007` bit 0 |
 | O7 | `home auxiliary 7`, Y0 = 3; `home 35` only when HOMED is clear, then repetitions of a ±200 move and `home 33` | Set/clear events against bit 1; the homing words are restored by `home restore` from the pre-run read |
 | O7h | Y0 = 3, auxiliary 7. After a ±200-step move, verify stationary and HOMED away from zero, then request `home 35` | Measure one Y0 off/on pulse through `aux1`. Independently check HOMED, zero position, standstill and no alarm. The pulse alone cannot prove renewal of the HOMED bit. |
-| O8 | Y0 = 5; one setup release/enable cycle, then `motor-release`/`enable` with 1 s waits | Edges against the action writes and bit 4 |
+| O8 | Y0 = 5; one setup release/enable cycle, then `motor-release`/`enable` with 1 s waits | Numbered cycles each require a matching edge and bit 4 transition. Keep the setup pairs and unmatched transitions in `events.setup`. See [stage 03](reports/2026-12-21_ess_03.md). |
 | O9 | Threshold 1 by the CONFIGURE route, Y0 = 1; 2000-step move (alarm 5), 2 s wait, `recover` when required, `stop fast`, `alarm-clear` | Edge inside the no-reply interval; OFF edge at `alarm-clear`; never resends the move |
 
 Every run reads I/O and state and writes Y0 through the ordinary route with the

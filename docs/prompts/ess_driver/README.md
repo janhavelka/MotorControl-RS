@@ -40,7 +40,7 @@ dated report link and remaining limits as each stage runs.
 | --- | --- | --- |
 | 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
-| 03 | Pending | Timing, action outcomes and counter clear |
+| 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
 | 04 | Pending | Mode, offset and start coverage |
 | 05 | Pending | Effect and precedence by terminal |
 | 06 | Pending | PT record and trigger evidence |

@@ -224,7 +224,12 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
-[Stage 02](reports/2026-12-20_ess_02.md) updates the same inputs to
+[Stage 03](reports/2026-12-21_ess_03.md) brings both plans to 1,693 keys.
+The new drive 4 clear records separate wire acknowledgement, counter
+readback and qualification expiry. Alarm-free clear, home and velocity
+after Err5 have separate entries. Only Arduino has new bench evidence.
+
+[Stage 02](reports/2026-12-20_ess_02.md) updated the same inputs to
 1,685 keys per image. It separates signed endpoints, dynamic stops,
 interrupt frame counts, arrival edges and pair-only restoration.
 Only Arduino has new trials. Keep the original stage 01 counts as history.

@@ -308,6 +308,25 @@ def pair_events(edges: list, found: list, on_value: int, limit_us: int = 1000000
             'clear_bracket_start_us': stats([p['relative_us'][0] for p in pairs if p.get('event') == 'clear'])}
 
 
+def brake_events(rows: list, edges: list, found: list) -> dict:
+    """Keep the initial release/enable separate from the numbered O8 cycles."""
+    cycles = [r for r in rows if r['expected'] is not None]
+    start = cycles[0]['start_us'] if cycles else 0
+    events = pair_events([e for e in edges if e['at_us'] >= start],
+                         [t for t in found if t['latest_us'] >= start], 0)
+    events['setup'] = pair_events([e for e in edges if e['at_us'] < start],
+                                  [t for t in found if t['latest_us'] < start], 0)
+    # The old sample can precede this action. The first changed sample and
+    # edge must both belong to it, even when adjacent brackets overlap.
+    events['cycles_complete'] = bool(cycles) and len(cycles) % 2 == 0 and (
+        len(events['pairs']) == len(cycles) and not events['unpaired_transitions'] and
+        all(row['status'] == 'PASS' and pair['transition'] is not None and
+            row['start_us'] <= pair['edge_us'] < row['end_us'] and
+            row['start_us'] <= pair['transition']['latest_us'] < row['end_us']
+            for row, pair in zip(cycles, events['pairs'])))
+    return events
+
+
 def split_rows(rows: list, end_us: int) -> list:
     """Close each row at the next row's start (the last at ``end_us``)."""
     ordered = sorted(rows, key=lambda r: r['start_us'])
@@ -752,6 +771,7 @@ def run_brake(live):
         live.rows.append({'label': label, 'start_us': reply['started_us'], 'expect': None})
     time.sleep(1.0)
     for index in range(live.args.repetitions):
+        live.checked('read-state', address=OWNER)  # Bound the pre-release state after the wait.
         release = live.checked('motor-release', address=OWNER)
         for _ in range(3):
             live.state()

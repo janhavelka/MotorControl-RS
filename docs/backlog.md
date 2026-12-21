@@ -21,6 +21,15 @@ Stages 02 and 11 own repeated stop evidence and group freshness. Stage 04
 owns collision methods and offset forms, 08 earlier collision access and
 09 the seven raw switch bits. No hardware status changed with the audit.
 
+[Stage 03](reports/2026-12-21_ess_03.md) verified drive 4 counter clear,
+qualification expiry and successful starts after enable and Err5 clear.
+Keep the 1000 ms wait. R2a failed twice with Y0 = 5. A short input pulse
+can drop Y0 while the move completes. The drive's internal delay, the
+observed position shifts and physical brake force remain unresolved.
+Other faults and restart-only recovery need separate qualification.
+Stage 04 should keep observation reads separate from home staging.
+The first accepted home bytes invalidate queued state reads.
+
 [Stage 02](reports/2026-12-20_ess_02.md) exercised signed normal and fast
 stops on 1. One zero followed by −10 failed cleanup. A separate verified
 restore and a bounded consecutive-sample check followed. Keep the failed

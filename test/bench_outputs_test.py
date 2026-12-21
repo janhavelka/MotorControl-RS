@@ -69,6 +69,26 @@ class SampleTest(unittest.TestCase):
 
 
 class AnalyseTest(unittest.TestCase):
+    def test_brake_setup_does_not_supply_or_consume_measured_edges(self):
+        # Assigning Y0 while enabled left the signal off until the setup enable.
+        rows = [dict(start_us=t, end_us=t+100000, expected=expected, status=status)
+                for t, expected, status in [(0, None, "recorded"), (100000, None, "recorded"),
+                                            (200000, 1, "PASS"), (300000, 1, "PASS")]]
+        edges = [dict(at_us=t, active=value) for t, value in
+                 [(155000, False), (205000, True), (355000, False)]]
+        samples = [outputs.state_sample(state_reply(i, t, motion=m)) for i, (t, m) in
+                   enumerate([(0, 0), (60000, 16), (120000, 0), (250000, 16), (320000, 0)])]
+        found = outputs.transitions(samples, ("motion", outputs.RELEASED))
+        events = outputs.brake_events(rows, edges, found)
+        self.assertTrue(events["cycles_complete"])
+        self.assertEqual(len(events["setup"]["unpaired_transitions"]), 1)
+        self.assertEqual(len(events["pairs"]), 2)
+        for incomplete in (edges[:-1], edges[::2], edges + [edges[-1]]):
+            self.assertFalse(outputs.brake_events(rows, incomplete, found)["cycles_complete"])
+        self.assertFalse(outputs.brake_events(rows, edges, found[:-1])["cycles_complete"])
+        rows[-1]["status"] = "indeterminate"
+        self.assertFalse(outputs.brake_events(rows, edges, found)["cycles_complete"])
+
     def setUp(self):
         self.traffic = [tx(1, 1, 100000, CUSTOM_ON), rx(2, 1, 103000), tx(3, 2, 300000, CUSTOM_OFF), rx(4, 2, 303000)]
         self.writes = outputs.wire_writes(self.traffic)

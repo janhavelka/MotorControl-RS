@@ -1,0 +1,690 @@
+{
+ "s03-zero": {
+  "source": "build/bench/2026-12-21_wb03_ess03_clear/summary.json",
+  "observed": "State 7070 [0,37758]. Qualified 7071 observed 04030400000000AF33 from 000A/2. Confirmed by 7075 [0,0]. No machine origin.",
+  "result": {
+   "keys": [
+    "clear_position:AUXILIARY_COMMAND#d4",
+    "clear_position:AuxiliaryCommand.CLEAR_POSITION#d4",
+    "clear_position:position-clear#d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-zero-ack": {
+  "source": "build/bench/2026-12-21_wb03_ess03_clear/summary.json",
+  "observed": "7071 confirmed FC06 0406002D0031D842. Closure upper 373605262038 us.",
+  "result": {
+   "keys": [
+    "clear_position:position-clear#ack-d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "qualified clear",
+   "step": "Check the 002D = 0031 echo",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-expired": {
+  "source": "build/bench/2026-12-21_wb03_ess03_clear/console.log",
+  "observed": "Installed @55. Configuration 167, binding 104, valid @56, invalid @63 before revoke @64. Native tests cover host reference and generation.",
+  "result": {
+   "keys": [
+    "clear_position:position-clear#qualification-expiry-d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "qualified clear",
+   "step": "Inspect installed qualification before and after transmission",
+   "drive": 4,
+   "level": "local",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-empty": {
+  "source": "build/bench/2026-12-21_wb16_ess03_empty/summary.json",
+  "observed": "8008 alarm and motion 0 before and after. Observed one poll. No transition claimed.",
+  "result": {
+   "keys": [
+    "clear_alarm:alarm-clear#no-alarm"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "empty",
+   "step": "Check zero alarm and clear bit before and after command",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-eh-position": {
+  "source": "build/bench/2026-12-21_wb16_ess03_eh/summary.json",
+  "observed": "Operation 8147 motion 16 to 0. Position 3186 before enable, 3177 at renewed idle. Fresh starting position 3177.",
+  "result": {
+   "keys": [
+    "release:motor-release#position-after-enable"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "enable after release",
+   "step": "Compare pre-enable position to fresh idle position",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-eh-wait": {
+  "source": "build/bench/2026-12-21_wb16_ess03_eh/summary.json",
+  "observed": "Operation 8147 motion 16 to 0. Position 3186 before enable, 3177 at renewed idle. Fresh starting position 3177. Enable ACK upper 389888039862, enabled +23255 us. Start ACK +1097131 us.",
+  "result": {
+   "keys": [
+    "release:motor-release#enable-wait"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "enable after release",
+   "step": "Observe enabled state before the start and record the time from accepted traffic",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-eh": {
+  "source": "build/bench/2026-12-21_wb16_ess03_eh/summary.json",
+  "observed": "Action 8147 ACK upper 389888039862 us. Snapshot 8154. home 8158 trigger ACK +1097131 us. RUNNING observed. Terminal observed. Stop 8236 observed. Position 3177 to 0. Parameter words restored.",
+  "result": {
+   "keys": [
+    "enable:enable#post-home"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "enable after release / home",
+   "step": "Observe trigger, RUNNING and terminal for home after re-enable",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-ev-position": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ev/summary.json",
+  "observed": "Operation 8051 motion 16 to 0. Position 2697 before enable, 2697 at renewed idle. Fresh starting position 2697.",
+  "result": {
+   "keys": [
+    "release:motor-release#position-after-enable"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "enable after release",
+   "step": "Compare pre-enable position to fresh idle position",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-ev-wait": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ev/summary.json",
+  "observed": "Operation 8051 motion 16 to 0. Position 2697 before enable, 2697 at renewed idle. Fresh starting position 2697. Enable ACK upper 389878752823, enabled +21268 us. Start ACK +1093408 us.",
+  "result": {
+   "keys": [
+    "release:motor-release#enable-wait"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "enable after release",
+   "step": "Observe enabled state before the start and record the time from accepted traffic",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-ev": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ev/summary.json",
+  "observed": "Action 8051 ACK upper 389878752823 us. Snapshot 8058. velocity 8062 trigger ACK +1093408 us. RUNNING observed. Terminal observed. Stop 8095 observed. Position 2697 to 3186. Parameter words restored.",
+  "result": {
+   "keys": [
+    "enable:enable#post-velocity"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "enable after release / velocity",
+   "step": "Observe trigger, RUNNING and terminal for velocity after re-enable",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-ah-clear": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah/summary.json",
+  "observed": "Latching move 8534, ACK upper 389980241130 us. Silent first poll failed +229853 us. Recovery, alarm 5 motion 24, observed stop 8537, two matching idle positions 490. Clear 8540 ACK upper 389983218945, alarm and motion zero +22137 us. Threshold and profile restored.",
+  "result": {
+   "keys": [
+    "clear_alarm:AUXILIARY_COMMAND",
+    "clear_alarm:AuxiliaryCommand.CLEAR_ALARM",
+    "clear_alarm:alarm-clear",
+    "read_state:MotionStatusBit.ALARM",
+    "read_state:AlarmCode.POSITION_TOLERANCE",
+    "release:motor-release#alarm5-silence"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-ah": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah/console.log",
+  "observed": "Action 8540 ACK upper 389983218945 us. Snapshot 8567. home 8571 trigger ACK +2058396 us. No RUNNING sample. Terminal cancelled. Stop 8573 observed. Position 481 to 481. Parameter words restored.",
+  "result": {
+   "keys": [
+    "clear_alarm:alarm-clear#post-home"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "Err5 clear / home",
+   "step": "Observe trigger, RUNNING and terminal for home after clearing Err5",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Diagnostic read 8572 cancelled before TX. Harness interrupted home. No completion credit."
+  }
+ },
+ "s03-ah2-clear": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah2/summary.json",
+  "observed": "Latching move 8839, ACK upper 390134765097 us. Silent first poll failed +228736 us. Recovery, alarm 5 motion 24, observed stop 8842, two matching idle positions 481. Clear 8845 ACK upper 390137731967, alarm and motion zero +23093 us. Threshold and profile restored.",
+  "result": {
+   "keys": [
+    "clear_alarm:AUXILIARY_COMMAND",
+    "clear_alarm:AuxiliaryCommand.CLEAR_ALARM",
+    "clear_alarm:alarm-clear",
+    "read_state:MotionStatusBit.ALARM",
+    "read_state:AlarmCode.POSITION_TOLERANCE",
+    "release:motor-release#alarm5-silence"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-ah2": {
+  "source": "build/bench/2026-12-21_wb16_ess03_ah2/summary.json",
+  "observed": "Action 8845 ACK upper 390137731967 us. Snapshot 8872. home 8876 trigger ACK +2028140 us. RUNNING observed. Terminal observed. Stop 8939 observed. Position 481 to 0. Parameter words restored.",
+  "result": {
+   "keys": [
+    "clear_alarm:alarm-clear#post-home"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "Err5 clear / home",
+   "step": "Observe trigger, RUNNING and terminal for home after clearing Err5",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-av2-clear": {
+  "source": "build/bench/2026-12-21_wb16_ess03_av2/summary.json",
+  "observed": "Latching move 8393, ACK upper 389965241101 us. Silent first poll failed +229803 us. Recovery, alarm 5 motion 24, observed stop 8396, two matching idle positions 0. Clear 8399 ACK upper 389968221825, alarm and motion zero +23408 us. Threshold and profile restored.",
+  "result": {
+   "keys": [
+    "clear_alarm:AUXILIARY_COMMAND",
+    "clear_alarm:AuxiliaryCommand.CLEAR_ALARM",
+    "clear_alarm:alarm-clear",
+    "read_state:MotionStatusBit.ALARM",
+    "read_state:AlarmCode.POSITION_TOLERANCE",
+    "release:motor-release#alarm5-silence"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-av2": {
+  "source": "build/bench/2026-12-21_wb16_ess03_av2/summary.json",
+  "observed": "Action 8399 ACK upper 389968221825 us. Snapshot 8426. velocity 8430 trigger ACK +2066155 us. RUNNING observed. Terminal observed. Stop 8465 observed. Position 0 to 490. Parameter words restored.",
+  "result": {
+   "keys": [
+    "clear_alarm:alarm-clear#post-velocity"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "Err5 clear / velocity",
+   "step": "Observe trigger, RUNNING and terminal for velocity after clearing Err5",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-release-ack": {
+  "source": "build/bench/2026-12-21_wb03_ess03_control/summary.json",
+  "observed": "7034 confirmed 0406002D0011D99A. Y0 0, alarm 0, motion 17.",
+  "result": {
+   "keys": [
+    "release:motor-release#ack-d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "actions",
+   "step": "release echo",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-enable-ack": {
+  "source": "build/bench/2026-12-21_wb03_ess03_control/summary.json",
+  "observed": "7036 confirmed 0406002D0012999B. Y0 0, alarm 0, motion 1.",
+  "result": {
+   "keys": [
+    "enable:enable#ack-d4"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "actions",
+   "step": "enable echo",
+   "drive": 4,
+   "level": "acknowledged",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-control": {
+  "source": "build/bench/2026-12-21_wb03_ess03_control/summary.json",
+  "observed": "Y0 restored to 0. Lock delay 200 unchanged. RELEASED at poll 1 +61288 us from release ACK upper, enabled +23236 us. Counter 37758.",
+  "result": {
+   "keys": [
+    "release:motor-release#brake-vs-lock-delay"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "O8 and control",
+   "step": "Compare release wait with and without Y0 5 at fixed 0107",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-o8-read": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8/outputs.json",
+  "observed": "Y0 5 polarity 0. Release, enable twice. Inverted aux1 edge intervals from RX end in us [[2404, 2516], [205060, 205172], [3525, 3629], [204712, 204816]]. Setup release lacked edge. Y0 restored to 0.",
+  "result": {
+   "keys": [
+    "io_settings_write:OutputFunction.BRAKE"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "outputs O8",
+   "step": "Read back Y0 5 at polarity zero and restore 0",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-o8-edge": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8/outputs.json",
+  "observed": "Y0 5 polarity 0. Release, enable twice. Inverted aux1 edge intervals from RX end in us [[2404, 2516], [205060, 205172], [3525, 3629], [204712, 204816]]. Setup release lacked edge. Y0 restored to 0.",
+  "result": {
+   "keys": [
+    "io_settings_write:OutputFunction.BRAKE#effect-y0"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "outputs O8",
+   "step": "Time inverted aux1 edges in measured release and enable cycles",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-o8": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8/outputs.json",
+  "observed": "Y0 5 polarity 0. Release, enable twice. Inverted aux1 edge intervals from RX end in us [[2404, 2516], [205060, 205172], [3525, 3629], [204712, 204816]]. Setup release lacked edge. Y0 restored to 0.",
+  "result": {
+   "keys": [
+    "release:motor-release#O8"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "INDETERMINATE",
+   "case": "outputs O8",
+   "step": "Pair checked RELEASED transitions with the numbered brake cycles",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Setup 6976 to 6978 unpaired in original check."
+  }
+ },
+ "s03-o8r-read": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8r/outputs.json",
+  "observed": "Y0 5 polarity 0. Release, enable twice. Inverted aux1 edge intervals from RX end in us [[4062, 4134], [204863, 204975], [4280, 4354], [204355, 204429]]. Setup release lacked edge. Y0 restored to 0.",
+  "result": {
+   "keys": [
+    "io_settings_write:OutputFunction.BRAKE"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "outputs O8",
+   "step": "Read back Y0 5 at polarity zero and restore 0",
+   "drive": 4,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-o8r-edge": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8r/outputs.json",
+  "observed": "Y0 5 polarity 0. Release, enable twice. Inverted aux1 edge intervals from RX end in us [[4062, 4134], [204863, 204975], [4280, 4354], [204355, 204429]]. Setup release lacked edge. Y0 restored to 0.",
+  "result": {
+   "keys": [
+    "io_settings_write:OutputFunction.BRAKE#effect-y0"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "outputs O8",
+   "step": "Time inverted aux1 edges in measured release and enable cycles",
+   "drive": 4,
+   "level": "controller-timestamped",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-o8r": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8r/outputs.json",
+  "observed": "Y0 5 polarity 0. Release, enable twice. Inverted aux1 edge intervals from RX end in us [[4062, 4134], [204863, 204975], [4280, 4354], [204355, 204429]]. Setup release lacked edge. Y0 restored to 0. Four paired transitions.",
+  "result": {
+   "keys": [
+    "release:motor-release#O8"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "outputs O8",
+   "step": "Pair checked RELEASED transitions with the numbered brake cycles",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-brake": {
+  "source": "build/bench/2026-12-21_wb06_ess03_o8r/console.log",
+  "observed": "With Y0 5 and lock delay still 200, releases 9351/9360 observed at poll 21, 1281221/1281195 us after ACK upper. No lock delay sweep.",
+  "result": {
+   "keys": [
+    "release:motor-release#brake-vs-lock-delay"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "O8 and control",
+   "step": "Compare release wait with and without Y0 5 at fixed 0107",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r1s": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r1s/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373620107212 us for 200059 us. First Y0 off +11659 us. No RELEASED sample. Last position 0.",
+  "result": {
+   "keys": [
+    "release:motor-release#R1s"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs R1s",
+   "step": "Record idle release and brake response",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r2a": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2a/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373636569509 us for 200067 us. First Y0 off +12251 us. No RELEASED sample. Last position 1000. Move 7288 from 0, observed. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#R2a"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-inputs R2a",
+   "step": "Check RELEASED and interrupted travel with function 4",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Move reported completion without sampled release."
+  }
+ },
+ "s03-r2a-input": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2a/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373636569509 us for 200067 us. First Y0 off +12251 us. No RELEASED sample. Last position 1000. Move 7288 from 0, observed. Stop observed.",
+  "result": {
+   "keys": [
+    "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-inputs",
+   "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Move reported completion without sampled release."
+  }
+ },
+ "s03-r2a-hold": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2a/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373636569509 us for 200067 us. First Y0 off +12251 us. No RELEASED sample. Last position 1000. Move 7288 from 0, observed. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#release-pulse"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-inputs pulse",
+   "step": "Check RELEASED and short travel on moving X3 pulse",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Move reported completion without sampled release."
+  }
+ },
+ "s03-r2ar": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2ar/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 390167063571 us for 200063 us. First Y0 off +10979 us. No RELEASED sample. Last position 1001. Move 9014 from 0, observed. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#R2a"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-inputs R2a",
+   "step": "Check RELEASED and interrupted travel with function 4",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Move reported completion without sampled release."
+  }
+ },
+ "s03-r2ar-input": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2ar/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 390167063571 us for 200063 us. First Y0 off +10979 us. No RELEASED sample. Last position 1001. Move 9014 from 0, observed. Stop observed.",
+  "result": {
+   "keys": [
+    "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-inputs",
+   "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Move reported completion without sampled release."
+  }
+ },
+ "s03-r2ar-hold": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2ar/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 390167063571 us for 200063 us. First Y0 off +10979 us. No RELEASED sample. Last position 1001. Move 9014 from 0, observed. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#release-pulse"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "stop-inputs pulse",
+   "step": "Check RELEASED and short travel on moving X3 pulse",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029",
+   "reason": "Move reported completion without sampled release."
+  }
+ },
+ "s03-r2b": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2b/stop_inputs.json",
+  "observed": "X3 4, Y0 2. ON 373648585564 us for 200067 us. First Y0 off +13098 us. RELEASED sampled. Last position 1217. Move 7453 from 1000, reply_error. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#R2b"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs R2b",
+   "step": "Check RELEASED and interrupted travel with function 4",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r2b-input": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2b/stop_inputs.json",
+  "observed": "X3 4, Y0 2. ON 373648585564 us for 200067 us. First Y0 off +13098 us. RELEASED sampled. Last position 1217. Move 7453 from 1000, reply_error. Stop observed.",
+  "result": {
+   "keys": [
+    "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs",
+   "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r2b-hold": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2b/stop_inputs.json",
+  "observed": "X3 4, Y0 2. ON 373648585564 us for 200067 us. First Y0 off +13098 us. RELEASED sampled. Last position 1217. Move 7453 from 1000, reply_error. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#release-pulse"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs pulse",
+   "step": "Check RELEASED and short travel on moving X3 pulse",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r2d": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2d/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373663364521 us for 1500063 us. First Y0 off +12532 us. RELEASED sampled. Last position 2697. Move 7626 from 1217, reply_error. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#R2d"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs R2d",
+   "step": "Check RELEASED and interrupted travel with function 4",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r2d-input": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2d/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373663364521 us for 1500063 us. First Y0 off +12532 us. RELEASED sampled. Last position 2697. Move 7626 from 1217, reply_error. Stop observed.",
+  "result": {
+   "keys": [
+    "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs",
+   "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ },
+ "s03-r2d-hold": {
+  "source": "build/bench/2026-12-21_wb07_ess03_r2d/stop_inputs.json",
+  "observed": "X3 4, Y0 5. ON 373663364521 us for 1500063 us. First Y0 off +12532 us. RELEASED sampled. Last position 2697. Move 7626 from 1217, reply_error. Stop observed.",
+  "result": {
+   "keys": [
+    "release:motor-release#release-held"
+   ],
+   "date": "2026-12-21",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "stop-inputs held",
+   "step": "Check RELEASED and short travel on moving X3 held",
+   "drive": 4,
+   "level": "drive-reported",
+   "firmware": "0x0029"
+  }
+ }
+}

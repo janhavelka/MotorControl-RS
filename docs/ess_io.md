@@ -133,6 +133,23 @@ writing a custom output invalid are different operations. No-function does not
 document voltage, de-energization of an attached load, activation delay or
 persistence. An echo and matching register readback do not supply those facts.
 
+### Reading the brake and release indications
+
+[Stage 03](reports/2026-12-21_ess_03.md) repeated the drive 4 comparison.
+With Y0 = 5, a 200 ms X3 release pulse switched the signal off twice while
+the moves continued to reported completion. A 1500 ms hold produced RELEASED
+and short travel. With Y0 = 2 a 200 ms pulse also stopped travel short.
+Check the input, RELEASED bit, RUNNING, speed and position separately.
+Y0 drives only the inverted aux1 indicator on this fixture. Brake force
+and shaft standstill need independent observations.
+
+Serial release with Y0 = 5 produced the edge about 4 ms after reply end
+and a checked RELEASED indication about 1.28 s after ACK closure. Enable
+cleared RELEASED before the edge back on. The lock delay at `0x0107`
+stayed at 200 throughout. It supplies no measured release timeout.
+Keep the setup cycle separate when assigning function 5 to an enabled drive.
+The signal may already be off on the first release.
+
 ### Measured stop and release inputs (wired bench 07)
 
 Measured on 19 November 2026 ([wired bench 07](reports/2026-11-19_wired_bench_07_stop_release_inputs.md)):
@@ -160,15 +177,14 @@ active 29-38 ms after the ON). Velocity (30 rpm) and homing searches (methods
 outcome.
 
 With output function 5 (brake) on Y0 the release input behaves differently:
-the brake output goes off 10.5/11.5/12.6 ms after the ON, but the motor is
-released only after the input has been held about 1.3 s (RELEASED reported
-1.19-1.31 s after the ON; during a move the drive keeps running until then).
-A shorter pulse (200 ms) releases nothing: the move runs to its end, and the
-brake output stays off with the motor enabled until the next enable or a
-completed release cycle. After a completed release the drive re-enables by
-itself when the input goes inactive and the brake output returns 212-214 ms
-later. With a real brake wired to Y0 this would apply the brake while the
-motor drives; the register behind the 1.3 s is not identified (prompt 16).
+the brake output went off 10.5/11.5/12.6 ms after ON. The drive reported
+RELEASED 1.19-1.31 s after ON and kept reporting RUNNING during the delay.
+A 200 ms pulse produced no sampled release. The move ran to its reported
+end and the brake output stayed off until the next enable or completed
+release cycle. After a completed release the drive reported enabled again
+when the input went inactive. The brake output returned 212-214 ms later.
+The source of the 1.3 s delay is unknown. A real brake needs separate
+qualification for this sequence.
 
 ## Public preparation and retained effects
 

@@ -791,6 +791,25 @@ void revocationAndCancellationConserveEvidence() {
         assert(!copyHomeResult(id,unchanged) && unchanged.operationId == 777);
     }
 }
+void homeStagingCancelsEarlierGenerationStateRead() {
+    fresh(); qualify(false,33);
+    const auto id = admit(33);
+    uint32_t state = 0;
+    assert(submitRead(1,ESS::ReadKind::STATE,state));
+    assert(view(state).pending && !sentCount());
+    waitTx(id);
+    pump(64);
+    ESS::ReadContext stale;
+    assert(copyReadResult(state,stale) && stale.outcome == ReadOutcome::CANCELLED);
+    assert(sentCount() == 1 && releaseOperation(state));
+
+    // The cancelled observation says nothing about the home. Keep its own result.
+    reply(id); reply(id);
+    reply(id,observed(4)); reply(id,observed(3)); reply(id,words(0,0));
+    const auto result = copiedHome(id);
+    assert(result.execution == ActionExecution::ACKNOWLEDGED && result.runningObserved);
+    assert(result.completion == ActionCompletion::OBSERVED && sentCount() == 5);
+}
 void queuedReadContradictionPreventsTrigger() {
     for (const uint16_t flags : {uint16_t(4),uint16_t(16),uint16_t(32),uint16_t(64)}) {
         fresh(); qualify(); const auto id = admit(); waitTx(id);
@@ -1644,6 +1663,7 @@ int main(int argc, char** argv) {
     limitHomeToleratesOriginAndReportsStopInput();
     qualificationLifecycleAndBindings(); qualificationMappingAndLogicalInputs(); revocationAndCancellationConserveEvidence();
     qualificationConsoleInspection();
+    homeStagingCancelsEarlierGenerationStateRead();
     queuedReadContradictionPreventsTrigger(); movingMethodsAndInsufficientObservations();
     unknownMotionCannotEstablishReference();
     parameterReadApplicationPath(); parameterReadQualificationAndHistory(); parameterReadConsoleFailureAndCapacity(); parameterReadHumanTerminal();

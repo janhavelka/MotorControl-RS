@@ -293,6 +293,11 @@ PT/PV selection drops to two segments.
    declare them first. `io set` keeps refusing connected terminals without the
    matching `io qualification` facts.
 
+For [brake and release tests](reports/2026-12-21_ess_03.md), record
+mosfet2 ON/OFF, inverted aux1 edges, checked motion bits and stationary
+feedback separately. A short pulse can drop the brake signal while the
+drive continues moving. Keep the independent stop ready.
+
 ## Firmware support
 
 `bench` is a local console command on both Arduino and native ESP-IDF builds.

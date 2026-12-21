@@ -257,11 +257,15 @@ class ReviewedImages(unittest.TestCase):
         rows = self.build()
         alarms = [r for r in rows if r["id"] == "read_state" and r["key"].startswith("index ")
                   and "#" not in r["variant"]]
-        self.assertEqual(len(alarms), 12)
-        # Only the two explicitly witnessed transitions have trials.
-        self.assertEqual({r["variant"]: r["trial"] for r in alarms if r["verdict"] != "NOT_RUN"}, {
-            "read_state:MotionStatusBit.RUNNING": "running-bit",
-            "read_state:MotionStatusBit.RELEASED": "release-bit"})
+        self.assertEqual(len({r["variant"] for r in alarms}), 12)
+        # Each threshold trial witnessed both the alarm bit and code before clear.
+        witnessed = [(r["variant"], r["trial"]) for r in alarms if r["verdict"] != "NOT_RUN"]
+        self.assertCountEqual(witnessed, [
+            ("read_state:MotionStatusBit.RUNNING", "running-bit"),
+            ("read_state:MotionStatusBit.RELEASED", "release-bit"),
+        ] + [(key, trial) for key in ("read_state:MotionStatusBit.ALARM",
+                                      "read_state:AlarmCode.POSITION_TOLERANCE")
+             for trial in ("s03-av2-clear", "s03-ah-clear", "s03-ah2-clear")])
         self.assertTrue(all(r["case"] not in ("K1", "B02", "B12") for r in alarms))
         key = "read_state:AlarmCode.OVERVOLTAGE"
         self.assertTrue(next(r for r in alarms if r["variant"] == key)["exclusion"])
@@ -378,9 +382,23 @@ class ReviewedImages(unittest.TestCase):
                 comparisons = {f"{phase} --comparison {form}-{sign}"
                                for phase in ("forward", "stop-normal", "stop-fast")
                                for form in ("relative", "absolute") for sign in ("positive", "negative")}
-                for prefix, cases in (("s02-", interrupts | comparisons), ("", release)):
-                    self.assertEqual({item["case"] for name, item in self.companion.items()
-                                      if name.startswith("s02-") == bool(prefix)}, cases)
+                actions = {"actions", "qualified clear", "empty", "wb16 threshold 1", "enable after release",
+                           "outputs O8", "O8 and control", "stop-inputs"}
+                actions.update("stop-inputs " + c for c in ("pulse", "held", "R1s", "R2a", "R2b", "R2d"))
+                actions.update(f"{action} / {start}" for action in ("enable after release", "Err5 clear")
+                               for start in ("home", "velocity"))
+                history = {"release": set(), "s02": set(), "s03": set()}
+                for name, item in self.companion.items():
+                    stage = name.partition("-")[0]
+                    history[stage if stage in ("s02", "s03") else "release"].add(item["case"])
+                self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions})
+                for name, verdict in (("r2a", "FAIL"), ("r2ar", "FAIL"), ("ah", "FAIL"), ("ah2", "PASS"),
+                                      ("o8", "INDETERMINATE"), ("o8r", "PASS")):
+                    self.assertEqual(self.companion["s03-" + name]["verdict"], verdict)
+                for name, level in (("zero", "drive-reported"), ("zero-ack", "acknowledged"), ("expired", "local")):
+                    trial = self.companion["s03-" + name]
+                    self.assertEqual((trial["drive"], trial["level"]), (4, level))
+                self.assertIn("exclusion", self.cases["variants"]["clear_position:position-clear"])
                 self.assertEqual(self.companion["s02-stopfast_relativenegative"]["verdict"], "FAIL")
                 self.assertEqual(self.companion["s02-repeat_stopfast_relativenegative"]["verdict"], "PASS")
                 self.assertEqual(self.companion["s02-I3K-4"]["verdict"], "FAIL")

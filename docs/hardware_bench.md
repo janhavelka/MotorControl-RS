@@ -52,6 +52,13 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
+On 21 December 2026 [ESS driver 03](reports/2026-12-21_ess_03.md)
+ended on the same Arduino image. All 573 fields matched. Drives 1, 2 and
+4 were enabled, stopped and alarm-free. Final counters 176468, 260231
+and 1001. Drive 4 had a counter clear and index homes. Re-establish
+coordinates before use. Outputs off, no relay operations, reset or save.
+COM13 closed.
+
 On 20 December 2026 [ESS driver 02](reports/2026-12-20_ess_02.md)
 ended on the same Arduino 1.2.0 image. No reset, save or relay operation.
 All 573 fields matched. Drives 1, 2 and 4 were enabled, stopped, alarm-free

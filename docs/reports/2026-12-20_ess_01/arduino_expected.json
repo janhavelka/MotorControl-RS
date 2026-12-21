@@ -749,7 +749,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require explicit bit/code capture at A2 alarm flag. A routine read lacks this assertion"
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state"
   },
   "read_state:MotionStatusBit.ALARM#decode": {
    "drive": 1,
@@ -870,7 +871,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require explicit bit/code capture at A2 code 5. A routine read lacks this assertion"
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state"
   },
   "read_state:AlarmCode.POSITION_TOLERANCE#decode": {
    "drive": 1,
@@ -1090,24 +1092,24 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "alarms-failures A2",
-   "step": "Verify code 5, silent interval, clear and fresh state"
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state"
   },
   "clear_alarm:AuxiliaryCommand.CLEAR_ALARM": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "alarms-failures A2",
-   "step": "Verify code 5, silent interval, clear and fresh state"
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state"
   },
   "clear_alarm:alarm-clear": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "case": "alarms-failures A2",
-   "step": "Verify code 5, silent interval, clear and fresh state"
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state"
   },
   "normal_stop:MOTION_COMMAND": {
    "drive": 1,
@@ -2896,7 +2898,8 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need known load, polarity and restore for OutputFunction.BRAKE. Observe drive 4 Y0 separately"
+   "case": "outputs O8",
+   "step": "Read back Y0 5 at polarity zero and restore 0"
   },
   "io_settings_write:OutputFunction.CUSTOM_0": {
    "drive": 4,
@@ -9320,42 +9323,48 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need timed comparison and fresh reference after alarm5-silence"
+   "case": "wb16 threshold 1",
+   "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state"
   },
   "release:motor-release#brake-vs-lock-delay": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need timed comparison and fresh reference after brake-vs-lock-delay"
+   "case": "O8 and control",
+   "step": "Compare release wait with and without Y0 5 at fixed 0107"
   },
   "release:motor-release#enable-wait": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need timed comparison and fresh reference after enable-wait"
+   "case": "enable after release",
+   "step": "Observe enabled state before the start and record the time from accepted traffic"
   },
   "release:motor-release#release-held": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need timed comparison and fresh reference after release-held"
+   "case": "stop-inputs held",
+   "step": "Check RELEASED and short travel on moving X3 held"
   },
   "release:motor-release#release-pulse": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need timed comparison and fresh reference after release-pulse"
+   "case": "stop-inputs pulse",
+   "step": "Check RELEASED and short travel on moving X3 pulse"
   },
   "release:motor-release#position-after-enable": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need timed comparison and fresh reference after position-after-enable"
+   "case": "enable after release",
+   "step": "Compare pre-enable position to fresh idle position"
   },
   "home_zero_offset:HOMING_OFFSET#offset-order1": {
    "drive": 1,
@@ -9465,7 +9474,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need controlled on/off stimulus, effective polarity, peer states and result for InputFunction.RELEASE_MOTOR"
+   "case": "stop-inputs",
+   "step": "Check X3 input seen, RELEASED sampled and move stopped short"
   },
   "io_settings_write:InputFunction.STOP#effect": {
    "drive": 4,
@@ -9639,7 +9649,8 @@
    "firmware": "0x0029",
    "level": "controller-timestamped",
    "gate": "G2",
-   "exclusion": "Need paired aux1 edges and state for OutputFunction.BRAKE under a controlled transition"
+   "case": "outputs O8",
+   "step": "Time inverted aux1 edges in measured release and enable cycles"
   },
   "io_settings_write:OutputFunction.BRAKE#effect-y1": {
    "drive": 4,
@@ -11434,14 +11445,16 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need first accepted home start bracket relative to fresh enabled state after release"
+   "case": "enable after release / home",
+   "step": "Observe trigger, RUNNING and terminal for home after re-enable"
   },
   "enable:enable#post-velocity": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need first accepted velocity start bracket relative to fresh enabled state after release"
+   "case": "enable after release / velocity",
+   "step": "Observe trigger, RUNNING and terminal for velocity after re-enable"
   },
   "enable:enable#post-input": {
    "drive": 4,
@@ -12588,37 +12601,42 @@
   "release:motor-release#O8": {
    "drive": 4,
    "firmware": "0x0029",
-   "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for O8"
+   "gate": "G2",
+   "case": "outputs O8",
+   "step": "Pair checked RELEASED transitions with the numbered brake cycles"
   },
   "release:motor-release#R2a": {
    "drive": 4,
    "firmware": "0x0029",
-   "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2a"
+   "gate": "G2",
+   "case": "stop-inputs R2a",
+   "step": "Check RELEASED and interrupted travel with function 4"
   },
   "release:motor-release#R2b": {
    "drive": 4,
    "firmware": "0x0029",
-   "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2b"
+   "gate": "G2",
+   "case": "stop-inputs R2b",
+   "step": "Check RELEASED and interrupted travel with function 4"
   },
   "release:motor-release#R2d": {
    "drive": 4,
    "firmware": "0x0029",
-   "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2d"
+   "gate": "G2",
+   "case": "stop-inputs R2d",
+   "step": "Check RELEASED and interrupted travel with function 4"
   },
   "release:motor-release#R1s": {
    "drive": 4,
    "firmware": "0x0029",
-   "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R1s"
+   "gate": "G2",
+   "case": "stop-inputs R1s",
+   "step": "Record idle release and brake response"
   },
   "io_settings_write:io set#L1": {
    "drive": 1,
@@ -12936,6 +12954,70 @@
    "level": "read back",
    "gate": "G2",
    "exclusion": "Need same-window pinned restore and two-word readback"
+  },
+  "clear_position:AUXILIARY_COMMAND#d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4"
+  },
+  "clear_position:AuxiliaryCommand.CLEAR_POSITION#d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4"
+  },
+  "clear_position:position-clear#d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4"
+  },
+  "clear_position:position-clear#ack-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "acknowledged",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Check the 002D = 0031 echo"
+  },
+  "clear_position:position-clear#qualification-expiry-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G2",
+   "case": "qualified clear",
+   "step": "Inspect installed qualification before and after transmission"
+  },
+  "clear_alarm:alarm-clear#no-alarm": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "empty",
+   "step": "Check zero alarm and clear bit before and after command"
+  },
+  "clear_alarm:alarm-clear#post-home": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "Err5 clear / home",
+   "step": "Observe trigger, RUNNING and terminal for home after clearing Err5"
+  },
+  "clear_alarm:alarm-clear#post-velocity": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "drive-reported",
+   "gate": "G2",
+   "case": "Err5 clear / velocity",
+   "step": "Observe trigger, RUNNING and terminal for velocity after clearing Err5"
   }
  }
 }

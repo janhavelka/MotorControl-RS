@@ -9225,6 +9225,30 @@
   },
   "finite_position_staging:POSITION_PULSES#pair-restore": {
    "exclusion": "Need same-window pinned restore and two-word readback"
+  },
+  "clear_position:AUXILIARY_COMMAND#d4": {
+   "case": "qualified clear"
+  },
+  "clear_position:AuxiliaryCommand.CLEAR_POSITION#d4": {
+   "case": "qualified clear"
+  },
+  "clear_position:position-clear#d4": {
+   "case": "qualified clear"
+  },
+  "clear_position:position-clear#ack-d4": {
+   "case": "qualified clear"
+  },
+  "clear_position:position-clear#qualification-expiry-d4": {
+   "case": "qualified clear"
+  },
+  "clear_alarm:alarm-clear#no-alarm": {
+   "case": "empty"
+  },
+  "clear_alarm:alarm-clear#post-home": {
+   "case": "Err5 clear / home"
+  },
+  "clear_alarm:alarm-clear#post-velocity": {
+   "case": "Err5 clear / velocity"
   }
  },
  "record_files": {

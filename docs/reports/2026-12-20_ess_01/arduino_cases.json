@@ -1133,7 +1133,21 @@
    "case": "reads_test.cpp"
   },
   "read_state:MotionStatusBit.ALARM": {
-   "exclusion": "Require explicit bit/code capture at A2 alarm flag. A routine read lacks this assertion"
+   "case": "wb16 threshold 1",
+   "trials": {
+    "s03-ah-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear",
+     "date": "2026-12-21"
+    },
+    "s03-ah2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear",
+     "date": "2026-12-21"
+    },
+    "s03-av2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear",
+     "date": "2026-12-21"
+    }
+   }
   },
   "read_state:MotionStatusBit.ALARM#decode": {
    "case": "reads_test.cpp"
@@ -1187,7 +1201,21 @@
    "case": "reads_test.cpp"
   },
   "read_state:AlarmCode.POSITION_TOLERANCE": {
-   "exclusion": "Require explicit bit/code capture at A2 code 5. A routine read lacks this assertion"
+   "case": "wb16 threshold 1",
+   "trials": {
+    "s03-ah-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear",
+     "date": "2026-12-21"
+    },
+    "s03-ah2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear",
+     "date": "2026-12-21"
+    },
+    "s03-av2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear",
+     "date": "2026-12-21"
+    }
+   }
   },
   "read_state:AlarmCode.POSITION_TOLERANCE#decode": {
    "case": "reads_test.cpp"
@@ -1466,13 +1494,55 @@
    }
   },
   "clear_alarm:AUXILIARY_COMMAND": {
-   "case": "alarms-failures A2"
+   "case": "wb16 threshold 1",
+   "trials": {
+    "s03-ah-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear",
+     "date": "2026-12-21"
+    },
+    "s03-ah2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear",
+     "date": "2026-12-21"
+    },
+    "s03-av2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear",
+     "date": "2026-12-21"
+    }
+   }
   },
   "clear_alarm:AuxiliaryCommand.CLEAR_ALARM": {
-   "case": "alarms-failures A2"
+   "case": "wb16 threshold 1",
+   "trials": {
+    "s03-ah-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear",
+     "date": "2026-12-21"
+    },
+    "s03-ah2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear",
+     "date": "2026-12-21"
+    },
+    "s03-av2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear",
+     "date": "2026-12-21"
+    }
+   }
   },
   "clear_alarm:alarm-clear": {
-   "case": "alarms-failures A2"
+   "case": "wb16 threshold 1",
+   "trials": {
+    "s03-ah-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear",
+     "date": "2026-12-21"
+    },
+    "s03-ah2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear",
+     "date": "2026-12-21"
+    },
+    "s03-av2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear",
+     "date": "2026-12-21"
+    }
+   }
   },
   "normal_stop:MOTION_COMMAND": {
    "case": "B04",
@@ -3206,7 +3276,17 @@
    "exclusion": "Need known load, polarity and restore for OutputFunction.IN_POSITION. Observe drive 4 Y0 separately"
   },
   "io_settings_write:OutputFunction.BRAKE": {
-   "exclusion": "Need known load, polarity and restore for OutputFunction.BRAKE. Observe drive 4 Y0 separately"
+   "case": "outputs O8",
+   "trials": {
+    "s03-o8-read": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8-read",
+     "date": "2026-12-21"
+    },
+    "s03-o8r-read": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8r-read",
+     "date": "2026-12-21"
+    }
+   }
   },
   "io_settings_write:OutputFunction.CUSTOM_0": {
    "exclusion": "Need known load, polarity and restore for OutputFunction.CUSTOM_0. Observe drive 4 Y0 separately"
@@ -11096,22 +11176,86 @@
    }
   },
   "release:motor-release#alarm5-silence": {
-   "exclusion": "Need timed comparison and fresh reference after alarm5-silence"
+   "case": "wb16 threshold 1",
+   "trials": {
+    "s03-ah-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear",
+     "date": "2026-12-21"
+    },
+    "s03-ah2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear",
+     "date": "2026-12-21"
+    },
+    "s03-av2-clear": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#brake-vs-lock-delay": {
-   "exclusion": "Need timed comparison and fresh reference after brake-vs-lock-delay"
+   "case": "O8 and control",
+   "trials": {
+    "s03-control": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-control",
+     "date": "2026-12-21"
+    },
+    "s03-brake": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-brake",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#enable-wait": {
-   "exclusion": "Need timed comparison and fresh reference after enable-wait"
+   "case": "enable after release",
+   "trials": {
+    "s03-eh-wait": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-eh-wait",
+     "date": "2026-12-21"
+    },
+    "s03-ev-wait": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ev-wait",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#release-held": {
-   "exclusion": "Need timed comparison and fresh reference after release-held"
+   "case": "stop-inputs held",
+   "trials": {
+    "s03-r2d-hold": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d-hold",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#release-pulse": {
-   "exclusion": "Need timed comparison and fresh reference after release-pulse"
+   "case": "stop-inputs pulse",
+   "trials": {
+    "s03-r2a-hold": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2a-hold",
+     "date": "2026-12-21"
+    },
+    "s03-r2ar-hold": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2ar-hold",
+     "date": "2026-12-21"
+    },
+    "s03-r2b-hold": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2b-hold",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#position-after-enable": {
-   "exclusion": "Need timed comparison and fresh reference after position-after-enable"
+   "case": "enable after release",
+   "trials": {
+    "s03-eh-position": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-eh-position",
+     "date": "2026-12-21"
+    },
+    "s03-ev-position": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ev-position",
+     "date": "2026-12-21"
+    }
+   }
   },
   "home_zero_offset:HOMING_OFFSET#offset-order1": {
    "exclusion": "Need documented word order and admitted window for offset-order1"
@@ -11156,7 +11300,25 @@
    "exclusion": "Need controlled on/off stimulus, effective polarity, peer states and result for InputFunction.NEGATIVE_LIMIT"
   },
   "io_settings_write:InputFunction.RELEASE_MOTOR#effect": {
-   "exclusion": "Need controlled on/off stimulus, effective polarity, peer states and result for InputFunction.RELEASE_MOTOR"
+   "case": "stop-inputs",
+   "trials": {
+    "s03-r2a-input": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2a-input",
+     "date": "2026-12-21"
+    },
+    "s03-r2ar-input": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2ar-input",
+     "date": "2026-12-21"
+    },
+    "s03-r2b-input": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2b-input",
+     "date": "2026-12-21"
+    },
+    "s03-r2d-input": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d-input",
+     "date": "2026-12-21"
+    }
+   }
   },
   "io_settings_write:InputFunction.STOP#effect": {
    "exclusion": "Need controlled on/off stimulus, effective polarity, peer states and result for InputFunction.STOP"
@@ -11228,7 +11390,17 @@
    "exclusion": "Y1 is unwired. Need independent polarity and edge observation for OutputFunction.IN_POSITION"
   },
   "io_settings_write:OutputFunction.BRAKE#effect-y0": {
-   "exclusion": "Need paired aux1 edges and state for OutputFunction.BRAKE under a controlled transition"
+   "case": "outputs O8",
+   "trials": {
+    "s03-o8-edge": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8-edge",
+     "date": "2026-12-21"
+    },
+    "s03-o8r-edge": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8r-edge",
+     "date": "2026-12-21"
+    }
+   }
   },
   "io_settings_write:OutputFunction.BRAKE#effect-y1": {
    "exclusion": "Y1 is unwired. Need independent polarity and edge observation for OutputFunction.BRAKE"
@@ -12263,7 +12435,13 @@
    "case": "actions"
   },
   "enable:enable#ack-d4": {
-   "case": "actions"
+   "case": "actions",
+   "trials": {
+    "s03-enable-ack": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-enable-ack",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#ack": {
    "case": "B05",
@@ -12278,7 +12456,13 @@
    "case": "actions"
   },
   "release:motor-release#ack-d4": {
-   "case": "actions"
+   "case": "actions",
+   "trials": {
+    "s03-release-ack": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-release-ack",
+     "date": "2026-12-21"
+    }
+   }
   },
   "normal_stop:stop normal#ack": {
    "case": "B04",
@@ -12356,10 +12540,22 @@
    "case": "position_command_test.cpp"
   },
   "enable:enable#post-home": {
-   "exclusion": "Need first accepted home start bracket relative to fresh enabled state after release"
+   "case": "enable after release / home",
+   "trials": {
+    "s03-eh": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-eh",
+     "date": "2026-12-21"
+    }
+   }
   },
   "enable:enable#post-velocity": {
-   "exclusion": "Need first accepted velocity start bracket relative to fresh enabled state after release"
+   "case": "enable after release / velocity",
+   "trials": {
+    "s03-ev": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ev",
+     "date": "2026-12-21"
+    }
+   }
   },
   "enable:enable#post-input": {
    "exclusion": "Need first accepted input start bracket relative to fresh enabled state after release"
@@ -12818,19 +13014,57 @@
    "exclusion": "Before B1 capture the original profile and start-speed facts for this member. Need independent result and verified return"
   },
   "release:motor-release#O8": {
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for O8"
+   "case": "outputs O8",
+   "trials": {
+    "s03-o8": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8",
+     "date": "2026-12-21"
+    },
+    "s03-o8r": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8r",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#R2a": {
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2a"
+   "case": "stop-inputs R2a",
+   "trials": {
+    "s03-r2a": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2a",
+     "date": "2026-12-21"
+    },
+    "s03-r2ar": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2ar",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#R2b": {
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2b"
+   "case": "stop-inputs R2b",
+   "trials": {
+    "s03-r2b": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2b",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#R2d": {
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R2d"
+   "case": "stop-inputs R2d",
+   "trials": {
+    "s03-r2d": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d",
+     "date": "2026-12-21"
+    }
+   }
   },
   "release:motor-release#R1s": {
-   "exclusion": "Need per-event timing, fresh enable feedback, brake signal and restoration for R1s"
+   "case": "stop-inputs R1s",
+   "trials": {
+    "s03-r1s": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r1s",
+     "date": "2026-12-21"
+    }
+   }
   },
   "io_settings_write:io set#L1": {
    "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration. No Y0 on this drive"
@@ -13173,10 +13407,87 @@
   },
   "finite_position_staging:POSITION_PULSES#pair-restore": {
    "exclusion": "Need same-window pinned restore and two-word readback"
+  },
+  "clear_position:AUXILIARY_COMMAND#d4": {
+   "case": "qualified clear",
+   "trials": {
+    "s03-zero": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-zero",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_position:AuxiliaryCommand.CLEAR_POSITION#d4": {
+   "case": "qualified clear",
+   "trials": {
+    "s03-zero": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-zero",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_position:position-clear#d4": {
+   "case": "qualified clear",
+   "trials": {
+    "s03-zero": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-zero",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_position:position-clear#ack-d4": {
+   "case": "qualified clear",
+   "trials": {
+    "s03-zero-ack": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-zero-ack",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_position:position-clear#qualification-expiry-d4": {
+   "case": "qualified clear",
+   "trials": {
+    "s03-expired": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-expired",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_alarm:alarm-clear#no-alarm": {
+   "case": "empty",
+   "trials": {
+    "s03-empty": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-empty",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_alarm:alarm-clear#post-home": {
+   "case": "Err5 clear / home",
+   "trials": {
+    "s03-ah": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah",
+     "date": "2026-12-21"
+    },
+    "s03-ah2": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2",
+     "date": "2026-12-21"
+    }
+   }
+  },
+  "clear_alarm:alarm-clear#post-velocity": {
+   "case": "Err5 clear / velocity",
+   "trials": {
+    "s03-av2": {
+     "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2",
+     "date": "2026-12-21"
+    }
+   }
   }
  },
  "record_files": {
   "docs/reports/2026-12-20_ess_01/arduino_records.json": "5d81f6f64f6adb5717f02a6d25c72e569eab5deed493bda08e407387b175b9a6",
-  "docs/reports/2026-12-20_ess_02_records.json": "508bc1e55bf5d5774957397de04a139464ea13c8eecee21b1e06763954b1150e"
+  "docs/reports/2026-12-20_ess_02_records.json": "508bc1e55bf5d5774957397de04a139464ea13c8eecee21b1e06763954b1150e",
+  "docs/reports/2026-12-21_ess_03_records.json": "cbcd3f9e8097b668c19a5b9b1b44a11ccdc82c1c8b3c9d11bc2b028dbbcaa944"
  }
 }

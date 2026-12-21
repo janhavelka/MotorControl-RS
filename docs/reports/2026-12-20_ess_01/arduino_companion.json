@@ -8940,5 +8940,576 @@
   "level": "controller-timestamped",
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-20_ess_02_records.json#s02-I4-10-edge"
+ },
+ "s03-zero": {
+  "keys": [
+   "clear_position:AUXILIARY_COMMAND#d4",
+   "clear_position:AuxiliaryCommand.CLEAR_POSITION#d4",
+   "clear_position:position-clear#d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "qualified clear",
+  "step": "Check fresh 000A/2 after qualified nonzero counter clear on drive 4",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-zero"
+ },
+ "s03-zero-ack": {
+  "keys": [
+   "clear_position:position-clear#ack-d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "qualified clear",
+  "step": "Check the 002D = 0031 echo",
+  "drive": 4,
+  "level": "acknowledged",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-zero-ack"
+ },
+ "s03-expired": {
+  "keys": [
+   "clear_position:position-clear#qualification-expiry-d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "qualified clear",
+  "step": "Inspect installed qualification before and after transmission",
+  "drive": 4,
+  "level": "local",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-expired"
+ },
+ "s03-empty": {
+  "keys": [
+   "clear_alarm:alarm-clear#no-alarm"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "empty",
+  "step": "Check zero alarm and clear bit before and after command",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-empty"
+ },
+ "s03-eh-position": {
+  "keys": [
+   "release:motor-release#position-after-enable"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "enable after release",
+  "step": "Compare pre-enable position to fresh idle position",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-eh-position"
+ },
+ "s03-eh-wait": {
+  "keys": [
+   "release:motor-release#enable-wait"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "enable after release",
+  "step": "Observe enabled state before the start and record the time from accepted traffic",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-eh-wait"
+ },
+ "s03-eh": {
+  "keys": [
+   "enable:enable#post-home"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "enable after release / home",
+  "step": "Observe trigger, RUNNING and terminal for home after re-enable",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-eh"
+ },
+ "s03-ev-position": {
+  "keys": [
+   "release:motor-release#position-after-enable"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "enable after release",
+  "step": "Compare pre-enable position to fresh idle position",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ev-position"
+ },
+ "s03-ev-wait": {
+  "keys": [
+   "release:motor-release#enable-wait"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "enable after release",
+  "step": "Observe enabled state before the start and record the time from accepted traffic",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ev-wait"
+ },
+ "s03-ev": {
+  "keys": [
+   "enable:enable#post-velocity"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "enable after release / velocity",
+  "step": "Observe trigger, RUNNING and terminal for velocity after re-enable",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ev"
+ },
+ "s03-ah-clear": {
+  "keys": [
+   "clear_alarm:AUXILIARY_COMMAND",
+   "clear_alarm:AuxiliaryCommand.CLEAR_ALARM",
+   "clear_alarm:alarm-clear",
+   "read_state:MotionStatusBit.ALARM",
+   "read_state:AlarmCode.POSITION_TOLERANCE",
+   "release:motor-release#alarm5-silence"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "wb16 threshold 1",
+  "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah-clear"
+ },
+ "s03-ah": {
+  "keys": [
+   "clear_alarm:alarm-clear#post-home"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "Err5 clear / home",
+  "step": "Observe trigger, RUNNING and terminal for home after clearing Err5",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Diagnostic read 8572 cancelled before TX. Harness interrupted home. No completion credit.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah"
+ },
+ "s03-ah2-clear": {
+  "keys": [
+   "clear_alarm:AUXILIARY_COMMAND",
+   "clear_alarm:AuxiliaryCommand.CLEAR_ALARM",
+   "clear_alarm:alarm-clear",
+   "read_state:MotionStatusBit.ALARM",
+   "read_state:AlarmCode.POSITION_TOLERANCE",
+   "release:motor-release#alarm5-silence"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "wb16 threshold 1",
+  "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2-clear"
+ },
+ "s03-ah2": {
+  "keys": [
+   "clear_alarm:alarm-clear#post-home"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "Err5 clear / home",
+  "step": "Observe trigger, RUNNING and terminal for home after clearing Err5",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-ah2"
+ },
+ "s03-av2-clear": {
+  "keys": [
+   "clear_alarm:AUXILIARY_COMMAND",
+   "clear_alarm:AuxiliaryCommand.CLEAR_ALARM",
+   "clear_alarm:alarm-clear",
+   "read_state:MotionStatusBit.ALARM",
+   "read_state:AlarmCode.POSITION_TOLERANCE",
+   "release:motor-release#alarm5-silence"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "wb16 threshold 1",
+  "step": "Verify trigger, silent poll, alarm 5 with bit set, clear and fresh state",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2-clear"
+ },
+ "s03-av2": {
+  "keys": [
+   "clear_alarm:alarm-clear#post-velocity"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "Err5 clear / velocity",
+  "step": "Observe trigger, RUNNING and terminal for velocity after clearing Err5",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-av2"
+ },
+ "s03-release-ack": {
+  "keys": [
+   "release:motor-release#ack-d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "actions",
+  "step": "release echo",
+  "drive": 4,
+  "level": "acknowledged",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-release-ack"
+ },
+ "s03-enable-ack": {
+  "keys": [
+   "enable:enable#ack-d4"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "actions",
+  "step": "enable echo",
+  "drive": 4,
+  "level": "acknowledged",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-enable-ack"
+ },
+ "s03-control": {
+  "keys": [
+   "release:motor-release#brake-vs-lock-delay"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "O8 and control",
+  "step": "Compare release wait with and without Y0 5 at fixed 0107",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-control"
+ },
+ "s03-o8-read": {
+  "keys": [
+   "io_settings_write:OutputFunction.BRAKE"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "outputs O8",
+  "step": "Read back Y0 5 at polarity zero and restore 0",
+  "drive": 4,
+  "level": "read back",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8-read"
+ },
+ "s03-o8-edge": {
+  "keys": [
+   "io_settings_write:OutputFunction.BRAKE#effect-y0"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "outputs O8",
+  "step": "Time inverted aux1 edges in measured release and enable cycles",
+  "drive": 4,
+  "level": "controller-timestamped",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8-edge"
+ },
+ "s03-o8": {
+  "keys": [
+   "release:motor-release#O8"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "INDETERMINATE",
+  "case": "outputs O8",
+  "step": "Pair checked RELEASED transitions with the numbered brake cycles",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Setup 6976 to 6978 unpaired in original check.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8"
+ },
+ "s03-o8r-read": {
+  "keys": [
+   "io_settings_write:OutputFunction.BRAKE"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "outputs O8",
+  "step": "Read back Y0 5 at polarity zero and restore 0",
+  "drive": 4,
+  "level": "read back",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8r-read"
+ },
+ "s03-o8r-edge": {
+  "keys": [
+   "io_settings_write:OutputFunction.BRAKE#effect-y0"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "outputs O8",
+  "step": "Time inverted aux1 edges in measured release and enable cycles",
+  "drive": 4,
+  "level": "controller-timestamped",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8r-edge"
+ },
+ "s03-o8r": {
+  "keys": [
+   "release:motor-release#O8"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "outputs O8",
+  "step": "Pair checked RELEASED transitions with the numbered brake cycles",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-o8r"
+ },
+ "s03-brake": {
+  "keys": [
+   "release:motor-release#brake-vs-lock-delay"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "O8 and control",
+  "step": "Compare release wait with and without Y0 5 at fixed 0107",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-brake"
+ },
+ "s03-r1s": {
+  "keys": [
+   "release:motor-release#R1s"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs R1s",
+  "step": "Record idle release and brake response",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r1s"
+ },
+ "s03-r2a": {
+  "keys": [
+   "release:motor-release#R2a"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "stop-inputs R2a",
+  "step": "Check RELEASED and interrupted travel with function 4",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Move reported completion without sampled release.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2a"
+ },
+ "s03-r2a-input": {
+  "keys": [
+   "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "stop-inputs",
+  "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Move reported completion without sampled release.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2a-input"
+ },
+ "s03-r2a-hold": {
+  "keys": [
+   "release:motor-release#release-pulse"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "stop-inputs pulse",
+  "step": "Check RELEASED and short travel on moving X3 pulse",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Move reported completion without sampled release.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2a-hold"
+ },
+ "s03-r2ar": {
+  "keys": [
+   "release:motor-release#R2a"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "stop-inputs R2a",
+  "step": "Check RELEASED and interrupted travel with function 4",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Move reported completion without sampled release.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2ar"
+ },
+ "s03-r2ar-input": {
+  "keys": [
+   "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "stop-inputs",
+  "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Move reported completion without sampled release.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2ar-input"
+ },
+ "s03-r2ar-hold": {
+  "keys": [
+   "release:motor-release#release-pulse"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "stop-inputs pulse",
+  "step": "Check RELEASED and short travel on moving X3 pulse",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "reason": "Move reported completion without sampled release.",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2ar-hold"
+ },
+ "s03-r2b": {
+  "keys": [
+   "release:motor-release#R2b"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs R2b",
+  "step": "Check RELEASED and interrupted travel with function 4",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2b"
+ },
+ "s03-r2b-input": {
+  "keys": [
+   "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs",
+  "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2b-input"
+ },
+ "s03-r2b-hold": {
+  "keys": [
+   "release:motor-release#release-pulse"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs pulse",
+  "step": "Check RELEASED and short travel on moving X3 pulse",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2b-hold"
+ },
+ "s03-r2d": {
+  "keys": [
+   "release:motor-release#R2d"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs R2d",
+  "step": "Check RELEASED and interrupted travel with function 4",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d"
+ },
+ "s03-r2d-input": {
+  "keys": [
+   "io_settings_write:InputFunction.RELEASE_MOTOR#effect"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs",
+  "step": "Check X3 input seen, RELEASED sampled and move stopped short",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d-input"
+ },
+ "s03-r2d-hold": {
+  "keys": [
+   "release:motor-release#release-held"
+  ],
+  "date": "2026-12-21",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "stop-inputs held",
+  "step": "Check RELEASED and short travel on moving X3 held",
+  "drive": 4,
+  "level": "drive-reported",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-21_ess_03_records.json#s03-r2d-hold"
  }
 }
