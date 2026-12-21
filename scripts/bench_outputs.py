@@ -360,6 +360,8 @@ class Live:
         self.traffic, self.samples, self.views, self.rows, self.events = [], [], [], [], []
         self.snapshots = {}
         self.observations = []
+        self.stop_unconfirmed = False
+        self.action_unconfirmed = None
 
     def tap(self, emit):
         def handler(event, **fields):
@@ -375,7 +377,7 @@ class Live:
         return handler
 
     def call(self, name, **kwargs):
-        reply = self.console.command(name, timeout_s=self.timeout, **kwargs)
+        reply = records.trial_command(self, self.console.command, name, timeout_s=self.timeout, **kwargs)
         self.events.append({'command': name, 'arguments': {k: v for k, v in kwargs.items()},
                             'ok': reply.get('ok'), 'result': reply.get('result'), 'outcome': reply.get('outcome'),
                             'operation_id': reply.get('operation_id'), 'started_us': reply.get('started_us'),
@@ -533,7 +535,8 @@ def run_running(live):
 
 def _profile(live, action):
     import bench_motion as motion
-    reply = motion.profile_snapshot(live.console, action, timeout_s=live.timeout)
+    reply = (motion.restore_profile(live.console, timeout_s=live.timeout) if action == 'restore' else
+             motion.profile_snapshot(live.console, action, timeout_s=live.timeout))
     live.events.append({'command': 'motion-profile %s' % action, 'ok': reply.get('ok'), 'original': reply.get('original'),
                         'current': reply.get('current')})
     return {k: reply.get(k) for k in ('original', 'current', 'restored', 'session_ok')}
@@ -771,7 +774,7 @@ def run_brake(live):
         live.rows.append({'label': label, 'start_us': reply['started_us'], 'expect': None})
     time.sleep(1.0)
     for index in range(live.args.repetitions):
-        live.checked('read-state', address=OWNER)  # Bound the pre-release state after the wait.
+        records.enabled_idle(live, OWNER)
         release = live.checked('motor-release', address=OWNER)
         for _ in range(3):
             live.state()
@@ -822,7 +825,7 @@ def run_alarm(live):
                           'expect': [{'active': False, 'key': ('alarm',), 'new': 1, 'role': 'alarm'}]})
         live.events.append({'command': 'recovery', 'recovered': recovered is not None and recovered.get('ok')})
         live.call('stop', stop_policy='fast', address=OWNER)
-        live.state()
+        records.require_stopped_err5([state_sample(live.state()), state_sample(live.state())], OWNER)
         clear = live.checked('alarm-clear', address=OWNER)
         for _ in range(4):
             live.state()
@@ -830,6 +833,8 @@ def run_alarm(live):
         live.rows.append({'label': 'alarm-clear %d' % (index + 1), 'start_us': clear['started_us'],
                           'expect': [{'active': True, 'write': {'register': AUXILIARY_REGISTER, 'value': CLEAR_ALARM},
                                       'closure': closure(clear), 'key': ('alarm',), 'new': 0, 'role': 'alarm-clear'}]})
+        time.sleep(1.1)
+        records.enabled_idle(live, OWNER)
 
 
 RUNNERS = {'custom': run_custom, 'levels': run_levels, 'running': run_running, 'arrival': run_arrival,

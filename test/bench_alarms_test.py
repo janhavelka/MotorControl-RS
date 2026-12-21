@@ -103,6 +103,45 @@ class BracketTest(unittest.TestCase):
 
 
 class FailedStopTest(unittest.TestCase):
+    def test_err5_clear_keeps_position_before_and_after_enable(self):
+        console = mock.Mock(clock=lambda: 0)
+        observed = dict(ok=True, execution="acknowledged", outcome="observed")
+        idle = state(4, motion=0, alarm=0, position=(0, 91))
+        idle["state_blocks"][0].update(running=False, alarm_flag=False, released=False, enabled=True)
+        console.command.side_effect = [observed, state(1), state(2), observed,
+                                       state(3, motion=16, alarm=0), observed, idle, idle]
+        live = alarms.Live(console, SimpleNamespace(), {}, SimpleNamespace(address=4), 5)
+        with mock.patch.object(alarms.time, "sleep"):
+            result = alarms.clear_alarm(live)
+        self.assertEqual([s["position_words"] for s in result["before"]], [[0, 100], [0, 100]])
+        self.assertEqual(result["settled"]["position_words"], [0, 91])
+        self.assertEqual([c.args[0] for c in console.command.call_args_list],
+                         ["stop", "read-state", "read-state", "alarm-clear", "read-state",
+                          "enable", "read-state", "read-state"])
+
+    def test_clear_requires_two_matching_stopped_err5_samples(self):
+        for bad in (state(2, ok=False), state(2, alarm=1), state(2, motion=28), state(2, motion=16),
+                    state(2, position=(1, 100)), dict(state(2), address=2)):
+            console = mock.Mock()
+            console.command.side_effect = [dict(ok=True, execution="acknowledged", outcome="observed"),
+                                           state(1), bad]
+            live = alarms.Live(console, SimpleNamespace(), {}, SimpleNamespace(address=4), 5)
+            with mock.patch.object(alarms.time, "sleep"), self.assertRaises(probe.BenchError):
+                alarms.clear_alarm(live)
+            self.assertEqual([c.args[0] for c in console.command.call_args_list], ["stop", "read-state", "read-state"])
+
+    def test_clear_lost_after_err5_does_not_authorize_another_clear(self):
+        console = mock.Mock()
+        console.command.side_effect = [dict(ok=True, execution="acknowledged", outcome="observed"),
+                                       state(1), state(2), dict(ok=False, execution="unknown")]
+        live = alarms.Live(console, SimpleNamespace(), {}, SimpleNamespace(address=4), 5)
+        with mock.patch.object(alarms.time, "sleep"), self.assertRaises(probe.BenchError):
+            alarms.clear_alarm(live)
+        with self.assertRaises(probe.BenchError):
+            live.call("alarm-clear", address=4)
+        self.assertEqual([c.args[0] for c in console.command.call_args_list],
+                         ["stop", "read-state", "read-state", "alarm-clear"])
+
     def stop(self, **changes):
         t = {"action_kind": "stop", "address": 4, "ok": False, "state": "failed", "execution": "acknowledged",
              "completion": "not_observed", "write_evidence": {"tx_accepted": 8}}

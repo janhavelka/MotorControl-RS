@@ -341,6 +341,7 @@ class Live(tuning.Live):
         self.power_cycle_required = False  # An R1/R3 reproduction: no further motion in this invocation.
 
         self.stop_unconfirmed = False
+        self.action_unconfirmed = None
         self.last_stop = None
 
     def call(self, name, **kwargs):
@@ -348,7 +349,7 @@ class Live(tuning.Live):
         if self.stop_unconfirmed and name not in ("read-state", "release", "position-limits"):
             raise probe.BenchError("fast stop unconfirmed; no further writes")
         if name != "stop":
-            return super().call(name, **kwargs)
+            return records.trial_command(self, super().call, name, **kwargs)
         self.stop_unconfirmed = True
         self.last_stop = None
         reply = super().call(name, **kwargs)
@@ -435,8 +436,9 @@ def clear_alarm(live) -> dict:
     out = {"stop": prepared_stop(live).get("outcome")}
     time.sleep(0.3)
     reads = [read_raw(live)[1], read_raw(live)[1]]
-    out["before"] = [{k: s.get(k) for k in ("motion", "alarm", "speed")} if s else None for s in reads]
-    reply = live.call("alarm-clear", address=live.address)
+    records.require_stopped_err5(reads, live.address)
+    out["before"] = [{k: s[k] for k in ("motion", "alarm", "speed", "position_words")} for s in reads]
+    reply = live.checked("alarm-clear", address=live.address)
     out["clear"] = {k: reply.get(k) for k in ("ok", "result", "outcome", "completion", "operation_id")}
     out["clear_ack_us"] = (reply.get("write_evidence") or {}).get("latest_us")
     out["clear_tx_us"] = (reply.get("write_evidence") or {}).get("earliest_us")
@@ -450,8 +452,9 @@ def clear_alarm(live) -> dict:
     if s["motion"] & RUNNING:
         out["reconcile"] = prepared_stop(live).get("outcome")
     if s["motion"] & RELEASED:
-        out["enable"] = live.call("enable", address=live.address).get("outcome")
+        out["enable"] = live.checked("enable", address=live.address).get("outcome")
         time.sleep(1.1)
+    out["settled"] = stops.sample(records.enabled_idle(live, live.address))
     return out
 
 
@@ -560,8 +563,10 @@ def case_regression(live, out):
         reply = live.call("alarm-clear", address=live.address)
         out["clear_after_one_read"] = {"ok": reply.get("ok"), "result": reply.get("result"),
                                        "latest_before": latest, "latest_after": live.checked("drv").get("operation_id")}
-        read_raw(live)
-        reply = live.call("alarm-clear", address=live.address)
+        if reply.get("result") != "axis_conflict" or out["clear_after_one_read"]["latest_after"] != latest:
+            raise probe.BenchError("clear after one read was not refused before TX")
+        records.require_stopped_err5([s, read_raw(live)[1]], live.address)
+        reply = live.checked("alarm-clear", address=live.address)
         out["clear_after_two_reads"] = {k: reply.get(k) for k in ("ok", "result", "outcome", "completion")}
         _, s = read_raw(live)
         out["after_clear"] = s and {k: s[k] for k in ("motion", "alarm", "speed")}
@@ -654,8 +659,7 @@ def clear_start_series(live) -> list:
         tuning.motion_ready(live)
         out = {"delay_s": delay, "stop": prepared_stop(live).get("outcome")}
         time.sleep(0.3)
-        read_raw(live)
-        read_raw(live)
+        records.require_stopped_err5([read_raw(live)[1], read_raw(live)[1]], live.address)
         offset = live.offset_us()
         v0 = live.view()
         reply = live.call("alarm-clear", address=live.address)
@@ -1551,7 +1555,8 @@ def plan(args, baseline, facts_):
                 "state at least 2.0 s after the start ACK, no resend; alarm-clear or stop fast; driver read, io read, "
                 "motion-profile read; at most 3 tries; control: motion-profile stage 500 500 60 0 0 0 4 and the same move "
                 "once; position limits default, io set custom 0, io set y0 0, driver set subdivision 1000",
-                "restoration: stop fast, alarm-clear/enable if needed, position limits default, the plan"]
+                "restoration: position limits default, stop fast, verify stable position and no alarm, "
+                "enable if released and verify again, the plan"]
     bounds = {"address": address, "alarm_drives": list(alarm_drives(args)), "alarm_move": [ALARM_STEPS, ALARM_RPM],
               "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "f3": dict(F3), "q05": dict(Q05),
               "hw01": dict(HW01),

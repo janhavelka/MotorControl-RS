@@ -1046,6 +1046,11 @@ class _Run:
         item.update(values)
         return item
 
+    def workload_verified(self):
+        return not self.hold_selection and all(
+            self.cases[case['id']]['verdicts'].get(level) == 'PASS'
+            for case in self.scenario['cases'] if case['required'] for level in case['required_levels'])
+
 
 def _state_summary(reply):
     blocks = records._blocks(reply)
@@ -2360,11 +2365,13 @@ def _outputs_plan(args, baseline, facts):
                                 'move +/-200, read state x3; read config, read state, home read, home qualification '
                                 'install 35 ...; home 35 60 30 100 zero; read state until stopped; stop fast if the '
                                 'home ended observation_limit; read state x3; bench'],
-                 'brake': ['io set y0 5 4', 'per cycle: motor-release, read state x3, enable, read state x3, 1 s'],
+                 'brake': ['io set y0 5 4', 'setup and each cycle: motor-release, read state x3, enable, '
+                           'read state x3, 1 s, verify enabled and stable position before next release'],
                  'alarm': ['CONFIGURE facts', 'tuning filters set deviation-threshold 1 4', 'io set y0 1 4',
                            'motion-profile read', 'per cycle: move relative 2000 (no reply expected), 2 s, read state '
-                           '(recover only if required), stop fast, alarm-clear, read state']}[case['kind']]
-    commands.append('stop fast, read state, handle alarm or release if present')
+                           '(recover only if required), stop fast, two stationary Err5 reads, alarm-clear, '
+                           'read state, 1.1 s, verify enabled and stable position']}[case['kind']]
+    commands.append('stop fast, verify stable position and no alarm, enable if released and verify again')
     if cid in MOTION_CASES:
         commands.append('restore the motion profile from its snapshot or the baseline')
     if context:
@@ -2384,32 +2391,17 @@ def _outputs_restore(console, live, run, plan, timeout):
     # The prepared stop first: harmless on a stopped drive, and it reconciles
     # the address conflict an uncertain action leaves (home or release).
     run.hold_selection = True
+    if live.stop_unconfirmed:
+        raise probe.BenchError('unconfirmed trial stop; no replay or restoration writes')
     stop = console.command('stop', stop_policy='fast', address=owner, timeout_s=timeout)
     run.deviations_stop = stop.get('outcome')
     if not probe.stop_observed(stop):
         raise probe.BenchError('unconfirmed output cleanup stop; no restoration writes')
-    run.hold_selection = False
-    state = console.command('read-state', address=owner, timeout_s=timeout)
-    summary = _state_summary(state)
-    if not state.get('ok') or summary['running'] or summary['raw_speed']:
-        run.deviations.append('drive 4 not reported stopped before restoration; prepared stop fast sent')
-        console.command('stop', stop_policy='fast', address=owner, timeout_s=timeout)
-        state = probe.observe_stopped(console, address=owner, timeout_s=timeout)
-        summary = _state_summary(state)
-    if summary['raw_alarm'] or summary['alarm_flag']:
-        console.command('stop', stop_policy='fast', address=owner, timeout_s=timeout)
-        console.command('alarm-clear', address=owner, timeout_s=timeout)
-        summary = _state_summary(console.command('read-state', address=owner, timeout_s=timeout))
-    if summary['released']:
-        console.command('enable', address=owner, timeout_s=timeout)
-        time.sleep(1.0)
+    records.enabled_idle(live, owner, enable_if_released=True)
     if 'profile' in live.snapshots and not live.snapshots.get('profile_replaced'):
-        console.command('read-config', address=owner, timeout_s=timeout)
-        console.command('read-state', address=owner, timeout_s=timeout)
-        try:
-            live.snapshots['profile_restored'] = bench_out._profile(live, 'restore')
-        except probe.BenchError as error:
-            run.deviations.append('motion-profile restore: %s' % error)
+        checked(console, 'read-config', address=owner, timeout_s=timeout)
+        checked(console, 'read-state', address=owner, timeout_s=timeout)
+        live.snapshots['profile_restored'] = bench_out._profile(live, 'restore')
     if live.snapshots.get('profile_replaced'):
         # The replacement session's original is not the baseline; release it so
         # the planner reads the current words fresh and stages the baseline.
@@ -2430,6 +2422,7 @@ def _outputs_restore(console, live, run, plan, timeout):
             continue
         run.field(result, ending=result['ending'], restored=result['restored'], uncertain=result['uncertain'],
                   reason=result['reason'], restoration={k: result.get(k) for k in ('before', 'written', 'write')})
+    run.hold_selection = any(not entry['restored'] or entry['uncertain'] for entry in results)
     return results
 
 
@@ -2486,6 +2479,7 @@ def _outputs(console, args, record, run, baseline):
         run.deviations.append('case %s stopped: %s' % (cid, caught))
     finally:
         console.emit = emit
+        run.hold_selection = True
         if console.synchronized:
             try:
                 # Restoration edges get their own recorded row, after every stimulus row.
@@ -2655,7 +2649,8 @@ def _stop_plan(args, baseline, facts):
                 'per trial: read config, read state, motion-profile read, start-speed relation, io read, read config, '
                 'read state, the operation, read state until the delay, interlock (named member, pre-start io read), '
                 'bench on mosfet2 HOLD, read state through the hold + 2 s, bench views, terminal, stop fast (reconcile)',
-                'restoration: stop fast, enable/alarm-clear if needed, plan steps (X3 0 with protection-removal, Y0 0, '
+                'restoration: stop fast, verify stable position and no alarm, enable if released and verify again, '
+                'plan steps (X3 0 with protection-removal, Y0 0, '
                 'profile stage, velocity/home restore of the pre-run read)']
     bounds = {'repetitions': args.repetitions, 'moves_max_steps': 3000, 'speed_rpm': 60, 'velocity_rpm': 30,
               'velocity_ms': 1000, 'hold_ms_max': 5000, 'function': args.function}
@@ -2694,8 +2689,7 @@ def snapshot_steps_first(plan):
 
 
 def _stop_restore(console, live, run, plan, timeout, owner=None):
-    """Restoration per the prompt 07 step 2 table: prepared stops first, then
-    enable/alarm-clear if needed, then the plan (X3, Y0, snapshots, profile).
+    """Verify prepared stops before the plan (X3, Y0, snapshots, profile).
     ``owner`` is the drive of the run's snapshots (default the Y0 owner)."""
     addresses = list(records.FIXTURE['input_drives'])
     # Keep the current selection on a transport exception as well as a lost reply.
@@ -2707,7 +2701,11 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
             failed.append(address)
     if failed:
         raise probe.BenchError('unconfirmed cleanup stop on %s; no restoration writes' % failed)
+    action_trial = isinstance(live, (bench_stop.Live, bench_alarms.Live))
     for address in addresses:
+        if action_trial:
+            records.enabled_idle(live, address, enable_if_released=True)
+            continue
         state = console.command('read-state', address=address, timeout_s=timeout)
         summary = _state_summary(state)
         if not state.get('ok') or summary['running'] or summary['raw_speed']:
@@ -2720,9 +2718,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
             console.command('enable', address=address, timeout_s=timeout)
             time.sleep(1.1)
     pin = live.snapshots.get('action_profile')
-    if pin:
-        probe.observe_stopped(console, address=pin['address'], timeout_s=timeout, stable=True)
-    run.hold_selection = bool(pin)
+    run.hold_selection = action_trial or bool(pin)
     console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
@@ -2737,7 +2733,8 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
         live.snapshots['action_readback'] = restored
         if restored['address'] != pin['address'] or restored['current'] != pin['original']:
             raise probe.BenchError('action profile differs from the pinned read')
-        run.hold_selection = False
+    if action_trial or pin:
+        run.hold_selection = any(not entry['restored'] or entry['uncertain'] for entry in results)
     owner = records.FIXTURE['y0_owner'] if owner is None else owner
     for result in results:
         if result['key'] == 'profile.start-speed-relation':
@@ -3602,7 +3599,7 @@ def run_folder(args, *, port_opener=None, check_board=None):
             FOLDER_RUNNERS[args.scenario](console, args, record, run, baseline)
         finally:
             _finish(console, run, args.timeout)
-        record['workload_verified'] = True
+        record['workload_verified'] = run.workload_verified()
     error = None
     try:
         run_recorded(port=args.port, scenario=args.scenario, inputs={'run': folder.name, 'case': args.case},

@@ -15,7 +15,7 @@ that the hardware permits.
 | --- | --- |
 | 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. Carry the 1,675 checks per image forward with their owners and trial history. |
 | 02 | [Review complete](reports/2026-12-20_ess_02.md), 1,685 checks per image. G2 qualification remains partial. Keep pair-only restoration, endpoint errors and interrupt attribution open. |
-| 03 | [Actions reviewed](reports/2026-12-21_ess_03.md). Drive 4 home and velocity observed with the default wait. Keep short-pulse failures, timing limits and mechanical brake qualification open. |
+| 03 | [Actions reviewed](reports/2026-12-21_ess_03.md), 1,693 checks per image. Drive 4 home and velocity observed with the default wait. Keep short-pulse failures, timing limits and mechanical brake qualification open. |
 | 04–08 | Homing, terminals, limits, PT, velocity, JOG, PV and tuning |
 | 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |
 | 12 | Image-specific regression, endurance results, remaining limits and handoff |

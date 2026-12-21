@@ -5572,10 +5572,15 @@ def driver_read_campaign(console: Console, *, timeout_s: float, address: int, co
                          release_error=release_error)
 
 
-def stop_observed(result: dict) -> bool:
-    """A checked stop write followed by RUNNING clear. Speed is a separate read."""
+def action_observed(result: dict) -> bool:
+    """Require both the checked write and the action's matching observation."""
     return (result.get("ok") is True and result.get("execution") == "acknowledged"
             and result.get("outcome") == "observed")
+
+
+def stop_observed(result: dict) -> bool:
+    """A checked stop write followed by RUNNING clear. Speed is a separate read."""
+    return action_observed(result)
 
 
 def drive_reported_stopped(state: dict) -> bool:
@@ -5609,9 +5614,12 @@ def observe_stopped(console: Console, *, address: int, timeout_s: float,
         if drive_reported_stopped(state):
             if not stable:
                 return state
-            position = next(b.get("raw_position") for b in state["state_blocks"] if b.get("block") == 2)
-            if type(position) is not int or not 0 <= position <= 0xffffffff:
-                raise BenchError("missing position during standstill check")
+            # raw_position is a placeholder zero until the word order is known.
+            words = next(b.get("position_words") for b in state["state_blocks"] if b.get("block") == 2)
+            if not (isinstance(words, list) and len(words) == 2 and
+                    all(type(word) is int and 0 <= word <= 0xffff for word in words)):
+                raise BenchError("missing or invalid position words during standstill check")
+            position = tuple(words)
             if position == previous:
                 return state
             previous = position

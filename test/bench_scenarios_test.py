@@ -1270,6 +1270,73 @@ class StopInputClassificationTest(unittest.TestCase):
 
 
 class StopInputsPlanTest(unittest.TestCase):
+    def test_o8_summary_requires_both_verdicts_and_cleanup(self):
+        run = scenarios._Run({'cases': [dict(id='O8', required=True,
+                              required_levels=['controller-timestamped', 'drive-reported'])]}, Mock())
+        run.verdict('O8', 'controller-timestamped', 'PASS')
+        self.assertFalse(run.workload_verified())
+        run.verdict('O8', 'drive-reported', 'indeterminate')
+        self.assertFalse(run.workload_verified())
+        run.verdict('O8', 'drive-reported', 'PASS')
+        self.assertTrue(run.workload_verified())
+        run.hold_selection = True
+        self.assertFalse(run.workload_verified())
+
+    def test_trial_stop_failure_prevents_cleanup_replay(self):
+        for module, case in ((scenarios.bench_out, 'O8'), (scenarios.bench_stop, 'R2d')):
+            for failed in (probe.BenchError('lost reply'), dict(ok=True, execution='unknown', outcome='observed'),
+                           dict(ok=True, execution='acknowledged', outcome='observation_limit')):
+                console = Mock()
+                console.command.side_effect = [failed]
+                live = module.Live(console, Mock(), {}, Mock(case=case), {}, 5)
+                with self.assertRaises(probe.BenchError):
+                    live.call('stop', stop_policy='fast', address=4)
+                self.assertTrue(live.stop_unconfirmed)
+                with self.assertRaises(probe.BenchError):
+                    live.call('stop', stop_policy='fast', address=4)
+                console.command.assert_called_once()
+
+    def test_output_cleanup_waits_for_stable_position_without_another_stop(self):
+        stop = dict(ok=True, execution='acknowledged', outcome='observed')
+        def state(speed, position, released=False):
+            return dict(ok=True, state_blocks=[
+                dict(block=0, running=False, raw_alarm=0, alarm_flag=False, released=released, enabled=not released),
+                dict(block=2, raw_speed=speed, pair_known=False, raw_position=0, position_words=[0, position])])
+        for released in (True, False):
+            console, run = Mock(clock=lambda: 0), Mock(hold_selection=False)
+            live = scenarios.bench_out.Live(console, run, {}, Mock(case='O8'), {}, 5)
+            reads = [state(10, 30), state(0, 31, released), state(0, 32, released), state(0, 32, released)]
+            console.command.side_effect = [stop, *reads] + ([stop, state(0, 34), state(0, 34)] if released else [])
+            with patch.object(scenarios.time, 'sleep'):
+                scenarios._outputs_restore(console, live, run, {'steps': []}, 5)
+            self.assertFalse(run.hold_selection)
+            self.assertEqual([c.args[0] for c in console.command.call_args_list],
+                             ['stop'] + ['read-state'] * 4 + (['enable', 'read-state', 'read-state'] if released else []))
+
+    def test_output_cleanup_cannot_replay_lost_enable_or_clear(self):
+        for name in ('enable', 'alarm-clear'):
+            console, run = Mock(), Mock(hold_selection=False)
+            live = scenarios.bench_out.Live(console, run, {}, Mock(case='O8'), {}, 5)
+            console.command.side_effect = [dict(ok=False, execution='unknown'),
+                                           dict(ok=True, execution='acknowledged', outcome='observed')]
+            with self.assertRaises(probe.BenchError):
+                live.checked(name, address=4)
+            with self.assertRaises(probe.BenchError):
+                scenarios._outputs_restore(console, live, run, {'steps': []}, 5)
+            self.assertTrue(run.hold_selection)
+            self.assertEqual([c.args[0] for c in console.command.call_args_list], [name, 'stop'])
+
+    def test_standstill_compares_both_feedback_words_even_without_word_order(self):
+        def state(words):
+            return dict(ok=True, state_blocks=[
+                dict(block=0, running=False, raw_alarm=0, alarm_flag=False),
+                dict(block=2, raw_speed=0, pair_known=False, raw_position=0, position_words=words)])
+        for words in ([1, 0], [0, 1], None, [0], [0, False], [0, 65536]):
+            console = Mock(clock=lambda: 0)
+            console.command.side_effect = [state([0, 0]), state(words)]
+            with self.assertRaises(probe.BenchError, msg=words):
+                probe.observe_stopped(console, address=4, timeout_s=5, stable=True, attempts=2)
+
     def args(self, *extra):
         return scenarios.arguments(['--scenario', 'stop-inputs', '--firmware', str(ROOT / 'README.md'), '--plan-only',
                                     '--address', '4', '--image-level', '07', *extra])
@@ -1304,7 +1371,7 @@ class StopInputsPlanTest(unittest.TestCase):
         console, run = Mock(), Mock()
         console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observation_limit')
         with self.assertRaises(probe.BenchError):
-            scenarios._outputs_restore(console, Mock(), run, {}, 5)
+            scenarios._outputs_restore(console, Mock(stop_unconfirmed=False), run, {}, 5)
         self.assertTrue(run.hold_selection)
         self.assertEqual(console.command.call_count, 1)
 
@@ -1317,7 +1384,7 @@ class StopInputsPlanTest(unittest.TestCase):
         live.call.assert_called_once_with('stop', stop_policy='fast', address=4)
 
     def test_action_restore_keeps_first_read_on_abort(self):
-        live = Mock(timeout=5, snapshots={})
+        live = scenarios.bench_stop.Live(Mock(), Mock(), {}, Mock(case='R2d'), {}, 5)
         original = [30, 100, 100, 60, 0, 5000]
         changed = original[:-1] + [1000]
         profile = dict(original=original, current=original, address=4)
@@ -1325,9 +1392,8 @@ class StopInputsPlanTest(unittest.TestCase):
         plan = dict(steps=[dict(write=stage, drive=4)])
         run = Mock()
         live.console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
-        idle = dict(running=False, raw_speed=0, raw_alarm=0, alarm_flag=False, released=False)
-        with patch.object(scenarios.records, 'use_drive'), patch.object(probe, 'observe_stopped'), \
-                patch.object(scenarios, '_state_summary', return_value=idle), \
+        idle = dict(state_blocks=[dict(block=0, released=False, enabled=True)])
+        with patch.object(scenarios.records, 'use_drive'), patch.object(probe, 'observe_stopped', return_value=idle), \
                 patch.object(scenarios.motion, 'profile_snapshot', return_value=profile) as read, \
                 patch.object(scenarios.records, 'restore', return_value=[]) as restore:
             scenarios._pin_action_profile(live, plan)
@@ -1341,6 +1407,18 @@ class StopInputsPlanTest(unittest.TestCase):
             with self.assertRaises(probe.BenchError):
                 scenarios._pin_action_profile(live, plan)
 
+    def test_failed_output_profile_restore_does_not_fall_through_to_another_write(self):
+        console, run = Mock(), Mock(hold_selection=False)
+        live = scenarios.bench_out.Live(console, run, {}, Mock(case='O4'), {}, 5)
+        live.snapshots['profile'] = {}
+        console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+        with patch.object(scenarios.records, 'enabled_idle'), patch.object(scenarios.records, 'restore') as restore, \
+                patch.object(scenarios.bench_out, '_profile', side_effect=probe.BenchError('lost reply')), \
+                self.assertRaises(probe.BenchError):
+            scenarios._outputs_restore(console, live, run, {'steps': [{'key': 'profile.target'}]}, 5)
+        self.assertTrue(run.hold_selection)
+        restore.assert_not_called()
+
     def test_outputs_restore_splits_the_home_window(self):
         # 15 December O7h: each homing field took the whole window as its ending,
         # so homing.method (baseline 24) read as [24, 120, ...] and failed the session check.
@@ -1353,13 +1431,14 @@ class StopInputsPlanTest(unittest.TestCase):
 
             def field(self, entry, **kw):
                 fields[entry['key']] = kw
-        live = type('Live', (), {'snapshots': {'home': {'operation_id': 3, 'address': 4}}, 'baseline': {}})()
         console = Mock()
+        live = scenarios.bench_out.Live(console, Run(), {}, Mock(case='O7'), {}, 1)
+        live.snapshots['home'] = {'operation_id': 3, 'address': 4}
         console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
         result = {'key': 'home.window', 'drive': 4, 'index': None, 'baseline': words, 'ending': words,
                   'restored': True, 'uncertain': False, 'reason': None}
-        idle = {'running': False, 'raw_speed': 0, 'raw_alarm': 0, 'alarm_flag': False, 'released': False}
-        with patch.object(scenarios, '_state_summary', return_value=idle), \
+        with patch.object(probe, 'observe_stopped', return_value=dict(state_blocks=[
+                dict(block=0, released=False, enabled=True)])), \
                 patch.object(scenarios.records, 'restore', return_value=[result]), \
                 patch.object(scenarios.records, 'baseline_field', side_effect=lambda b, a, key: {'value': base[key]}):
             scenarios._outputs_restore(console, live, Run(), {'steps': [{'key': 'homing.method'}]}, 1.0)

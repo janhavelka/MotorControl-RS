@@ -257,9 +257,11 @@ class Live:
         self.rng = random.Random(7)
         self.written = set()
         self.stop_unconfirmed = False
+        self.action_unconfirmed = None
 
     def call(self, name, **kwargs):
-        reply = self.console.command(name, timeout_s=kwargs.pop("timeout_s", self.timeout), **kwargs)
+        reply = records.trial_command(self, self.console.command, name,
+                                      timeout_s=kwargs.pop("timeout_s", self.timeout), **kwargs)
         self.events.append({"command": name, "arguments": {k: v for k, v in kwargs.items()}, "ok": reply.get("ok"),
                             "result": reply.get("result"), "outcome": reply.get("outcome"),
                             "operation_id": reply.get("operation_id"), "reason": reply.get("reason"),
@@ -413,8 +415,8 @@ def reconcile(live, addresses):
     fresh stopped read; an uncertain axis after an input stop needs it."""
     out = {}
     for address in addresses:
-        live.stop_unconfirmed = True
         stop = live.call("stop", stop_policy="fast", address=address)
+        live.stop_unconfirmed = True
         if not probe.stop_observed(stop):
             raise probe.BenchError("unconfirmed stop on drive %d" % address)
         st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True,
@@ -425,16 +427,12 @@ def reconcile(live, addresses):
 
 
 def recover_released(live, address=OWNER):
-    """After a release: explicit enable, the 1 s settle, then a fresh read."""
-    st = live.state(address)
-    if st and st["motion"] & RELEASED:
-        live.call("enable", address=address)
-        time.sleep(1.1)
-        st = live.state(address)
-    if st and (st["alarm"] or st["motion"] & ALARM):
-        live.call("stop", stop_policy="fast", address=address)
-        live.call("alarm-clear", address=address)
-        st = live.state(address)
+    """Confirm standstill and the resulting position before another trial."""
+    state = records.enabled_idle(live, address, enable_if_released=True)
+    st = sample(state)
+    if not st:
+        raise probe.BenchError("missing state after release")
+    live.samples.append(st)
     return st
 
 
@@ -793,6 +791,7 @@ def serial_trial(live, sub, steps, hold_ms, delay_s):
     wait_running(live, accepted, delay_s)
     member = named(OWNER, 6, handle.operation_id, pre)
     if sub == "a":
+        live.stop_unconfirmed = True
         stop = live.console.begin("stop", stop_policy="normal", address=OWNER, timeout_s=live.timeout)
         trial["stop_accepted"] = stop.accepted
         # The stop request turned every bench output off; ON after its ACK, the stop named.
@@ -811,6 +810,9 @@ def serial_trial(live, sub, steps, hold_ms, delay_s):
             trial["pulse_error"] = str(error)
         observe(live, [OWNER], hold_ms / 1000.0 + POST_RELEASE_S)
         trial["stop_terminal"] = live.console.wait(stop, release=True)
+        if not probe.stop_observed(trial["stop_terminal"]):
+            raise probe.BenchError("unconfirmed normal stop")
+        live.stop_unconfirmed = False
     elif sub == "b":
         on, off = pulse(live, hold_ms, [member])
         trial.update(on_us=on)
@@ -981,6 +983,7 @@ def brake_setup(live):
         for _ in range(3):
             live.state()
     time.sleep(1.1)
+    records.enabled_idle(live, OWNER)
 
 
 def run_case(live, args):

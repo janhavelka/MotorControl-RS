@@ -339,14 +339,24 @@ old value, reply end of the first sample with the new value] relative to the
 edge, and overlap is reported as a relationship. `outputs.json` keeps the
 edges, writes, samples, rows and analysis. Restoration begins with the
 prepared `stop fast`. The plan covers the profile for motion cases and
-`home restore` for O7 and O7h.
+`home restore` for O7 and O7h. A failed profile restore ends the attempt.
+Check the per-level verdicts in `result.json`. Older summaries could mark
+the workload verified even when a required level was indeterminate.
+
+For outputs, stop inputs and alarm trials, require a checked stop and two
+consecutive alarm-free, non-running reads at zero speed with both feedback
+words unchanged before restoration. With unknown word order, `raw_position`
+is a placeholder zero. Compare `position_words` directly. After a planned
+enable, wait for the guard and verify the enabled state and stable feedback
+again. Keep any position change visible. An unconfirmed stop blocks
+restoration. Never repeat an uncertain enable or clear in cleanup.
 
 ### Stop inputs (wired bench 07)
 
 [Prompt 07](archive/prompts/ess_wired_bench/07_stop_release_inputs.md) added the
 `stop-inputs` scenario (`scripts/bench_stop_inputs.py`). It needs
 `--image-level 07` and runs one case and one X3 function per folder:
-`--case S1`..`S9`, `R1`, `R2a`, `R2b`, `R3`, `G1`, `G2` with `--function 4|5|6`
+`--case S1`..`S9`, `R1`, `R1s`, `R2a`, `R2b`, `R2d`, `R3`, `G1`, `G2` with `--function 4|5|6`
 (the case table lists the admitted ones) and `--repetitions`. S8 adds
 `--deceleration 100|1000` and `--stimulus input|stop normal|stop fast`; S7
 `--sub a|b|c|abc`; S9 `--widths`; group runs of one controller session take
@@ -356,12 +366,12 @@ words; the others list them as left changed in RAM).
 
 | Kind | Cases | Per trial |
 | --- | --- | --- |
-| move | S1, S2 (absolute), S8, S9 (widths), R2a, R2b | profile read and start-speed relation, `io read`/`read config`/`read state`, the move, `read state` until RUNNING, interlocked `mosfet2` pulse (or the S8 serial stop at the same time), samples through the hold and 2 s, terminal, prepared `stop fast` |
+| move | S1, S2 (absolute), S8, S9 (widths), R2a, R2b, R2d | profile read and start-speed relation, `io read`/`read config`/`read state`, the move, `read state` until RUNNING, interlocked `mosfet2` pulse (or the S8 serial stop at the same time), samples through the hold and 2 s, terminal, prepared `stop fast` |
 | velocity | S3 | snapshot `velocity read`, `velocity qualification install rpm ramp inputs`, 30 rpm 1000 ms, pulse as above |
 | home | S4 | snapshot `home read`, `home auxiliary 7`, `home 33`/`34` at 30 rpm search, pulse during the search |
 | held | S5 | group set, CONFIGURE records, pulse 3000 ms, then move, velocity, `home 35`, profile stage, staged and sequential group moves, each refused with its reason and the debug traffic counter unchanged |
 | race | S6 | the interlock's own reads (input inactive), pulse 3000 ms, a move on that read |
-| release, enable | R1, R3 | stationary drive; R1 with Y0 = 5 (one setup release/enable cycle) |
+| release, enable | R1, R1s, R3 | Stationary drive. R1 and R1s use Y0 = 5 with one setup release/enable cycle. |
 | serial | S7 | deceleration 1000 ms: (a) `stop normal` then the pulse, (b) pulse then `stop fast`, (c) `stop fast` while held |
 | group | G1 (staged), G2 (sequential) | X3 on 1, 2 and 4; every member named; `group stop fast` if motion continues |
 
@@ -774,6 +784,13 @@ profile stage`) and, for A5, the JOG words; the host limits are dropped with
 | R1, R3 | Only with `--owner-present` on drive 4, else NOT RUN: R1 the HW-01 interrupted move (+3000 at 60 rpm, `position interrupt` at about 1.75 s, `stop normal`), at most 20 tries; R3 the Q04 move (+20000 at 2700 rpm, Y0 = 9 with custom bit 0 as a RAM canary), at most 3 tries and the 500/500 control. Each stops at the first reproduction |
 | F3 | On drive 4, X3 function 6. After an eligible moving F1 failure, require interlock row S before a 200 ms mosfet2 pulse. Observe for 0.6 s and send the separate fast stop within 2 s of the failed stop terminal. |
 | F4, N1 | The harness records NOT RUN. F4 shares L1's deferred single-drive cable pull. |
+
+For a planned Err5 clear, check two reads of the same drive with Err5,
+ALARM set, RUNNING clear, zero speed and matching feedback words. G1's
+first request tests a refusal. Require proof it sent no frame before
+the second request. The historical G1 trial continued after a stop hit
+its observation limit with motion word 28. The current stop rule ends
+that trial there. Never clear an unexpected alarm during cleanup.
 
 A frozen position with RUNNING set leaves the stop unresolved. With
 RUNNING clear, check two consecutive zero speeds at one position.

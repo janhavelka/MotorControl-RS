@@ -29,6 +29,9 @@ observed position shifts and physical brake force remain unresolved.
 Other faults and restart-only recovery need separate qualification.
 Stage 04 should keep observation reads separate from home staging.
 The first accepted home bytes invalidate queued state reads.
+The host now compares both feedback words for stable position, including
+reads without known word order. The action cleanup and alarm checks passed
+offline. Check them on the next applicable live run.
 
 [Stage 02](reports/2026-12-20_ess_02.md) exercised signed normal and fast
 stops on 1. One zero followed by −10 failed cleanup. A separate verified

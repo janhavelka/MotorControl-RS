@@ -63,6 +63,7 @@ class FakeConsole:
             speed = self.speeds.popleft() if self.speeds else (60 if running else 0)
             return dict(ok=True, state_blocks=[dict(block=0, raw_alarm=0, alarm_flag=False,
                         running=running, released=self.released), dict(block=2, raw_position=self.raw_position,
+                        position_words=[self.raw_position >> 16, self.raw_position & 0xffff],
                         raw_speed=speed, position_source=0, position_source_resolution=10,
                         position_signed_resolution=7, position_scale_resolution=5)])
         if name == "stop":

@@ -2209,6 +2209,56 @@ def _uncertain(result: dict) -> bool:
     return not admission
 
 
+def trial_command(live, send, name, **kwargs):
+    """Keep a lost stop, enable or clear latched across trial and cleanup."""
+    if name == "stop":
+        if live.stop_unconfirmed:
+            raise BenchError("stop unconfirmed; no replay")
+        live.stop_unconfirmed = True
+        reply = send(name, **kwargs)
+        if not probe.stop_observed(reply):
+            raise BenchError("stop unconfirmed on drive %d" % kwargs["address"])
+        live.stop_unconfirmed = False
+        return reply
+    if name not in ("enable", "alarm-clear"):
+        return send(name, **kwargs)
+    if live.stop_unconfirmed or live.action_unconfirmed:
+        raise BenchError("unconfirmed action; no replay")
+    live.action_unconfirmed = name
+    reply = send(name, **kwargs)
+    # Some negative trials deliberately request a refusal before TX.
+    if not probe.action_observed(reply) and (reply.get("ok") or reply.get("execution") == "unknown" or _uncertain(reply)):
+        raise BenchError("%s unconfirmed; no replay" % name)
+    live.action_unconfirmed = None
+    return reply
+
+
+def require_stopped_err5(reads, address):
+    """Only the planned Err5 stimulus has a measured serial clear here."""
+    running, alarm = 4, 8
+    if len(reads) != 2 or any(not s or s["address"] != address or s["alarm"] != 5 or
+                              s["motion"] & (running | alarm) != alarm or s["speed"] != 0 or
+                              len(s.get("position_words") or []) != 2 for s in reads):
+        raise BenchError("need two stopped Err5 samples on drive %d" % address)
+    if reads[0]["position_words"] != reads[1]["position_words"]:
+        raise BenchError("need two stopped Err5 samples at one position on drive %d" % address)
+
+
+def enabled_idle(live, address, *, enable_if_released=False):
+    """Verify a stable, alarm-free position before and after any planned enable."""
+    if live.action_unconfirmed:
+        raise BenchError("unconfirmed %s; no restoration writes" % live.action_unconfirmed)
+    state = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
+    if enable_if_released and _blocks(state)[0].get("released") is True:
+        live.checked("enable", address=address)
+        time.sleep(1.1)
+        state = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
+    flags = _blocks(state)[0]
+    if flags.get("released") is not False or flags.get("enabled") is not True:
+        raise BenchError("drive %d not confirmed enabled" % address)
+    return state
+
+
 def _prerequisites(console, step: dict, *, timeout_s: float, check=None) -> dict:
     """Fresh reads and stated facts one ordinary write needs, in the documented order.
 
