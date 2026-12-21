@@ -284,6 +284,21 @@ class Moving(unittest.TestCase):
 
 
 class Analysis(unittest.TestCase):
+    def test_baseline_drift_blocks_switch_writes(self):
+        for key in ("raw_auxiliary", "raw_search_speed", "raw_offset_words"):
+            args = Mock(methods=None, branches=None, choices=[7])
+            live = sw.Live(Mock(), Mock(), records.load_baseline(), args, {}, 5, 1)
+            home = dict(raw_method=24, raw_search_speed=120, raw_return_speed=60, raw_ramp_time=100,
+                        raw_offset_words=[0, 0], raw_auxiliary=0)
+            home[key] = [0, 1] if key == "raw_offset_words" else 1
+            live.console.command.return_value = dict(ok=True, operation_id=7, homing_parameters=home)
+            with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement"), \
+                    patch.object(sw, "ensure_auxiliary") as write, patch.object(sw, "run_branch", return_value={"offset": 0}):
+                with self.assertRaisesRegex(sw.probe.BenchError, "baseline"):
+                    sw.run_cases(live, live.args, ["H8"])
+            write.assert_not_called()
+            self.assertNotIn("home", live.snapshots)
+
     def test_h7_needs_the_requested_stop_and_interruption(self):
         terminal = dict(ok=False, outcome="cancelled", interrupted_by_stop=True, qualification_revoked=True,
                         running_observed=True, completion="not_observed")
@@ -305,14 +320,31 @@ class Analysis(unittest.TestCase):
             write.assert_called_once()
 
     def test_auxiliary_verdict_needs_a_complete_matching_trial(self):
-        trial = dict(auxiliary=6, stopped=True, offset=-2000, terminal=dict(ok=True, end_known=True, end_position=-2000))
-        for choice, end, error, expected in ((6, -2000, None, "PASS"), (6, 0, None, "FAIL"),
-                                              (6, -2000, "aborted", "FAIL"), (9, 123, None, "FAIL")):
-            trial["terminal"]["end_position"] = end
-            trial["auxiliary_result"] = sw.auxiliary_result(trial, choice)
+        edge = dict(output="mosfet1", level=True, switched=True, valid=True)
+        def trial(offset, choice=6):
+            return dict(method=20, branch="approaching", auxiliary=choice, stopped=True, offset=offset,
+                        outputs_off=dict(off=True), edges=[edge],
+                        terminal=dict(ok=True, auxiliary=choice, end_known=True, end_position=offset))
+        def verdict(trials, choice=6):
+            for t in trials:
+                t["auxiliary_result"] = sw.auxiliary_result(t, choice)
             run = Mock()
-            sw.case_verdicts(run, "H9", {"cases": {"H9": {"trials": [trial], "error": error}}}, error)
-            self.assertEqual(run.verdict.call_args.args[2], expected)
+            sw.case_verdicts(run, "H9", {"cases": {"H9": {"trials": trials, "choices": [choice]}}}, None)
+            return run.verdict.call_args.args[2]
+        self.assertEqual(verdict([trial(2000), trial(-2000)]), "PASS")
+        self.assertEqual(verdict([trial(2000)]), "FAIL")
+        for change in (dict(edges=[]), dict(edges=[dict(edge, valid=False)]), dict(outputs_off=dict(off=False)),
+                       dict(stop_path="travel guard"), dict(auxiliary=9)):
+            self.assertEqual(verdict([trial(2000), dict(trial(-2000), **change)]), "FAIL")
+        for change in (dict(end_position=0), dict(auxiliary=9)):
+            bad = trial(-2000)
+            bad["terminal"].update(change)
+            self.assertEqual(verdict([trial(2000), bad]), "FAIL")
+        observed = trial(-2000, 9)
+        observed["terminal"]["end_position"] = 123
+        self.assertEqual(verdict([trial(2000, 9), observed], 9), "PASS")
+        observed["terminal"]["end_known"] = False
+        self.assertEqual(verdict([trial(2000, 9), observed], 9), "FAIL")
 
     @staticmethod
     def samples(points):

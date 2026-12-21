@@ -1383,6 +1383,28 @@ class StopInputsPlanTest(unittest.TestCase):
         self.assertTrue(live.stop_unconfirmed)
         live.call.assert_called_once_with('stop', stop_policy='fast', address=4)
 
+    def test_switch_drift_does_not_run_restoration(self):
+        baseline = scenarios.records.load_baseline()
+        args = Mock(address=1, timeout=5, cases=['H8', 'H9'], choices=[6, 9], auxiliary=9, search=16,
+                    return_speed=12, budget_gap_ms=180, budget_decision_ms=700, image_level='21')
+        _, _, cases, _, bounds, _ = scenarios._switch_plan(args, baseline, {})
+        self.assertEqual(bounds['auxiliary_trials']['H9'], dict(choices=[6, 9], offsets=[2000, -2000]))
+        run = scenarios._Run(dict(cases=cases, facts={}, restoration_plan=dict(admissible=True), case_writes=[]), Mock())
+        console = Mock(synchronized=True)
+        home = dict(raw_method=24, raw_search_speed=120, raw_return_speed=60, raw_ramp_time=100,
+                    raw_offset_words=[0, 0], raw_auxiliary=7)
+        console.command.return_value = dict(ok=True, operation_id=7, homing_parameters=home)
+        with patch.object(scenarios, '_preflight'), patch.object(scenarios.records, 'read_drive', return_value={}), \
+                patch.object(scenarios.records, 'check_declarations', return_value=dict(verdict='PASS')), \
+                patch.object(scenarios.records, 'diff_fields', side_effect=[[], scenarios.records.diff_fields(
+                    baseline, {1: {'home': home}}, ('home',))]), patch.object(scenarios.records, 'use_drive'), \
+                patch.object(scenarios.records, 'check_input_agreement'), patch.object(scenarios, '_stop_restore') as restore:
+            scenarios._switch(console, args, {}, run, baseline)
+        restore.assert_not_called()
+        self.assertEqual(run.fields[1, 'homing.auxiliary', None]['ending'], 7)
+        self.assertFalse(run.fields[1, 'homing.auxiliary', None]['restored'])
+        self.assertEqual(run.cases['H8']['verdicts']['drive-reported'], 'NOT RUN')
+
     def test_switch_stop_loss_blocks_cleanup_writes(self):
         live = scenarios.bench_sw.Live(Mock(), Mock(), {}, Mock(), {}, 5, 1)
         live.console.command.return_value = dict(ok=False, execution='unknown')

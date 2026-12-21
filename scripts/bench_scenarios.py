@@ -2973,6 +2973,7 @@ def _switch_plan(args, baseline, facts):
     cases = [_case(c, bench_sw.CASES[c]['assertion'], bench_sw.CASES[c]['levels']) for c in args.cases]
     v_high, v_low = bench_sw.rate(args.search), bench_sw.rate(args.return_speed)
     commands = ['wiring of 1, 2, 4; io read, read config, read state of 1, 2, 4 (baseline I/O words required)', 'bench clear',
+                'pin the first home read A and compare auxiliary and all six words with the baseline before writes',
                 'per case: home read A; home auxiliary N (CONFIGURE) when the stored choice differs; read back',
                 'per trial: read config, read state (start s), geometry relative to s and its preflight; interlocked '
                 'bench on of an initially active switch; read config, read state, home read, home qualification '
@@ -2987,6 +2988,8 @@ def _switch_plan(args, baseline, facts):
               'budget_gap_ms': args.budget_gap_ms, 'budget_decision_ms': args.budget_decision_ms,
               'edge_ms': bench_sw.D_EDGE_MS, 'hold_ms': int(3 * (args.budget_gap_ms + args.budget_decision_ms)),
               'home_deadline_ms': 30000, 'auxiliary': args.auxiliary, 'cases': list(args.cases),
+              'auxiliary_trials': {cid: {'choices': args.choices or list(range(12)), 'offsets': list(bench_sw.CASES[cid]['offsets'])}
+                                   for cid in args.cases if bench_sw.CASES[cid]['kind'] == 'auxiliary'},
               'exposure': 'no drive-side stop: a harness or link failure leaves a search running until the controller, '
                           'the link or the owner recovers (D11); every trial ends with fresh stopped state'}
     expected = {'drive-reported': 'positions, motion and input words of each sample; the home terminal; the path, '
@@ -3030,7 +3033,8 @@ def _switch(console, args, record, run, baseline):
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
     finally:
-        if console.synchronized:
+        # No switch write is admitted before the checked initial snapshot.
+        if console.synchronized and 'home' in live.snapshots:
             try:
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address)
             except (Exception, KeyboardInterrupt) as caught:

@@ -641,10 +641,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     if trial["auxiliary"] != expected_auxiliary:
         raise probe.BenchError("home auxiliary changed before trial")
     if "home" not in live.snapshots:
-        live.snapshots["home"] = {"operation_id": home["operation_id"], "address": address,
-                                  "words": [h["raw_method"], h["raw_search_speed"], h["raw_return_speed"], h["raw_ramp_time"],
-                                            *h["raw_offset_words"]],
-                                  "baseline_words": records.snapshot_words(live.baseline, address, "home")}
+        raise probe.BenchError("missing initial home snapshot")
     sw = Switcher(live, g, v_high, v_low, budget, None, None)
     sw.freeze_after = freeze_after
     trial["switch"] = sw
@@ -712,6 +709,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
                                                      "running_observed", "interrupted_by_stop", "qualification_revoked",
                                                      "uncertain", "end_known", "end_position", "expected_position",
                                                      "expected_known", "polls", "raw_motion", "raw_inputs", "result")}
+    trial["terminal"]["auxiliary"] = terminal["prerequisites"]["auxiliary"]
     return finish_trial(trial, sw)
 
 
@@ -826,6 +824,19 @@ def auxiliary_result(trial: dict, choice: int) -> dict:
     return out
 
 
+def auxiliary_complete(trial):
+    """Require the simulated origin edge and the coordinate from that home."""
+    result = trial.get("auxiliary_result") or {}
+    edges = trial.get("edges") or []
+    return (trial.get("method") == 20 and trial.get("branch") == "approaching"
+            and len(edges) == 1 and edges[0].get("output") == "mosfet1" and edges[0].get("level")
+            and edges[0].get("switched") and edges[0].get("valid")
+            and not trial.get("stop_path") and trial.get("stopped") and (trial.get("outputs_off") or {}).get("off")
+            and result.get("home_ok") and result.get("end") is not None
+            and result.get("choice") == trial.get("auxiliary") == trial["terminal"].get("auxiliary")
+            and (result.get("rule") == "observed" or result.get("documented")))
+
+
 def run_cases(live, args, cases):
     """Every requested case in order; each trial's record is kept as it ends."""
     detail = {"cases": {}, "budget": {"gap_ms": args.budget_gap_ms, "decision_ms": args.budget_decision_ms},
@@ -838,11 +849,16 @@ def run_cases(live, args, cases):
     # The restoration snapshot: the first home read, before any write of the run.
     home = live.checked("home-read", address=live.address)
     h = home["homing_parameters"]
+    words = [h["raw_method"], h["raw_search_speed"], h["raw_return_speed"], h["raw_ramp_time"], *h["raw_offset_words"]]
+    baseline = records.snapshot_words(live.baseline, live.address, "home")
+    auxiliary = records.baseline_field(live.baseline, live.address, "homing.auxiliary")
+    if words != baseline or not auxiliary or h["raw_auxiliary"] != auxiliary["value"]:
+        for field in records.diff_fields(live.baseline, {live.address: {"home": h}}, ("home",)):
+            live.run.field(field, ending=field["current"], restored=field["status"] == "equal",
+                           reason="initial home read %d, no writes" % home["operation_id"])
+        raise probe.BenchError("home words or auxiliary differ from baseline before switch setup")
     live.snapshots["home"] = {"operation_id": home["operation_id"], "address": live.address,
-                              "words": [h["raw_method"], h["raw_search_speed"], h["raw_return_speed"], h["raw_ramp_time"],
-                                        *h["raw_offset_words"]],
-                              "baseline_words": records.snapshot_words(live.baseline, live.address, "home"),
-                              "auxiliary": h["raw_auxiliary"]}
+                              "words": words, "baseline_words": baseline, "auxiliary": h["raw_auxiliary"]}
     for cid in cases:
         case = CASES[cid]
         out = detail["cases"][cid] = {"trials": []}
@@ -852,6 +868,7 @@ def run_cases(live, args, cases):
         try:
             if case["kind"] == "auxiliary":
                 choices = args.choices if args.choices else list(range(12))
+                out["choices"] = choices
                 for offset in case["offsets"]:
                     for choice in choices:
                         ensure_auxiliary(live, choice)
@@ -863,8 +880,8 @@ def run_cases(live, args, cases):
                         out["trials"].append(trial)
                         if trial.get("stop_path"):
                             raise probe.BenchError("stop path: %s" % trial["stop_path"])
-                        if not trial["auxiliary_result"]["home_ok"] or not trial.get("stopped"):
-                            raise probe.BenchError("auxiliary trial did not complete and stop")
+                        if not auxiliary_complete(trial):
+                            raise probe.BenchError("incomplete auxiliary trial for choice %d offset %d" % (choice, offset))
                 continue
             if case["kind"] == "homed-output":
                 out["trials"].append(homed_output(live, args, budget))
@@ -1038,16 +1055,17 @@ def case_verdicts(run, cid, detail, error):
         return
     if case["kind"] == "auxiliary":
         results = [t.get("auxiliary_result") or {} for t in trials]
-        failed = out.get("error") or any(
-            not r.get("home_ok") or not t.get("stopped") or r.get("choice") != t.get("auxiliary")
-            or (r.get("rule") != "observed" and not r.get("documented"))
-            for t, r in zip(trials, results))
+        expected = [(offset, choice) for offset in case["offsets"] for choice in out.get("choices", range(12))]
+        actual = [(t.get("offset"), t.get("auxiliary")) for t in trials]
+        failed = out.get("error") or actual != expected or not all(auxiliary_complete(t) for t in trials)
         differs = [r for r in results if r.get("home_ok") and not r.get("documented")]
         reason = "; ".join("aux %s offset %s: end %s (%s)%s" % (
             r.get("choice"), r.get("offset"), r.get("end"), r.get("rule"),
             "" if r.get("documented") else " differs from the documented coordinate") for r in results)
         if differs:
             reason += "; recorded, not documented: %d" % len(differs)
+        if actual != expected:
+            reason += "; requested offset and auxiliary sequence incomplete or different"
         run.verdict(cid, "drive-reported", "FAIL" if failed else "PASS", reason, ["switch.json"])
         return
     for level in levels:
