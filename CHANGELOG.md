@@ -1,13 +1,16 @@
 # Changelog
 
-## 1.2.0 - ESS velocity ramps and TL57 operations
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-16 December 2026. See [scope and upgrade notes](docs/releases/1.2.0.md).
+## [Unreleased]
 
-- Rebuild consumers with the updated headers. New ESS velocity and input-start
-  fields follow the original fields to preserve C++17 positional initializers.
-- Exact control and tuning restores now require `restoreSourceId` to match
-  the chosen read. A missing or mismatched ID refuses the write before TX.
+## [1.2.0] - 2026-12-16
+
+**ESS velocity ramps and TL57 operations**
+
+See [scope and upgrade notes](docs/releases/1.2.0.md).
 
 ### Added
 
@@ -113,6 +116,10 @@
 
 ### Changed
 
+- Rebuild consumers with the updated headers. New ESS velocity and input-start
+  fields follow the original fields to preserve C++17 positional initializers.
+- Exact control and tuning restores now require `restoreSourceId` to match
+  the chosen read. A missing or mismatched ID refuses the write before TX.
 - `prepareVelocity`: acceleration or deceleration values with the CONFIGURED
   ramp return INVALID_REQUEST (was UNSUPPORTED); jerk, blending and live
   updates stay UNSUPPORTED. The velocity run's ramp words for the limits check
@@ -261,7 +268,9 @@
   After an earlier profile stage in the controller session their moves were
   refused before TX (standalone 18 G2).
 
-## 1.1.0 - Wired bench features and Lichuan profiles
+## [1.1.0] - 2026-12-11
+
+**Wired bench features and Lichuan profiles**
 
 Released 11 December 2026 as tag `v1.1.0` (`73d937c`), after full
 verification, exact-commit CI and the bench regression. This section lists
@@ -270,6 +279,18 @@ everything since `v1.0.0`. The
 no source break against `v1.0.0` after the two fixes under Fixed, and lists
 each behavior change with its entry here. The full checkout's
 `docs/releases/1.1.0.md` gives scope and evidence.
+
+**Known limits**
+
+Hardware evidence is ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029`, on
+the recorded free-shaft bench and wired I/O fixture. Four named native-family
+gaps remain (`homing_methods_remaining`, `homing_nonzero_offset`,
+`earlier_collision_access`, `position_interrupt`). Signed stored PT targets
+are measured on `0x0029` only; `absolute` PT and word order 1 stay refused.
+The record 1 shared-start FAIL stays. The Lichuan profiles are software only.
+Real switches, loads, electrical timing, calibrated shaft measurement and
+ESP32-S2 hardware are not qualified. The drive defects HW-01, Q04, Q05 and
+HW-14 stay open.
 
 ### Added
 
@@ -611,22 +632,23 @@ each behavior change with its entry here. The full checkout's
   contradictory records, such as a non-integer home method or homing success
   after a stop.
 
-### Known limits
+## [1.0.0] - 2026-10-07
 
-Hardware evidence is ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029`, on
-the recorded free-shaft bench and wired I/O fixture. Four named native-family
-gaps remain (`homing_methods_remaining`, `homing_nonzero_offset`,
-`earlier_collision_access`, `position_interrupt`). Signed stored PT targets
-are measured on `0x0029` only; `absolute` PT and word order 1 stay refused.
-The record 1 shared-start FAIL stays. The Lichuan profiles are software only.
-Real switches, loads, electrical timing, calibrated shaft measurement and
-ESP32-S2 hardware are not qualified. The drive defects HW-01, Q04, Q05 and
-HW-14 stay open.
-
-## 1.0.0 - First release
+**First release**
 
 All earlier 0.x numbers were development versions, not published releases.
 This entry combines that work and the subsequent fixes into one release history.
+
+**Known limits**
+
+ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029` is the tested fixture.
+Other models, external-input mechanics and all native families are not fully
+qualified. Nine named native-family gaps and 18 guarded paired setters remain.
+High-speed drive reset-like and persistent-RUNNING behavior remains unresolved
+outside the conservative tested envelope. No motor firmware update was applied.
+The four-hour run and boundary tests are finite evidence, not a guarantee of
+absolute reliability. See the full checkout's `docs/releases/1.0.0.md` and
+`docs/ess_api_cli_coverage.md` for scope and evidence.
 
 ### Added
 
@@ -688,14 +710,3 @@ This entry combines that work and the subsequent fixes into one release history.
 - Product-specific board names from reusable interfaces.
 - The implication that catalogue coverage, a write echo or a successful build
   establishes full motor functionality or physical qualification.
-
-### Known limits
-
-ESS23-RS20 raw model `0x4EEA`, firmware word `0x0029` is the tested fixture.
-Other models, external-input mechanics and all native families are not fully
-qualified. Nine named native-family gaps and 18 guarded paired setters remain.
-High-speed drive reset-like and persistent-RUNNING behavior remains unresolved
-outside the conservative tested envelope. No motor firmware update was applied.
-The four-hour run and boundary tests are finite evidence, not a guarantee of
-absolute reliability. See the full checkout's `docs/releases/1.0.0.md` and
-`docs/ess_api_cli_coverage.md` for scope and evidence.
