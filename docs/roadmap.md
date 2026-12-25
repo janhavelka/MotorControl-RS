@@ -4,8 +4,8 @@
 
 The [ESS driver completion plan](prompts/ess_driver/README.md) is the
 remaining work for this repository. Use the [stage 01 inventory](reports/2026-12-20_ess_01.md)
-for each image. Finish the [04](prompts/ess_driver/04_homing.md) live
-regression when COM13 is available. Independent terminal checks can proceed.
+for each image. Continue independent [terminal checks](prompts/ess_driver/05_terminals.md)
+while the homing regression awaits exclusive COM13 access.
 Use the [drive](reference/16_ess_driver_reaudit.md) and
 [transport](reference/15_ess_transport_reaudit.md) reviews alongside the
 original manuals. Keep supported behavior available through the installed
@@ -17,7 +17,7 @@ that the hardware permits.
 | 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. Carry the 1,675 checks per image forward with their owners and trial history. |
 | 02 | [Review complete](reports/2026-12-20_ess_02.md), 1,685 checks per image. G2 qualification remains partial. Keep pair-only restoration, endpoint errors and interrupt attribution open. |
 | 03 | [Actions reviewed](reports/2026-12-21_ess_03.md), 1,693 checks per image. Drive 4 home and velocity observed with the default wait. Keep short-pulse failures, timing limits and mechanical brake qualification open. |
-| 04 | [Homing review](reports/2026-12-25_ess_04.md), 1,695 checks per image. Keep the drive 4 interruption. Verify revised switch evidence and cleanup after COM13 access, baseline and stop checks. H10 remains refused. |
+| 04 | [Homing blocked at G2](reports/2026-12-26_ess_04.md), 1,695 checks per image. Keep the drive 4 interruption. Verify drive 1 H0/H7/H8/H9 and cleanup after fresh baseline and stop checks. H10 remains refused. |
 | 05–08 | Terminals, limits, PT, velocity, JOG, PV and tuning |
 | 09–11 | Persistence, commissioning, RTU faults, discovery and shared-bus behavior |
 | 12 | Image-specific regression, endurance results, remaining limits and handoff |

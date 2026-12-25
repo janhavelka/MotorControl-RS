@@ -229,6 +229,10 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+[Stage 04](reports/2026-12-26_ess_04.md) brings both plans to 1,695 keys.
+Drive 4 method 33 and six-word restore have separate Arduino records.
+Keep the interrupted search. The fresh switch regression remains blocked.
+
 [Stage 03](reports/2026-12-21_ess_03.md) brings both plans to 1,693 keys.
 The new drive 4 clear records separate wire acknowledgement, counter
 readback and qualification expiry. Alarm-free clear, home and velocity

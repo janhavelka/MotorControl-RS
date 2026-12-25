@@ -52,6 +52,11 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
+[Stage 04](reports/2026-12-26_ess_04.md) could not open COM13 twice.
+The baseline scenario ended before device access. USB enumeration alone
+cannot establish exclusive access. Resume live work only after normal
+access returns, starting with fresh identity and baseline checks.
+
 On 21 December 2026 [ESS driver 03](reports/2026-12-21_ess_03.md)
 ended on the same Arduino image. All 573 fields matched. Drives 1, 2 and
 4 were enabled, stopped and alarm-free. Final counters 176468, 260231

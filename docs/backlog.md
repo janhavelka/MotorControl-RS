@@ -36,9 +36,10 @@ offline. Check them on the next applicable live run.
 from a sampled interruption. Keep state reads clear of staging. Both native
 owners withheld the reference when the simulated stop left HOMED low.
 The release image has two completed method 33 searches on 4, one interrupted
-search and three exact restores. COM13 open failed before any new traffic.
-After normal port access returns, repeat the baseline, checked stops
-and switch regression with the [reviewed harness](reports/2026-12-25_ess_04.md).
+search and three exact restores. [G2 is blocked](reports/2026-12-26_ess_04.md)
+after two COM13 denials before device access. When exclusive access returns,
+repeat the baseline and checked stops before running H0/H7/H8/H9 on drive 1
+with the [reviewed harness](reports/2026-12-25_ess_04.md).
 X0 hold and H13 cleanup changes have offline evidence only.
 H10 needs a verified arm, one edge, renewal,
 independent stop and disarm. Collision encoding and mechanics, nonzero
