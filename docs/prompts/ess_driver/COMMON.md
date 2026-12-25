@@ -9,6 +9,31 @@ locate the original pages. Compare the current checkout, callers, tests
 and FieldCore-node sources read-only with the recorded evidence. An old
 prompt is a case specification. Its priorities and permissions have expired.
 
+## Scheduled work
+
+Use only this directory's [sequence](SEQUENCE.json) and [status table](README.md#status).
+Choose the lowest numbered Pending or Partial stage whose prerequisites
+have dated reports and are Complete or Blocked. Read each report and
+carry its exclusions into the dependent cases. Keep a stage Partial while
+there is work to do. When only an external blocker remains, record the
+evidence, missing input and condition for resuming in the report, link it
+from the row and mark it Blocked. Continue independent work. Reopen a
+blocked stage as Partial when the missing input is available.
+
+The scheduled phases are assessment and delivery (b), independent review
+and fixes (c), then acceptance and disposition (d). A phase may take
+several turns. Only d can mark a stage Complete or Blocked. Only a new
+Complete row earns a completion marker. Stop dispatch when no stage is
+eligible. Keep the next stage, phase, verification and bench state in the
+private handoff. After an interruption or uncertain cleanup, keep live
+work suspended until the actual state is reconciled. Never resume a
+pending motor write from a handoff.
+
+The Windows wrapper handles fetch, fast-forward, local checks, commits
+of requested files and pushes on main. The worker uses read-only Git,
+reviews the diff and requests only its own checked changes. Apply the
+same verification, CI and bench rules as for interactive work.
+
 ## Scope and evidence
 
 - The installed library owns checked frames, units, typed drive requests,
@@ -45,8 +70,8 @@ work, changed hardware or unavailable measurement. List them as deferred
 under the 11 December direction. Do not plan physical changes or wait for
 them. No power control is available. If activation or safe restoration
 requires a restart, keep that write deferred. The November authorization
-and December D19 apply to the existing fixture. No absence rules or unattended
-queue are active. See the [decision record](../../archive/prompts/ess_wired_bench/README.md#decisions).
+and December D19 apply to the existing fixture. The archived unattended
+queue and absence rules have expired. See the [decision record](../../archive/prompts/ess_wired_bench/README.md#decisions).
 
 1. One process owns COM13. Confirm USB `303A:1001`, serial `3C:0F:02:CD:6B:98`,
    board, image, protocol, effective settings and drive identities before

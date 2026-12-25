@@ -1,6 +1,7 @@
 # ESS driver completion
 
-Start with [01](01_coverage.md). Run one stage at a time under the
+Start a fresh set with [01](01_coverage.md). For [scheduled work](COMMON.md#scheduled-work),
+resume from the status table. Run one stage at a time under the
 [execution contract](COMMON.md). The target is a typed, hardware-tested
 ESS driver and reproducible procedures for firmware authors. The deliverable
 is a supported subset with explicit limits on each tested model and revision.

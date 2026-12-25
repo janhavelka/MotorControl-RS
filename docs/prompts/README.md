@@ -1,9 +1,9 @@
 # Driver qualification prompts
 
-Start with [ESS driver completion](ess_driver/README.md) and its
-[offline coverage review](ess_driver/01_coverage.md). Work through a
-specific assignment when requested. This directory also retains separate
-physical qualification procedures for both Lichuan families.
+Use the [ESS status table](ess_driver/README.md#status) to resume the
+current set. A fresh set begins with the [offline coverage review](ess_driver/01_coverage.md).
+The automatic Codex runner follows the [ESS execution contract](ess_driver/COMMON.md#scheduled-work).
+Both Lichuan families have separate physical qualification procedures.
 
 | Drive | Start here | Scope |
 | --- | --- | --- |
