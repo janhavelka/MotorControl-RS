@@ -1,11 +1,32 @@
 # ESS driver completion
 
-Start a fresh set with [01](01_coverage.md). For [scheduled work](COMMON.md#scheduled-work),
-resume from the status table. Run one stage at a time under the
+Run one stage at a time under the
 [execution contract](COMMON.md). The target is a typed, hardware-tested
 ESS driver and reproducible procedures for firmware authors. The deliverable
 is a supported subset with explicit limits on each tested model and revision.
 A documented refusal is a valid result for a disputed operation.
+
+## AgentCore handoff
+
+1. Finish the scheduled review and acceptance of [04](04_homing.md).
+   Verify the checks, CI results or recorded deferral on the exact revision,
+   the dated report and its Complete or Blocked [status](#status).
+   Confirm the final commit is on the upstream branch. Keep a Blocked
+   outcome and its resume condition visible. It earns no completion credit.
+2. Stop the scheduled runner before 05. Confirm no worker, pending push,
+   interrupted turn or unresolved live session remains. Check the last
+   handoff and any `live-open.md` beside it. Preserve all bench evidence
+   and carry forward unknowns, access denials and restoration limits.
+3. Only after these checks may the lead set `"archived": true` on 04
+   in [SEQUENCE.json](SEQUENCE.json). AgentCore still sees its interrupted
+   review in Git. This flag skips that review while retaining the assignment,
+   report and stage 12 prerequisite. Remove the flag before reopening 04.
+4. On clean, synchronized `main`, choose **AgentCore: Run Prompts** and
+   `docs/prompts/ess_driver` with pushes enabled. At handoff, 01–03 have
+   completed reviews and the eight remaining prompts start with
+   [05](05_terminals.md). If the selection differs, reconcile Git history
+   and the reports before starting. On later runs follow the
+   [work and review instructions](COMMON.md#agentcore-work-and-review).
 
 ## Assignments
 

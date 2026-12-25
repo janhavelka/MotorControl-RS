@@ -135,7 +135,11 @@ Run `python scripts/check_promptset.py` for the active ESS sequence and
 `python test/promptset_check_test.py` for validator regressions and both
 the current and archived wired sets. The tests check the stage gates,
 final prerequisites and assignments of the four ledger gaps against
-their historical owners and current stage links. CTest runs both checks.
+their historical owners and current stage links. For the
+[AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff),
+only 04 can be archived. The checker requires a Complete or Blocked row
+and a linked, dated ESS 04 report. The lead verifies the actual evidence,
+CI and synchronization separately. CTest runs both checks.
 
 ## First release tag
 

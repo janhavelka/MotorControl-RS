@@ -1,9 +1,11 @@
 # Driver qualification prompts
 
-Use the [ESS status table](ess_driver/README.md#status) to resume the
-current set. A fresh set begins with the [offline coverage review](ess_driver/01_coverage.md).
-The automatic Codex runner follows the [ESS execution contract](ess_driver/COMMON.md#scheduled-work).
-Both Lichuan families have separate physical qualification procedures.
+For AgentCore, use only `docs/prompts/ess_driver`. Follow the
+[handoff](ess_driver/README.md#agentcore-handoff) and
+[execution contract](ess_driver/COMMON.md#agentcore-work-and-review).
+Check the [ESS status table](ess_driver/README.md#status) and its reports
+before resuming. Both Lichuan families have separate physical qualification
+procedures outside this queue.
 
 | Drive | Start here | Scope |
 | --- | --- | --- |

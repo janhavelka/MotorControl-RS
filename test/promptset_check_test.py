@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import unittest
 
@@ -66,6 +67,46 @@ class PromptsetCheck(unittest.TestCase):
 
     def test_repository_set_passes(self):
         self.assertEqual(checker.check(ESS), [])
+
+    def test_agentcore_handoff_requires_a_reported_homing_outcome(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "docs/prompts/ess_driver"
+            shutil.copytree(ESS, folder)
+            sequence = folder / "SEQUENCE.json"
+            plan = json.loads(sequence.read_text(encoding="utf-8"))
+            homing = next(p for p in plan["prompts"] if p["id"] == 4)
+            homing["archived"] = True
+            sequence.write_text(json.dumps(plan), encoding="utf-8")
+            index = folder / "README.md"
+            original = index.read_text(encoding="utf-8")
+            reports = Path(tmp) / "docs/reports"
+            reports.mkdir()
+            report = reports / "2026-12-25_ess_04.md"
+            report.write_text("Homing evidence", encoding="utf-8")
+            for state in ("Pending", "Partial", "Complete", "Blocked"):
+                with self.subTest(state=state):
+                    row = f"| 04 | {state} | [Homing](../../reports/{report.name}) |"
+                    index.write_text(re.sub(r"^\| 04 \| .*$", row, original, flags=re.M), encoding="utf-8")
+                    expected = [] if state in ("Complete", "Blocked") else [
+                        "README.md: archived 04 must be Complete or Blocked"]
+                    self.assertEqual(checker.check(folder), expected)
+            other = report.rename(reports / "2026-12-25_ess_03.md")
+            missing = "README.md: archived 04 needs a dated ESS 04 report"
+            self.assertIn(missing, checker.check(folder))
+            index.write_text(index.read_text(encoding="utf-8").replace(report.name, other.name), encoding="utf-8")
+            self.assertIn(missing, checker.check(folder))
+
+    def test_other_stages_cannot_be_hidden(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.build(folder)
+            sequence = folder / "SEQUENCE.json"
+            plan = json.loads(sequence.read_text(encoding="utf-8"))
+            for value in (True, "true", 1):
+                with self.subTest(archived=value):
+                    plan["prompts"][1]["archived"] = value
+                    sequence.write_text(json.dumps(plan), encoding="utf-8")
+                    self.assertTrue(checker.check(folder))
 
     def test_ess_gates_and_final_prerequisites(self):
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))

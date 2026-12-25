@@ -5,7 +5,7 @@
     {"id": 1, "file": "01_coverage.md", "title": "Reconcile the driver inventory and physical evidence", "depends_on": [], "gate": "G0"},
     {"id": 2, "file": "02_stops.md", "title": "Stop failures, position evidence and interruption", "depends_on": [1], "gate": "G2"},
     {"id": 3, "file": "03_actions.md", "title": "Enable, release, brake, alarms and position clear", "depends_on": [1], "gate": "G2"},
-    {"id": 4, "file": "04_homing.md", "title": "Homing and reference evidence", "depends_on": [1,3], "gate": "G2"},
+    {"id": 4, "file": "04_homing.md", "title": "Homing and reference evidence", "depends_on": [1,3], "gate": "G2", "archived": true},
     {"id": 5, "file": "05_terminals.md", "title": "Terminal functions and limits", "depends_on": [1,3], "gate": "G2"},
     {"id": 6, "file": "06_position_records.md", "title": "Stored position records and selection", "depends_on": [1,5], "gate": "G2"},
     {"id": 7, "file": "07_velocity.md", "title": "Velocity, JOG and stored speed records", "depends_on": [1,5], "gate": "G2"},

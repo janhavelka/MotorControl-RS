@@ -53,6 +53,18 @@ def prerequisite_link(entry):
     return rf"\[{entry['id']:02d}(?: {title})?\]\({name}\)"
 
 
+def check_archived_homing(folder, status, errors):
+    """Keep the outcome and report available to stage 12 when AgentCore skips 04."""
+    row = re.search(r"^\| 04 \| (?:Complete|Blocked) \| (.+) \|$", status, re.M)
+    if not row:
+        errors.append("README.md: archived 04 must be Complete or Blocked")
+        return
+    names = re.findall(r"\]\(\.\./\.\./reports/(\d{4}-\d{2}-\d{2}_ess_04\.md)\)", row[1])
+    reports = folder.parent.parent / "reports"
+    if not any((reports / name).is_file() and (reports / name).stat().st_size for name in names):
+        errors.append("README.md: archived 04 needs a dated ESS 04 report")
+
+
 def check(folder: Path) -> list[str]:
     errors = []
     try:
@@ -94,6 +106,14 @@ def check(folder: Path) -> list[str]:
         entry = by_id[pid]
         name = entry["file"]
         label = f"{pid:02d}"
+        archived = entry.get("archived", False)
+        if type(archived) is not bool:
+            errors.append(f"{name}: archived must be a boolean")
+        elif archived:
+            if sequence.get("set") != "ess_driver" or name != "04_homing.md":
+                errors.append(f"{name}: only ESS 04 can be archived for the AgentCore handoff")
+            else:
+                check_archived_homing(folder, status, errors)
         if entry.get("gate") not in GATES:
             errors.append(f"{name}: gate must be one of {GATES}")
         deps = entry.get("depends_on")

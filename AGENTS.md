@@ -32,6 +32,16 @@ Keep current instructions separate from dated test records.
 
 ## Git workflow
 
+For an [ESS AgentCore run](docs/prompts/ess_driver/COMMON.md#agentcore-work-and-review),
+the lead starts with a clean, exclusive checkout on `main` and the old
+scheduled runner stopped. AgentCore stages all changes even after a
+cancellation. Keep unrelated work out of this checkout. AgentCore owns
+synchronization, commits and pushes. Work and review sessions use read-only
+Git, run the checks themselves and leave edits unstaged. The lead verifies
+the push and any required CI on the exact revision.
+
+### Outside AgentCore
+
 - Before editing, fetch and inspect the current branch and upstream; fast-forward
   only when safe.
 - Keep the whole promptset on its existing branch. Do not create a branch or

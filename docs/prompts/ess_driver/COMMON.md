@@ -9,30 +9,49 @@ locate the original pages. Compare the current checkout, callers, tests
 and FieldCore-node sources read-only with the recorded evidence. An old
 prompt is a case specification. Its priorities and permissions have expired.
 
-## Scheduled work
+## AgentCore work and review
 
-Use only this directory's [sequence](SEQUENCE.json) and [status table](README.md#status).
-Choose the lowest numbered Pending or Partial stage whose prerequisites
-have dated reports and are Complete or Blocked. Read each report and
-carry its exclusions into the dependent cases. Keep a stage Partial while
-there is work to do. When only an external blocker remains, record the
-evidence, missing input and condition for resuming in the report, link it
-from the row and mark it Blocked. Continue independent work. Reopen a
-blocked stage as Partial when the missing input is available.
+Remote CI is deferred through this prompt set while the verification workflow
+is disabled. Record deferred checks and the exact implementation SHA. Preserve
+known failures and run all local checks and reviews. Do not request or wait
+for disabled jobs or report them as passed. This deferral alone does not
+require `CI_PENDING`. At prompt set completion, restore the normal verification
+policy and verify the final revision.
 
-The scheduled phases are assessment and delivery (b), independent review
-and fixes (c), then acceptance and disposition (d). A phase may take
-several turns. Only d can mark a stage Complete or Blocked. Only a new
-Complete row earns a completion marker. Stop dispatch when no stage is
-eligible. Keep the next stage, phase, verification and bench state in the
-private handoff. After an interruption or uncertain cleanup, keep live
-work suspended until the actual state is reconciled. Never resume a
-pending motor write from a handoff.
+Follow the [handoff](README.md#agentcore-handoff). Work only on the
+selected assignment in this [sequence](SEQUENCE.json). Check the
+[status table](README.md#status) and read each prerequisite's dated
+report, including archived 04 for stage 12. Require a Complete or Blocked
+outcome and carry every exclusion forward. Skip dependent cases with
+missing evidence. Finish independent work within this assignment.
 
-The Windows wrapper handles fetch, fast-forward, local checks, commits
-of requested files and pushes on main. The worker uses read-only Git,
-reviews the diff and requests only its own checked changes. Apply the
-same verification, CI and bench rules as for interactive work.
+AgentCore owns Git on `main`. Use read-only Git, inspect the actual diff
+and run the required checks yourself. Keep the row Partial during work.
+Before long checks give one cumulative `CHECKPOINT:` line of at most
+700 characters with evidence paths, verified scopes and outstanding work.
+Keep the dated report current. After interruption check the saved base,
+later edits, evidence and bench state before continuing. A checkpoint
+cannot establish safe device state.
+
+Review in a fresh session against the original base. Verify the callers,
+failure cases and evidence, fix confirmed defects and repeat affected
+checks. Link the dated report from the row. End the review with one line.
+
+- `RESULT: INCOMPLETE: <reason>` keeps the row Partial for remaining
+  local work or failed checks.
+- `RESULT: BLOCKED: <missing input>` stops the queue with a local commit.
+  Record the external blocker, evidence and exact resume condition. Mark
+  the row Blocked. Reopen it as Partial when the input is available.
+- `RESULT: CI_PENDING` applies when only required post-push CI remains.
+  Keep the row Partial. The lead verifies the exact pushed SHA and all
+  required jobs before choosing **Record CI pass**, then records the
+  revision, run link and final disposition in the repository. That button
+  changes only local AgentCore state. Use **Review fixes** for failures.
+- `RESULT: COMPLETE` requires all acceptance checks and a Complete row.
+
+After a blocker the lead can select a later independent assignment
+with documented exclusions. A blocked prerequisite earns no success
+credit.
 
 ## Scope and evidence
 
@@ -72,6 +91,16 @@ them. No power control is available. If activation or safe restoration
 requires a restart, keep that write deferred. The November authorization
 and December D19 apply to the existing fixture. The archived unattended
 queue and absence rules have expired. See the [decision record](../../archive/prompts/ess_wired_bench/README.md#decisions).
+
+Before opening the port, create `build/bench/live-open.md` exclusively.
+Record the plan, known state, bounds, evidence folder, stop and restore
+routes there. Allow time for cleanup. If the record already exists or a
+session was interrupted, suspend live work until actual state is reconciled.
+Never resume a pending write. Do not bypass an access denial or interlock.
+Retain the record in the unique run folder after verified cleanup and
+port close or documented denial before device access. Otherwise leave it
+in place, report the uncertainty to the owner and continue only offline.
+Keep these local records out of Git and preserve them across build cleanup.
 
 1. One process owns COM13. Confirm USB `303A:1001`, serial `3C:0F:02:CD:6B:98`,
    board, image, protocol, effective settings and drive identities before
@@ -141,11 +170,12 @@ staged-source and installed clients under C++11 and C++17. Keep variant
 tests in the native suites. Test application-only exports, result copying
 and release in the owner. Keep example headers out of package clients.
 
-Run focused tests, `python scripts/check_promptset.py` and
+Run focused tests, `python scripts/check_promptset.py`,
+`python test/promptset_check_test.py` and
 `python scripts/check_repository.py`. For implementation changes run
 `python scripts/verify.py --mode quick` and relevant firmware checks under
-[verification](../../verification.md). Use the branch, commits, pushes and
-exact-commit CI rules in AGENTS. No tag or release by default.
+[verification](../../verification.md). Check `git diff --check` and follow
+the exact-commit CI rules in AGENTS. No tag or release by default.
 
 Write a dated report under `docs/reports/` for each assignment. Update the
 [status table](README.md#status), guides, coverage, backlog and roadmap.
