@@ -2449,6 +2449,11 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
         if stop:
             entry["reason"] = "not attempted after an uncertain restoration write"
             continue
+        if step.get("requires_disabled_limits") and not any(
+                r["drive"] == step["drive"] and r["key"] == "drive.soft-limit" and
+                r["restored"] and r["ending"] == 0 for r in results):
+            entry["reason"] = "soft-limit disable not confirmed on this drive"
+            continue
         if step["route"] == "relation":
             reply = call(console, step["write"], timeout_s=timeout_s)
             entry.update(restored=bool(reply.get("ok")), ending=step["baseline"] if reply.get("ok") else None,
@@ -2493,6 +2498,10 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
         current, before = (readback(console, step, timeout_s=timeout_s) if step["route"] == "ordinary"
                            else _experiment_read(console, step, timeout_s))
         entry["before"] = current
+        if step.get("verify_only") and current != _target(step):
+            entry.update(ending=current, uncertain=True, reason="unconfirmed trial write of the restore target, no replay")
+            stop = True
+            continue
         if current is None:
             entry["reason"] = "current value unknown; no write"
             continue

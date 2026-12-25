@@ -338,6 +338,7 @@ class Live(stop.Live):
     def __init__(self, console, run, baseline, args, facts, timeout, address):
         self.console, self.run, self.baseline, self.args, self.facts = console, run, baseline, args, facts
         self.timeout, self.address = timeout, address
+        self.pending_auxiliary = None
         self.case = {"y0": None}
         self.samples, self.views, self.events, self.trials, self.refusals = [], [], [], [], []
         self.snapshots = {}
@@ -711,7 +712,7 @@ def run_branch(live, method, branch, *, search, returning, ramp=100, offset=0, b
     trial["terminal"] = {k: terminal.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "execution",
                                                      "running_observed", "interrupted_by_stop", "qualification_revoked",
                                                      "uncertain", "end_known", "end_position", "expected_position",
-                                                     "expected_known", "polls", "raw_motion", "raw_inputs", "result")}
+                                                     "expected_known", "polls", "raw_motion", "raw_inputs", "result", "serviced_us")}
     trial["terminal"]["auxiliary"] = terminal["prerequisites"]["auxiliary"]
     return finish_trial(trial, sw)
 
@@ -798,9 +799,12 @@ def ensure_auxiliary(live, value):
     """The stored 0x0030 choice through `home auxiliary` (CONFIGURE route), read back; never retried."""
     current = live.checked("home-read", address=live.address)["homing_parameters"]["raw_auxiliary"]
     if current != value:
+        # A lost write of the baseline choice must not become a cleanup retry.
+        live.pending_auxiliary = value
         stop.write_setting(live, live.address, "homing.auxiliary", value)
     if live.checked("home-read", address=live.address)["homing_parameters"]["raw_auxiliary"] != value:
         raise probe.BenchError("home auxiliary readback differs")
+    live.pending_auxiliary = None
     return value
 
 
@@ -837,9 +841,16 @@ def auxiliary_complete(trial):
     """Require the simulated origin edge and the coordinate from that home."""
     result = trial.get("auxiliary_result") or {}
     edges = trial.get("edges") or []
+    view = (trial.get("outputs_off") or {}).get("view") or {}
+    x0 = (view.get("outputs") or {}).get("mosfet1") or {}
+    end = (trial.get("terminal") or {}).get("serviced_us")
     return (trial.get("method") == 20 and trial.get("branch") == "approaching"
             and len(edges) == 1 and edges[0].get("output") == "mosfet1" and edges[0].get("level")
             and edges[0].get("switched") and edges[0].get("valid")
+            and x0.get("active") is False and x0.get("off_reason") == "request"
+            and x0.get("on_us") == edges[0].get("t_gpio_us")
+            and all(type(t) is int for t in (x0.get("on_us"), end, x0.get("off_us"), view.get("now_us")))
+            and 0 < x0["on_us"] < end <= x0["off_us"] <= view["now_us"]
             and not any(e.get("event") == "hold lapsed" for e in trial.get("events", []))
             and not trial.get("stop_path") and stopped_and_off(trial)
             and result.get("home_ok") and result.get("end") is not None
@@ -919,6 +930,9 @@ def run_cases(live, args, cases):
                         out["trials"].append(trial)
                         if case["kind"] == "stop" and not interrupted_search(trial):
                             raise probe.BenchError("H7 search interruption or stop not confirmed")
+                        if case["kind"] == "budget" and (trial.get("stop_path") or not stopped_and_off(trial)
+                                                        or not (trial.get("terminal") or {}).get("ok")):
+                            raise probe.BenchError("H0 pilot did not complete cleanly")
                         path = trial.get("stop_path") or ""
                         if path and case["kind"] != "no-switch" and not path.startswith("edge"):
                             raise probe.BenchError("stop path: %s" % path)
@@ -971,29 +985,43 @@ def homed_edge(trial: dict, edges: list) -> dict:
 
 
 def soft_limit_home(live, args, budget):
-    """H13 on drive 4: auxiliary 7 and pairs (prompt 11 setup), a method 24 switch home with
-    the soft-limits fact, the enable route, absolute moves inside, then prompt 11's restore."""
+    """H13 runs last. Only the run owner restores after checked stops."""
     if live.address != records.FIXTURE["y0_owner"]:
         raise probe.BenchError("H13 runs on drive %d (prompt 11 soft-limit helpers)" % records.FIXTURE["y0_owner"])
     out = {"method": 24, "branch": "approaching", "offset": 0, "setup": limits.soft_setup(live)}
-    # On an exception the run owner must settle stops before restoration.
     trial = run_branch(live, 24, "approaching", search=args.search, returning=args.return_speed, budget=budget, auxiliary=7,
                        soft_limits=True)
     out["home"] = trial
     if not (trial.get("terminal") or {}).get("ok"):
         out["error"] = "switch home did not complete"
-    elif not stopped_and_off(trial):
-        raise probe.BenchError("H13 standstill or outputs off not confirmed")
+    elif trial.get("stop_path") or not stopped_and_off(trial):
+        raise probe.BenchError("H13 search interrupted or standstill and outputs off not confirmed")
     else:
         live.checked("read-config", address=live.address)
-        out["pairs"] = live.checked("driver", driver_args=("read",), address=live.address)["observation"].get("limits_decoded")
+        observed = live.checked("driver", driver_args=("read",), address=live.address)["observation"]
+        out["pairs"] = observed.get("limits_decoded")
+        expected = [-limits.SOFT_LIMIT, limits.SOFT_LIMIT]
+        if not out["pairs"] or [observed.get("negative_limit"), observed.get("positive_limit")] != expected:
+            raise probe.BenchError("H13 pair readback differs before enable")
         out["axis_before"] = limits.axis_limits(live)
         out["enable"] = limits.setting(live, "drive.soft-limit", 1)
         live.checked("read-config", address=live.address)
         out["axis_after"] = limits.axis_limits(live)
-        out["moves"] = [limits.absolute_move(live, 400), limits.absolute_move(live, -400)]
-    out["restore"] = limits.soft_restore(live)
+        if not out["axis_after"]["known"] or out["axis_after"]["limits"] != expected:
+            raise probe.BenchError("H13 limits not confirmed")
+        out["moves"] = []
+        for target in (400, -400):
+            move = limits.absolute_move(live, target)
+            out["moves"].append(move)
+            if not h13_move_complete(move):
+                break
     return out
+
+
+def h13_move_complete(move):
+    state = move.get("state") or {}
+    return ((move.get("terminal") or {}).get("ok") and limits.near(move)
+            and state.get("motion") in (2, 3) and state.get("speed") == 0 and state.get("alarm") == 0)
 
 
 def interrupted_search(trial):
@@ -1042,8 +1070,9 @@ def case_verdicts(run, cid, detail, error):
         t = trials[0]
         moves = t.get("moves") or []
         home_ok = bool(((t.get("home") or {}).get("terminal") or {}).get("ok"))
-        enabled = bool((t.get("axis_after") or {}).get("known"))
-        done = len(moves) == 2 and all((m.get("terminal") or {}).get("ok") and limits.near(m) for m in moves)
+        axis = t.get("axis_after") or {}
+        enabled = bool(t.get("pairs") and axis.get("known") and axis.get("limits") == [-limits.SOFT_LIMIT, limits.SOFT_LIMIT])
+        done = [m.get("target") for m in moves] == [400, -400] and all(h13_move_complete(m) for m in moves)
         run.verdict(cid, "drive-reported", "PASS" if home_ok and enabled and done else "FAIL",
                     "home %s, limits known %s %s, moves %s" % (
                         home_ok, enabled, (t.get("axis_after") or {}).get("limits"),

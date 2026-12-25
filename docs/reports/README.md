@@ -7,6 +7,7 @@ No report makes its recorded bench state a fresh observation.
 
 | Record | Current significance |
 | --- | --- |
+| [ESS driver 04 review](2026-12-25_ess_04.md) | Checked interrupted polls, X0 hold timing and single-attempt cleanup offline. Fresh switch regression awaits COM13 access. |
 | [ESS driver 04](2026-12-21_ess_04.md) | Serial renewal, missed stop simulation, function 11 refusal and exact restore. Retained drive 4 trials include an interruption. Fresh G2 blocked before port open. |
 | [ESS driver 03](2026-12-21_ess_03.md) | Drive 4 release and brake timing, alarm 5, home, finite velocity and counter clear. R2a failed twice. Setup and interrupted home evidence retained. |
 | [ESS driver 02](2026-12-20_ess_02.md) | Normal and fast stops, signed endpoints and I1–I4 on Arduino 1.2.0. Repeated standstill, one recovered cleanup failure, exact misses and incomplete interrupt traces. |

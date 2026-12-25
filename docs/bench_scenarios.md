@@ -637,13 +637,23 @@ Before setup, compare I/O and configuration on all three drives. Pin the
 selected drive's first home read only if all six words and the auxiliary
 match the baseline. Check the requested auxiliary after setting it and
 again before qualification. Confirm each OFF command with a fresh view.
-An unconfirmed trial stop blocks cleanup writes, including H13. On a
-settled H13 abort, disable soft limits before restoring either pair.
+An unconfirmed trial stop blocks cleanup writes, including H13. If an
+auxiliary write to the baseline value is unconfirmed, check that field
+by readback only. End the run if the H0 pilot fails or takes a stop path.
+
+Put H13 last. Pin drive 4's profile and check both limit pairs and
+disabled state against the baseline before setup. Check the ±500 pair
+values before enable and host bounds before the +400 and −400 moves.
+Require a stopped, alarm-free endpoint after each move. The run owner
+restores once after checked stops. Confirm disabled limits before
+restoring either pair and compare the final profile with the pinned read.
 
 H7 requires a checked RUNNING poll interrupted by the normal stop,
 revoked qualification, both stop results, outputs off and stopped feedback.
 Stop the run on incomplete evidence. H8/H9 require one valid X0 rising
 edge held through the home for each requested choice at each offset.
+Match the controller's ON time to that edge and require a requested OFF
+at or after the home terminal. A timer expiry fails the hold check.
 Keep the observed end coordinate for 3–5 and 9–11. The other choices
 require an exact match to the [end rule](ess_homing.md#auxiliary-choices-and-offsets-with-moving-methods).
 

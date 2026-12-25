@@ -119,13 +119,17 @@ for executable in sys.argv[2:]:
             zero["prerequisites"]["offset_order"] = 1
             Console._check_home(zero, 1, None)
             for mutate in (lambda r: r["prerequisites"].update(auxiliary=6, offset_qualified=True, offset_order=1),
+                           lambda r: r["zero_evidence"].__setitem__(3, 10),
+                           lambda r: r.update(completion_observed_us=r["started_us"]),
+                           lambda r: r.update(completion_observed_us=max(r[k][11] for k in
+                                    ("trigger_evidence", "activity_evidence", "low_evidence"))),
                            lambda r: r.update(expected_position=1),
                            lambda r: r.update(end_known=False),
                            lambda r: r.update(end_position=1)):
                 broken = copy.deepcopy(record); mutate(broken)
                 try: Console._check_home(broken, 1, None)
                 except BenchError: pass
-                else: raise AssertionError((record["method"], "contradictory offset or coordinate accepted"))
+                else: raise AssertionError((record["method"], "contradictory home evidence accepted"))
             if record["method"] != 35:
                 # Auxiliary 7 still needs order 0 to stage a nonzero offset.
                 moved = copy.deepcopy(record)
@@ -250,7 +254,21 @@ for executable in sys.argv[2:]:
     assert [r["ok"] for r in records] == [True] * 31 + [False] * 3
     stopped = records[-3]
     assert stopped["interrupted_by_stop"] and stopped["running_observed"] and stopped["outcome"] == "cancelled"
+    assert stopped["low_evidence"] == stopped["activity_evidence"]
+    def set_motion(poll, value):
+        raw = bytearray.fromhex(poll[2])
+        raw[6] = value
+        raw[-2:] = wire_crc(raw[:-2]).to_bytes(2, "little")
+        poll[2] = raw.hex()
+    # A stop can interrupt RUNNING before the first HOMED low.
+    early = copy.deepcopy(stopped)
+    set_motion(early["activity_evidence"], 6)
+    early.update(raw_motion=6, homed_low_observed=False, low_evidence=copy.deepcopy(early["zero_evidence"]))
+    Console._check_home(early, 1, None)
     for mutate in (lambda r: r.update(activity_evidence=copy.deepcopy(r["zero_evidence"])),
+                   lambda r: set_motion(r["low_evidence"], 0), lambda r: r.update(homed_low_observed=False),
+                   lambda r: r.update(low_evidence=copy.deepcopy(r["zero_evidence"])),
+                   lambda r: r["low_evidence"].__setitem__(6, False),
                    lambda r: r["activity_evidence"].__setitem__(0, r["polls"] + 2),
                    lambda r: r["activity_evidence"].__setitem__(6, False)):
         broken = copy.deepcopy(stopped); mutate(broken)

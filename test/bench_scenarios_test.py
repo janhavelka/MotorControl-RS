@@ -1394,6 +1394,75 @@ class StopInputsPlanTest(unittest.TestCase):
         for key in ('drive.positive-limit', 'drive.negative-limit'):
             self.assertLess(keys.index('drive.soft-limit'), keys.index(key))
 
+    def test_h13_must_run_last_and_start_with_baseline_limits(self):
+        argv = ['--scenario', 'switch', '--firmware', str(ROOT / 'README.md'), '--plan-only',
+                '--address', '4', '--image-level', '21', '--search', '16', '--return-speed', '12',
+                '--budget-gap-ms', '180', '--budget-decision-ms', '700', '--cases']
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            scenarios.arguments(argv + ['H13', 'H7'])
+        args = scenarios.arguments(argv + ['H7', 'H13'])
+        baseline = scenarios.records.load_baseline()
+        run = scenarios._Run(scenarios.folder_plan(args, baseline), Mock())
+        with patch.object(scenarios, '_preflight'), patch.object(scenarios.records, 'read_drive', return_value={}), \
+                patch.object(scenarios.records, 'check_declarations', return_value=dict(verdict='PASS')), \
+                patch.object(scenarios.records, 'diff_fields', return_value=[]), \
+                patch.object(scenarios, '_pin_action_profile') as pin, \
+                patch.object(scenarios.records, 'readback', side_effect=[(0, {}), ([0, 1], {})]), \
+                patch.object(scenarios.bench_sw, 'run_cases') as start, patch.object(scenarios, '_stop_restore') as restore:
+            with self.assertRaisesRegex(probe.BenchError, 'baseline limits'):
+                scenarios._switch(Mock(), args, {}, run, baseline)
+        pin.assert_called_once()
+        start.assert_not_called()
+        restore.assert_not_called()
+
+    def test_switch_lost_auxiliary_zero_is_not_replayed_as_restore(self):
+        args = Mock(scenario='switch', address=1, cases=['H9'], auxiliary=9, choices=[11, 0],
+                    search=16, return_speed=12, budget_gap_ms=180, budget_decision_ms=700, image_level='21')
+        baseline = scenarios.records.load_baseline()
+        facts = scenarios._facts(args)
+        _, plan, *_ = scenarios._switch_plan(args, baseline, facts)
+        plan['steps'] = [s for s in plan['steps'] if s['key'] == 'homing.auxiliary']
+        live = scenarios.bench_sw.Live(Mock(), Mock(), baseline, args, facts, 5, 1)
+        live.console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed',
+                                                 homing_parameters=dict(raw_auxiliary=11))
+        with patch.object(scenarios.records, 'use_drive'), patch.object(scenarios.records, 'enabled_idle'), \
+                patch.object(scenarios.records, 'readback', return_value=(11, {})), \
+                patch.object(scenarios.records, 'apply_write', return_value=dict(
+                    written=False, uncertain=True, reply={}, result={})) as write:
+            with self.assertRaises(probe.BenchError):
+                scenarios.bench_sw.ensure_auxiliary(live, 0)
+            results = scenarios._stop_restore(live.console, live, live.run, plan, 5, owner=1)
+        write.assert_called_once()
+        self.assertTrue(live.run.hold_selection and results[0]['uncertain'])
+        self.assertFalse(results[0]['restored'])
+
+    def test_h13_requires_confirmed_disable_before_restoring_pairs(self):
+        args = Mock(scenario='switch', address=4, cases=['H13'], auxiliary=9, search=16, return_speed=12,
+                    budget_gap_ms=180, budget_decision_ms=700, image_level='21')
+        _, plan, *_ = scenarios._switch_plan(args, scenarios.records.load_baseline(), scenarios._facts(args))
+        plan['steps'] = [s for s in plan['steps'] if s['key'].startswith('drive.')]
+        for before, outcome, expected in (
+                (None, dict(written=True, uncertain=False), []),
+                (1, probe.BenchError('refused'), ['drive.soft-limit']),
+                (1, dict(written=False, uncertain=False), ['drive.soft-limit']),
+                (1, dict(written=False, uncertain=True), ['drive.soft-limit']),
+                (0, dict(written=True, uncertain=False), ['drive.positive-limit', 'drive.negative-limit'])):
+            def readback(console, step, **kwargs):
+                if step['key'] == 'drive.soft-limit':
+                    return before, {}
+                return ([0, 0] if step['key'] in written else [0, 500]), {}
+            written = []
+            def apply(console, step, **kwargs):
+                written.append(step['key'])
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            with patch.object(scenarios.records, 'use_drive'), patch.object(scenarios.records, 'readback', readback), \
+                    patch.object(scenarios.records, 'apply_write', apply):
+                results = scenarios.records.restore(Mock(), plan)
+            self.assertEqual(written, expected)
+            self.assertEqual(all(r['restored'] for r in results), before == 0)
+
     def test_switch_drift_does_not_run_restoration(self):
         baseline = scenarios.records.load_baseline()
         args = Mock(address=1, timeout=5, cases=['H8', 'H9'], choices=[6, 9], auxiliary=9, search=16,

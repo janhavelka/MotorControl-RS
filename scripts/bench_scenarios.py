@@ -636,6 +636,8 @@ def _folder_arguments(parser, args):
             parser.error('switch --repetitions within 1..3')
         if {'H12', 'H13'} & set(args.cases) and args.address != records.FIXTURE['y0_owner']:
             parser.error('switch H12 and H13 run on drive %d' % records.FIXTURE['y0_owner'])
+        if 'H13' in args.cases[:-1]:
+            parser.error('switch H13 must run last so the run owner restores the bound limits once')
     if args.scenario == 'pt-segments':
         if not args.cases or any(c not in bench_pt.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('pt-segments needs --cases from %s' % ', '.join(bench_pt.CASES))
@@ -2724,19 +2726,11 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
     console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
+    if isinstance(live, bench_sw.Live) and live.pending_auxiliary is not None:
+        plan['steps'] = [dict(s, verify_only=True) if s['key'] == 'homing.auxiliary' and
+                         s['drive'] == live.address and s['target'] == live.pending_auxiliary else s
+                         for s in plan['steps']]
     results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots) if plan['steps'] else []
-    if pin:
-        if any(not entry['restored'] or entry['uncertain'] for entry in results):
-            raise probe.BenchError('action restoration incomplete')
-        checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
-        checked(console, 'read-config', address=pin['address'], timeout_s=timeout)
-        checked(console, 'read-state', address=pin['address'], timeout_s=timeout)
-        restored = motion.profile_snapshot(console, timeout_s=timeout)
-        live.snapshots['action_readback'] = restored
-        if restored['address'] != pin['address'] or restored['current'] != pin['original']:
-            raise probe.BenchError('action profile differs from the pinned read')
-    if action_trial or pin:
-        run.hold_selection = any(not entry['restored'] or entry['uncertain'] for entry in results)
     owner = records.FIXTURE['y0_owner'] if owner is None else owner
     for result in results:
         if result['key'] == 'profile.start-speed-relation':
@@ -2754,11 +2748,25 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
             continue
         run.field(result, ending=result['ending'], restored=result['restored'], uncertain=result['uncertain'],
                   reason=result['reason'], restoration={k: result.get(k) for k in ('before', 'written', 'write')})
+    # Keep individual restore failures even if profile verification cannot run.
+    incomplete = any(not entry['restored'] or entry['uncertain'] for entry in results)
+    if pin:
+        if incomplete:
+            raise probe.BenchError('action restoration incomplete')
+        checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
+        checked(console, 'read-config', address=pin['address'], timeout_s=timeout)
+        checked(console, 'read-state', address=pin['address'], timeout_s=timeout)
+        restored = motion.profile_snapshot(console, timeout_s=timeout)
+        live.snapshots['action_readback'] = restored
+        if restored['address'] != pin['address'] or restored['current'] != pin['original']:
+            raise probe.BenchError('action profile differs from the pinned read')
+    if action_trial or pin:
+        run.hold_selection = incomplete
     return results
 
 
 def _pin_action_profile(live, plan):
-    """Match the exact drive 4 profile inverse before a release or alarm trial."""
+    """Match the exact drive 4 profile inverse before a release, alarm or H13 trial."""
     owner = records.FIXTURE['y0_owner']
     records.use_drive(live.console, owner, timeout_s=live.timeout)
     live.checked('read-config', address=owner)
@@ -2972,6 +2980,9 @@ def _switch_plan(args, baseline, facts):
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts, context={'snapshots': {'home': {}}})
     # H13 can abort with limits bound. Disable before restoring either pair.
     plan['steps'].sort(key=lambda s: 0 if s['key'] == 'drive.soft-limit' and s['target'] == 0 else 1)
+    for step in plan['steps']:
+        if step['key'] in records.PAIR_ROUTES:
+            step['requires_disabled_limits'] = True
     cases = [_case(c, bench_sw.CASES[c]['assertion'], bench_sw.CASES[c]['levels']) for c in args.cases]
     v_high, v_low = bench_sw.rate(args.search), bench_sw.rate(args.return_speed)
     commands = ['wiring of 1, 2, 4; io read, read config, read state of 1, 2, 4 (baseline I/O words required)', 'bench clear',
@@ -2984,6 +2995,11 @@ def _switch_plan(args, baseline, facts):
                 'io read bounded by the home deadline) and bench on OUT HOLD; renewals; guard -> stop fast',
                 'after the terminal: three read state, bench off, read state until stopped',
                 'restoration: stop fast on 1, 2, 4, then home restore of the first home read and home auxiliary 0']
+    if 'H13' in args.cases:
+        commands.insert(1, 'pin drive 4 profile and compare disabled limits and both pairs with baseline')
+        commands.insert(-1, 'H13 last: auxiliary 7, limits +500/-500, home 24 with soft-limits, enable limits, '
+                            'check axis limits, absolute +400 then -400 at 60')
+        commands[-1] += ', confirm limits disabled before pair restores and verify the original profile'
     bounds = {'subdivision': 1000, 'search_word': args.search, 'return_word': args.return_speed, 'ramp_word': 100,
               'rate_high': v_high, 'rate_low': v_low, 'guard_increments': bench_sw.GUARD,
               'window': bench_sw.WINDOW, 'approach': bench_sw.APPROACH, 'limit_gap': bench_sw.LIMIT_GAP,
@@ -3022,6 +3038,13 @@ def _switch(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_sw.Live(console, run, baseline, args, scenario['facts'], timeout, args.address)
+    if 'H13' in args.cases:
+        _pin_action_profile(live, plan)
+        for step in plan['steps']:
+            if step['key'] == 'drive.soft-limit' or step['key'] in records.PAIR_ROUTES:
+                current, _ = records.readback(console, step, timeout_s=timeout)
+                if current != step['baseline'] or (step['key'] == 'drive.soft-limit' and current != 0):
+                    raise probe.BenchError('H13 requires disabled baseline limits before setup')
     live.record['declarations'] = declarations
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None

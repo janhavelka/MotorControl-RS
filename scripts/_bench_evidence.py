@@ -2060,7 +2060,7 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
         if e["status"] == "OK": require(e["detail"] == e["frame_error"] == 0, name + " OK retains errors")
         if e["delivered_us"] and e["status"] == "OK" and e["event"] == 0 and e["step"] >= 2:
             is_zero = name == "zero_evidence" or (name == "failure_evidence" and item["phase"] == 3)
-            require(len(raw) == (9 if is_zero else status_length) and
+            require(e["received_length"] == len(raw) == (9 if is_zero else status_length) and
                     raw[:3] == bytes((item["address"], 3, 4 if is_zero else status_bytes)) and wire_crc(raw) == 0,
                     name + " differs from admitted observation window")
         evidence[name] = (e, raw)
@@ -2102,17 +2102,35 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
     require(item["uncertain"] == (not item["ok"] and any(evidence[n][0]["tx_accepted"] or evidence[n][0]["execution_unknown"] for n in ("staging_evidence", "trigger_evidence"))), "uncertainty differs")
     require(uint(item.get("raw_alarm"), 65535) and uint(item.get("raw_motion"), 65535) and
             isinstance(item.get("raw_position_words"), list) and len(item["raw_position_words"]) == 2 and all(uint(w, 65535) for w in item["raw_position_words"]), "raw outputs invalid")
-    # An interrupted search can still claim activity. Check that poll even
-    # when the home never reached the completion or position read.
-    activity, raw = evidence["activity_evidence"]
-    if item["running_observed"]:
-        require(item["method"] != 35 and item["execution"] in ("acknowledged", "unknown") and
-                len(raw) == status_length and checked("activity_evidence", raw[:-2]) and
-                observation_permits_continuation(raw) and int.from_bytes(raw[5:7], "big") & 4 and
-                2 <= activity["step"] <= item["polls"] + 1 and trigger["delivered_us"] < activity["earliest_us"] and
-                activity["latest_us"] <= item["deadline_us"], "home lacks checked running evidence")
-    else:
-        require(not activity["delivered_us"], "home activity contradicts running flag")
+    # First witnesses survive an interrupted search. They must describe
+    # the same polls and order even if the position check never ran.
+    activity, _ = evidence["activity_evidence"]
+    low, _ = evidence["low_evidence"]
+    admission_low = item["method"] == 35 and not p["raw_motion"] & 2
+    require(item["homed_low_observed"] == (admission_low or bool(low["delivered_us"])) and
+            item["running_observed"] == bool(activity["delivered_us"]), "home witness flags differ")
+    witnesses = []
+    for name in ("activity_evidence", "low_evidence"):
+        poll, raw = evidence[name]
+        if not poll["delivered_us"]:
+            continue
+        require(item["execution"] in ("acknowledged", "unknown") and checked(name, raw[:-2]) and
+                observation_permits_continuation(raw) and 2 <= poll["step"] <= item["polls"] + 1 and
+                trigger["delivered_us"] < poll["earliest_us"] and poll["latest_us"] <= item["deadline_us"],
+                name + " lacks a checked post-trigger poll")
+        motion = int.from_bytes(raw[5:7], "big")
+        require((motion & 4 if name == "activity_evidence" else not motion & 2), name + " motion differs")
+        if motion & 4:
+            require(item["running_observed"] and activity["step"] <= poll["step"], "missing first RUNNING poll")
+        if not motion & 2:
+            require(low["delivered_us"] and low["step"] <= poll["step"], "missing first HOMED low poll")
+        witnesses.append(poll)
+    if len(witnesses) == 2:
+        first, second = sorted(witnesses, key=lambda e: e["step"])
+        if first["step"] == second["step"]:
+            require(first == second, "one poll has contradictory low and running evidence")
+        else:
+            require(first["delivered_us"] < second["earliest_us"], "home polls out of order")
     if item["completion"] == "observed":
         require(not item["interrupted_by_stop"], "interrupted home cannot complete successfully")
         ambiguous = (item["execution"] == "unknown" and trigger["event"] == 0 and trigger["qualified"] and
@@ -2142,22 +2160,11 @@ def check_home(item: dict, address: int | None, arguments: tuple[str, ...] | Non
                  (item.get("end_known") is True and type(item.get("end_position")) is int and
                   item["end_position"] == end_words(item["raw_position_words"]))) and
                 comp["delivered_us"] < evidence["zero_evidence"][0]["earliest_us"] and
-                item["started_us"] <= item["completion_observed_us"] <= comp["earliest_us"] and
+                trigger["delivered_us"] < item["completion_observed_us"] <= comp["earliest_us"] and
                 evidence["zero_evidence"][0]["delivered_us"] == item["serviced_us"] and evidence["zero_evidence"][0]["latest_us"] <= item["deadline_us"], "zero/reference evidence is inconsistent")
-        if item["method"] != 35 or p["raw_motion"] & 2:
-            low, raw = evidence["low_evidence"]
-            require(len(raw) == status_length and checked("low_evidence", raw[:-2]) and raw[:3] == bytes((item["address"], 3, status_bytes)) and
-                    raw[3:5] == b"\0\0" and not int.from_bytes(raw[5:7], "big") & (0xFFFE if item["method"] == 35 else 0xFFFA) and inputs_permit(raw) and
-                    2 <= low["step"] < comp["step"] and evidence["trigger_evidence"][0]["delivered_us"] < low["earliest_us"] and
-                    low["delivered_us"] < comp["earliest_us"], "completion lacks new homed-low evidence")
-        if item["method"] != 35:
-            require(item["running_observed"] and activity["step"] < comp["step"] and
-                    activity["delivered_us"] < comp["earliest_us"], "moving home lacks new running evidence")
-            if low["step"] == activity["step"]:
-                require(low == activity, "one poll has contradictory low and running evidence")
-            else:
-                first, second = (low, activity) if low["step"] < activity["step"] else (activity, low)
-                require(first["delivered_us"] < second["earliest_us"], "home polls out of order")
+        require(item["method"] == 35 or item["running_observed"], "moving home lacks new running evidence")
+        require(all(poll["step"] < comp["step"] and poll["delivered_us"] < item["completion_observed_us"]
+                    for poll in witnesses), "completion precedes its witnesses")
         if item["ok"]:
             require(not evidence["failure_evidence"][0]["delivered_us"] and item["status"] == "OK" and item["detail"] == 0, "success retains failure")
         else:

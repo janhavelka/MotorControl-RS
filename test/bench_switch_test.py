@@ -307,6 +307,32 @@ class Analysis(unittest.TestCase):
         self.assertTrue(live.stop_unconfirmed)
         restore.assert_not_called()
 
+    def test_h13_leaves_restoration_to_run_owner(self):
+        args = Mock(search=16, return_speed=12)
+        live = sw.Live(Mock(), Mock(), {}, args, {}, 5, 4)
+        observed = dict(limits_decoded=True, positive_limit=500, negative_limit=-500)
+        live.console.command.return_value = dict(ok=True, observation=observed)
+        home = dict(terminal=dict(ok=True), stopped=True, outputs_off=dict(off=True, outputs_off=True))
+        with patch.object(sw.limits, "soft_setup"), patch.object(sw, "run_branch", return_value=home), \
+                patch.object(sw.limits, "axis_limits", return_value=dict(known=True, limits=[-500, 500])), \
+                patch.object(sw.limits, "setting") as enable, patch.object(sw.limits, "soft_restore") as restore, \
+                patch.object(sw.limits, "absolute_move") as move:
+            move.side_effect = lambda _, t: dict(target=t, terminal=dict(ok=True),
+                                               state=dict(position=t, motion=3, speed=0, alarm=0))
+            trial = sw.soft_limit_home(live, args, {})
+            move.reset_mock(side_effect=True)
+            move.return_value = dict(target=400, terminal=dict(ok=True), state=dict(position=400, motion=3, speed=1, alarm=0))
+            aborted = sw.soft_limit_home(live, args, {})
+            move.assert_called_once_with(live, 400)
+            self.assertEqual(len(aborted["moves"]), 1)
+            enable.reset_mock()
+            observed["negative_limit"] = -400
+            with self.assertRaisesRegex(sw.probe.BenchError, "pair readback"):
+                sw.soft_limit_home(live, args, {})
+            enable.assert_not_called()
+        self.assertEqual([m["target"] for m in trial["moves"]], [400, -400])
+        restore.assert_not_called()
+
     def test_input_disagreement_blocks_setup_before_motion(self):
         live = sw.Live(Mock(), Mock(), records.load_baseline(), Mock(), {}, 5, 1)
         with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement",
@@ -316,7 +342,7 @@ class Analysis(unittest.TestCase):
         live.console.command.assert_not_called()
         self.assertFalse(live.snapshots)
 
-    def test_incomplete_h7_stops_before_next_home(self):
+    def test_incomplete_pilot_or_interruption_stops_before_next_home(self):
         args = Mock(methods=None, branches=None, repetitions=2, auxiliary=9)
         live = sw.Live(Mock(), Mock(), records.load_baseline(), args, {}, 5, 1)
         home = dict(raw_method=24, raw_search_speed=120, raw_return_speed=60, raw_ramp_time=100,
@@ -324,9 +350,11 @@ class Analysis(unittest.TestCase):
         live.console.command.return_value = dict(ok=True, operation_id=7, homing_parameters=home)
         with patch.object(records, "use_drive"), patch.object(records, "check_input_agreement", return_value={"verdict": "PASS"}), \
                 patch.object(sw, "ensure_auxiliary"), patch.object(sw, "run_branch", return_value={}) as branch:
-            with self.assertRaisesRegex(sw.probe.BenchError, "H7"):
-                sw.run_cases(live, args, ["H7"])
-        branch.assert_called_once()
+            for case in ("H0", "H7"):
+                branch.reset_mock()
+                with self.assertRaisesRegex(sw.probe.BenchError, case):
+                    sw.run_cases(live, args, [case])
+                branch.assert_called_once()
 
     def test_baseline_drift_blocks_switch_writes(self):
         for key in ("raw_auxiliary", "raw_search_speed", "raw_offset_words"):
@@ -366,11 +394,15 @@ class Analysis(unittest.TestCase):
             write.assert_called_once()
 
     def test_auxiliary_verdict_needs_a_complete_matching_trial(self):
-        edge = dict(output="mosfet1", level=True, switched=True, valid=True)
+        edge = dict(output="mosfet1", level=True, switched=True, valid=True, t_gpio_us=100)
+        def off(**changes):
+            output = dict(active=False, on_us=100, off_us=300, off_reason="request")
+            output.update(changes)
+            return dict(off=True, outputs_off=True, view=dict(now_us=310, outputs=dict(mosfet1=output)))
         def trial(offset, choice=6):
             return dict(method=20, branch="approaching", auxiliary=choice, stopped=True, offset=offset,
-                        outputs_off=dict(off=True, outputs_off=True), edges=[edge],
-                        terminal=dict(ok=True, auxiliary=choice, end_known=True, end_position=offset))
+                        outputs_off=off(), edges=[edge],
+                        terminal=dict(ok=True, auxiliary=choice, end_known=True, end_position=offset, serviced_us=250))
         def verdict(trials, choice=6):
             for t in trials:
                 t["auxiliary_result"] = sw.auxiliary_result(t, choice)
@@ -380,6 +412,8 @@ class Analysis(unittest.TestCase):
         self.assertEqual(verdict([trial(2000), trial(-2000)]), "PASS")
         self.assertEqual(verdict([trial(2000)]), "FAIL")
         for change in (dict(edges=[]), dict(edges=[dict(edge, valid=False)]), dict(outputs_off=dict(off=False)),
+                       dict(outputs_off=off(off_reason="hold_elapsed")), dict(outputs_off=off(on_us=110)),
+                       dict(outputs_off=off(off_us=200)), dict(outputs_off=off(active=True)),
                        dict(outputs_off=dict(off=True, outputs_off=False)), dict(events=[{"event": "hold lapsed"}]),
                        dict(stop_path="travel guard"), dict(auxiliary=9)):
             self.assertEqual(verdict([trial(2000), dict(trial(-2000), **change)]), "FAIL")
