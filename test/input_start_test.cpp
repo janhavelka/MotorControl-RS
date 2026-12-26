@@ -107,8 +107,8 @@ void testPrepareRefusalsPreserveOutput() {
     p = facts(); p.baselineWords[0] = 5; refuse(p, InputStartError::ALARM);
     p = facts(); p.baselineWords[1] = 16; refuse(p, InputStartError::RELEASED);
     p = facts(); p.baselineWords[1] = RUNNING_WORD; refuse(p, InputStartError::NOT_STATIONARY);
-    for (uint16_t limit : {32, 64}) {
-        p = facts(); p.baselineWords[1] = HOMED_WORD | limit;
+    for (uint16_t flagged : {34, 35, 66, 67}) {
+        p = facts(); p.baselineWords[1] = flagged;
         refuse(p, InputStartError::NOT_STATIONARY);
     }
     p = facts(); p.baselineWords[6] = 3; refuse(p, InputStartError::NOT_STATIONARY);
@@ -127,11 +127,11 @@ void testPrepareRefusalsPreserveOutput() {
     p.baselineWords[2] = 8; assert(prepareInputStart(c, p, OP, options(), 1000));
 }
 void testSoftLimitAfterArming() {
-    for (uint16_t limit : {32, 64}) {
+    for (uint16_t flagged : {34, 35, 66, 67}) {
         auto p = facts();
-        p.baselineWords[1] = HOMED_WORD;
+        p.baselineWords[1] = flagged & 3; // Keep HOMED and the same IN_POSITION bit.
         Run r(p);
-        r.sample(HOMED_WORD | limit, 500, 0, true);
+        r.sample(flagged, flagged & 32 ? 564 : -564, 0, true);
         const auto result = r.result();
         assert(result.outcome == InputStartOutcome::DRIVE_FAULT && !result.sourceCommanded);
         assert(result.start == InputStartEvidence::NOT_EVALUATED && !result.changeObserved);

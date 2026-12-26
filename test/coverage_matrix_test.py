@@ -387,12 +387,24 @@ class ReviewedImages(unittest.TestCase):
                 actions.update("stop-inputs " + c for c in ("pulse", "held", "R1s", "R2a", "R2b", "R2d"))
                 actions.update(f"{action} / {start}" for action in ("enable after release", "Err5 clear")
                                for start in ("home", "velocity"))
-                history = {"release": set(), "s02": set(), "s03": set(), "s04": set()}
+                history = {"release": set(), "s02": set(), "s03": set(), "s04": set(), "s05": set()}
                 for name, item in self.companion.items():
                     stage = name.partition("-")[0]
                     history[stage if stage in history else "release"].add(item["case"])
                 self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions,
-                                           "s04": {"home 33 30 30 100 zero", "home restore SNAPSHOT_ID"}})
+                                           "s04": {"home 33 30 30 100 zero", "home restore SNAPSHOT_ID"},
+                                           "s05": {"limits L1 L4", "limits L2", "limits L3", "limits L3 L4",
+                                                   "limits L1 L2 L3 L4", "limits L5a", "limits S4", "home restore SNAPSHOT_ID"}})
+                for sign in ("positive", "negative"):
+                    held = self.companion["s05-held-" + sign]
+                    self.assertEqual((held["drive"], held["level"], held["verdict"]), (4, "local", "REFUSED"))
+                    flag = self.companion["s05-flag-" + sign]
+                    self.assertEqual((flag["drive"], flag["level"], flag["verdict"]), (4, "drive-reported", "PASS"))
+                for trial in ("s05-s4", "s05-restore"):
+                    self.assertEqual(self.companion[trial]["verdict"], "FAIL")
+                self.assertEqual(self.companion["s05-edges"]["level"], "controller-timestamped")
+                for case in ("L5b", "S5"):
+                    self.assertIn("exclusion", self.cases["variants"]["io_settings_write:InputFunction.POSITION_MOVE#" + case])
                 for name, verdict in (("eh", "PASS"), ("ah", "FAIL"), ("ah2", "PASS")):
                     home = self.companion[f"s04-{name}-home"]
                     restore = self.companion[f"s04-{name}-restore"]

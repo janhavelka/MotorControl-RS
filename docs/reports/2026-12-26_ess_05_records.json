@@ -1,0 +1,210 @@
+{
+ "s05-x1": {
+  "source": "build/bench/2026-12-26_wb11_ess05_l/limits.json",
+  "observed": "Drive 4 at 60 rpm. Input bit 1. 282 mode 0 travel +1230 stop [68367, 116566] us. 491 mode 0 travel +1207 stop [67412, 114454] us. 700 mode 0 travel +1234 stop [102369, 139605] us. 2150 mode 1 travel +1192 stop [9283, 48398] us. 2561 mode 1 travel +1187 stop [13259, 54422] us. 2966 mode 1 travel +1202 stop [7244, 49402] us. Detail 26, speed and alarm zero before fast stop, input cleared. Profile, Y0 and 0017 restored.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#L1-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits L1 L4",
+   "level": "drive-reported",
+   "step": "Compare X1 toward stops under both 0017 modes with readback and restoration",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-x2": {
+  "source": "build/bench/2026-12-26_wb11_ess05_l/limits.json",
+  "observed": "Drive 4 at 60 rpm. Input bit 2. 1327 mode 0 travel -1234 stop [180342, 229443] us. 1732 mode 0 travel -1232 stop [72346, 123886] us. 2356 mode 1 travel -1184 stop [15243, 56437] us. 2763 mode 1 travel -1197 stop [9292, 48488] us. 3171 mode 1 travel -1189 stop [11285, 50551] us. Detail 26, speed and alarm zero before fast stop, input cleared. Profile, Y0 and 0017 restored.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#L3-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits L3 L4",
+   "level": "drive-reported",
+   "step": "Compare X2 toward stops under both 0017 modes with readback and restoration",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-away-x1": {
+  "source": "build/bench/2026-12-26_wb11_ess05_l/limits.json",
+  "observed": "Drive 4 at 60 rpm. Input bit 1. 913 mode 0 travel -4000 stop [2846413, 2888556] us. 1121 mode 0 travel -4000 stop [2881307, 2922517] us. Detail 0, speed and alarm zero before fast stop, input cleared. Profile, Y0 and 0017 restored.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#L2-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits L2",
+   "level": "drive-reported",
+   "step": "X1 asserted during negative travel. Verify the signed endpoint, release and restoration",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-away-x2": {
+  "source": "build/bench/2026-12-26_wb11_ess05_l/limits.json",
+  "observed": "Drive 4 at 60 rpm. Input bit 2. 1532 mode 0 travel +4000 stop [2844360, 2888459] us. 1937 mode 0 travel +4000 stop [2826340, 2875551] us. Detail 0, speed and alarm zero before fast stop, input cleared. Profile, Y0 and 0017 restored.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#L3-away-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits L3",
+   "level": "drive-reported",
+   "step": "X2 asserted during positive travel. Verify the signed endpoint, release and restoration",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-assignment": {
+  "source": "build/bench/2026-12-26_wb11_ess05_l/limits.json",
+  "observed": "Operation 267 set Y0 to 2 on drive 4. Read 279 returned [0,1,2,3,0,0,2,0,0]. Checked restoration to 0.",
+  "result": {
+   "keys": [
+    "io_settings_write:OutputFunction.RUNNING"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits L1 L2 L3 L4",
+   "level": "read back",
+   "step": "Check Y0 function 2 and polarity on the connected indicator and restore function 0",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-edges": {
+  "source": "build/bench/2026-12-26_wb11_ess05_l/limits.json",
+  "observed": "All 15 moves had serial output 0 to 1 to 0 and two inverted aux1 edges. No lost windows. Running-off delays from relay ON in trial order (us) [110532, 110718, 113157, 2882810, 2894072, 219058, 2885271, 112238, 2869964, 22956, 23936, 23474, 24243, 23337, 23091].",
+  "result": {
+   "keys": [
+    "io_settings_write:OutputFunction.RUNNING#effect-y0"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits L1 L2 L3 L4",
+   "level": "controller-timestamped",
+   "step": "Pair the serial running output with inverted aux1 edges on each drive 4 move",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-held-positive": {
+  "source": "build/bench/2026-12-26_wb11_ess05_held/limits.json",
+  "observed": "Input 2 then 0, position 2217, speed zero. Four limit_input_active refusals, decoded traffic count fixed at 456.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#L5a-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "REFUSED",
+   "case": "limits L5a",
+   "level": "local",
+   "step": "Hold each physical limit. Refuse both directions of move and velocity with unchanged traffic count",
+   "drive": 4,
+   "firmware": "0x0029",
+   "reason": "No start TX while held. No drive response to an away start tested."
+  }
+ },
+ "s05-held-negative": {
+  "source": "build/bench/2026-12-26_wb11_ess05_held/limits.json",
+  "observed": "Input 4 then 0, position 2217, speed zero. Four limit_input_active refusals, decoded traffic count fixed at 1350.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#L5a-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "REFUSED",
+   "case": "limits L5a",
+   "level": "local",
+   "step": "Hold each physical limit. Refuse both directions of move and velocity with unchanged traffic count",
+   "drive": 4,
+   "firmware": "0x0029",
+   "reason": "No start TX while held. No drive response to an away start tested."
+  }
+ },
+ "s05-flag-positive": {
+  "source": "build/bench/2026-12-26_wb11_ess05_s0/limits.json",
+  "observed": "After fresh home 35 and binding [-500,500], velocity 3868 returned detail 29, uncertain, stop observed. Motion 34, position 564, speed and alarm zero. Flag observation only. Session cleanup failed.",
+  "result": {
+   "keys": [
+    "read_state:MotionStatusBit.POSITIVE_SOFT_LIMIT#d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits S4",
+   "level": "drive-reported",
+   "step": "At 0017 = 0 check HOMED, bit 5 only and stopped feedback after +60 rpm",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-flag-negative": {
+  "source": "build/bench/2026-12-26_wb11_ess05_s0/limits.json",
+  "observed": "After fresh home 35 and binding [-500,500], velocity 3951 returned detail 29, uncertain, stop observed. Motion 66, position -564, speed and alarm zero. Flag observation only. Session cleanup failed.",
+  "result": {
+   "keys": [
+    "read_state:MotionStatusBit.NEGATIVE_SOFT_LIMIT#d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "limits S4",
+   "level": "drive-reported",
+   "step": "At 0017 = 0 check HOMED, bit 6 only and stopped feedback after -60 rpm",
+   "drive": 4,
+   "firmware": "0x0029"
+  }
+ },
+ "s05-s4": {
+  "source": "build/bench/2026-12-26_wb11_ess05_s0/session.jsonl",
+  "observed": "Mode 0 endpoints +564 and -564. Stop observed in both directions. Home window differed on read 4069.",
+  "result": {
+   "keys": [
+    "io_settings_write:io set#S4-d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "limits S4",
+   "level": "drive-reported",
+   "step": "Both signs and 0017 modes with fresh reference, measured stops and full restoration",
+   "drive": 4,
+   "firmware": "0x0029",
+   "reason": "Cleanup failed. Mode 1 was not run."
+  }
+ },
+ "s05-restore": {
+  "source": "build/bench/2026-12-26_wb11_ess05_s0/console.log",
+  "observed": "Read 3807 preceded 3815. Request @663 used 3815 and was refused before TX. Reads 4061 and 4069 returned [35,60,30,100,0,0].",
+  "result": {
+   "keys": [
+    "home_parameters_restore:HOMING_METHOD#d4"
+   ],
+   "date": "2026-12-26",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "FAIL",
+   "case": "home restore SNAPSHOT_ID",
+   "level": "read back",
+   "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029",
+   "reason": "The chosen ID was evicted. Three home words differed from baseline."
+  }
+ }
+}

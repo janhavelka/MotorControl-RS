@@ -2148,13 +2148,14 @@ class LimitsOtherDrivesTest(unittest.TestCase):
 
     def test_limit_off_needs_a_matching_controller_observation(self):
         live = self.live(4)
-        output = dict(name='relay2', on_us=100, active=False, off_us=3000100)
+        output = dict(name='relay2', on_us=100, active=False, off_us=3000100, hold_ms=3000, off_reason='hold_elapsed')
         view = dict(ok=True, now_us=3000200, outputs=[output])
         live.views = [view]
         self.assertEqual(limits.off_us(live, 'positive', 100, 3000), 3000100)
         for last in (dict(view, ok=False), dict(view, outputs=[]),
                      *(dict(view, outputs=[dict(output, **change)]) for change in
-                       (dict(active=True), dict(on_us=99), dict(off_us=0), dict(off_us=3000300)))):
+                       (dict(active=True), dict(on_us=99), dict(off_us=0), dict(off_us=3000300),
+                        dict(off_us=3000099), dict(off_reason='timer_fault'), dict(hold_ms=1)))):
             live.views = [view, last]
             with self.subTest(last=last), self.assertRaises(probe.BenchError):
                 limits.off_us(live, 'positive', 100, 3000)
@@ -2181,11 +2182,16 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertFalse(any(r['written'] or r['restored'] for r in results))
 
     def test_s4_rejects_contradictory_or_missing_stop_evidence(self):
-        end = dict(positive_flag=True, negative_flag=False, running=False, speed=0, motion=35,
+        end = dict(positive_flag=True, negative_flag=False, running=False, speed=0, motion=35, address=4, inputs=0,
                    position=563, homed=True, alarm=0, released=False, alarm_bit=False)
-        terminal = dict(ok=False, detail=29, needs_stop=False, stop_outcome='observed', stop_completion='observed')
-        positive = dict(rpm=60, admitted=True, end=end, terminal=terminal)
-        negative = dict(positive, rpm=-60, end=dict(end, position=-563, motion=67, positive_flag=False, negative_flag=True))
+        terminal = dict(ok=False, detail=29, needs_stop=False, stop_outcome='observed', stop_completion='observed',
+                        execution='acknowledged', setup_execution='acknowledged', raw_motion=35, raw_alarm=0,
+                        outcome='reply_error', limit_inputs=dict(observed=False))
+        start = dict(end, motion=2, positive_flag=False, position=0)
+        running = dict(start, motion=6, running=True, speed=60)
+        positive = dict(rpm=60, admitted=True, start=start, samples=[running], end=end, terminal=terminal)
+        negative = dict(positive, rpm=-60, terminal=dict(terminal, raw_motion=67),
+                        end=dict(end, position=-563, motion=67, positive_flag=False, negative_flag=True))
 
         def verdict(a, b):
             run = Mock()
@@ -2195,31 +2201,112 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertEqual(verdict(positive, negative), 'PASS')
         for bad in (dict(positive, end=dict(end, **change)) for change in
                     (dict(negative_flag=True), dict(motion=3), dict(running=True), dict(speed=1),
-                     dict(alarm=5), dict(position=-563), dict(homed=False))):
+                     dict(alarm=5), dict(position=-563), dict(position=1000), dict(homed=False), dict(inputs=2))):
             self.assertEqual(verdict(bad, negative), 'FAIL')
         self.assertEqual(verdict(positive, positive), 'FAIL')
-        self.assertEqual(verdict(dict(positive, terminal=dict(terminal, needs_stop=True)), negative), 'FAIL')
+        for change in (dict(needs_stop=True), dict(raw_motion=67), dict(execution='unknown'),
+                       dict(setup_execution='unknown'), dict(limit_inputs=dict(observed=True))):
+            self.assertEqual(verdict(dict(positive, terminal=dict(terminal, **change)), negative), 'FAIL')
+        for samples in ([], [running, end, running], [dict(running, motion=70)]):
+            self.assertEqual(verdict(dict(positive, samples=samples), negative), 'FAIL')
 
     def test_incomplete_held_limit_session_cannot_pass(self):
-        trial = dict(limit='positive', still_held=True, off_us=4100000,
-                     refusals=[dict(ok=False, reason='limit_input_active', tx_records=0)] * 4)
+        def held(limit):
+            spec = limits.LIMITS[limit]
+            return dict(limit=limit, still_held=True, off_us=4100000,
+                        refusals=[dict(label=label, ok=False, result='unavailable', reason='limit_input_active',
+                                       observed_before=42, observed_after=42, tx_records=0,
+                                       terminal=spec['terminal'], address=4, purpose='motion')
+                                  for label in ('move +500', 'move -500', 'velocity +60', 'velocity -60')])
+        trial = held('positive')
         for trials, error, expected in (([trial], None, 'FAIL'), ([trial], 'missing OFF', 'FAIL'),
-                                        ([trial, dict(trial, limit='negative')], None, 'PASS')):
+                                        ([trial, held('negative')], None, 'PASS')):
             run = Mock()
             limits.case_verdicts(run, 'L5a', dict(cases=dict(L5a=dict(trials=trials))), error)
             self.assertEqual(run.verdict.call_args.args[2], expected)
+        for change in (dict(terminal='x2'), dict(address=1), dict(result='busy'), dict(observed_after=43),
+                       dict(label='move -500'), dict(tx_records=None)):
+            trial = held('positive')
+            trial['refusals'][0].update(change)
+            run = Mock()
+            limits.case_verdicts(run, 'L5a', dict(cases=dict(L5a=dict(trials=[trial, held('negative')]))), None)
+            self.assertEqual(run.verdict.call_args.args[2], 'FAIL', change)
+
+    def limit_trial(self, toward=True):
+        def sample(us, position, inputs, speed=0, motion=0):
+            return dict(address=4, motion=motion, speed=speed, alarm=0, inputs=inputs,
+                        position_words=[0, position], windows=dict(motion=[us, us + 5]))
+        end = 6200 if toward else 1000
+        samples = [sample(100, 5500 if toward else 4500, 0, 60, 4), sample(210, end, 2, 1),
+                   sample(250, end, 2), sample(300, end, 2), sample(450, end, 0), sample(500, end, 0)]
+        terminal = dict(operation_id=123, address=4, execution='acknowledged', setup_execution='acknowledged',
+                        trigger_evidence=dict(execution_unknown=False), raw_alarm=0, raw_motion=0,
+                        limit_inputs=dict(observed=True), ok=not toward, detail=26 if toward else 0,
+                        outcome='reply_error' if toward else 'observed',
+                        completion='not_observed' if toward else 'observed')
+        return dict(address=4, operation_id=123, limit='positive', function=2, input_bit=2, stimulus=True,
+                    start_position=5000, toward=toward, steps=4000 if toward else -4000, samples=samples,
+                    on_us=200, off_us=400, start_us=50, terminal=terminal, before_reconcile=limits.flags(samples[-1]))
 
     def test_incomplete_limit_evidence_and_restarts_do_not_pass(self):
-        witnesses = dict(motion_before=True, input_seen=True, further_start=False, travel=-4000,
-                         standstill_us=3100000, reported_complete=True)
-        trial = dict(toward=False, steps=-4000, analysis={'class': 'indeterminate', 'witnesses': witnesses})
-        self.assertEqual(limits.move_verdict([trial])[0], 'PASS')
-        for change in (dict(input_seen=False), dict(further_start=True), dict(travel=4000),
-                       dict(reported_complete=False), dict(standstill_us=None)):
-            trial['analysis']['witnesses'] = dict(witnesses, **change)
-            self.assertNotEqual(limits.move_verdict([trial])[0], 'PASS')
-        trial.update(toward=True, analysis={'class': 'input-stopped', 'witnesses': dict(witnesses, further_start=True)})
-        self.assertEqual(limits.move_verdict([trial])[0], 'FAIL')
+        def verdict(trial):
+            trial['analysis'] = limits.stop.classify(trial)
+            trial['phases'] = limits.phase_flags(trial['samples'], trial['on_us'], trial['off_us'])
+            return limits.move_verdict([trial])[0]
+        for toward in (True, False):
+            original = self.limit_trial(toward)
+            self.assertEqual(verdict(original), 'PASS')
+            for change in (dict(motion=4), dict(speed=100), dict(motion=8), dict(motion=32), dict(motion=64),
+                           dict(address=1), dict(alarm=1)):
+                t = copy.deepcopy(original)
+                t['samples'][3].update(change)
+                self.assertNotEqual(verdict(t), 'PASS', change)
+                with self.assertRaises(probe.BenchError):
+                    limits.check_trial(t)
+            for change in (dict(detail=22, raw_motion=8), dict(detail=27), dict(limit_inputs=dict(observed=False)),
+                           dict(execution='unknown'), dict(outcome='transport_error'), dict(operation_id=124)):
+                t = dict(original, terminal=dict(original['terminal'], **change))
+                self.assertNotEqual(verdict(t), 'PASS', change)
+            self.assertNotEqual(verdict(dict(original, samples=original['samples'][:-2])), 'PASS')
+            self.assertNotEqual(verdict(dict(original, start_position=0 if not toward else 6500)), 'PASS')
+            before = dict(original['before_reconcile'], running=True, motion=4, speed=60)
+            self.assertNotEqual(verdict(dict(original, before_reconcile=before)), 'PASS')
+            original['samples'].insert(-1, dict(original['samples'][-1], inputs=2, windows=dict(motion=[465, 470])))
+            self.assertNotEqual(verdict(original), 'PASS')
+
+    def test_limit_recovery_rejects_restart_even_at_requested_endpoint(self):
+        trial = self.limit_trial()
+        trial.update(stimulus=False, steps=1200)
+        trial['terminal'].update(ok=True, completion='observed', detail=0, outcome='observed')
+        for sample in trial['samples']:
+            sample['inputs'] = 0
+        limits.check_trial(trial)
+        for change in (dict(motion=4), dict(speed=1), dict(inputs=2)):
+            bad = copy.deepcopy(trial)
+            bad['samples'][-2].update(change)
+            with self.assertRaises(probe.BenchError):
+                limits.check_trial(bad)
+
+    def test_stationary_limit_requires_continuous_idle_and_one_release(self):
+        trial = self.limit_trial()
+        trial['samples'] = trial['samples'][2:]
+        before = dict(trial['before_reconcile'])
+        trial['before'] = {a: dict(before, address=a) for a in (1, 2, 4)}
+        trial['per_drive'] = {a: dict(moved=False, input_seen=True) for a in trial['before']}
+        trial['samples'] = [dict(s, address=a) for s in trial['samples'] for a in trial['before']]
+        limits.check_trial(trial)
+        for change in (dict(motion=8), dict(position_words=[0, 6275]), dict(inputs=6)):
+            bad = copy.deepcopy(trial)
+            bad['samples'][1].update(change)
+            with self.assertRaises(probe.BenchError):
+                limits.check_trial(bad)
+
+    def test_limit_follow_and_member_failures_stop_the_series(self):
+        for trial in (dict(stimulus=False, terminal=dict(ok=False, outcome='reply_error')),
+                      dict(per_drive={1: dict(moved=True, input_seen=True)}, limit='positive'),
+                      dict(per_member={}), dict(per_member={1: dict(witnesses={}, missing=[])})):
+            with self.subTest(trial=trial), self.assertRaises(probe.BenchError):
+                limits.check_trial(trial)
 
     def test_no_next_trial_after_missing_stimulus_or_unknown_trigger(self):
         for trial in (dict(interlock_refused='not running'), dict(terminal=dict(execution='unknown')),
@@ -2307,7 +2394,13 @@ class LimitsOtherDrivesTest(unittest.TestCase):
                     ('--address', '4', '--cases', 'L2', '--leave-profile')):
             with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.args(*bad)
-        self.args('--address', '4', '--cases', 'L2')  # Drive 4 keeps every case.
+        self.args('--address', '4', '--cases', 'L2')
+        self.args('--address', '4', '--cases', 'L9')
+        with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            scenarios.arguments(['--scenario', 'limits', '--firmware', str(ROOT / 'README.md'),
+                                 '--run-dir', 'build/bench/2026-12-26_wb11_group', '--image-level', '21',
+                                 '--address', '4', '--cases', 'L9'])
+        self.assertIn('L9 is plan-only', err.getvalue())
 
     def live(self, address, polls_only=True):
         class Live(limits.Live):

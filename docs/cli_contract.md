@@ -1478,9 +1478,11 @@ trigger outputs and the width, poll, window, post-release and read-age bounds.
 `wiring` adds `bench_outputs` and `bench_output_map`. The API, console and
 harness call one route; see [input-started motion](ess_input_start.md).
 
-Wired bench 09 (19 November 2026) kept the 20 ms minimum width with evidence:
-on drive 4 a 10 ms pulse started every trial and 5 ms none, so 20 ms keeps a
-10 ms margin. `capacity.aux1_overwrites` now counts `aux1` edges recorded since
+Keep the owner minimum of 20 ms. Wired bench 09 A3 and A3n on drive 4
+observed 3/3 starts at 10 ms, 5/10 at 9 ms and 3/10 at 8 ms. These
+trials give no guaranteed threshold. PT selector levels must be stable
+5 ms before and after the trigger. The fixture uses 60 ms setup and
+50 ms extra hold. `capacity.aux1_overwrites` counts `aux1` edges recorded since
 arming that the 32-edge ring no longer retains, not the ring's own wrap-around
 count. A member result reaches completion only at a reported standstill
 (RUNNING clear and speed word 0).

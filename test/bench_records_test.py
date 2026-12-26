@@ -390,7 +390,7 @@ class TruthTableTest(unittest.TestCase):
 class InterlockConsoleTest(unittest.TestCase):
     def test_limit_stimulus_needs_the_expected_line_on_every_drive(self):
         for address in (1, 2, 4):
-            for change in ('function', 'polarity', 'active', 'speed'):
+            for change in ('function', 'polarity', 'active', 'speed', 'running', 'flag', 'missing', 'released'):
                 bench = FakeBench()
                 record = dict(session_checks(), limit_stimulus=True)
                 if change == 'function':
@@ -399,13 +399,18 @@ class InterlockConsoleTest(unittest.TestCase):
                     bench.io(address)[0] = 2
                 if change == 'active':
                     bench._inputs = lambda a: 2 if a == address else 0
-                if change == 'speed':
+                if change in ('speed', 'running', 'flag', 'missing', 'released'):
                     state = bench._state
 
                     def moving(a):
                         reply = state(a)
                         if a == address:
-                            reply['state_blocks'][2]['raw_speed'] = 1
+                            if change == 'speed':
+                                reply['state_blocks'][2]['raw_speed'] = 1
+                            elif change == 'released':
+                                reply['state_blocks'][0]['released'] = True
+                            else:
+                                reply['state_blocks'][0]['raw_motion'] = dict(running=4, flag=32, missing=None)[change]
                         return reply
                     bench._state = moving
                 with self.subTest(address=address, change=change), self.assertRaises(records.InterlockRefused):

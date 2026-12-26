@@ -866,7 +866,8 @@ def interlock(console, output: str, scenario: dict, *, timeout_s=5.0) -> dict:
             motion = blocks.get(0, {})
             if (f["functions"] != [1, 2, 3, 0] or f["polarity"] != 0 or f["raw_inputs"] != 0 or
                     f["running"] != (address in moving) or motion.get("enabled") is not True or
-                    motion.get("raw_motion", 0) & 0x78 or
+                    type(motion.get("raw_motion")) is not int or motion["raw_motion"] & 0x78 or
+                    bool(motion["raw_motion"] & 4) != f["running"] or motion.get("released") is not False or
                     (address not in moving and blocks.get(2, {}).get("raw_speed") != 0)):
                 entry.update(decision="refuse", row="L4", address=address,
                              reason="limit assignment, polarity, level or motion changed")

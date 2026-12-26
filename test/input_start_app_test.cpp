@@ -601,48 +601,6 @@ void testArmPreflightRefusals() {
     fresh();
     for (const auto kind : kinds) otherAddress(kind);
 }
-void testStartsAwayFromLimits() {
-    for (uint8_t address : {1, 2, 4}) for (bool positive : {true, false}) {
-        const std::string move = positive ? "x3 relative -500 60" : "x3 relative 500 60";
-        const uint16_t flagged = 3 | (positive ? 32 : 64); // Stationary, homed, one overtravel bit.
-        fresh();
-        drives[address].regs[0x0018] = 1;
-        drives[address].regs[0x0007] = flagged;
-        selectedFacts(address);
-        refusedBeforeTx("@8 arm position " + move + "\n", "soft_limit_state_unknown");
-
-        // A flag first seen in the trigger reads must end observation before ON.
-        fresh(); drives[address].regs[0x0007] = 3; selectedFacts(address);
-        auto id = arm(move);
-        drives[address].regs[0x0007] = flagged;
-        auto before = frames.size();
-        trigger(id);
-        assert(!session().triggered && !bench.onCalls && !count(isWrite, before));
-        assert(result().outcome == Outcome::DRIVE_FAULT);
-
-        // L5b has two guards. Hold the shared relay before arm, then after a clean arm.
-        for (bool heldAtArm : {true, false}) {
-            fresh();
-            for (auto peer : {1, 2, 4}) {
-                drives[peer].regs[0x0042] = 2;
-                drives[peer].regs[0x0043] = 3;
-            }
-            if (!heldAtArm) { selectedFacts(address); id = arm(move); }
-            command(positive ? "@7 bench on relay2 3000\n" : "@7 bench on relay1 3000\n");
-            contains("\"ok\":true");
-            if (heldAtArm) {
-                selectedFacts(address);
-                refusedBeforeTx("@8 arm position " + move + "\n", "limit_input_active");
-            } else {
-                before = frames.size();
-                command("@9 arm trigger " + std::to_string(id) + " mosfet2 50\n");
-                contains("output_already_on");
-                assert(!session().triggered && !count(isWrite, before));
-            }
-            assert(bench.onCalls == 1 && !bench.outputs[3].active && !drives[address].starts);
-        }
-    }
-}
 void testTriggerRefusals() {
     fresh(); selectedFacts(1);
     command("@20 arm position x3 relative 1000 60\n"); contains("\"result\":\"accepted\"");
@@ -669,12 +627,58 @@ void testTriggerRefusals() {
         command(bad); contains("invalid_arguments");
     }
     // A3 and A3n sampled a few widths on drive 4. Keep the owner minimum.
-    static_assert(Probe::INPUT_START_MIN_WIDTH_MS == 20, "minimum start pulse from the A3 sweep");
+    static_assert(Probe::INPUT_START_MIN_WIDTH_MS == 20, "owner minimum start pulse");
     trigger(id, "mosfet2", Probe::INPUT_START_MIN_WIDTH_MS);
     assert(bench.outputs[3].holdMs == Probe::INPUT_START_MIN_WIDTH_MS);
     command("@24 arm trigger " + sid + " mosfet2 200\n"); contains("already_triggered");
     assert(bench.onCalls == 1);
     done();
+}
+void testStartsAwayFromLimits() {
+    for (uint8_t address : {1, 2, 4}) for (bool positive : {true, false}) {
+        const std::string move = positive ? "x3 relative -500 60" : "x3 relative 500 60";
+        // S4 reported HOMED without IN_POSITION. Check both stationary forms.
+        for (uint16_t homed : {2, 3}) {
+            const uint16_t flagged = homed | (positive ? 32 : 64);
+            fresh();
+            drives[address].regs[0x0018] = 1;
+            drives[address].regs[0x0007] = flagged;
+            selectedFacts(address);
+            refusedBeforeTx("@8 arm position " + move + "\n", "soft_limit_state_unknown");
+
+            // A flag first seen in the trigger reads must end observation before ON.
+            fresh(); drives[address].regs[0x0007] = homed; selectedFacts(address);
+            const auto id = arm(move);
+            drives[address].regs[0x0007] = flagged;
+            const auto before = frames.size();
+            trigger(id);
+            assert(!session().triggered && !bench.onCalls && !count(isWrite, before));
+            assert(result().outcome == Outcome::DRIVE_FAULT);
+        }
+
+        // L5b has two guards. Hold the shared relay before arm, then after a clean arm.
+        for (bool heldAtArm : {true, false}) {
+            fresh();
+            for (auto peer : {1, 2, 4}) {
+                drives[peer].regs[0x0042] = 2;
+                drives[peer].regs[0x0043] = 3;
+            }
+            uint32_t id = 0;
+            if (!heldAtArm) { selectedFacts(address); id = arm(move); }
+            command(positive ? "@7 bench on relay2 3000\n" : "@7 bench on relay1 3000\n");
+            contains("\"ok\":true");
+            if (heldAtArm) {
+                selectedFacts(address);
+                refusedBeforeTx("@8 arm position " + move + "\n", "limit_input_active");
+            } else {
+                const auto before = frames.size();
+                command("@9 arm trigger " + std::to_string(id) + " mosfet2 50\n");
+                contains("output_already_on");
+                assert(!session().triggered && !count(isWrite, before));
+            }
+            assert(bench.onCalls == 1 && !bench.outputs[3].active && !drives[address].starts);
+        }
+    }
 }
 // ------------------------------------------- shared line-isolation truth table
 struct Json {

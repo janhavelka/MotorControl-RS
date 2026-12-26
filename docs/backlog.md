@@ -36,14 +36,25 @@ offline. Check them on the next applicable live run.
 from a sampled interruption. Keep state reads clear of staging. Both native
 owners withheld the reference when the simulated stop left HOMED low.
 The release image has two completed method 33 searches on 4, one interrupted
-search and three exact restores. [G2 is blocked](reports/2026-12-26_ess_04.md)
-after two COM13 denials before device access. When exclusive access returns,
-repeat the baseline and checked stops before running H0/H7/H8/H9 on drive 1
+search and three exact restores. [04 stopped](reports/2026-12-26_ess_04.md)
+after two COM13 denials before device access. Access returned in 05.
+Resolve the open 05 session first. Then repeat the baseline and checked
+stops before running H0/H7/H8/H9 on drive 1
 with the [reviewed harness](reports/2026-12-25_ess_04.md).
 X0 hold and H13 cleanup changes have offline evidence only.
 H10 needs a verified arm, one edge, renewal,
 independent stop and disarm. Collision encoding and mechanics, nonzero
 order-1 offsets and isolated writes remain unresolved.
+
+[Stage 05](reports/2026-12-26_ess_05.md#recovery-gate) is blocked at G2.
+Drive 4 stopped short on 11 toward moves and completed four away moves.
+Eight starts with a limit held were refused before TX. S4 mode 0
+reported both overtravel flags in separate trials. The home restore
+source had expired. Last home RAM began 35/60/30 instead of 24/120/60.
+Keep the open record until the owner reconciles this binding and verifies
+restoration. Retest the pinned first read, mode 0 cleanup and L1 before
+mode 1. The six-count shift after enable still needs independent position
+evidence. L9 stays plan-only pending per-member profile restoration.
 
 [Stage 02](reports/2026-12-20_ess_02.md) exercised signed normal and fast
 stops on 1. One zero followed by −10 failed cleanup. A separate verified
@@ -511,12 +522,13 @@ exercised reads, settings, home 33/34/35 and ACK-only retrigger.
   known disabled / bound / unknown for moves, velocity, homes, arms and group
   members; host endpoint check while bound. Hardware: S1-S4, S6, S7 PASS on
   drive 4. Open: S5 and L5b, own row below.
-- [ ] Wired bench 11 S5 and L5b: a drive-decided start away from a set
-  soft-limit flag (S5) and from a held hardware limit (L5b). Not run: it needs
-  a second bench ON while a relay is held, which the D14 interlock refuses, or
-  an owner switch; wired bench 12's host-driven switches gave no cheaper path
-  ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)). Away starts
-  stay refused by host admission. Owner: this backlog.
+- [ ] Wired bench 11 L5b and S5 drive responses remain unobserved.
+  [Function 7 tests](ess_input_start.md#starting-away-from-a-limit)
+  cover both signs on 1, 2 and 4. L5b needs a second ON while a limit
+  is held. Active input and overlap checks refuse it. S5 requires a
+  flagged baseline after homing. Arming requires disabled soft limits.
+  A flag first observed after arming gives DRIVE_FAULT. Keep both
+  exclusions and the existing protection.
 - [x] D22 keeps `0x0019` = 1 refused for typed pair writes. Measured: within one power cycle
   it changed no position, target or offset interpretation (wired bench 10 P3,
   P3D, E1); after a save and restart drive 1 reported its position words low

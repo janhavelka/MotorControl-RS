@@ -15,9 +15,8 @@ with the limit's own status bit: a move toward the limit is "input-stopped"
 when it stopped short after the assertion with nothing else to explain it; a
 move away is "not stopped" when it ran to its endpoint. Every trial records the
 motion word bits 4-6, the alarm word and the position at the end of the hold,
-after the release and after the prepared stop, and the recovery steps the
-drive needed (alarm-clear, enable, release-and-enable), each followed by a
-fresh read.
+after the release and after the prepared stop. An unexpected flag ends the
+physical trial. Only S4 uses the planned soft-limit exit.
 
 Soft-limit cases (S1-S7) need the production enable route of prompt 11 and
 run through ``bench_soft_limits`` cases in the same scenario.
@@ -126,6 +125,16 @@ class Live(stop.Live):
     def select(self, cid):
         self.case = dict(CASES[cid], y0=None if self.args.polls_only else 2)
 
+    def state(self, address=OWNER):
+        state = super().state(address)
+        if not state or state["address"] != address or stop.position(state) is None:
+            raise probe.BenchError("missing limit sample on drive %d" % address)
+        if state["alarm"] or state["motion"] & (ALARM | RELEASED | POSITIVE_FLAG | NEGATIVE_FLAG):
+            raise probe.BenchError("unexpected alarm, release or overtravel on drive %d" % address)
+        if self.case["kind"] in ("held", "stationary") and stop.moving(state):
+            raise probe.BenchError("unexpected motion during stationary limit test")
+        return state
+
 
 def motion_ready(live):
     """``bench_stop_inputs.motion_ready`` for the run's drive (that helper is
@@ -178,7 +187,8 @@ def off_us(live, limit, on_us, hold_ms):
     o = records._bench_view(view)["outputs"].get(output, {})
     off = o.get("off_us")
     if (view.get("ok") and o.get("on_us") == on_us and o.get("active") is False and
-            type(off) is int and on_us < off <= view["now_us"]):
+            o.get("hold_ms") == hold_ms and o.get("off_reason") == "hold_elapsed" and
+            type(off) is int and on_us + hold_ms * 1000 <= off <= view["now_us"]):
         return off
     raise probe.BenchError("%s OFF not confirmed after %d ms hold" % (output, hold_ms))
 
@@ -196,29 +206,11 @@ def phase_flags(samples: list, on_us: int, off_us_: int) -> dict:
 
 
 def recover(live, address=OWNER):
-    """The recovery the drive needs after a limit stop, in order: alarm-clear,
-    enable, release then enable; each step only while its condition holds,
-    each followed by a fresh read. Returns the steps and the final flags."""
-    rows = []
-    s = flags(live.state(address))
-    rows.append({"step": "start", "flags": s})
-    if s and (s["alarm"] or s["alarm_bit"]):
-        rows.append({"step": "alarm-clear", "outcome": live.call("alarm-clear", address=address).get("outcome")})
-        s = flags(live.state(address))
-        rows.append({"step": "after alarm-clear", "flags": s})
-    if s and s["released"]:
-        rows.append({"step": "enable", "outcome": live.call("enable", address=address).get("outcome")})
-        time.sleep(1.1)
-        s = flags(live.state(address))
-        rows.append({"step": "after enable", "flags": s})
-    if s and (s["positive_flag"] or s["negative_flag"]):
-        for name in ("motor-release", "enable"):
-            rows.append({"step": name, "outcome": live.call(name, address=address).get("outcome")})
-            time.sleep(1.1 if name == "enable" else 0.2)
-        s = flags(live.state(address))
-        rows.append({"step": "after release and enable", "flags": s})
-    needed = [r["step"] for r in rows if "outcome" in r]
-    return {"steps": rows, "needed": needed or ["none"], "final": s}
+    """A physical limit trial must end idle without clearing an unexpected fault."""
+    s = flags(stop.sample(records.enabled_idle(live, address)))
+    if not s or s["inputs"] or s["motion"] & (POSITIVE_FLAG | NEGATIVE_FLAG):
+        raise probe.BenchError("drive %d still reports an input or overtravel" % address)
+    return {"steps": [{"step": "start", "flags": s}], "needed": ["none"], "final": s}
 
 
 def move_trial(live, limit, steps, hold_ms, delay_s, *, stimulus=True):
@@ -242,7 +234,7 @@ def move_trial(live, limit, steps, hold_ms, delay_s, *, stimulus=True):
         return trial
     accepted = time.monotonic()
     first = len(live.samples)
-    if not stop.wait_running(live, accepted, delay_s, address=address) and stimulus:
+    if not stop.wait_running(live, accepted, delay_s, address=address):
         raise probe.BenchError("no RUNNING witness before limit stimulus")
     trial["operation_id"] = handle.operation_id
     if stimulus:
@@ -308,7 +300,8 @@ def velocity_trial(live, limit, rpm, hold_ms):
                                 address=OWNER, timeout_s=max(live.timeout, 10))
     trial = {"limit": limit, "function": spec["function"], "input_bit": spec["bit"], "steps": None, "rpm": rpm,
              "toward": (rpm > 0) == (limit == "positive"), "hold_ms": hold_ms, "y0": live.case.get("y0"),
-             "over_limit": live.over_limit, "start_position": stop.position(pre["state"]) if pre["state"] else None}
+             "address": OWNER, "over_limit": live.over_limit,
+             "start_position": stop.position(pre["state"]) if pre["state"] else None}
     if not handle.accepted:
         trial["refused"] = live.console.wait(handle)
         return trial
@@ -429,6 +422,14 @@ def stationary_trial(live, limit, hold_ms):
     return trial
 
 
+def held_refusal(r, limit):
+    return (r.get("ok") is False and r.get("result") == "unavailable" and
+            r.get("reason") == "limit_input_active" and r.get("purpose") == "motion" and
+            r.get("address") == OWNER and r.get("terminal") == LIMITS[limit]["terminal"] and
+            r.get("tx_records") == 0 and type(r.get("observed_before")) is int and
+            r["observed_before"] == r.get("observed_after"))
+
+
 def held_trial(live, limit, hold_ms):
     """L5a: the limit line held on stopped drives; each motion kind refused
     before TX, counted by the debug decoded traffic records (prompt 07 S5)."""
@@ -436,7 +437,10 @@ def held_trial(live, limit, hold_ms):
     stop.motion_ready(live)
     pin_velocity(live)
     live.checked("velocity-qualification-install", host_args=("rpm", "ramp", "inputs", "negative"))
-    stop.pre_start(live)
+    baseline = stop.pre_start(live)["state"]
+    if not baseline or stop.moving(baseline) or stop.position(baseline) is None:
+        raise probe.BenchError("no stationary position before held limit")
+    first = len(live.samples)
     live.checked("debug", host_args=("decoded",))
     try:
         try:
@@ -446,7 +450,8 @@ def held_trial(live, limit, hold_ms):
             return trial
         trial["on_us"] = on
         trial["state"] = flags(live.state(OWNER))
-        if not trial["state"] or trial["state"]["inputs"] != LIMITS[limit]["bit"]:
+        if (not trial["state"] or trial["state"]["inputs"] != LIMITS[limit]["bit"] or
+                not stationary(trial["state"], OWNER, stop.position(baseline))):
             raise probe.BenchError("held limit input not confirmed")
         word = str(live.snapshots["profile"]["current"][0])
         live.call("motion-profile-start-speed-relation", host_args=(word, word))
@@ -459,7 +464,7 @@ def held_trial(live, limit, hold_ms):
             if not held["active"] or held["on_us"] != on:
                 raise probe.BenchError("limit hold ended before refusal check")
             r = stop.refused_before_tx(live, label, name, address=OWNER, **kwargs)
-            if r["ok"] or r["reason"] != "limit_input_active" or r["tx_records"] != 0:
+            if not held_refusal(r, limit):
                 raise probe.BenchError("held limit did not refuse %s before TX" % label)
         view = live.view()
         o = next(x for x in view["outputs"] if x["name"] == LIMITS[limit]["output"])
@@ -474,7 +479,9 @@ def held_trial(live, limit, hold_ms):
         trial["refusals"] = list(live.refusals)
         live.refusals.clear()
     trial["state_after"] = flags(stop.sample(records.enabled_idle(live, OWNER)))
-    if not trial["state_after"] or trial["state_after"]["inputs"] or trial["state_after"]["position"] != trial["state"]["position"]:
+    trial["samples"] = live.samples[first:]
+    if (not stationary(trial["state_after"], OWNER, stop.position(baseline)) or trial["state_after"]["inputs"] or
+            not limit_samples(trial, OWNER, stop.position(baseline))):
         raise probe.BenchError("position changed or limit still active after held trial")
     return trial
 
@@ -488,12 +495,8 @@ def recovery_trial(live, limit, steps, hold_ms, delay_s):
     for label, delta in (("toward", 1000 * sign), ("away", -1000 * sign)):
         follow = move_trial(live, limit, delta, hold_ms, delay_s, stimulus=False)
         check_trial(follow)
-        trial["follow"].append({"label": label, "steps": delta, "refused": follow.get("refused"),
-                                "terminal": follow.get("terminal_summary"),
-                                "travel": None if not follow.get("samples") or follow.get("start_position") is None else
-                                (next((stop.position(s) for s in reversed(follow["samples"]) if stop.position(s) is not None),
-                                      None) or 0) - follow["start_position"],
-                                "recovery": follow.get("recovery")})
+        trial["follow"].append(dict(follow, label=label, travel=follow["before_reconcile"]["position"] -
+                                    follow["start_position"]))
     return trial
 
 
@@ -535,8 +538,19 @@ def check_trial(trial):
         raise probe.BenchError("limit trial refused or execution unknown; no further trial")
     if trial.get("continued_motion"):
         raise probe.BenchError("motion continued after the stimulus; prepared stop sent; case ended")
-    if trial.get("analysis"):
-        verdict, reason = move_verdict([trial])
+    if trial.get("stimulus") is False:
+        end = trial.get("before_reconcile") or {}
+        if (not terminal.get("ok") or terminal.get("completion") != "observed" or
+                terminal.get("execution") != "acknowledged" or terminal.get("uncertain") or
+                not limit_samples(trial, trial["address"]) or
+                not stationary(end, trial["address"], end.get("position")) or end["inputs"] or
+                trial.get("start_position") is None or end["position"] - trial["start_position"] != trial["steps"]):
+            raise probe.BenchError("unconfirmed recovery move after release")
+        return
+    verify = (group_verdict if "per_member" in trial else stationary_verdict if "per_drive" in trial
+              else move_verdict if "analysis" in trial or "steps" in trial else None)
+    if verify:
+        verdict, reason = verify([trial])
         if verdict != "PASS":
             raise probe.BenchError(reason)
 
@@ -624,6 +638,85 @@ def summarize(trials: list) -> dict:
     return {"trials": len(trials), "rows": rows}
 
 
+def stationary(s, address, position):
+    return bool(s and s.get("address") == address and position is not None and s.get("position") == position
+                and s.get("speed") == 0 and s.get("alarm") == 0 and not s.get("running")
+                and not s["motion"] & (RUNNING | ALARM | RELEASED | POSITIVE_FLAG | NEGATIVE_FLAG))
+
+
+def limit_samples(trial, address, fixed_position=None):
+    """Follow a single input through release. L6 return moves have no pulse."""
+    pulse_sent = trial.get("stimulus") is not False
+    bit = LIMITS[trial["limit"]]["bit"] if pulse_sent else 0
+    active = cleared = moving = stopped = False
+    for s in trial["samples"]:
+        if s["address"] != address:
+            if "per_drive" in trial:
+                continue
+            return False
+        if (s["alarm"] or s["motion"] & (ALARM | RELEASED | POSITIVE_FLAG | NEGATIVE_FLAG)
+                or s["inputs"] not in (0, bit) or stop.position(s) is None):
+            return False
+        begin, end = s["windows"]["motion"]
+        if pulse_sent:
+            if end <= trial["on_us"]:
+                if s["inputs"]:
+                    return False
+                continue
+            if s["inputs"]:
+                if cleared:
+                    return False
+                active |= begin >= trial["on_us"] and end <= trial["off_us"]
+            elif active:
+                if end < trial["off_us"]:
+                    return False
+                cleared |= begin >= trial["off_us"]
+        if fixed_position is not None:
+            if stop.moving(s) or stop.position(s) != fixed_position:
+                return False
+        elif stop.moving(s):
+            if stopped:
+                return False
+            moving |= stop.running(s)
+        elif pulse_sent or moving:
+            stopped = True
+    return active and cleared if pulse_sent else moving and stopped
+
+
+def physical_stop_problem(trial):
+    """Distinguish a reported limit stop from a fault, a restart or an unrelated endpoint."""
+    t = trial.get("terminal") or {}
+    address = trial.get("address")
+    if (not address or t.get("address") != address or not trial.get("operation_id") or
+            t.get("operation_id") != trial["operation_id"] or
+            t.get("execution") != "acknowledged" or t.get("setup_execution") != "acknowledged" or
+            (t.get("trigger_evidence") or {}).get("execution_unknown") or
+            t.get("raw_alarm") != 0 or type(t.get("raw_motion")) is not int or
+            t["raw_motion"] & (ALARM | RELEASED | POSITIVE_FLAG | NEGATIVE_FLAG) or
+            (t.get("limit_inputs") or {}).get("observed") is not True):
+        return "missing or contradictory limit terminal"
+    velocity = trial.get("rpm") is not None
+    if t.get("ok") is False:
+        if (t.get("outcome") != "reply_error" or t.get("detail") != (28 if velocity else 26) or
+                (velocity and t.get("stop_completion") != "observed")):
+            return "terminal did not identify a limit input stop"
+    elif (t.get("ok") is not True or t.get("completion") != "observed" or
+          t.get("outcome") != "observed" or t.get("detail") != 0):
+        return "unconfirmed endpoint"
+    phases = trial.get("phases") or {}
+    held, released = phases.get("held_last") or {}, phases.get("released_last") or {}
+    if held.get("inputs") != trial.get("input_bit") or released.get("inputs") != 0:
+        return "missing held input or release"
+    before = trial.get("before_reconcile")
+    position = released.get("position")
+    if (not stationary(released, address, position) or not stationary(before, address, position) or
+            before["inputs"] != 0):
+        return "no stable released position before the independent stop"
+    if not limit_samples(trial, address):
+        return "unexpected input, drive state or renewed motion"
+    return None
+
+
 def move_verdict(trials: list) -> tuple[str, str | None]:
     """Toward trials input-stopped (stopped short after the assertion, not
     complete, no further start); away trials recorded (either class)."""
@@ -640,8 +733,13 @@ def move_verdict(trials: list) -> tuple[str, str | None]:
         w = analysis.get("witnesses") or {}
         if w.get("further_start") or w.get("faults") or w.get("released_seen"):
             return "FAIL", "restart, alarm or release after limit"
+        problem = physical_stop_problem(trial)
+        if problem:
+            return "FAIL", problem
         if not w.get("input_seen") or not w.get("motion_before") or w.get("standstill_us") is None:
             return "indeterminate", "missing input, motion or stopped sample"
+        if w.get("travel") is None or w["travel"] * (trial.get("rpm") or trial["steps"]) <= 0:
+            return "FAIL", "missing travel or wrong direction"
         if analysis.get("class") == "input-stopped":
             continue
         if (trial.get("toward") or not w.get("reported_complete") or w.get("travel") is None or
@@ -658,8 +756,11 @@ def group_verdict(trials: list) -> tuple[str, str | None]:
             return "indeterminate", "trial %s: refused or no stimulus" % t.get("index")
         if t.get("continued_motion"):
             return "FAIL", "members %s kept moving" % t["continued_motion"]
-        for address, member in (t.get("per_member") or {}).items():
-            if member["class"] != "input-stopped":
+        if set(map(int, t.get("per_member") or {})) != set(records.FIXTURE["input_drives"]):
+            return "indeterminate", "missing group participant"
+        for address, member in t["per_member"].items():
+            w = member["witnesses"]
+            if member["class"] != "input-stopped" or w["further_start"] or not w["input_seen"] or w["standstill_us"] is None:
                 return "indeterminate", "member %s: %s" % (address, ", ".join(member["missing"]) or member["class"])
     return "PASS", None
 
@@ -670,9 +771,13 @@ def stationary_verdict(trials: list) -> tuple[str, str | None]:
     for t in trials:
         if t.get("interlock_refused"):
             return "indeterminate", "interlock refused %s" % t["limit"]
+        if set(map(int, t["per_drive"])) != set(records.FIXTURE["input_drives"]):
+            return "indeterminate", "missing stationary participant"
         for address, row in t["per_drive"].items():
-            if row["moved"]:
-                return "FAIL", "drive %s moved with the %s limit held" % (address, t["limit"])
+            before = t["before"][address]
+            if (row["moved"] or not before or before["position"] is None or
+                    not limit_samples(t, int(address), before["position"])):
+                return "FAIL", "drive %s changed position, flags or input unexpectedly" % address
             if not row["input_seen"]:
                 return "indeterminate", "drive %s did not report the %s input" % (address, t["limit"])
     return "PASS", None
@@ -686,10 +791,12 @@ def case_verdicts(run, cid, detail, error):
     trials = out.get("trials", [])
     evidence = ["limits.json"]
     if case["kind"] == "held":
-        bad = [(t["limit"], r["label"], r.get("reason"), r.get("tx_records")) for t in trials for r in t.get("refusals", [])
-               if r.get("ok") or r.get("reason") != "limit_input_active" or r.get("tx_records") != 0]
+        bad = [(t["limit"], r.get("label"), r.get("reason"), r.get("tx_records")) for t in trials for r in t.get("refusals", [])
+               if not held_refusal(r, t["limit"])]
+        labels = ["move +500", "move -500", "velocity +60", "velocity -60"]
         held = ({t["limit"] for t in trials} == set(LIMITS) and
-                all(t.get("still_held") and t.get("off_us") and len(t.get("refusals", [])) == 4 for t in trials))
+                all(t.get("still_held") and t.get("off_us") and
+                    [r.get("label") for r in t.get("refusals", [])] == labels for t in trials))
         verdict = "FAIL" if error or bad else "NOT RUN" if not trials else "PASS" if held else "FAIL"
         for level in case["levels"]:
             run.verdict(cid, level, verdict, str(error) if error else "; ".join(map(str, bad)) or None, evidence)
@@ -705,9 +812,9 @@ def case_verdicts(run, cid, detail, error):
     if not trials and error:
         verdict, reason = "NOT RUN", "stopped early: %s" % error
     for level in case["levels"]:
-        if level == "controller-timestamped" and verdict == "PASS" and not any(
-                (t.get("analysis") or {}).get("witnesses", {}).get("y0_edge_us") is not None for t in trials):
-            run.verdict(cid, level, "NOT RUN", "no Y0 edge (polls only)", evidence)
+        if level == "controller-timestamped" and verdict == "PASS" and (detail.get("lost_edge_windows") or not all(
+                (t.get("analysis") or {}).get("witnesses", {}).get("y0_edge_us") is not None for t in trials)):
+            run.verdict(cid, level, "indeterminate", "missing Y0 edge or lost window", evidence)
             continue
         run.verdict(cid, level, verdict, reason, evidence)
 
@@ -723,6 +830,8 @@ HOME_FACTS = ("mechanics", "rates", "ramp", "zero-offset", "auxiliary", "inputs"
 def soft_state(live, address=None):
     reply = live.call("read-state", address=address or live.address)
     s = stop.sample(reply)
+    if isinstance(live, Live) and (not s or s["address"] != (address or live.address) or stop.position(s) is None):
+        raise probe.BenchError("missing soft-limit state")
     if s:
         live.samples.append(s)
     return flags(s)
@@ -776,6 +885,8 @@ def homed_low(live):
     """A HOMED-low start makes method 35's completion observable (wired bench 06/10):
     release then enable, the 1 s settle, a fresh read."""
     s = soft_state(live)
+    if not stationary(s, live.address, s.get("position") if s else None) or s["inputs"]:
+        raise probe.BenchError("no stationary state before reference renewal")
     if s and s["homed"]:
         live.checked("motor-release", address=live.address)
         live.checked("enable", address=live.address)
@@ -818,7 +929,8 @@ def bind(live):
     driver = live.checked("driver", driver_args=("read",), address=live.address)["observation"]
     out["pairs"] = {k: driver.get(k) for k in ("positive_words", "negative_words", "limits_decoded",
                                                 "positive_limit", "negative_limit")}
-    soft_state(live)
+    if not at_reference(soft_state(live)):
+        raise probe.BenchError("lost home reference before soft-limit enable")
     out["axis_after_home"] = axis_limits(live)
     expected = [-SOFT_LIMIT, SOFT_LIMIT]
     if (out["axis_before"]["known"] is not False or out["axis_after_home"]["known"] is not False or
@@ -836,7 +948,7 @@ def bind(live):
 
 def at_reference(s):
     return bool(s and s["homed"] and s["position"] == 0 and not s["speed"] and not s["alarm"]
-                and not s["motion"] & (RUNNING | ALARM | RELEASED | POSITIVE_FLAG | NEGATIVE_FLAG))
+                and s["inputs"] == 0 and (s["motion"] & ~IN_POSITION) == HOMED)
 
 
 def unbind(live):
@@ -851,12 +963,15 @@ def unbind(live):
             if name == "enable":
                 time.sleep(1.1)
             out["exit"].append({"step": name, "outcome": reply.get("outcome"), "state": soft_state(live)})
-    live.checked("read-config", address=live.address)
     config = live.checked("read-config", address=live.address)["config"]["raw"]
     if config["soft_limit_enable"] != 0:
         out["disable"] = setting(live, "drive.soft-limit", 0)
     out["state"] = soft_state(live)
     out["axis"] = axis_limits(live)
+    if isinstance(live, Live) and (out["axis"]["known"] is not False or
+                                  not stationary(out["state"], live.address, out["state"]["position"]) or
+                                  out["state"]["inputs"]):
+        raise probe.BenchError("soft-limit exit not confirmed")
     return out
 
 
@@ -902,6 +1017,7 @@ def soft_velocity(live, rpm):
         soft_state(live)
     t = live.console.wait(handle, release=True)
     row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "uncertain",
+                                             "execution", "setup_execution", "raw_motion", "raw_alarm", "operation_id",
                                              "needs_stop", "stop_completion", "stop_outcome", "limit_inputs")}
     row["samples"] = [flags(s) for s in live.samples[first:]]
     row["end"] = soft_state(live)
@@ -1002,14 +1118,30 @@ def limit_stop(v, rpm):
     """Require the matching flag and a stopped drive, independent of the stop reply."""
     t, end = v.get("terminal") or {}, v.get("end") or {}
     flag = POSITIVE_FLAG if rpm > 0 else NEGATIVE_FLAG
+    start = v.get("start")
+    if not at_reference(start) or end.get("address") != start["address"]:
+        return False
+    seen_running = stopped = False
+    for sample in v.get("samples", []):
+        if (not sample or sample["address"] != start["address"] or sample["alarm"] or sample["inputs"] or
+                not sample["motion"] & HOMED or sample["motion"] & ~(IN_POSITION | HOMED | RUNNING | flag)):
+            return False
+        if stopped and stop.moving(sample):
+            return False
+        seen_running |= stop.running(sample)
+        stopped |= seen_running and not stop.moving(sample)
     return (v.get("rpm") == rpm and v.get("admitted") and not v.get("continued_motion") and
+            seen_running and t.get("execution") == t.get("setup_execution") == "acknowledged" and
+            t.get("raw_alarm") == 0 and t.get("raw_motion") in (HOMED | flag, HOMED | flag | IN_POSITION) and
+            t.get("outcome") == "reply_error" and (t.get("limit_inputs") or {}).get("observed") is False and
             t.get("ok") is False and t.get("detail") == 29 and t.get("needs_stop") is False and
             t.get("stop_outcome") == t.get("stop_completion") == "observed" and
             (end.get("motion", 0) & ~IN_POSITION) == (HOMED | flag) and end.get("homed") and
             end.get("positive_flag") is (rpm > 0) and end.get("negative_flag") is (rpm < 0) and
             end.get("running") is False and end.get("speed") == 0 and end.get("alarm") == 0 and
             end.get("alarm_bit") is False and end.get("released") is False and
-            end.get("position") is not None and end["position"] * (1 if rpm > 0 else -1) >= SOFT_LIMIT)
+            end.get("inputs") == 0 and end.get("position") is not None and
+            SOFT_LIMIT <= end["position"] * (1 if rpm > 0 else -1) < 1000)
 
 
 def near(move, tolerance=2):

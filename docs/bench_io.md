@@ -39,8 +39,9 @@ The 8-pin I/O connector: 1 X0, 2 X1, 3 X2, 4 X3, 5 XCOM, 6 Y0, 7 Y1, 8 YCOM.
   built-in series resistor. One end of every LED pair is tied to XCOM. Current
   may flow either way, so NPN (sinking, XCOM at +24 V) and PNP (sourcing, XCOM
   at 0 V) wiring both work, but all four inputs share the one XCOM and therefore
-  one orientation. Rated signal 24 V, at least 10 mA (10-50 mA). A level must
-  last more than 10 ms (documented). The input filter `0x0108` adds a debounce
+  one orientation. Rated signal 24 V, at least 10 mA (10-50 mA). Hardware
+  p. 9 gives >10 ms in prose and ≥10 ms in the drawing. Keep the 20 ms
+  trigger minimum. The input filter `0x0108` adds a debounce
   of about 2.5-2.6 ms per unit, about 5 ms at the default 2 (measured in
   [wired bench 05](reports/2026-11-19_wired_bench_05_status_mapping_input_timing.md));
   status polling cannot confirm the 10 ms rule itself. The internal resistor
@@ -418,8 +419,9 @@ this fixture unlocks.
    09` ([guide](bench_scenarios.md#input-started-and-interrupted-moves-wired-bench-09)).
    Measured on 19 November ([wired bench 09](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)):
    every armed start was attributed (A1 20/20 absolute, A2 10/10 relative), D
-   from the `mosfet1` ON to the Y0 running edge 13.0-15.4 ms, 10 ms pulses start
-   and 5 ms do not, and a 2 s held level started one move in both modes. Drives
+   from the `mosfet1` ON to the Y0 running edge 13.0-15.4 ms. A3 saw 3/3
+   starts at 10 ms. A3n saw 3/10 at 8 ms and 5/10 at 9 ms. These trials
+   give no threshold guarantee. A 2 s hold started one move in both modes. Drives
    1 and 2 hold X0 = 0 in the single-drive states so that the shared `mosfet1`
    line starts only drive 4.
 5. **Home start and origin.** X0 = 11 with a method that does not need a
@@ -434,20 +436,23 @@ this fixture unlocks.
    it; check the over-limit stop setting's effect. Then a limit-based homing method.
    Run it as `bench_scenarios.py --scenario limits --cases L1 ... --image-level 11
    --address 4` (`--polls-only` without the Y0 write, `--over-limit 0|1`,
-   `--leave-profile` for a series; soft-limit cases `--cases S1 S2 S3 S6 S7` and
-   `S4`). Measured on 19 November ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)): relay2 (X1)
+   soft-limit cases `--cases S1 S2 S3 S6 S7` and `S4`). Restore profiles
+   every run. L9 is plan-only. Resolve the [open S4 cleanup](reports/2026-12-26_ess_05.md#recovery-gate)
+   before new trials. On 19 November ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)) relay2 (X1)
    stops moves and velocity toward positive, relay1 (X2) toward negative, motion
    away runs on, no flag, alarm or recovery; `0x0017` = 0 decelerates, 1 stops
    directly. Limit-based homing (methods 1, 2, 17 and the limit-assisted
    families) ran in wired bench 12 with the relays as emulated limits; its L8
    case asserted X1 during a method 20 search.
 7. **PT segments.** X0 = 12, X1-X3 = 14-16. Set PIN levels with relays and
-   MOSFET2, wait more than 10 ms, pulse X0; read the reached position for
+   MOSFET2. Keep selectors stable for 5 ms before and after the trigger
+   (function p. 23). Read the reached position for
    several segments. Run it as `bench_scenarios.py --scenario pt-segments
    --cases P1 P3 P5 P8 P12 --address 1 --image-level 13`
    ([guide](bench_scenarios.md#pt-segments-wired-bench-13)): PIN0 is `relay2`,
    PIN1 `relay1`, PIN2 `mosfet2`, settled 60 ms and read back before `arm
-   segment` and the firmware's 50 ms `mosfet1` trigger. Measured on 19 November
+   segment` and the firmware's 50 ms `mosfet1` trigger. Keep the active
+   selectors on through the pulse plus 50 ms extra. Measured on 19 November
    ([wired bench 13](reports/2026-11-19_wired_bench_13_pt_segments.md)) on
    drive 1: records 1-8 each moved their own target within ±1 (P1), records
    9-16 never ran (P3), a 2000 ms trigger started one run (P5), `stop normal`

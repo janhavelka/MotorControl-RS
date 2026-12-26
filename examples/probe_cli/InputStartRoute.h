@@ -15,8 +15,8 @@ namespace MotorControlRSExample { namespace Probe {
  * or the JOG words are stored beforehand through their setters and selectors are
  * held by their own bench outputs. */
 constexpr uint8_t INPUT_START_MEMBERS = 4; ///< Drives on one fixture line (FIXTURE_WIRING_CAPACITY).
-/// Shortest trigger pulse. Wired bench 09 (A3, drive 4, input filter 2): 10 ms started
-/// every trial (10..200 ms, 3/3 each), 5 ms none; 20 ms keeps a 10 ms margin.
+/// Owner minimum. Wired bench 09 A3 and A3n sampled drive 4 at filter 2.
+/// Three starts at 10 ms do not establish a guaranteed threshold.
 constexpr uint32_t INPUT_START_MIN_WIDTH_MS = 20;
 constexpr uint32_t INPUT_START_MAX_WIDTH_MS = 5000; ///< Fixed maximum, enough for 09's held level.
 constexpr uint32_t INPUT_START_MIN_POLL_MS = 20, INPUT_START_MAX_POLL_MS = 500, INPUT_START_DEFAULT_POLL_MS = 50;
@@ -28,10 +28,9 @@ constexpr uint32_t INPUT_START_MAX_READ_AGE_MS = 1000;
  * manual p22-23 table and notice). Records 9-16 need PIN3 and refuse. */
 constexpr uint8_t INPUT_START_PT_SELECTABLE = 8;
 constexpr uint8_t INPUT_START_PT_SELECTORS = 3; ///< PIN0..PIN2, functions 14..16.
-/** A PT trigger needs every PIN output the armed record holds on to stay on for
- * the trigger pulse plus this margin: the p23 rule (PIN levels valid 5 ms after
- * the trigger) plus the input delay up to 32.4 ms at filter 2 (wired bench 05)
- * and relay bounce, rounded up as the harness settle (prompt 13 Implement 5). */
+/** Function p. 23 requires stable PIN levels 5 ms before and after the trigger.
+ * The fixture waits 60 ms for setup. Keep active PIN outputs on through the
+ * pulse plus this extra hold for input delay and relay bounce. */
 constexpr uint32_t INPUT_START_PT_PIN_HOLD_MARGIN_MS = 50;
 
 /** VELOCITY: functions 8, 9, 10 on the trigger terminal (stored 0x001D/3 words);

@@ -52,6 +52,17 @@ with pp. 29–30 and 70. Enable with `0x0018` only after a fresh reference
 and checked pairs. Verify the resulting host bounds. `0x0019` selects
 word order. Restart effects belong to stage 09.
 
+In the [26 December trials on Arduino 1.2.0](reports/2026-12-26_ess_05.md),
+drive 4 returned detail 26 on 11 toward moves. Each acknowledged
+trigger left completion uncertain. Separate state reads and a
+checked stop followed. The four moves already going away completed.
+With a limit held at admission, both signs of move and velocity
+refused without TX. With software limits ±500, observed stops at
++564 and −564 had motion words 34 and 66. S4 cleanup failed. Keep
+the flags as drive observations only. Do not start a new trial
+until the [open bench state](hardware_bench.md#latest-recorded-image-and-settings)
+is reconciled.
+
 ## Reviewed terminals and values
 
 The original [function manual](vendor/Modbus-Series-Bus-Product-Function-Manual-V1.0_1_.pdf)
@@ -212,14 +223,15 @@ the board input filter and is not electrical timing.
 
 The shortest tested pulse that stopped 3 of 3 moves at filter 2 was 10 ms for
 functions 5 and 6 alike; 5 ms stopped none (3 trials each) and widths between
-5 and 10 ms were not tested. This is consistent with the hardware manual's
-"greater than 10 ms" rule (p9), which it neither confirms nor contradicts
-exactly, and with the measured filter delay of about 5 ms at 2. Single
+5 and 10 ms were not tested for these stops. Hardware p. 9 gives >10 ms
+in the prose and ≥10 ms in the drawing. The [start trials](ess_input_start.md)
+at 8 and 9 ms tested a different function. Single
 trials took about 80-120 ms longer than the median (for example 98 ms for
 function 6 in a velocity run, where the drive still reported RUNNING with X3
-active 29-38 ms after the ON). Velocity (30 rpm) and homing searches (methods
-33 and 34) stop the same way. Group members each stop and report their own
-outcome.
+active 29-38 ms after the ON). Both stops interrupted 30 rpm velocity.
+S4 sampled only input 5 during homing searches 33 and 34. Input 6
+during these searches remains unverified. Group members each stop
+and report their own outcome.
 
 With output function 5 (brake) on Y0 the release input behaves differently:
 the brake output went off 10.5/11.5/12.6 ms after ON. The drive reported

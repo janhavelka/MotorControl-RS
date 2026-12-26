@@ -65,7 +65,8 @@ FOLDER_SCENARIOS = {
                    '(--function 4, 5 or 6): X3 assigned on drive 4 (phase A) or 1, 2, 4 (phase B) with ASSIGN facts, '
                    'Y0 2 or 5, interlocked mosfet2 pulses (named running member, pre-start io read), read-state '
                    'samples through the hold, the release and 2 s after; Implement 3 classification; restoration',
-    'limits': 'wired bench 11: limit cases (--cases L1..L10) on drive 4 (group/stationary on 1, 2, 4): X1 = 2 '
+    'limits': 'wired bench 11: --cases L1..L4, L5a, L6, L7, L10, S1..S4, S6, S7 on drive 4 '
+              '(L10 on 1, 2, 4; L9 plan-only; L1, L3, S4 also polls-only on 1 or 2): X1 = 2 '
               '(relay2) and X2 = 3 (relay1) as found, 0x0017 per case through driver set over-limit, Y0 = 2 unless '
               '--polls-only, interlocked relay ONs (named running member, effect limit), read-state samples through '
               'the hold, the release and 2 s after, bits 4-6, alarm and recovery per trial; restoration',
@@ -608,8 +609,10 @@ def _folder_arguments(parser, args):
             parser.error('limits needs --image-level 10 or later (prompt 07 rule, prompt 10 limit pairs)')
         if args.case is not None:
             parser.error('limits names its cases with --cases')
-        if args.leave_profile and args.cases != ['L9']:
-            parser.error('individual limit trials require profile restoration')
+        if args.leave_profile:
+            parser.error('limit trials require profile restoration')
+        if 'L9' in args.cases and not args.plan_only:
+            parser.error('L9 is plan-only until each group profile can be pinned and restored before reselecting')
         if args.address != records.FIXTURE['y0_owner'] and not (
                 args.address in records.FIXTURE['input_drives'] and args.polls_only and
                 set(args.cases or ()) <= set(bench_lim.OTHER_DRIVE_CASES)):
@@ -870,10 +873,6 @@ def folder_plan(args, baseline):
         write_list_done = True
     elif name == 'limits':
         write_list, plan, cases, commands, bounds, expected = _limits_plan(args, baseline, facts)
-        if args.leave_profile:
-            left = _left_profile(write_list, 'limits series: a profile stage would revoke the start-speed relation '
-                                             'of group members for this controller session; the last run of the '
-                                             'session restores these words')
         forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name in ('pt-segments', 'velocity-jog-pv', 'control-tuning', 'alarms-failures', 'comm-persistence'):
@@ -2887,13 +2886,12 @@ def _guard_limit_pairs(plan):
 def _limits_plan(args, baseline, facts):
     write_list = _limits_write_list(args)
     kinds = {bench_lim.CASES[c]['kind'] for c in args.cases}
-    planned = [e for e in write_list if not (args.leave_profile and e['key'].startswith('profile.'))]
     snapshots = {}
     if kinds & {'velocity', 'soft-velocity', 'held'}:
         snapshots['velocity'] = {}
     if kinds & {'soft', 'soft-velocity'}:
         snapshots['home'] = {}
-    plan = records.restoration_plan(baseline, planned, args.image_level, facts,
+    plan = records.restoration_plan(baseline, write_list, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
     _guard_limit_pairs(plan)
     cases = [_case(c, bench_lim.CASES[c]['assertion'] + (' (polls only)' if args.polls_only else ''),
@@ -2906,7 +2904,7 @@ def _limits_plan(args, baseline, facts):
                 'per trial: read config, read state, motion-profile read, start-speed relation, io read, read config, '
                 'read state, the operation, read state until the delay, interlock (named member, effect limit, pre-start '
                 'io read), bench on relay2|relay1 HOLD, read state through the hold + 2 s, terminal, read state, stop fast '
-                '(reconcile), recovery reads (alarm-clear, enable, release and enable only while needed)',
+                '(reconcile), verify enabled standstill without unexpected alarms or release',
                 'restoration: checked fast stops, stable idle, pinned parameter windows, checked disable before '
                 'pair restores, Y0, over-limit, auxiliary and exact profile per plan']
     if kinds & {'soft', 'soft-velocity'}:
@@ -2957,6 +2955,10 @@ def _limits(console, args, record, run, baseline):
     if any(step.get('snapshot') == 'home' for step in plan['steps']):
         # The auxiliary read also fills the home ring. Pin its first slot here.
         bench_lim.soft_snapshots(live)
+    elif any(step.get('snapshot') == 'velocity' for step in plan['steps']):
+        records.use_drive(console, args.address, timeout_s=timeout)
+        live.checked('read-config', address=args.address)
+        bench_lim.pin_velocity(live)
     for step in plan['steps']:
         if step['key'] in ('drive.soft-limit', 'drive.over-limit') or step['key'] in records.PAIR_ROUTES:
             records.use_drive(console, args.address, timeout_s=timeout)

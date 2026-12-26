@@ -52,10 +52,16 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
-[Stage 04](reports/2026-12-26_ess_04.md) could not open COM13 twice.
-The baseline scenario ended before device access. USB enumeration alone
-cannot establish exclusive access. Resume live work only after normal
-access returns, starting with fresh identity and baseline checks.
+**Live work suspended.** [Stage 05](reports/2026-12-26_ess_05.md) regained
+COM13 access on 26 December. The S4 cleanup failed. Keep
+`build/bench/live-open.md` in place. Drive 4 last read home parameters
+[35,60,30,100,0,0] in RAM instead of [24,120,60,100,0,0]. No save.
+The three drives last reported enabled, stopped, alarm-free at
+176468, 260231 and −558. Outputs off, port closed. Require owner
+reconciliation before further trials. Preserve drive 4 selection,
+binding and controller session for the original restore source.
+Do not reset, reselect, flash or repeat the failed session.
+The two [stage 04 denials](reports/2026-12-26_ess_04.md) remain recorded.
 
 On 21 December 2026 [ESS driver 03](reports/2026-12-21_ess_03.md)
 ended on the same Arduino image. All 573 fields matched. Drives 1, 2 and

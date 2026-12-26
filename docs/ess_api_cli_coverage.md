@@ -229,6 +229,12 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+[Stage 05](reports/2026-12-26_ess_05.md) brings both plans to 1,700 keys.
+The five additions separate X1 and X2 away travel, held-limit refusals
+and each soft-limit flag. Arduino drive 4 has separate records for the
+two flags, failed S4 session and failed home restore. Only the host
+refusals were tested for function 7 L5b and S5. No new IDF trial.
+
 [Stage 04](reports/2026-12-26_ess_04.md) brings both plans to 1,695 keys.
 Drive 4 method 33 and six-word restore have separate Arduino records.
 Keep the interrupted search. The fresh switch regression remains blocked.

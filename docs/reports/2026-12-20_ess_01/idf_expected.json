@@ -2875,7 +2875,8 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need known load, polarity and restore for OutputFunction.RUNNING. Observe drive 4 Y0 separately"
+   "case": "limits L1 L2 L3 L4",
+   "step": "Check Y0 function 2 and polarity on the connected indicator and restore function 0"
   },
   "io_settings_write:OutputFunction.HOMING_COMPLETE": {
    "drive": 4,
@@ -9597,7 +9598,8 @@
    "firmware": "0x0029",
    "level": "controller-timestamped",
    "gate": "G2",
-   "exclusion": "Need paired aux1 edges and state for OutputFunction.RUNNING under a controlled transition"
+   "case": "limits L1 L2 L3 L4",
+   "step": "Pair the serial running output with inverted aux1 edges on each drive 4 move"
   },
   "io_settings_write:OutputFunction.RUNNING#effect-y1": {
    "drive": 4,
@@ -11462,14 +11464,14 @@
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "exclusion": "No second ON with held limit"
+   "exclusion": "Refuse active limits at arm and a second ON while a limit relay is held. Native guards only. No drive-decided start"
   },
   "io_settings_write:InputFunction.POSITION_MOVE#S5": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "local",
    "gate": "G0",
-   "exclusion": "Arm excludes soft limits and observer faults on flags. Keep protections"
+   "exclusion": "Refuse a flagged stationary baseline and fault on each new overtravel bit before ON. Native guards only. No drive-decided start"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P4": {
    "drive": 1,
@@ -12667,21 +12669,24 @@
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need fresh positive limit X1 feedback, measured stop interval, both over-limit modes and checked restoration"
+   "case": "limits L1 L4",
+   "step": "Compare X1 toward stops under both 0017 modes with readback and restoration"
   },
   "io_settings_write:io set#L3-d4": {
    "drive": 4,
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need fresh negative limit X2 feedback, measured stop interval, both over-limit modes and checked restoration"
+   "case": "limits L3 L4",
+   "step": "Compare X2 toward stops under both 0017 modes with readback and restoration"
   },
   "io_settings_write:io set#S4-d4": {
    "drive": 4,
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need fresh positive and negative soft limits feedback, measured stop interval, both over-limit modes and checked restoration"
+   "case": "limits S4",
+   "step": "Both signs and 0017 modes with fresh reference, measured stops and full restoration"
   },
   "velocity_start:velocity#J1": {
    "drive": 1,
@@ -13014,6 +13019,46 @@
    "gate": "G1",
    "level": "read back",
    "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+   "drive": 4,
+   "firmware": "0x0029"
+  },
+  "io_settings_write:io set#L2-d4": {
+   "case": "limits L2",
+   "gate": "G2",
+   "level": "drive-reported",
+   "step": "X1 asserted during negative travel. Verify the signed endpoint, release and restoration",
+   "drive": 4,
+   "firmware": "0x0029"
+  },
+  "io_settings_write:io set#L3-away-d4": {
+   "case": "limits L3",
+   "gate": "G2",
+   "level": "drive-reported",
+   "step": "X2 asserted during positive travel. Verify the signed endpoint, release and restoration",
+   "drive": 4,
+   "firmware": "0x0029"
+  },
+  "io_settings_write:io set#L5a-d4": {
+   "case": "limits L5a",
+   "gate": "G2",
+   "level": "local",
+   "step": "Hold each physical limit. Refuse both directions of move and velocity with unchanged traffic count",
+   "drive": 4,
+   "firmware": "0x0029"
+  },
+  "read_state:MotionStatusBit.POSITIVE_SOFT_LIMIT#d4": {
+   "case": "limits S4",
+   "gate": "G2",
+   "level": "drive-reported",
+   "step": "At 0017 = 0 check HOMED, bit 5 only and stopped feedback after +60 rpm",
+   "drive": 4,
+   "firmware": "0x0029"
+  },
+  "read_state:MotionStatusBit.NEGATIVE_SOFT_LIMIT#d4": {
+   "case": "limits S4",
+   "gate": "G2",
+   "level": "drive-reported",
+   "step": "At 0017 = 0 check HOMED, bit 6 only and stopped feedback after -60 rpm",
    "drive": 4,
    "firmware": "0x0029"
   }

@@ -9596,5 +9596,177 @@
   "drive": 4,
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-21_ess_04_records.json#s04-ah2-restore"
+ },
+ "s05-x1": {
+  "keys": [
+   "io_settings_write:io set#L1-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits L1 L4",
+  "level": "drive-reported",
+  "step": "Compare X1 toward stops under both 0017 modes with readback and restoration",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-x1"
+ },
+ "s05-x2": {
+  "keys": [
+   "io_settings_write:io set#L3-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits L3 L4",
+  "level": "drive-reported",
+  "step": "Compare X2 toward stops under both 0017 modes with readback and restoration",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-x2"
+ },
+ "s05-away-x1": {
+  "keys": [
+   "io_settings_write:io set#L2-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits L2",
+  "level": "drive-reported",
+  "step": "X1 asserted during negative travel. Verify the signed endpoint, release and restoration",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-away-x1"
+ },
+ "s05-away-x2": {
+  "keys": [
+   "io_settings_write:io set#L3-away-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits L3",
+  "level": "drive-reported",
+  "step": "X2 asserted during positive travel. Verify the signed endpoint, release and restoration",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-away-x2"
+ },
+ "s05-assignment": {
+  "keys": [
+   "io_settings_write:OutputFunction.RUNNING"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits L1 L2 L3 L4",
+  "level": "read back",
+  "step": "Check Y0 function 2 and polarity on the connected indicator and restore function 0",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-assignment"
+ },
+ "s05-edges": {
+  "keys": [
+   "io_settings_write:OutputFunction.RUNNING#effect-y0"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits L1 L2 L3 L4",
+  "level": "controller-timestamped",
+  "step": "Pair the serial running output with inverted aux1 edges on each drive 4 move",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-edges"
+ },
+ "s05-held-positive": {
+  "keys": [
+   "io_settings_write:io set#L5a-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "REFUSED",
+  "case": "limits L5a",
+  "level": "local",
+  "step": "Hold each physical limit. Refuse both directions of move and velocity with unchanged traffic count",
+  "drive": 4,
+  "firmware": "0x0029",
+  "reason": "No start TX while held. No drive response to an away start tested.",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-held-positive"
+ },
+ "s05-held-negative": {
+  "keys": [
+   "io_settings_write:io set#L5a-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "REFUSED",
+  "case": "limits L5a",
+  "level": "local",
+  "step": "Hold each physical limit. Refuse both directions of move and velocity with unchanged traffic count",
+  "drive": 4,
+  "firmware": "0x0029",
+  "reason": "No start TX while held. No drive response to an away start tested.",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-held-negative"
+ },
+ "s05-flag-positive": {
+  "keys": [
+   "read_state:MotionStatusBit.POSITIVE_SOFT_LIMIT#d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits S4",
+  "level": "drive-reported",
+  "step": "At 0017 = 0 check HOMED, bit 5 only and stopped feedback after +60 rpm",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-flag-positive"
+ },
+ "s05-flag-negative": {
+  "keys": [
+   "read_state:MotionStatusBit.NEGATIVE_SOFT_LIMIT#d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "limits S4",
+  "level": "drive-reported",
+  "step": "At 0017 = 0 check HOMED, bit 6 only and stopped feedback after -60 rpm",
+  "drive": 4,
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-flag-negative"
+ },
+ "s05-s4": {
+  "keys": [
+   "io_settings_write:io set#S4-d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "limits S4",
+  "level": "drive-reported",
+  "step": "Both signs and 0017 modes with fresh reference, measured stops and full restoration",
+  "drive": 4,
+  "firmware": "0x0029",
+  "reason": "Cleanup failed. Mode 1 was not run.",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-s4"
+ },
+ "s05-restore": {
+  "keys": [
+   "home_parameters_restore:HOMING_METHOD#d4"
+  ],
+  "date": "2026-12-26",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "FAIL",
+  "case": "home restore SNAPSHOT_ID",
+  "level": "read back",
+  "step": "Drive 4. Match the first home read to FC10 and FC03 at 0031/6 without a trigger",
+  "drive": 4,
+  "firmware": "0x0029",
+  "reason": "The chosen ID was evicted. Three home words differed from baseline.",
+  "record": "docs/reports/2026-12-26_ess_05_records.json#s05-restore"
  }
 }

@@ -1491,6 +1491,27 @@ void restoreState(uint16_t motion = 1, uint16_t speed = 0) {
     assert(releaseOperation(state));
 }
 const std::vector<uint8_t> HOME_RESTORE_WRITE = crc({1,16,0,0x31,0,6,12,0,24,0,120,0,60,0,100,0,1,0,2});
+void softLimitRestoreSource() {
+    // S4: the auxiliary check also records the entire home window.
+    fresh();
+    const auto first = homeSnapshot({0,24,120,60,100,0,0});
+    const auto second = homeSnapshot({0,24,120,60,100,0,0});
+    homeSnapshot({0,24,120,60,100,0,0});
+    homeSnapshot({7,24,120,60,100,0,0});
+    homeSnapshot({7,24,120,60,100,0,0});
+    for (unsigned i = 0; i < 3; ++i) homeSnapshot({7,35,60,30,100,0,0});
+    homeSnapshot({0,35,60,30,100,0,0});
+    checkedBaseline();
+    baselineWrites = hardware.writes;
+    uint32_t id = 77;
+    assert(!restoreHomingParameters(second, id) && id == 77 && sentCount() == 0);
+    assert(restoreHomingParameters(first, id));
+    serveRestore(id, crc({1,16,0,0x31,0,6}));
+    serveRestore(id, words({24,120,60,100,0,0}));
+    const auto v = restoreView(id);
+    assert(v.ok && v.snapshotId == first && sentCount() == 2);
+    assert(v.words[0] == 24 && v.words[1] == 120 && v.words[2] == 60);
+}
 void homeRestoreRoutes() {
     fresh(); checkedBaseline();
     const auto snapshot = homeSnapshot({7,24,120,60,100,1,2});
@@ -1714,6 +1735,7 @@ int main(int argc, char** argv) {
     productionAndFixtureGates(); completeAndInvalidateReference(); oldFlagsAndPartialSetup(); unconfirmedHomeObservation();
     stopAtBoundariesAndUnsentExpiry(); orderedSharedMotionCachePreservesNewHomeReference();
     feedbackAfterHomeUsesTheNewZeroWitness();
+    softLimitRestoreSource();
     homeRestoreRoutes();
     productionRefusesPairExperiments();
 }

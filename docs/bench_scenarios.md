@@ -592,19 +592,30 @@ campaign, physical stop behavior or USB driver timing. See the
 
 `--scenario limits --cases ID... --image-level 11 --address 4`
 (`scripts/bench_limits.py`). One run folder runs the named cases in order.
-L1-L4, L6, L7 and L9 run moves or velocity with an interlocked `relay2` (X1) or
-`relay1` (X2) ON, the running member named with effect `limit` and its
-pre-start `io read`; L10 holds each relay on stopped drives; L5a holds a relay
-and expects every motion start refused before TX (`debug decoded` traffic count).
-Each trial records bits 3-6, the alarm word, the position at the end of the hold
-and after the release, and the recovery the drive needed. `--polls-only` skips
-the Y0 = 2 write (the V-01 run), `--over-limit 0|1` sets `0x0017` for every case,
-`--leave-profile` leaves the profile words of a series. S1, S2, S3, S6, S7 run
-one soft-limit flow (pairs ±500, home 35 with the `soft-limits` fact, the enable
-route, moves, the endpoint refusal, position clear and recovery, disable); S4
-runs ±60 rpm into the bound limits at the run's `0x0017`. Every flow restores
-`0x0018` first, then the pairs and auxiliary; the run's plan restores the
-homing, velocity and profile words from their pinned reads.
+Check the [open session](reports/2026-12-26_ess_05.md#recovery-gate)
+before live work. L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
+(X2) during a move or velocity run. D14 checks the named running member
+with effect `limit`. Only its reserved pre-start I/O words may be up to
+10000 ms old. Keep final state and idle peer checks within 1000 ms.
+Input start trigger reads retain their own 1000 ms bound. L10 holds
+each relay on stopped drives. L5a requires the matching terminal refusal
+and unchanged decoded traffic for both signs of move and velocity.
+L9 is plan-only until every group profile can be pinned and restored.
+Limits refuse `--leave-profile`.
+
+Check the full hold, matching OFF, input clearance, motion bits 3–6,
+alarm, speed and position through release. Reject contradictory samples,
+reassertion and renewed motion after standstill. Check standstill before
+the independent stop. `--polls-only` skips the Y0 = 2 write and is
+required on drives 1 and 2, which allow only L1, L3 and S4.
+`--over-limit 0|1` sets `0x0017` for every case. S1, S2, S3, S6, S7 run
+one soft-limit flow with ±500 pairs, home 35, enable, moves, endpoint
+refusal, position clear, recovery and disable. S4 runs ±60 rpm into
+the bound limits at the run's `0x0017`. Pin the first home and velocity
+reads on that binding before auxiliary preflight. Later home reads can
+evict a second snapshot. Restore `0x0018` first, then the pairs and
+auxiliary. Check each planned homing, velocity and profile restore
+against its original words. A failed cleanup fails the run.
 Each trial and soft flow starts only with 4 MiB and 6000 records of evidence
 left. A full L1, L3 and S4 series uses about 20000 records, so run it with
 `--evidence-mib 64 --evidence-records 200000`.
