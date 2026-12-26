@@ -64,7 +64,7 @@ dated report link and remaining limits as each stage runs.
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · Resume H0/H7/H8/H9 after exclusive COM13 access returns and fresh baseline and stop checks pass. H10 refused. |
-| 05 | Pending | Effect and precedence by terminal |
+| 05 | Partial | [26 December terminals](../../reports/2026-12-26_ess_05.md) · Checking limit controls and function 7 refusals. |
 | 06 | Pending | PT record and trigger evidence |
 | 07 | Pending | PV, transitions and limit interactions |
 | 08 | Pending | Verified domains and effect limits |

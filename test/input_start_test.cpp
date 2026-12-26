@@ -107,6 +107,10 @@ void testPrepareRefusalsPreserveOutput() {
     p = facts(); p.baselineWords[0] = 5; refuse(p, InputStartError::ALARM);
     p = facts(); p.baselineWords[1] = 16; refuse(p, InputStartError::RELEASED);
     p = facts(); p.baselineWords[1] = RUNNING_WORD; refuse(p, InputStartError::NOT_STATIONARY);
+    for (uint16_t limit : {32, 64}) {
+        p = facts(); p.baselineWords[1] = HOMED_WORD | limit;
+        refuse(p, InputStartError::NOT_STATIONARY);
+    }
     p = facts(); p.baselineWords[6] = 3; refuse(p, InputStartError::NOT_STATIONARY);
     p = facts(); p.baselineWords[2] = 8; refuse(p, InputStartError::INPUT_ACTIVE);
     p = facts(); p.maximumAgeUs = 500; refuse(p, InputStartError::STALE_FACTS);
@@ -121,6 +125,18 @@ void testPrepareRefusalsPreserveOutput() {
     p.statusMapping = IoStatusMapping::BEFORE_INVERSION; // Bit 0 with inverted polarity reads active.
     assert(!prepareInputStart(c, p, OP, options(), 1000));
     p.baselineWords[2] = 8; assert(prepareInputStart(c, p, OP, options(), 1000));
+}
+void testSoftLimitAfterArming() {
+    for (uint16_t limit : {32, 64}) {
+        auto p = facts();
+        p.baselineWords[1] = HOMED_WORD;
+        Run r(p);
+        r.sample(HOMED_WORD | limit, 500, 0, true);
+        const auto result = r.result();
+        assert(result.outcome == InputStartOutcome::DRIVE_FAULT && !result.sourceCommanded);
+        assert(result.start == InputStartEvidence::NOT_EVALUATED && !result.changeObserved);
+        assert(!noteInputStartSource(r.c, r.now, true));
+    }
 }
 void testWorkIsReadOnlyAndRepeats() {
     Run r;
@@ -494,6 +510,7 @@ int main() {
     testStopInputObserved();
     testStopTailIsNotASecondStart();
     testPrepareRefusalsPreserveOutput();
+    testSoftLimitAfterArming();
     testWorkIsReadOnlyAndRepeats();
     testAttributedRelativeStart();
     testCancelBeforePostReleaseWindowIsNotNoneSeen();

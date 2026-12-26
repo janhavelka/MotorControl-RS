@@ -755,7 +755,7 @@ def interlock(console, output: str, scenario: dict, *, timeout_s=5.0) -> dict:
     ``scenario``) must pass; a missing one runs here only on an idle bus, else
     the ON is refused (``refusal`` ``session_checks_missing``, row L1, nothing
     sent). An output already on refuses. ``scenario``
-    supplies ``max_age_ms`` (default 300) and ``running_members``; the
+    supplies ``max_age_ms`` (default 1000) and ``running_members``; the
     decision entry is returned, never cached. ``read_last`` (an address)
     reads that participant last, so its state sample is the newest before the
     ON (wired bench 05 timing). Sends no ``bench on``.
@@ -856,6 +856,21 @@ def interlock(console, output: str, scenario: dict, *, timeout_s=5.0) -> dict:
     result = isolation_decision(output, facts, max_age_ms=max_age_ms, named=named, pending=pending)
     entry.update(decision=result["decision"], row=result["row"], reason=result["reason"],
                  address=result["address"], participants=result["participants"])
+    if scenario.get("limit_stimulus") and entry["decision"] == "admit":
+        # A harmless generic row is not necessarily the intended limit experiment.
+        moving = {m["address"] for m in members}
+        if set(facts) != set(FIXTURE["input_drives"]) or not moving.issubset(facts):
+            entry.update(decision="refuse", row="L1", reason="missing limit participant")
+        for address, f in facts.items():
+            blocks = _blocks(reads[address]["read-state"])
+            motion = blocks.get(0, {})
+            if (f["functions"] != [1, 2, 3, 0] or f["polarity"] != 0 or f["raw_inputs"] != 0 or
+                    f["running"] != (address in moving) or motion.get("enabled") is not True or
+                    motion.get("raw_motion", 0) & 0x78 or
+                    (address not in moving and blocks.get(2, {}).get("raw_speed") != 0)):
+                entry.update(decision="refuse", row="L4", address=address,
+                             reason="limit assignment, polarity, level or motion changed")
+                break
     held = held_selection_problem(active, output, scenario.get("selection"), facts) if active else None
     if active and held:
         entry.update(decision="refuse", row=None, reason="output already on: %s (%s)" % (", ".join(active), held))

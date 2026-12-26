@@ -2146,10 +2146,165 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertEqual({(e['drive'], e['candidate']) for e in plan['write_list'] if e['key'] == 'drive.over-limit'},
                          {(2, 1)})
 
+    def test_limit_off_needs_a_matching_controller_observation(self):
+        live = self.live(4)
+        output = dict(name='relay2', on_us=100, active=False, off_us=3000100)
+        view = dict(ok=True, now_us=3000200, outputs=[output])
+        live.views = [view]
+        self.assertEqual(limits.off_us(live, 'positive', 100, 3000), 3000100)
+        for last in (dict(view, ok=False), dict(view, outputs=[]),
+                     *(dict(view, outputs=[dict(output, **change)]) for change in
+                       (dict(active=True), dict(on_us=99), dict(off_us=0), dict(off_us=3000300)))):
+            live.views = [view, last]
+            with self.subTest(last=last), self.assertRaises(probe.BenchError):
+                limits.off_us(live, 'positive', 100, 3000)
+
+    def test_lost_limit_disable_is_not_replayed_or_followed_by_pair_writes(self):
+        args = self.args('--address', '2', '--polls-only', '--cases', 'S4')
+        baseline = scenarios.records.load_baseline()
+        facts = scenarios._facts(args)
+        _, plan, *_ = scenarios._limits_plan(args, baseline, facts)
+        plan['steps'] = [s for s in plan['steps'] if s['key'].startswith('drive.')]
+        self.assertEqual(plan['steps'][0]['key'], 'drive.soft-limit')
+        live = limits.Live(Mock(), Mock(), baseline, args, facts, 5, 'S4')
+        live.console.command.return_value = dict(ok=True, execution='acknowledged', outcome='observed')
+        with patch.object(scenarios.records, 'use_drive'), patch.object(scenarios.records, 'enabled_idle'), \
+                patch.object(scenarios.records, 'readback', return_value=(1, {})), \
+                patch.object(scenarios.records, 'apply_write', return_value=dict(
+                    written=False, uncertain=True, reply={}, result={})) as write:
+            with self.assertRaises(probe.BenchError):
+                limits.setting(live, 'drive.soft-limit', 0)
+            results = scenarios._stop_restore(live.console, live, live.run, plan, 5, owner=2)
+        write.assert_called_once()
+        self.assertTrue(live.run.hold_selection and results[0]['uncertain'])
+        self.assertEqual(len(results), 3)
+        self.assertFalse(any(r['written'] or r['restored'] for r in results))
+
+    def test_s4_rejects_contradictory_or_missing_stop_evidence(self):
+        end = dict(positive_flag=True, negative_flag=False, running=False, speed=0, motion=35,
+                   position=563, homed=True, alarm=0, released=False, alarm_bit=False)
+        terminal = dict(ok=False, detail=29, needs_stop=False, stop_outcome='observed', stop_completion='observed')
+        positive = dict(rpm=60, admitted=True, end=end, terminal=terminal)
+        negative = dict(positive, rpm=-60, end=dict(end, position=-563, motion=67, positive_flag=False, negative_flag=True))
+
+        def verdict(a, b):
+            run = Mock()
+            detail = dict(soft_velocity=dict(runs=[dict(velocity=a), dict(velocity=b)]))
+            limits.soft_verdicts(run, 'S4', detail, None)
+            return run.verdict.call_args.args[2]
+        self.assertEqual(verdict(positive, negative), 'PASS')
+        for bad in (dict(positive, end=dict(end, **change)) for change in
+                    (dict(negative_flag=True), dict(motion=3), dict(running=True), dict(speed=1),
+                     dict(alarm=5), dict(position=-563), dict(homed=False))):
+            self.assertEqual(verdict(bad, negative), 'FAIL')
+        self.assertEqual(verdict(positive, positive), 'FAIL')
+        self.assertEqual(verdict(dict(positive, terminal=dict(terminal, needs_stop=True)), negative), 'FAIL')
+
+    def test_incomplete_held_limit_session_cannot_pass(self):
+        trial = dict(limit='positive', still_held=True, off_us=4100000,
+                     refusals=[dict(ok=False, reason='limit_input_active', tx_records=0)] * 4)
+        for trials, error, expected in (([trial], None, 'FAIL'), ([trial], 'missing OFF', 'FAIL'),
+                                        ([trial, dict(trial, limit='negative')], None, 'PASS')):
+            run = Mock()
+            limits.case_verdicts(run, 'L5a', dict(cases=dict(L5a=dict(trials=trials))), error)
+            self.assertEqual(run.verdict.call_args.args[2], expected)
+
+    def test_incomplete_limit_evidence_and_restarts_do_not_pass(self):
+        witnesses = dict(motion_before=True, input_seen=True, further_start=False, travel=-4000,
+                         standstill_us=3100000, reported_complete=True)
+        trial = dict(toward=False, steps=-4000, analysis={'class': 'indeterminate', 'witnesses': witnesses})
+        self.assertEqual(limits.move_verdict([trial])[0], 'PASS')
+        for change in (dict(input_seen=False), dict(further_start=True), dict(travel=4000),
+                       dict(reported_complete=False), dict(standstill_us=None)):
+            trial['analysis']['witnesses'] = dict(witnesses, **change)
+            self.assertNotEqual(limits.move_verdict([trial])[0], 'PASS')
+        trial.update(toward=True, analysis={'class': 'input-stopped', 'witnesses': dict(witnesses, further_start=True)})
+        self.assertEqual(limits.move_verdict([trial])[0], 'FAIL')
+
+    def test_no_next_trial_after_missing_stimulus_or_unknown_trigger(self):
+        for trial in (dict(interlock_refused='not running'), dict(terminal=dict(execution='unknown')),
+                      dict(analysis=dict(witnesses=dict(further_start=True)))):
+            live = self.live(1)
+            with patch.object(limits.records, 'use_drive'), \
+                    patch.object(limits.records, 'check_input_agreement', return_value={'verdict': 'PASS'}), \
+                    patch.object(limits, 'set_over_limit', return_value=0), patch.object(limits.Live, 'view'), \
+                    patch.object(limits, 'move_trial', return_value=trial) as move:
+                with self.assertRaises(probe.BenchError):
+                    limits.run_cases(live, live.args, ['L1'])
+                move.assert_called_once()
+
+    def test_s4_pins_first_reads_and_aborts_before_reverse_on_bad_flag(self):
+        live = self.live(2)
+        live.baseline = scenarios.records.load_baseline()
+        home = dict(operation_id=1, homing_parameters=dict(raw_method=24, raw_search_speed=120, raw_return_speed=60,
+                                                           raw_ramp_time=100, raw_offset_words=[0, 0], raw_auxiliary=0))
+        velocity = dict(operation_id=2, velocity_parameters=dict(raw_speed=120, raw_acceleration_time=100,
+                                                                 raw_deceleration_time=100))
+        config = dict(config=dict(raw=dict(over_limit_stop=0)))
+        live.checked = Mock(side_effect=[config, home, velocity, config, dict(home, operation_id=3),
+                                         dict(velocity, operation_id=4), config])
+        with patch.object(limits.records, 'use_drive'), patch.object(limits, 'soft_setup'), \
+                patch.object(limits, 'bind', return_value={}), patch.object(limits, 'unbind') as exit_limit, \
+                patch.object(limits, 'soft_velocity', return_value=dict(rpm=60, end=None)) as speed:
+            limits.soft_snapshots(live)
+            limits.soft_snapshots(live)
+            with self.assertRaisesRegex(probe.BenchError, 'stop not confirmed'):
+                limits.run_soft_velocity(live, 0)
+            speed.assert_called_once_with(live, 60)
+            exit_limit.assert_not_called()
+        self.assertEqual(live.snapshots['home']['operation_id'], 1)
+        self.assertEqual(live.snapshots['velocity']['operation_id'], 2)
+        self.assertIsNone(live.partial_velocity['runs'][0]['velocity']['end'])
+
+    def test_s4_auxiliary_preflight_must_not_consume_first_home_slot(self):
+        args = self.args('--address', '4', '--polls-only', '--cases', 'S4')
+        baseline = scenarios.records.load_baseline()
+        plan = scenarios.folder_plan(args, baseline)
+        run = scenarios._Run(plan, Mock())
+        console = Mock(synchronized=True)
+        reads = []
+        idle = dict(ok=True, state_blocks=[dict(block=1, raw_inputs=0)])
+        config = dict(ok=True, config=dict(raw=dict(over_limit_stop=0, soft_limit_enable=0)))
+
+        def command(name, **kwargs):
+            if name == 'home-read':
+                reads.append(3807 if not reads else 3815)
+                return dict(ok=True, operation_id=reads[-1], homing_parameters=dict(
+                    raw_method=24, raw_search_speed=120, raw_return_speed=60, raw_ramp_time=100,
+                    raw_offset_words=[0, 0], raw_auxiliary=0))
+            if name == 'velocity-read':
+                return dict(ok=True, operation_id=3816, velocity_parameters=dict(
+                    raw_speed=120, raw_acceleration_time=100, raw_deceleration_time=100))
+            return config
+
+        def readback(c, step, **kwargs):
+            if step['read'] == 'home':
+                c.command('home-read')
+            return step['baseline'], {}
+
+        def trial(live, args, cases):
+            limits.soft_snapshots(live)
+            for _ in range(8):
+                command('home-read')
+            raise probe.BenchError('abort after both signs')
+
+        console.command.side_effect = command
+        with patch.object(scenarios, '_preflight'), patch.object(scenarios.records, 'read_drive', return_value={}), \
+                patch.object(scenarios.records, 'check_declarations', return_value=dict(verdict='PASS')), \
+                patch.object(scenarios.records, 'diff_fields', return_value=[]), patch.object(scenarios.records, 'use_drive'), \
+                patch.object(scenarios.motion, 'check_fixture_identities'), \
+                patch.object(scenarios.records, 'enabled_idle', return_value=idle), \
+                patch.object(scenarios.records, 'readback', side_effect=readback), \
+                patch.object(limits, 'run_cases', side_effect=trial), patch.object(scenarios, '_stop_restore') as restore:
+            scenarios._limits(console, args, {}, run, baseline)
+        self.assertIn('abort after both signs', run.deviations[0])
+        self.assertEqual(restore.call_args.args[1].snapshots['home']['operation_id'], 3807)
+
     def test_other_drives_refuse_other_cases_and_io_writes(self):
         for bad in (('--address', '1', '--cases', 'L1'), ('--address', '2', '--polls-only', '--cases', 'L1', 'L2'),
                     ('--address', '1', '--polls-only', '--cases', 'S1'), ('--address', '3', '--polls-only', '--cases', 'L1'),
-                    ('--address', '2', '--polls-only', '--cases', 'L9')):
+                    ('--address', '2', '--polls-only', '--cases', 'L9'),
+                    ('--address', '4', '--cases', 'L2', '--leave-profile')):
             with self.subTest(bad=bad), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.args(*bad)
         self.args('--address', '4', '--cases', 'L2')  # Drive 4 keeps every case.

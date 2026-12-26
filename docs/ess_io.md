@@ -7,6 +7,51 @@ settings sequence. They use the same caller-owned `DriverContext`,
 handling as drive settings. No GPIO, transport, clock, allocation, automatic
 retry, save, restore or rollback enters the core.
 
+## Terminal matrix
+
+The [fixture](bench_io.md) shares each X across 1, 2 and 4. These are
+the expected settings at entry, verified again before each experiment.
+Check the board declaration separately from the assignment and level.
+Read `0040/5`, `004B/3` and `004F` for settings and `0006/7` for state.
+The [stage 05 trials](reports/2026-12-26_ess_05.md) use order 0.
+
+| Terminal | Connection | Function at entry | Polarity and idle status | Effect evidence |
+| --- | --- | --- | --- | --- |
+| X0 | mosfet1 | 1 origin | 0, bit 0 clear | Origin only for the selected home method. A function 7 trial needs separate assignment and inhibition. |
+| X1 | relay2 | 2 positive limit | 0, bit 1 clear | Assert and sample bit 1. Compare positive and negative travel separately. |
+| X2 | relay1 | 3 negative limit | 0, bit 2 clear | Assert and sample bit 2. Compare negative and positive travel separately. |
+| X3 | mosfet2 | 0 none | 0, bit 3 clear | Level can change with no function. Release, stop and start each require explicit reassignment. |
+| Y0 | 4 only, inverted aux1 | 0 none | 0, bit 0 clear | Compare serial bit and controller edge time on 4. No independent signal on 1 or 2. |
+| Y1 | Unconnected on all three | 0 none | 0, bit 1 clear | Settings and serial status only. Load effect unknown. |
+
+Use the qualified status mapping when changing polarity. Function zero
+disables the assignment. It leaves wiring in place. Check each intermediate
+word in write order, including a new polarity with the old function and
+the new function with the old custom bits. Keep protection in place for
+motion. See [setting checks](#reviewed-terminals-and-values) below.
+
+### Start and stop precedence
+
+The following comparisons are scoped to the cases cited. An omitted
+combination has no measured precedence. Release means input 4 here,
+distinct from deasserting the source. Normal and direct stops are inputs
+5 and 6. Check alarm, RELEASED, RUNNING, speed and repeated position
+independently. No row establishes mechanical stopping distance.
+
+| Motion or start | Release and stops | Limits and competing starts |
+| --- | --- | --- |
+| Serial relative or absolute position | [07 S1/S2/S7](reports/2026-11-19_wired_bench_07_stop_release_inputs.md) observed ramped 5 and direct 6. Input 6 shortened an ongoing normal stop. See the [brake exception](#reading-the-brake-and-release-indications) for 4. | X1 stops positive, X2 stops negative. Opposite travel already underway can continue. A held limit refuses either direction. A bound endpoint outside the soft range refuses before TX. |
+| Serial velocity | 07 S3 observed both input stops before the timed stop. Retain the timed stop result. Release during velocity is unresolved. | [11 L7/S4](reports/2026-11-19_wired_bench_11_limits.md) observed toward stops and separate soft flags. A limit input alone need not set a flag. |
+| Homing | 07 S4 sampled 5 during methods 33/34. Cancellation gives no new reference. Direct input stop and release during these searches remain unqualified. | The method selects search inputs. [12 L8](reports/2026-11-19_wired_bench_12_switch_homing.md) cancelled method 20 on X1. Input 11 is home, with staging refused. |
+| Serial group and function 7 | 07 G1/G2 and [09 B2/B3](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md) give member outcomes, including input and group stops. No synchronized stop claim. | L9 stopped all three short. A held 4/5/6 denies ordinary starts. 07 S6 observed no later restart after a racing 5/6. [L5b and S5](ess_input_start.md#starting-away-from-a-limit) stay closed. |
+| Input speed, JOG, PT and PV | [14 J1–J3](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md) and level PV followed their levels. Edge PV needs a stop. [13 P8](reports/2026-11-19_wired_bench_13_pt_segments.md) observed both serial stops. No general release or second ON rule. | Only reviewed selector and dead-man layouts allow overlap. PT requires a checked endpoint when bound. No mixed trigger precedence inferred. PV after a limit belongs to stage 07. |
+
+Use `0x0017` for over-limit stopping (0 decelerated, 1 direct on this
+fixture). The p. 28 reference to `0x0019` for software limits conflicts
+with pp. 29–30 and 70. Enable with `0x0018` only after a fresh reference
+and checked pairs. Verify the resulting host bounds. `0x0019` selects
+word order. Restart effects belong to stage 09.
+
 ## Reviewed terminals and values
 
 The original [function manual](vendor/Modbus-Series-Bus-Product-Function-Manual-V1.0_1_.pdf)

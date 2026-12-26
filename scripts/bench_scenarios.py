@@ -608,6 +608,8 @@ def _folder_arguments(parser, args):
             parser.error('limits needs --image-level 10 or later (prompt 07 rule, prompt 10 limit pairs)')
         if args.case is not None:
             parser.error('limits names its cases with --cases')
+        if args.leave_profile and args.cases != ['L9']:
+            parser.error('individual limit trials require profile restoration')
         if args.address != records.FIXTURE['y0_owner'] and not (
                 args.address in records.FIXTURE['input_drives'] and args.polls_only and
                 set(args.cases or ()) <= set(bench_lim.OTHER_DRIVE_CASES)):
@@ -2730,6 +2732,9 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
         plan['steps'] = [dict(s, verify_only=True) if s['key'] == 'homing.auxiliary' and
                          s['drive'] == live.address and s['target'] == live.pending_auxiliary else s
                          for s in plan['steps']]
+    if isinstance(live, bench_lim.Live) and live.pending_setting:
+        plan['steps'] = [dict(s, verify_only=True) if s['drive'] == live.address and
+                         (s['key'], s['target']) == live.pending_setting else s for s in plan['steps']]
     results = records.restore(console, plan, timeout_s=timeout, snapshots=snapshots) if plan['steps'] else []
     owner = records.FIXTURE['y0_owner'] if owner is None else owner
     for result in results:
@@ -2765,16 +2770,15 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
     return results
 
 
-def _pin_action_profile(live, plan):
-    """Match the exact drive 4 profile inverse before a release, alarm or H13 trial."""
-    owner = records.FIXTURE['y0_owner']
+def _pin_action_profile(live, plan, owner=records.FIXTURE['y0_owner']):
+    """Match the selected drive's profile to its restore step before the trial."""
     records.use_drive(live.console, owner, timeout_s=live.timeout)
     live.checked('read-config', address=owner)
     probe.observe_stopped(live.console, address=owner, timeout_s=live.timeout, stable=True)
     profile = motion.profile_snapshot(live.console, timeout_s=live.timeout)
     stages = [step for step in plan['steps'] if records.stage_step(step)]
     if len(stages) != 1 or stages[0]['drive'] != owner:
-        raise probe.BenchError('missing drive 4 profile restore')
+        raise probe.BenchError('missing drive %d profile restore' % owner)
     args = stages[0]['write']['kwargs']['host_args']
     words = [30, *map(int, args[:5])]
     if (tuple(args[5:]) != ('0', str(owner)) or profile['address'] != owner
@@ -2856,7 +2860,7 @@ def _limits_write_list(args):
         [owner] if kinds & {'move', 'recovery', 'held'} else []
     for address in moving:
         out += [{'drive': address, 'key': key, 'index': None, 'candidate': None} for key in bench_lim.PROFILE_KEYS]
-    if 'velocity' in kinds or 'soft-velocity' in kinds:
+    if kinds & {'velocity', 'soft-velocity', 'held'}:
         out += [{'drive': owner, 'key': key, 'index': None, 'candidate': None}
                 for key in records.SNAPSHOT_ROUTES['velocity']['keys']]
     if kinds & {'soft', 'soft-velocity'}:
@@ -2872,17 +2876,26 @@ def _limits_write_list(args):
     return out
 
 
+def _guard_limit_pairs(plan):
+    """An abort can leave limits bound. Require checked disable before either pair."""
+    plan['steps'].sort(key=lambda s: 0 if s['key'] == 'drive.soft-limit' and s['target'] == 0 else 1)
+    for step in plan['steps']:
+        if step['key'] in records.PAIR_ROUTES:
+            step['requires_disabled_limits'] = True
+
+
 def _limits_plan(args, baseline, facts):
     write_list = _limits_write_list(args)
     kinds = {bench_lim.CASES[c]['kind'] for c in args.cases}
     planned = [e for e in write_list if not (args.leave_profile and e['key'].startswith('profile.'))]
     snapshots = {}
-    if kinds & {'velocity', 'soft-velocity'}:
+    if kinds & {'velocity', 'soft-velocity', 'held'}:
         snapshots['velocity'] = {}
     if kinds & {'soft', 'soft-velocity'}:
         snapshots['home'] = {}
     plan = records.restoration_plan(baseline, planned, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
+    _guard_limit_pairs(plan)
     cases = [_case(c, bench_lim.CASES[c]['assertion'] + (' (polls only)' if args.polls_only else ''),
                    [lvl for lvl in bench_lim.CASES[c]['levels'] if not (args.polls_only and lvl == 'controller-timestamped')])
              for c in args.cases]
@@ -2894,8 +2907,12 @@ def _limits_plan(args, baseline, facts):
                 'read state, the operation, read state until the delay, interlock (named member, effect limit, pre-start '
                 'io read), bench on relay2|relay1 HOLD, read state through the hold + 2 s, terminal, read state, stop fast '
                 '(reconcile), recovery reads (alarm-clear, enable, release and enable only while needed)',
-                'restoration: stop fast, enable/alarm-clear if needed, plan steps (Y0 0, 0x0017 0, profile stage, velocity '
-                'restore of the pre-run read)']
+                'restoration: checked fast stops, stable idle, pinned parameter windows, checked disable before '
+                'pair restores, Y0, over-limit, auxiliary and exact profile per plan']
+    if kinds & {'soft', 'soft-velocity'}:
+        commands.insert(-1, 'pin home and velocity, auxiliary 7, limits +500/-500, HOMED low, home 35 60 30 100 zero, '
+                        'verify pairs, enable and verify binding. S4: +60 then -60 rpm for 1000 ms, fresh home per sign. '
+                        'Flag exit: fast stop, alarm-clear, release, enable, wait 1100 ms, disable and verify.')
     bounds = {'subdivision': 1000, 'move_steps_max': bench_lim.MOVE_STEPS, 'speed_rpm': 60, 'velocity_rpm': 60,
               'velocity_ms': 1000, 'relay_hold_ms_max': 5000, 'cases': list(args.cases), 'over_limit': args.over_limit,
               'address': args.address}
@@ -2927,9 +2944,29 @@ def _limits(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_lim.Live(console, run, baseline, args, scenario['facts'], timeout, args.cases[0])
+    motion.check_fixture_identities(console, timeout)
+    for address in records.FIXTURE['input_drives']:
+        state = records.enabled_idle(live, address)
+        if _state_summary(state)['raw_inputs'] != 0:
+            raise probe.BenchError('active or unknown input before limit setup')
+        raw = checked(console, 'read-config', address=address, timeout_s=timeout)['config']['raw']
+        if raw['over_limit_stop'] != 0 or raw['soft_limit_enable'] != 0:
+            raise probe.BenchError('nonbaseline stopping mode or enabled soft limits before setup')
+    if 'L9' not in args.cases and any(records.stage_step(step) for step in plan['steps']):
+        _pin_action_profile(live, plan, args.address)
+    if any(step.get('snapshot') == 'home' for step in plan['steps']):
+        # The auxiliary read also fills the home ring. Pin its first slot here.
+        bench_lim.soft_snapshots(live)
+    for step in plan['steps']:
+        if step['key'] in ('drive.soft-limit', 'drive.over-limit') or step['key'] in records.PAIR_ROUTES:
+            records.use_drive(console, args.address, timeout_s=timeout)
+            current, _ = records.readback(console, step, timeout_s=timeout)
+            if current != step['baseline'] or (step['key'] == 'drive.soft-limit' and current != 0):
+                raise probe.BenchError('limits requires baseline settings and disabled soft limits before setup')
     live.record['declarations'] = declarations
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None
+    run.hold_selection = True
     try:
         checked(console, 'bench', host_args=('clear',), timeout_s=timeout)
         live.view()
@@ -2939,6 +2976,8 @@ def _limits(console, args, record, run, baseline):
         run.deviations.append('limits run stopped: %s' % caught)
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
+        if hasattr(live, 'partial_velocity'):
+            detail['soft_velocity'] = live.partial_velocity
     finally:
         if console.synchronized:
             try:
@@ -2978,11 +3017,7 @@ def _switch_write_list(args):
 def _switch_plan(args, baseline, facts):
     write_list = _switch_write_list(args)
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts, context={'snapshots': {'home': {}}})
-    # H13 can abort with limits bound. Disable before restoring either pair.
-    plan['steps'].sort(key=lambda s: 0 if s['key'] == 'drive.soft-limit' and s['target'] == 0 else 1)
-    for step in plan['steps']:
-        if step['key'] in records.PAIR_ROUTES:
-            step['requires_disabled_limits'] = True
+    _guard_limit_pairs(plan)
     cases = [_case(c, bench_sw.CASES[c]['assertion'], bench_sw.CASES[c]['levels']) for c in args.cases]
     v_high, v_low = bench_sw.rate(args.search), bench_sw.rate(args.return_speed)
     commands = ['wiring of 1, 2, 4; io read, read config, read state of 1, 2, 4 (baseline I/O words required)', 'bench clear',

@@ -33,8 +33,32 @@ and samples. It never yields a write, a retrigger or a retry.
 | Function 7: "when a valid level signal is given ... completes the action according to the given motion parameters" | Function manual p17 | documented (level wording) |
 | Functions 7, 11, 12 "the edge is valid"; 13 level | p27 | documented (edge wording); contradicts p17's level wording. The route depends on neither. Measured (wired bench 09): a 2000 ms held assertion started one move in each mode and nothing after the release; this fits an edge-started drive and a level drive that rearms only after release, and is no general verdict. Function 12 (wired bench 13): a 2000 ms held trigger started one run |
 | `0x0050` 0 relative, 1 absolute "when using IO to control positioning motion"; `0x0051` PV trigger level/edge | p75 | documented. The staged target words mean a displacement or an endpoint only through `0x0050`, not through the serial start bit. Contradicted for PT records on `0x4EEA`/`0x0029` within a power cycle (wired bench 13 P2): with `0x0050` = 1 they ran as displacements |
-| X inputs need a level longer than 10 ms | Hardware manual p9 | documented; measured on drive 4 at filter 2: 10 ms started 3/3, 5 ms 0/3 (wired bench 09); the route's minimum stays 20 ms |
+| X input pulse | Hardware manual p9 | Prose says >10 ms, drawing ≥10 ms. Drive 4, filter 2, A3 measured 0/3 at 5 ms and 3/3 at 10 ms. [A3n](reports/2026-12-15_existing_bench_leftovers.md) measured 0/10 at 6 and 7 ms, 3/10 at 8 ms and 5/10 at 9 ms. No guaranteed threshold. |
 | Interrupt fixed length (function 7 during motion) | p29 | documented; not used by this route |
+
+The owner refuses 19 ms and admits 20 ms through the width check.
+For PT the selector must be stable for 5 ms on each side of the trigger
+(function p. 23). The fixture waits 60 ms before checking the selection
+and requires 50 ms of remaining selector hold beyond the entire trigger
+pulse. Neither margin changes the 20 ms trigger minimum.
+
+## Starting away from a limit
+
+- **L5b.** A held X1 or X2 refuses the position arm in either direction
+  (`limit_input_active`). If the relay comes on after arm, a function 7
+  trigger refuses the second ON (`output_already_on`). No selector
+  exception applies. L2/L3 observed travel that was already underway.
+- **S5.** The state after S4 has HOMED and motion bit 5 or 6 set.
+  No held relay is required. Function 7 requires known disabled soft
+  limits even if a serial move could use bound limits. Separately,
+  `prepareInputStart` rejects a stationary flagged baseline with
+  `NOT_STATIONARY`. A flag first sampled after preparation ends the
+  observer with `DRIVE_FAULT`. The trigger checks the pre-edge sample
+  before ON. Neither refusal measures the drive's response to a start.
+
+Keep both protections. A failed ON may already have produced an edge.
+Require confirmed OFF, fresh drive observations and an independent stop
+when needed. See [stage 05](reports/2026-12-26_ess_05.md).
 
 ## Arm
 
@@ -418,7 +442,7 @@ These are results for this fixture and firmware, not family-wide claims.
 | Shared starts, drives 1, 2, 4 | B1 50/50 `attributed` on every member (image B), 10/10 on the final image |
 | D (`mosfet1` ON to drive 4 Y0 running on, `aux1`) | 12.99 / 14.37 / 15.46 ms (min/median/max, n = 50, B1); 13.0 / 14.2 / 15.4 ms single (A1) |
 | First-change brackets after the ON | drive 1 +2..+63 ms, drive 2 -31..+30 ms, drive 4 -11..+50 ms (medians); the shared-start spread is bounded only to below about 95 ms by the 50 ms round-robin sampling, not measured |
-| Shortest start pulse | 10 ms started 3/3 (10, 12, 15, 20, 30, 50, 200 ms all 3/3), 5 ms 0/3; the 20 ms minimum keeps a 10 ms margin |
+| A3 pulse samples | 10, 12, 15, 20, 30, 50 and 200 ms each started 3/3, 5 ms 0/3. See A3n above for shorter successes. |
 | Held level, 2000 ms | relative +500: one start, none during the rest of the hold or 2 s after the release; absolute +1000: one start, no RUNNING sample or Y0 edge after it (a zero-length restart at the reached target cannot be excluded) |
 | Capacity, three armed members at poll 50 ms | per-member spacing median 51 ms, max 59.6 ms, no late or lost sample in 150 sessions; `memory` while armed: internal free 341,484 bytes (minimum 336,336), PSRAM free 7,108,140, stack free 3,844 bytes |
 | Final feedback against the staged target | drive 1 exact or +1, drive 2 exact or +1, drive 4 0 to -2 (direction dependent); relative +500 alternated 501/499 with exact pair sums, so the command advances exactly and the feedback differs by about one increment; plain serial absolute moves show the same (drive 4 at T - 1 6/6 with IN_POSITION set, drives 1 and 2 exact 12/12) |
