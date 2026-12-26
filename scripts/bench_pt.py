@@ -1153,6 +1153,8 @@ def table_problem(cid, trials, address):
 
 def fresh_trigger_row(row, member, on):
     """Recheck the owner's read order and 1000 ms limit at the recorded ON."""
+    if not row.get("io_known") or not row.get("state_known"):
+        return False
     names = ("stored", "io", "state") if member else ("io", "state")
     previous = 0
     for name in names:
@@ -1165,6 +1167,44 @@ def fresh_trigger_row(row, member, on):
     return previous <= (row.get("state_reply_us") or 0) <= on
 
 
+def table_source_matches(t, session):
+    """Tie the selected record to one completed controller pulse."""
+    source = session.get("source") or {}
+    selection = t.get("selection") or {}
+    on = t["on_us"]
+    change = selection.get("last_change_us")
+    changes = selection.get("changed") or []
+    if changes:
+        if not change or changes[-1].get("at_us") != change or not 0 < change <= on - SETTLE_S * 1e6:
+            return False
+    elif change is not None or t["record"] != 1:
+        # Each preceding trial drops all PINs. Slot 1 alone needs no new ON.
+        return False
+    return (bool(t.get("session_id")) and session.get("operation_id") == t["session_id"]
+            and session.get("phase") == "done" and session.get("mode") == "relative"
+            and selection.get("record") == t["record"]
+            and source.get("triggered") and source.get("state") == "hold_elapsed"
+            and source.get("output") == TRIGGER_OUTPUT and source.get("width_ms") == TRIGGER_WIDTH_MS
+            and source.get("on_us") == on and (source.get("off_us") or 0) >= on + TRIGGER_WIDTH_MS * 1000)
+
+
+def table_result_matches(r, source, expected):
+    """First standstill and subsequent feedback are separate observations."""
+    on, end = source["on_us"], r.get("last_reply_us") or 0
+    completed = r.get("completed_us") or 0
+    first, final = r.get("completed_change"), r.get("position_change")
+    if (r.get("on_us") != on or r.get("off_us") != source["off_us"] or source["off_us"] > end
+            or r.get("state") != "succeeded" or not r.get("position_known") or r.get("expected_change") != expected
+            or r.get("completion") != "finite_stopped" or not on < completed <= end
+            or first is None or abs(first - expected) > ENDPOINT_TOLERANCE
+            or not r.get("arrived") or not on <= (r.get("arrived_us") or 0) <= end):
+        return False
+    if r.get("settled"):
+        return r.get("further") == "not_excluded" and completed <= (r.get("settled_us") or 0) <= end
+    return (r.get("settled") is False and r.get("settled_us") == 0
+            and r.get("further") == "none_seen" and final == first)
+
+
 def table_trial_problem(cid, t, address, index):
     """Validate a table observation before a serial return or another trigger."""
     case = CASES[cid]
@@ -1174,39 +1214,55 @@ def table_trial_problem(cid, t, address, index):
         return "%s record %d wrong mode or repeat" % (cid, n)
     if t.get("members") != members or t.get("continued_motion") or t.get("refused"):
         return "%s record %d missing member, continued motion or refusal" % (cid, n)
-    isolation = (t.get("session") or {}).get("isolation") or {}
+    session = t.get("session") or {}
+    isolation = session.get("isolation") or {}
     rows = isolation.get("rows") or []
     if (not (t.get("trigger") or {}).get("ok") or not t.get("on_us") or not isolation.get("admitted")
             or len(rows) != len(DRIVES) or {m.get("address") for m in rows if m.get("admit")} != set(DRIVES)):
         return "%s record %d missing trigger or peer checks" % (cid, n)
     if case["mode"] == 0:
         armed = t.get("armed") or []
-        if len(armed) != len(members) or {x.get("address") for x in armed} != set(members):
+        observed = session.get("members") or []
+        if n != index + 1 or not table_source_matches(t, session):
+            return "%s record %d inconsistent selection or trigger pulse" % (cid, n)
+        if any(len(group) != len(members) or {x.get("address") for x in group} != set(members)
+               for group in (armed, observed)):
             return "%s record %d missing armed member" % (cid, n)
         for m in rows:
             member = m["address"] in members
-            if m.get("member") != member or not fresh_trigger_row(m, member, t["on_us"]):
+            state = m.get("state") or []
+            # Shared X0..3. Only IN_POSITION and HOMING_COMPLETE may be set at rest.
+            if (m.get("member") != member or not fresh_trigger_row(m, member, t["on_us"])
+                    or len(state) != 7 or state[0] or state[1] & 0x7C or state[6]
+                    or (state[2] & 15) != (n - 1) * 2
+                    or (not member and m.get("io") != [0, 1, 2, 3, 0])):
                 return "%s record %d drive %d invalid trigger row" % (cid, n, m["address"])
     for a in members:
         r = (t.get("results") or {}).get(a) or {}
         expected = (t.get("expected") or {}).get(a)
         if case["mode"] == 0:
             row = case.get("tables", TABLES).get(a)
-            if not row or expected != row["step"] * n or r.get("completion") != "finite_stopped":
+            final = next(x for x in observed if x["address"] == a)
+            if (not row or expected != row["step"] * n or final.get("result") != r
+                    or not table_result_matches(r, session["source"], expected)):
                 return "%s record %d drive %s missing planned displacement or completion" % (cid, n, a)
             m = next(x for x in rows if x["address"] == a)
             arm = next(x for x in armed if x["address"] == a)
+            level = (t["selection"].get("levels") or {}).get(a) or {}
             words = (t.get("record_words") or {}).get(a) or []
             state = m.get("state") or []
             start = (t.get("start") or {}).get(a)
             after = (t.get("after") or {}).get(a)
-            if (arm.get("record") != n or arm.get("record_words") != words or arm.get("record_target") != expected
+            if (level.get("record") != n or level.get("inputs") != state[2]
+                    or any(final.get(k) != v for k, v in arm.items())
+                    or arm.get("record") != n or arm.get("record_words") != words or arm.get("record_target") != expected
+                    or start is None or arm.get("expected_displacement") != expected
+                    or arm.get("expected_endpoint") != start + expected
                     or arm.get("baseline_position") != start or not m.get("stored_known") or m.get("mode") != 0
                     or m.get("io") != [0, 12, 14, 15, 16]
                     or len(words) != 5 or words[0] != row["rpm"] or signed(words[3:]) != expected
                     or m.get("stored") != words[3:] + words[:3]
-                    or len(state) != 7 or state[0] or state[1] & 4 or state[2] & 1 or state[6]
-                    or selected_record(state[2]) != n or signed(state[4:6]) != start):
+                    or signed(state[4:6]) != start):
                 return "%s record %d drive %s missing or inconsistent trigger reread" % (cid, n, a)
             if after is None or abs(after - start - expected) > ENDPOINT_TOLERANCE:
                 return "%s record %d drive %s missing or unexpected settled position" % (cid, n, a)
@@ -1311,6 +1367,15 @@ def case_verdicts(run, cid, detail, error):
 
 def plan(args, baseline, facts):
     """Scenario-record fields of one pt-segments run (bench step 1), before any port access."""
+    cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
+             for c in args.cases]
+    refusal = "P2r: arm segment x0 absolute 1 must refuse without TX, operation or trigger ON"
+    if list(args.cases) == ["P2r"]:
+        commands = ["check declarations, I/O, config and idle state on 1, 2, 4",
+                    "read trigger count and latest operation before and after arm segment x0 absolute 1",
+                    "standard cleanup stops and ending reads on all drives"]
+        return ([], records.restoration_plan(baseline, [], args.image_level, facts), cases, commands,
+                {"trigger_count_change": 0}, {"sent": refusal}, [])
     drives = sorted(set(args.drives or []) | {args.address} | (set(DRIVES) if {"P9", "P10", "P9s"} & set(args.cases) else set()))
     write_list, left = [], []
     for address in drives:
@@ -1332,8 +1397,6 @@ def plan(args, baseline, facts):
         for key in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target"):
             write_list.append({"drive": address, "key": key, "index": None, "candidate": 0})
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts)
-    cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
-             for c in args.cases]
     commands = ["io read, read config, read state of 1, 2, 4 (baseline I/O words required)",
                 "W0 image: driver experiment pair FIRST W0 W1 per record (X0 not 12), segment position N set speed V",
                 "production image: segment position N set target V (promoted, order 0; signed since wired bench 21), speed, driver set "
@@ -1364,4 +1427,7 @@ def plan(args, baseline, facts):
     expected = {"drive-reported": "session samples (position change, RUNNING, completion, further start) per member and run",
                 "controller-timestamped": "PIN and trigger GPIO times, stop request and output-off times",
                 "sent": "P12: no operation and no trigger ON after the refused arm"}
+    if "P2r" in args.cases:
+        commands.append(refusal)
+        expected["sent"] = refusal + (". " + expected["sent"] if "P12" in args.cases else "")
     return write_list, restoration, cases, commands, bounds, expected, left

@@ -55,22 +55,42 @@ class EvidenceTest(unittest.TestCase):
                     dict(t, reply=dict(t["reply"], operation_id=10))):
             self.assertEqual(self.verdict("P2r", [bad]), "FAIL")
 
+    def test_refusal_only_plan_has_no_settings_or_motion(self):
+        args = Mock(cases=["P2r"], address=1, drives=None, image_level=21)
+        writes, restore, _, commands, _, expected, left = pt.plan(args, {}, {})
+        self.assertEqual((writes, restore["steps"], left), ([], [], []))
+        self.assertIn("arm segment x0 absolute 1", " ".join(commands))
+        self.assertNotIn("arm trigger", " ".join(commands))
+        self.assertIn("P2r", expected["sent"])
+
     def test_signed_observation_requires_each_member_and_slot(self):
         def trial(n):
             changes = {1: 400*n, 2: -400*n, 4: 300*n}
             words = {a: [pt.CASES["P9s"]["tables"][a]["rpm"], 100, 100, (v >> 16) & 65535, v & 65535]
                      for a, v in changes.items()}
             rows = [dict(address=a, admit=True, member=True, mode=0, stored_known=True, io=[0, 12, 14, 15, 16],
+                         io_known=True, state_known=True,
                          stored_started_us=100, io_started_us=200, state_started_us=300, state_reply_us=400,
-                         stored_age_us=900, io_age_us=800, state_age_us=700,
+                         stored_age_us=99900, io_age_us=99800, state_age_us=99700,
                          stored=w[3:]+w[:3], state=[0, 1, (n-1)*2, 0, 0, 0, 0]) for a, w in words.items()]
-            armed = [dict(address=a, record=n, record_words=words[a], record_target=v, baseline_position=0)
+            armed = [dict(address=a, record=n, record_words=words[a], record_target=v, baseline_position=0,
+                          expected_displacement=v, expected_endpoint=v)
                      for a, v in changes.items()]
-            return dict(record=n, mode=0, members=[1, 2, 4], trigger={"ok": True}, on_us=1000,
-                        session={"isolation": dict(admitted=True, rows=rows)}, record_words=words, armed=armed,
+            results = {a: dict(state="succeeded", position_change=v, outcome="attributed", completion="finite_stopped",
+                               position_known=True, expected_change=v, completed_change=v, completed_us=500000,
+                               arrived=True, arrived_us=490000, settled=False, settled_us=0, further="none_seen",
+                               on_us=100000, off_us=150050, last_reply_us=1600000) for a, v in changes.items()}
+            session = dict(operation_id=n, phase="done", mode="relative", isolation=dict(admitted=True, rows=rows),
+                           source=dict(triggered=True, state="hold_elapsed", output="mosfet1", width_ms=50,
+                                       on_us=100000, off_us=150050),
+                           members=[dict(m, result=results[m["address"]]) for m in armed])
+            selection = dict(record=n, last_change_us=1000 if n > 1 else None,
+                             changed=[dict(output=k, on=True, at_us=1000) for k, v in pt.pin_levels(n).items() if v],
+                             levels={a: dict(inputs=(n-1)*2, record=n) for a in changes})
+            return dict(record=n, mode=0, members=[1, 2, 4], trigger={"ok": True}, on_us=100000,
+                        session=session, session_id=n, selection=selection, record_words=words, armed=armed,
                         start=dict.fromkeys(changes, 0), after=changes.copy(),
-                        expected=changes, results={a: dict(position_change=v, outcome="attributed",
-                                                           completion="finite_stopped") for a, v in changes.items()})
+                        expected=changes, results=results)
         rows = [trial(n) for n in range(1, 9)]
         sentinels = [dict(t, source="P9s", sentinels=pt.CASES["P9s"]["sentinels"]) for t in rows]
         self.assertEqual(self.verdict("P3s", sentinels), "FAIL")
@@ -90,7 +110,8 @@ class EvidenceTest(unittest.TestCase):
                 self.assertEqual(check([bad, *rows[1:]]), "FAIL")
             self.assertEqual(check(rows[:-1]), "FAIL")
         for change in (dict(mode=1), dict(io=[]), dict(state=[0, 1, 2, 0, 0, 0, 0]), dict(stored_known=False),
-                       dict(stored=[]), dict(stored_age_us=2000000), dict(state_reply_us=1001)):
+                       dict(stored=[]), dict(stored_age_us=2000000), dict(state_reply_us=100001),
+                       dict(state_known=False), dict(io_known=False), dict(state=[0, 9, 0, 0, 0, 0, 0])):
             bad = trial(1)
             bad["session"]["isolation"]["rows"][0].update(change)
             self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
@@ -98,6 +119,38 @@ class EvidenceTest(unittest.TestCase):
             bad = trial(1)
             bad["armed"][0].update(change)
             self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
+        for change in (dict(off_us=0), dict(further="seen"), dict(completed_change=900),
+                       dict(arrived_us=0), dict(settled=True), dict(position_known=False),
+                       dict(completed_us=90000), dict(expected_change=401)):
+            bad = trial(1)
+            bad["results"][1].update(change)
+            self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL", change)
+        for change in (dict(record=3), dict(levels={}), dict(last_change_us=99999)):
+            bad = trial(1)
+            bad["selection"].update(change)
+            self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL", change)
+        bad = trial(1)
+        bad["session"]["source"]["state"] = "interrupted"
+        self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
+        for at in (40000, 40001, None):
+            bad = trial(2)
+            bad["selection"]["last_change_us"] = bad["selection"]["changed"][0]["at_us"] = at
+            self.assertEqual(self.verdict("P9s", [rows[0], bad, *rows[2:]]), "PASS" if at == 40000 else "FAIL")
+        single = trial(1)
+        single["members"] = [1]
+        single["armed"] = single["armed"][:1]
+        single["session"]["members"] = single["session"]["members"][:1]
+        peers = single["session"]["isolation"]["rows"][1:]
+        for peer in peers:
+            peer.update(member=False, io=[0, 1, 2, 3, 0])
+        self.assertIsNone(pt.table_trial_problem("P1", single, 1, 0))
+        for change in (dict(io=[0, 12, 14, 15, 16]), dict(state=[1, 1, 0, 0, 0, 0, 0]),
+                       dict(state=[0, 1, 0, 0, 0, 0, 10])):
+            with patch.dict(peers[0], change):
+                self.assertIsNotNone(pt.table_trial_problem("P1", single, 1, 0))
+        settled = trial(1)
+        settled["results"][1].update(completed_change=402, settled=True, settled_us=541000, further="not_excluded")
+        self.assertEqual(self.verdict("P9s", [settled, *rows[1:]]), "PASS")
         rows[0]["results"][2]["position_change"] = 1500
         self.assertEqual(self.verdict("P3s", sentinels, rows), "FAIL")
 

@@ -65,7 +65,7 @@ dated report link and remaining limits as each stage runs.
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Resolve the 05 restoration hold before fresh baseline, stop checks and H0/H7/H8/H9. H10 refused. |
 | 05 | Blocked | [26 December terminals](../../reports/2026-12-26_ess_05.md) · S4 cleanup failed. Owner reconciliation of drive 4 home RAM and verified restoration required before new trials. |
-| 06 | Blocked | [26 December PT records](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Resolve the 05 hold and prove same-drive return restoration, abort cleanup and group readiness before live trials. |
+| 06 | Partial | [26 December PT records](../../reports/2026-12-26_ess_06.md) · Offline review in progress. Resolve the 05 hold and prove same-drive return restoration, abort cleanup and group readiness before live trials. |
 | 07 | Pending | PV, transitions and limit interactions |
 | 08 | Pending | Verified domains and effect limits |
 | 09 | Pending | Route, durability and refusal matrix |
