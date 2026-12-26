@@ -204,7 +204,7 @@ whole window.
 
 **Known deviation at `fa68a24`.** If the next poll already covers window
 closure, the runner can instead return `SILENT` and leave recovery clear
-despite an earlier deadline or cancellation. See the [reproduced cases](functional-audit-2026-12-25.md).
+despite an earlier deadline or cancellation. See the [reproduced cases](backlog.md#transmit-only-deadline-and-cancellation).
 
 The passive traffic observer copies the window bytes like any other RX byte.
 Only the standalone bench fixture uses this path (multi-drive 01 broadcasts and

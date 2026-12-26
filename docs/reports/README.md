@@ -1,80 +1,15 @@
-# MotorControl-RS evidence and open findings
+# MotorControl-RS evidence by date
 
-## Bench status on 26 December 2026
+**[Current findings and qualification backlog](../backlog.md)** ·
+[Bench hold](../backlog.md#drive-4-and-the-bench) ·
+[Software defects](../backlog.md#reproduced-software-defects) ·
+[Image coverage](../backlog.md#coverage-by-release-image) ·
+[Release ZIP checks](../backlog.md#release-archive-checks)
 
-**Live work is suspended.** COM13 access returned after the blocked
-[homing preflight](2026-12-26_ess_04.md). The subsequent [limits S4 run](2026-12-26_ess_05.md#recovery-gate)
-failed cleanup on drive 4. The restore requested the evicted second
-read (3815) and was refused before transmission. The first read (3807)
-had captured `[24,120,60,100,0,0]`. The last two reads still showed
-`[35,60,30,100,0,0]` in RAM. The present state and availability of the
-original read are unknown. Keep the recovery record open until the
-bench owner reconciles the session and verifies restoration. The drive 1
-H0/H7/H8/H9 regression remains outstanding.
-
-## Findings checked against `fa68a24`
-
-| Area | What the evidence supports |
-| --- | --- |
-| [Host defects](../functional-audit-2026-12-25.md) | Late service can hide an earlier deadline or cancellation in the transmit-only runner. TL57 JOG can accept a speed interval crossing either configured limit. Both reproduced in host fixtures. No overspeed or drive acknowledgement was observed. |
-| [Position and stop](2026-12-20_ess_02.md) | Keep the three B08v first-sample failures despite later standstill. A RUNNING sample alone does not establish an exact endpoint. Replacement completion still needs attribution. |
-| [Enable and brake](2026-12-21_ess_03.md) | Drive 4 home and velocity starts used the default 1000 ms wait. Keep both R2a failures and the indeterminate O8 setup. No mechanical brake load was measured. |
-| [Limits](2026-12-26_ess_05.md) | Drive 4 reported short travel in 11 toward trials and completion in four away trials. Eight held-input starts were refused locally. These are distinct from the failed S4 restore. |
-| [Camera](2026-12-15_camera_campaign.md) and [day two](2026-12-16_camera_campaign_2.md) | Free-shaft measurements support physical HW-14 overshoot and q05 creep in the tested cases. Camera resolution, frame gaps and missing command-position data limit conclusions about one-count differences, timing and the post-R2 offset. |
-| [Communication](2026-12-07_bus_faults.md) | Mismatched rates reproduced unexpected bytes. Their sender remains unknown. Later matched-format checks at 115200 covered [8E1](2026-12-09_owner_session_3.md), [8O1 and 8N2](2026-12-10_owner_session_4.md). |
-| [LC57BK](2026-12-14_lc57bk_12b_software_closeout.md) and [TL57](2026-12-14_tl57_12_software_closeout.md) | The closeouts describe software coverage. Neither profile has device qualification from these checks. |
-
-## Coverage by release image
-
-The [crosswalk](2026-12-20_ess_01/crosswalk.csv) has **1,700 distinct keys**
-per [1.2.0 image](2026-12-16_release_1.2.0.md) at stage 05. The software
-classifications are 1,480 implemented, 70 partial, 119 unsupported and
-31 unresolved. Hardware rows include
-repeated observations and shared evidence. PASS applies to the recorded
-case and evidence level. A refusal or a reproduced fault can be the
-expected result of a check.
-
-| Matrix | Rows | PASS | NOT_RUN | FAIL | REFUSED | INDETERMINATE |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Arduino](2026-12-20_ess_01/arduino_matrix.md) | 2,517 | 1,639 | 828 | 21 | 17 | 12 |
-| [ESP-IDF](2026-12-20_ess_01/idf_matrix.md) | 1,700 | 695 | 1,005 | 0 | 0 | 0 |
-
-The [stage 01 plans and extracts](2026-12-20_ess_01.md#files-and-counts)
-are updated in place. Counts in earlier dated records describe their
-own revisions. The [November matrix](2026-11-26_wired_bench_20_coverage_matrix.md)
-inherited operation verdicts and cannot establish per-choice coverage.
-
-## How to read the records
-
-Use the [backlog](../backlog.md) for open work, the [bench guide](../hardware_bench.md)
-for recorded fixture state, and [1.2.0 scope](../releases/1.2.0.md) with
-the [operation inventory](../ess_api_cli_coverage.md) for supported behavior.
-The [transport](../reference/15_ess_transport_reaudit.md) and
-[drive](../reference/16_ess_driver_reaudit.md) reviews trace claims to
-the manuals. Earlier audits and evidence are in the [archive](../archive/README.md).
-
-These are dated observations. A later pass leaves an earlier failure in
-its original scope. Some reports retain ZIPs, tables or extracts only.
-Local `build/bench/` paths and full camera tracks are not part of this
-checkout. The records cannot establish a fresh device state.
-
-## Release archive checks
-
-Two local exports from each tag gave the same core ZIP on Windows. The
-independent check used each tag's `scripts/verify.py` (`export_core`) on
-a fresh `git archive` with CRLF text, Python 3.13.12 and zlib 1.3.1.
-All three ZIPs passed CRC checks.
-
-| Tag | Core ZIP bytes | Local SHA-256 | Comparison with recorded local build |
-| --- | ---: | --- | --- |
-| `v1.0.0` | 154,028 | `59afe425eb3e0904c7b72ce664be27cd9ee0c03e1be12904cdfb3dd55f57c5dd` | Differs from [release preparation](../releases/1.0.0.md#release-preparation-checks) |
-| `v1.1.0` | 323,782 | `04cac616fa47641637cac6976eec83bd255d13cbe07de245041fd63b70a97141` | Differs from [both verifier summaries](2026-12-11_release_1.1.0.md#verification-of-the-release-commit) |
-| `v1.2.0` | 369,474 | `3e5ec97498a0bf17cef33bb00691482df5ee15183f6e1ed2832ce12cbbae14a8` | Matches the [release report](2026-12-16_release_1.2.0.md) |
-
-Using LF text also failed to reproduce the first two recorded hashes.
-The original local ZIPs were unavailable for comparison. The hashes
-alone cannot identify the cause or establish that any source file
-changed. Check a distributed ZIP against its own manifest.
+These records describe the image, fixture and observations on each date.
+Keep failed attempts separate from later repeats. The [bench guide](../hardware_bench.md)
+records the last known state. The [stage 01 crosswalk](2026-12-20_ess_01/crosswalk.csv)
+maps cases to their evidence. Earlier records are in the [archive](../archive/README.md).
 
 ## December 2026
 

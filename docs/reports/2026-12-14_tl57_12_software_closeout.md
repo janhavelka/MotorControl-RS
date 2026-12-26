@@ -17,7 +17,7 @@ records passing CI for stage 11 (`9cc1c77`, [run 49389003821](https://github.com
 and this closeout (`75dbda1`, [run 49391554244](https://github.com/janhavelka/MotorControl-RS/actions/runs/49391554244)).
 Physical items 3–6 remain open.
 
-**Later finding.** The [functional audit](../functional-audit-2026-12-25.md)
+**Later finding.** The [functional audit](../backlog.md#tl57-jog-speed-limit)
 reproduced a TL57 JOG admission defect on `fa68a24`. The signed radian
 boundary cases can pass even when their uncertainty crosses the configured
 speed limit. The earlier operation counts do not test that boundary.

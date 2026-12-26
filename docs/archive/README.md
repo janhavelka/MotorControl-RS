@@ -3,9 +3,9 @@
 This archive preserves completed delivery instructions, superseded plans and
 dated implementation or bench evidence. It is not a list of work to execute or
 a current command reference. Use the [documentation index](../README.md),
-[backlog](../backlog.md) and [release scope](../releases/1.2.0.md) for current
-behavior and remaining work. [Current evidence and open investigations](../reports/README.md)
-remain separately indexed.
+[findings and qualification backlog](../backlog.md) and [release scope](../releases/1.2.0.md)
+for current behavior and remaining work. The [reports by date](../reports/README.md)
+index the other retained trials.
 
 ## Archived instructions
 
