@@ -3,17 +3,77 @@ fallback gate, the W0 path guard and verdicts, and the interlock's named
 selection members and held PIN outputs (no port)."""
 import sys
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_pt as pt  # noqa: E402
 import bench_records as records  # noqa: E402
+import bench_scenarios as scenarios  # noqa: E402
 
 
 def targets(first=400, step=400, sentinel=100):
     out = {n: step * n if n > 1 else first for n in range(1, 9)}
     out.update({n: sentinel for n in range(9, 17)})
     return out
+
+
+class EvidenceTest(unittest.TestCase):
+    def test_group_returns_are_plan_only_and_sentinels_follow_source(self):
+        argv = ["--scenario", "pt-segments", "--image-level", "21", "--address", "1",
+                "--firmware", __file__, "--evidence-mib", "64", "--evidence-records", "200000"]
+        for case in ("P9", "P10", "P9s"):
+            scenarios.arguments(argv + ["--plan-only", "--cases", case])
+            with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                scenarios.arguments(argv + ["--run-dir", "build/bench/2026-12-26_wb13_group", "--cases", case])
+            self.assertIn("plan-only", err.getvalue())
+        for cases in (["P3s", "P11"], ["P3s"], ["P11", "P3s", "P9s"], ["P3", "P1"]):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                scenarios.arguments(argv + ["--plan-only", "--cases", *cases])
+        scenarios.arguments(argv + ["--plan-only", "--cases", "P11", "P2r", "P3s"])
+
+    def verdict(self, case, trials):
+        run = Mock()
+        pt.case_verdicts(run, case, {"address": 1, "cases": {case: {"trials": trials}}}, None)
+        return run.verdict.call_args.args[2]
+
+    def test_absolute_requires_no_operation_and_observed_counters(self):
+        t = dict(reply=dict(ok=False, reason="pt_absolute_unresolved", operation_id=0, bus_traffic=False),
+                 latest_before=9, latest_after=9, ons_before={"mosfet1": 8}, ons_after={"mosfet1": 8})
+        self.assertEqual(self.verdict("P2r", [t]), "PASS")
+        for bad in (dict(t, ons_before={}, ons_after={}), dict(t, latest_before=None, latest_after=None),
+                    dict(t, reply=dict(t["reply"], operation_id=10))):
+            self.assertEqual(self.verdict("P2r", [bad]), "FAIL")
+
+    def test_signed_observation_requires_each_member_and_slot(self):
+        def trial(n):
+            changes = {1: 400*n, 2: -400*n, 4: 300*n}
+            return dict(record=n, source="P9s", members=[1, 2, 4], sentinels=pt.CASES["P9s"]["sentinels"],
+                        expected=changes, results={a: dict(position_change=v, outcome="attributed",
+                                                           completion="finite_stopped") for a, v in changes.items()})
+        rows = [trial(n) for n in range(1, 9)]
+        for case in ("P9s", "P3s"):
+            self.assertEqual(self.verdict(case, rows), "PASS")
+            for bad in (dict(rows[0], results={}), dict(rows[0], refused="trigger"), rows[1],
+                        dict(rows[0], members=[1, 4]), dict(rows[0], continued_motion=[1])):
+                self.assertEqual(self.verdict(case, [bad, *rows[1:]]), "FAIL")
+            self.assertEqual(self.verdict(case, rows[:-1]), "FAIL")
+        rows[0]["results"][2]["position_change"] = 1500
+        self.assertEqual(self.verdict("P3s", rows), "FAIL")
+
+    def test_changed_record_before_arm(self):
+        live = Mock()
+        words = [60, 100, 100, 0, 400]
+        live.tables = {1: {1: words}}
+        for i in range(5):
+            changed = words.copy()
+            changed[i] += 1
+            with patch.object(pt, "headroom"), patch.object(pt, "select_record"), \
+                    patch.object(pt, "arm_reads", return_value=(changed, 0)), self.assertRaisesRegex(pt.probe.BenchError, "changed"):
+                pt.pt_trial(live, 1, 0, [1])
+            live.call.assert_not_called()
 
 
 class PinMapTest(unittest.TestCase):

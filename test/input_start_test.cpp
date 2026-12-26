@@ -98,6 +98,11 @@ void testPrepareRefusalsPreserveOutput() {
         p = facts(); p.function = f; p.positionModeKnown = p.pvTriggerModeKnown = false; p.expectedKnown = false;
         InputStartContext v; assert(prepareInputStart(v, p, OP, options(), 1000) && v.effect == InputStartEffect::VELOCITY_RUN);
     }
+    // The observer interprets supplied evidence. The owner separately refuses absolute PT.
+    for (uint16_t f : {7, 12}) {
+        assert(Run(facts(f, 0)).c.effect == InputStartEffect::DISPLACEMENT);
+        assert(Run(facts(f, 1)).c.effect == InputStartEffect::ENDPOINT);
+    }
     p = facts(); p.positionModeKnown = false; refuse(p, InputStartError::POSITION_MODE_UNKNOWN);
     p = facts(); p.positionMode = 2; refuse(p, InputStartError::POSITION_MODE_UNKNOWN);
     p = facts(13); p.pvTriggerModeKnown = false; refuse(p, InputStartError::PV_TRIGGER_MODE_UNKNOWN);

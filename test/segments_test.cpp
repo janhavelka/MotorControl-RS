@@ -84,12 +84,16 @@ void layouts() {
             supply(c,k==E::SegmentKind::POSITION?reply({0xFFFF,0x8000,3000,2000,2000}):k==E::SegmentKind::SPEED?reply({3000,2000,2000}):reply({180}));
             E::SegmentObservation out; assert(E::getSegment(c,out)&&out.index==i&&out.kind==k&&out.provenance.count==w.count);
             if (k==E::SegmentKind::POSITION) {
+                assert(w.reg == 0x0060 + 6 * (i - 1));
+                assert(E::positionSegmentRegister(i, E::PositionSegmentField::SPEED)->address == w.reg + 2);
+                assert(E::positionSegmentRegister(i, E::PositionSegmentField::ACCELERATION_TIME)->address == w.reg + 3);
+                assert(E::positionSegmentRegister(i, E::PositionSegmentField::DECELERATION_TIME)->address == w.reg + 4);
                 assert(!out.pairOrderKnown&&out.pulseBits==0&&out.pulseWords[0]==0xFFFF);
                 assert(E::getSegment(c,out,true,E::WordOrder::HIGH_WORD_FIRST)&&out.pulseBits==0xFFFF8000);
                 assert(E::getSegment(c,out,true,E::WordOrder::LOW_WORD_FIRST)&&out.pulseBits==0x8000FFFF);
                 Saved<E::SegmentObservation> saved(out); assert(!E::getSegment(c,out,true,static_cast<E::WordOrder>(2))); saved.check(out);
                 const auto* reserve=E::positionSegmentRegister(i,E::PositionSegmentField::RESERVED);
-                assert(reserve&&!E::validateReadRegistersRequest(1,w.reg,6));
+                assert(reserve && reserve->address == w.reg + 5 && !E::validateReadRegistersRequest(1,w.reg,6));
                 assert(!E::validateWriteSingleRegisterRequest(1,reserve->address,0));
                 assert(!E::validateWriteSingleRegisterRequest(1,w.reg,0));
                 assert(!E::validateWriteSingleRegisterRequest(1,w.reg+1,0));
@@ -97,7 +101,7 @@ void layouts() {
                 // Wired bench 13 W0a promoted the whole pair as one FC10 window (D10); never a half or the reserved word.
                 assert(E::validateWriteMultipleRegistersRequest(1,w.reg,pair,2));
                 assert(!E::validateWriteMultipleRegistersRequest(1,w.reg+1,pair,2));
-            }
+            } else if (k == E::SegmentKind::START_SPEED) assert(w.reg == 0x0130 + i - 1);
         }
     }
     for (uint8_t index:{uint8_t(0),uint8_t(17),uint8_t(255)}) {
@@ -253,6 +257,53 @@ E::DriverRequest targetRequest(int64_t value, uint8_t index = 3) {
     E::DriverRequest r; r.group = E::DriverGroup::POSITION_SEGMENT; r.segmentIndex = index; r.configurationGeneration = 17;
     r.fields = field(E::DriverField::SEGMENT_PULSE_TARGET); r.segmentPulseTarget = value; return r;
 }
+void ptRoundTrips() {
+    for (uint8_t n = 1; n <= 16; ++n) {
+        const uint16_t base = 0x0060 + 6 * (n - 1);
+        const int32_t prior = 5000 + n;
+        int32_t stored = prior;
+        for (int32_t value : {-0x0FFFFFFF, 0x0FFFFFFF, prior}) {
+            const auto request = targetRequest(value, n);
+            auto p = prerequisites(request);
+            auto before = read(E::SegmentKind::POSITION, n);
+            supply(before, reply({uint16_t(uint32_t(stored) >> 16), uint16_t(stored), 120, 50, 50}));
+            assert(E::getDriver(before, p.previous));
+            E::DriverContext c;
+            assert(E::prepareSegmentSettings(c, target(), 12, request, p, 200, 9000));
+            const auto w = work(c);
+            const uint16_t hi = uint16_t(uint32_t(value) >> 16), lo = uint16_t(value);
+            assert(w.write && w.function == 16 && w.reg == base && w.count == 2 && w.length == 13);
+            assert(w.bytes[7] == hi >> 8 && w.bytes[8] == uint8_t(hi) &&
+                   w.bytes[9] == lo >> 8 && w.bytes[10] == uint8_t(lo));
+            std::vector<uint8_t> echo(w.bytes, w.bytes + 6); appendCrc(echo);
+            auto e = frame(c, echo, c.servicedUs + 2); e.transport.txAccepted = w.length;
+            assert(E::advanceDriver(c, e, c.servicedUs + 4));
+            const auto verify = work(c);
+            assert(!verify.write && verify.function == 3 && verify.reg == base && verify.count == 2);
+            supply(c, reply({hi, lo}));
+            const auto& result = c.progress[3];
+            assert(result.previousWords[0] == uint16_t(uint32_t(stored) >> 16) && result.previousWords[1] == uint16_t(stored));
+            assert(result.acknowledged && result.readbackKnown && result.readbackWords[0] == hi && result.readbackWords[1] == lo);
+            assert(c.state == ReadState::SUCCEEDED && work(c).kind == E::ActionWork::DONE);
+            stored = value;
+        }
+        assert(stored == prior);
+    }
+}
+void sharedStartMismatch() {
+    for (int value : {1, 10, 60, 180}) {
+        auto r = request(E::DriverGroup::SEGMENT_START_SPEED);
+        r.segmentStartSpeed = value;
+        auto c = update(r);
+        assert(work(c).function == 6 && work(c).reg == 0x0130);
+        ack(c);
+        assert(work(c).function == 3 && work(c).count == 1 && work(c).reg == 0x0130);
+        supply(c, reply({0}));
+        const auto& step = c.progress[0];
+        assert(step.acknowledged && step.requested == value && step.readbackKnown && step.readback == 0);
+        assert(c.uncertain && c.outcome == E::DriverOutcome::READBACK_MISMATCH && work(c).kind == E::ActionWork::DONE);
+    }
+}
 void ptTargets() {
     // Record 3 = 0x006C: 01 10 00 6C 00 02 04 00 01 86 A0 + CRC (100000 = 0x0001/0x86A0, p75).
     auto r = targetRequest(100000);
@@ -371,5 +422,5 @@ static void testOptionalAgePolicy() {
     assert(!E::prepareSegmentSettings(c, target(), 12, r, p, 100000, 110000)); saved.check(c);
 }
 int main() {
-    ptTargets(); ptTargetReplyFailures(); signedSpeeds();
+    ptTargets(); ptRoundTrips(); sharedStartMismatch(); ptTargetReplyFailures(); signedSpeeds();
     testOptionalAgePolicy(); admissionPrecedence(); layouts(); rangesAndPolicies(); progressAndFailure(); readFailuresAndLifetime(); }

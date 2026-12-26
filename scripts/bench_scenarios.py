@@ -78,7 +78,7 @@ FOLDER_SCENARIOS = {
                    'need images A and C; wired bench 21: B1, W0b, W0c, P11, P9s, P3s) on one drive (--address) or 1, 2, 4: X0 = 12 (mosfet1), X1-X3 = PIN0-PIN2 '
                    '(relay2, relay1, mosfet2) with read-back, record targets through the promoted setter, PIN selection '
                    'through the interlock with named selection members, arm segment (relative), the firmware trigger, '
-                   'path guard and prepared stop; restoration from the baseline',
+                   'path guard and prepared stop; restoration from the baseline. P9, P10 and P9s are plan-only',
     'velocity-jog-pv': 'wired bench 14: velocity limits, JOG setter, speed/JOG inputs, PV records and the phase C cells '
                        '(--cases R1..R6, V1, J1..J4, PV1..PV6, C1..C5) on one drive (--address; phase C on drive 2; PV6 arms '
                        'every declared group member): '
@@ -660,8 +660,13 @@ def _folder_arguments(parser, args):
             parser.error('P11, P9s and P3s need the promoted signed image (--image-level 21)')
         if 'P11' in args.cases and (args.address != 1 or set(args.drives or ()) - {1}):
             parser.error('P11 runs its -400*N table on drive 1 (--address 1)')
-        if 'P3s' in args.cases and not {'P11', 'P9s'} & set(args.cases):
-            parser.error('P3s checks the P11 and P9s runs of the same session')
+        for check in ('P3', 'P3s'):
+            if check in args.cases:
+                sources = set(bench_pt.CASES[check]['sources']).intersection(args.cases)
+                if not sources or not sources.issubset(args.cases[:args.cases.index(check)]):
+                    parser.error(f'{check} must follow its source runs in the same session')
+        if not args.plan_only and {'P9', 'P10', 'P9s'}.intersection(args.cases):
+            parser.error('P9, P10 and P9s are plan-only until each return profile is restored before reselecting')
         if 'W0a' in args.cases and int(args.image_level) >= 13:
             parser.error('W0a runs on the experimental image (--image-level 12)')
     if args.scenario == 'velocity-jog-pv':

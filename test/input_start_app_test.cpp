@@ -1573,6 +1573,19 @@ void ptDeadmanLayout(Drive& d) {
     d.regs[0x0019] = 0; d.afterInversion = true;
 }
 void testPtDeadman() {
+    for (uint8_t n = 1; n <= 4; ++n) {
+        fresh(); auto& drive = drives[1]; ptDeadmanLayout(drive);
+        setRecord(drive, n, -100 * n);
+        selectPins(n);
+        command("@12 bench on mosfet2 60000\n"); contains("\"ok\":true");
+        const std::string read = "@4 segment position " + std::to_string(n) + " read\n";
+        velocityFacts(1, read.c_str(), "after");
+        const auto id = armPt("x0 relative " + std::to_string(n) + " pt2-deadman");
+        trigger(id, "mosfet1", 50);
+        done();
+        assert(drive.starts == 1 && drive.lastRecord == n && result().positionChange == -100 * n);
+        assert(result().outcome == Outcome::ATTRIBUTED && releaseOperation(id));
+    }
     fresh(); auto& d = drives[1]; ptDeadmanLayout(d);
     for (uint8_t n = 1; n <= 16; ++n) setRecord(d, n, 1000 * n);
     selectPins(2); // relay2 (PIN0) on, relay1 (PIN1) off.
