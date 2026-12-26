@@ -591,7 +591,8 @@ campaign, physical stop behavior or USB driver timing. See the
 ## Limit inputs and soft limits (wired bench 11)
 
 `--scenario limits --cases ID... --image-level 11 --address 4`
-(`scripts/bench_limits.py`). One run folder runs the named cases in order.
+(`scripts/bench_limits.py`). The position soft-limit flow runs first,
+then S4, then physical cases in the order requested.
 Check the [open session](reports/2026-12-26_ess_05.md#recovery-gate)
 before live work. L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
 (X2) during a move or velocity run. D14 checks the named running member
@@ -608,12 +609,20 @@ alarm, speed and position through release. Reject contradictory samples,
 reassertion and renewed motion after standstill. Check standstill before
 the independent stop. `--polls-only` skips the Y0 = 2 write and is
 required on drives 1 and 2, which allow only L1, L3 and S4.
-`--over-limit 0|1` sets `0x0017` for every case. S1, S2, S3, S6, S7 run
-one soft-limit flow with ±500 pairs, home 35, enable, moves, endpoint
-refusal, position clear, recovery and disable. S4 runs ±60 rpm into
-the bound limits at the run's `0x0017`. Pin the first home and velocity
-reads on that binding before auxiliary preflight. Later home reads can
-evict a second snapshot. Restore `0x0018` first, then the pairs and
+`--over-limit 0|1` selects `0x0017` for S4, L1–L4, L5a, L6 and L7.
+S1, S2, S3, S6, S7 share one flow with ±500 pairs, home 35, enable,
+moves, endpoint refusal, position clear, recovery and disable.
+Require an observed endpoint before the next move and an observed
+clear with stationary zero before the S6 refusal check. For S3 and
+S6 check the specific refusal, operation ID zero and unchanged
+decoded traffic count. An unexpected admission requires a fast stop.
+
+S4 runs ±60 rpm into the bound limits at the selected `0x0017`.
+Check signed travel, the matching flag and two consecutive stationary
+readings at the same position before the flag exit. Pin the first
+home and applicable velocity reads on that binding before auxiliary
+preflight. Later home reads can evict a second snapshot. Restore
+`0x0018` first, then the pairs and
 auxiliary. Check each planned homing, velocity and profile restore
 against its original words. A failed cleanup fails the run.
 Each trial and soft flow starts only with 4 MiB and 6000 records of evidence

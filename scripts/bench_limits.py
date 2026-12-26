@@ -18,8 +18,7 @@ motion word bits 4-6, the alarm word and the position at the end of the hold,
 after the release and after the prepared stop. An unexpected flag ends the
 physical trial. Only S4 uses the planned soft-limit exit.
 
-Soft-limit cases (S1-S7) need the production enable route of prompt 11 and
-run through ``bench_soft_limits`` cases in the same scenario.
+Soft-limit cases use the production enable route. S5 remains excluded.
 """
 import random
 import time
@@ -571,8 +570,7 @@ def run_cases(live, args, cases):
     soft = [c for c in cases if CASES[c]["kind"] == "soft"]
     if soft:
         require_headroom(live)
-        detail["soft"] = live.partial_soft = {}
-        detail["soft"].update(run_soft(live, soft))
+        detail["soft"] = run_soft(live, soft)
     if "S4" in cases:
         over = args.over_limit if args.over_limit is not None else 0
         require_headroom(live)
@@ -951,18 +949,37 @@ def at_reference(s):
                 and s["inputs"] == 0 and (s["motion"] & ~IN_POSITION) == HOMED)
 
 
-def unbind(live):
+def check_idle_motion(live, state):
+    """Stop the affected drive before any further trial or debug command."""
+    if isinstance(live, Live) and state and stop.moving(state):
+        stop.reconcile(live, [live.address])
+        raise probe.BenchError("unexpected motion during stationary soft-limit check")
+
+
+def unbind(live, *, initial=None):
     """Disable after a stop: the flag exit first when a soft-limit flag is set (wired bench 10)."""
     out = {"exit": []}
-    s = soft_state(live)
-    if isinstance(live, Live) and (not s or s["alarm"] or s["alarm_bit"] or s["running"] or s["speed"]):
+    s = initial if initial is not None else soft_state(live)
+    check_idle_motion(live, s)
+    if isinstance(live, Live) and (not s or s["alarm"] or s["alarm_bit"] or s["running"] or s["speed"]
+                                   or s["inputs"] or s["released"]
+                                   or (initial is None and (s["positive_flag"] or s["negative_flag"]))):
         raise probe.BenchError("no stopped, alarm-free state for limit exit")
     if s and (s["positive_flag"] or s["negative_flag"] or s["released"] or s["alarm"]):
         for name in ("stop", "alarm-clear", "motor-release", "enable"):
             reply = live.checked(name, address=live.address, **({"stop_policy": "fast"} if name == "stop" else {}))
             if name == "enable":
                 time.sleep(1.1)
-            out["exit"].append({"step": name, "outcome": reply.get("outcome"), "state": soft_state(live)})
+            after = soft_state(live)
+            out["exit"].append({"step": name, "outcome": reply.get("outcome"), "state": after})
+            if initial is not None:
+                check_idle_motion(live, after)
+                # S4 retains the flag until release. Enable can change the reported position.
+                expected = {"motor-release": RELEASED, "enable": 0}.get(name, initial["motion"] & ~IN_POSITION)
+                if (not probe.action_observed(reply) or after["alarm"] or after["inputs"] or after["speed"]
+                        or after["motion"] & ~IN_POSITION != expected
+                        or (name in ("stop", "alarm-clear") and after["position"] != initial["position"])):
+                    raise probe.BenchError("unexpected state after %s during soft-limit exit" % name)
     config = live.checked("read-config", address=live.address)["config"]["raw"]
     if config["soft_limit_enable"] != 0:
         out["disable"] = setting(live, "drive.soft-limit", 0)
@@ -975,25 +992,49 @@ def unbind(live):
     return out
 
 
-def absolute_move(live, target):
+def soft_idle(state, *, homed=True):
+    return bool(state and stationary(state, OWNER, state.get("position")) and state["inputs"] == 0
+                and (not homed or state["motion"] & HOMED))
+
+
+def absolute_move(live, target, *, refusal=None):
     """One absolute move; the terminal, the final position, or the refusal (no operation)."""
     motion_ready(live)
-    stop.pre_start(live, address=live.address)
-    debug_before = live.checked("debug", host_args=()).get("observed")
+    pre = stop.pre_start(live, address=live.address)
+    row = refusal if refusal is not None else {}
+    row.update(target=target, before=flags(pre["state"]))
+    check_idle_motion(live, row["before"])
+    after_clear = row.get("expected_reason") == "soft_limit_state_unknown"
+    if isinstance(live, Live) and (not soft_idle(row["before"], homed=not after_clear)
+                                   or (after_clear and row["before"]["position"] != 0)):
+        raise probe.BenchError("missing stationary baseline before absolute move")
+    debug_before = live.checked("debug", host_args=())
+    if refusal is not None and (debug_before.get("mode") != "decoded" or type(debug_before.get("observed")) is not int):
+        raise probe.BenchError("no decoded traffic count before the refusal check")
     handle = live.console.begin("move-absolute", move_args=(str(target), "steps", "native", "60", "configured"),
                                 address=live.address, timeout_s=max(live.timeout, 40))
-    row = {"target": target, "admitted": handle.accepted}
+    row["admitted"] = handle.accepted
     if not handle.accepted:
         refused = live.console.wait(handle)
         row["refused"] = {k: refused.get(k) for k in ("ok", "result", "reason", "operation_id", "purpose")}
-        row["debug_observed"] = [debug_before, live.checked("debug", host_args=()).get("observed")]
+        debug_after = live.checked("debug", host_args=())
+        row["debug_observed"] = [debug_before.get("observed"), debug_after.get("observed")]
+        row["debug_modes"] = [debug_before.get("mode"), debug_after.get("mode")]
     else:
+        if refusal is not None:
+            live.events.append(row)
+            row["operation_id"] = handle.operation_id
+            row["reconcile"] = stop.reconcile(live, [live.address])
+            row["terminal"] = live.console.wait(handle, release=True)
+            raise probe.BenchError("unexpected admission of the soft-limit refusal check")
         t = live.console.wait(handle, release=True)
-        row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "uncertain")}
+        row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
+                                                 "uncertain", "execution", "setup_execution")}
         if t.get("uncertain"):
             row["reconcile"] = stop.reconcile(live, [live.address])
     row["state"] = soft_state(live)
     live.events.append(row)
+    check_idle_motion(live, row["state"])
     return row
 
 
@@ -1018,10 +1059,15 @@ def soft_velocity(live, rpm):
     t = live.console.wait(handle, release=True)
     row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "uncertain",
                                              "execution", "setup_execution", "raw_motion", "raw_alarm", "operation_id",
+                                             "address", "native_rpm", "failure_evidence", "last_observation", "stop_observation",
                                              "needs_stop", "stop_completion", "stop_outcome", "limit_inputs")}
     row["samples"] = [flags(s) for s in live.samples[first:]]
     row["end"] = soft_state(live)
-    if row["end"] and (row["end"]["running"] or row["end"]["speed"]):
+    # Compare the post-terminal read with the exit read before any exit action.
+    # In-flight feedback can still change by one count at zero reported speed.
+    if not stop.moving(row["end"]):
+        row["exit_state"] = soft_state(live)
+    if stop.moving(row.get("exit_state", row["end"])):
         row["continued_motion"] = True
         row["safety"] = stop.reconcile(live, [live.address])
     live.events.append({k: v for k, v in row.items() if k != "samples"})
@@ -1068,28 +1114,77 @@ def soft_restore(live):
     return out
 
 
+def soft_move_complete(move):
+    t, s = move.get("terminal") or {}, move.get("state") or {}
+    return (move.get("admitted") and probe.action_observed(t) and t.get("completion") == "observed"
+            and t.get("setup_execution") == "acknowledged" and t.get("uncertain") is False
+            and soft_idle(s) and near(move))
+
+
+def soft_refused(move, reason):
+    r = move.get("refused") or {}
+    counts = move.get("debug_observed") or []
+    before, after = move.get("before"), move.get("state")
+    bound = reason == "soft_limit_endpoint"
+    return (move.get("admitted") is False and r.get("ok") is False and r.get("result") == "unavailable"
+            and soft_idle(before, homed=bound) and soft_idle(after, homed=bound)
+            and before["position"] == after["position"] and (bound or before["position"] == 0)
+            and r.get("reason") == reason and r.get("purpose") == "motion" and r.get("operation_id") == 0
+            and move.get("debug_modes") == ["decoded", "decoded"] and len(counts) == 2
+            and type(counts[0]) is int and counts[0] == counts[1])
+
+
+def check_soft_refusal(live, target, reason, row):
+    row["expected_reason"] = reason
+    previous = live.checked("debug", host_args=())["mode"]
+    live.checked("debug", host_args=("decoded",))
+    try:
+        absolute_move(live, target, refusal=row)
+        if not soft_refused(row, reason):
+            raise probe.BenchError("missing before-TX refusal: %s" % reason)
+    finally:
+        if live.console.synchronized:
+            live.checked("debug", host_args=(previous,))
+
+
 def run_soft(live, cases):
     """S1, S2, S3, S6, S7 in one flow (S4: run_soft_velocity)."""
-    out = {"cases": {}}
+    out = live.partial_soft = {"cases": {}}
     out["setup"] = soft_setup(live)
     s1 = out["cases"]["S1"] = bind(live)
     if "S2" in cases:
-        out["cases"]["S2"] = [absolute_move(live, 400), absolute_move(live, -400)]
+        moves = out["cases"]["S2"] = []
+        for target in (400, -400):
+            moves.append(absolute_move(live, target))
+            if not soft_move_complete(moves[-1]):
+                raise probe.BenchError("unconfirmed bound move to %d" % target)
     if "S3" in cases:
-        out["cases"]["S3"] = absolute_move(live, 700)
+        out["cases"]["S3"] = {}
+        check_soft_refusal(live, 700, "soft_limit_endpoint", out["cases"]["S3"])
     if "S6" in cases:
         s6 = out["cases"]["S6"] = {}
         live.checked("read-config", address=live.address)
-        soft_state(live)
+        s6["before"] = soft_state(live)
+        check_idle_motion(live, s6["before"])
+        if not soft_idle(s6["before"]):
+            raise probe.BenchError("missing stationary homed state before position clear")
         live.checked("position-clear-qualification-install", host_args=("clear-semantics",))
         clear = live.call("position-clear", address=live.address)
-        s6["clear"] = {"ok": clear.get("ok"), "outcome": clear.get("outcome")}
+        s6["clear"] = {k: clear.get(k) for k in ("ok", "outcome", "execution")}
+        if not probe.action_observed(clear):
+            raise probe.BenchError("unconfirmed position clear")
         s6["state"] = soft_state(live)
-        s6["move"] = absolute_move(live, 100)
+        check_idle_motion(live, s6["state"])
+        if not stationary(s6["state"], live.address, 0) or s6["state"]["inputs"]:
+            raise probe.BenchError("missing stationary zero after position clear")
+        s6["move"] = {}
+        check_soft_refusal(live, 100, "soft_limit_state_unknown", s6["move"])
         s6["recover"] = {"unbind": unbind(live), "bind": bind(live)}
     if "S7" in cases:
         s7 = out["cases"]["S7"] = {"unbind": unbind(live)}
         s7["move"] = absolute_move(live, 700)
+        if not soft_move_complete(s7["move"]):
+            raise probe.BenchError("unconfirmed move after disable")
     out["s1_ok"] = bool(s1)
     out["restore"] = soft_restore(live)
     return out
@@ -1107,11 +1202,28 @@ def run_soft_velocity(live, over_limit):
         run["velocity"] = soft_velocity(live, rpm)
         if not limit_stop(run["velocity"], rpm):
             raise probe.BenchError("soft-limit stop not confirmed at %d rpm" % rpm)
-        run["unbind"] = unbind(live)
+        run["unbind"] = unbind(live, initial=run["velocity"]["exit_state"])
     if over_limit:
         out["over_limit_restore"] = setting(live, "drive.over-limit", 0)
     out["restore"] = soft_restore(live)
     return out
+
+
+def soft_stop_reports(terminal, address, flag):
+    """The first overtravel can precede standstill. Check each retained FC03 reply."""
+    for key in ("failure_evidence", "last_observation", "stop_observation"):
+        size = 4 if key == "stop_observation" else 6
+        try:
+            raw = bytes.fromhex((terminal.get(key) or {}).get("raw_hex", ""))
+        except (TypeError, ValueError):
+            return False
+        if (len(raw) != size + 5 or raw[:3] != bytes((address, 3, size)) or probe.wire_crc(raw)
+                or any(raw[3:5]) or any(raw[7:-2])):
+            return False
+        allowed = IN_POSITION | (RUNNING if key == "failure_evidence" else 0)
+        if (int.from_bytes(raw[5:7], "big") & ~allowed) != (HOMED | flag):
+            return False
+    return True
 
 
 def limit_stop(v, rpm):
@@ -1121,17 +1233,29 @@ def limit_stop(v, rpm):
     start = v.get("start")
     if not at_reference(start) or end.get("address") != start["address"]:
         return False
-    seen_running = stopped = False
-    for sample in v.get("samples", []):
+    exit_state = v.get("exit_state") or {}
+    if (not end or exit_state.get("address") != start["address"] or
+            exit_state.get("position") != end.get("position") or
+            (exit_state.get("motion", 0) & ~IN_POSITION) != (HOMED | flag) or
+            exit_state.get("speed") != 0 or exit_state.get("alarm") != 0 or exit_state.get("inputs") != 0):
+        return False
+    seen_running = stopped = flagged = False
+    samples = v.get("samples") or []
+    for sample in samples:
         if (not sample or sample["address"] != start["address"] or sample["alarm"] or sample["inputs"] or
-                not sample["motion"] & HOMED or sample["motion"] & ~(IN_POSITION | HOMED | RUNNING | flag)):
+                not sample["motion"] & HOMED or sample["motion"] & ~(IN_POSITION | HOMED | RUNNING | flag) or
+                sample.get("position") is None or sample["position"] * rpm < 0 or
+                (sample["speed"] and bool(sample["speed"] & 0x8000) != (rpm < 0))):
             return False
-        if stopped and stop.moving(sample):
+        if (stopped and stop.moving(sample)) or (flagged and not sample["motion"] & flag):
             return False
+        flagged |= bool(sample["motion"] & flag)
         seen_running |= stop.running(sample)
         stopped |= seen_running and not stop.moving(sample)
     return (v.get("rpm") == rpm and v.get("admitted") and not v.get("continued_motion") and
-            seen_running and t.get("execution") == t.get("setup_execution") == "acknowledged" and
+            seen_running and t.get("status") == "ILLEGAL_VALUE" and t.get("native_rpm") == rpm and
+            t.get("address") == start["address"] and soft_stop_reports(t, start["address"], flag) and
+            t.get("execution") == t.get("setup_execution") == "acknowledged" and
             t.get("raw_alarm") == 0 and t.get("raw_motion") in (HOMED | flag, HOMED | flag | IN_POSITION) and
             t.get("outcome") == "reply_error" and (t.get("limit_inputs") or {}).get("observed") is False and
             t.get("ok") is False and t.get("detail") == 29 and t.get("needs_stop") is False and
@@ -1181,22 +1305,18 @@ def soft_verdicts(run, cid, detail, error):
               c["state"] and not c["state"]["positive_flag"] and not c["state"]["negative_flag"])
         return give("PASS" if ok else "FAIL", None if ok else "binding or readback not as required")
     if cid == "S2":
-        ok = all(m.get("admitted") and (m.get("terminal") or {}).get("ok") and near(m) for m in c)
+        ok = [m.get("target") for m in c] == [400, -400] and all(soft_move_complete(m) for m in c)
         return give("PASS" if ok else "FAIL", None if ok else "a move inside the limits did not complete")
     if cid == "S3":
         r = c.get("refused") or {}
-        d = c.get("debug_observed") or [None, None]
-        ok = not c.get("admitted") and r.get("reason") == "soft_limit_endpoint" and not r.get("operation_id") and d[0] == d[1]
+        ok = soft_refused(c, "soft_limit_endpoint")
         return give("PASS" if ok else "FAIL", None if ok else "not refused before TX by the soft-limit endpoint: %s" % r)
     if cid == "S6":
-        r = (c.get("move") or {}).get("refused") or {}
-        d = (c.get("move") or {}).get("debug_observed") or [None, None]
         rebound = (c.get("recover") or {}).get("bind") or {}
-        ok = r.get("reason") == "soft_limit_state_unknown" and d[0] == d[1] and \
-            (rebound.get("axis_after_enable") or {}).get("known")
+        ok = (probe.action_observed(c.get("clear") or {}) and soft_refused(c.get("move") or {}, "soft_limit_state_unknown")
+              and (rebound.get("axis_after_enable") or {}).get("known"))
         return give("PASS" if ok else "FAIL", None if ok else "position clear did not make the state unknown or recovery failed")
     if cid == "S7":
         m = c.get("move") or {}
-        ok = m.get("admitted") and (m.get("terminal") or {}).get("ok") and near(m) and \
-            not (c["unbind"].get("axis") or {}).get("known")
+        ok = soft_move_complete(m) and (c["unbind"].get("axis") or {}).get("known") is False
         return give("PASS" if ok else "FAIL", None if ok else "the move beyond +500 did not complete after the disable")

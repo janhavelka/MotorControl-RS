@@ -55,6 +55,9 @@ Keep the open record until the owner reconciles this binding and verifies
 restoration. Retest the pinned first read, mode 0 cleanup and L1 before
 mode 1. The six-count shift after enable still needs independent position
 evidence. L9 stays plan-only pending per-member profile restoration.
+The [offline retest](reports/2026-12-26_ess_05.md#soft-limit-harness-corrections)
+checks each S4 flag and exit action. S3 and S6 now require decoded
+traffic counts and stable idle feedback. Keep those live checks open.
 
 [Stage 02](reports/2026-12-20_ess_02.md) exercised signed normal and fast
 stops on 1. One zero followed by −10 failed cleanup. A separate verified

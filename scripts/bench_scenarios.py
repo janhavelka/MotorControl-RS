@@ -176,7 +176,7 @@ def arguments(argv=None):
     parser.add_argument('--choices', nargs='+', type=int, help='switch H8/H9: auxiliary choices (default 0..11)')
     parser.add_argument('--budget-gap-ms', type=float, help='switch: G, worst sample gap of the budget (ms)')
     parser.add_argument('--budget-decision-ms', type=float, help='switch: D, worst decision-to-GPIO time (ms)')
-    parser.add_argument('--over-limit', type=int, choices=(0, 1), help='limits: 0x0017 for every case of the run '
+    parser.add_argument('--over-limit', type=int, choices=(0, 1), help='limits: 0x0017 for L1-L4, L5a, L6, L7 and S4 '
                         '(default per case: L4 1, others 0)')
     parser.add_argument('--polls-only', action='store_true',
                         help='limits: no Y0 write (drive-reported polls only; the V-01 run before any I/O write)')
@@ -2852,7 +2852,7 @@ def _limits_write_list(args):
     if not args.polls_only:
         out.append({'drive': owner, 'key': 'io.y0', 'index': None, 'candidate': 2})
     overs = {args.over_limit if args.over_limit is not None else bench_lim.CASES[c]['over_limit'] for c in args.cases
-             if bench_lim.CASES[c]['kind'] not in ('group', 'stationary')}
+             if bench_lim.CASES[c]['kind'] not in ('group', 'stationary', 'soft')}
     if any(overs):
         out.append({'drive': owner, 'key': 'drive.over-limit', 'index': None, 'candidate': 1})
     moving = list(records.FIXTURE['input_drives']) if 'group' in kinds else \
@@ -2894,29 +2894,61 @@ def _limits_plan(args, baseline, facts):
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
     _guard_limit_pairs(plan)
-    cases = [_case(c, bench_lim.CASES[c]['assertion'] + (' (polls only)' if args.polls_only else ''),
-                   [lvl for lvl in bench_lim.CASES[c]['levels'] if not (args.polls_only and lvl == 'controller-timestamped')])
-             for c in args.cases]
-    commands = ['wiring of 1, 2, 4; io read, read config, read state of 1, 2, 4 (baseline I/O words required)', 'bench clear',
-                'no I/O write (polls only)' if args.polls_only else 'io set y0 2 4 (ASSIGN y0 indicator either)',
-                'per case: driver set over-limit V %d with CONFIGURE records when 0x0017 differs; read config'
-                % args.address,
-                'per trial: read config, read state, motion-profile read, start-speed relation, io read, read config, '
-                'read state, the operation, read state until the delay, interlock (named member, effect limit, pre-start '
-                'io read), bench on relay2|relay1 HOLD, read state through the hold + 2 s, terminal, read state, stop fast '
-                '(reconcile), verify enabled standstill without unexpected alarms or release',
-                'restoration: checked fast stops, stable idle, pinned parameter windows, checked disable before '
-                'pair restores, Y0, over-limit, auxiliary and exact profile per plan']
-    if kinds & {'soft', 'soft-velocity'}:
-        commands.insert(-1, 'pin home and velocity, auxiliary 7, limits +500/-500, HOMED low, home 35 60 30 100 zero, '
-                        'verify pairs, enable and verify binding. S4: +60 then -60 rpm for 1000 ms, fresh home per sign. '
-                        'Flag exit: fast stop, alarm-clear, release, enable, wait 1100 ms, disable and verify.')
+    cases = []
+    for cid in args.cases:
+        case = bench_lim.CASES[cid]
+        assertion = case['assertion']
+        if args.over_limit is not None:
+            assertion = assertion.replace('0x0017 = %d' % case['over_limit'], '0x0017 = %d' % args.over_limit)
+        levels = [lvl for lvl in case['levels'] if not (args.polls_only and lvl == 'controller-timestamped')]
+        cases.append(_case(cid, assertion + (' (polls only)' if args.polls_only else ''), levels))
+    commands = ['check wiring, identity, baseline I/O, config and enabled standstill on 1, 2, 4']
+    if any(records.stage_step(step) for step in plan['steps']):
+        commands.append('check profile against restore words' if 'L9' not in args.cases else
+                        'L9 plan only, per-member profile restoration unavailable')
+    if snapshots:
+        commands.append('pin first ' + ' and '.join(sorted(snapshots)) + ' reads before setup')
+    commands.append('bench clear')
+    if not args.polls_only:
+        commands.append('io set y0 2 4 (ASSIGN y0 indicator either)')
+    commands.append('verify io read against read config on 1, 2, 4')
+    if 'home' in snapshots:
+        commands.append('for each soft flow set auxiliary 7 and pairs +500/-500 while disabled, verify HOMED low, '
+                        'home 35 60 30 100 zero, verify pairs, enable and verify binding')
+    for cid, operation in [('S2', 'absolute +400 then -400'), ('S3', 'refuse +700 before TX with debug decoded'),
+                           ('S6', 'position-clear, verify zero, refuse +100 with debug decoded, disable and rebind'),
+                           ('S7', 'verify disabled, absolute +700')]:
+        if cid in args.cases:
+            commands.append(cid + ' ' + operation)
+    if 'S4' in args.cases:
+        commands.append('S4 over-limit %d, +60 then -60 rpm for 1000 ms, fresh home and binding per sign. '
+                        'Flag exit with fast stop, alarm-clear, release, enable, wait 1100 ms, disable and verify.'
+                        % (args.over_limit or 0))
+    if 'home' in snapshots:
+        commands.append('verify disabled before restoring pairs and auxiliary at the end of each soft flow')
+    if kinds & {'move', 'recovery', 'velocity', 'group'}:
+        commands.append('pre-start io read, config and state, verify RUNNING, name the moving member with effect '
+                        'limit, sample through release and 2 s more, check standstill before independent fast stop')
+    for cid in args.cases:
+        case = bench_lim.CASES[cid]
+        if 'hold_ms' not in case:
+            continue
+        mode = args.over_limit if args.over_limit is not None else case['over_limit']
+        if case['kind'] not in ('group', 'stationary'):
+            commands.append('%s verify over-limit %d, set with CONFIGURE facts if needed' % (cid, mode))
+        commands.append('%s interlock before bench on for %d ms, check timed OFF and release, %d runs'
+                        % (cid, case['hold_ms'], args.repetitions or case['runs']))
+    commands.append('restoration with checked fast stops, stable idle and exact readbacks per plan')
     bounds = {'subdivision': 1000, 'move_steps_max': bench_lim.MOVE_STEPS, 'speed_rpm': 60, 'velocity_rpm': 60,
               'velocity_ms': 1000, 'relay_hold_ms_max': 5000, 'cases': list(args.cases), 'over_limit': args.over_limit,
               'address': args.address}
-    expected = {'drive-reported': 'motion, alarm, input and position words of each sample; terminals; recovery reads '
-                                  '(limits.json)',
-                'controller-timestamped': 'relay on/off times, aux1 edges of Y0 = 2, the stop bracket from samples'}
+    expected = {'drive-reported': 'motion, alarm, input, speed and position samples, terminals and recovery reads'}
+    if any('controller-timestamped' in c['required_levels'] for c in cases):
+        expected['controller-timestamped'] = 'relay on/off times, aux1 edges of Y0 = 2, the stop bracket from samples'
+    if any('sent' in c['required_levels'] for c in cases):
+        expected['sent'] = 'matching refusal and unchanged decoded traffic count'
+    if 'S1' in args.cases:
+        expected['read back'] = 'enable and pair readback with host binding'
     return write_list, plan, cases, commands, bounds, expected
 
 
@@ -2978,6 +3010,8 @@ def _limits(console, args, record, run, baseline):
         run.deviations.append('limits run stopped: %s' % caught)
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
+        if hasattr(live, 'partial_soft'):
+            detail['soft'] = live.partial_soft
         if hasattr(live, 'partial_velocity'):
             detail['soft_velocity'] = live.partial_velocity
     finally:

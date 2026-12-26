@@ -2146,6 +2146,109 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertEqual({(e['drive'], e['candidate']) for e in plan['write_list'] if e['key'] == 'drive.over-limit'},
                          {(2, 1)})
 
+    def test_limit_plan_names_only_requested_stimuli(self):
+        def commands(*cases):
+            args = self.args('--address', '4', '--polls-only', '--cases', *cases)
+            plan = scenarios.folder_plan(args, scenarios.records.load_baseline())
+            self.assertNotIn('controller-timestamped', plan['expected_evidence'])
+            return ' '.join(plan['commands'])
+        s4 = commands('S4')
+        self.assertIn('1000 ms', s4)
+        self.assertNotIn('bench on', s4)
+        positions = commands('S1', 'S2', 'S3', 'S6')
+        self.assertIn('position-clear', positions)
+        self.assertNotIn('velocity', positions)
+        self.assertNotIn('bench on', positions)
+        self.assertIn('4000 ms', commands('L5a'))
+        self.assertIn('bench on', commands('L1'))
+
+    def test_soft_refusals_require_no_operation_and_live_traffic_counts(self):
+        for cid, reason in [('S3', 'soft_limit_endpoint'), ('S6', 'soft_limit_state_unknown')]:
+            def verdict(move, cleared=True):
+                row = move if cid == 'S3' else dict(
+                    move=move, clear=dict(ok=cleared, outcome='observed', execution='acknowledged'),
+                    recover=dict(bind=dict(axis_after_enable=dict(known=True))))
+                run = Mock()
+                limits.soft_verdicts(run, cid, dict(soft=dict(cases={cid: row})), None)
+                return run.verdict.call_args.args[2]
+            refusal = dict(ok=False, result='unavailable', reason=reason, operation_id=0, purpose='motion')
+            idle = dict(motion=3, position=0, speed=0, alarm=0, inputs=0, address=4)
+            move = dict(admitted=False, refused=refusal, debug_observed=[36, 36], debug_modes=['decoded'] * 2,
+                        before=idle, state=idle)
+            self.assertEqual(verdict(move), 'PASS')
+            for change in (dict(debug_observed=[None, None]), dict(debug_modes=['off'] * 2),
+                           dict(debug_observed=[36, 37]), dict(admitted=True),
+                           dict(refused=dict(refusal, operation_id=11)), dict(refused=dict(refusal, operation_id=None)),
+                           dict(before=dict(idle, inputs=2)), dict(state=dict(idle, position=3)),
+                           dict(state=dict(idle, motion=6, speed=60))):
+                with self.subTest(cid=cid, change=change):
+                    self.assertEqual(verdict(dict(move, **change)), 'FAIL')
+            if cid == 'S6':
+                self.assertEqual(verdict(move, False), 'FAIL')
+
+    def test_soft_flow_does_not_continue_after_failed_move_or_clear(self):
+        live = self.live(4)
+        live.checked = Mock(return_value=dict(ok=True))
+        live.call = Mock(return_value=dict(ok=False, execution='unknown'))
+        with patch.object(limits, 'soft_setup'), patch.object(limits, 'soft_restore'), patch.object(limits, 'bind'), \
+                patch.object(limits, 'soft_state') as state, patch.object(limits, 'unbind') as unbind, \
+                patch.object(limits.stop, 'reconcile') as stop, \
+                patch.object(limits, 'absolute_move', return_value=dict(admitted=True, terminal=dict(
+                    ok=False, uncertain=True))) as move:
+            with self.assertRaises(probe.BenchError):
+                limits.run_soft(live, ['S2', 'S6'])
+            move.assert_called_once_with(live, 400)
+            move.reset_mock()
+            state.return_value = dict(motion=6, position=0, speed=60, alarm=0, inputs=0, address=4)
+            with self.assertRaises(probe.BenchError):
+                limits.run_soft(live, ['S6'])
+            live.call.assert_not_called()
+            stop.assert_called_once_with(live, [4])
+            state.return_value = dict(state.return_value, motion=3, speed=0)
+            with self.assertRaises(probe.BenchError):
+                limits.run_soft(live, ['S6'])
+            live.call.assert_called_once_with('position-clear', address=4)
+            move.assert_not_called()
+            unbind.assert_not_called()
+
+    def test_soft_move_needs_a_stationary_homed_endpoint(self):
+        state = dict(motion=3, position=401, speed=0, alarm=0, inputs=0, address=4)
+        terminal = dict(ok=True, completion='observed', outcome='observed', uncertain=False,
+                        execution='acknowledged', setup_execution='acknowledged')
+        move = dict(target=400, admitted=True, state=state, terminal=terminal)
+        self.assertTrue(limits.soft_move_complete(move))
+        for change in (dict(motion=1), dict(inputs=4), dict(position=405), dict(speed=1)):
+            self.assertFalse(limits.soft_move_complete(dict(move, state=dict(state, **change))))
+
+    def test_soft_refusal_observes_traffic_and_stops_unexpected_admission(self):
+        for admitted in (False, True):
+            live = self.live(4)
+            live.console = Mock(synchronized=True)
+            live.console.begin.return_value = Mock(accepted=admitted, operation_id=42 if admitted else 0)
+            live.console.wait.return_value = dict(ok=False, result='unavailable', reason='soft_limit_endpoint',
+                                                  operation_id=0, purpose='motion')
+            off, decoded = dict(mode='off', observed=2), dict(mode='decoded', observed=36)
+            live.checked = Mock(side_effect=[off, decoded, decoded] + ([] if admitted else [decoded]) + [off])
+            sample = dict(address=4, position_words=[0, 0], motion=3, inputs=0, speed=0, alarm=0)
+            with patch.object(limits, 'motion_ready'), patch.object(limits.stop, 'pre_start', return_value={'state': sample}), \
+                    patch.object(limits, 'soft_setup'), patch.object(limits, 'bind'), patch.object(limits, 'soft_restore'), \
+                    patch.object(limits, 'soft_state', return_value=limits.flags(sample)), \
+                    patch.object(limits.stop, 'reconcile') as stop:
+                if admitted:
+                    with self.assertRaisesRegex(probe.BenchError, 'unexpected admission'):
+                        limits.run_soft(live, ['S3'])
+                    stop.assert_called_once_with(live, [4])
+                    live.console.wait.assert_called_once_with(live.console.begin.return_value, release=True)
+                    run = Mock()
+                    limits.soft_verdicts(run, 'S3', dict(soft=live.partial_soft), 'unexpected admission')
+                    self.assertEqual(run.verdict.call_args.args[2], 'FAIL')
+                else:
+                    move = limits.run_soft(live, ['S3'])['cases']['S3']
+                    self.assertEqual(move['debug_observed'], [36, 36])
+                    stop.assert_not_called()
+                live.console.begin.assert_called_once()
+                live.checked.assert_called_with('debug', host_args=('off',))
+
     def test_limit_off_needs_a_matching_controller_observation(self):
         live = self.live(4)
         output = dict(name='relay2', on_us=100, active=False, off_us=3000100, hold_ms=3000, off_reason='hold_elapsed')
@@ -2182,16 +2285,27 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         self.assertFalse(any(r['written'] or r['restored'] for r in results))
 
     def test_s4_rejects_contradictory_or_missing_stop_evidence(self):
+        def witness(motion, inputs=0, alarm=0):
+            payload = bytes([4, 3, 4 if inputs is None else 6, 0, alarm, 0, motion])
+            if inputs is not None:
+                payload += bytes([0, inputs])
+            return dict(raw_hex=(payload + probe.wire_crc(payload).to_bytes(2, 'little')).hex())
+
         end = dict(positive_flag=True, negative_flag=False, running=False, speed=0, motion=35, address=4, inputs=0,
                    position=563, homed=True, alarm=0, released=False, alarm_bit=False)
         terminal = dict(ok=False, detail=29, needs_stop=False, stop_outcome='observed', stop_completion='observed',
                         execution='acknowledged', setup_execution='acknowledged', raw_motion=35, raw_alarm=0,
-                        outcome='reply_error', limit_inputs=dict(observed=False))
+                        outcome='reply_error', limit_inputs=dict(observed=False), address=4, native_rpm=60,
+                        status='ILLEGAL_VALUE', failure_evidence=witness(38), last_observation=witness(35),
+                        stop_observation=witness(35, None))
         start = dict(end, motion=2, positive_flag=False, position=0)
         running = dict(start, motion=6, running=True, speed=60)
-        positive = dict(rpm=60, admitted=True, start=start, samples=[running], end=end, terminal=terminal)
-        negative = dict(positive, rpm=-60, terminal=dict(terminal, raw_motion=67),
-                        end=dict(end, position=-563, motion=67, positive_flag=False, negative_flag=True))
+        positive = dict(rpm=60, admitted=True, start=start, samples=[running, end], end=end,
+                        exit_state=end, terminal=terminal)
+        neg_end = dict(end, position=-563, motion=67, positive_flag=False, negative_flag=True)
+        negative = dict(positive, rpm=-60, terminal=dict(terminal, raw_motion=67, native_rpm=-60,
+                        failure_evidence=witness(70), last_observation=witness(67), stop_observation=witness(67, None)),
+                        samples=[dict(running, speed=65536 - 60), neg_end], end=neg_end, exit_state=neg_end)
 
         def verdict(a, b):
             run = Mock()
@@ -2199,16 +2313,43 @@ class LimitsOtherDrivesTest(unittest.TestCase):
             limits.soft_verdicts(run, 'S4', detail, None)
             return run.verdict.call_args.args[2]
         self.assertEqual(verdict(positive, negative), 'PASS')
+        # Wired 11 mode 0. Read 383 still differed. Reads 384 and 385 agreed before stop 386.
+        late = dict(negative, samples=[negative['samples'][0], dict(neg_end, position=-564)])
+        self.assertEqual(verdict(positive, late), 'PASS')
+        for change in (None, dict(end, motion=3), dict(end, address=2), dict(end, speed=1),
+                       dict(end, position=562), dict(end, inputs=2), dict(end, alarm=5)):
+            self.assertEqual(verdict(dict(positive, exit_state=change), negative), 'FAIL')
         for bad in (dict(positive, end=dict(end, **change)) for change in
                     (dict(negative_flag=True), dict(motion=3), dict(running=True), dict(speed=1),
                      dict(alarm=5), dict(position=-563), dict(position=1000), dict(homed=False), dict(inputs=2))):
             self.assertEqual(verdict(bad, negative), 'FAIL')
         self.assertEqual(verdict(positive, positive), 'FAIL')
-        for change in (dict(needs_stop=True), dict(raw_motion=67), dict(execution='unknown'),
+        for change in (dict(needs_stop=True), dict(raw_motion=67), dict(execution='unknown'), dict(status='OK'),
+                       dict(failure_evidence=witness(70)), dict(failure_evidence=witness(102)),
+                       dict(failure_evidence=witness(38, 2)), dict(last_observation=witness(67)),
+                       dict(stop_observation=witness(66, None)), dict(stop_observation=witness(34, None, alarm=5)),
                        dict(setup_execution='unknown'), dict(limit_inputs=dict(observed=True))):
             self.assertEqual(verdict(dict(positive, terminal=dict(terminal, **change)), negative), 'FAIL')
-        for samples in ([], [running, end, running], [dict(running, motion=70)]):
+        for samples in ([], [running, end, running], [dict(running, motion=70)],
+                        [dict(running, speed=65536 - 60), end], [dict(running, position=-120), end],
+                        [running, end, dict(end, motion=3), end]):
             self.assertEqual(verdict(dict(positive, samples=samples), negative), 'FAIL')
+
+    def test_s4_exit_requires_each_transition_before_next_write(self):
+        held = dict(motion=34, position=564, inputs=0, alarm=0, speed=0, address=4,
+                    running=False, alarm_bit=False, positive_flag=True, negative_flag=False, released=False)
+        released = dict(held, motion=16, released=True, positive_flag=False)
+        enabled = dict(released, motion=0, released=False, position=558)
+        steps = [held, held, released, enabled]
+        for i, change in enumerate((dict(motion=38, speed=60), dict(inputs=2), dict(motion=34), dict(alarm=5))):
+            live = self.live(4)
+            live.checked = Mock(return_value=dict(ok=True, outcome='observed', execution='acknowledged'))
+            with self.subTest(i=i), patch.object(limits.time, 'sleep'), \
+                    patch.object(limits.stop, 'reconcile'), \
+                    patch.object(limits, 'soft_state', side_effect=steps[:i] + [dict(steps[i], **change)]), \
+                    self.assertRaises(probe.BenchError):
+                limits.unbind(live, initial=held)
+            self.assertEqual(live.checked.call_count, i + 1)
 
     def test_incomplete_held_limit_session_cannot_pass(self):
         def held(limit):

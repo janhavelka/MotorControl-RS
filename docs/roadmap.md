@@ -4,8 +4,9 @@
 
 The [ESS driver completion plan](prompts/ess_driver/README.md) is the
 remaining work for this repository. Use the [stage 01 inventory](reports/2026-12-20_ess_01.md)
-for each image. Continue independent [terminal checks](prompts/ess_driver/05_terminals.md)
-while the homing regression awaits exclusive COM13 access.
+for each image. COM13 access returned in stage 05. Keep live work
+suspended until the [failed S4 cleanup](reports/2026-12-26_ess_05.md#recovery-gate)
+is reconciled and restoration verified.
 Use the [drive](reference/16_ess_driver_reaudit.md) and
 [transport](reference/15_ess_transport_reaudit.md) reviews alongside the
 original manuals. Keep supported behavior available through the installed
