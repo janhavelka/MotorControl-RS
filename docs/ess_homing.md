@@ -706,7 +706,10 @@ added in [wired bench 06](reports/2026-11-19_wired_bench_06_outputs.md). The
 API is `restoreHomingParameters(snapshotId, id)` with `copyParameterWrite`.
 
 - `SNAPSHOT_ID` is the operation ID of a checked `home read` of the same drive,
-  binding and serial tuple.
+  binding and serial tuple. The owner pins the first read and rotates
+  seven recent reads. A later snapshot ID can be evicted during preflight
+  or subsequent work. The [stage 05 failure](reports/2026-12-26_ess_05.md#recovery-gate)
+  used an evicted second ID. Its restoration remains unverified.
 - The route writes those exact six words (D7: a raw nonzero offset included,
   with no order, sign or scale implied) through the reviewed FC10 `0x0031/6`
   window, with no start, then reads them back once with FC03.

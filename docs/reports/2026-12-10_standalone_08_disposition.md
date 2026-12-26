@@ -5,7 +5,14 @@ Q03, Q06 and Q07, and the K-01 tolerance question.
 
 ## Status: blocked on fixtures
 
-The bench has no independent shaft instrument and no mechanism. The fixture is
+At the 10 December checkpoint the bench lacked independent shaft
+measurement and a loaded mechanism. On [15 December](2026-12-15_camera_campaign.md)
+and [16 December](2026-12-16_camera_campaign_2.md) a camera supplied
+free-shaft angle, speed and ramp observations for parts of items 1 and 2.
+Its [limits](../bench_camera.md#limits) still leave the feedback algorithm,
+absolute timing, K-01 tolerance and loaded behavior unresolved.
+
+The original fixture was
 three free-shaft ESS23-RS20 drives, RS485 and the wired I/O in
 [bench I/O](../bench_io.md). Every stage 08 work item needs one or both:
 
@@ -21,7 +28,7 @@ already cover what it can show: direct-position negative targets and signed
 feedback (3 November), and the exact feedback match used for completion
 (K-01, 4 December). No new run was made for this stage.
 
-## What would unblock item 1 and item 2
+## Original measurement requirements for items 1 and 2
 
 A minimal instrument, sized from the bench values:
 

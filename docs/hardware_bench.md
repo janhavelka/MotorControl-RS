@@ -1,8 +1,9 @@
 # Motor bench and testing authorization
 
-This guide describes the authorized fixture and its latest **recorded** ending
-state. Inspect the board, firmware and actual settings at the
-start of each test session; old readback is not fresh admission evidence.
+**Live work is suspended.** See the [drive 4 incident](backlog.md#drive-4-and-the-bench)
+and [recovery gate](reports/2026-12-26_ess_05.md#recovery-gate) before
+using this guide. Preserve the current selection and controller session.
+The standing procedure below applies after verified recovery.
 
 ## Fixture and standing authorization
 
@@ -402,10 +403,10 @@ built, not flashed (comment-only difference). Ending state:
   setting changed.
 - **Relay wear:** none added (no bench output commanded in prompt 18; 20
   `mosfet1` pulses in the A1 regression).
-- **Measured on drive 4 (`0x0029`, wired bench 18):** serial velocity kept
-  running through 10.7, 30.7 and 60.7 s of bus silence after controller resets
-  (no watchdog within 60 s); finite moves finished alone through an RTS reset
-  and a reflash; with stop (5) on X0-X3 no strapping-pin pulse stopped a move.
+- **Drive 4 (`0x0029`, wired bench 18).** The first reads after 10.7,
+  30.7 and 60.7 s of silence showed RUNNING at 120 rpm. No automatic
+  stop was observed. Finite moves finished across an RTS reset and a
+  reflash. With stop (5) on X0-X3 no input stop was observed.
 
 On 19 November [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md)
 flashed Arduino `bench_s3_load_timer` image T
@@ -603,6 +604,7 @@ not flashed. Ending state:
 - **Owner action:** none. The owner is away from 2026-11-20 for about 14 days;
   no step that needs a power cycle was run.
 
+<a id="november-drive-4-closure"></a>
 Later on 19 November the owner power-cycled drive 4 with image B still on the
 board. `baseline-compare` then read all 573 committed fields on drives 1, 2
 and 4 equal to the baseline, 0 unknown
@@ -642,9 +644,7 @@ not flashed. Ending state:
   set, position words [65535,65036] (-500, live).
 - **Settings:** `baseline-compare`: 573 fields, 4 differences (the inherited
   drive 4 words above), 0 unknown.
-- **Owner action pending (06, 09):** power-cycle drive 4, then run
-  `baseline-compare`. Prompt 10 adds no owner action. Until then read the
-  homing and velocity words before relying on them.
+- The drive 4 follow-up from this run [closed on 19 November](#november-drive-4-closure).
 
 On 19 November [wired bench 09](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)
 flashed four Arduino `bench_s3_load_timer` images: `dd2fb1c` (A,
@@ -670,9 +670,7 @@ not flashed. Ending state:
 - **Settings:** `baseline-compare`: 569 of 573 fields equal. Differences, all
   RAM on drive 4: 06's homing words 35/60/30 (baseline 24/120/60) and 09's
   velocity speed word 30 (baseline 120; its restore snapshot went stale).
-- **Owner action pending (06, 09):** power-cycle drive 4, then run
-  `baseline-compare`. Until then read the homing and velocity words before
-  relying on them.
+- The drive 4 follow-up from this run [closed on 19 November](#november-drive-4-closure).
 
 On 19 November [wired bench 07](reports/2026-11-19_wired_bench_07_stop_release_inputs.md)
 flashed two Arduino `bench_s3_load_timer` images. Both were built from base
@@ -704,9 +702,7 @@ not flashed. Ending state:
 - **Settings:** `baseline-compare`: 570 of 573 fields equal. The three
   differences are 06's inherited drive 4 homing words (35/60/30 in RAM against
   the baseline 24/120/60); prompt 07 returned them to those pre-run values.
-- **Owner action pending (from 06):** power-cycle drive 4, then run
-  `baseline-compare`. Until then, read the homing words before relying on
-  them; every `home` writes its own words.
+- The drive 4 follow-up from this run [closed on 19 November](#november-drive-4-closure).
 
 On 19 November [wired bench 06](reports/2026-11-19_wired_bench_06_outputs.md)
 flashed three Arduino `bench_s3_load_timer` images. All were built from base
@@ -738,10 +734,7 @@ not flashed. Ending state:
   method/search/return words read 35/60/30 against the baseline 24/120/60.
   These are RAM values left by an O7 run whose restore had no snapshot; ramp
   and offset are equal.
-- **Owner action pending:** power-cycle drive 4, then run `baseline-compare`.
-  Nothing was saved, so the power-up words are expected to be the stored
-  24/120/60, but that is not verified. Until then, read the homing words
-  before relying on them; every `home` writes its own words.
+- The drive 4 follow-up from this run [closed on 19 November](#november-drive-4-closure).
 
 On 19 November [wired bench 05](reports/2026-11-19_wired_bench_05_status_mapping_input_timing.md)
 flashed three Arduino `bench_s3_load_timer` images built from base `852ea51` plus

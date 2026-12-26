@@ -9,10 +9,11 @@ this closeout runs as software work without a Lichuan fixture.
 backlog obligations. No serial port was opened; COM13 and the ESS drives are
 not a Lichuan fixture.
 
-Status: software closeout items 1, 3 and 4 done. Item 2 ran the native suites
-and the offline checks locally (see [checks](#checks)); full verification with
-firmware builds and exact-commit CI belong to the commit that carries this
-record.
+Software items 1, 3 and 4 were complete at handoff. Item 2 ran the
+[native suites and offline checks](#checks). The combined commit
+`07b0f65` subsequently passed [all four CI jobs](https://github.com/janhavelka/MotorControl-RS/actions/runs/49340665826)
+and [local full verification](2026-12-14_d21_named_refusals_bench.md)
+including the TL57 check that failed during development.
 
 ## Matrix by operation
 
@@ -35,8 +36,8 @@ frontends.
 
 ### Why the 37 open entries are open
 
-No open entry is missing code that software alone can add. Each remaining part
-waits for device or document evidence, a fixture, or is unsupported.
+The ledger groups the outstanding work by the evidence needed or the
+limit of the supported interface.
 
 | Reason | Partial | Not implemented |
 | --- | --- | --- |
@@ -53,7 +54,7 @@ position units and sign (D04, D16) and the status address (D02).
 | Item | Result |
 | --- | --- |
 | 127 register rows | Every row is named by an operation that cites its page. 60 rows reach an implemented operation, 62 only partial ones, 5 only a not-implemented one (`0x2404`–`0x2408`, Position N), none uncovered |
-| Prose-only functions | 38 named functions without their own register row: 21 implemented, 6 partial, 11 not implemented |
+| Operations without enumerated choices | The checker's `ADDITIONAL_OPERATIONS` set contains 38 entries (21 implemented, 6 partial, 11 unimplemented). Only 12 have empty `addresses` lists (4 implemented, 8 unimplemented) |
 | Native choices | 38 operations list 161 documented values (methods, codes, bits, DIP states); each choice is linked |
 | LC-D01..LC-D19 | All 19 stay open and each is linked to the operations it limits (from 3 for D10 to 25 for D07). This closeout adds no device evidence, so no disposition changed |
 | Public API | The checker matches the ledger's public surface to every public LC57 header function |
@@ -112,9 +113,9 @@ Agent build `build/agent_lc57` (MinGW, Release, testing on):
 - `prepare_lichuan_references.py --check`, `check_lc57_operations.py`,
   `generate_lc57_registers.py --check` and `check_repository.py` pass.
 
-Not run here: the quick package verification (it stops at the TL57 ledger
-failure above), PlatformIO and ESP-IDF firmware builds, full verification and
-remote CI.
+The development run did not complete quick verification or run firmware
+builds, full verification or remote CI. The combined commit's results
+above supersede this development failure.
 
 ## Remaining obligations
 

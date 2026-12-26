@@ -4,9 +4,10 @@
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
 State: **Partial**. Every case has a verdict. L5b and S5 (drive-decided starts
 with a held limit or a set flag) and L8 (limit during a home search) were not
-run; away starts therefore stay refused. Restoration is complete: 573/573
-baseline fields equal at the end. The lead owns Git and the four CI jobs; they
-were not run here.
+run here. [12](2026-11-19_wired_bench_12_switch_homing.md) later ran L8.
+The [function 7 guards](../ess_input_start.md#starting-away-from-a-limit)
+refuse starts under the held-limit and flagged conditions. The 573/573
+match records the end of 11.
 
 ## Objective and scope
 
@@ -155,8 +156,10 @@ sample end].
 
 V-01: answered for drive 4 from a drive reaction to a known stimulus with no I/O
 write since its power cycle: the stored power-up functions X1 = 2 and X2 = 3
-act. Drives 1 and 2 had I/O writes since their last power cycle; for them V-01
-waits for prompt 17.
+act. Drives 1 and 2 had I/O writes since their last power cycle in this
+session. [Owner session 3](2026-12-09_owner_session_3.md) later measured
+the stored X1 response on both drives without an intervening I/O write.
+That test did not cover X2.
 
 ## Deviations and dispositions
 
@@ -250,15 +253,13 @@ catalogue, operation inventory (`driver_settings_update`,
 `console.log`, `limits.json`, `baseline_before.json`, `ending_reads.json` and
 `result.json`.
 
-## Blockers and next work
+## Follow-up
 
-- L5b/S5: a drive-decided start away from a held limit or a set flag needs a
-  second ON while a relay is held (D14 interlock refuses it) or an owner switch;
-  until then away starts stay refused. A path: a named two-output interlock
-  record for exactly this case, or prompt 12's host-driven switch.
-- L8 and limit-based homing: prompt 12.
-- V-01 for drives 1 and 2, and persistence of `0x0017`/`0x0018`: prompt 17.
-- Owner away until about 2026-12-04: anything needing a power cycle waits.
+[12](2026-11-19_wired_bench_12_switch_homing.md) recorded method 20
+stopping on a foreign X1 limit (L8). [Stage 05](2026-12-26_ess_05.md)
+distinguishes travel already underway when a limit comes on from a fresh
+start with a held input or set flag. L5a is a refusal. L2/L3 away travel
+does not measure a drive-decided L5b/S5 start.
 
 ## Minor open items (not pursued)
 

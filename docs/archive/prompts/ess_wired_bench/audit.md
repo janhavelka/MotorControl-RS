@@ -1,8 +1,9 @@
 # Audit of the wired bench promptset
 
-This file records external and lead review findings for the set and the dated
-response to each. Each prompt's session reads its own entries and reports how
-they were applied, carried or rejected (see [COMMON.md](COMMON.md)).
+This archive records the 18 November review of proposed test procedures.
+The responses below describe design changes. The [stage index](README.md)
+links the resulting test records. [ESS driver assignments](../../../prompts/ess_driver/README.md)
+supersede these instructions.
 
 ## External audit, 18 November 2026
 
@@ -64,8 +65,9 @@ dependency graph.
 | A2-F19 | 20 | Inventory disposition conflated with a final-image test | Agree. Coverage matrix keyed by inventory ID, field and index |
 | A2-F20 | 20 | Archival despite open work | Agree |
 
-Unresolved questions raised by the audits are answered in the prompts that
-own them: absolute reference after wiring changes (08/09), poll capacity with
+The review assigned the following questions to the indicated prompts. These
+assignments did not establish the outcomes of the trials. The questions
+covered absolute reference after wiring changes (08/09), poll capacity with
 three armed drives (08), output polarity scope (06), relay switching budget
 (20, from the Fujitsu FTR-B4 datasheet), controller survival of a single-drive
 power cycle (17 P0).
@@ -82,10 +84,9 @@ checked the A1/A2 resolutions and looked for new blocking issues:
   F10-F13, F15, F17-F20; partially resolved A2-F1-F4, F9, F14, F16; 14
   remaining or new findings.
 
-The lead agrees with all 25 and assigned them to the prompt authors. The
-contract-level ones were fixed by the lead: COMMON now has a pre-flash and
-pre-reset interlock on every prompt (V2-F13), and AGENTS records the bounded
-experimental-window exception for prompt 10 (V1-F9).
+The lead agreed with all 25 and assigned them to the prompt authors. The
+lead added pre-flash and pre-reset interlocks to COMMON (V2-F13) and a
+temporary experimental-window exception for prompt 10 (V1-F9).
 
 | ID | Prompts | Finding | Response |
 | --- | --- | --- | --- |
@@ -116,10 +117,10 @@ experimental-window exception for prompt 10 (V1-F9).
 | V2-F14 | 20 | Raw-edge ban blocks selector and stop stimuli | Ban only raw edges used as attributed starts |
 | V2-Q1 | 17 | Communication-to-persistence handoff during a pending confirmation | Native transition test before any tuple or address change |
 
-Lead decision while applying V1-F10: PT target windows are not promoted by
-the documented p75 example. Prompt 10 cannot execute a PT record (that needs
-the input trigger of prompts 08 and 09), so prompt 13 promotes them through a
-first witness case W0: words `[0x0001, 0x0000]` move +65536 increments at
-order 0 and +1 if swapped, both bounded; a −200 sign witness follows only
-after the order is confirmed. README D10 and the AGENTS exception name
-prompt 13 for these writes.
+The V1-F10 decision required a measured PT start. The page 75 example alone
+could not establish how the drive interpreted the words. [Wired bench 13](../../../reports/2026-11-19_wired_bench_13_pt_segments.md)
+measured order 0 in W0a using `[0x0001, 0x0000]` and promoted the sixteen
+target pairs. The negative witnesses ran separately in
+[wired bench 21](../../../reports/2026-12-10_wired_bench_21_signed_records.md),
+W0b and W0c. The [experimental FC10 windows](../../../ess_pair_writes.md#experiment-windows-removed)
+were removed. No permission to use them remains.

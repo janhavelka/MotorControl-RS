@@ -6,14 +6,14 @@ and its bench runs on drives 1, 2 and 4.
 
 ## Result
 
-- **Three drives move at the same time by unicast.**
-  - 15 of 15 fixed group moves ended exactly on target on every member, ±1 increment.
+- **Three drives ran overlapping moves by unicast.**
+  - All members finished within one reported increment on 15 of 15 fixed group moves.
   - A 1-hour randomized group soak passed: 568 cases, 422 of 422 group moves
     on target (±1) and 146 of 146 group stops confirmed, 0 anomalies.
-- **Start spread is about 38 ms over three drives.** Every member stages its own
-  move before its start. Consecutive start frames were 17.0–17.2 ms apart
-  (drive 1 to 2) and 20.8–21.2 ms apart (drive 2 to 4). A staging-only path
-  ([standalone 02](../archive/prompts/standalone/02_profile_staging.md)) would shorten it.
+- **The original sequential start frames spanned about 38 ms.**
+  Consecutive starts were 17.0–17.2 ms apart (drive 1 to 2) and 20.8–21.2 ms
+  apart (drive 2 to 4). Staging first reduced the measured frame spread
+  to 15.6–17.1 ms on `b7dd6fb`. Neither figure measures shaft onset.
 - **Group stops are confirmed on every member.**
   - 10 of 10 group stops (5 normal, 5 fast) stopped all three drives mid-move.
   - Each member's stop was acknowledged and its standstill observed.
@@ -133,7 +133,8 @@ Image `bench_s3_load_timer` from `b7dd6fb`, `firmware.bin` SHA-256
 | Travel spread after a group stop | 0–12 increments | 46–57 increments (earlier runs) |
 
 One start transaction per drive takes about 8 ms on this bench, so 15 drives
-would span about 110 ms. Faster than that needs a shared input edge.
+would span about 110 ms if that interval held. This is an extrapolation.
+Only three drives were tested.
 
 Controller on `b7dd6fb`: internal free memory 347,400 bytes (unchanged), PSRAM
 free 7,599,660 (about 470 KB more in use), stack free 1,220 bytes (1,108 on
@@ -143,7 +144,7 @@ free 7,599,660 (about 470 KB more in use), stack free 1,220 bytes (1,108 on
 338,617 bytes, 11 members, SHA-256
 `b54db0d6d6025f8364a0667c1ab103ce82ce0e528d255e1f21ae7544b0aa51fc`.
 
-## Not run
+## Outside the 13 November runs
 
 - A console route for staging the selected axis alone.
 - Per-member values, absolute moves, angle moves and stored setup on members.

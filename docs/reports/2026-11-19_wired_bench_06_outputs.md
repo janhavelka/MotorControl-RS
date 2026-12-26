@@ -2,13 +2,12 @@
 
 [Prompt 06](../archive/prompts/ess_wired_bench/06_outputs.md) under
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
-State: **Partial**. Every case O1-O11 has a verdict and both restore routes
-work on the bench. One restoration item is open: drive 4's homing words
-`0x0031`-`0x0033` read 35/60/30 instead of the baseline 24/120/60. They are
-RAM values left by the first O7 run, and no checked read of the baseline words
-exists that a restore could use. Closing the item needs an owner power cycle
-of drive 4 and then `baseline-compare`. The four CI jobs belong to the lead
-and were not run here.
+State at the end of 06 **Partial**. Every case O1-O11 had a verdict.
+The first O7 run left drive 4's homing words `0x0031`-`0x0033` at 35/60/30
+in RAM instead of 24/120/60. The [compare before 11](2026-11-19_wired_bench_11_limits.md)
+matched 573/573 after the owner's power cycle. This closed the November
+restoration issue. The [December S4 recovery](2026-12-26_ess_05.md#recovery-gate)
+is a separate incident. The lead owned CI.
 
 ## Objective and scope
 
@@ -372,10 +371,7 @@ motion continued unexpectedly. COM15 and no other port were opened.
 
 `final_baseline_compare` (image C) compared 573 fields: 570 equal, 3 differ
 (the three homing words above), 0 unknown. Nothing was saved and no drive was
-restarted. Because no save was issued, a power cycle of drive 4 is expected to
-reload the stored words. That is not verified; `baseline-compare` after the
-power cycle verifies it. Until then, later prompts that use homing must read
-the words first (`home` commands always write their own words).
+restarted in 06. The matching readback came later, before 11.
 
 ## Regression on image C
 
@@ -439,16 +435,13 @@ All in `build/bench/` (not committed):
 - Each run's `.stdout`, the plans `wb06_plan_O1..O11.json`, and the
   tabulation `wb06_summary.py`, `wb06_tables.py`, `wb06_tables.txt`.
 
-## Blockers and next work
+## Follow-up
 
-- **Owner action (G3, conditional step now needed):** power-cycle drive 4,
-  then run `python scripts/bench_scenarios.py --scenario baseline-compare
-  --image-level 06 --run-dir build/bench/<date>_wb06_power_cycle_compare` to
-  confirm homing words 24/120/60. When it is equal,
-  06's restoration closes and this row can become Complete.
-- Handed on:
-  - 12: completion of `home 35` from an already-homed state is not observable
-    by serial sampling (Y0 function 3 shows a 12.7 ms off pulse).
+- The serial observer missed the transition during `home 35` from homed.
+  The [O7h rerun](2026-12-15_existing_bench_leftovers.md) measured five
+  12.70-12.73 ms off pulses on Y0. Serial completion remained
+  `observation_limit`. The pulse measures the output only.
+- Other handoffs at the time:
   - 16: the alarm-5 no-reply interval and its end; the brake report delay
     together with `0x0107`.
   - 15: production admission of function 10/11 cross-mapping, if it is ever

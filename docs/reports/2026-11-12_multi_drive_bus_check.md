@@ -10,18 +10,19 @@ command or broadcast frame was sent.
   `0x4EEA`, firmware `0x0029`, active node equal to its address, and DIP word
   equal to its address. Address 4 does not answer. The owner confirms that only
   three drives are connected.
-- **Drive 3 answers frames that were not sent to it.** In 5 of 600 probes of
-  drives 1 and 2, drive 3 sent `03 82 01 20 A0` about 450 µs after the
-  addressed drive's correct reply. This is a valid exception frame: address 3,
+- **Unexpected address-3 exception.** In 5 of 600 probes of drives 1 and 2,
+  `03 82 01 20 A0` followed the correct reply. This is a valid exception frame
+  addressed as 3, consistent with a reply by the third drive,
   function `0x82` (FC02 refused), code 01. No FC02 request was sent. Probes of
   drive 3 itself passed 300 of 300.
-- **The runner caught every case.** The two frames arrived without a 3.5-character
-  gap, so the runner saw one 12-byte reply and failed it with `LENGTH`. No value
+- **The runner caught every case.** The estimated gap was below the
+  configured 1,750 µs frame closure at 115200 baud. The runner treated the
+  combined 12 bytes as one reply and failed it with `LENGTH`. No value
   was published from those replies. Each failure needed an explicit `recover`.
 - **Motion and broadcast trials were put on hold** until the cause was fixed or
   the address changed. See "Risk" below.
 - **After the owner moved the third drive to address 4, the link was clean:**
-  0 failures in 12,000 transactions. The cause of the lost bytes is still
+  0 failures in 12,000 transactions. The cause of the extra bytes is still
   unresolved.
 
 ## Fixture
@@ -60,44 +61,36 @@ termination, and says that only the master and the last slave usually need it.
 
 Every failure has the same bytes, `<reply of drive 1 or 2> 03 82 01 20 A0`.
 The 12-byte record spans 1,474-1,515 µs, against 1,042 µs for 12 characters at
-115200. That leaves about 450 µs between the two frames, which matches the
-drives' normal reply delay after a request. Ordinary replies span 7 characters
-(about 613 µs measured for 608 µs nominal), so the addressed drive's reply had
-no internal gap.
+115200. The excess of 432–473 µs includes inter-byte gaps and timestamp
+uncertainty. It is consistent with the normal reply delay after a request.
+It does not locate the gap precisely. The runner used fixed thresholds
+of 750 and 1,750 µs at this baud (`RtuRunner.cpp::setRtuTiming`).
 
 Runner statistics over the link check: 900 frames started, 8 failed in total for
 the session, 0 RX errors, 0 discarded bytes, maximum poll gap 57 µs.
 
 ## Interpretation
 
-Byte 1 of every FC03 reply is the function code `0x03`, which equals drive 3's
+Byte 1 of each normal FC03 reply is the function code `0x03`, which equals drive 3's
 address. If drive 3 loses byte 0 of another drive's reply, the remaining bytes
-start `03 02 ...` (address 3, function 2), and drive 3 answers with "illegal
-function". This explains the bytes, the reply delay, and why only replies from
-other drives trigger it. Drives 1 and 2 can lose bytes the same way, but no FC03
-reply makes their address appear at the start of a frame.
+start `03 02 ...` (address 3, function 2). A device interpreting this as an
+unsupported function could emit the observed exception. This is a hypothesis.
+For `03 02 4E EA` the expected CRC bytes are `15 8F`, whereas the two real
+replies end in `0C 6B` and `48 6B`. A missing first byte alone therefore
+does not reconstruct a valid request. No capture shows which bytes any
+receiver accepted or the order of its checks.
 
-The rebuilt frame `03 02 4E EA 0C 6B` cannot have a valid CRC (`0x158F`, not
-`0x0C6B`). So drive 3 seems to refuse an unsupported function before checking the
-CRC, or it received different bytes. This has not been established.
-
-Drive 3 never answered the master's own requests to 1 and 2, although their
-byte 1 is also `0x03`. The master holds its driver on before the first byte. A
-drive turns its driver on just before its reply, after an undriven turnaround of
-about 450 µs. An undefined idle level during that turnaround is the likely
-cause: missing fail-safe bias, or several 120 Ω terminations that pull the idle
-voltage towards 0 V. Star stubs add reflections. This fits the evidence, but it
-is not proven. The termination and bias state is the missing measurement.
+We saw no such exception immediately after the master's own requests to 1
+and 2. First-byte loss, turnaround timing, bias and reflections are possible
+contributors. No electrical measurement or receiver trace isolates them.
 
 ## Risk
 
-Library reads of 3 words (`0x000A/3` in the state read, `0x0013/3`,
-`0x0017/3` and `0x001D/3`) give replies `xx 03 06 ...`. Without byte 0, drive 3
-would see `03 06 ...`: an FC06 write whose register and value come from the
-other drive's data. If drive 3 also acts on FC06 without checking the CRC, such
-a reply could change one of its registers. This is a possible hazard, not an
-observed one. Until it is excluded, do not poll drives 1 or 2 with 3-word reads,
-or move any drive, while a drive sits at address 3 on this bus.
+A three-word FC03 reply begins `xx 03 06 ...`. Dropping its first byte
+would leave `03 06 ...`, resembling an FC06 write addressed to drive 3.
+The remainder would still have to pass that drive's validation, including
+length and CRC. No such write was observed. This was the reason for
+suspending further work with the drive at address 3.
 
 Addresses 6 and 16 (`0x10`) match the FC06 and FC10 reply function codes. A lost
 first byte would give them function codes from register addresses, which are
@@ -105,15 +98,10 @@ not writes. They still risk exception collisions.
 
 ## Next measurements
 
-1. The owner records SW1 on each drive and the board's termination and bias.
-   For short wires at 115200, try one termination at most (or none) with
-   fail-safe bias at one point.
-2. Rerun `tools/linkcheck.py` after each wiring change, keeping drive 3 at
-   address 3: its exception frame is a harmless indicator of lost first bytes.
-   Accept the link when a long run (3,000 rounds or more) has no failure.
-3. If the wiring cannot be fixed, move drive 3 to an address that is not a
-   function code used on the bus (avoid 3, 6 and 16). That hides the visible
-   symptom but not lost bytes; record it as such.
+The follow-up below records the owner's termination check and address
+change. An isolated receiver trace and differential capture would be
+needed to test the lost-byte hypothesis. A clean run at a different
+address does not resolve it.
 
 ## Follow-up: drive 3 moved to address 4
 
@@ -129,23 +117,21 @@ drive's DIP address to 4.
   12,000 bus transactions. All passed. Runner failures stayed at the session's
   earlier 9, with 0 RX errors and 0 discarded bytes.
 
-With no drive at 3, 6 or 16, a lost first byte cannot turn any FC03, FC06 or FC10
-reply into a frame addressed to a drive on this bus. The address change hides
-the symptom; it does not show that byte loss stopped. The cause stays
-unresolved. Missing fail-safe bias during the reply turnaround remains the
-leading explanation, and the controller board's bias is the missing measurement.
-Keep addresses 3, 6 and 16 free on this bus until that is resolved.
+With addresses 1, 2 and 4, dropping only byte 0 of an ordinary FC03, FC06
+or FC10 reply would leave a function byte matching no configured drive.
+The address change removed the observed symptom. Whether any receiver lost
+a byte remains unresolved. The [fixture guide](../hardware_bench.md)
+keeps 3, 6 and 16 free.
 
 ## Discovery finding
 
-A range scan stops at the first address that does not answer. The runner treats
+On this image a range scan stopped at the first unanswered address. The runner treats
 `NO_RESPONSE` as a fault that needs recovery (`RtuRunner.cpp`), and discovery
 ends with `TRANSPORT_FAULT` and an interlock (`DiscoveryApp.h`). Repair is
 `recover`, `discover restore`, `discover finish`. A query deadline shorter than
-the response timeout ends in `REQUEST_DEADLINE` the same way. Scanning a sparse
-bus therefore needs one scan per address today. Discovery should handle a
-missing reply as a normal finding, with its own bounded settling, before it
-can scan a multi-drive bus in one pass.
+the response timeout ended in `REQUEST_DEADLINE` the same way. Later
+[discovery](../ess_discovery.md) added opt-in `past-silent` for one tuple
+with bounded settlement. Default discovery still stops on silence.
 
 ## Evidence
 

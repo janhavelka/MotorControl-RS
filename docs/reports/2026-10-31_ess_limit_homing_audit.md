@@ -11,8 +11,7 @@ No core or application execution defect was found. Original physical PDF
 pages 32,33,50,51 independently confirm negative limit plus internal Z
 for method 1, positive limit plus internal Z for 2, and negative limit
 without Z for 17. Both initial branches and release/final approach agree with
-the maintained rows. Method18 remains unresolved; no mirrored behavior is
-inferred. Original references were preserved.
+the maintained rows. Method 18 was deferred pending [its own experiment](2026-12-01_standalone_05_homing.md). Original references were preserved.
 
 One host evidence-validation defect was reproduced: changing only the method
 in an actual emitted method 1 result to JSON `true` or `1.0` passed validation
@@ -33,8 +32,8 @@ Reviewed independent literal method words/frames, all six initial branches,
 mapping/wiring/polarity, logical-level and generation freshness, exact request
 qualification, required index for 1/2 and no index requirement for 17. Real
 qualification installation, public submission and console parsing exercise the shared production path on
-both frontends. Completion retains fresh RUNNING and HOMED-low/high, stopped
-HOMED/ARRIVED and checked final zero. Malformed polls, unexpected inputs, faults,
+both frontends. This build required fresh RUNNING, HOMED-low/high, stopped
+HOMED/ARRIVED and checked final zero. HW-11 later removed the ARRIVED check. Malformed polls, unexpected inputs, faults,
 stale/missing status, bounded exhaustion, failed zero, lost setup/trigger ACK,
 stop/cancel and late-result/no-replay guards remain covered.
 

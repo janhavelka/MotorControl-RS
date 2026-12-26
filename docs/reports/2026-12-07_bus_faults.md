@@ -18,11 +18,11 @@ the `build/bench/2026-12-07_wb18_*` run folders (not committed).
   fixture.
 - Supply: the manual gives 24/36/48 V (minimum/typical/maximum). The bench runs
   at 24 V, the minimum. No undervoltage alarm (ALM three blinks) was seen.
-  Heavy motion at 24 V has no margin; nothing today pointed to the supply.
+  No supply waveform was recorded under load.
 - Termination: the manual puts the 120 Ω terminator (SW1) at the master and
   the last slave. The bench has only the controller's terminator and no bias.
-  Idle and same-speed traffic stayed clean (below), so this did not cause the
-  faults. It stays an open electrical point.
+  Idle and same-speed traffic stayed clean in these trials. The electrical
+  contribution of termination and bias was not isolated.
 
 ## Phase A: a 38400 frame on a 115200 bus
 
@@ -40,38 +40,38 @@ and after.
 | Idle 3 s at 38400, then at 115200 | 0 | 0 bytes, 0 RX errors |
 | A9: probes 1, 2, 4 at 115200 | 3 | 3 clean replies, starting +457..477 µs |
 
-Drives at 115200 react to a 38400 frame: some transmit, and the host reads
-their 115200 bytes as garbage at 38400. The `E2` at about +0.5 ms is the same
-byte seen on 5 December, and it appeared here with every drive at 115200. It is a
-reaction of an off-speed drive, not drive 2's 38400 reply.
+The host saw `E2` at about +0.5 ms, as on 5 December. None of the drives
+was configured for 38400 in Phase A. This byte alone cannot identify
+a responder or establish a valid 38400 reply.
 
-## Cause of the 5 December faults
+## Evidence on the 5 December faults
 
-The bus held two speeds at once: drive 2 at its saved 38400, drives 1 and 4
-at 115200. On such a bus each frame is garbage to the drives at the other
-speed, and they sometimes transmit. That explains:
+On 5 December drive 2 used 38400 and drives 1 and 4 used 115200.
+The repeated `E2` during mismatched probes and the absence of further
+drive 1 RX errors after returning drive 2 to 115200 support a link
+to mixed rates. The captures do not identify which device transmitted
+or establish the mechanism of the RX errors.
 
-- the `E2` at +0.5 ms during ordinary probes of drive 2 at 38400 (drive 1
-  or 4 reacting);
-- the RX errors in drive 1 config reads at 115200 while drive 2 sat at 38400
-  (drive 2 reacting), and none after its route back.
-
-The ten-minute stream of validly framed bytes with no host TX fits two
-off-speed drives triggering each other. This is not proven: its bytes and
-source were not captured, and it was not repeated today.
+The ten-minute stream with no host TX did not recur here. Its bytes
+and source were not captured. The [5 December record](2026-12-05_owner_session_2.md#unresolved-bus-faults)
+reports three RX errors in four drive 1 configuration reads before
+the return to 115200. The short clean controls in Phase A cannot
+explain the long stream or exclude an intermittent fault on the
+original mixed-rate bus.
 
 A second, separate mechanism: drive 2's correct 38400 replies start
 1.28-1.30 ms after TX end, inside the fixed 1750 µs t3.5. The host then
 refused every 38400 reply as `EARLY_REPLY`.
 
-No evidence of a wiring, termination or supply fault: idle listening at both
-speeds was silent, and same-speed traffic before and after was clean.
+The idle samples and same-speed controls passed. They cannot exclude
+intermittent electrical faults.
 
 ## Fix: the 38400 first-reply rule (D17)
 
 ESS 8N1 at 38400 now uses a first-reply gap of 35 bit periods rounded up
 (912 µs), as 304 µs at 115200. Admission and final frame closure keep the
-1750 µs t3.5. Other tuples and the Lichuan profiles keep t3.5. Native tests
+1750 µs t3.5. This was the D17 policy. [D20](2026-12-09_owner_session_3.md) later
+extended the ESS 115200 exception to the other reviewed formats. Native tests
 cover a 1.29 ms reply (accepted) and a 0.5 ms reply (`EARLY_REPLY`).
 
 ## All three drives at 38400 (image R)
@@ -136,7 +136,7 @@ controller's USB cable at the board (U1).
 | Case | Recorded | Offline verdict | Notes |
 | --- | --- | --- | --- |
 | L2 (first try) | NOT RUN | - | The pull came too late. The owner was told that motion starts after 30-60 s; it starts about 3-5 s after launch |
-| L2b velocity 60 rpm, trunk out | sent PASS, drive-reported FAIL | PASS | The run's end stop failed with the loss, so it was sent once. Drive 4 kept turning while the link was out (D11). After the return: one fast stop observed, standstill, JOG restored. Link silent 1.8-4.8 s. The recorded FAIL came from a bracket bug (`7bcc10f`) |
+| L2b velocity 60 rpm, trunk out | sent PASS, drive-reported FAIL | PASS | The run's end stop failed with the loss, so it was sent once. Drive 4 feedback on return supported continued motion (D11). No speed measurement was available over the broken link. After the return: one fast stop observed, standstill, JOG restored. Link silent 1.8-4.8 s. The recorded FAIL came from a bracket bug (`7bcc10f`) |
 | L4 group +20000, trunk out | PASS | - | Each member completed alone |
 | U1 drive 4 +20000, USB out | FAIL (harness) | PASS | No controller restart (clock continuous); result 668 succeeded/observed, 42 polls; drive 4 at 39555 + 20000, stopped, no alarm. The harness failed on the move's terminal line (below, `1bc6f39`) |
 | L1, L3, 16 F4 | NOT RUN | - | Need an RS485 break at one drive only; the drive's plug also carries its power |
@@ -159,8 +159,9 @@ cycles; the baud soaks used twelve saves and four power cycles.
 
 ## Open
 
-- Runs longer than 10 minutes at any rate, and the 8E1, 8O1 and 8N2 formats:
-  not measured.
+- The ten-minute trials establish no longer endurance. At 115200,
+  [8E1](2026-12-09_owner_session_3.md) and [8O1 and 8N2](2026-12-10_owner_session_4.md)
+  passed later fixture checks. Other rates need separate evidence.
 - The ten-minute stream: cause unproven (capture missing). It was not seen on
   a single-speed bus today.
 - Termination and bias against the manual's recommendation (no instrument).

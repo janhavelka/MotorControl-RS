@@ -3,9 +3,9 @@
 This archive preserves completed delivery instructions, superseded plans and
 dated implementation or bench evidence. It is not a list of work to execute or
 a current command reference. Use the [documentation index](../README.md),
-[backlog](../backlog.md) and [release scope](../releases/1.2.0.md) for current
-behavior and remaining work. [Current evidence and open investigations](../reports/README.md)
-remain separately indexed.
+[findings and qualification backlog](../backlog.md) and [release scope](../releases/1.2.0.md)
+for current behavior and remaining work. The [reports by date](../reports/README.md)
+index the other retained trials.
 
 ## Archived instructions
 
@@ -94,8 +94,9 @@ clones. Current source navigation lives in the [source map](../source_map.md).
 - The maintained [operation ledger](../reference/ess_rs_operations.json) points
   to the relocated evidence. Its implementation and qualification dispositions
   remain separate. Archiving an evidence file does not remove its obligation.
-  Numeric `gaps[].owner` values such as `09/11` identify the archived ESS
-  delivery prompts, not the completed maintainability sequence.
+  The [stage 01 crosswalk](../reports/2026-12-20_ess_01.md)
+  reassigned the four remaining gap IDs to the [ESS driver plan](../prompts/ess_driver/README.md).
+  Read older numeric owners in the context of their original prompt set.
 
 Original vendor references and their manifests remain in their existing
 locations. The unpublished candidate artifacts are historical snapshots, not

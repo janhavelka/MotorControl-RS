@@ -68,7 +68,7 @@ Inspect `Homing.cpp`, `InputStart.cpp`, `InputStartApp.h`, `ProbeApp.h`,
 
 Use `switch` with the measured speed and travel budget from wired 12.
 Choose H0, H8/H9 offset examples and `outputs` O7h as relevant. Compare
-H7 (serial stop, method 24) with [wired 07 S4](../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md#L285-L297)
+H7 (serial stop, method 24) with [wired 07 S4](../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md#deviations-and-dispositions)
 (`stop-inputs`, function 5, methods 33/34). In S4 the harness read saw
 the pulse and revoked qualification. It did not test a missed pulse.
 For any admitted input start record all peers, the actual edge and renewed

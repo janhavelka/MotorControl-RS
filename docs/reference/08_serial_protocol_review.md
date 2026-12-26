@@ -137,9 +137,9 @@ and [local revision W snapshot](../vendor/contrasts/Applied_Motion_Host_Command_
    operations and preserve the difference between presence and identity. Do not
    scan unknown registers or send cross-protocol guesses on a live mixed bus.
 
-Future cross-profile tests should cover the behaviors above when those
-profiles are implemented. The current block should test real ESS behavior;
-unused speculative codecs and placeholder tests add maintenance cost.
+The [private RTU helpers](../../src/rtu/Frame.h) now serve ESS, LC57BK and
+TL57. Each profile still checks its own windows and operations. The five
+contrasting families above remain outside this implementation.
 
 ## Evidence quality and reproduction
 

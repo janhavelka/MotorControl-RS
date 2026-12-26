@@ -11,7 +11,21 @@ operation ledger JSON. No code changed, no image was built or flashed, and no
 serial port was opened. Every bench result below comes from the linked dated
 report and applies only to its recorded image, drive and fixture.
 
-State words in the evidence table:
+## Changes after this snapshot
+
+The table and its 75 dispositions are dated **10 December**. Keep the
+original failures when comparing later work. Use the [backlog](../backlog.md)
+for current decisions.
+
+| Area | Later evidence |
+| --- | --- |
+| R-13 and maintenance | [Named home refusals](2026-12-11_r13_home_refusals.md) replaced the diagnostic discrepancies. See the [period B–D review](2026-12-11_period_bcd_complexity_review.md) for the remaining deferrals. |
+| Q09 and the soak harness | [Exception examples](2026-12-14_d21_named_refusals_bench.md), [group settling](2026-12-14_group_stop_settling.md) and [host write delays](2026-12-14_soak_host_stall.md) received separate checks. The older HW-12 USB stall remains unattributed. |
+| Q05–Q07, K-01 and HW-09 | [Camera observations](2026-12-15_camera_campaign.md) and [day two](2026-12-16_camera_campaign_2.md) cover selected free-shaft movements. [Velocity acceleration](2026-12-16_acceleration_ramp_bench.md) is available with the required fact. Exact matching for missed RUNNING is unchanged. |
+| H-02, C8 and HW-15 | [O7h and E1S](2026-12-15_existing_bench_leftovers.md) measured the output pulse and sampled start delays. [Stage 03](2026-12-21_ess_03.md) added drive 4 starts with the default wait. [Stage 04](2026-12-26_ess_04.md) leaves serial renewal open. |
+| Stage 19 | [1.1.0](2026-12-11_release_1.1.0.md) and [1.2.0](2026-12-16_release_1.2.0.md) have separate release records. The latest bench restriction is the [stage 05 recovery gate](2026-12-26_ess_05.md#recovery-gate). |
+
+## Evidence terms
 
 - **Implemented:** production code in the library or the standalone
   application, reachable through the ordinary API (and the console where one
@@ -127,7 +141,7 @@ Report links are relative to this folder.
 | Q07 travel, origins, mechanism | Unresolved (blocked) | [08 disposition](2026-12-10_standalone_08_disposition.md); host-driven switch homing ([wired bench 12](2026-11-19_wired_bench_12_switch_homing.md)) | The actual mechanism, real switches and an instrument; RodTester tests stay in FieldCore |
 | Q08 electrical transport timing | Unresolved | [Runner contract](../runner.md); software timing only in [stage 09](2026-12-10_standalone_09_exception_examples.md) | Logic analyzer; a decision on the capture CPU budget |
 | Q09 exception and FC10 frames | Implemented, tested, physically observed (software timing); unresolved (electrical) | `buildExceptionRead`/`parseExceptionRead`, `read exception 3\|5\|6`; `exception_read_app_test`, `codec_test`; code 05 for `0x0020/32` on drives 1, 2 and 4; `0x001C/1` and `0x0027/1` answer normally on `0x0029` ([stage 09](2026-12-10_standalone_09_exception_examples.md)); FC10 windows run in ordinary routes | Analyzer for frame timing of the exception reply and the FC10 windows |
-| Q10 F9/E5, tuples, responders | Unresolved | 7 December mixed-speed cause ([bus faults](2026-12-07_bus_faults.md)); S3 foreign-tuple sweeps stopped on first faults ([owner session 4](2026-12-10_owner_session_4.md)); drive 4 no watchdog within 60 s ([wired bench 18](2026-11-20_wired_bench_18_link_loss_and_host_faults.md)) | An analyzer or an RX capture that keeps errored bytes and the UART error bitmap; a duplicate-responder fixture. Stage 09 item 4 needs no analyzer to start |
+| Q10 F9/E5, tuples, responders | Unresolved | 7 December mixed-rate observations ([bus faults](2026-12-07_bus_faults.md)); S3 foreign-tuple sweeps stopped on first faults ([owner session 4](2026-12-10_owner_session_4.md)); drive 4 reported RUNNING after 60.7 s of silence ([wired bench 18](2026-11-20_wired_bench_18_link_loss_and_host_faults.md)) | An analyzer or an RX capture that keeps errored bytes and the UART error bitmap; a duplicate-responder fixture. Stage 09 item 4 needs no analyzer to start |
 | Q11 faults, restart, persistence | Implemented, tested, physically qualified (named cases); unresolved (rest) | L2, L4, U1 ([bus faults](2026-12-07_bus_faults.md)); saves and restart survival ([owner session](2026-12-04_owner_session.md), [2](2026-12-05_owner_session_2.md)); communication changes (owner sessions [3](2026-12-09_owner_session_3.md), [4](2026-12-10_owner_session_4.md)); [wired bench 18](2026-11-20_wired_bench_18_link_loss_and_host_faults.md) | Factory restore stays refused until the restricted recommissioning (item 6) is implemented. `0x0018` persistence and `0x0050` after a restart need an experiment route (new decision). P4b/P4c drive reaction is not observed. L1, L3 and F4 need separate power and RS485 plugs |
 | Q12 overnight and USB stall | Tested, physically qualified (soaks); unresolved (cause) | 8 h soak, 4,269 cases ([16 November](2026-11-16_unattended_bench_tests.md)); K1 8.53 h ([wired bench 20](2026-11-26_wired_bench_20_soak_regression_closeout.md)); 4 h plus 30 min with no stall ([wired bench 18](2026-11-20_wired_bench_18_link_loss_and_host_faults.md)) | A recurrence of HW-12 with the stall capture. The earlier stalls stay unattributed |
 | Q13 incoming USB saturation | Unresolved | Wired bench 18 Q1: 5 lines neither answered nor counted during a move; a `stop fast` among them dispatched | A USB RX overflow count; the pinned SDK exposes none |
@@ -140,11 +154,11 @@ Report links are relative to this folder.
 | A-08 qualification routes | Implemented, tested, physically qualified | 15 host-only routes; `qualification_routes_app_test`; velocity and position-clear routes on drives 1, 2 and 4 ([16 November](2026-11-16_hil_regression.md)) | None |
 | A-09 start-speed relation | Implemented, tested, physically qualified | `installPositionStartSpeedRelation`; `startSpeedRelationRestoresMoves`; [2 November](2026-11-02_standalone_14_bench_regression.md) | None. Boot keeps the raw-word policy and a profile restore revokes the relation (documented). Scaling: N04 |
 | A-10 bench constants | Implemented | Stage 17 block 5: `ACTION_POLL_US`, `SETTINGS_UPDATE_US`, refused-bit masks with `static_assert` | None |
-| H-02 home completion assumptions | Implemented, tested, physically qualified (tested methods); unresolved (named cases) | [Stage 05 H-02 recheck](2026-12-01_standalone_05_homing.md) | The input level for a home input (partial), the X0 and X3 power-up functions, and `home 35` completion from a homed state (HOMED clears for about 13 ms; polling cannot see it). Physical switches |
+| H-02 home completion assumptions | Implemented, tested, physically qualified (tested methods); unresolved (named cases) | [Stage 05 H-02 recheck](2026-12-01_standalone_05_homing.md) | The input level for a home input (partial), the X0 and X3 power-up functions, and `home 35` completion from a homed state ([O7h on 15 December](2026-12-15_existing_bench_leftovers.md) measured about 13 ms on Y0, serial duration unknown). Physical switches |
 | H-04 method 18 captions | Implemented, tested, physically qualified (host-driven switches) | Positive limit, function 2, no index ([stage 05](2026-12-01_standalone_05_homing.md) H11) | None on `0x0029` |
 | K-01 endpoint tolerance | Implemented (exact matching), tested; unresolved | `positionMismatch`; `testRunningCompletionReportsEndpointMismatch`; [08 disposition](2026-12-10_standalone_08_disposition.md) | Independent shaft instrument (stage 08 BLOCKED) |
 | K-04 target range | Implemented, tested | `targetInRange`/`targetBitsInRange` (`Position.cpp`); [target range](../ess_position.md#target-range) | None. The symmetric bound is a conservative reading of the malformed p70 row; a change needs a vendor answer |
-| V-01 power-up input functions | Physically qualified (X1, X2); unresolved (X0, X3) | Wired bench 11 L1/L3; [owner session 3](2026-12-09_owner_session_3.md): X1 stopped moves after a power cycle with no I/O write | X0 and X3 power-up functions not observed |
+| V-01 power-up input functions | X1 observed on drives 1, 2 and 4 and X2 on drive 4. X0 and X3 unresolved | Wired bench 11 L1/L3; [owner session 3](2026-12-09_owner_session_3.md): X1 stopped moves after a power cycle with no I/O write | X0 and X3 power-up functions not observed |
 | R-08 profile target refusal | Implemented, tested | `target_range` named before TX for candidate and restore ([stage 02](2026-11-15_standalone_02_profile_staging.md)); raw words stay readable | None |
 | R-13 home diagnostics | Tested (pinned); deferred | `homeInstallRowsWithoutNamedReads` in `qualification_routes_app_test` pins five differences ([stage 17](2026-12-10_standalone_17_application_cleanup.md)) | A fix changes console diagnostics and needs its own decision (backlog) |
 | R-14 stack measurement | Tested, physically measured; deferred | Group report 1,108/1,220 bytes; image Q 8,452 bytes of 16 KiB free after a soak smoke and PV3n | Large console frames (`reportTraffic` 1,264 bytes and others) and the changed worst-case pressure paths are not measured; a 12 KiB stack stays deferred (backlog) |
@@ -153,7 +167,7 @@ Report links are relative to this folder.
 | R-18 retained results | Implemented (documented bounded storage) | Correlated results need an explicit release; harness scripts release each result | None |
 | C2 home budget | As A-04 | As A-04 | As A-04 |
 | C7 exact-zero home guard | Implemented, tested, physically qualified | Methods 33/34/35 ([2 November](2026-11-02_standalone_14_bench_regression.md)); auxiliary 7 10/10 ([wired bench 12](2026-11-19_wired_bench_12_switch_homing.md)) | None. No tolerance is qualified, and none is inferred by analogy |
-| C8 HOMED observation | Implemented, tested, physically qualified; unresolved (homed-state repeat) | HW-11 fix; [stage 05](2026-12-01_standalone_05_homing.md) | `home 35` completion from a homed state: needs faster sampling or an output witness (backlog row) |
+| C8 HOMED observation | Implemented, tested, physically qualified; unresolved (homed-state repeat) | HW-11 fix; [stage 05](2026-12-01_standalone_05_homing.md) | `home 35` completion from a homed state: the later [15 December output pulse](2026-12-15_existing_bench_leftovers.md) cannot establish serial renewal |
 | C12 internal-only callbacks | Implemented, tested, physically qualified (G2); deferred (console callers) | [Stage 18](2026-12-09_standalone_18_application_api.md) exports; G2 on image U | Deferred: console `move`, `home`, `position interrupt` and `motion-profile stage` still call the internal admissions (new backlog row) |
 | C13 input facts | Implemented, tested, physically qualified | `driverInputsQualified` removed in `469791c`; per-terminal I/O facts and connected-terminal setters ([wired bench 03](2026-11-18_wired_bench_03_connected_setters.md) S01-S13) | None |
 | C13 timing fields | Implemented (compatibility field kept by design) | `ProbeApp.cpp` publishes `timingQualified = false`; `TIMING_UNQUALIFIED` stays reserved; protocol 3 unchanged in [stage 17](2026-12-10_standalone_17_application_cleanup.md) | None. The field does not show qualified wire timing; removing it changes protocol 3 and needs a separate contract decision |
@@ -195,7 +209,7 @@ Counts (a row can carry several states):
 - Deferred, with a backlog row (7): R-13, R-14, C12 (console callers), M-05,
   M-06, M-08 and M-12.
 - The bench regression row is physically qualified for each recorded image.
-  The regression on the release commit is stage 19 work.
+  See the stage 19 verification above for the release regression.
 
 Historical results that stay as recorded: the record 1 shared-start FAIL, the
 P3 FAIL at order 1 (wired bench 10), the HW-01 failure, the C2 38400 FAIL
@@ -236,9 +250,8 @@ and every failed aggregate in the wired bench set.
     archived, with HW-01 in its own row; the backlog now says the same.
   - The stage 18 handoff to 17 (console calls to the exports) was tracked
     nowhere. It is now a backlog row.
-  - The stage 09 open items (bench tools and traffic decoder do not know
-    `read-exception`) were only in the report. They are now a backlog row
-    owned by stage 09.
+  - The stage 09 bench tools lacked `read-exception` at this checkpoint.
+    The backlog records the subsequent host and decoder work.
 - Roadmap: block 2 said G2 "waits" and block 3 linked the 17 prompt as
   pending. Both are done (10 December).
 - Prompt index: the standalone row named 18 as "ready now" and the wired bench
@@ -252,45 +265,27 @@ and every failed aggregate in the wired bench set.
 
 Noted, not changed:
 
-- The audit map's "Current routing" paragraph and the N06/N09 rows name owners
+- At closeout the audit map's "Current routing" paragraph and N06/N09 rows named owners
   from before the 8 December archive (standalone 03 and 06, "prompt 17"). The
-  map is a dated record and the backlog is the current owner, so the map was
-  left as written.
+  map was left as written during closeout. Its subsequent annotations
+  distinguish the later assignments.
 - `58c9046` changed one catalogue description string in the generated
   `src/profiles/ess_rs/Registers.cpp`. The generator check passes, and
   exact-commit CI passed on `58c9046` (run 48593911385) and `0eafc67` (run
   48594127771), all four jobs.
-- Gap owners in `ess_rs_operations.json` are two-digit prompt numbers without a
-  set name. That is the checker's format, so the numbers are ambiguous between
-  sets.
+- Gap owners in `ess_rs_operations.json` were ambiguous between sets.
+  The [20 December inventory](2026-12-20_ess_01.md) maps the four IDs
+  to the current ESS driver assignments.
 
-## What remains before the next release
+## Release follow-up
 
-1. The owner's release instruction (stage 19 entry gate). Without it, stage 19
-   stops after block 4 and leaves the tree untagged. `v1.0.0` stays where it is.
-2. Stage 19 blocks 1-5:
-   - compare the public API with `v1.0.0` (additions point to 1.1.0);
-   - set the version;
-   - write a scope record that keeps implementation and hardware evidence
-     separate;
-   - run full verification and exact-commit CI on all four jobs;
-   - flash the release commit and run the short regression, M2 and
-     `baseline-compare`.
-3. The scope record must state these limits:
-   - the four named gaps;
-   - signed stored PT targets as measured on `0x0029`, with `absolute` refused;
-   - order 1 refused;
-   - the record 1 shared-start FAIL;
-   - the Lichuan profiles as software only;
-   - real switches, loads, electrical timing, calibrated shaft measurement and
-     S2 as not qualified;
-   - the open drive defects HW-01, Q04, Q05 and HW-14.
-4. These items do not block a release, but the owner may want them first:
-   - stage 09 items 4 and 5 (no analyzer needed);
-   - the minor backlog rows added here;
-   - the period B-D complexity reviews.
-5. After the release, updating the FieldCore pin is consumer work in
-   FieldCore-node.
+Stage 19 was awaiting the owner's version and release decision on
+10 December. The [compatibility review](2026-12-10_release_compatibility.md#resolution-11-december-2026)
+records the decision and the two interface repairs. The
+[1.1.0 scope](../releases/1.1.0.md) and [release verification](2026-12-11_release_1.1.0.md)
+record the release, its bench checks and exclusions. Later evidence
+does not extend the qualification of that tag. FieldCore pin updates
+belong to the consumer.
 
 ## Checks
 

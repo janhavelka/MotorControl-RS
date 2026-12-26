@@ -69,34 +69,16 @@ prepares bounded requests and consumes supplied events; it performs no I/O.
 
 ## Tested limits and open work
 
-The current default position policy is at most 2,000 rpm and 50,000 command
-increments/s, with each native ramp time in 100..2,000 ms. The rate ceiling
-avoids a [stop normal defect](reports/2026-11-04_stop_normal_rate_ceiling.md). It follows testing
-on one free-shaft ESS23-RS20, raw firmware `0x0029`; it is not a universal motor
-rating or a guarantee of absolute reliability.
+Start with the **[findings and qualification backlog](backlog.md)**.
+It collects the [bench hold](backlog.md#drive-4-and-the-bench),
+[reproduced software defects](backlog.md#reproduced-software-defects),
+[ESS gaps](backlog.md#native-ess-coverage), [image results](backlog.md#coverage-by-release-image)
+and [release archive comparisons](backlog.md#release-archive-checks).
 
-- [Wired bench 20 closeout](reports/2026-11-26_wired_bench_20_soak_regression_closeout.md): 8.53 h soak, 2,132 cases and the coverage matrix of wired bench 01-20.
-- Owner sessions on [4 December](reports/2026-12-04_owner_session.md), [5 December](reports/2026-12-05_owner_session_2.md), [7 December](reports/2026-12-07_bus_faults.md), [9 December](reports/2026-12-09_owner_session_3.md) and [10 December](reports/2026-12-10_owner_session_4.md): saves across power cycles, link-loss pulls, the 38400 and 115200 8E1 first-reply gaps, ten-minute soaks at 115200, 38400, 19200 and 9600 8N1, drive 2's plug pull (P0), V-01, the 115200 8E1, 8O1 and 8N2 formats and drive 2's custom-address round trip (D1, D2).
-- [Default-limit boundary tests](reports/2026-10-07_position_limits.md): 408 motion/stop cases and rejection checks.
-- [November bench regression](reports/2026-11-02_standalone_14_bench_regression.md): reads, setters, homing 33/34/35 and ACK-only interruption; persistent RUNNING remains open.
-- [Evidence and qualification corrections](reports/2026-11-15_standalone_16_evidence_qualification.md): software verified on GCC, Clang, Arduino and ESP-IDF; new hardware checks remain open.
-- [Independent standalone 15/16 audit](reports/2026-11-15_standalone_15_16_audit.md): follow-up result retention and host evidence corrections.
-- [Current stop ceiling](reports/2026-11-04_stop_normal_rate_ceiling.md): 190 stops at the new limit, with no failure in that test.
-- [Four-hour rate experiment](reports/2026-10-07_rate_boundary.md): tested envelope and retained failures outside it.
-- [High-subdivision source review](reference/12_ess_rs_motion_web_review.md): manuals, vendor information and unresolved drive behavior.
-- [Hardware bench](hardware_bench.md): actual wiring, image and fixture limits.
-- [Bench I/O fixture](bench_io.md): relay/MOSFET/input wiring to the drive terminals, wired and checked since 18 November 2026.
-- [ESS completion plan](prompts/ess_driver/README.md) and source reviews for
-  [motion and settings](reference/16_ess_driver_reaudit.md) and
-  [RTU and commissioning](reference/15_ess_transport_reaudit.md).
-- [Roadmap](roadmap.md) and [backlog](backlog.md): implementation and qualification gaps.
-- [Current evidence and open investigations](reports/README.md): operating limits,
-  unresolved failures and their retained artifacts.
-- [Maintainability completion audit](archive/reports/2026-10-12_maintainability_completion.md): all seven bounded stages verified; original prompts and handoffs are archived.
-
-Arduino and native-IDF S3 have recorded functional evidence. S2 consumption is
-compile-only. Electrical timing, calibrated shaft measurements, loaded mechanics
-and external switch/load behavior remain separate qualification work.
+- [Reports by date](reports/README.md) and [archive](archive/README.md) retain the original trials.
+- [Roadmap](roadmap.md) and [ESS completion plan](prompts/ess_driver/README.md) define milestones and assignments.
+- [Hardware bench](hardware_bench.md) and [bench I/O](bench_io.md) describe the last recorded state and wiring.
+- [Drive](reference/16_ess_driver_reaudit.md) and [transport](reference/15_ess_transport_reaudit.md) reviews trace the limits to their sources.
 
 ## Sources and development history
 

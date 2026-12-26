@@ -3,11 +3,11 @@
 ## Interpretation correction, 15 November
 
 The [promptset revalidation](2026-11-15_ess_multi_drive_promptset_audit.md)
-retains NO-GO but narrows several claims in the original record below:
+retains NO-GO. The figures below use its corrected interpretation.
 
-- All 75 transactions recorded RX activity or error. This establishes address-0
-  replies and errors consistent with collisions, not the identity of every
-  responder on every trial. Isolated-drive response tests remain pending.
+- All 75 transactions recorded RX activity or error. Eight received frames matched
+  the transmitted bytes. The other results cannot identify the senders
+  or establish collisions. Isolated-drive response tests remain pending.
 - The four misses are per-drive effects among 113 start/stop observations,
   involving drives 1 and 4. They are not 113 transmitted frames.
 - Travel spread of 1-7 increments divided by nominal speed is not a bound on
@@ -20,8 +20,7 @@ retains NO-GO but narrows several claims in the original record below:
   prove a stop effect. The original report correctly keeps that missed stop;
   stage 07 now requires TX-relative deadlines and independent per-drive verdicts.
 
-The original account, aggregates and raw archive below remain historical evidence;
-the stronger responder and skew interpretations are superseded by this correction.
+The original trial files and summary remain in the archive below.
 
 The owner asked for the broadcast tests on the three-drive bench (addresses 1,
 2 and 4). This report covers the fixture route built for them and the D6
@@ -29,30 +28,28 @@ trials. It follows [multi-drive 01](../archive/prompts/ess_multi_drive/01_broadc
 
 ## Result
 
-**NO-GO for multi-drive 03.** Firmware `0x0029` with custom node 0 acts on
-address-0 FC06 frames, and every drive also answers them. On a shared bus the
-answers collide.
+**NO-GO for multi-drive 03.** On the shared bus with custom node 0, all
+75 FC06 windows registered receive activity or an error. Of these, 61
+ended in `RX_ERROR` and 14 in `UNEXPECTED_RX`. In eight windows the
+eight received bytes matched the full FC06 request. For example,
+`00 06 00 21 01 2C D8 5C` started 436 µs after TX end. A separate
+24-byte capture also started at +436 µs. That window ended in
+`RX_ERROR` at +132.623 ms (`92_broadcast_trials`). Overlapping
+replies are plausible. The recordings do not establish the number of
+responders, the electrical fault or the cause of the later bytes.
 
-- **Every one of the 75 broadcast frames was answered.** No silent window
-  stayed silent: 61 ended in a UART framing error (`RX_ERROR`) from overlapping
-  replies, 14 in `UNEXPECTED_RX`. One window held a clean FC06 echo
-  `00 06 00 21 01 2C D8 5C` starting 436 µs after TX end. Another held 24
-  garbage bytes, with the UART error 133 ms after TX end, so the collision can
-  set off further traffic.
-- **The drives apply the frames.**
+- **Effects observed by unicast readback**
 
   | Frame | Drive executions |
   | --- | --- |
   | `0x0021` writes | 72 of 72 applied and read back |
   | Relative starts | 60 of 63 started |
   | Stops while moving | 49 of 50 stopped |
-- **Some starts and stops were missed (cause unresolved).** Drive 1 ignored one
-  start, drive 4 ignored two starts and one `stop fast`. All four misses are in
-  the table above.
-- **When every drive acts, the starts and stops are close together.** With all
-  three drives started by one frame and stopped by another, their travel
-  differed by 1 to 7 increments in 8 of 10 trials. At 2,000 increments/s that
-  is at most 3.5 ms of combined start and stop skew.
+- Drive 1 lacked one expected start, drive 4 two starts and one fast stop.
+  The cause remains unresolved.
+- In eight of ten paired start/stop trials, reported travel differed by
+  1–7 increments across drives. Dividing by nominal speed cannot bound
+  onset or stop skew. The two effects can cancel in total travel.
 
 The library stays unicast-only. A broadcast stop is not a substitute for the
 per-drive stop: it can be missed and is never confirmed.
@@ -87,7 +84,7 @@ per-drive stop: it can be missed and is never confirmed.
 ## Trials
 
 Counts were fixed in advance. Each frame was sent once; none was resent. After
-every answered window the script ran `recover` (host transport only) and read
+every window with RX activity or error the script ran `recover` (host transport only) and read
 every drive back by unicast.
 
 | Part | Frames | Result |
@@ -97,7 +94,7 @@ every drive back by unicast.
 | A, RAM write | 20 × `0x0021`, alternating 301/300 ms | 60 of 60 applied; other profile words unchanged; final value 300 on all three, the staged value |
 | B, relative start (+200) | 11 starts | 30 of 33 drive starts. Misses: drive 1 once (first run), drive 4 twice. Every drive that started moved 199–201 |
 | C, broadcast stop during a unicast move | 10 normal + 10 fast, rotating drives 1, 2, 4 | 20 of 20 stopped within the bound (2.5 s normal, 1.5 s fast); idle drives did not move |
-| D, broadcast start (+5000) then broadcast stop | 5 normal + 5 fast | All three running before the stop in 10 of 10. Stops: 29 of 30. In trial 6 drive 4 ignored `stop fast` and finished its 5,000 increments. In trial 8 drive 2 stopped about 208 increments later than the others |
+| D, broadcast start (+5000) then broadcast stop | 5 normal + 5 fast | All three running before the stop in 10 of 10. Stops: 29 of 30. In trial 6 drive 4 travelled all 5,000 increments. Its last sample was 2.009 s after stop TX. In trial 8 drive 2 travelled 208 increments farther than the others |
 
 No alarm, settings loss or unexpected motion occurred. The prepared unicast
 `stop fast` was sent once: to drive 1 after its missed start in the first B
@@ -109,26 +106,27 @@ ended the host's uncertainty with observed standstill. That stop came after the
 broadcast stop had been confirmed by state reads, so it does not count as a
 fallback.
 
-## Root cause of the first failure
+## Diagnostics after the first failure
 
-The first trial failed with `RX_ERROR` 0.73 ms after TX end, with no stored
+The first trial ended in `RX_ERROR` 773 µs after TX end, with no stored
 byte. It was rerun deliberately with diagnostics (`91_broadcast_diag`):
 
 - **UART counter:** the error was a UART receive error (`rx_errors` 1), not a
   timeout.
-- **Control:** three probes to the absent address 3 leave the bus undriven for
-  the 200 ms response timeout. All three ended `NO_RESPONSE` with no UART error,
-  so an idle bus without bias stays quiet.
+- **Control.** Three probes to absent address 3 ended in `NO_RESPONSE`
+  with no UART error over their 200 ms timeouts. They do not exclude
+  intermittent idle noise.
 - **Drive readback:** all three drives had applied the failed frame (301).
 - **Repeats:** three repeats (300, 301, 300) ended in two UART errors (810 and
   834 µs after TX end) and one clean FC06 echo from address 0.
 
-The drives answer address 0. A unicast reply on this bus starts about 0.4 to
-0.6 ms after TX end, which matches the error times.
+The recorded echo started within the 0.4–0.6 ms range seen for
+unicast responses. The error times above are window endings.
+They give no start timestamp for bytes that were never retained.
 
 ## Open points
 
-- **The four missed frames are unresolved.** The competing causes are:
+- **The four missing effects remain unresolved.** The competing causes are:
   - reply collisions and the traffic that follows them;
   - the missing fail-safe bias;
   - drive-internal handling.
@@ -145,7 +143,7 @@ The drives answer address 0. A unicast reply on this bus starts about 0.4 to
 ## Not run
 
 - FC10 broadcast and any frame other than the five listed.
-- Windows shorter than 200 ms.
+- Configured windows shorter than 200 ms. An RX error could end a window early.
 - Broadcast with fail-safe bias fitted.
 - Electrical or independent shaft measurement.
 

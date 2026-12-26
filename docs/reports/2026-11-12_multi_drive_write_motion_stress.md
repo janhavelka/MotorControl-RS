@@ -10,18 +10,17 @@ save, factory restore or communication-setting write was sent.
 - **All three drives pass the functional set.** Enable/release, absolute and
   relative moves with profile restore, `stop normal` and `stop fast` mid-move
   passed on drives 1, 2 and 4. The two settings write tests passed on drive 1.
-- **Settings writes on drives 2 and 4 are refused before TX.** The firmware
-  qualifies the tuning and control setters only for node 1, the user-confirmed
-  ESS23-RS20 (`ProbeApp.cpp`, `exactModelQualified = address == 1 && ...`).
-  The two new drives report the same model and firmware words, but their model
-  is not confirmed. This is the intended gate, not a fault.
+- **Settings writes were refused before TX on drives 2 and 4.** This image
+  restricted the setters to node 1. After model confirmation the
+  [next image](2026-11-13_multi_drive_settings_and_soak.md) checked identity
+  separately for each drive and passed both settings tests on all three.
 - **One hour of multi-drive stress passed.** 521 randomized finite cases spread
   over the three drives, 1,090 reads of the idle drives while another moved,
   0 anomalies.
 - **Finding: post-stop settling.** After a stop, mainly `stop fast`, firmware
-  `0x0029` can change its reported position by one increment (four encoder
-  counts, about 0.36°) for up to about 1.5 s. Another drive's motion does not
-  cause it.
+  `0x0029` reported one-increment position changes (nominally 0.36°)
+  even with the other drives idle. A ten-second sampling gap in one case
+  prevents deriving a 1.5 s upper bound.
 - **30 minutes of the extended mix passed.** 264 cases, including moves up to
   2,000 rpm, 8 controller resets and 7 position clears, with 460 idle-drive
   reads and 0 anomalies.
@@ -119,7 +118,7 @@ zero-speed read, 70,429 at the next read 10 s later. Drive 2 showed no running,
 speed or alarm. Earlier in the run drive 2 also changed by one increment
 1.4 s after its own stop, while no other drive moved.
 
-The diagnostic separated the two possible causes. Each of six trials stopped
+The diagnostic tested whether other traffic or motion was necessary. Each of six trials stopped
 drive 2 mid-move and polled it alone for 15 s, then moved drive 4 three times
 while polling drive 2. A seventh trial used a completed move instead of a stop.
 
@@ -129,9 +128,9 @@ while polling drive 2. A seventh trial used a completed move instead of a stop.
 | `stop normal` | 3 | 0 | 0 |
 | Completed move | 1 | 0 | 0 |
 
-Over 21 moves of drive 4, drive 2 never changed. The cause is the drive's own
-settling after a stop. The in-position bit stays 0 after a mid-move stop,
-because the commanded target was not reached; that is expected.
+Drive 2 showed no sampled change during 21 moves of drive 4. The observations
+are consistent with post-stop settling. They do not establish its mechanism,
+exclude other influences or measure independent shaft position.
 
 ## Two test-script errors
 
@@ -143,14 +142,11 @@ because the commanded target was not reached; that is expected.
 - A functional script reused an evidence file name; the tool refused before
   opening the port.
 
-## Not run
+## Outside this run
 
-- Broadcast (multi-drive 01). The bus fix is not in place: there is still no
-  fail-safe bias.
-- Settings writes on drives 2 and 4: they need the owner to confirm the model
-  and a firmware change that qualifies those addresses.
-- Simultaneous motion of several drives. The standalone application moves one
-  selected drive at a time; the drive group is [multi-drive 02](../archive/prompts/ess_multi_drive/02_drive_group.md).
+- [Broadcast](2026-11-13_multi_drive_01_broadcast_acceptance.md), settings on
+  2 and 4 and [group motion](2026-11-13_multi_drive_02_drive_group.md)
+  were tested in separate sessions.
 - Velocity, loaded mechanics, external I/O, independent shaft or electrical
   measurement, and runs longer than one hour.
 

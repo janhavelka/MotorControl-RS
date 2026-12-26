@@ -40,16 +40,16 @@ The PDF reviewer freshly rendered original physical pages 8, 16, 18–20, 22,
 29–30, 70, 73, 75–76. The root independently checked pages 30 and 73. Original
 PDF SHA-256 remains `0ca2d7f6b69404ead3ba9af982076c54f86eb16b1c24ba237f344aac079b81eb`.
 The homing offset is absent from page 30's configurable-order list; page 20's
-zero-valued example cannot disambiguate its order. No source supports expanding
-beyond `0x0024/2`, `0x0021/5`, `0x001D/3`, `0x0031/6`. The current unavailable
-typed writes and per-pair proof gaps are therefore retained. Neither reviewer
-found another confirmed in-scope defect.
+zero-valued example cannot disambiguate its order. The reviewed pages alone
+did not justify expanding beyond `0x0024/2`, `0x0021/5`, `0x001D/3` and
+`0x0031/6`. Neither reviewer found another confirmed in-scope defect.
 
 Actual FieldCore source was reinspected read-only at
-`7c356aff59132ab7ab7be6e3ec26a599ede6b99e`. Its owner still has eight-byte TX
-storage and its task strips a matching request prefix. Those integration
-differences remain relevant to FC10 capacity and FC06 source attribution;
-no framework types or sensor replay policy were imported.
+`7c356aff59132ab7ab7be6e3ec26a599ede6b99e`. That owner had eight-byte TX
+storage and its task stripped a matching request prefix. Those differences
+limited FC10 capacity and FC06 source attribution at that revision. The
+[later owner](../../fieldcore_handoff.md) has 21 TX bytes and explicit echo
+handling. No framework types or sensor replay policy were imported.
 
 ## Final verification and bench disposition
 
@@ -83,8 +83,7 @@ Internal free/min/largest bytes 336656/331496/278516; PSRAM 8291884/8291884/8257
 owner/worker stack headroom 3476/3268 bytes. These are cumulative observations
 on the existing image, not a fresh load qualification.
 
-Physical pair writes/readback/restore remain **NOT RUN**: independent TX/RX/DE
-and FC06 echo-source evidence, field interpretation and stopped-state/external
-input prerequisites are missing. Software audit is complete; no physical family
-pass is implied. Prompt 13 may proceed only when dispatched, retaining all
-[per-pair restrictions](../../ess_pair_writes.md).
+Physical pair writes, readback and restoration were **NOT RUN** here.
+The [measured pair policy](../../ess_pair_writes.md) records the later
+order-0 limit and stored PT windows. The offset uses the containing
+homing write. Single-word writes to either half remain refused.

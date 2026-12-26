@@ -50,9 +50,9 @@ integrated fixes. Root verified findings against source and reproductions.
 
 No new source-semantic, optional-I/O, implicit setting/retry, public boundary or
 unbounded ownership defect remained after independent final re-review.
-FieldCore was reinspected read-only: `Rs485Task` cancellation releases active TX,
-RX processing strips a request-identical prefix, and its current8-byte TX
-capacity cannot hold21-byte staging. This reference continues settling physical
+In the FieldCore snapshot inspected here cancellation released active TX,
+RX stripped a matching prefix and the eight-byte TX buffer could not hold
+21-byte staging. This reference continues settling physical
 TX and preserving checked echo/source uncertainty, with portable supplied events
 and an application-owned axis reservation. No FieldCore source was changed.
 
@@ -98,10 +98,9 @@ lines/drops0/0. Internal free/min/largest336656/331496/278516; PSRAM
 released, owner empty, recoveryfalse, monitoring/load off. No uncertain motor
 write or hardware failure was replayed.
 
-Physical homing/reference/search/return remains **NOT RUN**: electrical/source,
-exact native rate/ramp, active auxiliary7, method/index/mechanics and command
-coordinate correspondence remain unqualified. Switch-dependent edges/return
-remain **UNIMPLEMENTED**, with prompt15 admission/fixture handoff intact.
-Method18 conflict, collision encodings/parameter mappings and nonzero offset
-semantics remain **UNRESOLVED**. No missing switch/load or independent shaft
-observation was fabricated; host origin and device clear remain separate actions.
+Physical homing, search, return and reference establishment were **NOT RUN**
+on this image. [Subsequent method trials](../../reports/2026-12-01_standalone_05_homing.md)
+included method 18 on the positive limit. [Offset trials](../../ess_homing.md#nonzero-home-offset)
+support the order-0 route. See [method dispositions](../../ess_homing_methods.md)
+for the 31 implemented methods and four unresolved collision methods.
+Actual switch and load qualification remains separate.

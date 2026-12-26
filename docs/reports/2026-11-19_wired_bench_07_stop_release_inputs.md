@@ -3,12 +3,11 @@
 [Prompt 07](../archive/prompts/ess_wired_bench/07_stop_release_inputs.md) under
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (bench motion).
 State: **Complete** for the owned work. Every case S1-S9, R1, R2a, R2b, R3,
-G1 and G2 has a verdict. R2a is FAIL: with brake function 5 on Y0 a 200 ms
-release pulse does not stop a move, and diagnostics established the drive
-behavior behind it (deviation 9). The only open restoration item is inherited
-from 06: drive 4's homing words read 35/60/30 in RAM against the baseline
-24/120/60; this prompt left them at its own pre-run values. The four CI jobs
-belong to the lead and were not run here.
+G1 and G2 has a verdict. R2a is FAIL. With Y0 function 5 a 200 ms
+release pulse failed to stop all five moves. The [December repeats](2026-12-21_ess_03.md)
+also failed twice. Drive 4's inherited homing words matched the baseline
+after the power cycle before [11](2026-11-19_wired_bench_11_limits.md).
+The lead owned CI.
 
 ## Objective and scope
 
@@ -304,19 +303,16 @@ Additional measurements:
    window as each field's ending, so `bench_records.py check` reports those
    fields as not restored although the readbacks equal the captured words.
    Harness fix `window_values` with a test; the recorded folders are unchanged.
-9. **R2a FAIL, diagnosed.** With Y0 = 5 a 200 ms release pulse switched the
-   brake output off in 11-12 ms but did not release the motor; the moves ran to
-   their end. Bounded diagnostics: `r2a_diag_long` (R2d, 1500 ms during a
+9. **R2a FAIL.** With Y0 = 5, the recorded brake output transition
+   occurred after 11.5 ms. No RELEASED sample was seen and all five moves
+   completed. Bounded diagnostics: `r2a_diag_long` (R2d, 1500 ms during a
    3000-step move): RELEASED and RUNNING together at 1316 ms, released and
    stopped by 1345 ms, the move ended STOP_INPUT at 1782 steps, brake output
    back 213 ms after the OFF; `r2a_diag_stationary` (R1s, 200 ms, stationary):
-   brake output off, never released, no return. Cause: with output function 5
-   assigned the drive releases the motor only after about 1.3 s of a held
-   release input (R1: 1.19-1.31 s); a shorter pulse leaves the brake output off
-   with the motor enabled until the next enable or completed release. With
-   Y0 = 2 the release acts in about 14 ms (R2b). The register behind the delay
-   is not identified; handed to 16 with the 06 brake report delay. No host
-   change: the move did reach its target and reporting completion is truthful.
+   brake output off with no observed return or RELEASED sample. R1
+   reported RELEASED 1.19-1.31 s after assertion, compared with about
+   14 ms in R2b with Y0 = 2. These samples do not establish a minimum
+   effective pulse, the cause of the delay or physical brake engagement.
 10. The debug copy was off, so no traffic records exist for these runs; every
     interval uses the controller times of the bench views (`aux1`, `on_us`) and
     of each read's own steps.
@@ -401,13 +397,9 @@ All in `build/bench/` (not committed): `2026-11-19_wb07_pdf`, `_explore`,
 
 ## Blockers and next work
 
-- Inherited (06, G3): power-cycle drive 4, then `baseline-compare` to confirm
-  the stored homing words 24/120/60.
-- 12: a home whose own polls miss a short stop input would poll to its
-  deadline (here every home ended through the harness's reads).
-- 16: with output function 5 the release input acts only after about 1.3 s and
-  a shorter pulse leaves the brake output off with the motor enabled; identify
-  the parameter together with the 06 brake report delay and `0x0107`.
+- 12 inherited the case where a home observer misses a short stop input.
+- 16 inherited the function 5 release delay and the question of its
+  relationship to `0x0107`.
 - 09 reuses these assignments for stops of input-started motion; the interlock
   row L3 with a pre-start `io read` is ready for it.
 

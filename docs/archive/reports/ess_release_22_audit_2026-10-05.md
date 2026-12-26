@@ -5,7 +5,7 @@ Prompt22, its execution contract and discovery contract were re-read in full.
 Three fresh parallel reviewers inspected actual production source, caller paths,
 tests and the implementation diff. Root reproduced/verified their findings and
 reviewed the integrated corrections. Only prompt22 and bounded prerequisite
-corrections were executed; prompts23-30 remain unexecuted.
+corrections were in scope.
 
 | Requirement / failure | Actual production API/path | Native/build evidence | Hardware result/artifact | Remaining proof |
 | --- | --- | --- | --- | --- |
@@ -100,11 +100,11 @@ two checked reads; ten-probe CLI stress PASS. These are separate board/console
 counter sessions, not one cumulative counter claim. Ending host1152008N1,
 DE released, owner/results empty, scan released, no recovery/configuration fault.
 
-Physical duplicate responders, alternate motor tuples, exact model mapping,
-undocumented watchdog effects and independent electrical/shaft measurements
-remain unqualified. Historical prompt19 malformed mismatch traffic is still
-unresolved; passing read-only nonresponse tests do not resolve its source.
-No motion, tuning, persistent write, new manufacturer or soak was performed.
+Duplicate responders, alternate motor tuples, watchdog effects and
+independent measurements were outside this audit. Its nonresponse tests
+did not explain the earlier malformed traffic. See the [subsequent
+rate tests](../../reports/2026-12-07_bus_faults.md) for later evidence.
+No motion, tuning, persistent write or soak was performed here.
 
 [Machine-readable evidence](ess_release_22_audit_2026-10-05.json) and
 [raw evidence archive](ess_release_22_audit_2026-10-05_evidence.zip) retain commands,

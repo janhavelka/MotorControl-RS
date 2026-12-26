@@ -142,15 +142,12 @@ enable/release and alarm-clear physical checks remain **NOT RUN** behind that
 gate. Dynamic stopping, motion, travel and winding-current proof were not tested.
 Unsupported custom ramps and device queue guarantees still reject before writes.
 
-Current FieldCore owner/backend/module/CLI were inspected read-only at
-`47f52e5519725ee16a43da576f4ba52d78b50551`. Its sensor retry workflow, equal-TX
-prefix stripping, eight-byte TX capacity and measurement types remain deliberate
-differences requiring a separately authorized motor integration. No FieldCore
-file changed. This core keeps framework-neutral supplied events; the application
-owns transaction scheduling, echo qualification and operation reservations.
+The read-only comparison used FieldCore
+`47f52e5519725ee16a43da576f4ba52d78b50551`. Its eight-byte TX and
+prefix handling were constraints of the sensor path at that revision.
+The [RodTester handoff](../../fieldcore_handoff.md) covers the motor path.
 
-Prompt 09 remains separately dispatched. It receives the existing real action
-and usable software stop path, preserved uncertainty/reservation semantics and
-the unchanged requirement to establish physical stop/timing evidence before a
-live move. Missing equipment permits independent software progress, not a
-physical qualification claim.
+[Prompt 09](ess_release_09_2026-10-04.md) inherited the stop path and
+reservations. The [later regular API change](regular_api_sniff_2026-10-04.md)
+removed the analyzer interlock. Independent electrical qualification
+remains separate from [functional stop evidence](../../reports/2026-12-20_ess_02.md).

@@ -4,9 +4,9 @@ Fresh audit of the complete [original prompt09](../prompts/ess_release/09_first_
 its production code, callers, tests and baseline diff at `47e9575`. The final
 commit is the commit introducing this report. Implementation/software checks and
 the final-image read-only COM13 regression: **PASS**. Physical positive/negative
-moves, independent shaft observations and dynamic-stop latency: **NOT RUN**;
-required electrical/FC06 echo and units/sign/basis/ramp/input qualification remain
-unresolved. The existing gate was preserved. Prompt10 was not started.
+moves, independent shaft observations and dynamic-stop latency were **NOT RUN**
+under the original gates. [Later signed stop evidence](../../reports/2026-12-20_ess_02.md)
+belongs to a different build.
 
 [Structured results](ess_release_09_audit_2026-10-04.json) and the
 [evidence archive](ess_release_09_audit_2026-10-04_evidence.zip) preserve actual

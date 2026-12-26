@@ -94,10 +94,11 @@ the host guard ended every negative trial with `stop fast`.
 
 Switch-method offsets do not need a separate fixture for the encoding. Wired
 bench 12 H9 ran method 20 with offsets ±2000 and auxiliary 0-11 through the same
-`0x0031/6` route at `0x0019` = 0. The offset is applied after the reference,
-independent of the method. Physical switch qualification belongs to Q07.
-Remaining N06 work: order 1 after restart (prompt 17) and the standalone
-`0x0035/2` form (unreviewed).
+`0x0031/6` route at `0x0019` = 0. This supports that combination on
+method 20. Other methods need their own evidence. Physical switch
+qualification belongs to Q07. [Owner session 2](2026-12-05_owner_session_2.md)
+observed the position-word swap after restart. Offset handling at
+order 1 and the standalone `0x0035/2` form remain unqualified.
 
 ## H-02 recheck
 
@@ -105,13 +106,13 @@ Remaining N06 work: order 1 after restart (prompt 17) and the standalone
 | --- | --- | --- |
 | ARRIVED/IN_POSITION not required | HW-11; wired bench 12 and this run completed on HOMED | Kept; regression retained |
 | RUNNING during a moving home | Wired bench 12: every moving branch sampled RUNNING | Confirmed for the tested methods |
-| HOMED falls after the trigger | Wired bench 06 (Y0 function 3): HOMED falls at a new search start. From a homed state, method 35 cleared HOMED for about 13 ms | Moving methods confirmed; the method 35 case is with wired bench 20 |
+| HOMED falls after the trigger | Wired bench 06 measured Y0 function 3. From a homed state, method 35 gave an output pulse of about 13 ms | The serial HOMED-low duration is unknown. See [O7h](2026-12-15_existing_bench_leftovers.md) |
 | Position reads exactly 0 | Wired bench 12, auxiliary 7: 10/10 (HW-06) | Confirmed for auxiliary 7 |
-| Bits 5/6 | Wired bench 11 S4: soft-limit overtravel only, never set by inputs 2/3 | Resolved |
+| Bits 5/6 | Wired bench 11 S4: set for soft-limit overtravel and clear in the tested input 2/3 cases | Limited to those observations |
 | INPUT_STATUS polarity | Wired bench 05: reported after polarity (polarity 1 inverts the bits) | Resolved |
 | X0-X3 power-up functions (V-01) | Wired bench 11 L1/L3: power-up X1 = 2 and X2 = 3 act | Resolved for X1 and X2; X0 and X3 not observed |
 | > 10 ms input level (hardware p9) | Wired bench 09: 10 ms pulses start function 7, 5 ms do not; polling does not measure a home input | Partial |
-| `0x0017` limit reaction | Wired bench 11: a limit stops motion toward it, no alarm; a home reverses on its own limit | Resolved for limits |
+| `0x0017` limit reaction | Wired bench 11: a limit stops motion toward it, no alarm; a home reversed on its own limit | Effect of `0x0017` during reversal was not isolated |
 
 ## Method dispositions
 
@@ -154,7 +155,9 @@ physical switch fixture.
 - Collision methods −1..−4 (mechanical stop, vendor encoding).
 - Q07 physical switch qualification (real switch fixture).
 - H10 home start input (wired bench 12).
-- Method 35 HOMED from a homed state (wired bench 20).
+- Method 35 from HOMED high. [O7h](2026-12-15_existing_bench_leftovers.md)
+  later captured Y0 pulses. [Stage 04](2026-12-26_ess_04.md) keeps the
+  serial HOMED-low window unresolved.
 
 ## Audit (stage c)
 

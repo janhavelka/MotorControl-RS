@@ -144,9 +144,10 @@ Current FieldCore RS485 module/owner/task/backend/CLI were inspected read-only a
 retained-observation vocabulary remains intact. Deliberate differences remain
 pure supplied-evidence coordinate functions, synchronous no-bus host replies,
 portable callbacks/checked validators and exact retained deadlines, with no
-firmware framework or sensor retry policy in the core. FieldCore's eight-byte
-TX storage and equal-TX echo candidate handling still require separate motor
-integration review; no FieldCore files were edited.
+firmware framework or sensor retry policy in the core. The eight-byte TX
+and echo comparison applies to the reviewed revision. The
+[later motor owner](../../fieldcore_handoff.md) has 21 TX bytes and an
+explicit RTU echo policy. No FieldCore files were edited.
 
 The [preparation contract](../../axis_preparation.md) now states independent
 relative displacement/endpoint checks, exact zero radians and normal cancellation

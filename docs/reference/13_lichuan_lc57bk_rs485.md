@@ -18,7 +18,7 @@ All page references below are **physical PDF pages, counted from 1**.
 | --- | --- | --- |
 | LC-USER | [20-page original user manual](../vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_User_Manual_V1.1_CN.pdf), filename V1.1 / 20250517; internal revision table blank | [Page-indexed extract](../pdf-extracted-md/Lichuan_LC57BK-R_User_Manual_V1.1_CN.md) |
 | LC-OP | [7-page original operation manual](../vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_Operation_Manual_CN.pdf), revision unspecified | [Page-indexed extract](../pdf-extracted-md/Lichuan_LC57BK-R_Operation_Manual_CN.md) |
-| LC-PRODUCT | [Official current product page](https://www.xlichuan.com/product-xq/189.html), [preserved HTML](../vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_Product_Page_2026-10-23.html) | Model/encoder claims; lower authority than the exact shipped manual/firmware |
+| LC-PRODUCT | [Official product page](https://www.xlichuan.com/product-xq/189.html), [23 October snapshot](../vendor/lichuan_lc57bk_rs485/Lichuan_LC57BK-R_Product_Page_2026-10-23.html) | Model/encoder claims, lower authority than the exact shipped manual/firmware |
 | USER-LISTING | [Supplied AliExpress item](https://www.aliexpress.com/item/1005008941303418.html), four user screenshots | [Eight-variant model ledger](lichuan_lc57bk_rs485_models.json); listing claims, not verified hardware |
 
 The [source manifest](lichuan_lc57bk_rs485_sources.json) records hashes, retrieval
@@ -63,7 +63,7 @@ in this table are listing claims unless the source column says otherwise.
 | Open-loop / closed-loop suffix | Holding torque | Current | Body length | Cross-check |
 | --- | --- | --- | --- | --- |
 | R-56N100 / RC-56N100 | 1.0 Nm | 3 A | 75.7 mm | LC-USER p4 agrees with length and 8 mm shaft |
-| R-82N220 / RC-82N220 | 2.2 Nm | 4 A | 101.7 mm | LC-USER p4 says 82N220; current product page says 82N230 |
+| R-82N220 / RC-82N220 | 2.2 Nm | 4 A | 101.7 mm | LC-USER p4 says 82N220, LC-PRODUCT says 82N230 |
 | R-102N300 / RC-102N300 | 3.0 Nm | 4 A | 121.7 mm | Initial candidate from selected option; exact unit unconfirmed |
 | R-112N350 / RC-112N350 | 3.5 Nm | 4 A | 131.7 mm | LC-USER p4 agrees with length |
 
@@ -159,10 +159,9 @@ LC-D06, LC-D12 and LC-D14 remain open.
 ## Protocol and operation map
 
 LC-USER pp17-19 documents FC03, FC06 and FC10. Words are transmitted high byte
-first. Multiword position examples place the **low word at the lower address**,
-whereas the current ESS codecs explicitly support both configured word orders
-(`test/codec_test.cpp`, `test/position_command_test.cpp`). All good example CRCs
-place the low CRC byte
+first. Multiword position examples place the **low word at the lower address**.
+The ESS raw helpers support both word orders, but [typed ESS pair writes](../ess_pair_writes.md)
+require high word first. All good example CRCs place the low CRC byte
 first despite inverted CRC_H/CRC_L captions. The manual gives no reviewed
 device-wide read/write maximum, general bulk-access policy, response timeout,
 inter-request timing bound, local transceiver echo or physical TX/turnaround
@@ -173,7 +172,7 @@ reply proves neither external origin nor execution/completion by itself.
 
 | Wire address | Meaning / evidence | Implementation consequence |
 | --- | --- | --- |
-| 0x0010 (16) | PA_016 command pulses per revolution, p6 | Explicit scale evidence; candidate minimal configuration probe, not model identity |
+| 0x0010 (16) | PA_016 command pulses per revolution, p6 | The one-word [probe](../../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Discovery.h) establishes responsiveness only |
 | 0x0008 / 0x001E | Default enable and clear-alarm-on-enable settings, p6 | Reset writes 0 then 1 to 0x0008; read both first and expose the ending enable-setting change |
 | 0x0013 (19), 0x0015 (21) | Encoder lines and open/closed-loop mode, p6 | Separate hardware presence, mode and interpretation; no automatic mode switch |
 | 0x0036 (54) | Software address 1..255, p7 | DIP interaction and 248..255 require a declared policy; no broadcast discovery |
@@ -255,7 +254,7 @@ wire addresses, never PA-label arithmetic.
 | LC-D10 | 24..50 V versus terminal 20..50 V; 100 W listing versus 150 W manual; model current versus driver peak current | Match delivered hardware and its document revision; no automatic electrical defaults or installation claims |
 | LC-D11 | Alarm reset toggles PA_008 0 then 1; PA_030 controls alarm clearing on enable; enable/release and DI precedence unspecified | Treat reset as an explicit enable-affecting sequence; preserve partial outcomes; never use it as probe/recovery |
 | LC-D12 | Software address range 1..255; standard unicast and actual accepted addresses not reconciled | Initially choose and document a conservative 1..247 host policy; do not claim it is the vendor-wide limit; no writes during scans |
-| LC-D13 | User/manual 82N220 versus current product page 82N230; page also offers 8/10 mm shafts | Distinct model candidates until manufacturer/nameplate evidence proves an alias |
+| LC-D13 | User/manual 82N220 versus LC-PRODUCT 82N230. The page also offers 8/10 mm shafts | Distinct model candidates until manufacturer/nameplate evidence proves an alias |
 | LC-D14 | Save/restore self-clear, but completion latency, exact persisted fields, restart effects and wear limits unspecified | No polling success inferred solely from zero; explicit state restoration and controlled restart tests before persistence qualification |
 | LC-D15 | No model/firmware identity register, transaction maximum or complete alarm-code register established | Do not invent identity or use the fault-mask register as alarm status; responder-only discovery and precise unsupported capabilities |
 | LC-D16 | Target and feedback words have no stated unit or link to 0x0010; jog and Position N speed have no stated unit | Native values remain raw. Common conversions need caller-supplied qualified scales; segment and homing speed are documented rpm |
@@ -288,8 +287,8 @@ Reading the command subdivision at `0x0010` checks the value used to bind a
 declared conversion. The manual leaves the relationship to position words open.
 
 Stage 07 also stages seven words with the documented delay at offset 6.
-The repeated RW table (LC-USER pp9?10), narrative wire addresses (pp11?12,
-LC-OP pp5?6), and FC10 ?6.3 (LC-USER p18) establish the same indexed
+The repeated RW table (LC-USER pp9–10), narrative wire addresses (pp11–12,
+LC-OP pp5–6), and FC10 §6.3 (LC-USER p18) establish the same indexed
 record structure for all eight slots. The narrative PA labels differ from
 the parameter table, for example PA_077 versus PA_078 for mode at 0x2600.
 The original labels stay in the transcription. FC03 fits within one record
@@ -299,7 +298,7 @@ and the two-word target. The low target word comes first. Scalar target
 halves, the unused stride word and crossing the gap remain refused.
 
 The stored-position route reads the record under the axis reservation before
-using the same clear/start sequence. It preserves bits 8?10 with bit15 clear.
+using the same clear/start sequence. It preserves bits 8–10 with bit15 clear.
 A disabled transition leaves the delay and successor as stored data.
 Changing DI trigger and selector assignments uses scalar FC06 on
 `0x0022/24/26/28` with expected prior value, physical trigger inhibition
@@ -365,10 +364,10 @@ establish a host origin or whole-operation completion from Bit3 alone.
 
 ### LC57BK homing methods
 
-LC-USER physical pp8?9 give the wire addresses. The parameter table calls
+LC-USER physical pp8–9 give the wire addresses. The parameter table calls
 `0x240C` PA_069 and the two position words at `0x240D/0x240E` PA_070/071.
 Section 5.4 and the examples call the method PA_068 and refer to the home
-position as PA_069. LC-OP p6 also labels the example PA_068?PA_074.
+position as PA_069. LC-OP p6 also labels the example PA_068–PA_074.
 The frame in both examples uses `0x240C/7`. The table and the positive path in
 the method 5 diagram establish the positive approach despite the p13 label.
 
@@ -447,16 +446,16 @@ command/stop prerequisites for physical testing.
 
 ### LC57BK terminal settings
 
-LC-USER pp6?8 give DI polarity at `0x001F` and DO polarity at `0x0020`.
-DI bits 0?3 use 0=NC and 1=NO. DO bits 0?1 use 0=NO and 1=NC.
+LC-USER pp6–8 give DI polarity at `0x001F` and DO polarity at `0x0020`.
+DI bits 0–3 use 0=NC and 1=NO. DO bits 0–1 use 0=NO and 1=NC.
 Four DI filter and function pairs occupy `0x0021..0x0028`. The two DO
 function words are `0x002F/0x0030` from the parameter table. The p5 PA-label
 range is insufficient for assigning outputs. Digital extension `0x2400`
 changes only the selected low bit after checking the matching function 1
 and the declared load and polarity.
 
-The state-word rows (physical p10) print bit0?bit4 for DI1?DI4 and
-bit0?bit2 for DO1?DO2. Typed observations decode only four/two terminals,
+The state-word rows (physical p10) print bit0–bit4 for DI1–DI4 and
+bit0–bit2 for DO1–DO2. Typed observations decode only four/two terminals,
 retain surplus bits raw, and leave the electrical meaning to the actual fixture.
 Masked writes retain all unselected bits, including the unknown high bits.
 DI function 43, unlisted DO choices and zero for either assignment are
@@ -503,10 +502,10 @@ with explicit actions; they do not establish automated recovery semantics.
 
 ## Reviewed wire policy
 
-Stage 03 exposes the segment ramp and delay words and both stop-time words
-without a unit conversion. LC-USER pp9–10 and p16 print the values and segment
-speed in rpm. The relevant time rows and position example give no unit.
-The JOG ramp example and homing ramp rows explicitly label milliseconds.
+LC-USER pp9–10 specify segment speed in rpm and segment ramp and delay
+times in milliseconds. Page 9 also labels both stop-time words in
+milliseconds. The p16 position example gives bare numbers. The API retains
+the native times without inferring physical acceleration or a reference speed.
 
 These initial host windows are derived from contiguous documented table rows,
 not device maxima or demonstrated coherent snapshots. The only printed FC03
@@ -531,7 +530,7 @@ explicit documented subrange is attempted. Never automatically retry a write.
 FC10 windows are `0x2600+8k/6` and `/7`, `0x2601+8k/2`, `0x2409/3`,
 `0x240C/7`, `0x240D/2`. Only the four examples already listed above are
 published fixtures; the rest are table-derived, hardware-untested host policy.
-Maximum planned TX is 23 bytes and maximum planned RX is 41 bytes.
+The codec limits are 23 bytes for TX and 41 bytes for RX.
 
 Ordinary FC06 settings exclude pair halves, action registers (`0x0008`,
 `0x2402`, `0x03F0/1`) and disputed Position N setup `0x2403..8`. Typed explicit
@@ -551,33 +550,19 @@ exception merely because it appears in print.
 
 ## Current code and integration boundary
 
-Reinspected source at library base `13cf955` on 2026-11-15: the inventory has one ESS
-profile; common position forwarding overloads still accept ESS-specific
-contexts. The private `src/rtu/Frame.h` supplies reusable wire mechanics, while
-`examples/common/RtuBusOwner.h` accepts profile validator callbacks. Add a concrete
-Lichuan profile and retain those boundaries; do not create a universal transport
-engine, change ESS access rules or replace bounded contexts with a heap registry.
+The November baseline (`13cf955`) had only ESS. LC57BK now uses its own
+[codec](../../src/profiles/lichuan_lc57bk_rs485/Codec.cpp) and
+[validator](../../examples/common/Lc57RtuValidator.cpp) with the private
+`src/rtu/Frame.h` helpers. [ProbeApp.cpp](../../examples/probe_cli/ProbeApp.cpp)
+checks that LC57BK requests and replies fit the 32-byte TX and 72-byte RX
+buffers. The application reserves axes. The bus owner's `SequenceId`
+correlates work.
 
-The FieldCore checkout at `c40ea834` has `Rs485MotorModule` calling this
-library's ESS preparations. It requires finite freshness where the core permits
-an explicit zero-age policy; that is a deliberate application difference.
-Its owner TX/RX capacities are 21/192 bytes, below the demonstrated 23-byte
-homing TX request. Its current selected 9600..115200 baud / 8N1 admission does
-not include this manual's 4800 baud option. Its adapter also holds ESS-specific
-contexts. These are
-future consumer integration tasks, not permission to edit FieldCore here.
-Reinspect that current source when executing a stage; historical handoffs are
-not current integration evidence. The standalone runner has a 256-byte bound,
-but every operation buffer and console route still needs size review. Axis
-admission belongs to the application (`ProbeApp.cpp::axisReserved`); the bus
-owner's `SequenceId` is correlation, explicitly not an axis reservation.
-
-The standalone ESS promptset is separate. Re-read its actual landed changes
-and the separate TL57 RS485 promptset before touching
-common headers, discovery, console or
-owner code. Preserve ESS behavior and existing sensor consumers. The present
-work changes reference/prompt documentation only; it does not dispatch either
-implementation sequence or transmit motor commands.
+FieldCore-node (`d7cc94cd`, read-only) still uses ESS preparations in
+`Rs485MotorModule`. Its owner has 21 TX and 192 RX bytes. A 23-byte LC57BK
+homing request would exceed TX capacity. The 8N1 backend does not cover the
+manual's 4800 baud option. The [consumer handoff](../fieldcore_handoff.md)
+records the remaining timing and integration limits.
 
 Audit corrections on 2026-10-23 also preserve the common axis contract: evaluate
 profile encoding limits on the prepared native value, not the sign of a logical

@@ -7,10 +7,10 @@ Status reviewed 8 December 2026. Stages 01, 02, 04, 05, 06, 08 and 09 are
 superseded by the wired bench set. Broadcast acceptance ended NO-GO. Group
 requests, retained enable waits, I/O programming and input-started motion are
 delivered. Only the broadcast stages 03 and 07 remain. The [04/09 audit](../../../reports/2026-11-16_multi_drive_04_09_audit.md)
-records the latest fixes, checks and bounded bench evidence.
+records the fixes, checks and bench evidence available then.
 
 The [15 November revalidation](../../../reports/2026-11-15_ess_multi_drive_promptset_audit.md)
-retains the source/finding review. Current limits are:
+retains the source review. The limits below describe the December 8 checkpoint.
 
 - Broadcast is undocumented. The tested custom-node-0 setup produced address-0
   replies and receive errors, so broadcast stays disabled.
@@ -36,6 +36,9 @@ Since 18 November 2026 the bench is wired and the hardware work moved to the
 
 ## Next work
 
+These are archived assignments. See the [current bus review](../../../prompts/ess_driver/11_bus.md)
+and the [stage 05 recovery gate](../../../reports/2026-12-26_ess_05.md#recovery-gate).
+
 1. Run [07 broadcast investigation](07_broadcast_misses.md) when its trial route
    exists and the owner can isolate drive power. The route is not built (wired
    bench 19 items 5-6); B1-B3 were not run in the 5 December session.
@@ -46,12 +49,12 @@ Since 18 November 2026 the bench is wired and the hardware work moved to the
 
 | ID | Current validity and disposition | Stage |
 | --- | --- | --- |
-| M01 | Valid source gap; old implementation description superseded. Hardware p11 reserves address 0; function p69 leaves custom-node 0/248-255 unexplained. Core codecs remain unicast. The runner and five-frame fixture now support transmit-only trials; the three-drive outcome is NO-GO. Collided recordings do not identify every responder. | 01 complete; 03 not applicable; 07 investigation |
-| M02 | Resolved by 08/09: retained per-target enable waits, copied member intents, independent conversion/reference facts and inert console plans. Exact-commit CI and short three-drive/reselection checks pass. Identity admission remains limited to recorded model/firmware words `0x4EEA/0x0029`; wider physical qualification stays in 06. | 02, 08 and 09 complete |
+| M01 | Valid source gap; old implementation description superseded. Hardware p11 reserves address 0; function p69 leaves custom-node 0/248-255 unexplained. Core codecs remain unicast. The runner and five-frame fixture now support transmit-only trials; the three-drive outcome is NO-GO. The RX errors and matching bytes identify neither the senders nor a collision mechanism. | 01 complete; 03 not applicable; 07 investigation |
+| M02 | Resolved by 08/09: retained per-target enable waits, copied member intents, independent conversion/reference facts and inert console plans. Exact-commit CI and short three-drive/reselection checks pass. Identity admission remains limited to recorded model/firmware words `0x4EEA/0x0029`; wired bench 09 and 19 superseded 06. | 02, 08 and 09 complete |
 | M03 | Software complete: per-terminal facts, intermediate-write checks, confirmed connected writes and shared move rules. Wired effects and status/polarity mapping were measured in wired bench 05 and 06. PIN selectors need inhibition; edge-triggered PV remains velocity. | 04 archived; wired bench 05-07 |
-| M04 | The arming route was delivered in wired bench 08; serial and input starts, held level and stops were measured in 09; stored PT targets (non-negative) in 13; speed, JOG and PV inputs in 14. Negative PV encoding and the home arm remain open. | Wired bench 08, 09, 13, 14; backlog |
+| M04 | The arming route was delivered in wired bench 08; serial and input starts, held level and stops were measured in 09; stored PT targets (non-negative) in 13; speed, JOG and PV inputs in 14. [Wired bench 21](../../../reports/2026-12-10_wired_bench_21_signed_records.md) later verified negative PT targets and PV speeds on the recorded firmware. Home arming remains refused. | Wired bench 08, 09, 13, 14; backlog |
 | M05 | Three drives (1, 2, 4) on short star wiring. Since 18 November a relay/MOSFET fixture drives inputs X0-X3 and reads drive 4's Y0 ([bench I/O](../../../bench_io.md)). | Wired bench set |
-| M06 | Valid unresolved questions; sending/answering them is not established here. Hardware p9 describes unspecified startup input state; function pp73-74 give assignment defaults 1,2,3,0. These may describe different things, so a register contradiction is not proven. Saved persistence, held-trigger behavior and edge-to-motion delay need specific evidence. The [review](../../../reports/2026-11-12_broadcast_and_sync_review.md#questions-for-the-vendor) retains vendor questions. | Owner; 05, 06, 07 |
+| M06 | Valid unresolved questions; sending/answering them is not established here. Hardware p9 describes unspecified startup input state; function pp73-74 give assignment defaults 1,2,3,0. These may describe different things, so a register contradiction is not proven. [Owner session 2](../../../reports/2026-12-05_owner_session_2.md) records selected persistence cases and refusals before TX. Those refusals cannot show the drive reaction to held inputs. The [review](../../../reports/2026-11-12_broadcast_and_sync_review.md#questions-for-the-vendor) retains vendor questions. | Owner; 05, 06, 07 |
 
 ## Owner decisions
 

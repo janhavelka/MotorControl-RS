@@ -33,13 +33,13 @@ constant-speed windows.
 | F1 failed stop, HW-14 (`wb16_cam_f1r2`) | 4 | Creep on try 3 (stop normal 383 ms in, failed while moving). The drive reported +45079 at subdivision 4000 (11.27 turns) for +40000; the camera shows +11.230 turns. Tries 1 and 2: +10.003 turns. The overshoot is physical |
 | R2 persistent RUNNING, q05 | 4 | 900 rpm at subdivision 51200 stayed RUNNING 6 of 6 until `stop fast`; 2000 rpm completed 3 of 3. Below |
 | A11e fixed length after velocity (`wb09_cam_a11e`) | 4 | drive-reported FAIL as on 15 December: travel from the edge [103, 198], [101, 200], [106, 197] against +100. Below |
-| B1 group input start (`wb09_cam_b1b`) | 1, 2, 4 | controller-timestamped PASS. Camera start spread over 50 starts: median 3.6 ms, maximum 12 ms (frame period 8.3 ms). Drive-reported FAIL on drive 4 only: the R2 offset below |
+| B1 group input start (`wb09_cam_b1b`) | 1, 2, 4 | controller-timestamped PASS. Across 50 starts the estimated camera spread had a median of 3.6 ms and a maximum of 12 ms. The median is below one frame (8.3 ms) and cannot establish sub-frame synchrony. Drive-reported FAIL on drive 4 only: the R2 offset below |
 | G1 group plans (`wb19_cam_motion3`) | 1, 2, 4 | PASS, 20 plans, endpoint error at most 1. Start TX spread staged 18.0-19.1 ms, sequential 44.4-46.4 ms; camera first-motion spread staged 15.5-27.7 ms, sequential 46.5-57.6 ms, always in member order 1, 2, 4 |
 | G2, G4, R1 (`wb19_cam_motion2`) | 1, 2, 4 | PASS |
 | G3 group stops (`wb19_cam_motion3`) | 1, 2, 4 | PASS: stopped short by 4559-4613 steps, then each member reached its target; camera first-motion spread 15.6-22.0 ms |
-| Soak K1 (`wb20_cam_soak`) | 1, 2, 4 | PASS: 60 minutes, 403 cases of 14 kinds, 0 anomalies, no host gap or slow write; integrity and session PASS. Camera (436,859 frames, 120.2 fps) against standstill reads: shafts 1 and 4 within 0.004 and 0.006 turn on all 272 and 466 position changes; shaft 2 within 0.004 turn on 340 of 341. The other change, 19.777 turns, read 18.778: a 40.6 ms frame gap at about 650 rpm put about 180 degrees between two samples and the unwrap lost a turn. `compare` now marks such changes (`gap_ms`) |
+| Soak K1 (`wb20_cam_soak`) | 1, 2, 4 | PASS: 60 minutes, 403 cases of 14 kinds, 0 anomalies, no host gap or slow write; integrity and session PASS. Camera (436,859 frames, 120.2 fps) against standstill reads: shafts 1 and 4 within 0.004 and 0.006 turn on all 272 and 466 position changes; shaft 2 within 0.004 turn on 340 of 341. The other change, 19.777 turns, read 18.778: the interval included a 40.6 ms frame gap at about 650 rpm. The one-turn discrepancy is consistent with a tracking error. The missing frames cannot resolve the cause. `compare` now marks such changes (`gap_ms`) |
 
-## Velocity ramp words (`0x001D`)
+## Velocity ramp block (`0x001D`)
 
 C5 runs drive 2 at 60, 300 and 1000 rpm for the acceleration word plus
 1000 ms, with the ramp pairs (1000, 1000), (2000, 2000), (100, 1000) and
@@ -52,11 +52,11 @@ C5 runs drive 2 at 60, 300 and 1000 rpm for the acceleration word plus
 | 100, 1000 | 99-105 | 920-962 |
 | 1000, 100 | 960-1001 | 87-160 |
 
-Each word is the time in ms to change between standstill and the commanded
-speed, whatever the speed, and the two words act independently. This is the
-same rule as the position word `0x0021` (15 December). With C1 and V1 the
-camera now covers velocity ramp words 100-2000 at 60-2000 rpm on drives 1
-and 2.
+The `0x001D/3` block holds speed at `0x001D`, then acceleration
+and deceleration at `0x001E` and `0x001F` ([registers](../../include/MotorControlRS/profiles/ess_rs/Registers.h)).
+Each duration tracked its own ramp word, including for unequal pairs.
+See also [position acceleration](2026-12-15_camera_campaign.md).
+The camera covered selected profiles up to 2000 rpm on drives 1 and 2.
 
 ## R2 and the drive 4 absolute offset
 
@@ -69,8 +69,8 @@ about 1.3 degrees in the next 1.7 s.
 
 After R2, drive 4's absolute targets land short. B1 (absolute-by targets) ended
 each +2000 move 9 below its target and each -2000 move 8 below, so the
-position fell 17 steps per cycle; the camera shows the shaft moving +1991 and
--2008. Deliberate reruns on drive 4 (D4, D5, `abs_*`):
+position fell 17 steps per cycle; the camera estimates were near +1991 and
+−2008 step equivalents. Deliberate reruns on drive 4 (D4, D5, `abs_*`):
 
 | Step | Relative ±2000 | Absolute, reported ±2000 |
 | --- | --- | --- |
@@ -80,16 +80,16 @@ position fell 17 steps per cycle; the camera shows the shaft moving +1991 and
 | Release, enable | - | 0 or 1 below |
 | Subdivision 1000 to 51200 to 1000, no move | - | 0 or 1 below |
 
-Drives 1 and 2, which did not run R2, landed 0-1 off. So the stuck RUNNING
-moves at 51200 leave the coordinate the drive uses for absolute targets
-8-10 steps away from its reported position; relative moves do not show it;
-release and enable clear it; a subdivision change alone does not cause it.
-The drive's command position cannot be read over ESS, so how the offset forms
-is not established; it belongs with the q05 vendor question (not sent). Until
-the vendor answers: after a move that ended RUNNING by `stop fast` at these settings,
-release and enable the drive before absolute moves. The library's exact
-endpoint check reports such a landing as a different position; it does not
-accept it.
+Drives 1 and 2, which did not run R2, landed 0–1 off. In these
+drive 4 trials, absolute moves landed 8–10 counts low after R2. The
+discrepancy fell to 0–1 after release and enable. The subdivision
+round trip alone did not reproduce it. No sample of the internal
+command position was available. The mechanism and a reliable recovery
+procedure remain open. The [position policy](../ess_position.md#exact-final-position-completion)
+requires exact feedback for missed-RUNNING confirmation. With RUNNING
+observed, completion can still be reported with `position_mismatch`.
+The two policies explain why a terminal status and the recorded
+endpoint can answer different questions.
 
 ## A11e on the camera
 
@@ -155,8 +155,10 @@ Image `9195812`: Arduino `bench_s3_load_timer`, 1,071,504 bytes, SHA-256
 `quick` on drives 1, 2 and 4 (10 of 10 probes each), P1 (`wb13_919_p1`, 8
 runs), J1 and PV1 (`wb14_919_j1pv1`) and S1 (`wb11_919_s1`: home 35, pairs
 +-500, the soft-limit enable route, host limits [-500, 500] installed after
-the readback) all PASS. A `driver set` refused for stale settings still names
-no reason (minor, in the backlog).
+the readback) all PASS. On this image a stale `driver set` refusal
+gave no reason. The [later `ce946be` check](2026-12-16_acceleration_ramp_bench.md)
+recorded `settings_stale`, `configure` and `driver read` after reset,
+with no frame sent.
 
 Other refusals before any write, all by design: B1 and the first motion run were
 refused `move_readiness`/`start_speed_relation` (profile stages earlier in the
@@ -167,11 +169,9 @@ it was forgotten and R2 rerun.
 
 ## Not done
 
-Nothing in the camera list is left. Loaded mechanisms, linear travel,
-electrical timing and power cycles need hardware that is not on the bench
-(owner direction of 11 December). Open from today: the cause of the R2 offset
-(vendor), the A11e lower bound (needs the command position) and a reason for
-stale-settings refusals (minor).
+The camera cases were run on unloaded shafts. They do not address loaded
+mechanisms, linear travel, electrical timing or restart behavior. The
+post-R2 offset and A11e lower bound remain unexplained.
 
 ## Ending state
 

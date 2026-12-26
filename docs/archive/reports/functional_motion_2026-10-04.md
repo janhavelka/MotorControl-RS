@@ -113,8 +113,7 @@ cover strict defaults, uncertain FC06, malformed/stale evidence, literal-zero
 policy boundaries, unknown displacement, exact restoration, delayed zero-speed
 observation, bounded exhaustion, cleanup and no replay.
 
-Independent TX/RX/DE timing, shaft displacement/standstill, calibrated units,
-negative target encoding, raw algorithm3 semantics, feedback publication/arrival
-precision and endurance remain open. There is still no remote motor power
-control; communication-setting activation/restart cases remain NOT RUN under
-prompt20. These limits do not undo the functional activity/stop evidence above.
+This run did not independently measure TX/RX/DE, shaft displacement or
+arrival precision. See [later signed moves](../../reports/2026-12-20_ess_02.md)
+and [communication activation](../../reports/2026-12-10_owner_session_4.md)
+for the recorded drives. No remote power control was available.

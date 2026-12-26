@@ -79,10 +79,11 @@ decoded values into its result/cache; it does not retain the RX pointer.
 ESS deliberately retains different evidence: caller-owned raw capture with a
 19-byte bound and independent full length, microsecond observation intervals
 and delivery time, physical TX completion, response provenance and motor
-execution uncertainty. FieldCore currently has eight-byte TX capacity,
-millisecond completion time and measurement-only float/mask results. Its
-framework types, sensor retry policy and measurement results were not imported.
-Eventual motor integration there remains separately authorized work.
+execution uncertainty. The `c591ecdd` sensor owner had eight-byte TX
+capacity, millisecond completion time and float/mask results. Its
+framework types, sensor retry policy and measurement results stayed outside
+the core. The [later motor module](../../fieldcore_handoff.md) has its own
+typed outcomes.
 
 Hardware **NOT RUN**; this source refactor did not flash an image or change
 motor behavior or physical qualification.

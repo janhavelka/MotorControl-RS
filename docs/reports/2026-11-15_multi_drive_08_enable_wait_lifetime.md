@@ -117,17 +117,8 @@ One model probe sent `010300000001840A` to address 1. It ended NO_RESPONSE after
 202,845 us with 8 TX bytes and 0 RX bytes. The host released result 6739; no
 retry, recovery, flash, settings write or motion followed. COM15 was untouched.
 
-The following was the handoff after that initial preflight; it was completed
-later on `7a97050` as recorded in the M09 report above:
-
-When the recorded drives respond, flash the verified image, take fresh identity,
-configuration and state reads, then run the short bounded regression and
-enable/reselection checks. Verify refusal before the original deadline and one
-finite move after it; do not send an early start to the drive. Retain the image,
-traffic, timing and results. Missing reply is not evidence of power state.
-
-HW-15 still needs its separate drive-ready/timing investigation. This fix only
-preserves the current host wait. Host reset loses the table, and another master's
-enable or a drive power-up is not observed. Multi-drive 09 now implements member
-requests. Broadcast, input-trigger and wired-fixture
-gates are unchanged.
+The later [M09 regression](2026-11-15_multi_drive_09_member_motion_requests.md)
+on `7a97050` covered two enables, subset selection and a post-wait move.
+The table is local to the application. It cannot cover a controller reset,
+another master's enable or a drive power-up. [E1S and stage 03](2026-12-21_ess_03.md)
+record the later measured intervals and the limits of the 1000 ms policy.

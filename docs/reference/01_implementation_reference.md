@@ -8,7 +8,7 @@ now in the [register catalogue](05_ess_register_catalog.md); pure conversions an
 bench assumptions are in [encoder and units notes](06_encoder_units.md).
 Checked codecs, typed reads/settings, pure target preparation and bounded
 motion/action sequences are implemented. The [current coverage inventory](../ess_api_cli_coverage.md)
-records supported routes and remaining gaps; [1.1.0 scope](../releases/1.1.0.md)
+records supported routes and remaining gaps. The [1.2.0 scope](../releases/1.2.0.md)
 separates tested motion from unqualified cases. This manual index is not a
 current implementation checklist.
 The [timing and gap audit](09_timing_and_gap_audit.md) records the subsequent
@@ -55,10 +55,10 @@ The [extracted function-manual text](../pdf-extracted-md/Modbus-Series-Bus-Produ
 ## Defaults and implementation questions
 
 - The ESS-RS appendix lists 0x0014 default 0 = **115200 baud**, and 0x0015 default 0 = **8N1** (function PDF p69). Both settings require a power cycle to take effect (p6, p69). Read/check actual commissioning settings before assuming these defaults.
-- Register 0x0013 lists default 0 and range 0-255, effective with address switches OFF (p69). Hardware p11 reserves address 0 and provides custom-address selection. Choose a valid unicast address explicitly; do not assume factory custom value 0 can identify one motor. The Modbus serial standard defines unicast 1-247 and broadcast 0 (standard PDF p8). Bench, 13 November 2026, firmware `0x0029` with custom node 0 on three drives: an address-0 FC06 frame is executed and answered with a normal write echo, so broadcast collides on a shared bus ([multi-drive 01](../reports/2026-11-13_multi_drive_01_broadcast_acceptance.md)). The library stays unicast-only.
-- Register 0x0019 lists default 0, high word first; value 1 reverses the two words (function PDF p30, p70). Verify its current value and signed 32-bit interpretation. Modbus bytes within a 16-bit register and device word order are separate concerns.
+- Register 0x0013 lists default 0 and range 0-255, effective with address switches OFF (p69). Hardware p11 reserves address 0 and provides custom-address selection. The Modbus serial standard defines unicast 1-247 and broadcast 0 (standard PDF p8). On three drives with firmware `0x0029` and custom node 0, [address-0 trials](../reports/2026-11-13_multi_drive_01_broadcast_acceptance.md) produced RX activity or errors in all 75 windows. One clean FC06 echo did not identify every responder or prove the cause of the errors. Four of 113 per-drive effects were missed, including a stop. Production access stays unicast-only.
+- Register 0x0019 documents default 0 (high word first) and value 1 (reversed) on pp30 and 70. [Pair tests](../ess_pair_writes.md) found a position word swap after restart. Typed pair writes require order 0. Byte order inside a register is independent of word order.
 - Read Holding Registers is limited by the manufacturer to **16 registers per request** (p7, p12). Do not substitute the generic Modbus maximum; the write limit still needs confirmation.
-- Position feedback is described as encoder feedback converted to subdivision units (p69). Subdivision register 0x0011 lists default 1000 (p69), while encoder-resolution register 0x0101 lists 4000 counts for a 1000-line encoder (p77). Confirm pulse, subdivision and encoder units before enabling rotations/degrees conversion for this profile; those units remain part of the common API design.
+- In closed loop p69 describes encoder feedback converted to subdivision units. Subdivision register 0x0011 lists default 1000 (p69), while encoder-resolution register 0x0101 lists 4000 counts for a 1000-line encoder (p77). [Angle conversion](06_encoder_units.md) uses the caller's scale. Confirm the active setting before motion.
 - Read status/configuration first during bring-up. Saving/restoring parameters is documented only while stopped (p26); determine which settings persist and which need an explicit save from actual firmware behavior.
 - Multi-stage position and speed control are documented as external-input-triggered only (p13, checked in the original PDF). The native API must expose their serial parameter/I/O configuration without inventing a serial segment-start operation.
 - The ESS appendix documents X0-X3 input assignments and Y0-Y1 output assignments (p73-74, checked in the original PDF). Generic prose mentioning a wider input-register range does not establish extra ESS23-RS terminals; use the relevant model/firmware mapping and preserve reserved bits.
@@ -70,7 +70,7 @@ The [extracted function-manual text](../pdf-extracted-md/Modbus-Series-Bus-Produ
 - Hardware electrical table says 24-48 V (p5), while overview, connector and wiring prose mention 24-50 V (p4, p7, p9). The RS10/RS20 product specifications state 24-48 V; use that range pending clarification.
 - CRC-error prose says the frame is discarded without reply, but the example replies with exception 01 (function p10). Error-code names in p12 also differ from standard Modbus exception meanings. Preserve raw exception codes and verify device behavior.
 - Error table p12 mentions only functions 03/06, while p8 documents 0x10 and p11 includes it in the supported-function discussion.
-- Stop table p25 contains start/position descriptions beside stop bits; its examples write 0x0100 for stop and 0x0200 for emergency stop. Cross-check p13-14 and the ESS-RS appendix before implementing.
+- Stop table p25 contains start/position descriptions beside stop bits. The [driver review](16_ess_driver_reaudit.md) reconciles pp13-14 and the ESS-RS appendix with the examples that write 0x0100 for stop and 0x0200 for emergency stop.
 - ESS-RS default column p70 contains conflicting pairs such as acceleration `50 (100ms)` and starting speed `30 (60r/min)`. Its pulse-count range is also malformed. Do not infer scaling or signed limits from those entries alone; verify with readback and hardware.
 - Function p8 prints two different CRCs for the same FC10 request: the diagram ends in `B9 56`, while the prose example ends in `FD 12`. Inspection of the original page and independent Modbus CRC calculation for `01 10 00 24 00 02 04 00 00 13 88` confirm `FD 12`. Do not copy printed example bytes into tests without checking them.
 - Function p16's position request declares five words / ten payload bytes but prints eleven payload bytes. Its `98 EA` CRC is valid for that malformed frame. The corrected request for acceleration 100, deceleration 100, speed 60 and target 1000 is `01 10 00 21 00 05 0A 00 64 00 64 00 3C 00 00 03 E8 CF 66`. CRC validity alone does not establish a valid Modbus frame.
@@ -88,10 +88,10 @@ are implemented in [Codec.h](../../include/MotorControlRS/profiles/ess_rs/Codec.
 | Address | Unicast 1-247 only, an explicit standard-compatible library policy despite the vendor's 0-255 parameter range. |
 | FC03 | 1-16 words (p7/p12), all mapped and readable; no undefined, reserved, write-only or unspecified-access words. Raw pair halves may be read. |
 | FC06 | Documented writable single words only. Rejecting paired halves is a library policy against unqualified split updates, not a claimed vendor prohibition. |
-| FC10 | Four documented start/count windows: 0x0024/2 (p8), 0x0021/5 (p16), 0x001D/3 (p18) and 0x0031/6 (p20). Other windows return unsupported, including unproven subsets. General device maximum, other-pair acceptance and atomic application remain unresolved. |
+| FC10 | Four documented windows, 0x0024/2 (p8), 0x0021/5 (p16), 0x001D/3 (p18) and 0x0031/6 (p20), plus [18 measured windows](../ess_pair_writes.md). These are 0x0037/2, 0x0039/2 and the sixteen two-word PT targets starting at 0x0060 through 0x00BA in steps of six. Other windows return unsupported. The device-wide maximum and atomic application remain unresolved. |
 | Raw values | Words are exactly 16 bits. Codecs do not validate typed ranges, motion preconditions, persistent effects or signed field semantics. |
 | Word helpers | Explicit high/low word order; bytes inside each word are big-endian on the wire. Pure signed helpers use two's complement by contract, without resolving unknown ESS field encodings. |
-| Homing offset | 0x0035/36 is omitted from the p30 configurable-order list. Its existing catalogue uncertainty remains; no typed offset encoder is supplied. |
+| Homing offset | 0x0035/36 is omitted from the p30 configurable-order list. [Homing](../ess_homing.md) encodes qualified nonzero offsets at order 0 inside 0x0031/6. Method 35 requires auxiliary 6 for nonzero offsets. A standalone 0x0035/2 write remains refused. |
 | Replies | Exact slave/function/length/count/CRC and applicable write echo, including exact five-byte exceptions. Unknown exception bytes are preserved. |
 | Outputs | No payload mutation on error; parsed word count resets to zero. Accessed input/output overlap is rejected. Diagnostic/count outputs must be separate storage. |
 
@@ -99,7 +99,9 @@ The complete appendix audit accounts for 242 documented words and 78
 undocumented words in 15 gaps through 0x013F. Sixteen documented words are
 explicitly reserved; 0x003B/0x003C have unspecified access. No missing named
 register was found. The generated private access table derives from this
-same ledger; unknown/reserved words remain unavailable to raw codecs.
+same ledger. Ordinary reads exclude unknown and reserved words. A separate
+[experiment read](../ess_tuning.md) admits exactly 0x003B/2 without granting
+write access or establishing an alias.
 
 **Minimal probe:** FC03 at read-only Driver Model register 0x0000, count1 (p68).
 No consuming side effect is documented for this identity field. The eight-byte
@@ -134,8 +136,9 @@ anything else is an error with the output unchanged. A normal reply to
 are not built.
 
 The complete register catalogue and typed enums are not a complete operational
-API. Negative position encoding/range, ramp scaling, motion/stop semantics and
-other existing uncertainties still require field-specific helpers and evidence.
+API. See [position limits](../ess_position.md), [signed pairs](../ess_pair_writes.md)
+and [velocity ramps](../ess_velocity.md#acceleration-ramp) for the measured
+subsets and their admission checks.
 Other manufacturers' different counts, consuming reads, data representation and
 error envelopes are documented in the [serial review](08_serial_protocol_review.md);
 they do not relax ESS validation.

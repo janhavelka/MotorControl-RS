@@ -11,9 +11,16 @@ items 3-6 and the 20 fixture questions in
 stay open backlog obligations. No serial port was opened and no firmware was
 built or flashed; COM13 and the ESS drives are not a TL57 fixture.
 
-Status: item 1 done. Item 2 ran the native suites and the offline checks
-locally (see [checks](#checks)); firmware builds and exact-commit CI belong to
-the commit that carries this record. Items 3-6 are NOT RUN: no fixture.
+Item 1 was complete at handoff. Item 2 ran the [native suites and offline
+checks](#checks) locally. The [stage log](../prompts/lichuan_tl57_rs485/progress.md)
+records passing CI for stage 11 (`9cc1c77`, [run 49389003821](https://github.com/janhavelka/MotorControl-RS/actions/runs/49389003821))
+and this closeout (`75dbda1`, [run 49391554244](https://github.com/janhavelka/MotorControl-RS/actions/runs/49391554244)).
+Physical items 3–6 remain open.
+
+**Later finding.** The [functional audit](../backlog.md#tl57-jog-speed-limit)
+reproduced a TL57 JOG admission defect on `fa68a24`. The signed radian
+boundary cases can pass even when their uncertainty crosses the configured
+speed limit. The earlier operation counts do not test that boundary.
 
 ## Matrix by operation
 
@@ -57,14 +64,15 @@ registered in CMake for Arduino and IDF where they have an app layer, and
 
 ### Why the 13 open operations are open
 
-No open operation is missing code that software alone can add. Each waits for
-device or document evidence, a fixture, or is unsupported.
+The ledger marks six operations unresolved and seven unsupported. All
+13 have `implementation = NOT_IMPLEMENTED`. The table gives their
+`availability` dispositions and related guards.
 
 | Reason | Operations | Guard in code |
 | --- | --- | --- |
 | Unresolved device or document behavior (6) | `control_word` (TL-D05, TL-D06), `factory_loop_mode`, `factory_encoder_current_hold` (TL-D09, TL-D12), `factory_filters_gains` (TL-D12), `polarity_trigger` (TL-D03, TL-D04, TL-D07), `identity_mapping` (TL-D01, TL-D13) | Codec ACTION class admits only the named control words; factory words have no setter and no write class; contact changes on start inputs are refused `TRIGGER_POLARITY`; scans and probes report the raw version word only |
 | External only: no serial command (2) | `physical_dip` (TL-D02), `alarm_led` (TL-D10) | Serial changes need SW1..SW5 declarations; the alarm word `0x0005` and `clear_alarm` are the serial path |
-| Unsupported by design or by the manuals (5) | `auxiliary_word` (every documented opcode has its own row), `factory_restore` (restored set, route and restart rule unknown), `direct_serial_path` (no serial path trigger), `pause_resume_queue` (not documented), `torque_control` (not documented) | Factory restore returns `UNSUPPORTED` before any write; no path, pause or torque API exists |
+| Unsupported by design or by the manuals (5) | `auxiliary_word` (each effective opcode has a disposition), `factory_restore` (restored set, route and restart rule unknown), `direct_serial_path` (no serial path trigger), `pause_resume_queue` (undocumented), `torque_control` (undocumented) | The typed persistence API refuses restore before TX. The raw ACTION codec admits `0x004F = 0x0100`. Stored path edits and arming checks exist, with no direct serial path start, pause or torque API |
 
 ### Changed dispositions
 
@@ -93,21 +101,28 @@ qualification stays OPEN.
 | Isolated commands | The checker pins the 11 command words and the wire policy; `tl57_codec_test` checks every 16-bit value at `0x004E` and `0x004F` against the admitted set |
 | TL-D01..TL-D15 | All 15 stay OPEN and each is linked to the operations it limits (1 for TL-D13 and TL-D15 to 11 for TL-D04 and TL-D06). This closeout adds no device evidence |
 | Public API | 76 public functions in 10 headers equal the ledger's symbols |
-| Tests | Every cited test exists, is registered and passes. The TL57 app and scan suites run every console route word on Arduino and IDF, and the parity test compares the transcripts. Only the `tl57 velocity` alias of `tl57 jog` (same branch) has no case of its own; one was added on 15 December 2026 ([minor items](#minor-open-items)) |
+| Tests | The registered app and scan suites passed on both frontends. `tl57_console_parity` compared their transcripts. The separate `tl57 velocity` case was added [on 15 December](#follow-up-15-december-2026) |
 | Counts | Ledger, reference 14, promptset README, progress, backlog, roadmap and CHANGELOG agree: 37 implemented, 6 unresolved, 7 unsupported |
 
 ## Native status and target arrival
 
-Native status and checked arrival are separate results. A position move
-reports `MoveCompletion`: `COMMANDED_ENDPOINT` (open loop) or
-`FEEDBACK_ENDPOINT` (closed loop) when a fresh idle, zero-speed, in-position
-sample shows the endpoint within tolerance; `NATIVE_CYCLE` only when the caller
-chose the native witness and running was observed before that idle sample. A
-native idle short of the endpoint fails `STOPPED_SHORT`. Homing needs a renewed
-homed bit; method 35 also needs position 0 before it publishes a native zero.
-JOG has no arrival. Settings writes report an effect from readback (`verified`)
-separately from the write acknowledgement. A write acknowledgement is never
-completion.
+A position move reports `COMMANDED_ENDPOINT` (open loop) or
+`FEEDBACK_ENDPOINT` (closed loop) only with fresh idle, zero-speed,
+in-position evidence and an endpoint match. A start already within
+tolerance also needs observed running and the ignore-busy policy.
+For a target request, an idle in-position sample short of the endpoint
+fails `STOPPED_SHORT` after observed running. Without that transition
+the operation can keep polling. A closed-loop ignore-busy request can
+explicitly choose `NATIVE_CYCLE`, which requires running then idle
+in-position at zero speed and makes no endpoint claim.
+See [position tests](../../test/tl57_position_test.cpp).
+
+Switched homing requires a renewed homed bit. Method 35 also accepts
+a change from nonzero position to zero with the homed bit high at rest.
+Only an acknowledged method 35 with zero offset and a declared open
+loop can publish a native zero [reference](../../src/profiles/lichuan_tl57_rs485/Homing.cpp).
+JOG has no arrival. Settings readback and save durability are separate
+from write acknowledgement.
 
 ## Reuse audit
 
@@ -119,14 +134,8 @@ API, console route and parity case in the same change. The private TL57 core
 shares the envelope check, state sampling and register names (`Binding.h`), and
 the neutral RTU helpers are shared with ESS and LC57BK.
 
-Two small duplicates remain and are listed as minor items, not refactored here:
-
-- The local `failure()` helper is repeated in `Communication.cpp`,
-  `Homing.cpp`, `Persistence.cpp`, `Position.cpp` and `Settings.cpp`.
-- The FC03/FC06/FC10 step builds in position, homing and settings are similar;
-  LC57BK moved its equivalent into `StepFrame.h`.
-
-Both were removed on 15 December 2026; see [minor open items](#minor-open-items).
+The 14 December review found two small duplications in the TL57 profile.
+The [15 December follow-up](#follow-up-15-december-2026) consolidated both.
 
 ## Checks
 
@@ -147,14 +156,13 @@ changes:
   `invalid operation disposition: control_word`, so the reference test fails
   on the old data.
 
-Not run here: quick and full `verify.py` (package and consumer builds),
-PlatformIO and ESP-IDF firmware builds, and remote CI. No code changed, so the
-firmware images are those of `9cc1c77`.
+The local handoff did not run quick or full `verify.py`, firmware builds
+or remote CI. The firmware source was unchanged from `9cc1c77`. See the
+stage log above for the subsequent CI results.
 
 ## Deviations
 
-- No code refactor. The LC57BK closeout consolidated duplicates; the TL57
-  duplicates above are small and are listed instead.
+- The 14 December closeout left the helper refactor for the next day.
 - The operations checker refuses `NOT_STARTED` from now on, so a later edit
   cannot reopen an unstarted row without a test change.
 - Prompt 12 stays active, as LC57BK 12B did, because its physical items remain.
@@ -180,27 +188,15 @@ software.
 | Restart and persistence with owner restart control | 5, 7 (restart need), 8, 13 (survival), 18, 19 |
 | Electrical timing with an analyzer | 20 (reply timing at 115200) |
 
-## Minor open items
+## Follow-up, 15 December 2026
 
-Listed in the [backlog](../backlog.md); none changes behavior.
-
-- The two duplicates in the [reuse audit](#reuse-audit).
-- The scan's per-profile finding arrays could share storage, since a scan runs
-  one profile.
-- The ledger's top-level `evidence_status` reads `NOT_IMPLEMENTED`; it is the
-  research default, and each operation carries its own implementation state.
-- The `tl57 velocity` alias of `tl57 jog` has no console test case of its own.
-
-Follow-up, 15 December 2026, without behavior change: one `Detail::failure`
-in `Binding.h` replaces the five local helpers; position, homing and settings
-build and check their steps through the TL57-local `StepFrame.h` (frames,
-refusals and results unchanged); the ledger has no top-level `evidence_status`
-and the checker refuses one; `velocityAlias` in `tl57_app_test.cpp` checks that
-`tl57 velocity` sends the common velocity request, `tl57 jog` the native
-command, and that both refuse the same bad input before any start. The scan's
-finding arrays stay separate: sharing them needs a union of three finding
-types with default member initializers and manual lifetime handling, which is
-not simpler than three bounded arrays.
+Commit `de1941c` replaced five local refusal helpers with `Detail::failure`
+in `Binding.h` and shared `StepFrame.h` across position, homing and settings.
+The checker now refuses a top-level `evidence_status` in the ledger.
+[`velocityAlias`](../../test/tl57_app_test.cpp) tests the common velocity
+request and the native JOG command, including refusal of invalid input
+before a start. The scan kept three bounded finding arrays to avoid
+managing the lifetimes of three distinct types in a union.
 
 ## Remaining obligations
 
@@ -209,7 +205,4 @@ not simpler than three bounded arrays.
   the gated items above, with failure reproduction and competing-cause
   diagnostics.
 - The 15 TL-D items and the 13 open ledger operations above.
-- Exact-commit CI for stage 11 (`9cc1c77`) and for the commit that carries this
-  closeout, including package and both framework consumers. Stage 10
-  (`5a9a794`) passed CI run 49379531677.
 - FieldCore consumption is separate consumer work: its owner admits 8N1 only.

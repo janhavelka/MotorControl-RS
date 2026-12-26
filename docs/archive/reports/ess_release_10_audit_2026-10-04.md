@@ -146,17 +146,13 @@ PASS. Physical move/stop/clear cleanup was not exercised.
 
 ## Handoff and genuine limits
 
-Prompt10 software satisfies the audited paths and negative cases above. Physical
-absolute/wrapped/equivalent-unit moves, device clear and independent shaft
-comparison remain **NOT RUN**. Independent electrical/FC06 response-source
-qualification, firmware sign/command-feedback/ramp/input semantics and usable
-physical stop evidence are still absent. Raw zero and nominal encoder resolution
-do not resolve those facts. Linear travel remains unqualified without an actual
-configured mechanism. Production gates remain closed; no defaults or settings
-were changed to hide missing evidence.
+Absolute and wrapped moves, device clear and equivalent-unit shaft
+comparisons were **NOT RUN** under the admission rules of this audit.
+[Absolute moves](2026-10-06_simple_subdivision.md) and
+[counter clear](../../reports/2026-12-21_ess_03.md) have separate later
+evidence. Neither establishes linear travel on a mechanism or independently
+qualifies electrical timing.
 
-Prompt11 must reuse existing shared preparation, move/action contexts, original
-deadlines and stop/reservation behavior. Use the optional retained-reference
-output for host edits; never rejuvenate observations or let a general reservation
-conceal external movement. Velocity/ramp qualification belongs to its separately
-dispatched prompt. No new operation or implicit motor traffic was introduced.
+The [velocity stage](ess_release_11_2026-10-04.md) reused deadlines and
+stop reservations. An observation keeps its original timestamp across
+host edits. A reservation alone cannot rule out external movement.

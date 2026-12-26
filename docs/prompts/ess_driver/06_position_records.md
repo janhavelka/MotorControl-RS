@@ -21,7 +21,7 @@ and [input starts](../../ess_input_start.md).
 establish signed relative targets at order 0. P2 observed displacements
 even with `0x0050 = 1`. P2r is the refusal check. Reconcile P1 and
 trigger rereads on the [December image](../../reports/2026-12-15_camera_campaign.md).
-The [slot 1 failure](../../reports/2026-11-16_unattended_bench_tests.md#L71-L93)
+The [slot 1 failure](../../reports/2026-11-16_unattended_bench_tests.md#shared-start-speed-record-1-the-4-october-fail-reproduced)
 concerns only the shared PT/PV starting speed at `0x0130`. Writes of 1, 10,
 60 and 180 echoed but read back zero. Compare the successful readbacks
 at slots 2 and 16 and the separate [PT target 1 evidence](../../ess_segments.md#L53-L62).

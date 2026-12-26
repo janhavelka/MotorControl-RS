@@ -140,12 +140,13 @@ archive records actual SDK compiler arguments, type sizes and `.su` files.
 
 ## Remaining limits
 
-Wired input effects, connected output loads, status/polarity mapping and drive
-restart persistence remain unqualified. No new source meaning is inferred.
-Groups still cannot install a start-speed relation after candidate-write
-revocation; use the qualified selected-axis route. The fresh-session bench run
-does not qualify a raw start-speed/RPM conversion or remove that guard.
-Output 11, cross-mapped custom actuation and shared-start questions remain
-standalone 06. Input-start observation remains multi-drive 05. Physical absolute
-coordinates, independent start skew, electrical timing and HW-15 remain separate
-gates. Native simulated replies do not qualify those physical effects.
+This unconnected fixture could not establish wired effects. The later
+[input mapping](2026-11-19_wired_bench_05_status_mapping_input_timing.md)
+and [output checks](2026-11-19_wired_bench_06_outputs.md) record measured
+levels and remaining gaps. Input-start observation is now covered by the
+[ordinary session](../ess_input_start.md).
+
+Group members still do not retain a start-speed relation after a candidate
+write revokes it. The selected-axis installation is separate. This bench
+run establishes no raw start-speed conversion, restart persistence or
+independent shaft timing.

@@ -1,4 +1,4 @@
-# Overnight finite motion and live USB diagnosis, 6ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“7 October 2026
+# Overnight finite motion and live USB diagnosis, 6–7 October 2026
 
 ## Disposition
 
@@ -35,7 +35,7 @@ all possible motor settings or a universal operating envelope.
 ## Confirmed defects and limits
 
 1. **Normal-stop observation budget:** the old 500ms/20poll budget could expire
-   before a documented 500ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“2000ms deceleration finished. Shared application
+   before a documented 500–2000ms deceleration finished. Shared application
    normal stop now uses 3s/64polls/50ms; fast-stop and wire timeouts are unchanged.
    [Cause, original failure, corrected hardware/native tests and CI](../archive/reports/2026-10-06_normal_stop_budget.md).
 2. **Windows heartbeat publication:** a monitor could hold the JSON heartbeat
@@ -52,9 +52,9 @@ all possible motor settings or a universal operating envelope.
    completion would hide it. No guessed correction was applied.
 4. **Very short fast moves:** a 10-increment move at400 subdivision/3000rpm changed
    feedback by 10 but no RUNNING sample was captured. The operation honestly ended
-   uncertain, then explicit stop succeeded. Fresh arrival alone does not satisfy
-   the current completion contract. This pilot was retained and excluded from
-   endurance; it is not evidence of a motor fault or a fixed completion API.
+   uncertain, then explicit stop succeeded. The [subsequent completion fix](2026-10-07_position_completion.md)
+   permits a qualified pair of exact endpoint reports when RUNNING is missed.
+   This pilot was excluded from endurance and remains an unconfirmed case.
 5. **USB transmit stall:** diagnosed live below. No memory leak, drive alarm,
    CPU deadlock or reboot explains the captured failure state.
 
@@ -62,15 +62,15 @@ all possible motor settings or a universal operating envelope.
 
 | Session | Local interval | Matrix cases | Result |
 | --- | --- | ---: | --- |
-| A | 6 Oct 21:14ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“7 Oct 00:21 | 2,568 | FAIL: Windows heartbeat replacement; cleanup confirmed |
-| B | 7 Oct 00:22ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“08:35 | 6,757 | FAIL: unanswered cached stats; automatic cleanup unavailable |
+| A | 6 Oct 21:14–7 Oct 00:21 | 2,568 | FAIL: Windows heartbeat replacement; cleanup confirmed |
+| B | 7 Oct 00:22–08:35 | 6,757 | FAIL: unanswered cached stats; automatic cleanup unavailable |
 
 Session B maintained internal free 336,208 bytes, minimum 331,048; PSRAM free
 8,177,196 bytes; owner stack low-water 1540 and load-worker 3268 bytes.
 Maximum measured owner gap 8037us under injected load; capture gap 67us below
-its 85us limit. CPU1 busy samples 9ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“37%, CPU0 0ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“1%. Diagnostic load lines could
+its 85us limit. CPU1 busy samples 9–37%, CPU0 0–1%. Diagnostic load lines could
 be deliberately dropped (up to 117 per window); protocol/correlated output drops
-were zero before the fault. Observed stop results ranged 25,048ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“1,906,167us;
+were zero before the fault. Observed stop results ranged 25,048–1,906,167us;
 these are host evidence times, not physical deceleration measurements.
 
 ## Live USB evidence and recovery
@@ -166,9 +166,9 @@ owner service. A compile-negative check rejects competing Arduino CDC startup.
   60 rpm/100ms/100ms apply only to the next requested move. No motor save.
   Current stationary feedback is the new RAM session zero; no NVS origin.
 
-The failed overnight result remains FAIL. A new multi-hour run on this image,
-independent shaft/electrical measurement, high-subdivision drive behavior and
-very short completion remain open. No claim of exhaustive testing is made.
+The failed overnight result remains FAIL. The later
+[rate study](2026-10-07_rate_boundary.md) and [short-move tests](2026-10-07_position_completion.md)
+cover separate campaigns. They do not complete the interrupted session.
 
 A separate close/reopen plus 20 decoded probes under 2000us worker load, 5000us
 owner delay and 128-byte console pressure passed. Final read-only state after

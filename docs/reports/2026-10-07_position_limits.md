@@ -8,12 +8,12 @@ This report's stops came about 0.2 s into each move, before that band.
 ## Policy and its meaning
 
 User requested an explicit default after the [four-hour study](2026-10-07_rate_boundary.md).
-The shared ESS position preparations now enforce **all three** conditions:
+The 7 October ESS position preparations enforced **all three** conditions:
 requested speed <=2,000 rpm, command-equivalent rate <=200,000 increments/s,
 and each native ramp word 100..2,000 ms. Integer maximum speed is
 `min(2000, floor(12000000 / active_subdivision))`; no floating-point threshold
 or silent clamping is involved. The upper RPM bound matters: 2,700 rpm /
-4,000 subdivision / 100-100 ramps previously caused a reset-like failure at
+4,000 subdivision / 100-100 ramps previously coincided with a reset-like failure at
 only 180,000 increments/s.
 
 This is a **conservative policy boundary**, not the exact physical failure

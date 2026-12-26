@@ -33,7 +33,7 @@ the two [soft-limit pairs](#soft-limit-pairs) are implemented:
 | Direction | NORMAL/REVERSED | No automatic host-polarity inversion |
 | Subdivision | 400 through 51200 inclusive | Command increments per revolution remain a separate qualified scale |
 | Word order | HIGH_WORD_FIRST/LOW_WORD_FIRST | Changes paired words, not Modbus byte order |
-| Soft-limit enable | LIMITS_OFF/AFTER_HOMING | Enabling needs qualified existing limits and device homing; the standalone has no route that supplies them (prompt 11) |
+| Soft-limit enable | LIMITS_OFF/AFTER_HOMING | The [enable route](#soft-limit-enable-route-and-state-wired-bench-11) checks the home reference, read-back limits and binding |
 | Over-limit stop | FREE_PARKING/EMERGENCY_STOP | Value zero's exact torque/deceleration behavior remains unresolved |
 | Interruption | LEVEL/RISING_EDGE | External PV trigger policy; not serial positioning interrupt bit 3 |
 | Position mode | RELATIVE/ABSOLUTE | External positioning policy; not serial command bit 2 |
@@ -175,8 +175,8 @@ read back ([unattended bench tests](reports/2026-11-16_unattended_bench_tests.md
 Soft-limit enable was not attempted, and no field's external effect was measured.
 Wired bench 10 (19 November) measured the limit pairs (drives 1, 2, 4) and a
 soft-limit stop (drive 4) and ran the limit setter on the production image
-([soft-limit pairs](#soft-limit-pairs)). Production soft-limit enable still needs
-limit semantics and a homed-reference route (prompt 11); raw zero limits are no proof.
+([soft-limit pairs](#soft-limit-pairs)). Wired bench 11 added the [guarded enable route](#soft-limit-enable-route-and-state-wired-bench-11).
+Raw zero limits alone cannot establish its prerequisites.
 
 
 The same sequencer supports `DriverGroup::IO`, separate stored I/O
@@ -240,7 +240,7 @@ own evidence (`SoftLimitApp.h`):
 
 | Prerequisite | Source |
 | --- | --- |
-| Home reference | The last home that published a reference: method 35, stated with the `soft-limits` and `reference` facts (`home qualification install 35 S R RAMP ... reference soft-limits`), in the same binding and axis generation. A later home, rebind or configuration change discards it |
+| Home reference | A published reference from method 35 or an implemented moving method with auxiliary 7, with `reference` and `soft-limits` stated, in the same binding and axis generation. A later home, rebind or configuration change discards it. See [the owner](../examples/probe_cli/SoftLimitApp.h). |
 | Pair words | A checked `driver read` after that home, decoded at word order 0 (`limits_decoded`) |
 | Limit semantics | The ledger record of `0x0018` for `0x4EEA`/`0x0029` (wired bench 10 E3, wired bench 11); other identities leave it false |
 | Core checks | HOMED set and not released in the fresh state, ordered bounds within ±`0x0FFFFFFF`, pair words equal to the read-back words, no geometry field in the request (`LIMIT_REFERENCE_REQUIRED`, `LIMIT_DEPENDENCY`) |

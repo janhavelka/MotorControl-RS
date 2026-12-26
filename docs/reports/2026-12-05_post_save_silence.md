@@ -74,10 +74,11 @@ The verification capture starts with an identity read (`FC03 0x0000/4`).
 | 4 | lock delay 200 → 300, saved | 1124.7 | Normal reply |
 | 4 | lock delay 300 → 200, saved | 1127.0 | Normal reply |
 
-Drive 1's late reply gives the end of its silence directly: about 1.10 s.
-For drives 2 and 4 it lies between the last dropped and the first answered
-read: 1.03 to 1.12 s and 1.02 to 1.13 s. The one-word changed image behaves
-like the unchanged one. Alarm 5 shows a similar silence (1.0 to 1.97 s,
+Drive 1's first observed reply started about 1.10 s after the echo.
+On drive 2 the unanswered and answered probes were at 1.03 and 1.12 s,
+on drive 4 at 1.02 and 1.13 s. Those are samples from separate saves.
+They do not locate the end of an internal write. Drive 4 also replied
+after a one-word change. Alarm 5 showed a similar interval (1.0 to 1.97 s,
 wired bench 16 and the owner session); whether both are the same internal
 write is unknown.
 

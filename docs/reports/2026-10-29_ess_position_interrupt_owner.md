@@ -3,7 +3,9 @@
 Date: 2026-10-29. Software stage07 COMPLETE for the bounded N05 subset.
 Implementation, independent review, integrated local verification and all four
 exact-commit CI jobs PASS for `14da3adda90b983497c36a0c9c159129b74f163a`.
-Physical interruption remains NOT RUN. Broader N05 remains PARTIAL.
+This stage ran no physical interruption tests. The later
+[N05 campaign](2026-11-29_standalone_03_n05_evidence.md) measured stored
+retriggers. Attribution and arbitrary replacement remain unresolved.
 
 ## Source and scope
 

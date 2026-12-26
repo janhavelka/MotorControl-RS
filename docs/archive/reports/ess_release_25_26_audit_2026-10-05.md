@@ -175,7 +175,8 @@ workflow. No FieldCore changes or framework types enter the installed core.
 retain inputs, incremental raw/structured lines, rejected attempts, metrics,
 image/configuration/ELF/map, clean build/negative SDK/test logs and audit scripts.
 Earlier25/26 archives were independently hash/manifest checked and preserved.
-The supported subset and earlier owning-prompt family gaps are unchanged.
-S2 hardware, other SDKs/tuples, external fixtures/homing/segments, linear travel,
-negative/continuous velocity, restart/persistence, incoming USB saturation,
-independent physical/electrical measurements and endurance remain unqualified.
+S2 hardware, other SDKs, wiring, homing, segments, restart, incoming USB
+saturation, independent measurements and endurance were outside this audit.
+The [standalone closeout](../../reports/2026-12-10_standalone_closeout.md#evidence-table)
+tracks subsequent trials, including negative velocity and saved settings.
+The raw 99-count deltas above remain observations on these two images.

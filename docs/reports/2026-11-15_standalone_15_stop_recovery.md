@@ -177,12 +177,12 @@ Hardware qualification is NOT RUN. Native injected faults do not authorize
 physical moving-link-loss experiments. No new flashed image or motor state is
 claimed. Existing drive-fault, switch-fixture, electrical and soak limits remain.
 
-## Bench handoff
+## Original bench handoff
 
-Use the recorded USB identity and current authorization in the
-[bench guide](../hardware_bench.md). Build the verified source, record the actual
-firmware hash, then inspect model/firmware, serial tuple, configuration, profile
-and stopped state. Save before-values and prepare explicit stop/restoration.
+These were proposed checks at the software handoff. The
+[16 November regression](2026-11-16_hil_regression.md) records which ran
+and which remained untested. The [bench guide](../hardware_bench.md)
+owns operating instructions.
 
 1. At rest, cancel a transmitted ordinary probe, collect its checked result,
    then issue a fresh read and stop. Expect no cancellation-induced recovery.
@@ -196,9 +196,7 @@ and stopped state. Save before-values and prepare explicit stop/restoration.
 5. Restore saved RAM settings and verify stopped state. Keep any original failed
    outcome unchanged even if cleanup succeeds.
 
-Do not induce moving link loss, run unbounded velocity, silently release or
-restart the motor, or manufacture a failed stop merely to exercise release.
-Qualified physical release requires a real eligible failed stop and the supplied
-fixture facts. Finish standalone 16's affected qualification/evidence corrections
-before extending velocity/home tests. Standalone 14 owns the short regression;
-the source/drive investigations keep their existing prompt owners.
+A qualified physical release needs an eligible failed stop and the
+supplied fixture facts. The later [standalone 16](2026-11-15_standalone_16_evidence_qualification.md)
+corrected evidence and qualification handling. It did not supply the
+missing physical failed-stop case.

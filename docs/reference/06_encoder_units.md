@@ -54,7 +54,7 @@ the bench's latest subdivision or fresh readback.
 | Full steps per motor turn | 200/1 | `DOCUMENTED`: derived from the RS10/RS20 step-angle specifications |
 | Encoder decoded counts per motor turn | 4000/1 | `ASSUMED`: documented default assumed active |
 | Encoder source | Local source ID 1, motor-turn basis | Application identifier for the selected motor encoder; not a device register value |
-| Command and encoder polarity | +1 | Initial host direction convention; physical direction has not been checked |
+| Command and encoder polarity | +1 | Initial host direction convention. The helper does not measure drive wiring, direction or encoder polarity |
 | Millimetres per load turn | Unknown | No lead or linear mechanism is assumed |
 | Preferred position / velocity / acceleration | steps / steps per second / steps per second squared | Independent caller-editable preferences |
 
@@ -107,8 +107,10 @@ denominators. For example:
 | 1 step/ms² | steps, millisecond, millisecond | 1,000,000 steps/s² |
 
 In particular, rpm/s divides the rotational numerator by 60, while turns/min²
-divides by 3600. The helpers convert signed acceleration; a later motion
-preparer separately checks the nonnegative ramp magnitude required by a drive.
+divides by 3600. The helpers convert signed acceleration. The
+[ESS velocity preparer](../ess_velocity.md#acceleration-ramp) requires positive
+acceleration and deceleration magnitudes and verified native ramp timing
+when mapping them to milliseconds.
 
 Position, velocity and acceleration preferences are independently editable.
 They are explicit inputs to calls, not a hidden mode or automatic drive setup:
@@ -178,7 +180,11 @@ calibrated shaft/encoder accuracy or every physical reference mapping.
 
 ## Recorded configuration readbacks
 
-[Prompt 05](../archive/reports/ess_release_05_2026-10-04.md) read the configuration through the typed public API on COM13. The raw subdivision is 1000 and configured encoder resolution is 4000. These supersede the earlier statement that the active raw subdivision had not been read; its physical command-unit interpretation remains SCALE_UNRESOLVED. The defaults helper deliberately remains labelled ASSUMED. `getConfig` supplies only the nonzero configured encoder scale as READBACK metadata, with remaining unit fields unknown. The nominal hardware encoder resolution is now documented as 1000 PPR for the user-confirmed ESS23-RS20, consistent with the manual and configured 4000 decoded counts. Incremental/differential/three-channel specifications are documented; shaft accuracy has not been measured and an externally accessible encoder port is not established. Encoder IC/manufacturer identification is unnecessary for these conversions.
+[Prompt 05](../archive/reports/ess_release_05_2026-10-04.md) read subdivision
+1000 and configured encoder resolution 4000 through the typed public API on
+COM13. `getConfig` supplies only the nonzero configured encoder scale as
+`READBACK` metadata. It leaves subdivision scale `SCALE_UNRESOLVED`. The
+defaults helper retains its `ASSUMED` labels.
 
 The observed algorithm code is 3, outside the reviewed documented 1/2 enum. It
 is retained raw with `algorithmKnown=false`; neither a guessed third algorithm
@@ -194,3 +200,8 @@ settings. The [7 October boundary report](../reports/2026-10-07_position_limits.
 ended at subdivision 51,200 and configured encoder 4000; those historical
 values do not change `makeBenchUnitConfig()` or authorize a new move. Read the
 actual configuration and supply the corresponding labelled scale/reference.
+
+The [16 December camera campaign](../reports/2026-12-16_camera_campaign_2.md)
+observed shaft direction and travel on the three free shafts. It also
+recorded aliasing at 3000 rpm and a lost turn across a frame gap. These
+observations cannot establish calibrated shaft accuracy or encoder polarity.

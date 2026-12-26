@@ -907,9 +907,10 @@ The ledger has 76 entries: 39 implemented, 20 partial and 17 not implemented.
 59 have a callable API and passing native tests, 55 a console route on both
 frontends (the four raw codec entries have none) and 0 hardware evidence. Of
 the 37 open entries, 19 wait for device or document evidence, 8 for a fixture
-or restart control, 5 are external only and 5 are unsupported. None is missing
-code that software alone can add. All 127 register rows, 38 prose-only
-functions and 161 native choices reach an operation. LC-D01..LC-D19 stay open;
+or restart control, 5 are external only and 5 are unsupported. The review found
+no further software work within those classifications. All 127 register
+rows, 38 operations without enumerated choices and 161 native choices
+map to the ledger. LC-D01..LC-D19 stay open;
 no disposition changed because no device evidence was added.
 
 Reuse audit: private `StepFrame.h` (one FC03/06/10 step build and reply check

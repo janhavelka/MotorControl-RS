@@ -1,13 +1,8 @@
 # Standalone ESS audit revalidation - 15 November 2026
 
-**Status: PROCESSED.** Standalone 15/16's assigned software findings are corrected
-and verified. Remaining source, qualification and physical findings retain their
-owners below; processed does not mean the whole promptset is complete.
-
-Later follow-up: [standalone 02](2026-11-15_standalone_02_profile_staging.md)
-delivers N03 candidate/archive staging and R-08's named target-range refusal.
-Its software checks and pending board regression are recorded there. The
-findings below retain the state inspected during this audit.
+This map records the November verdicts. The [December closeout](2026-12-10_standalone_closeout.md)
+tracks the later software and bench work by ID. The [backlog](../backlog.md)
+tracks remaining work, including endpoint tolerance and replacement attribution.
 
 Baseline: `13cf955` on `main`. This review checks the findings in the
 [2 November independent audit](2026-11-02_standalone_promptset_audit.md)
@@ -66,14 +61,13 @@ required implementation.
 
 [15 stop/recovery](../archive/prompts/standalone/15_stop_recovery.md) and
 [16 evidence/qualification](../archive/prompts/standalone/16_evidence_qualification.md)
-are completed software. The later stage 02 delivery is linked above; next is
-the [14 bench regression](../archive/prompts/standalone/14_bench_regression.md).
-[17 cleanup](../archive/prompts/standalone/17_application_cleanup.md) is optional at
-tested boundaries. Existing stages keep their source/physical work.
+are completed software. The [16 November regression](2026-11-16_hil_regression.md)
+and [stage 17 cleanup](2026-12-10_standalone_17_application_cleanup.md)
+record the subsequent checks and bounded refactors.
 
 ## Application findings
 
-| ID | Current verdict and evidence | Next action |
+| ID | Verdict at review and follow-up | Next action |
 | --- | --- | --- |
 | A-01 | Fixed in standalone 15a/15b. Explicit and velocity-owned unsent stops retain a zero-byte terminal attempt and use one bounded recovery. Discovery restoration has a separate explicit gate. | Preserve the new fault/recovery traces. |
 | A-02 | Fixed, including ordinary probes in standalone 15b. In-flight TX/receive settles naturally; only unsent work is cancelled. | Preserve probe, typed-read, sequence and monitor regressions. |
@@ -93,12 +87,12 @@ tested boundaries. Existing stages keep their source/physical work.
 
 ## Homing and core findings
 
-| ID | Current verdict and evidence | Next action |
+| ID | Verdict at review and follow-up | Next action |
 | --- | --- | --- |
 | H-01 | Fixed for active origin and method-35 admission. `inputReadiness` uses required/forbidden limit roles and admits inert selectors; tests cover every implemented family. Opposite-limit and release/stop rules remain conservative host policy, not a direction-aware trajectory model. | R-11 wording corrected; preserve guards. |
 | H-02 | Partial source/physical limit. IN_POSITION was wrongly required and has been removed. HOMED-low, moving-method RUNNING and final zero have recorded 33/34/35 evidence. Switch methods, internal Z, all polarity/soft-limit cases and all stop/ramp cases are not physically established. | 05; no generic success from sampled edges. |
 | H-03 | Fixed: `advanceHome` publishes zero words only for parsed, qualified, confirmed, on-time frames; raw failed evidence remains retained. `testZeroWordsPublishOnlyQualifiedFrames` covers it. | None. |
-| H-04 | Fixed wording. `homeMethod(METHOD_18)`, public types and method guide describe a likely caption error. PDF p51 prose/trajectory say positive limit while labels say negative. Support remains UNRESOLVED. | 05 switch fixture/source disposition. |
+| H-04 | Fixed wording. `homeMethod(METHOD_18)`, public types and method guide describe a likely caption error. PDF p51 prose/trajectory say positive limit while labels say negative. The [stage 05 experiment](2026-12-01_standalone_05_homing.md) later supported positive-limit method 18. | The printed caption discrepancy remains. |
 | K-01 | Partial. `positionMismatch` exposes a qualified endpoint mismatch; `testRunningCompletionReportsEndpointMismatch` covers the behavior. Completion can still be OBSERVED and the simple route can report success. No source establishes the unit/tolerance of `0x010B`. | 08 must qualify the arrival window and any changed success contract; no guessed exact-equality rule. |
 | K-02 | Corrected in standalone 16a. All seven engines require qualified closure within the yielded transaction deadline. Delayed delivery preserves on-time evidence but does not extend the operation. Exception 05 and supplied uncertainty stay UNKNOWN. | Exact/late/delayed, malformed and uncertainty regressions; final verification in the stage 16 report. |
 | K-03 | Fixed: `prepareMove` requires idle, stationary ACTUAL reference whenever a known reference is consumed, including relative moves. Native-unknown relative preparation remains valid. | Preserve relative-reference tests. |
@@ -113,7 +107,7 @@ tested boundaries. Existing stages keep their source/physical work.
 
 ## Re-audit findings
 
-| ID | Current verdict and evidence | Next action |
+| ID | Verdict at review and follow-up | Next action |
 | --- | --- | --- |
 | R-01 | Corrected in standalone 16b. Ordinary and group moves permit active origin function 1. Active limits and assignments above 3 still reject. | Completed method-20 home then move, and group-fact regressions. Broader per-function policy stays multi-drive 04. |
 | R-02 | Fixed in standalone 15a. READY zero-byte completion is copied and released before the first stop transmission after recovery. Partial/complete writes are never replayed. | New Arduino/IDF stop traces; original failing regression retained. |
@@ -122,12 +116,12 @@ tested boundaries. Existing stages keep their source/physical work.
 | R-05 | Fixed in standalone 15b. A post-ACK bus interlock ends stop observation promptly as transport failure, retaining ACK and NOT_OBSERVED completion. | Both frontend stop fixtures. |
 | R-06 | Fixed in standalone 15c. The host retires only the exact delivered terminal stop named by firmware, validates its pool and preserves old logged evidence. Stop, group, recovery and ordinary quotas are independent. Legacy images keep explicit release. | 324 host tests, including replacement/pressure/metadata/refusal regressions. |
 | R-07 | Corrected in standalone 16b. Known unusable reference reports REFERENCE_NOT_READY / `reference_not_ready` through public app and console. | Monitoring, prior guard precedence, unchanged output ID and zero-TX regressions. |
-| R-08 | Open diagnostic, conservative rejection. `parsePositionProfile` preserves raw bits; `buildWritePositionProfile` rejects target bits outside the typed bound. Readable data alone does not prove that the drive accepted that target. | 02 must name the range refusal before restore TX; keep the raw archived value. |
+| R-08 | Diagnostic fixed in [stage 02](2026-11-15_standalone_02_profile_staging.md). `parsePositionProfile` preserves raw bits; `buildWritePositionProfile` rejects target bits outside the typed bound. Readable data alone does not prove that the drive accepted that target. | Candidate and restore now name `target_range` before TX. The raw archived value is preserved. |
 | R-09 | Corrected in standalone 16b. Position-clear qualification binds exact target, binding and configuration generations. Reads cannot restore revoked facts; unsent invalid clears cancel, transmitted clears settle with copied evidence. | Public install/inspect/revoke, recovery/rebind/configuration and queued-read regressions. |
 | R-10 | Corrected in standalone 16a. A checked rejected communication write followed by its known previous value stays certain about rejection. Another value or changed prior readback reopens uncertainty. | Core and real-app regressions; original write evidence retained. |
 | R-11 | Fixed in the audit and maintained guides in 16b. Opposite-limit/release/stop guards are conservative host policy. No direction-aware trajectory check or drive reaction is claimed. | Existing predicates and home regressions retained. |
 | R-12 | Corrected in standalone 16a. A rejected stored-position trigger without setup creates no new uncertainty. Possible staging effects and the original interrupted operation remain independent. | Core, ordinary-app and replacement rejection regressions on both frontends. |
-| R-13 | Valid maintenance risk. `homeFirstRead` duplicates parts of `homeReadiness`; qualification guard and test mechanics repeat. No new wrong admission was established from duplication alone. | 17 parity cases before extraction. |
+| R-13 | Valid maintenance risk. `homeFirstRead` duplicates parts of `homeReadiness`; qualification guard and test mechanics repeat. No new wrong admission was established from duplication alone. | Stage 17 pinned differences. [R-13 follow-up](2026-12-11_r13_home_refusals.md) added named refusals. |
 | R-14 | Stale as an absolute claim. `serviceOutput` still has bounded nesting, but later bench records contain stack watermarks, including 1,108/1,220 bytes in the group report. Those runs do not prove every pressure case. | Measure changed worst-case pressure paths; do not claim stack was never measured. |
 | R-15 | Not a defect. D1..D5 are in the mandatory execution contract, linked from the set. Duplicating decisions in AGENTS would create another status source. | Keep one owner decision record. |
 | R-16 | Corrected in standalone 16b. Both home rate words must satisfy `word * checked_subdivision <= 50000 * 60` before writes; above-policy values report `operating_limit`. Native bounds and supplied qualification stay separate. | Missing subdivision and search/return boundary regressions, including 35. This nominal host policy is not physical rate qualification; 05 owns that evidence. |
@@ -139,7 +133,7 @@ tested boundaries. Existing stages keep their source/physical work.
 These rows are checked here to avoid giving the same ESS defect several owners.
 They do not apply Lichuan-specific semantics to ESS.
 
-| ID | Current verdict and evidence | Owner |
+| ID | Verdict at review and follow-up | Owner |
 | --- | --- | --- |
 | C1 | Fixed in standalone 15a. Velocity poll dispatch ends at stopDueUs; an admitted poll retains its normal response timeout and original operation deadline. | 101 healthy durations plus boundary/fault/pressure regressions. |
 | C2 | Fixed original home-budget issue; missing/delayed RUNNING remains the explicit H-02 limit. | 05. |
@@ -153,13 +147,13 @@ They do not apply Lichuan-specific semantics to ESS.
 | C10 | Exception-05 classification and all-engine closure parity corrected (K-02). | Preserve 16a regressions. |
 | C11 | Fixed in standalone 15b. Two normal ordinary stops cannot consume the two reserved same-address fast-escalation records. One active/undelivered escalation per address; group pools stay separate. | Two-address and output/ordinary-pressure traces. |
 | C12 | Independent stop and qualified release now have public submission and copied results in ProbeApp.h. Terminal copying acknowledges delivery. Other internal-only callbacks have explicit follow-up dispositions in the action guide/backlog. | Stop API gap closed in 15b; broader exports remain separate work. |
-| C13 input facts | Open intentionally restricted input admission. `driverInputsQualified` is initialized/cleared but never supplied in production. Existing per-function input programming work owns the broader change. | Multi-drive 04; standalone 06 retains its source/fixture work. |
+| C13 input facts | The unused `driverInputsQualified` flag was removed. Per-terminal facts replaced it. | [Connected setter checks](2026-11-18_wired_bench_03_connected_setters.md) cover the stated fixture. |
 | C13 timing fields | Confirmed compatibility state: `snapshot` publishes `timingQualified=false`; the admission enum has a labelled but unused TIMING_UNQUALIFIED value. This is not a runtime fault or evidence that an analyzer gate is missing. Removing it changes the public protocol. | Preserve and document in 17 unless a separate contract change is justified. |
 | C14 | Fixed in standalone 15a. The run-owned nested stop can use one bounded recovery before its first byte. Run failure, stop outcome and recovery result remain independent. | Lost start/poll/stop ACK and recovery failure/cancellation tests. |
 
 ## Maintainability findings
 
-| ID | Current verdict and evidence | Disposition |
+| ID | November verdict and follow-up and evidence | Disposition |
 | --- | --- | --- |
 | M-01 | Fixed in this audit. Removed `admitAxisWrite`, which had no production caller. Tests now check `checkAxisWrite` without synthetic admission effects; real writer invalidation regressions remain. Position documentation names the actual boundary. | Preserve TX-acceptance invalidation; no wrapper reimplementation in 17. |
 | M-02 | Valid size/duplication concern. `Console::dispatch` remains long; group handling is now separately factored. Old line counts and mandatory helper list are stale. | 17 after characterization; no blanket rewrite. |
@@ -178,7 +172,7 @@ They do not apply Lichuan-specific semantics to ESS.
 
 These are dispositions of retained evidence, not a new bench qualification.
 
-| ID | Current verdict | Remaining action |
+| ID | November verdict and follow-up | Remaining action |
 | --- | --- | --- |
 | HW-01 | Open drive/firmware failure: persistent RUNNING at low rate. Later clean runs do not identify its cause. | 07 bounded reproduction and diagnostics. |
 | HW-02 | Retained observation: controller reset did not clear that drive state. | Do not infer controller reset is motor recovery. |
@@ -196,35 +190,33 @@ These are dispositions of retained evidence, not a new bench qualification.
 | HW-14 | Mitigated by default 50,000 increments/s, with retained boundary tests. Drive defect above the tested envelope remains. No automatic fast-stop escalation was authorized by this fix. | 07 and per-operation envelope work. |
 | HW-15 | One-second application guard is implemented. Group members now retain their own enable times; the original one-address-slot limitation is stale for the group route. Other power-up/master/firmware cases remain unmeasured. | 14/qualification; no readiness bit invented. |
 
-## Handoff
+## Subsequent handoff
 
-Stages 15 and 16 are software complete. Finish the bounded candidate/archive
-route in 02 and run the new image through the short stage 14 bench regression.
-Perform 17 cleanup only at tested boundaries. Existing source, fixture,
-electrical and overnight gates remain separate.
-
-Historical audits remain dated evidence; the standalone README is the current
-status record. Implementation reports record exact commits and verification.
+The standalone set is archived. [Stage 02](2026-11-15_standalone_02_profile_staging.md)
+delivered the candidate/archive route. The [camera campaign](2026-12-15_camera_campaign.md)
+later measured free-shaft travel for K-01. It did not establish a general
+completion tolerance. [ESS stage 03](2026-12-21_ess_03.md) extends HW-15
+with drive 4 post-enable and alarm-clear trials.
 
 ## Original N/Q finding map
 
 Rechecked the original [23 October audit](../archive/prompts/standalone/audit.md), current
 operation ledger, producing routes and their tests. Its historical baseline is
-preserved. Current counts remain 221 records, 54 producing operations, five
+preserved. The November counts were 221 records, 54 producing operations, five
 named gaps and 18 guarded paired setters; no category counts were subtracted.
 
-| ID | Current verdict and evidence | Owner |
+| ID | Verdict at review and follow-up | Owner |
 | --- | --- | --- |
 | N01 | Delivered. Typed velocity-parameter read returns the three JOG words through the app and `velocity read`. `reads_test` and `velocity_app_test` cover the route. | 01 complete; preserve. |
 | N02 | Delivered. Homing parameter read returns all six records across seven words, including raw offset halves. `reads_test` and `home_app_test` cover it; nonzero offset meaning is not invented. | 01 complete; preserve. |
-| N03 | Partial. `stagePositionMove`/`PositionStageApp.h` stage a prepared move without a start. `MotionProfileApp.h` restores its retained original. Arbitrary candidate/archive admission and the ordinary console/host route are absent. | 02. |
+| N03 | [Stage 02](2026-11-15_standalone_02_profile_staging.md) delivered candidate/archive admission, readback and console/host staging. | See R-08 for out-of-range data. |
 | N04 | Delivered. Typed position start-speed setter and relation install route exist; `0x0020` remains outside `0x0021/5`. `position_start_speed_app_test` covers writes, readback and invalidation. | Preserve; do not recreate in 02. |
 | N05 | Partial. Stored native retrigger has core/app/CLI tests and ACK-only evidence. Staging isolation, arbitrary replacement and attributable completion are not established. | 03, explicit N05 evidence. |
-| N06 | Guard retained. `prepareHome` accepts qualified zero only. No source resolves nonzero offset sign/order/scale or standalone pair writes. | 04 evidence, then 05 implementation. |
+| N06 | The former zero-only guard was extended for [qualified nonzero offsets](../ess_homing.md#nonzero-home-offset) at word order 0. | Order 1 and isolated writes remain unresolved. |
 | N07 | Delivered. Typed auxiliary setter and `home auxiliary` are tested independently of home execution qualification. | Preserve `homing_auxiliary_app_test`. |
-| N08 | Partial family coverage. `Homing.cpp` implements 30 methods, including all 27 planned switch methods; 18 and -4..-1 remain UNRESOLVED. Source/fixture limits are real, not missing generic sequencing. | 05. |
-| N09 | Guard retained. `Tuning.cpp` rejects earlier collision access at `0x003B/0x003C`; readable later fields do not establish aliases. | 06. |
-| Q01 | Still open for 18 paired setters. Reviewed FC10 windows are unchanged. HW-13 closes negative active-position encoding only on the tested firmware. | 04; corrected its blanket sign claim. |
+| N08 | [Stage 05](2026-12-01_standalone_05_homing.md) added method 18 to the 30 implemented here. | Collision methods −4 through −1 remain unresolved. |
+| N09 | `Tuning.cpp` guards ordinary access at `0x003B/0x003C`. [D8/T14](2026-12-04_ess_core_gaps.md) returned 200/50 on three drives via an experiment read. Aliasing, meaning and writes remain unverified. | 06. |
+| Q01 | The former 18 guarded setters gained two soft-limit windows and 16 stored PT target windows. | See [pair policy](../ess_pair_writes.md) for the allowed forms. |
 | Q02 | Shared-start mismatch and output-function-11 mapping remain unresolved. No new source or physical result closes them. | 06. |
 | Q03 | Unknown raw collision/control values remain observable. Current-percentage denominator and physical tuning effects are not established by a readback. | 06/08. |
 | Q04 | Reset-like settings loss remains a retained drive/supply question. The 200 kHz table does not establish a serial-motion limit. | 07, correlated measurements. |
@@ -243,7 +235,7 @@ named gaps and 18 guarded paired setters; no category counts were subtracted.
 
 ## Prompt corrections, checked individually
 
-| Finding | Current verdict/action |
+| Finding | November verdict and follow-up/action |
 | --- | --- |
 | P-01 | Applied: stage 14 and Q16 exist, with the actual failed/passed bench dispositions. No first-run campaign was repeated by this audit. |
 | P-02 | Applied: stage 03 owns the N05 evidence remainder and preserves its specific write-during-motion decision. |

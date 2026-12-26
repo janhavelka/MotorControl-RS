@@ -4,10 +4,10 @@ This is the former `docs/hardware_bench.md` at commit
 `eac44c3865b1ff730f6e83c4760ab0bb127fb477`, retained during documentation cleanup.
 Its successive "current" and "latest" statements describe different dated
 sessions; they do not report a live bench state. The maintained
-[bench guide](../../hardware_bench.md) identifies the latest recorded image,
-authorization and test limits. Original text below is preserved with relative
-links rebased for this directory; each underlying report and evidence archive
-remains unchanged.
+[bench guide](../../hardware_bench.md) and [execution contract](../../prompts/ess_driver/COMMON.md#gates-and-live-work)
+govern live work. The single-drive wiring, permissions and first-test plan
+below are historical. The ledger preserves the session entries with rebased
+links and dated headings. Original evidence artifacts are unchanged.
 
 ---
 
@@ -340,7 +340,7 @@ The [fresh prompts 17/18 audit](ess_release_17_18_audit_2026-10-04.md) fixes
 settings freshness, copied provenance, partial-refresh invalidation and strict
 console evidence validation. All 45 native suites, installed consumption and
 four firmware builds pass. The final COM13 image passes 104 frames and restores
-input filter `2?3?2` and lock delay `200?201?200`; physical effects remain unqualified.
+input filter `2 → 3 → 2` and lock delay `200 → 201 → 200`; physical effects remain unqualified.
 
 [Prompt18](ess_release_18_2026-10-04.md) is a prior named timer
 image: 108 cumulative frames, all20 native tuning reads and exact input-filter
@@ -359,16 +359,15 @@ external triggers and mode/current/encoder/torque effects remain unqualified.
 [Report](ess_release_17_2026-10-04.md) retains66checked frames/684RX bytes on the497760-byte timer image, zero errors and exact lock-delay200-to201-to200 stored restoration. Control words3/4000/5600/100/40/100/40/200, I/O/config/state are unchanged afterward. Mode/encoder/current settings were not changed. Owner empty, DEreleased, load/monitor off; physical torque/feedback/lock-transition effects remain NOT RUN.
 
 
-## Current physical setup and standing authorization
+## Single-drive setup and authorization on 4 October 2026
 
 Reconfirmed by the user on 2026-10-04: the ESS23-RS20 is bolted securely to the
 table. Only power and RS485 are connected. The shaft is free and uncoupled;
 no external input switches, output loads or driven mechanism are connected.
 The motor housing is secured; the shaft remains available for rotation tests.
 
-Physical motor tests are authorized on this setup without repeated permission
-requests. Run bounded communication, settings and free-shaft motion tests when
-their actual command/stop prerequisites are established. Missing optional
+The October authorization covered bounded communication, settings and
+free-shaft tests on that setup with command and stop prerequisites in place. Missing optional
 external wiring does not itself block serial-only tests. Unwired terminals do
 not imply disabled drive assignments; verify the affected configuration rather
 than silently changing it. Tests of external switches/loads or linear mechanics
@@ -475,7 +474,7 @@ establish shaft accuracy, or turn subdivision-equivalent feedback into raw
 encoder counts. No additional label/chip identification is needed for pure
 preparation. Historical reports and raw evidence remain unchanged.
 
-## Establish the host connection when testing starts
+## Initial connection plan, October 2026
 
 COM13 originally exposed the board running CO2control; see current status below.
 Do not assume it is a
@@ -499,7 +498,7 @@ commissioning settings, not measurements. The user report of defaults does
 not resolve the manual's address/DIP or scaling inconsistencies; see the
 [ESS implementation reference](../../reference/01_implementation_reference.md).
 
-## First test sequence when real code exists
+## Original test sequence, October 2026
 
 1. Verify that COM13 still identifies the intended board and establish its
    current firmware/console or bridge path. Keep one owner of the port/bus.
@@ -523,7 +522,7 @@ firmware, host firmware/build, pins/adapter, serial tuple, scale, test commands
 and observed results. Logs must separate protocol success from physical
 completion and record changes to the setup for the next session.
 
-## Current status
+## Earlier implementation and probe sessions
 
 - [Prompt10 fresh audit](ess_release_10_audit_2026-10-04.md): corrected
   timer image, 38 read-only frames/358 RX bytes with zero transport/capture errors,

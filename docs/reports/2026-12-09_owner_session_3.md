@@ -47,8 +47,8 @@ keeps its stored power-up function 2 (positive limit). Each drive got
 | 2 | 1610 | same |
 
 There was no limit flag, alarm or recovery, and the drive stopped while X1
-was held. This answers V-01: the stored X1/X2 functions act after a power-up
-without an I/O write. Before the case, the S1 tables of drives 2 and 4 passed.
+was held. This case shows X1 acting after a power-up without an I/O write.
+It did not test a negative move toward X2. Before the case, the S1 tables of drives 2 and 4 passed.
 Drive 1 reported `profile.*` unknown, an artefact of the console's profile
 cache left by run `v01_r3` (see below). Drive 1's later tables passed.
 

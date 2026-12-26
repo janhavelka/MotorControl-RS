@@ -93,15 +93,13 @@ headroom3268 bytes each. Raw evidence preserves all measured fields.
 
 ## Remaining limitations
 
-Physical address/baud/format changes, activation and restoration remain **NOT
-RUN** without actual motor restart control and a qualified route back. Optional
-unwired inputs are not the blocker. Independent TX/RX/DE and FC06 source evidence
-remain missing; prompt19's malformed mismatch traffic remains unresolved.
+This audit did not exercise address or format activation. [Owner session 4](../../reports/2026-12-10_owner_session_4.md)
+later exercised drive 2 at address 20 and back at 2. Its foreign-tuple
+scans still failed. Electrical timing remains unqualified.
 
 The two-confirmation limit is deliberate and remains explicit: after both fail,
 or after their evidence is invalidated by actual recovery/reconfiguration, the
 CLI retains the lease and evidence for operator/application handoff. It does not
 offer a third confirmation or treat an MCU reboot as evidence-preserving recovery.
-The no-op selection correction avoids needlessly reaching that limit. Prompt21
-must revisit explicit save-dependent address activation with an actual fixture;
-this audit neither implements persistence nor claims physical commissioning.
+The no-op selection correction kept that limit. The [persistence stage](ess_release_21_2026-10-04.md)
+followed separately.

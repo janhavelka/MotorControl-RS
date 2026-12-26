@@ -129,14 +129,14 @@ only the two ramp words for that same target, speed and subdivision:
 | 100 | 100 | Missing state reply and reset-like loss of volatile settings again |
 
 The repeated 100/100 failure is not caused by the cleanup stop: no stop had
-been transmitted when communication failed. Either slower ramp makes this
-particular finite move succeed. That does not isolate acceleration versus
+been transmitted when communication failed. Each slower-ramp configuration passed its single
+recorded trial. That does not isolate acceleration versus
 regeneration: with different ramp words a short move can have a different peak
 speed and trajectory. No physical acceleration formula is inferred.
 
 **A 200 kHz cap alone is insufficient.** A below-cap case reproducibly fails;
 passing requested rates above the cap were also observed in the mixed sweep.
-No universal library rate limit is justified by these results. This reset is
+No universal library rate limit follows from these results. This loss of settings is
 a separate failure mode from persistent RUNNING. It does not rule out an
 internal rate constraint contributing to that original symptom. The exact
 manufacturer meaning of the row and the internal reset cause remain open.
@@ -227,7 +227,7 @@ pulse clock. They cannot identify a universal sharp hardware threshold.
 
 Across the two endurance sessions the checked-frame counter increased from
 40,159 to 298,408: **258,249 additional frames**, including setup, reads and
-cleanup. Failed/timeouts stayed **4 -> 4** (the four earlier reset events),
+cleanup. Failed/timeouts stayed **4 -> 4** (the four earlier reset-like events),
 capture faults **0 -> 0**, RX errors **0 -> 0**. No new recovery interlock,
 ESP32 reboot, console input drop or blocked output occurred. Diagnostic trace
 overwrite counts increased as expected for bounded rolling storage; this is not
@@ -293,12 +293,13 @@ commit is checked after push; the report does not substitute older green CI.
 ## Remaining questions and library disposition
 
 - 200 kHz is labelled input frequency in the RS20 drawing; internal RS485
-  applicability is still undocumented. No blanket cap or silent clamping added.
+  applicability is still undocumented. This study added no cap. The [later stop study](2026-11-04_stop_normal_rate_ceiling.md)
+  led to a 50,000 increments/s position default.
 - Persistent RUNNING and reset-like loss of volatile settings remain distinct,
   unresolved drive behaviors. Do not automatically replay either failed move.
 - A 2,000-rpm ceiling plus the rate/ramp envelope passed this experiment; it is
   practical fixture evidence, not a universal motor maximum or all-values proof.
-- Actual supply voltage at the reset, internal reset reason, firmware version
+- Actual supply voltage at the failure, internal reset reason, firmware version
   mapping and supported update procedure are unavailable. No motor update was
   attempted. Vendor analysis should include both failing staged profiles, raw
   firmware `0x0029`, algorithm `3`, successful ramp controls and lost settings.

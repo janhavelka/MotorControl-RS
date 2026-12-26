@@ -25,10 +25,11 @@ both offset words in register-address order. Auxiliary codes 0..11 are known.
 Only positive documented method IDs are decoded; the existing method descriptor
 supplies software support separately. Unknown/high codes remain successful raw
 observations, including `0xFFFC..0xFFFF`. Native range flags describe words only;
-physical speed/ramp scaling and offset order/sign/scale remain unresolved even
-for zero. No read establishes calibrated origin, active settings or homing
-qualification. Existing method support remains 3 IMPLEMENTED / 27 UNIMPLEMENTED /
-5 UNRESOLVED. FC10 staging remains exactly `0x0031/6`, with zero offset.
+this read alone establishes no physical scale, calibrated origin, active
+settings or homing qualification. This stage had 3 implemented, 27 unimplemented
+and 5 unresolved methods and staged `0x0031/6` with zero offset. Later
+[nonzero offset support](../ess_homing.md#nonzero-home-offset) relies on
+separate encoding and qualification evidence.
 
 Ordinary `submitHomingParameterRead`, shared `copyReadResult` and terminal
 `releaseOperation` use the same owner path as `home read [address]`. Canonical

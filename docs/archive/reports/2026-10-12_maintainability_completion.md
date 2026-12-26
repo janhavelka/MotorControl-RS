@@ -36,10 +36,9 @@ No generic engine, registry, new stack context or framework dependency was added
 FieldCore was inspected read-only at
 `c591ecddcd28ad3965c89a60b37279aa7f9e9940`: binding callbacks, owner result queue,
 observation delivery before RX-buffer clearing, sensor parsing/retry and
-presentation boundaries. Its measurement-only results, eight-byte TX capacity
-and echo handling remain deliberate integration differences. The current
-[handoff](../../fieldcore_handoff.md) remains open work in a separately authorized
-repository step.
+presentation boundaries. The eight-byte TX and measurement-only comparison
+applies to that revision. See the [RodTester handoff](../../fieldcore_handoff.md)
+for the later motor transport and its remaining physical checks.
 
 ## Documentation disposition
 
@@ -60,11 +59,12 @@ repository step.
   reference analyses/ledgers, vendor manuals, standards and searchable extracts.
   No distinct document or evidence artifact was discarded merely because it is old.
 
-The [documentation index](../../README.md) now describes directory purposes;
-the [prompt index](../../prompts/README.md) explicitly has no active promptset.
-Optional further refactors, nine native-family gaps, 18 guarded paired setters
-and all physical qualification obligations remain visible in the
-[backlog](../../backlog.md). No release publication is claimed.
+At closeout the [prompt index](../../prompts/README.md) had no active
+promptset, the ledger had nine gaps and 18 paired setters remained guarded.
+The [ESS driver set](../../prompts/ess_driver/README.md) now owns further
+work. The [ledger](../../ess_api_cli_coverage.md) retains four gaps and
+the [paired-write guide](../../ess_pair_writes.md) records the promotion
+of the 18 setters at word order 0. No release was published by this audit.
 
 ## Verification
 

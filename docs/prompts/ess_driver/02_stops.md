@@ -78,7 +78,7 @@ A drive that remains RUNNING cannot supply a new trusted reference.
 Inject a pair restore mismatch and lost reply offline through an admitted
 owner route. Require failed cleanup on mismatch and unknown execution
 without replay on lost ACK. A five-word profile restore cannot prove a
-pair-only route. Keep [missing pair checks](../../backlog.md#L484-L490)
+pair-only route. Keep [missing pair checks](../../backlog.md#pair-restore)
 open if that route is unavailable. Keep D22 order-1 typed writes refused
 before TX. Recheck the reported `invalid` versus `unsupported` discrepancy
 at each public entry point, including [candidate staging](../../../test/motion_profile_app_test.cpp).

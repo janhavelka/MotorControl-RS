@@ -2,9 +2,9 @@
 
 Stage09 implements the N08 limit-reference subset through the existing bounded
 core, ordinary qualification-install/application API and console home route.
-The six executable choices are now 1, 2, 17, 33, 34 and 35. Twenty-four switch
-methods remain unimplemented; method18 and four collision methods remain
-unresolved. N08 remains PARTIAL. Physical qualification is NOT RUN.
+Stage 09 supported 1, 2, 17, 33, 34 and 35. The
+[method 18 trial](2026-12-01_standalone_05_homing.md) came later.
+This stage ran no physical tests.
 
 ## Source and contract
 
@@ -36,8 +36,9 @@ The drive executes each trajectory after one checked FC10 `0x0031/6` staging
 and FC06 `0x0027=16` trigger. Host input samples are diagnostic, with no atomic
 status/input snapshot or complete edge/index trace claimed. Required active
 limits are normal; an unexpected active assigned input, unknown bits, alarm,
-release or soft-limit status fails. Moving methods still require fresh RUNNING
-and HOMED-low, then stopped HOMED/ARRIVED and checked zero position. Missed
+release or soft-limit status failed. This version required fresh RUNNING
+and HOMED-low, then stopped HOMED/ARRIVED and checked zero. HW-11 later
+removed the ARRIVED requirement. Missed
 input edges alone, including unchanged sampled levels, cannot prove a stuck
 physical sensor. Missing required status transitions exhaust the bounded poll
 or time budget without completion. Lost ACKs never replay or roll back writes.

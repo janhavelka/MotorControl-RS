@@ -104,7 +104,7 @@ Build/flash: `scripts/pio.cmd run -e bench_s3_load_timer -t upload --upload-port
 Final three campaigns: 580/580 checked frames, zero failures, timeouts, RX errors,
 capture faults or input drops. Owner/capture maximum gaps 375/57 us; internal
 free/minimum 335776/330616 bytes; PSRAM free/minimum 8177196 bytes; owner stack
-headroom 2612 bytes. CPU1 samples 24–30%, CPU0 0%; injected load disabled. Bounded
+headroom 2612 bytes. CPU1 samples 24â€“30%, CPU0 0%; injected load disabled. Bounded
 trace overwrite counts describe diagnostic history, not protocol loss.
 
 Final state: subdivision 1600 restored, RAM host scale 1600 and origin raw62346;

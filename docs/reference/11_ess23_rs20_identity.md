@@ -38,6 +38,11 @@ Nominal encoder resolution is documented; shaft accuracy, physical direction
 and motion completion still require their own evidence. No encoder chip ID or
 additional label photograph is a prerequisite for independent preparation.
 
+Later [pair tests](../ess_pair_writes.md) verified signed feedback on
+firmware `0x0029`. The [December camera campaign](../reports/2026-12-16_camera_campaign_2.md)
+checked shaft direction and travel in selected cases. Algorithm 3, calibrated
+accuracy and a universal model-code mapping remain unresolved.
+
 This correction changes documentation only. No motor setting, firmware, host
 axis configuration or generated descriptor was changed; no new hardware run
 was performed. Prompt08 was not executed by this documentation correction;

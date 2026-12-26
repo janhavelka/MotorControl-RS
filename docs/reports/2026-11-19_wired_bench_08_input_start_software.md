@@ -235,17 +235,14 @@ operation inventory, the [reports index](README.md) and the promptset status
 row. [Hardware bench](../hardware_bench.md) is unchanged: no image was flashed
 and the bench state is as 07 left it.
 
-## Blockers and handed-on work to 09
+## Hardware follow-up
 
-None blocks this prompt. Prompt 09 must verify on hardware: function 7 starts
-through `arm`/`arm trigger` on one drive and on drives 1, 2 and 4 in both
-`0x0050` modes; held levels (p17 against p27); stops of input-started motion
-with a held trigger; the width floor from its sweep (raise
-`INPUT_START_MIN_WIDTH_MS` from 20 ms only with evidence); achieved spacing,
-late samples, overwrites and stop-service delay with three armed members; the
-runtime `memory` reading with three armed members; the firmware trigger's
-isolation decisions against the harness interlock on the same words; serial
-interruption; and that no serial start word is sent by the route.
+[09](2026-11-19_wired_bench_09_input_and_serial_starts.md) covers the
+function 7 trigger, held assertions, stops, traffic and group timing.
+A5 could not exclude a zero-length absolute restart. The PT and PV work
+continued in [13](2026-11-19_wired_bench_13_pt_segments.md) and
+[14](2026-11-19_wired_bench_14_velocity_jog_pv.md). This software review
+provides no hardware evidence of a function 11 home start.
 
 ## Commits and CI
 

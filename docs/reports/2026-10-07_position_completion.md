@@ -11,7 +11,7 @@ cap, automatic retrigger, gain change or false completion rule was added.
 
 A separate host-side limitation is fixed: moves that finish between RUNNING
 observations can now complete from two fresh, exact stopped endpoint reports.
-The actual short-move regression passes15/15;12 use this alternative evidence.
+All 15 short moves passed on this image. Twelve used this alternative evidence.
 Persistent RUNNING remains a failure and cannot pass this new test.
 
 [Raw evidence, scripts, CSV and verification logs](2026-10-07_position_completion_evidence.zip)
@@ -165,11 +165,15 @@ any arbitrary position change, lost acknowledgement and persistent RUNNING do
 not pass. Retained evidence records both full replies, source times and the
 confirmation method. The window is not documented as an atomic drive sample.
 
-On the new image,1/2/5/10/20 increments at400 and3000rpm repeated three times:
+On this image, 1/2/5/10/20 increments at subdivision 400 and 3000 rpm were repeated three times:
 15/15 exact feedback differences,12 endpoint confirmations without RUNNING and
 3 ordinary transition completions. No automatic move replay occurred. Exact
 matching deliberately does not turn encoder quantization/overshoot into success;
 a nonmatching endpoint still needs the ordinary transition or remains uncertain.
+The [later defaults](../ess_position.md#default-position-operating-limits)
+exclude 3000 rpm. The [K-01 question](../backlog.md#confirming-a-move-that-finishes-between-polls-k-01)
+concerns the tolerance for missed RUNNING, separate from a reported mismatch
+on the ordinary transition path.
 
 One initial regression attempt failed before motion because its test-side saved
 profile binding was invalidated by the explicit subdivision change. The fixed

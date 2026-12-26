@@ -179,21 +179,19 @@ Console:
 - FieldCore was not inspected. Whether it uses `TrafficCapture::begin` or the
   `home methods` reply is not established here.
 
-## Noticed, not changed
+## Follow-up to the review
 
-- `DriverRequest::segmentPulseTarget` is commented "0..DRIVER_LIMIT_MAGNITUDE
-  (wired bench 13)", while the `DriverRequest` block comment and
-  `Segments.h` state the signed range from wired bench 21.
-- `caps` still lists `factory_restore` under `persistence_operations` while the
-  console refuses it before TX (C12).
+At the review base, `DriverRequest::segmentPulseTarget` had an unsigned
+range comment and `caps` listed factory restore as an operation despite
+the refusal before TX. By `fa68a24` the [field comment](../../include/MotorControlRS/profiles/ess_rs/DriverSettings.h)
+states the signed bound. The [console](../../examples/probe_cli/ProbeConsole.cpp)
+lists only save under `persistence_operations` and gives
+`recommissioning_unavailable` for factory restore.
 
-## State after this block
+The original comparison changed only this report. The later
+[release check](2026-12-11_release_1.1.0.md) covers the selected fixes.
 
-Only this report was written. `library.json`, generated files, the scope
-record, CHANGELOG and the status pointers are unchanged, and this report is
-not yet indexed in the [reports index](README.md). Blocks 2-4 wait for the
-owner's choice between 2.0.0 and a fix; blocks 5-6 also need the owner's
-release instruction. `python scripts/check_repository.py` passed (references,
+`python scripts/check_repository.py` passed (references,
 docs, metadata). No build, native test, serial port or bench was used.
 
 ## Resolution, 11 December 2026

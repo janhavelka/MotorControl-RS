@@ -39,7 +39,7 @@ Trace `ControlSettings.cpp`, `DriverSettings.cpp`, `Tuning.cpp`,
 2. Identify missing evidence for effective current, percentage denominator,
    lock behavior, input filter, deviation threshold, current-loop and LA gains.
    The example accepts a measured filter candidate even from a stored value
-   outside the set. Keep [F9](../../backlog.md#L975-L988) open for the owner's
+   outside the set. Keep [F9](../../backlog.md#filter-review) open for the owner's
    decision. Readback or a null result on a free shaft cannot prove an effect.
 3. Check D7 exact restoration from a pinned, drive-specific read. A successful
    verified update changes the comparison baseline. Require the original

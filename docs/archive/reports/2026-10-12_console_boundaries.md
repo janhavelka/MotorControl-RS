@@ -106,10 +106,10 @@ reads time or retains state.
 Other command families and large evidence formatters remain in Console.
 Their distinct formatting failure policies are documented above, not normalized
 by this file move. Further family extraction is optional work requiring its own
-characterization. Prompt 06 still owns private application-fragment dependencies
-and ordinary translation units; prompt 07 still owns concrete transport-evidence
-copying. Host settings validators remain a separate group-policy task. No native
-command gap, physical homing qualification or electrical timing gate is closed.
+characterization. [Prompt 06](2026-10-12_application_modules.md) later
+extracted debug orchestration and [prompt 07](2026-10-12_evidence_copying.md)
+shared transport-evidence copying. Further settings extraction was optional.
+These changes did not qualify physical homing or electrical timing.
 
 ## Verification and measurements
 

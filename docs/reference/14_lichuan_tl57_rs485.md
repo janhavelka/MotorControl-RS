@@ -21,8 +21,7 @@ establish a delivered model/firmware. P pulse, C CANopen and E EtherCAT variants
 are outside this promptset. TL42/TL60/TL86 and standalone CL/OL drives are also
 outside the initial supported model set even where some registers resemble TL57.
 
-Create a **separate TL57 RS485 profile and promptset in MotorControl-RS**.
-It is not a model alias of LC57BK-R/RC:
+MotorControl-RS implements separate TL57 and LC57BK-R/RC profiles.
 
 | Property | TL57-R source | LC57BK-R/RC source |
 | --- | --- | --- |
@@ -125,8 +124,7 @@ address; SW5 OFF to 115200 baud, ON to `0x0028`; SW6 ON connects 120 Ω.
 The introductory 1..31 claim cannot be represented by four address switches.
 TL-EX p. 2 says five switches while drawing six; TL-USER p. 9 and TL-OP p. 6
 explicitly say six.
-`0x0020` lists software address 0..254; initial host unicast policy should be
-explicitly conservative (1..247), not a claim about the full device range.
+`0x0020` lists software address 0..254. The host admits unicast 1..247.
 No broadcast writes or scans that change settings are justified by this table.
 
 At `0x0028`, values 0/1/2/3 select 115200/38400/19200/9600. At `0x0021`, values
@@ -327,16 +325,12 @@ capacities. The TL57 profile, its formats 8N2, 8E1 and 8O1, and refusing 57600
 baud for TL57 need separate consumer work. Frame fit establishes neither integration
 nor device support.
 
-The [promptset, including stage 02b](../prompts/lichuan_tl57_rs485/README.md) is independently
-executable after evidence review; it need not wait for LC57BK implementation.
-Inspect whatever ESS/LC57BK/common changes have actually landed before each stage.
 Codec checks can reject wrong addresses/functions/counts and host profile/context
 mismatches; they cannot identify another manufacturer from identical valid RTU
 bytes. A valid minimal probe remains responsiveness evidence, not a model match.
 The common velocity contract is finite: any JOG-backed mapping needs explicit
 duration and stop handling, and continued application service; it cannot imply a
 drive-side timeout or complete while intentionally leaving JOG active.
-This preparation changes no motor code, firmware, transport settings or hardware.
 
 ## Wire policy
 
@@ -380,12 +374,14 @@ uses only mapped bits 0–1. Control `0x004E` admits `0x0001/0003/0005/0007` for
 position and `0x0008/0010/0020/0040` for isolated JOG, home and stops.
 Auxiliary `0x004F` admits only `0x0100/0200/0300/0400/0500/0600`. The initial
 policy excludes zero action words, combined unrelated bits and factory setters,
-including `0x0100`. Read-only position `0x0008/09` is the 21st typed pair and
+including writes to the loop-mode register at address `0x0100`.
+Read-only position `0x0008/09` is the 21st typed pair and
 stays outside the 20 writable pairs.
 
-Stage 12 closeout: no word-level control or auxiliary API exists. Each
-documented control bit and auxiliary opcode is reached only through its named
-operation. The `control_word` row stays UNRESOLVED: a zero or combined write
+The raw FC06 builder accepts the listed values through `SingleWrite::ACTION`,
+including the factory-restore value `0x0100` at address `0x004F`. The typed persistence API
+refuses factory restore. There is no unrestricted control or auxiliary
+word operation. The `control_word` row stays UNRESOLVED. A zero or combined write
 needs the JOG-clear, latch, rearm and bit-priority behavior that TL-D05 and
 TL-D06 leave open. The `auxiliary_word` row is UNSUPPORTED at word level:
 `0x0000` is documented as ineffective and every other documented opcode has its
@@ -617,8 +613,9 @@ drives. No reply identifies the model or firmware, so nothing is gated on
 them. The caller declares the variant (encoderless TLO or encoder
 TLC); the loop mode comes from a configuration read, and the raw version words
 are reported unlabelled. External-trigger limits: the library never drives an
-input. Stored paths, switched homing and other input functions run only from
-external wiring; the library reports configured and armed state, never that an
+input. Stored paths depend on external triggers. Switched homing can
+start by serial command but needs physical switches. A configured path
+or an arming report cannot establish that an
 input fired or a path ran. Settings edits, position zeroing and motion starts
 need a caller declaration that external triggers stay inhibited, which the
 drive cannot confirm.

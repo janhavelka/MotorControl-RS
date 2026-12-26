@@ -49,9 +49,9 @@ The complete local `build/overnight_20261005/night2.jsonl` is retained separatel
 Its evidence capacity was not exhausted. Heartbeat finalized at 04:24:00;
 the summary finalized at 04:24:30, a separate timestamp retained for diagnosis.
 
-Next required work is diagnosing the console/controller stall, then deliberately
-repeating the original scenario with appropriate diagnostic evidence. A later
-short passing run or reset alone cannot close this failed endurance result.
+The [firmware investigation](2026-10-06_firmware_health.md) corrected a watchdog
+dump failure. The [next overnight run](2026-10-07_overnight_hil.md) isolated
+a transmit stall on its own image. Neither identifies the cause of this outage.
 
 ## Historical launch and preflight
 
@@ -169,32 +169,18 @@ verified standstill/profile restoration; it is a finite segment PASS, not a
 completed overnight result. Archive SHA-256:
 `998deed57d0eda567d5d0d9b7f753b451f0e7cd1d8f480e6ca53416eef37dd02`.
 
-## Live evidence and operation
+## Launch command and historical logs
 
 ```text
 python build/overnight_20261005/runner.py --until 2026-10-06T08:00:00+00:00 --out build/overnight_20261005/night2 --firmware build/fast_cli/pio/bench_s3_load_timer/firmware.bin
 ```
 
-`build/overnight_20261005/night2.pid` records the active background PID (36772).
-`night2_heartbeat.json` reports running/finished/failed, last update, counters and
-diagnostics. `night2.jsonl` preserves exact commands/responses/events;
-`night2_stdout.log` records periodic summaries, `night2_stderr.log` exceptions.
-`night2.json` is finalized when the owned session closes, including stop and
-restoration evidence. Do not treat its reserved empty file as a finished result.
+The background process (PID 36772 at launch) wrote `night2_heartbeat.json`,
+`night2.jsonl`, `night2_stdout.log`, `night2_stderr.log` and `night2.json`.
+The continuation ended in console nonresponse, as recorded above.
 
-For an explicit early orderly stop, create
-`build/overnight_20261005/night2.stop`. The runner finishes already admitted bounded
-work, performs its planned cleanup and records `operator_stop_file`; this is an
-early-ended run rather than completion of the requested overnight duration.
-Do not kill the process or open a competing COM13 connection for inspection.
-
-The hardware aggregate, final bench state and endurance disposition remain open
-until the final result is inspected. Publication and broader release/native-family
-qualification are unchanged. Hosted CI remains a separate software check; the
-baseline IDF job was cancelled without executed steps and has been explicitly
-rerun. Exact launch-document commit synchronization/CI is checked at handoff.
-At 22:09 CEST, [GitHub's Actions incident](https://www.githubstatus.com/incidents/3q1yb5m7ltvb)
-reports delayed hosted-runner assignment. The cancelled baseline job had
-`runner_id=0`, no runner name and no steps; this is distinct from a failing
-repository test. Launch-document jobs are queued/in progress, not claimed PASS;
-checks are retained unchanged. The hardware campaign continues independently.
+At dispatch, the baseline IDF job was cancelled before executing any step
+and a rerun was requested. At 22:09 CEST, [GitHub's Actions incident](https://www.githubstatus.com/incidents/3q1yb5m7ltvb)
+reported delayed hosted-runner assignment. The cancelled job had
+`runner_id=0`, no runner name and no steps. The launch snapshot establishes
+no terminal result for the queued jobs.

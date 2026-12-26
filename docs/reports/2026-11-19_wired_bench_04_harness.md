@@ -249,14 +249,12 @@ CHANGELOG, operation inventory (hardware evidence for `io_settings_write` and
 `_checks` (H03/H07 checker outputs, the H07 edit record, scenario stdout,
 `verify_quick.log`). Not committed.
 
-## Blockers and next work
+## Follow-up
 
-- 08: the firmware trigger applies the D14 rule and the 1000 ms bound to its
-  own read times and runs LI01-LI09 and LI14 (noted in
-  `test/line_isolation_cases.json`).
-- 05-07 use `bench_on`, the run folders and the checker; 07 provides the bench
-  evidence of row L3; 08 runs LI01-LI09 and LI14 through its firmware trigger; 10 uses
-  the experimental restoration records; 17 is the first intended re-baseline.
+[07](2026-11-19_wired_bench_07_stop_release_inputs.md) records the stop
+input tests. [08](2026-11-19_wired_bench_08_input_start_software.md)
+covers the firmware trigger's own timing and isolation tests. The 1000 ms
+age limit applies alongside the ordering rule.
 
 ## Commits and CI
 

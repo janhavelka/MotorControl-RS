@@ -60,8 +60,11 @@ The widest exercised serialized status is 3850/4096 bytes and health 3685/4096; 
 
 ## Integration and handoff
 
-Current FieldCore source was inspected read-only at `47f52e5519725ee16a43da576f4ba52d78b50551`: RS485 task/module/backend and Shzk/VibWire/CLI callers. Compatible vocabulary remains request/work/result, task-owned transport and retained observation. Deliberate differences remain the portable callback/checked ESS validator, absolute deadline and raw retained evidence, application block caches, separate freshness and operation outcomes, no imported firmware module types or measurement retry policy. FieldCore has no motor device to integrate in this step; its sensor-oriented TX/echo conventions are not evidence of ESS compatibility.
+Current FieldCore source was inspected read-only at `47f52e5519725ee16a43da576f4ba52d78b50551`: RS485 task/module/backend and Shzk/VibWire/CLI callers. Compatible vocabulary remains request/work/result, task-owned transport and retained observation. Deliberate differences remain the portable callback/checked ESS validator, absolute deadline and raw retained evidence, application block caches, separate freshness and operation outcomes, no imported firmware module types or measurement retry policy. That snapshot lacked a motor device. The [later RodTester integration](../../fieldcore_handoff.md) has explicit RTU and echo handling.
 
 The installed public preparation/event types and lifetimes remain those documented in [typed reads](../../ess_reads.md): caller-owned bounded state; copied request expectations/configuration and retained response evidence; supplied time/events; yielded work with no I/O. Later consumers of paired feedback must check both raw observation generation/freshness and `interpretation_current`, then resolve source/sign/scale prerequisites. Preserve separate block ages, partial failure history and communication evidence. A successful read cannot establish readiness, physical standstill or completion, and cannot clear an uncertain operation.
 
-Prompt 07–09 prerequisites receive real typed state evidence and explicit limitations. Algorithm 3 interpretation, firmware/model identification, speed units, signed position and physical scale remain unresolved; electrical timing, physical encoder, motion, stop and completion qualification remain **NOT RUN**. No later prompt was started.
+The multi-request observations and counts above apply to this image.
+A [single state read](../../reports/2026-12-07_state_one_read.md) later
+replaced the separate requests. Electrical timing, physical encoder,
+motion, stop and completion qualification were **NOT RUN** in this audit.

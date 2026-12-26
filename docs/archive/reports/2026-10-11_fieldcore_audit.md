@@ -10,17 +10,17 @@ Original vendor snapshots, generated register policy and historical bench
 evidence were preserved. No public API was removed merely for lacking an
 in-repository caller. No hardware was flashed or motor command sent.
 
-The library remains a usable bounded ESS implementation with nine named native
-family gaps and 18 guarded paired setters. The current FieldCore consumer is
-not yet motor-ready. The [handoff](../../fieldcore_handoff.md) now gives an ordered
-file-level integration plan and the event, timing, buffer and result contracts
-that must survive that work. FieldCore was strictly read-only throughout.
+At this baseline the ledger had nine gaps and 18 guarded paired setters.
+The [coverage guide](../../ess_api_cli_coverage.md) now lists four gaps.
+The [paired-write policy](../../ess_pair_writes.md) records how the two
+limit pairs and sixteen PT targets gained support at word order 0.
+FieldCore was strictly read-only throughout.
 
 FieldCore was inspected initially at `4c1842491b8d65254e5aabb2f30e972ea4cffb61`
 and rechecked at `479d9ff308d3852d92b1f7552f803b6c990a59f0` on `develop`. Its
 intervening commit updated RodTester documents; the reviewed owner/backend,
 binding, runtime and measurement source did not change. Its motor transport
-and command prompts describe proposed interfaces, not implemented features.
+and command prompts described proposed interfaces at those commits.
 
 ## Confirmed fix: per-step sequence deadlines
 
@@ -76,34 +76,37 @@ to [an archive](early_verification_history.md), preserving their original versio
 and dispositions while keeping the verification guide actionable. The checkout's
 completed repository rename is documented.
 
-The [maintenance promptset](../prompts/maintenance/README.md) records larger
-source-backed opportunities: one private operation-kind discriminator, ordinary
-application module boundaries, separation of host evidence checks from serial
-ownership, and console parsing/dispatch/reporting separation. These changes are
-not executed by this audit and do not introduce a generic motor framework.
+The [maintenance draft](../prompts/maintenance/README.md) was superseded.
+The [completed sequence](2026-10-12_maintainability_completion.md) records
+the implemented changes and the deliberately narrow HOME and debug boundaries.
 
-## FieldCore source findings
+## FieldCore source findings at `479d9ff3`
+
+[RodTester](../../fieldcore_handoff.md) subsequently added `Rs485MotorModule`,
+typed commands and outcomes, urgent stop, 21-byte TX storage and an RTU
+echo policy. Its Arduino backend still leaves receive closure unqualified.
+The following constraints explain the original handoff.
 
 Inspected `Rs485OwnerTransaction`, `Rs485Backend`, `ArduinoRs485Backend`,
 `Rs485Task`, `Rs485DeviceBinding`, `DeviceMeasurement`, `Rs485RuntimeIngress`
 and `Rs485Diagnostics`, plus the proposed motor transport/command prompts.
 
-- Current TX storage is eight bytes; normal ESS position staging is 19 bytes.
-- Current baud configuration is 8N1-only, and prefix echo stripping can discard
+- TX storage was eight bytes. Normal ESS position staging takes 19 bytes.
+- Baud configuration was 8N1-only, and prefix echo stripping could discard
   an identical FC06 acknowledgement. Fixed-length/suffix completion is not
-  qualified RTU closure; exceptions and retained RX/error intervals need work.
-- Write/drain and cancellation/recovery paths do not yet supply the bounded
+  qualified RTU closure. Exceptions and retained RX/error intervals needed work.
+- Write/drain and cancellation/recovery paths did not supply the bounded
   physical settlement and evidence required by motor operations.
 - Scalar sensor results/binding catalogues, command reclamation and measurement
-  grace periods cannot conserve uncertain motor outcomes. Add typed commands,
+  grace periods could not conserve uncertain motor outcomes. This called for typed commands,
   independent retained results and reserved urgent stop/recovery delivery through
   the actual runtime, not only direct owner calls.
 - Use one monotonic microsecond clock and explicit per-step/global deadlines.
   `advance*` accepting an event is not operation success; `next*` inspection is
   not permission to admit the same step twice. ACK is not observed motion.
 
-These are integration requirements, not requests to copy FieldCore types into
-the core or import its unrelated products, cloud/settings or sensor buses.
+The integration belongs in the consumer. Its types and sensor buses stay
+outside the reusable core.
 
 ## Verification
 

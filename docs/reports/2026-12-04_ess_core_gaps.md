@@ -195,7 +195,7 @@ Evidence folder: `build/bench/2026-12-04_ess_gaps/` (scripts `run_a.sh`,
 - `repository_check_test`, `promptset_check_test`, `coverage_matrix_test`,
   `operations_inventory_test` on the documentation update: PASS.
 
-## Still open
+## Follow-up
 
 | Item | Missing measurement or prerequisite |
 | --- | --- |
@@ -203,6 +203,6 @@ Evidence folder: `build/bench/2026-12-04_ess_gaps/` (scripts `run_a.sh`,
 | Write access of `0x003B/0x003C` | A new D-decision for a bounded write experiment with a restore route; none tried |
 | N05 race after the last sample | Not closable by reads; needs a drive-side completion witness for the replacement (none documented) |
 | N05 staging isolation while moving | A witness that staging during motion does not change the running move |
-| L4 trigger-race refusal on hardware | A trigger timed between the stop record and the context's conclusion; native-tested only |
-| Exact final-position matching (K-01) | An independent shaft measurement (encoder or optical) to separate a ±1 drive report from a real endpoint error |
-| Soak driver relation check | Harness change: check `start_speed_relation_required` before the first group case and report "restart required" |
+| L4 trigger-race refusal on hardware | [A13](2026-12-04_owner_session.md) later refused the trigger on drive 4 without an ON edge. |
+| Exact final-position matching (K-01) | The [camera](2026-12-15_camera_campaign.md#endpoint-offset-e1) later measured free-shaft travel. Exact matching remains the missed-RUNNING rule. |
+| Soak driver relation check | Added in `5493fbc` and [checked on the bench](2026-12-04_owner_session.md) before the first group write. |

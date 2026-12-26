@@ -158,12 +158,10 @@ These are software observations, not independent electrical timing measurements.
 
 ## Remaining limits
 
-Status-bit ordering relative to polarity needs source or fixture evidence for
-non-default interpretation. Hardware p9's startup wording and stored assignment
-defaults remain an ambiguity, not a proven contradiction. Fresh settings,
-polarity and state are required after restart.
-
-Wired effects, electrical timing, connected loads and restart persistence remain
-NOT RUN. Output 11, cross-mapped custom actuation and the shared-start mismatch
-remain standalone 06. Input-start observation is multi-drive 05. HW-15 drive
-enable timing and independent start skew remain separate investigations.
+The [04/09 audit](2026-11-16_multi_drive_04_09_audit.md) subsequently
+corrected same-value polarity reply admission and stale ASSIGN inspection.
+[Wired bench 05](2026-11-19_wired_bench_05_status_mapping_input_timing.md)
+later measured input status after inversion on all three drives. The
+[output tests](2026-11-19_wired_bench_06_outputs.md) have separate limits.
+Power-up validity and stored assignment defaults remain distinct questions.
+This run did not measure connected loads, electrical timing or persistence.

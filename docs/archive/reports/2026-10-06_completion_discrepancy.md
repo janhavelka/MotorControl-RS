@@ -6,9 +6,11 @@ The original user move failed to establish completion. This remains a real
 failed outcome, not a USB failure or a result-storage lock. The library's refusal
 to admit another move while execution remains unresolved is intentional. Fast
 stop produced a separate checked stopped result and removed that interlock.
-The cause inside the drive (firmware defect versus undocumented parameter
-interaction/limit) remains unresolved; no guessed speed cap or false completion
-rule was added. Small passing tests do not qualify all legal parameter combinations.
+The cause of the drive behavior remains unresolved. This investigation
+added no speed cap or completion rule. Subsequent
+[position limits](../../ess_position.md#default-position-operating-limits)
+bound preparation. [Camera observations](../../reports/2026-12-16_camera_campaign_2.md)
+document shaft movement during persistent RUNNING on drive 4.
 
 No firmware image or motor codec changed in this block. The installed Arduino
 image remains SHA256 `30a9bc5125620c27b54e9a47abc5644ec77ba86b3241d785649d9a4ef2ac7033`.

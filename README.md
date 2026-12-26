@@ -10,8 +10,9 @@ The repository also contains a shared Arduino/native ESP-IDF ESP32-S3 console,
 bus owner and finite Python bench tests. These are application examples, not
 dependencies of the installed library.
 
-The [ESS driver plan](docs/prompts/ess_driver/README.md) covers remaining
-hardware tests and drive-specific gaps. Firmware authors can already
+The [findings and qualification backlog](docs/backlog.md) records current
+defects, the bench hold and remaining evidence. The [ESS driver plan](docs/prompts/ess_driver/README.md)
+sets the order of work. Firmware authors can already
 [connect an adapter](docs/architecture.md#firmware-adapter). Machine workflows,
 coordination and recovery policy stay in the consumer.
 
@@ -216,7 +217,7 @@ velocity run kept running through 60 s of bus silence
 - [Named finite test scenarios](docs/bench_scenarios.md)
 - [Quick/full verifier and CI](docs/verification.md)
 - [Generate API documentation](docs/verification.md#api-documentation)
-- [Current evidence and open investigations](docs/reports/README.md)
+- [Reports by date](docs/reports/README.md) and [coverage by release image](docs/backlog.md#coverage-by-release-image)
 - [Source map](docs/source_map.md) and [completed development work](docs/archive/README.md)
 
 ```sh

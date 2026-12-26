@@ -1,13 +1,8 @@
 # Broadcast and multi-drive start review, 12 November 2026
 
-**Status: PROCESSED on 15 November 2026.** All M01-M06 findings were revalidated
-and their corrections or follow-up prompts delivered in commit `53678eb`.
-Processed means the audit review is complete; unresolved implementation and
-hardware work remain open in the linked revalidation and multi-drive promptset.
-
-Current disposition is in the [15 November revalidation](2026-11-15_ess_multi_drive_promptset_audit.md).
-The original source/code review below is dated: group staging is now delivered,
-three drives have unicast evidence, and the broadcast campaign is NO-GO.
+The [15 November revalidation](2026-11-15_ess_multi_drive_promptset_audit.md)
+checked M01–M06. Group staging and member requests were subsequently delivered.
+The address-0 campaign on three drives was NO-GO.
 Shared-bus recordings establish replies/errors, not every responder's identity.
 A shared input source has no documented physical-skew guarantee. The startup
 input wording and assignment defaults establish an ambiguity, not a proven
@@ -23,17 +18,13 @@ and code review. No frame was sent and no firmware was changed.
 - **Broadcast is not documented.** No ESS document describes a broadcast, group,
   multicast, synchronous or "start all" command, or any special address.
   Address 0 is only "Reserved for the system". No document says the drive
-  accepts, ignores or answers a frame sent to address 0. It is not contradicted
-  either. What firmware `0x0029` does with such a frame is unknown until tested.
-- **The documented way to start several drives together is a shared input
-  edge.** The manual's own multi-drive wording ("control up to 15 ESS23-RS
-  series drives at the same time") means 15 addressed drives on one bus. It does
-  not describe simultaneous motion.
-- **The library can address several drives, one transaction at a time.** The
-  core and owner support this. The standalone firmware and console work on one
-  selected drive at a time, and the console admits only passive input functions.
-  The [multi-drive promptset](../archive/prompts/ess_multi_drive/broadcast_status.md) holds the
-  remaining work.
+  accepts, ignores or answers a frame sent to address 0. See the later trials below.
+- **A shared input provides a common trigger.** The manual describes up to
+  15 addressed drives on one bus. It gives no bound on simultaneous motion.
+- **The standalone console on 12 November** used one selected axis and
+  admitted passive input functions. The [group](2026-11-13_multi_drive_02_drive_group.md)
+  and [wired starts](2026-11-19_wired_bench_09_input_and_serial_starts.md)
+  were tested on later images.
 
 ## Sources checked
 
@@ -83,11 +74,9 @@ ESS manual neither claims nor denies that conformance.
 ## Why broadcast needs a test before use
 
 - An unanswered write is never confirmed. Every drive must be read back by unicast.
-- Every drive on the bus acts on it, including drives the application did not
-  mean to address. A broadcast start would start any drive holding a staged
-  profile.
-- A drive that answers address 0 would collide with other drives answering.
-  That makes broadcast unusable on a shared bus.
+- A broadcast could affect unintended drives with staged profiles.
+- Multiple devices responding on the same pair could collide. Individual
+  responders were not isolated in the subsequent shared-bus test.
 - The ESS documents give no turnaround delay after a broadcast.
 - The bench drive answers at node 1 with all address DIP switches OFF and
   custom node `0x0013` = 0
@@ -95,27 +84,25 @@ ESS manual neither claims nor denies that conformance.
   whose stored custom node is 0 might treat address 0 as its own. A result
   therefore applies only to the recorded address configuration.
 
-[Multi-drive 01](../archive/prompts/ess_multi_drive/01_broadcast_acceptance.md) defines
-a bounded single-drive test of these points. Use broadcast only where
-simultaneity matters, that is start and stop. Settings stay unicast, where
-each write is confirmed.
+[Multi-drive 01](2026-11-13_multi_drive_01_broadcast_acceptance.md) tested
+address 0 on the shared bus. Production starts, stops and settings stay unicast.
 
 ## Three ways to start several drives
 
 1. **Sequential unicast starts.** These work now in the core. Stage each drive
    and confirm it, then send the starts back to back. Each FC06 start and its
    echo take 16 bytes, about 1.4 ms of wire time at 115200 8N1, plus the drive's
-   reply delay and inter-frame gaps. Those extra delays have not been measured.
-   The standalone application cannot yet do this for a group.
-2. **Broadcast start after unicast staging.** This is possible only if firmware
-   `0x0029` accepts address 0 and stays silent.
+   reply delay and inter-frame gaps. The [three-drive study](2026-11-13_multi_drive_02_drive_group.md)
+   later measured a staged start-frame spread of 15.6–17.1 ms.
+2. **Broadcast start after unicast staging.** Address-0 traffic failed the
+   silence and effect checks below.
 3. **Shared input edge.** Function manual p27 lists:
    - input function 7, "Position mode movement": the drive runs the staged
      movement parameters. p17 describes this from standstill and calls it
      level-active ("When a valid level signal is given to this terminal");
-     p27 calls it edge-active. `0x0050` makes input-started moves relative or
-     absolute (p75). An absolute target is safer, because a repeated trigger
-     then repeats the same target;
+     p27 calls it edge-active. The absolute setting cannot be assumed to
+     prevent repeated travel. [Wired bench 21](2026-12-10_wired_bench_21_signed_records.md)
+     found relative behavior on the tested stored PT path.
    - function 12, PT trigger (edge), and function 13, PV trigger (level), with
      PIN0-PIN3 (functions 14-17) selecting a stored segment;
    - p29, method 1: function 7 switches a speed move into a fixed-length move
@@ -131,11 +118,12 @@ each write is confirmed.
    - at each power-on: "X0-X3 defaults to the unspecified state. At this time,
      the input signal is invalid" (p9). The register table lists defaults 1, 2,
      3, 0 for `0x0041-0x0044` (function p73-74), and the bench read those
-     values. The two statements conflict.
+     values. Startup validity and stored function assignments may describe
+     different conditions. Their relationship is unresolved.
 
    No document gives the delay from input edge to motion.
 
-## Library input and segment support
+## Library input and segment support on 12 November
 
 | Capability | Core API | Standalone console | Hardware evidence |
 | --- | --- | --- | --- |
@@ -151,10 +139,9 @@ each write is confirmed.
 | Serial start of a stored segment | Not documented by the vendor | None | None |
 | Observe input-started motion | Raw state polling only | `read state`, `monitor` | None |
 
-Assigning any input function above 3 also blocks ordinary console moves
-(`MotionReadinessApp.h:73-74`), segment writes and some setters. The
-[I/O contract](../ess_io.md) and [segment guide](../ess_segments.md) give the
-detailed reasons.
+The above restrictions applied to the inspected image. See the [I/O contract](../ess_io.md),
+[segment guide](../ess_segments.md) and [input-start rules](../ess_input_start.md)
+for later per-terminal facts, signed records and observation sessions.
 
 ## Questions for the vendor
 
@@ -173,15 +160,13 @@ The owner can send these:
 
 ## Bench outcome, 13 November
 
-[Multi-drive 01](2026-11-13_multi_drive_01_broadcast_acceptance.md) tested the
-question on three drives with custom node 0. Firmware `0x0029` acts on
-address-0 FC06 frames and answers every one with a normal write echo. With
-several drives the answers collide. A few starts and stops were ignored by one
-drive. Broadcast is not used.
+[Multi-drive 01](2026-11-13_multi_drive_01_broadcast_acceptance.md) recorded
+address-0 replies or RX errors in 75 windows. Readback supported all 72
+individual setting effects, 60 of 63 starts and 49 of 50 stops. These
+shared-bus records cannot identify the responding drives on each frame.
 
 ## Follow-up
 
 The [backlog](../backlog.md#multi-drive-broadcast-and-input-triggered-motion)
-and the [multi-drive promptset](../archive/prompts/ess_multi_drive/broadcast_status.md) carry the
-work. The bench has one drive with power and RS485 only. Every multi-drive and
-input-trigger claim needs a second drive or a wired trigger.
+tracks remaining work. The [wired fixture](2026-11-18_bench_io_relay_check.md)
+subsequently connected X0–X3 on all three drives and Y0 on drive 4.

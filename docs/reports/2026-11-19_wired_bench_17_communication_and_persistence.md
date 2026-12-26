@@ -6,11 +6,11 @@ Gate G3. State: **Partial**. The software routes are delivered: stated
 communication and persistence facts, the custom node route back and the native
 handoff test; the restart marker and restart fact were withdrawn
 [after the audit](#after-the-audit). S0 (read-only live snapshot
-with the field table) PASS on drives 1, 2 and 4. Every hardware case needs the
-owner (power cycles, DIP switches) and is deferred; no save, factory restore or
-communication write was sent. The restricted recommissioning after a factory
-restore (item 6) is specified, not implemented, so factory restore stays
-refused before TX and F1/F2 are also BLOCKED. The lead owns Git and CI.
+with the field table) PASS on drives 1, 2 and 4. No save, factory
+restore or communication write was sent in this session. [December
+follow-up](#owner-return-run-plan) measured specific save, restart,
+address and framing cases. F1/F2 remain blocked because the application
+lacks the restricted recommissioning procedure for factory restore.
 
 ## Objective and scope
 
@@ -136,80 +136,23 @@ absolute PT (`0x0050` = 1) after save and restart.
 
 ## Owner-return run plan
 
-One session after the owner's return, on the image of the then-current commit.
-Every power cycle is one drive's power connector, pulled at least 5 s, with the
-drive stopped and bench outputs off unless the case holds one. Before every
-save: fresh `persistence snapshot`, `save_gate` empty except the case's named
-changes, `persistence qualification install save stationary effects route-back
-backup TOKEN` with the drive's current table token. The facts are stated after the snapshot and, inside a
-communication session, after `confirm before`, for that endpoint. Every
-restart proof is host-side (`witness_plan`, after the audit): live `persistence
-verify`, `persistence finish`, `velocity read`, `velocity jog set 7 ACC DEC` (8
-when the stored JOG word is 7), `velocity read`, the power cycle, `velocity
-read` back at the stored word, then a fresh snapshot or `baseline-compare`
-against the expected stored image; without a restart `velocity restore`. In-app
-`VERIFIED_FIELDS` is unavailable; label the results host-only. Count saves per
-drive (at most 12).
+The November plan assumed individual power cycles. The December bench
+used a shared supply, so each cycle restarted all three drives. The
+following reports replace that plan.
 
-1. Flash checks (`baseline-compare`, `before_flash_check`), then a fresh S0 on
-   1, 2, 4 (`comm-persistence --cases S0`): the live image right before the
-   first power interruption.
-2. **P0, drive 2:** `drv` uptime; owner power-cycles drive 2 alone; probes of 1
-   and 4 answer during, 2 silent then back; uptime continuous (if the
-   controller resets, stop in-app verification). Its reads are drive 2's
-   **S1**: `persistence snapshot` of drive 2, `persistence node record` (the
-   `0x0013` word D2 restores), `persistence finish`. The record lives until a
-   controller reset; if one happens before D2, repeat S1 for drive 2 first.
-3. **S1, drives 1 and 4:** owner power-cycles each (2 cycles); reads; field
-   tables with the stored column; `differences` (live minus stored) and the
-   diff against 01's baseline. Right after, before any I/O write: 11's **V-01**
-   on drives 1 and 2.
-4. **S2, drive 4** (gates every later save on it): lock delay `0x0107` to
-   another candidate value, save, restart proof (cycle 1); the S1 value back,
-   save, restart proof (cycle 2); full stored image equals S1.
-5. **P2, drive 4:** `0x0107`, `0x0108`, X3 = 5 without save; power cycle; all
-   revert or record which survive. **P3:** the same writes, save, restart
-   proof with outputs off; the fields match after the restart (host-only;
-   covers 05's filter persistence).
-   **P4a:** reads and `0x0008` before any write; finite move; `bench on mosfet2
-   200` mid-move. **P4b:** `mosfet2` held across a power cycle; reads; move
-   request; host decision and drive reaction recorded apart.
-6. **P5 with P4c, drive 4:** restore `0x0107`, `0x0108`, X3 to S1, save;
-   `relay2` held across the power cycle (P4c reads at the first answer, move
-   request); full stored image equals S1.
-7. **Inherited saves:** 10's `0x0019` = 1 (save, restart, interpretation check,
-   back to 0, save, restart: 2 cycles); 11's `0x0017`/`0x0018` persistence; 13's
-   `0x0050` = 1 (save, restart, repeat P2, back to 0, save, restart: 2 cycles).
-8. **C1, drive 2:** `communication qualification install baud 38400 ...`,
-   `begin`, `confirm before`, `finish`, no save; power cycle; probe at 115200
-   and 38400. This decides whether C2 saves before each cycle. Route back from
-   38400: the same session to 115200.
-9. **C2, drive 2:** the chain 38400/8N1, 38400/8E1, 19200/8E1, 19200/8O1,
-   9600/8O1, 9600/8N2, 115200/8N2, 115200/8N1; per step: facts, `begin`,
-   `confirm before`, save under the same lease if C1 requires it, persistence
-   finish, power cycle, `communication host requested`, `confirm requested`,
-   `finish`, identity (8 cycles). Minimum set if it must stop: 38400/8N1 and
-   115200/8E1 with their route back. Drives 1/4 do not answer while the host
-   uses another tuple (p6 deviation).
-10. **D1, drive 2 at DIP 2:** `communication qualification install address 20
-    ... dip-off`, `begin address 20`, `confirm before`, snapshot and save under
-    the same lease, persistence finish; owner sets SW2-SW5 OFF; power cycle;
-    `confirm requested` at 20; `finish`; nothing answers at 2.
-11. **D2:** owner sets DIP 2 back (p11: SW3 ON) and confirms it; power cycle;
-    `useaddr 2`; `persistence snapshot` (`0x0002` = 2, `0x0013` = 20) and within
-    60 s `persistence node restore 0 SOURCE dip-observed` (the record's word and
-    source read ID); fresh snapshot; facts; save; restart proof; identity at 2,
-    custom node 0.
-12. **S3:** discovery at 1, 2, 4, 20 and at the C2 tuples for drive 2: 1, 2, 4
-    answer at 115200 8N1 only.
-13. **Close:** power-cycle drives 1, 2, 4; `baseline-compare` (stored image
-    equals S1); reapply nothing unless a later prompt needs RAM differences.
-
-Expected power cycles: about 30 (P0 1, S1 2, S2 2, P2 1, P3 1, P4b 1, P5 1, 10
-2, 13 2, C1 1-2, C2 8, D1 1, D2 1, close 3). Saves: drive 4 about 8, drive 2
-up to 11. Relay operations: V-01 and P4c (a few). F1/F2 stay out until item 6
-exists; the DIP all-ON factory reset is used only as the last recovery of a
-drive unreachable at every tuple and only after its S2 passed.
+- [Session 1](2026-12-04_owner_session.md) captured S1, S2 and P2/P3.
+  [Post-save timing](2026-12-05_post_save_silence.md) explains the
+  2 s quiet interval before verification. An ACK alone cannot establish
+  persistence.
+- [Session 2](2026-12-05_owner_session_2.md) records saved and unsaved
+  X3 and filter results, the order-1 position words after restart, C1
+  reversion and the C2 failure. P4b/P4c were host refusals before TX.
+- [Session 3](2026-12-09_owner_session_3.md) and
+  [session 4](2026-12-10_owner_session_4.md) record the C2 tuples,
+  return to 115200 8N1 and D1/D2 custom address tests.
+- [Persistence](../ess_persistence.md) describes the remaining application
+  limits. Keep the host-side restart checks separate from in-app evidence.
+  The `0x0018` and absolute PT `0x0050` restart questions remain open.
 
 ## After the audit
 
@@ -271,10 +214,8 @@ regenerated), reports index, promptset README.
 - Item 6, the restricted recommissioning after a factory restore, is not
   implemented (a restoration table installed before the command, lease-bound
   FC06 writes with readback, the second invocation as its save).
-- `0x003B`/`0x003C` stay unread (D8 read route; prompt 15 T14).
-- Minor: the lease-write guard against a parallel communication command has no
-  dedicated native test; `address_problem` is not wired into
-  `communication-check` (the run plan applies it).
+- [T14](2026-12-04_ess_core_gaps.md) subsequently read `0x003B/2` via
+  D8. Its meaning and write access remain unverified.
 
 ## Commits and CI
 

@@ -4,7 +4,7 @@ Archived from the verification guide on 11 October 2026. These are dated
 development snapshots, with their original versions, commands, test counts
 and unperformed-hardware dispositions. They are not the current feature or
 qualification status. Use [current verification](../../verification.md) and
-[release scope](../../releases/1.0.0.md) for present guidance.
+[release scope](../../releases/1.2.0.md) for present guidance.
 
 
 

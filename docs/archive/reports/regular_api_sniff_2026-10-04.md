@@ -125,8 +125,7 @@ min/largest336608/331448/278516 bytes; PSRAM8193580/8193580/8126452; owner/worke
 stack headroom2036/3268 bytes. Diagnostic formatting adds service work, so these
 stop observations are not electrical or independent physical latency claims.
 
-Independent electrical/shaft measurement, algorithm3 interpretation, calibrated
-units and unresolved negative encoding remain separate evidence limitations.
-Unimplemented persistence/discovery and operations needing an actual motor
-restart or missing semantic prerequisites are not silently enabled. These are
-specific operation requirements, not a general functional-test admission mode.
+Independent electrical and shaft measurements, calibration and signed
+encoding were outside this run. [Persistence](ess_release_21_2026-10-04.md)
+and [discovery](ess_release_22_2026-10-05.md) followed as separate operations.
+Their operation-specific prerequisites still apply.

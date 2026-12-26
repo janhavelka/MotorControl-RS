@@ -1,131 +1,233 @@
-# Current evidence and open investigations
+# MotorControl-RS evidence by date
 
-These dated records support current operating limits and unresolved failures. Their results apply to the recorded source, image,
-motor and fixture. The [bench guide](../hardware_bench.md) records the setup and
-latest known ending state; the [backlog](../backlog.md) owns remaining work.
-No report makes its recorded bench state a fresh observation.
+**[Current findings and qualification backlog](../backlog.md)** ·
+[Bench hold](../backlog.md#drive-4-and-the-bench) ·
+[Software defects](../backlog.md#reproduced-software-defects) ·
+[Image coverage](../backlog.md#coverage-by-release-image) ·
+[Release ZIP checks](../backlog.md#release-archive-checks)
 
-| Record | Current significance |
-| --- | --- |
-| [ESS driver 05](2026-12-26_ess_05.md) | Drive 4 moving and held limits. S4 cleanup failed. Live work suspended pending home parameter reconciliation. |
-| [ESS driver 04 acceptance](2026-12-26_ess_04.md) | Software and retained records checked. G2 blocked after two COM13 denials. Drive 1 H0/H7/H8/H9 still need a fresh run. |
-| [ESS driver 04 review](2026-12-25_ess_04.md) | Checked interrupted polls, X0 hold timing and single-attempt cleanup offline. Fresh switch regression awaits COM13 access. |
-| [ESS driver 04](2026-12-21_ess_04.md) | Serial renewal, missed stop simulation, function 11 refusal and exact restore. Retained drive 4 trials include an interruption. Fresh G2 blocked before port open. |
-| [ESS driver 03](2026-12-21_ess_03.md) | Drive 4 release and brake timing, alarm 5, home, finite velocity and counter clear. R2a failed twice. Setup and interrupted home evidence retained. |
-| [ESS driver 02](2026-12-20_ess_02.md) | Normal and fast stops, signed endpoints and I1–I4 on Arduino 1.2.0. Repeated standstill, one recovered cleanup failure, exact misses and incomplete interrupt traces. |
-| [ESS driver 01](2026-12-20_ess_01.md) | Offline inventory and separate Arduino and ESP-IDF 1.2.0 matrices. Includes open procedures, refusal limits and the earlier trial index. |
-| [1.2.0 verification](2026-12-16_release_1.2.0.md) | Release commit and annotated tag passed all four CI jobs. Arduino and ESP-IDF regression on drives 1, 2 and 4. Arduino restored, 573/573 baseline fields equal. |
-| [Velocity acceleration ramp](2026-12-16_acceleration_ramp_bench.md) | Image `ce946be`. Drive 2: three ACCELERATION runs staged and read back [30, 250, 500], [-60, 600, 857] and [30, 250, 500] (deg/s2); drive-reported ramp fits 0.25, 0.59 and 0.23 s; EXACT and missing-fact refusals sent nothing. `driver set` without a read refused `settings_stale`. `quick` PASS on 1, 2, 4; ending 573/573 equal |
-| [Camera campaign, second day](2026-12-16_camera_campaign_2.md) | Images `b3571ab` and `9195812`. Velocity ramp words `0x001D`: each word is ms between standstill and the commanded speed, acceleration and deceleration independent (C5, C1, V1 on the camera). JOG turns per 1 s input within 0.4 % of the stored 60 rpm. HW-14 overshoot and the q05 creep are physical. After R2, drive 4's absolute targets land 8-10 steps short until release and enable (cause open, vendor). A11e camera 94-106 steps, not settled. Group start spread follows the TX spread. 60-minute K1 soak PASS, camera agrees. Fixed: `driver set` refused after our own confirmed write (`9195812`, bench rerun 3 of 3), PV6 alone, signed group origins, camera gap flag. Ending 573/573 equal |
-| [Camera campaign](2026-12-15_camera_campaign.md) | First shaft measurement independent of the drives ([bench camera](../bench_camera.md)), images `84db225`, `c31eb41` and `b3571ab`. Scale and sign: camera equals drive within 0.005 turn; a positive change turns the shaft counter-clockwise facing the shaft end. The position acceleration word is ms from standstill to the commanded speed. Stop normal/fast and fast-after-normal measured. Homing 33/34 repeat within 0.66 degrees. E1: the shaft travels the commanded distance; the one-step offset is in the reported position. The `c31eb41` trigger order made B1 indeterminate on spacing; fixed in `b3571ab` and rerun (B1, A1, P1, J1/PV1 PASS at the controller level). Velocity ramps and the remaining camera cases are open. Ending 573/573 equal |
-| [Existing-bench leftovers](2026-12-15_existing_bench_leftovers.md) | Image `84db225`. Enable timing (HW-15 E1S): from released, input starts were ignored up to 588 ms and accepted from 676-680 ms on drives 2 and 4; an enable to an enabled drive needs no wait; the 1000 ms default stays. After a positive-limit input stop, the drive ignores the first PV trigger. A serial stop, PT starts and a controller reset do not clear this (PV6 then PASS). wb16 F3: an input stop ends the creep. wb11 L1/L3/S4, O7h `home 35` from homed (Y0 12.7 ms) and wb19 G1/G2/R1 PASS. Trigger widths 8-9 ms are partial. `poll-ms 20` is not achievable with three members. A11e open (likely following error). Four harness fixes. Ending 573/573 equal |
-| [TL57 stage 12 software closeout](2026-12-14_tl57_12_software_closeout.md) | Software only (D23); no TL57 hardware tested, physical qualification NOT RUN. 50 ledger operations: 37 implemented, 6 unresolved, 7 unsupported, none unstarted; 37 callable, 36 with a console route, 0 hardware tested. `control_word` UNRESOLVED (zero and combined writes), `auxiliary_word` and `alarm_led` UNSUPPORTED; the checker refuses `NOT_STARTED`. No code that software alone can add is missing. TL-D01..TL-D15 stay open |
-| [Soak host stall](2026-12-14_soak_host_stall.md) | K1 soaks on `1abafb8` stopped after 241 and 427 cases: synchronous evidence writes blocked the test process for up to 8.5 s (most during parallel native builds), so in-time replies were judged late. Deadline now judged when the reply bytes were read, evidence written on a background thread, `deadline_expired`/`host_stall`/`slow_writes`/`HostWatch` diagnostics, `--recover` for a stopped soak. 60-minute K1 under build load 403 cases, 0 anomalies; overnight K1 on `9cc1c77` 1776 cases in 4.8 h, 0 anomalies, no slow write; 573/573 equal. Source of the last stalls unmeasured |
-| [Group stop settling](2026-12-14_group_stop_settling.md) | Faster reads after a group stop see a lagging speed word and one-increment settling. Harness `stopped_states` now judges each member separately. Firmware now keeps member and selected-axis coordinates within one increment of the first stationary sample after a stop or move of ours. K1 case 14 and the rerun's `absolute_not_ready` explained; native regressions. The next soak's case 12 `reference_not_ready` (speed word still nonzero 110 ms after a completed plan): harness now waits for stationary reads after plans too; reruns 20/20 and 16/16 |
-| [Configured stops and named refusals](2026-12-14_d21_named_refusals_bench.md) | Image `07b0f65`: D21 stops to drives 2 and 4 with no checked reply accepted and observed, address 3 `unavailable`; `io set` names `assign_facts_required`/`assign_facts_differ` with terminal; `enable_settling`, `not_selected`; `exception_example` only on the three example frames; G1 alarm 5 sequence admitted by the narrowed witness; 573/573 equal |
-| [LC57BK 12B software closeout](2026-12-14_lc57bk_12b_software_closeout.md) | Software only (D23); no LC57BK hardware tested, physical qualification NOT RUN. 76 ledger entries: 39 implemented, 20 partial, 17 not implemented; 59 callable, 55 with a console route, 0 hardware tested. The 37 open entries wait for device evidence (19), a fixture (8), are external only (5) or unsupported (5); no code that software alone can add is missing. LC-D01..LC-D19 stay open. Shared step frames and input coverage, saturating coordinate generation after a clear |
-| [Named home refusals (R-13)](2026-12-11_r13_home_refusals.md) | `home qualification install` names input, state-bit, word-order and polarity refusals; `read_first` only when a fresh read can help; input refusals name the terminal. Admission unchanged. Image `b9f35ac` on drive 1: X1 held by relay2 gives `limit_input_active` x1 for method 17, `done` after release; 573/573 equal at the end |
-| [Raw debug drops](2026-12-11_debug_drops.md) | Cause of `debug raw` record drops: one 64-byte USB write per loop (about 50 KB/s). Fix offers 1024 bytes per loop in 64-byte writes; A/B on COM13 drops 0 in probe, monitor and depth-4 loads. Open: misses under a depth-8 command flood, no owner-gap limit with debug output. |
-| [Period B-D complexity review](2026-12-11_period_bcd_complexity_review.md) | Unattended queue rows 20, 34 and 47. Eleven agreed simplifications (console admission ending, reply-kind lists, ESS step requests, LC57 trailing address and prerequisite binding, TL57 templates, envelope check and named registers) with no behavior change except the `caps` persistence fields. Full verification, four Arduino builds and CI 48806685113 PASS on `cb42414`. Bench on Arduino image X (`90AAE71E…4C1C20`): B01 and B04-B11 PASS, route smoke, B12 on the IDF image, final 573/573 equal |
-| [Release 1.1.0](2026-12-11_release_1.1.0.md) | Stage 19 blocks 5-6. Release commit `73d937c`, annotated tag `v1.1.0`. Full verification PASS (native/package/Arduino run, then the IDF run; 170/170 tests), exact-commit CI 48754757053 4/4, core ZIP SHA-256 `5f78bad1…3dda32`, Doxygen clean. Bench on Arduino image W (`1B97D382…2F703A`): wired bench 01 B01-B12 PASS (B08v substitute, B03 report only; B12 on the IDF image `43BFE4C3…C074FD`), M2 6/6 refused before TX, final 573/573 equal. GitHub Release published 11 December 2026 |
-| [Release compatibility check](2026-12-10_release_compatibility.md) | Stage 19 block 1, `v1.0.0` against `5fde46d`: 2 breaks found (`home methods` `auxiliary` changed from 7 to a list; `TrafficCapture::begin` gained a defaulted parameter), 24 documented behavior changes, additions. Resolved 11 December: `d3e9cea` restores `"auxiliary":7` (list in the new `auxiliary_choices`) and the separate one-argument `begin`, and records the console factory-restore refusal as intended. 0 breaks remain; version 1.1.0 |
-| [Standalone closeout](2026-12-10_standalone_closeout.md) | Stage 13, documentation only, on `0eafc67`. Evidence table for every N and Q finding, the retained runtime-audit findings and the FieldCore correction: 33 rows keep an unresolved part with its named dependency, 7 are deferred to backlog rows. Recounted coverage: 57 operations (55 implemented), 122 of 135 choices, 201 reads and 190 writes implemented. Fixed stale coverage counts, two order-1 reasons and the communication-setting hardware state; archived standalone 17 and 18. The FieldCore pin is still v1.0.0 (`4125a09`) and holds no later main change. Lists what remains before the next release. |
-| [Standalone 08: disposition](2026-12-10_standalone_08_disposition.md) | Blocked: the bench has no independent shaft instrument or mechanism, so Q03, Q06, Q07 and K-01 stay open. Minimum instrument for items 1-2: 0.09 degree or finer (for example a 2,500-line encoder), coupled to a free shaft, sampled at 1 kHz or faster on the RS485 timebase. No code change |
-| [Standalone 09: FC03 exception examples](2026-12-10_standalone_09_exception_examples.md) | Route `read exception 3\|5\|6` (`c7699d0`, image V). On firmware `0x0029`, drives 1, 2, 4: `0x0020/32` gives code 05 as documented; `0x001C/1` reads `0x0000` and `0x0027/1` returns the last written motion command (shown on drive 1 with two stops), not codes 03 and 06. Software timing only; first reply 430-649 µs. Smoke and 573/573 PASS. Electrical rows NOT RUN |
-| [Standalone 12: bootloader flash read](2026-12-10_standalone_12_flash_read.md) | Q15 not reproduced: esptool 5.3.0 stub reads at 460800 and 921600 (x3) and a ROM read at 921600 completed with hashes equal to image Q. October cause unknown. The RTS resets restored the start-speed relation (read false on 1, 2, 4). No drive write. Q14 needs S2 hardware |
-| [Standalone 17: application cleanup](2026-12-10_standalone_17_application_cleanup.md) | No behavior change: equal setup code shared, long console and service functions split at operation boundaries (`genericRoute` frame 1,344 to 1,008 bytes), shared constants named, an independent test CRC (19 of 23 converted suites had passed with a wrong production CRC), single CMake suite lists. Five R-13 `homeFirstRead` diagnostic findings recorded, not fixed. Image Q (`e64313c`): route smoke, soak smoke (10 cases, 0 anomalies), PV3n and M2 PASS; soak harness fix `7600216`; 573/573 fields equal at the end |
-| [Wired bench 21: signed stored records](2026-12-10_wired_bench_21_signed_records.md) | Done. `pt2-deadman` B1 PASS on drives 1, 2, 4. Candidate image C: W0b (-200) and W0c (-70000) moved -201/-200/-200 and -70002/-70001/-70001, PV4 -30 rpm ran at -492/-499/-505 counts/s; stored PT targets and PV speeds promoted as two's complement. Two harness failures fixed at the cause (signed reply checker, evidence budget). Done: on the promoted image P11 8/8, P9s 24/24, P3s, P2r, PV3n on 1, 2, 4, R (after an interlocked reset) and M2 PASS; `baseline-compare` 573/573 |
-| [Owner session 4](2026-12-10_owner_session_4.md) | Owner present. C2 8O1 PASS after the power cycle (two earlier checks failed: no restart yet), 8N2 PASS, route back to 8N1 PASS; first replies 416-609 µs in every format (D20). D1 PASS: drive 2's address write echoed at address 2, address 20 active only after the restart with all address switches OFF. D2 PASS: DIP 2 wins while a switch is ON; custom node 0 restored and saved. S3: active tuple PASS, address 20 silent; foreign-tuple sweeps stopped on transport faults (open). Finding: `wiring` reports board sources with `board: null` after an address change. Ending state baseline, 573/573 |
-| [Standalone 18 application API](2026-12-09_standalone_18_application_api.md) | Software only. Every ESS console route that sends a frame or changes state calls an export in `ProbeApp.h` or has a recorded reason; new exports for actions, typed reads, velocity, recovery, communication and persistence sessions, input start (wired bench 08), axis selection, host axis, cancel, host serial and motion profile. 168/168 native suites, Arduino and IDF 5.5.5 builds pass. Bench G2 on image U (10 December): every step PASS, wired bench 01 B01, B04, B05, B09, B10 and the short regression PASS, baseline-compare 573/573 |
-| [Owner session 3](2026-12-09_owner_session_3.md) | Owner present. P0 PASS: drive 2 silent 34.9 s after its plug pull while 1 and 4 answered every probe. V-01 PASS on drives 1 and 2: the stored power-up X1 limit stopped +4000-step moves at 1600 and 1610 with `LIMIT_INPUT`. C2 8E1: every reply refused `EARLY_REPLY` (replies at 420-580 µs, host waited 1750 µs); D20 fix, image T (`ec30d01`); 8E1 PASS on 1, 2, 4. 8O1 staged and saved; the session paused there, so the bench is not at baseline. Harness fix `bc4d372` (`0x0006/7` snapshot window) |
-| [One-request state read](2026-12-07_state_one_read.md) | Image S (`11b8ef3`): `read state` is one FC03 `0x0006/7` request and publishes only a complete read. Drives 1, 2, 4: 15/15 reads and 10 monitor polls one transaction each, replies 437-558 µs after TX end, 9.75-9.96 ms per read (26.6-34.7 ms with three requests on image N); velocity runs and tables PASS. 573/573 fields equal at the end |
-| [Bus faults](2026-12-07_bus_faults.md) | Owner present (D16), images Q and R. The 5 December faults come from a mixed-speed bus: drives at 115200 sometimes transmit when a 38400 frame passes (`E2` at +0.5 ms reproduced with every drive at 115200); idle and same-speed traffic clean. D17: ESS 8N1 38400 first-reply gap 912 µs. All three drives at 38400 (image R): probes, tables, 1 s velocity runs and saves PASS, replies at 1.24-1.30 ms, 0 RX errors; routed back. Ten-minute soaks at 115200, 38400, 19200 and 9600 8N1 PASS (0 failed frames, 0 RX errors; replies about five characters after the request). Pulls: L2 PASS (offline, bracket fix), L4 PASS, U1 PASS (offline, harness fix); L1, L3, F4 NOT RUN (no drive-only RS485 break). 573/573 fields equal at the end |
-| [Owner session 2](2026-12-05_owner_session_2.md) | Owner present (D16), images P and Q, eight power cycles, six saves. T12 FAIL (encoder 2000 in RAM made drive 4 hunt; encoder changes refused again). R1 (24 tries) and R3 NOT REPRODUCED. C1 reverted; P2, P3, P4a, P5 PASS; `0x0019`/`0x0017` survive a restart, and order 1 swaps the position words only after it. C2 38400 FAIL: replies at 1.3 ms fall inside the 1750 µs gap; drive 2 routed back with the fixture-only `unconfirmed` route. Stream and RX-error bus faults unresolved. L1-L4, U1, F4, C2 8E1, DIP cases NOT RUN. 573/573 fields equal at the end |
-| [Post-save silence](2026-12-05_post_save_silence.md) | The save reply is the echo only; the drive then ignores requests for 1.03-1.13 s on drives 1, 2, 4 (unchanged and changed images), dropping or late-answering them. A retry is not the fix: `SAVE_QUIET_US` (2 s) and the application's held verification read (image O, `ba36fa3`), first capture passed 6 of 6 on the bench. 573/573 fields equal at the end |
-| [Owner session](2026-12-04_owner_session.md) | Owner present (D16). A13 PASS (L4 refuses a trigger racing a stop while armed). The soak stops before writing while the start-speed relation is revoked. Persistence on drive 4 with a host-side JOG restart witness: S1, S2 PASS; unsaved `0x0107`/`0x0108` revert, a saved `0x0107` survives. The drive does not answer a read sent right after a save (it answers 3 s later). Drive 1 alarm 5 clears with `alarm-clear` (A2 PASS). R1, R3, F4, C1 and the other owner cases not run. 573/573 fields equal at the end |
-| [ESS core gaps](2026-12-04_ess_core_gaps.md) | Input-start `STOPPED` reports start evidence separately (A12 bench PASS); N05 coverage and the measured 20-30 ms window after an explicit `read state`; T14: `0x003B/2` reads 200, 50 on drives 1, 2, 4 through the D8 experiment route (access evidence only). A group session's own end revokes the start-speed relation. 573/573 fields equal at the end |
-| [Shared Lichuan prerequisites](2026-12-01_lichuan_shared_prerequisite.md) | Offline bundle and ledger checks for LC57BK and TL57, plus a host regression of the ESS behavior required by later stages. |
-| [Standalone 05: homing](2026-12-01_standalone_05_homing.md) | Partial. Method 18 implemented on the positive limit: the H11 experiment on drive 1 supported the positive-limit line on both branches twice, the negative-limit line ran to the guard; the ordinary route then passed both branches twice. N06 switch offsets settled by wired bench 12 H9; H-02 rechecked. Collision methods and physical switch qualification (Q07) remain. |
-| [Standalone 04: paired values](2026-11-30_standalone_04_paired_values.md) | Partial. Disposition of all 20 writable pairs: limits, non-negative stored targets and home offset production at order 0; order 1 refused. Added sequence-level FC10 reply-failure tests for limits and stored targets. Open: W0b sign (owner), order 1 after restart (17), FC10 atomicity (vendor) |
-| [Standalone 03: N05 evidence](2026-11-29_standalone_03_n05_evidence.md) | Partial. `original_stopped`: RUNNING clear in a newer checked `read state` motion sample refuses `position interrupt` before TX. Image K's speed-0 rule missed 3 of 4 late points (a residual speed word after ARRIVED); image L refused both late points that had a RUNNING-clear sample, with no motion. Open: the race without such a sample, staging isolation, completion witness, lossy raw debug under read-state load |
-| [Period A complexity review](2026-11-28_period_a_complexity_review.md) | Internal simplification, no behavior change: shared arm checks, `Console::dispatch` split into private routes (frame 2,464 to 160 bytes), `selectedAddress`; the five undefined input-start declarations removed. Image J (`0a61a4f`) passed the image I regression (input starts, `group_stop_fast` x4, 0.30 h K1-mix, 0 anomalies); stack free 11,332 bytes at boot and 8,736 after K1. 573/573 fields equal at the end |
-| [Wired bench 20: soak, regression and closeout](2026-11-26_wired_bench_20_soak_regression_closeout.md) | Partial. K1 PASS on frozen image H (8.53 h in five segments, 2,132 cases, 0 anomalies), K2 standard and extended PASS, M2 PASS, M3 recorded, M1 [coverage matrix](2026-11-26_wired_bench_20_coverage_matrix.md). Fixed: 16 KiB task stack, start-speed relation across the simple route's setup, G3 member guard, five harness defects. Owner-deferred cases of 16-19 stay open |
-| [Wired bench 19: discovery past a silent address and remaining multi-drive work](2026-11-23_wired_bench_19_multi_drive_remaining.md) | Partial. `past-silent` discovery (one tuple, one settle per silence, any late byte ends the scan, explicit recover/restore/finish boundary): 1, 2, 4 found, 3 and 5-8 silent; the default scan still stops at 3. Host-coordinate absolute group plans: 20 of 20 at each member's target; zero-displacement member refused before TX; mixed plan and per-drive regression PASS. G3 FAIL: after group stops mid-plan the next absolute plans were refused `unavailable`; fixed in wired bench 20 by the member guard (`6fa5512`, 8/8 on image H). B1-B4 deferred; B5, K1, E1 NOT RUN. 573/573 fields equal at the end |
-| [Wired bench 18: link loss, controller reset and USB faults](2026-11-20_wired_bench_18_link_loss_and_host_faults.md) | Partial. Velocity stop budgets now include one recovery (a direct stop could expire unsent) and `recover` is refused while a velocity run may move (it ended runs with no stop); both fixed failing-first; same-context delayed-reply boundary tested. Drive 4: serial velocity kept running through 10.7/30.7/60.7 s of bus silence (no watchdog within 60 s); moves finished alone through an RTS reset and a reflash; no strapping-pin pulse stopped a move with stop on X0-X3; a paused reader and a killed harness lost no result; 10,000 saturating lines: 5 uncounted during a move. HW-12 not reproduced in 4 h. L1-L4, U1 deferred to the owner; later L2, L4 and U1 ran on 7 December (bus faults), L1 and L3 have no drive-only RS485 break. 573/573 fields equal at the end |
-| [Wired bench 17: communication changes and persistence](2026-11-19_wired_bench_17_communication_and_persistence.md) | Partial. Stated communication and persistence facts (one exact request, bound and age-limited, taken by a parsed begin; persistence facts name the snapshot's endpoint), the recorded-word custom node route back and the native communication-to-persistence handoff test; the restart marker and restart fact withdrawn after the audit (restarts proven host-side). Without facts every begin is refused before TX (image T); factory restore stays refused until the recommissioning sequence exists. S0 field tables of drives 1, 2, 4 (191 fields each, equal to the baseline). Every save, power cycle and communication change deferred to the owner with a run plan; later S1, S2, C1 and P2-P5 ran with the owner on 4-5 December (owner sessions); C2 at 38400 8N1 failed on drive 2 alone on 5 December and passed with all three drives on 7 December (bus faults). 573/573 fields equal at the end |
-| [Wired bench 16: alarms, failed stops and drive failures](2026-11-19_wired_bench_16_alarms_and_failures.md) | Partial. Named position limits (D6) in API, console and harness. Alarm 5 on drives 4 and 2: first poll 0 RX, the Y0 alarm edge 1.11 s after the start inside the no-reply interval, the reporting rule `alarm_after_silence` at >= 2 s; a start 0.59 s after `alarm-clear` was ignored, so accepted alarm-clear bytes now start the 1 s enable wait. HW-14 creep reproduced (1 of 5) and ended by the release after the failed stop; Q05 persistent RUNNING reproduced 6 of 6. F3, F4, R1, R3 and drive 1's alarm not run (interlock row; owner away); later drive 1's A2 passed on 4 December and R1, R3 were not reproduced on 5 December. [Vendor bundle](2026-11-19_wired_bench_16_vendor_bundle.zip), prepared, not sent. 573/573 fields equal at the end |
-| [Wired bench 15: control and tuning settings with measured effects](2026-11-19_wired_bench_15_control_tuning.md) | Partial. One candidate row per control and tuning field, one field per request; the core admits a listed current candidate (bound to the prior read and algorithm word) and the D7 exact restore of a pinned read; deviation-threshold D6 call above 4000. Drive 4 with Y0: the arrival time delays the arrival output by about 1 ms per unit; arrival window, pulse filters and ±25 % current-loop and LA gains change nothing measurable on serial moves; the brake output does not follow the lock time. Threshold brackets (drive 4 16/35, drive 2 12/28 at 120/600 rpm); closed-loop maximum down to 10 % completes at 600 rpm. Pulse mean 0 reads back 1. A mid-move alarm 5 left RUNNING set and the application could not clear it: `alarm-clear` is now admitted against the historical conflict when a fresh read shows the alarm at speed 0 (image M). T10, T12, T14 not run; later T14 read `0x003B/2` on 4 December (ESS core gaps) and T12 failed on 5 December (owner session 2). 573/573 fields equal at the end |
-| [Wired bench 14: velocity limits, JOG, speed inputs and PV records](2026-11-19_wired_bench_14_velocity_jog_pv.md) | Partial. Velocity limits record with the legacy default (+-60 rpm, 1..1000 ms), one qualification cell per run and a promoted-table raise (empty table, interpolation rule enforced); JOG setter; `arm velocity` (8-10) and `arm pv` (13) with named layouts. R1-R6 pass (dead-man X3 = 5 inverted ends serial, JOG and edge-PV runs); JOG+/JOG- keep their direction, the speed input follows the sign, PV records 1-8 run at their own speeds, edge PV runs until a stop; the ramp word is the time to full speed at every speed; `0x0020` is not the velocity initial speed. Drive 2: 120-3000 rpm cells (72 runs), 10 s runs, 160 creep runs at 50,000-100,000 increments/s and deceleration-2000 stops all pass, no creep; position ceiling unchanged. J4, PV2, PV4, PV5, PV6 not run. 573/573 fields equal at the end |
-| [Wired bench 13: PT segment execution with PIN selection](2026-11-19_wired_bench_13_pt_segments.md) | Partial. W0a measured word order 0 for stored PT targets on drives 1, 2 and 4 (record 1 [`0x0001`,`0x0000`] moved +65536), so D10 promoted the sixteen target windows for non-negative targets and the experiment builder was removed; W0b (sign) not run. `arm segment` (no write, one refusal reason per check, position speed ceiling, records 1-8) in the ordinary API and console: records 1-8 each moved their own target within ±1 on drive 1 (P1) and on drives 1, 2, 4 with one edge (P9); records 9-16 never ran (absent PIN3 acts as 0); a 2000 ms trigger starts one run; serial and group stops end runs with no further start. With `0x0050` = 1 records still ran as displacements (P2 FAIL), so `absolute` is refused; the save-and-restart check is deferred. Harness `bench_pt.py`, interlock row P. P4, P6, P7, P11 not run. 573/573 fields equal at the end |
-| [Wired bench 12: switch homing with host-driven switches](2026-11-19_wired_bench_12_switch_homing.md) | Drive 1 (`0x4EEA`/`0x0029`), switches emulated from polled positions with a bounded edge error: every branch of methods 1-14, 17 and 19-30 passed (70 branches plus auxiliary 7 repeats; representatives on drives 2 and 4); internal Z at a fixed angle. Moving methods admit auxiliary 0-11 with offsets (`homeEndRule`); H8/H9 measured the end coordinate of every choice with method 20. Harness `bench_switch.py`. D0, H10, H11 not run; method 18 and collision methods unresolved. Deviation: an evidence cap left a drive 1 search running 77 s until the prepared stop (fixed) |
-| [Wired bench 11: limit inputs and soft limits](2026-11-19_wired_bench_11_limits.md) | Drive 4 (`0x4EEA`/`0x0029`): the power-up X1 = 2 and X2 = 3 act with no I/O write since a power cycle (V-01). A limit stops motion toward it and lets motion away run, with no `0x0007` flag, alarm or recovery; `0x0017` = 0 decelerates, 1 stops directly, also for soft limits. Bits 5/6 are soft-limit flags only. Production soft-limit enable route, soft-limit state and direction-agnostic limit refusal implemented; S1-S4, S6, S7 PASS; L5b, S5, L8 not run. 573/573 fields equal at the end |
-| [Wired bench 10: paired-value encodings](2026-11-19_wired_bench_10_paired_value_encodings.md) | At `0x0019` = 0 the soft limits and the home offset use the high word at the lower address, two's complement and native position increments (witnessed on drive 4; limit storage identical on drives 1 and 2). Limits +300/-300 with `0x0018` = 1 stop a 30 rpm run at +332/-332 with `0x0007` bits 5/6; a motor release clears the flags and HOMED, `stop fast` and `alarm-clear` do not. D10 promoted FC10 `0x0037/2` and `0x0039/2` with the typed setter `driver set positive-limit\|negative-limit`, and a nonzero offset for method 35 with auxiliary 6. The sixteen PT target pairs store and read back (storage only; prompt 13). Order 1 stores words but changed no position, target or offset interpretation within a power cycle (P3 FAIL against the expected swap; prompt 17). Auxiliary 3 keeps the running coordinate (refused; prompt 12). R10 PASS on the production image. 569/573 fields equal at the end (inherited drive 4 words) |
-| [Wired bench 09: input-started and serially interrupted moves](2026-11-19_wired_bench_09_input_and_serial_starts.md) | Function 7 on the bench through the arm route: A1 20/20 absolute and A2 10/10 relative starts on drive 4 and B1 50/50 shared starts of drives 1, 2, 4 attributed; D (`mosfet1` ON to Y0 running) 13.0/14.4/15.5 ms; 10 ms pulses start, 5 ms do not (minimum stays 20 ms); a 2 s held level starts one move in both modes; serial, group and X3 stops end input-started moves short; disarm does not inhibit the input. Two route defects found and fixed (`aux1` ring wrap, stop tails reported as second starts). `position interrupt` restarts a relative stored move from the current position and ARRIVED sets only at the final endpoint, so the route stays ACK-only (N05 PARTIAL); one interrupt after arrival ran as a new start. Endpoints read one or two increments off on drives 2 and 4 in input-started and serial moves alike. Drive 4's velocity word left at 30 in RAM |
-| [Wired bench 08: input-start software](2026-11-19_wired_bench_08_input_start_software.md) | Software only (gate G0, no bench traffic): the InputStart core, the arm/trigger/observe/disarm route for function 7 with the firmware line-isolation trigger on the shared truth table, console, API and harness. Native tests only; prompt 09 is the first bench use |
-| [Wired bench 07: stop, emergency stop and release inputs](2026-11-19_wired_bench_07_stop_release_inputs.md) | X3 functions 5, 6 and 4 on drive 4 and the three-drive group. One admission rule refuses moves, stages, group moves, velocity and homing before TX while an assigned 4-6 input is active, stale or of unknown mapping; stops are never refused; enable is refused while a release input is active (the input outranks a serial enable; the drive re-enables by itself). Move and velocity observers end input-stopped motion short (`STOP_INPUT`, `STOPPED_SHORT`, `STOPPED_EARLY`), never as complete. Y0 running-off after the ON: function 5 107.8/110.3/113.9 ms (follows the configured deceleration, like `stop normal`), 6 20.5/22.1/22.8 ms (direct, like `stop fast`, no alarm), 4 13.2/14.6/15.3 ms; 10 ms pulses stop, 5 ms do not. R2a FAIL: with brake function 5 the release acts only after about 1.3 s (handed to 16). 570/573 fields equal at the end (06's drive 4 homing words). |
-| [Wired bench 06: output functions on drive 4 Y0](2026-11-19_wired_bench_06_outputs.md) | Partial (owner power cycle of drive 4 pending). Y0 functions 1-5 and 9 timed against TX/ACK and state samples. `OUTPUT_STATUS` is the level after the `0x004B` inversion, now recorded for Y0 of `0x4EEA`/`0x0029`. D9: function 10 follows `0x004F` bit 1 and function 11 follows the reserved bit 2; the ledger records both and production refuses both. With brake function 5, RELEASED is reported 1.33-1.34 s after a release; the application now observes a release as long as a configured stop. `home restore` and `velocity restore` are delivered and made one round trip each. O1-O11 PASS; 570/573 fields equal at the end (drive 4 homing words in RAM). |
-| [Wired bench 05: input status mapping and input timing](2026-11-19_wired_bench_05_status_mapping_input_timing.md) | `INPUT_STATUS` reports the level after the `0x0040` inversion on X0-X3 of drives 1, 2 and 4 at function 0 and PIN (24/24), now an application record (`recorded`) for model `0x4EEA`, firmware `0x0029`; connected no-function inversions admitted with UNKNOWN mapping. Input filter on drive 1 (spot checks 2, 4): a debounce of about 2.5-2.6 ms per unit, 100 suppressed 200 ms pulses; the experiment admits {0, 1, 2, 3, 5, 10, 20, 50}. Pulses under 20 ms are not observable by status polling (first sample 25-33 ms after the edge). M01-M05, N01, F01-F05 as reported; 573/573 fields equal at the end. |
-| [Wired bench 04: bench harness](2026-11-19_wired_bench_04_harness.md) | Harness interlock (truth table L1-L7), run folders, `result.json`, the two-result checker, per-field baseline comparison and restoration through ordinary setters, re-baselining and correlation. H01-H09 PASS on the prompt 03 Arduino image: wiring map and declarations, Y0 map (edges 2.06-4.02 ms after the last reply byte), restorations, an interlock refusal with X3 = 7, capture equal to the baseline. Interlock freshness per D14: the reads are the last bus traffic, no other pending operation, 1000 ms age backstop (oldest read 447-470 ms at the ON; 300 ms was unreachable). |
-| [Wired bench 03: settings routes with connected terminals](2026-11-18_wired_bench_03_connected_setters.md) | Start speed, homing auxiliary, DRIVE fields, the tuning experiments, segment records and the profile stage take stated CONFIGURE/SEGMENT input records with connected X0-X3; named refusals before TX. S01-S13 PASS on the prompt 03 Arduino image (stored-value evidence; every value restored, 177/177 reads equal the baseline); also closes wired bench 01's B11 and B08. |
-| [Wired bench 02: board fixture wiring](2026-11-18_wired_bench_02_fixture_wiring.md) | Board wiring table at boot, after `useaddr` and for new group members, with sources and an immutable board declaration; W01-W09 PASS on the prompt 02 Arduino image (refused setters send 0 frames, X3 and Y0 writes restored, 177/177 reads equal the baseline) and table parity on the native IDF image. |
-| [Wired bench 01: baseline and fixture regression](2026-11-18_wired_bench_01_baseline.md) | Restoration baseline of drives 1, 2 and 4 ([JSON](wired_bench_baseline.json)); short regression on `9ac8623` Arduino and native-IDF images with connected declarations: probes, stops, actions, moves, group motion, wiring map and drive 4 Y0 map pass; setters, `motion-profile stage` and therefore the equal-archive check and staged group writes refused before TX on that image; both passed in the [wired bench 03 follow-up](2026-11-18_wired_bench_03_connected_setters.md#prompt-01-follow-up). |
-| [Bench I/O relay check](2026-11-18_bench_io_relay_check.md) | `afe3588` image flashed; relays pulsed with no motor traffic. Later the same day the wiring was completed and checked: all four board outputs reach X0-X3 of drives 1, 2 and 4 (relays swapped against the plan) and drive 4's Y0 switches `aux1`, inverted. |
-| [Multi-drive 04/09 independent audit](2026-11-16_multi_drive_04_09_audit.md) | PROCESSED: polarity reply admission, ASSIGN inspection and group fallback-stop resources fixed. All 97 suites, four exact-commit CI jobs and bounded bench checks pass. The existing post-candidate group relation guard remains. |
-| [Multi-drive 04: terminal commissioning](2026-11-16_multi_drive_04_input_programming.md) | Software complete: per-terminal facts, intermediate-write checks and shared finite-move rules. All 97 suites, four exact-commit CI jobs and unconnected register/motion checks pass; wired effects, mapping and restart persistence remain unqualified. |
-| [Multi-drive 09: independent member requests](2026-11-15_multi_drive_09_member_motion_requests.md) | COMPLETE: member intents/references, 95 suites and four exact-commit CI jobs pass. Three-drive staged/sequential moves, urgent stop, enable/reselection and profile restoration pass. M02 resolved; wider physical limits stay open. |
-| [Multi-drive 08 / standalone 02 independent audit](2026-11-15_multi_drive_08_standalone_02_audit.md) | PROCESSED: candidate/group relation and profile invalidation, pending-result cancellation parity and stale coverage wording corrected. All 95 suites and exact-commit GCC/Clang/Arduino/IDF CI pass; board checks remain NOT RUN. |
-| [Standalone 02: profile candidates and archives](2026-11-15_standalone_02_profile_staging.md) | Candidate admission, retained results and ordinary host/console staging without motion. Later M09 checks confirm candidate restoration on all three drives; wider standalone 14 regression remains separate. |
-| [Multi-drive 08: enable-wait lifetime](2026-11-15_multi_drive_08_enable_wait_lifetime.md) | COMPLETE: waits survive group/selection/recovery changes. Original software checks pass; later M09 image also passes two-enable/subset/reselection refusal and post-wait move checks. HW-15 stays open. |
-| [Standalone 15/16 independent audit](2026-11-15_standalone_15_16_audit.md) | PROCESSED: five findings fixed; fresh 94-suite verification, Doxygen and all four exact-commit CI jobs pass. Physical checks NOT RUN. |
-| [Standalone 16: evidence and qualification](2026-11-15_standalone_16_evidence_qualification.md) | Software complete: write closure, exact qualification lifetime and bounded home observation with UNKNOWN execution. 94-suite verification and four exact-commit CI jobs pass; hardware NOT RUN. |
-| [Standalone 15: stop delivery](2026-11-15_standalone_15_stop_recovery.md) | Software complete: stop/recovery, public results, escalation and host accounting. 94 suites and four exact-commit CI jobs pass; new hardware checks NOT RUN. |
-| [Standalone audit revalidation](2026-11-15_standalone_audit_revalidation.md) | Current verdicts for the independent audit, corrected prompt status and repair order. A stop during staging readback no longer publishes a ready witness; larger stop/evidence work has bounded prompts. |
-| [Multi-drive promptset revalidation](2026-11-15_ess_multi_drive_promptset_audit.md) | M01-M06 checked against code/manuals. M02's wait-lifetime and member-request work is complete through 08/09. Broadcast evidence claims and input commissioning prompts corrected; the audit itself sent no hardware commands. |
-| [Unattended bench tests](2026-11-16_unattended_bench_tests.md) | Every remaining setting round trip, negative velocity, an 8-hour soak and one hour of group motion on `f7368a2` (12 KiB stack); shared start record 1 discards writes; `alarm-clear` clears alarm 5, and the drive goes silent for 1 to 2 s while latching it; `debug raw` explains the wider group spread. |
-| [HIL regression of the current image](2026-11-16_hil_regression.md) | Standalone 14 matrix, velocity and position-clear on hardware, M04 I/O on drives 2 and 4, 50 group moves and stops; fixed a start-speed lock that leaked to other drives after `useaddr`; group move path leaves 900 stack bytes. |
-| [Multi-drive 02: drive group](2026-11-13_multi_drive_02_drive_group.md) | Three drives move at the same time by unicast: 672 of 672 group moves on target, 236 of 236 group stops confirmed on every member, including a 1 h and a 30 min soak. Up to 15 members; staged starts span about 16 ms over three drives (38 ms sequential). |
-| [Multi-drive 01: broadcast acceptance](2026-11-13_multi_drive_01_broadcast_acceptance.md) | NO-GO. Address-0 replies and RX errors are consistent with collisions; individual responders are not isolated. 75 frames: 72/72 write effects, 60/63 starts, 49/50 stops per drive; misses unresolved. See the dated interpretation correction; no physical skew bound is established. |
-| [Settings on all drives and a 4-hour soak](2026-11-13_multi_drive_settings_and_soak.md) | Setters qualify any drive by its own `0x4EEA`/`0x0029` identity read; settings writes pass on drives 1, 2 and 4. 4 h extended stress over three drives: 2,152 cases, 4,014 idle-drive reads, 0 anomalies. |
-| [Three-drive write, motion and stress tests](2026-11-12_multi_drive_write_motion_stress.md) | Functional writes and moves pass on drives 1, 2 and 4; settings writes on 2 and 4 refused before TX by the node-1 model gate. 1 h standard and 30 min extended stress across all three: 785 cases, 1,550 idle-drive reads, 0 anomalies. After a stop, firmware `0x0029` can change its position by one increment for about 1.5 s. |
-| [Three-drive bus check](2026-11-12_multi_drive_bus_check.md) | Drives at 1, 2 and 3 identified. Drive 3 answered 5 of 600 replies from drives 1 and 2 with an FC02 exception frame, consistent with losing their first byte. The runner failed each with `LENGTH`. After the third drive moved to address 4: 0 failures in 12,000 transactions; cause unresolved, keep 3, 6 and 16 free. Discovery stops at the first silent address. Read-only probes and state reads only. |
-| [Broadcast and multi-drive start review](2026-11-12_broadcast_and_sync_review.md) | No ESS document describes broadcast, sync or group addressing; address 0 is only "reserved for the system". External inputs provide a shared start source (function 7 or PT/PV), without a documented physical-skew guarantee. The console admits only passive input functions. Source review only; nothing was sent. |
-| [Stop normal rate ceiling](2026-11-04_stop_normal_rate_ceiling.md) | HW-14: a `stop normal` late in the ramp above about 60,000 increments/s leaves firmware `0x0029` creeping until `stop fast`. Default ceiling now 50,000; 0 of 190 stops failed at it. Velocity, homing and higher caller limits stay untested. |
-| [Delivered-software bench regression](2026-11-02_standalone_14_bench_regression.md) | First hardware run of the ESS delivery and audit fixes. All routes work, including homing 33/34/35 and interruption; one persistent RUNNING failure at 1,000 increments/s is unresolved and needed a power cycle. |
-| [Code and standalone promptset audit](2026-11-02_standalone_promptset_audit.md) | Reproduced stop-path, homing supervision and core defects, vendor corrections and exact fixes for each standalone prompt, owner decisions and first bench plan. Its status section records what is fixed; bench and maintainability work remain. |
-| [ESS software final audit](2026-11-02_ess_final_audit.md) | Independent source/API, execution/ownership and consumption reviews of all delivered requirements; corrected stale documentation, archived bounded instructions and retained broader N05/source/physical obligations. |
-| [Independent stage14 portability audit](2026-11-02_ess_portability_audit.md) | Fresh consumer/header/bounds review; verifier rejects empty/incomplete CTest evidence, and IDF source-package wording is precise. Physical and runtime limits stay unchanged. |
-| [ESS portable consumers and storage bounds](2026-11-02_ess_portability.md) | Stage14 source/install API fixtures, independent headers/symbols and measured host/Xtensa layout/stack deltas; pinned firmware verification and physical limits remain separate. |
-| [ESS cross-operation faults and parity](2026-11-01_ess_integration_faults.md) | Delayed reads, settings, homing qualification, interruption/stop pressure and recovery retain exact outcomes; producer/definition coverage guards corrected. |
-| [Independent homing stages10–12 audit](2026-11-01_ess_homing_10_12_audit.md) | Fresh source/core/app review; host validation now rejects interrupted success, with actual-result regressions across30 methods. Coverage and physical qualification limits are unchanged. |
-| [ESS origin plus negative-limit homing11–14/27–30](2026-11-01_ess_negative_limit_homing.md) | Eight methods and24 spatial branches complete the27 planned switch-method partition. Method28 drawing discrepancy is explicit; method18/collision guards and physical qualification remain open. |
-| [ESS origin plus positive-limit homing7–10/23–26](2026-11-01_ess_positive_limit_homing.md) | Eight methods with 24 spatial branches, mandatory origin and positive-limit qualification, and index only for7–10. Later negative-limit support is recorded above; physical qualification stays open. |
-| [ESS origin-reference homing3–6/19–22](2026-11-01_ess_origin_homing.md) | Eight individual method/branch paths with checked origin qualification and index only for3–6; later positive-limit support is recorded above. Physical qualification stays open. |
-| [Independent stage09 limit-homing audit](2026-10-31_ess_limit_homing_audit.md) | Fresh parallel source/core/test review; rejects non-integer host method evidence and corrects stale support summaries. Physical qualification stays open. |
-| [ESS limit-reference homing1/2/17](2026-10-31_ess_limit_homing.md) | Exact limit/index admission, shared production path and source-derived branch fixtures; later origin support is recorded above. Physical qualification stays open. |
-| [Independent interruption/homing audit, prompts06-08](2026-10-29_ess_06_08_audit.md) | Fresh parallel source/code/test review; unknown homing status qualification and host transition evidence corrected, lifecycle/bounds regressions extended. |
-| [ESS homing qualification foundation](2026-10-29_ess_homing_foundation.md) | Public qualification lifecycle, independent ages, checked logical-input observation and copied final-zero revocation; methods33/34/35 only, N08 PARTIAL and physical NOT RUN. |
-| [ESS position interruption owner](2026-10-29_ess_position_interrupt_owner.md) | Ordinary API/console/host stored retrigger, independent outcomes, owner settlement and stop priority; broader N05 PARTIAL, physical NOT RUN. |
-| [ESS position interruption core](2026-10-29_ess_position_interrupt_core.md) | Typed exact stored-profile retrigger, copied qualification and ACK-only evidence; broader N05 stays PARTIAL; physical NOT RUN. |
-| [Independent settings audit, prompts04/05](2026-10-29_ess_settings_audit.md) | Fresh parallel code/source/test review; fixes queued-state admission, contradictory-prior invalidation, start-speed relation qualification, exact coverage routes and partial-host help. |
-| [ESS homing auxiliary configuration](2026-10-29_ess_homing_auxiliary.md) | Explicit twelve-choice stored setter with independent readback, ordinary API/console and qualification invalidation; physical NOT RUN. |
-| [ESS position start-speed setting](2026-10-29_ess_position_start_speed.md) | Explicit native word setting, retained prior/echo/readback, ordinary API/console and readiness invalidation; physical NOT RUN. |
-| [Independent velocity/homing read audit](2026-10-29_ess_reads_audit.md) | Fresh parallel code/source/test review of prompts 02/03; fixes callback-specific help, human unresolved-state display and policy wording; physical NOT RUN. |
-| [ESS homing parameter reads](2026-10-29_ess_homing_reads.md) | Six-record/seven-word typed raw observation, ordinary API/console/host integration; no new homing support or offset interpretation; physical checks NOT RUN. |
-| [ESS velocity parameter reads](2026-10-29_ess_velocity_reads.md) | Single-window typed raw observation, ordinary API/console/host integration and independent tests; physical checks NOT RUN on the absent recorded bench device. |
-| [ESS software stage 01 contracts](2026-10-29_ess_software_contracts.md) | Settles planned reads/settings, restricted interruption and homing qualification/observation; all feature implementation and physical gates remain separate. |
-| [Default position boundaries](2026-10-07_position_limits.md) | 408 motion/stop cases and admission checks support the conservative application defaults on the recorded ESS23-RS20. They are not a universal drive rating. Its 200,000 increments/s rate was later lowered to 50,000, above. |
-| [Rate-boundary experiment](2026-10-07_rate_boundary.md) | Four hours of accumulated active testing passed in the stated envelope; broader tests reproduced reset-like loss of volatile settings and persistent RUNNING. Their drive-side causes remain unresolved. |
-| [Position-completion investigation](2026-10-07_position_completion.md) | Retains the checked replies behind high-subdivision failures and distinguishes the corrected short-move observation limitation from unresolved drive behavior. |
-| [First overnight failure](2026-10-05_overnight_hil.md) | The requested duration failed and final cleanup is unknown. A later passing subset does not change that aggregate. |
-| [Earlier firmware-health investigation](2026-10-06_firmware_health.md) | Records concrete watchdog/crash-path corrections without claiming a cause for the original no-dump stall. |
-| [Later overnight failure and USB diagnosis](2026-10-07_overnight_hil.md) | Preserves the failed endurance sessions and reproduced HWCDC lost-event stall. The shared-driver correction still needs renewed overnight qualification. |
+These records describe the image, fixture and observations on each date.
+Keep failed attempts separate from later repeats. The [bench guide](../hardware_bench.md)
+records the last known state. The [stage 01 crosswalk](2026-12-20_ess_01/crosswalk.csv)
+maps cases to their evidence. Earlier records are in the [archive](../archive/README.md).
 
-Each report links its retained raw artifacts. Earlier implementation handoffs,
-software audits, closed corrections and qualification records are in the
-[development archive](../archive/README.md), together with their JSON, JSONL and
-ZIP companions. Archived evidence remains valid evidence for its stated scope;
-archiving does not resolve a failure or qualify an untested operation.
+## December 2026
 
-Use the [1.1.0 scope](../releases/1.1.0.md), [operation inventory](../ess_api_cli_coverage.md)
-and current guides for supported behavior. New verification belongs to its own
-dated record; preserve the outcomes, artifacts and hashes of earlier attempts.
+### 26 December
+
+- [ESS driver 05](2026-12-26_ess_05.md)
+- [ESS driver 04 acceptance](2026-12-26_ess_04.md)
+
+### 25 December
+
+- [ESS driver 04 review](2026-12-25_ess_04.md)
+
+### 21 December
+
+- [ESS driver 04](2026-12-21_ess_04.md)
+- [ESS driver 03](2026-12-21_ess_03.md)
+
+### 20 December
+
+- [ESS driver 02](2026-12-20_ess_02.md)
+- [ESS driver 01](2026-12-20_ess_01.md)
+
+### 16 December
+
+- [1.2.0 verification](2026-12-16_release_1.2.0.md)
+- [Velocity acceleration ramp](2026-12-16_acceleration_ramp_bench.md)
+- [Camera campaign, second day](2026-12-16_camera_campaign_2.md)
+
+### 15 December
+
+- [Camera campaign](2026-12-15_camera_campaign.md)
+- [Existing-bench leftovers](2026-12-15_existing_bench_leftovers.md)
+
+### 14 December
+
+- [TL57 stage 12 software closeout](2026-12-14_tl57_12_software_closeout.md)
+- [Soak host stall](2026-12-14_soak_host_stall.md)
+- [Group stop settling](2026-12-14_group_stop_settling.md)
+- [Configured stops and named refusals](2026-12-14_d21_named_refusals_bench.md)
+- [LC57BK 12B software closeout](2026-12-14_lc57bk_12b_software_closeout.md)
+
+### 11 December
+
+- [Named home refusals (R-13)](2026-12-11_r13_home_refusals.md)
+- [Raw debug drops](2026-12-11_debug_drops.md)
+- [Period B-D complexity review](2026-12-11_period_bcd_complexity_review.md)
+- [Release 1.1.0](2026-12-11_release_1.1.0.md)
+
+### 10 December
+
+- [Release compatibility check](2026-12-10_release_compatibility.md)
+- [Standalone closeout](2026-12-10_standalone_closeout.md)
+- [Standalone 08 · disposition](2026-12-10_standalone_08_disposition.md)
+- [Standalone 09 · FC03 exception examples](2026-12-10_standalone_09_exception_examples.md)
+- [Standalone 12 · bootloader flash read](2026-12-10_standalone_12_flash_read.md)
+- [Standalone 17 · application cleanup](2026-12-10_standalone_17_application_cleanup.md)
+- [Wired bench 21 · signed stored records](2026-12-10_wired_bench_21_signed_records.md)
+- [Owner session 4](2026-12-10_owner_session_4.md)
+
+### 9 December
+
+- [Standalone 18 application API](2026-12-09_standalone_18_application_api.md)
+- [Owner session 3](2026-12-09_owner_session_3.md)
+
+### 7 December
+
+- [One-request state read](2026-12-07_state_one_read.md)
+- [Bus faults](2026-12-07_bus_faults.md)
+
+### 5 December
+
+- [Owner session 2](2026-12-05_owner_session_2.md)
+- [Post-save silence](2026-12-05_post_save_silence.md)
+
+### 4 December
+
+- [Owner session](2026-12-04_owner_session.md)
+- [ESS core gaps](2026-12-04_ess_core_gaps.md)
+
+### 1 December
+
+- [Shared Lichuan prerequisites](2026-12-01_lichuan_shared_prerequisite.md)
+- [Standalone 05 · homing](2026-12-01_standalone_05_homing.md)
+
+## November 2026
+
+### 30 November
+
+- [Standalone 04 · paired values](2026-11-30_standalone_04_paired_values.md)
+
+### 29 November
+
+- [Standalone 03 · N05 evidence](2026-11-29_standalone_03_n05_evidence.md)
+
+### 28 November
+
+- [Period A complexity review](2026-11-28_period_a_complexity_review.md)
+
+### 26 November
+
+- [Wired bench 20 · soak, regression and closeout](2026-11-26_wired_bench_20_soak_regression_closeout.md)
+- [Wired bench 20 · historical coverage matrix](2026-11-26_wired_bench_20_coverage_matrix.md)
+
+### 23 November
+
+- [Wired bench 19 · discovery past a silent address and remaining multi-drive work](2026-11-23_wired_bench_19_multi_drive_remaining.md)
+
+### 20 November
+
+- [Wired bench 18 · link loss, controller reset and USB faults](2026-11-20_wired_bench_18_link_loss_and_host_faults.md)
+
+### 19 November
+
+- [Wired bench 17 · communication changes and persistence](2026-11-19_wired_bench_17_communication_and_persistence.md)
+- [Wired bench 16 · alarms, failed stops and drive failures](2026-11-19_wired_bench_16_alarms_and_failures.md)
+- [Wired bench 15 · control and tuning settings with measured effects](2026-11-19_wired_bench_15_control_tuning.md)
+- [Wired bench 14 · velocity limits, JOG, speed inputs and PV records](2026-11-19_wired_bench_14_velocity_jog_pv.md)
+- [Wired bench 13 · PT segment execution with PIN selection](2026-11-19_wired_bench_13_pt_segments.md)
+- [Wired bench 12 · switch homing with host-driven switches](2026-11-19_wired_bench_12_switch_homing.md)
+- [Wired bench 11 · limit inputs and soft limits](2026-11-19_wired_bench_11_limits.md)
+- [Wired bench 10 · paired-value encodings](2026-11-19_wired_bench_10_paired_value_encodings.md)
+- [Wired bench 09 · input-started and serially interrupted moves](2026-11-19_wired_bench_09_input_and_serial_starts.md)
+- [Wired bench 08 · input-start software](2026-11-19_wired_bench_08_input_start_software.md)
+- [Wired bench 07 · stop, emergency stop and release inputs](2026-11-19_wired_bench_07_stop_release_inputs.md)
+- [Wired bench 06 · output functions on drive 4 Y0](2026-11-19_wired_bench_06_outputs.md)
+- [Wired bench 05 · input status mapping and input timing](2026-11-19_wired_bench_05_status_mapping_input_timing.md)
+- [Wired bench 04 · bench harness](2026-11-19_wired_bench_04_harness.md)
+
+### 18 November
+
+- [Wired bench 03 · settings routes with connected terminals](2026-11-18_wired_bench_03_connected_setters.md)
+- [Wired bench 02 · board fixture wiring](2026-11-18_wired_bench_02_fixture_wiring.md)
+- [Wired bench 01 · baseline and fixture regression](2026-11-18_wired_bench_01_baseline.md)
+- [Bench I/O relay check](2026-11-18_bench_io_relay_check.md)
+
+### 16 November
+
+- [Multi-drive 04/09 independent audit](2026-11-16_multi_drive_04_09_audit.md)
+- [Multi-drive 04 · terminal commissioning](2026-11-16_multi_drive_04_input_programming.md)
+- [Unattended bench tests](2026-11-16_unattended_bench_tests.md)
+- [HIL regression of the current image](2026-11-16_hil_regression.md)
+
+### 15 November
+
+- [Multi-drive 09 · independent member requests](2026-11-15_multi_drive_09_member_motion_requests.md)
+- [Multi-drive 08 / standalone 02 independent audit](2026-11-15_multi_drive_08_standalone_02_audit.md)
+- [Standalone 02 · profile candidates and archives](2026-11-15_standalone_02_profile_staging.md)
+- [Multi-drive 08 · enable-wait lifetime](2026-11-15_multi_drive_08_enable_wait_lifetime.md)
+- [Standalone 15/16 independent audit](2026-11-15_standalone_15_16_audit.md)
+- [Standalone 16 · evidence and qualification](2026-11-15_standalone_16_evidence_qualification.md)
+- [Standalone 15 · stop delivery](2026-11-15_standalone_15_stop_recovery.md)
+- [Standalone audit revalidation](2026-11-15_standalone_audit_revalidation.md)
+- [Multi-drive promptset revalidation](2026-11-15_ess_multi_drive_promptset_audit.md)
+
+### 13 November
+
+- [Multi-drive 02 · drive group](2026-11-13_multi_drive_02_drive_group.md)
+- [Multi-drive 01 · broadcast acceptance](2026-11-13_multi_drive_01_broadcast_acceptance.md)
+- [Settings on all drives and a 4-hour soak](2026-11-13_multi_drive_settings_and_soak.md)
+
+### 12 November
+
+- [Three-drive write, motion and stress tests](2026-11-12_multi_drive_write_motion_stress.md)
+- [Three-drive bus check](2026-11-12_multi_drive_bus_check.md)
+- [Broadcast and multi-drive start review](2026-11-12_broadcast_and_sync_review.md)
+
+### 4 November
+
+- [Stop normal rate ceiling](2026-11-04_stop_normal_rate_ceiling.md)
+
+### 2 November
+
+- [Delivered-software bench regression](2026-11-02_standalone_14_bench_regression.md)
+- [Code and standalone promptset audit](2026-11-02_standalone_promptset_audit.md)
+- [ESS software final audit](2026-11-02_ess_final_audit.md)
+- [Independent stage14 portability audit](2026-11-02_ess_portability_audit.md)
+- [ESS portable consumers and storage bounds](2026-11-02_ess_portability.md)
+
+### 1 November
+
+- [ESS cross-operation faults and parity](2026-11-01_ess_integration_faults.md)
+- [Independent homing stages10–12 audit](2026-11-01_ess_homing_10_12_audit.md)
+- [ESS origin plus negative-limit homing11–14/27–30](2026-11-01_ess_negative_limit_homing.md)
+- [ESS origin plus positive-limit homing7–10/23–26](2026-11-01_ess_positive_limit_homing.md)
+- [ESS origin-reference homing3–6/19–22](2026-11-01_ess_origin_homing.md)
+
+## October 2026
+
+### 31 October
+
+- [Independent stage09 limit-homing audit](2026-10-31_ess_limit_homing_audit.md)
+- [ESS limit-reference homing1/2/17](2026-10-31_ess_limit_homing.md)
+
+### 29 October
+
+- [Independent interruption/homing audit, prompts06-08](2026-10-29_ess_06_08_audit.md)
+- [ESS homing qualification foundation](2026-10-29_ess_homing_foundation.md)
+- [ESS position interruption owner](2026-10-29_ess_position_interrupt_owner.md)
+- [ESS position interruption core](2026-10-29_ess_position_interrupt_core.md)
+- [Independent settings audit, prompts04/05](2026-10-29_ess_settings_audit.md)
+- [ESS homing auxiliary configuration](2026-10-29_ess_homing_auxiliary.md)
+- [ESS position start-speed setting](2026-10-29_ess_position_start_speed.md)
+- [Independent velocity/homing read audit](2026-10-29_ess_reads_audit.md)
+- [ESS homing parameter reads](2026-10-29_ess_homing_reads.md)
+- [ESS velocity parameter reads](2026-10-29_ess_velocity_reads.md)
+- [ESS software stage 01 contracts](2026-10-29_ess_software_contracts.md)
+
+### 7 October
+
+- [Default position boundaries](2026-10-07_position_limits.md)
+- [Rate-boundary experiment](2026-10-07_rate_boundary.md)
+- [Position-completion investigation](2026-10-07_position_completion.md)
+- [Later overnight failure and USB diagnosis](2026-10-07_overnight_hil.md)
+
+### 6 October
+
+- [Earlier firmware-health investigation](2026-10-06_firmware_health.md)
+
+### 5 October
+
+- [First overnight failure](2026-10-05_overnight_hil.md)

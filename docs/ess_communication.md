@@ -175,11 +175,11 @@ tests state the facts through the same API as the console.
   115200. Ten-minute soaks with all three drives at 115200, 38400, 19200
   and 9600 8N1 then passed with no failed frame or RX error.
 
-**Keep one serial tuple per physical bus.** A drive at another speed reads a
-frame as garbage and sometimes transmits. On 5 December this mixed-speed bus
-(drive 2 at 38400, drives 1 and 4 at 115200) caused stray bytes and RX errors.
-A ten-minute stream of bytes with no host TX fits the same cause but is
-unproven (no capture). Change every drive on the bus at the same power cycle.
+**Keep one serial tuple per physical bus.** On 5 December the host saw
+stray bytes and RX errors with drive 2 at 38400 and drives 1 and 4 at
+115200. [Mismatched probes](reports/2026-12-07_bus_faults.md) reproduced
+the early byte. No capture identified a sender or explained the ten-minute
+stream without host TX. The successful rate changes used a shared restart.
 
 On 9-10 December ([owner session 3](reports/2026-12-09_owner_session_3.md),
 [owner session 4](reports/2026-12-10_owner_session_4.md)) drives 1, 2 and 4

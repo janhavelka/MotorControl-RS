@@ -136,5 +136,6 @@ The [JSON report](ess_release_04_audit_2026-10-04.json) records exact counters,
 snapshots and artifact hashes; the committed [raw archive](evidence/ess_release_04_audit_2026-10-04.zip)
 retains this audit's experiments, scripts and verification logs. The
 [original report](ess_release_04_2026-10-04.md) and its evidence remain historical.
-Independent 05–07 work may proceed when dispatched; dependent physical actions
-and release claims retain the named gates above.
+The later [identity](ess_release_05_2026-10-04.md), [state](ess_release_06_2026-10-04.md)
+and [target](ess_release_07_2026-10-04.md) stages did not supply independent
+electrical timing evidence.

@@ -4,7 +4,7 @@ Audited the complete original prompt against source, callers and tests at
 `1322cfd` on `main`. The final commit is the commit introducing this report.
 The audit fixes configuration reconciliation, faithful timer-error settlement
 and Python evidence retention. No device settings, core APIs, vendor snapshots
-or generated catalogue changed. Prompts 20 and 22 remain unexecuted.
+or generated catalogue changed. This audit excluded prompts 20 and 22.
 
 ## Findings and corrections
 
@@ -148,9 +148,8 @@ No assertion/warning checks were weakened. See [raw current-image evidence](ess_
 and the [verified archive](ess_release_19_audit_2026-10-04.zip) for preflight,
 failed runs, diagnosis, firmware/ELF, source/test diffs and checks.
 
-The [host API/lifetime contract](../../host_serial.md) remains the real handoff to
-20/22. Software implementation and available host setup/restoration/regression
-evidence are complete. Strict NO_RESPONSE campaign variability remains FAIL/
-unresolved, successful alternate device tuples and electrical timing NOT RUN.
-No alternate-tuple communication, generic motor framing guarantee or physical
-SDK-error qualification is inferred from setup or native tests.
+The strict NO_RESPONSE expectation failed. Later [mixed-rate trials](../../reports/2026-12-07_bus_faults.md)
+observed responses to foreign tuples and demonstrated working sessions
+with all drives using the same speed. [Foreign-tuple scans](../../reports/2026-12-10_owner_session_4.md#s3-discovery)
+still stopped on transport faults. Those results do not identify the
+source of each October byte or qualify electrical timing.

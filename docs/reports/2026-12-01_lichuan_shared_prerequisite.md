@@ -1,9 +1,13 @@
 # Shared Lichuan prerequisite, 1 December 2026
 
 The [shared prerequisite](../archive/prompts/lichuan_shared/01_existing_code_and_tooling.md)
-review used MotorControl-RS `d94a638`. Both Lichuan families are at the
-reference stage. This review exercised existing ESS software on the host.
+review used MotorControl-RS `d94a638`. Both Lichuan families were at the
+reference stage then. This review exercised existing ESS software on the host.
 No motor traffic or new hardware qualification took place.
+
+The 14 December [LC57BK](2026-12-14_lc57bk_12b_software_closeout.md)
+and [TL57](2026-12-14_tl57_12_software_closeout.md) closeouts record the
+subsequent software implementations and remaining fixture work.
 
 ## Reference verification
 
@@ -11,15 +15,14 @@ Quick and full verification run both family scripts with `--check` before
 building. The repository checker requires the exact paths, sizes, hashes and
 formats for five manuals and two product pages. Each manual has a required
 page-indexed extract. The product pages are checked as bytes. The two family
-checkers compare the extracts with the PDFs and check the metadata before any
-future register-table generation.
+checkers compare the extracts with the PDFs and check the metadata.
 
 The LC57BK bundle has 127 register rows and 21 published frames. TL57 has 203
 register words and 53 frames. Both checkers resolve cited physical pages and
 issue IDs and validate the separate implementation and hardware fields. TL57
 also checks pair membership, gaps, named definitions and default citations.
-For example, the output-function table prints a range of 0..3, lists code 11
-and omits 11 from the host allowlist. These remain three distinct facts.
+For example, the TL57 output-function table prints a range of 0..3 but
+lists code 11. The host excludes code 11 from its allowlist.
 
 Local focused checks passed with PyMuPDF 1.27.2.2. The 23 family tests, 24
 repository tests and 15 verifier tests include corrupted metadata, replaced
@@ -46,9 +49,10 @@ the same pin. [Ubuntu extraction run](https://github.com/janhavelka/MotorControl
   escalation alongside the group reserves. `submitStop` uses production
   admission. A terminal `copyActionResult` acknowledges delivery, keeps the
   evidence available for another copy and permits explicit `releaseOperation`.
-  Ordinary velocity start, enable, unqualified release, alarm clear, position
-  clear and host recovery still use internal console callbacks. Each family
-  stage owns the public route for the operation it delivers.
+  At this baseline ordinary velocity start, enable, release, alarm clear,
+  position clear and host recovery used internal console callbacks. The
+  [application API](../../examples/probe_cli/ProbeApp.h) now exposes
+  `submitVelocity`, `submitAction` and `submitRecovery`.
 - **Home.** Uncertain staging ends before trigger dispatch. After an ambiguous
   trigger, bounded observations can establish completion while execution
   remains UNKNOWN, the result stays failed and `getHomeReference` refuses.
@@ -80,20 +84,15 @@ The state cache and axis-reference check accept age equal to the configured
 maximum. Sequence `evidenceAgeValid` expires evidence at equality. Zero
 disables age expiry and future observations fail both checks.
 
-The current application uses `ProbeApp.cpp`, per-axis reservations, urgent
-owner admission and explicit result release. ESS operations use the checked
-`copyActionEvidence` helper. A second implemented caller can establish which
-target, event, arithmetic and serial tuple rules to share during the
-[profile integration stage](../archive/prompts/lichuan_shared/02_profile_integration_contract.md).
-The remaining ESS maintenance is tracked in [standalone 17](../archive/prompts/standalone/17_application_cleanup.md).
+The application uses `ProbeApp.cpp`, per-axis reservations, urgent owner
+admission and explicit result release. ESS operations use the checked
+`copyActionEvidence` helper. The [profile integration stage](../archive/prompts/lichuan_shared/02_profile_integration_contract.md)
+set the boundary for sharing code across families.
 
-Neither family has an installed public header or named operation ledger yet.
-LC57BK stage 01 delivers its ledger and coverage checker. TL57 stage 01
-delivers its ledger and stage 02 adds its coverage checker. With the first family
-codec, narrow the ESS inventory to common and ESS headers and retain its
-unclassified-function regression. Each codec stage must exercise source and
-installed consumers and check its binary for descriptive catalogue strings
-and symbols.
+The [LC57BK](../reference/lichuan_lc57bk_rs485_operations.json) and
+[TL57](../reference/lichuan_tl57_rs485_operations.json) ledgers and public
+headers arrived after this review. Their separate checkers cover the two
+installed APIs. The ESS inventory covers common and ESS headers.
 
 FieldCore-node `b5ab02a` was inspected read-only. `Rs485MotorModule.cpp`
 advances typed ESS move, urgent stop and read contexts through its own owner

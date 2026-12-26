@@ -35,8 +35,9 @@ The complete interval 0x0000-0x013F contains 242 documented words and 78
 undocumented words in 15 gaps. The documented words include 16 explicitly
 reserved words and two with unspecified access (0x003B/0x003C). The generator
 checks this complete coverage and derives the codec access policy from it.
-The reviewed FC10 examples now cover `0x0024/count2`, `0x0021/count5`,
-`0x001D/count3` and `0x0031/count6`. Their existence does not establish a
+The manual's FC10 examples cover `0x0024/count2`, `0x0021/count5`,
+`0x001D/count3` and `0x0031/count6`. The [pair policy](../ess_pair_writes.md)
+also admits 18 measured two-word windows. Neither source establishes a
 device-wide write limit or atomic application. In particular, p16's printed
 FC10 request contains an extra payload byte: its documented ramp values are
 useful evidence, but its full printed frame is not a valid test vector.
@@ -90,6 +91,11 @@ and any additional pacing still need qualification against the actual drive.
 Calculate each timer from the original fraction; avoid accumulated rounding
 from a previously rounded character value.
 
+The [ESS host timing policy](../host_serial.md#timing-policy-and-limits)
+allows an earlier first reply at 115200 in all four formats (304 µs)
+and at 38400 in 8N1 (912 µs). Admission and final frame closure keep the
+full t3.5 from the table. These exceptions are specific to ESS.
+
 ## What an ESS response timeout can mean
 
 The reviewed ESS manuals do **not** specify a maximum response-processing
@@ -126,21 +132,19 @@ application sizes its bus receive storage (72 bytes) to hold it. Firmware
 calculation ([10 December](../reports/2026-12-10_standalone_09_exception_examples.md)). At 9600 baud
 with 11-bit characters it takes about 79 ms, inside the 200 ms response timeout.
 
-For the future adapter, define the timeout's start and end explicitly. If it
-starts when the UART finishes physical TX and ends on a complete response,
-the budget needs request-to-response silence, drive processing, complete reply
-wire time, any receive-frame completion wait, and scheduling margin. If it
-starts when the application queues TX, it also needs the TX queue and request
-duration. A first-byte timeout alone does not bound a truncated frame.
+The [runner](../../examples/common/RtuRunner.h) counts the response timeout
+from physical TX end through final frame closure. The budget includes
+request-to-response silence, drive processing, reply wire time and the
+closing gap. The absolute request deadline can cut this interval short.
+A first-byte timeout alone does not bound a truncated frame.
 
-Choose an adjustable conservative bench timeout in the example and label it
-as host policy. Measure idle and moving response distributions before claiming
+The 200 ms response timeout is host policy. Measure idle and moving response distributions before claiming
 a maximum service rate or stop latency. The byte codec itself has no clock and
 cannot enforce `t1.5`, `t3.5`, frame boundaries, response deadlines or freshness.
 
 ## DE, receive framing and late responses
 
-The future application-owned adapter must satisfy these requirements:
+An application-owned adapter must meet these requirements.
 
 1. Wait for an idle bus before a request. Assert DE with the setup time required
    by the board's actual transceiver, then send the complete request.
@@ -179,20 +183,20 @@ manual supplies no guaranteed total latency from host stop request to rest.
 
 | Concern | Documented evidence | Consequence or remaining gap |
 | --- | --- | --- |
-| Ramp registers | Function pp15-18 call the ramp values milliseconds; p16 and p18 examples write `0x0064` for 100 ms. Appendix p70 instead shows defaults such as `50 (100ms)`. | Examples support a direct-ms interpretation, but the contradiction is not resolved for actual ESS firmware. Do not adopt a factor of two from the default column. |
-| Acceleration versus ramp time | Function p15 draws a ramp from starting speed to the selected speed and shortened motion that may not reach that speed. | A common acceleration in steps/s^2 or rad/s^2 is not simply a register value. A future conversion needs verified ramp semantics, applicable start/target speed, range and quantization. No typed ramp encoder is established by this audit. |
+| Ramp registers | Function pp15-18 call the ramp values milliseconds. The p16 and p18 examples write `0x0064` for 100 ms. Appendix p70 instead shows defaults such as `50 (100ms)`. | [December velocity tests](../reports/2026-12-16_acceleration_ramp_bench.md) support milliseconds to commanded speed for the tested drives and settings. The default column does not justify a factor of two. |
+| Acceleration versus ramp time | Function p15 draws a ramp from starting speed to the selected speed and shortened motion that may not reach that speed. | [ESS velocity](../ess_velocity.md#acceleration-ramp) maps physical acceleration and deceleration separately with verified timing, speed, range and rounding checks. This gives no general position ramp rule. |
 | Normal stop | Function p25 says to use deceleration configured before motion; a changed ramp after starting does not replace that established stop ramp. | Preconfigure and retain the applicable ramp. Do not promise arbitrary fresh deceleration with one stop command. |
 | Emergency stop | Function p25 describes a stop without the normal deceleration ramp. | This does not establish motor release, bounded physical stopping time or a safety-rated stop. The damaged bit-description table remains cross-checked against command examples. |
-| Baud / serial format | Function pp6 and 69 require power-on again after changing `0x0014` / `0x0015`. | Readback of a stored setting does not prove the current UART has switched. Save requirements, downtime and restart readiness require qualification. |
-| Custom address | Hardware p11 requires custom addressing to be set and saved, with address switches OFF. | Activation instant and acknowledgment address during a change are unspecified; do not treat this as an ordinary retryable setting write. |
-| Save / factory restore | Function p26 requires the motor to be stopped; otherwise the operation is ignored. | No operation-complete flag, worst-case duration, flash endurance, safe power-removal delay or post-restore communication sequence is specified. An echo is not evidence that persistence finished. Measured (ESS23-RS20, `0x4EEA`/`0x0029`): after the save echo the drive ignores requests for 1.03-1.13 s ([report](../reports/2026-12-05_post_save_silence.md)); bus owners wait `SAVE_QUIET_US` (2 s) before the next request to it. Factory restore is unmeasured. |
-| X0-X3 pulses | Hardware p9 prose requires greater than 10 ms; its figure says 10 ms or more. | Use greater than 10 ms plus application margin. This applies to physical inputs, not RS485 request pacing. |
+| Baud / serial format | Function pp6 and 69 require power-on again after changing `0x0014` / `0x0015`. | [Commissioning tests](15_ess_transport_reaudit.md) lost an unsaved baud change and verified saved format changes after restart. Unsaved format behavior and restart timing remain open. |
+| Custom address | Hardware p11 requires custom addressing to be set and saved, with address switches OFF. | [D1](../reports/2026-12-10_owner_session_4.md) saw the echo at 2 and a saved address of 20 active after restart. Exact activation time remains unspecified. |
+| Save / factory restore | Function p26 requires standstill. It specifies no completion flag, worst-case duration, flash endurance, safe power-removal delay or post-restore communication sequence. | The [save study](../reports/2026-12-05_post_save_silence.md) observed 1.03–1.13 s of silence after the echo on ESS23-RS20 `0x4EEA`/`0x0029`. One read answered late. The reference owner waits `SAVE_QUIET_US` (2 s) from write result delivery after possible execution. Factory restore is unmeasured. |
+| X0-X3 pulses | Hardware p9 prose requires greater than 10 ms. Its figure says 10 ms or more. | The [bench owner](../reports/2026-12-26_ess_05.md) keeps a 20 ms minimum trigger width. This applies to physical inputs only. |
 | Segment selection | Function p23 requires selection inputs stable for 5 ms before and after the PT trigger. | Preserve setup/hold in external-input workflows. The PV section does not independently state that timing; do not silently promote it into a verified PV rule. |
 | Inputs after power-up | Hardware p9 says X0-X3 start unassigned and need configuration. | Qualification must check actual saved-I/O behavior before relying on limits or stop inputs after restart. No numeric boot-ready delay is given. |
 | Lock delay `0x0107` | Function p78 gives milliseconds, range 0-20000, default 4000, after movement stops. | This is a motor lock-state delay, not a communication timeout or motion-completion guarantee. |
 | Input filter `0x0108` | Function p78 gives a coefficient, range 0-65535, default 2. | No conversion from coefficient to time is supplied. |
 | Arrival/end time `0x010C` | Function p78 gives range 0-200 and default 10. | Neither a unit nor an exact qualification rule is stated; do not infer milliseconds from neighboring entries. |
-| Communication loss | No watchdog or refresh interval is documented in the reviewed ESS function material through Appendix 2 or the hardware manual. | Do not advertise automatic communication-loss stopping, and do not claim firmware lacks such a feature. Measured (wired bench 18, drive 4, `0x4EEA`/`0x0029`, 20 November 2026): serial velocity at 120 rpm kept running through 10.7, 30.7 and 60.7 s of bus silence after controller resets, so nothing stopped it within 60 s on that drive; longer windows, other drives and cable faults remain unqualified. |
+| Communication loss | No watchdog or refresh interval is documented in the reviewed ESS function material through Appendix 2 or the hardware manual. | Do not advertise automatic communication-loss stopping, and do not claim firmware lacks such a feature. Measured (wired bench 18, drive 4, `0x4EEA`/`0x0029`, 20 November 2026): [W1](../reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md#results) reported RUNNING at 120 rpm on the first read after 10.7, 30.7 and 60.7 s of silence. No automatic stop was observed. [Later cable pulls](../reports/2026-12-07_bus_faults.md#link-loss-pulls-wired-bench-18) covered the shared trunk. Single-drive breaks and longer intervals remain unqualified. |
 
 ## Why timing stays profile-specific
 
@@ -217,7 +221,11 @@ These concrete differences support the existing design: share byte operations
 and vocabulary, keep timing requirements and command outcomes in the profile,
 and let the application own the actual timers and bus.
 
-## Qualification work before motion workflows
+## Qualification questions from the October review
+
+The [driver inventory](../reports/2026-12-20_ess_01.md) maps later tests
+and remaining limits to operations. The questions below describe the
+original scope.
 
 - Capture DE, TX and RX to establish physical TX completion, local echo,
   response onset, reply gaps and recovery after deliberately truncated reads.

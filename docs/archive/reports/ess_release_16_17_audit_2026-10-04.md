@@ -133,7 +133,8 @@ five preserved serial-contrast references PASS; version/descriptors and
 `git diff --check` PASS. Actual control fixtures remain21, with extra synthetic
 timing corruption variants; these do not claim physical late-response injection.
 
-The audit preserves all existing public APIs and console retention/correlation
-limits. Prompt18 remains undispatched. Physical trigger/torque/encoder/active-lock
-qualification, PT pair permission, negative speed encoding, shared-start acceptance
-and exact current semantics remain explicitly open.
+The audit preserved the public API and console retention limits of this image.
+[Signed PT and PV trials](../../reports/2026-12-10_wired_bench_21_signed_records.md)
+later established specific encodings. The [shared-start rerun](../../reports/2026-11-16_unattended_bench_tests.md#shared-start-speed-record-1-the-4-october-fail-reproduced)
+reproduced record 1's mismatch. Current, torque and active lock effects
+need independent physical evidence.

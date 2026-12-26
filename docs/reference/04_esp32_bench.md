@@ -12,7 +12,7 @@ RS485 runner do not depend on this MCU, SDK, USB console or PSRAM.
 | TX / RX | GPIO47 / GPIO48 |
 | Combined DE/RE | GPIO21, high transmits, low receives |
 | UART | UART2, exclusively owned by the standalone adapter |
-| Motor link currently exercised | 115200 baud, 8N1, address 1 |
+| Baseline motor link | 115200 baud, 8N1, addresses 1, 2 and 4 since 12 November |
 | USB console | COM13; 115200 console setting is separate from motor baud |
 
 TX47/RX48/DE21 were confirmed by the user. The historical board label was
@@ -22,10 +22,12 @@ by the application through [BoardPins.h](../../examples/common/BoardPins.h).
 [Esp32S3Uart](../../examples/common/Esp32S3Uart.h) takes explicit pins and
 polarity, rejects invalid wiring before setup and has no board-header import.
 The adapter supports UART2 with the reviewed four ESS baud rates and four
-8-bit formats through [host tuple selection](../host_serial.md). Only
-115200 8N1 has successful motor-response evidence on this unchanged bench.
-Other tuples have native setup/framing tests and separate host-only hardware
-dispositions; configurable pins or SDK support do not qualify electrical timing.
+8-bit formats through [host tuple selection](../host_serial.md). Checked
+motor replies were recorded at [all four rates in 8N1](../reports/2026-12-07_bus_faults.md)
+and at 115200 in [8E1](../reports/2026-12-09_owner_session_3.md),
+[8O1 and 8N2](../reports/2026-12-10_owner_session_4.md). These seven
+combinations have separate image and restart histories. The other nine
+combinations have no equivalent bench qualification.
 
 The [probe guide](../esp32_probe.md) describes commands and timing restrictions.
 The [hardware record](../hardware_bench.md) preserves the original firmware
@@ -56,8 +58,10 @@ example Kconfig board settings and explicitly checked native SDK options;
 Arduino USB macros do not configure it. Its initial read-only smoke and
 [bounded motion/load qualification](../archive/reports/ess_release_26_2026-10-05.md)
 passed for its recorded image. Later [four-hour position testing](../reports/2026-10-07_rate_boundary.md)
-adds evidence for one Arduino image and operating envelope. Electrical timing,
-independent shaft measurements and broader endurance qualification remain open.
+adds evidence for one Arduino image and operating envelope. The
+[December camera campaign](../reports/2026-12-16_camera_campaign_2.md)
+measured free-shaft travel with frame-rate and tracking limits. Electrical
+timing, calibrated shaft accuracy and broader endurance qualification remain open.
 Another platform can use the same core and [portable runner](../runner.md)
 with its own callbacks and caller-owned storage.
 

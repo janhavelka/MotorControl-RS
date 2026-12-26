@@ -111,9 +111,9 @@ Current FieldCore was inspected read-only at
 `c591ecddcd28ad3965c89a60b37279aa7f9e9940`: `Rs485DeviceBinding.h`,
 `Rs485OwnerTransaction.h`, `Rs485Task.cpp`, `ShzkDeviceModule.cpp` and
 `ArduinoRs485Backend.cpp`. Its modules yield transactions; the owner/backend
-owns UART and physical TX completion. Its eight-byte TX capacity, matching-TX
+owns UART and physical TX completion. That revision's eight-byte TX capacity, matching-TX
 prefix stripping, measurement/float result contract and sensor retry policy
-remain deliberate integration differences. ESS retains typed native values,
+were outside the standalone design. ESS retains typed native values,
 checked source confirmation and uncertain execution without replay. No FieldCore
 source or framework type was imported or changed.
 

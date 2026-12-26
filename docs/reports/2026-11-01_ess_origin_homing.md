@@ -2,9 +2,8 @@
 
 Stage10 implements N08 methods 3,4,5,6,19,20,21,22 through the existing bounded
 homing core, public qualification/application API and ordinary console path.
-N08 remains PARTIAL: 14 methods are implemented, 16 limit-assisted methods are
-unimplemented and five methods remain unresolved. Physical qualification is
-NOT RUN for every newly implemented method.
+This brought the total to 14 implemented methods. [Stages 11 and 12](2026-11-01_ess_homing_10_12_audit.md)
+subsequently added the 16 limit-assisted methods. Stage 10 ran no physical trials.
 
 ## Original source and contract
 
@@ -52,8 +51,8 @@ The drive executes after one staging transaction and one trigger. Required
 origin activation is expected; unexpected active assigned limits remain failures.
 Samples do not prove shaft direction, physical edges, internal Z or an atomic
 input/status snapshot. Constant active/inactive levels can miss the trajectory;
-they do not independently prove a stuck sensor. Fresh RUNNING and HOMED-low,
-then stopped HOMED/ARRIVED and subsequent checked zero remain required.
+they do not independently prove a stuck sensor. This version required fresh RUNNING and HOMED-low,
+then stopped HOMED/ARRIVED and checked zero. HW-11 later dropped ARRIVED.
 Missing status transitions fail within the existing poll/deadline bounds.
 Unknown writes retain uncertainty and never replay or roll back.
 

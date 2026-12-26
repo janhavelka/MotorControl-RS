@@ -74,7 +74,7 @@ regressions; no alternate owner/transport implementation was introduced.
 
 Object sizes are unchanged: native/Xtensa Runner 360/296, Owner 216/144,
 pending 392/360, result slot 488/456, producer 24/24 bytes. Original owner storage
-and stack measurements remain in [the contract](../../bus_owner.md#memory-and-next-dependency).
+and stack measurements remain in [the contract](../../bus_owner.md#memory-and-verification).
 Current Xtensa static Runner frames: discard 96, cutoff comparison 32, closure
 classification 64, poll 96 bytes; callee frames are additional, not runtime peaks.
 
@@ -84,9 +84,9 @@ classification 64, poll 96 bytes; callee frames are additional, not runtime peak
 | `bench_s3_load_poll` | `18d6de7bc31f0cb570090880405a4d8b1561712301f47d5beaf3d43185293b0d` |
 | `bench_s3_load_timer` | `ed1c2a45fc7ec905de37dc9a0bf5b5d8cbfe56434df9854c2c5d77d9b36e5e9c` |
 
-Hardware status: **NOT RUN**. The owner/captured-cancellation/recovery path still
-awaits prompt 03 console integration; no image was uploaded, port opened, motor
-request sent or runtime latency/RAM/PSRAM/stack measurement made in this audit.
+Hardware status for this audit was **NOT RUN**. Console integration
+[followed in 03](ess_release_03_2026-10-03.md). No image was uploaded, port
+opened, motor request sent or runtime measurement taken in this audit.
 Historical bench state and image remain in the
 [prompt 01 audit](ess_release_01_audit_2026-10-03.md); they are not current-owner
 hardware proof. Earlier firmware backups/raw artifacts remain preserved.

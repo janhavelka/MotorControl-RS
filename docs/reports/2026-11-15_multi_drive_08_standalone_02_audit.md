@@ -1,8 +1,7 @@
 # Multi-drive 08 and standalone 02 audit, 15 November 2026
 
 Status: **PROCESSED**. Three code defects and one documentation gap were
-confirmed and fixed. Local checks and exact-commit CI pass. Board checks remain
-NOT RUN.
+confirmed and fixed. Local checks and exact-commit CI passed. This audit used no board.
 
 Correction commit: `be7a2ac92014303768326c24f5c58b601be14def`.
 
@@ -110,8 +109,7 @@ implementation verification applies to the correction commit above.
 
 No board was flashed and no motor command was sent during this audit. The last
 recorded preflight reached the authorized COM13 board but the drive returned
-NO_RESPONSE after explicit host recovery. New-image physical checks remain
-NOT RUN. [Standalone 14](../archive/prompts/standalone/14_bench_regression.md) retains
-candidate/export/restore checks; multi-drive 08 retains enable/reselection checks.
-HW-15's drive-timing investigation is still open. Software tests do not close
-electrical timing, switch fixtures, loaded motion or other promptset work.
+NO_RESPONSE after explicit host recovery. Later [M09](2026-11-15_multi_drive_09_member_motion_requests.md)
+covered enable/reselection on its own image. The [16 November regression](2026-11-16_hil_regression.md)
+exercised candidate export, staging and restoration. These separate runs
+provide no electrical timing or loaded-motion qualification.

@@ -56,7 +56,7 @@ prompt 01 defect remains.
 | FC03 one/16 words, identical FC06 ack, four FC10 windows | Real Runner and `essValidator()` | 7/37-byte replies, echo modes, 13/15/19/21-byte write requests, exact storage bounds | PASS one-word read only; raw writes NOT APPLICABLE | Long-frame/write qualification is separate |
 | Portable storage/construction, no firmware dependencies | Application support under `examples/common`, caller arrays | Strict C++11 native/Xtensa checks; installed core unchanged | Existing PSRAM/stack observations retained below | No framework ingress needed for cooperative callers |
 
-Current FieldCore HEAD remains `ec89f52c037a1f4bd69b296505d6f96533dbca73`.
+The FieldCore comparison used `ec89f52c037a1f4bd69b296505d6f96533dbca73`.
 Its transaction, queue/result ownership, ingress, module binding, backend and
 RS485 CLI were reinspected read-only; unrelated dirty settings work was preserved.
 Compatible terms remain copied request, original deadline, one active transport,
@@ -125,9 +125,8 @@ RX errors, codec OK, idle owner, DE released, recovery false, workload 0/0/0.
 No motion, motor setting change or motor-stop cleanup occurred. Original backup
 remains intact; ignored raw bench files are retained as evidence.
 
-Owner and absolute-deadline feature hardware tests remain **NOT RUN**, because
-the shipped console integration belongs to 03. This regression proves compatibility
-of the changed Runner path; injected timeout corrections have native evidence.
-Raw write/motion tests are **NOT APPLICABLE** to 01. Electrical/cache-off/long-frame
-and extended soak qualification remain open. Prompt 02 is still the next dependency;
-it must preserve these deadline, reservation, validation and result-lifetime rules.
+This regression covered the changed Runner. Injected timeout corrections
+have native evidence. Owner and absolute-deadline feature tests on hardware
+were **NOT RUN** here. Raw write/motion tests were **NOT APPLICABLE** to 01.
+[Scheduling](ess_release_02_2026-10-03.md) and
+[console integration](ess_release_03_2026-10-03.md) followed in separate stages.

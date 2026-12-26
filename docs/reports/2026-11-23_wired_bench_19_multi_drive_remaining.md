@@ -5,11 +5,13 @@
 Gate G3. State: **Partial**. Discovery now continues past a silent address in
 one defined context (`past-silent`), with native, console and harness tests;
 on the bench it found drives 1, 2 and 4 and silent 3 and 5-8, and the default
-scan still stops at 3. Host-coordinate absolute group plans reached every
-member's own target in 20 staged and sequential plans. After 3 of 4 group
+scan still stops at 3. In 20 staged and sequential absolute group plans, member endpoints
+were within the ±2 increment tolerance. After 3 of 4 group
 stops during an absolute plan, the next group read reported one member's read
 as not current, and in both such cases that reached another plan it was
-refused `unavailable` before any frame: open, cause unresolved. B1-B4 are deferred to the owner; B5, K1 and E1 are NOT RUN.
+refused `unavailable` before any frame: unresolved on these images. [20](2026-11-26_wired_bench_20_soak_regression_closeout.md#defects-found-and-fixed)
+later reproduced G3 and fixed the member guard. B1-B4 were deferred and
+B5, K1 and E1 did not run here.
 The session was stopped once by a usage limit (20 to 23 November) and finished
 on 23 November. The lead owns Git and CI.
 
@@ -195,10 +197,13 @@ check (items 5 and 6) must be built first.
 
 ## Blockers and next work
 
-- G3 open item above; then rerun G3 and a short group regression.
-- B1-B5 and K1 with the owner, after the broadcast trial route and link check.
-- E1: a boot-time post-enable wait option, a second image and per-drive
-  sweeps on drives 2 and 4.
+- [20](2026-11-26_wired_bench_20_soak_regression_closeout.md#defects-found-and-fixed)
+  traced a G3 recurrence to a late speed word that revoked a member's
+  origin. The regression and 8/8 checks on H passed with the guard.
+- B1-B5 and K1 were outside this evidence.
+- [E1S](2026-12-15_existing_bench_leftovers.md) measured post-enable
+  start timing on drives 2 and 4. [Stage 03](2026-12-21_ess_03.md)
+  distinguishes the measurement image from the default wait.
 
 ## Minor open items
 
@@ -264,8 +269,7 @@ not a restart witness. D2's five settles identify image B.
 No stale group read and no refusal occurred in these two stops, so no named
 refusal reason was captured. The earlier G3 failure (3 of 4 stops on image A)
 did not recur; the stop gate's per-member reads now sit between the stop and
-the next group read, which changes the sequence. The cause stays unresolved;
-the named reason will identify it if it recurs.
+the next group read, which changes the sequence. This rerun alone did not identify a cause. The later G3 diagnosis is linked above.
 
 Ending state: drives 1, 2 and 4 enabled, stopped, alarm-free, I/O
 `[0,1,2,3,0,0,0,0,0]`, positions drive 1 35849, drive 2 26065, drive 4 111224

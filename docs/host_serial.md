@@ -188,9 +188,12 @@ had no failed frame and no RX error. First reply after TX end: 435-478 µs
 (two of 36 probes at 570 and 597 µs), 1.24-1.34 ms, 2.48-2.68 ms and
 4.94-5.04 ms (polling bounds, not wire times).
 At 19200 and 9600 that is later than t3.5, so the ordinary rule accepts it.
-Keep every drive on one bus at the same tuple: an off-speed drive sometimes
-transmits on a frame it cannot decode ([ESS communication](ess_communication.md)).
+Keep every drive on one bus at the same tuple. Mismatched probes produced
+unexpected bytes and RX errors ([ESS communication](ess_communication.md)).
 
-Not measured: the 8N2, 8E1 and 8O1 formats, runs longer than ten minutes,
-electrical TX/RX/DE and sampling bounds, echo exclusion, and termination or
-bias against the manual's recommendation.
+At 115200 the fixture also passed [8E1](reports/2026-12-09_owner_session_3.md)
+and [8O1, 8N2 and the return to 8N1](reports/2026-12-10_owner_session_4.md).
+These checks do not cover every rate and format combination. The ten-minute
+rate tests do not establish longer endurance for each tuple. Electrical
+TX/RX/DE timing, sampling bounds, echo exclusion, termination and bias
+still require measurements.

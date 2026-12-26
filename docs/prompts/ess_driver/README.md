@@ -60,10 +60,10 @@ dated report link and remaining limits as each stage runs.
 
 | Stage | State | Expected result |
 | --- | --- | --- |
-| 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
+| 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. The count is for stage 01. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
-| 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · Access returned in 05. Resolve the open S4 cleanup before fresh baseline and stop checks for H0/H7/H8/H9. H10 refused. |
+| 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Resolve the 05 restoration hold before fresh baseline, stop checks and H0/H7/H8/H9. H10 refused. |
 | 05 | Blocked | [26 December terminals](../../reports/2026-12-26_ess_05.md) · S4 cleanup failed. Owner reconciliation of drive 4 home RAM and verified restoration required before new trials. |
 | 06 | Pending | PT record and trigger evidence |
 | 07 | Pending | PV, transitions and limit interactions |

@@ -99,6 +99,12 @@ needed.
 
 ## Deferred
 
+This list records what image N left untested. [Session 2](2026-12-05_owner_session_2.md)
+covered R1, R3, C1 and restart checks. See [7 December](2026-12-07_bus_faults.md)
+for C2 and the link-loss limits, [session 3](2026-12-09_owner_session_3.md)
+for 8E1 and [session 4](2026-12-10_owner_session_4.md) for the other
+formats, address changes and discovery.
+
 - 16 R1 (HW-01 ×20), R3 (Q04 ×3) and F4 (RS485 plug pull): the harness has
   no runner for them yet (`not-run` kinds). R1 and R3 can need a power cycle,
   and F4 needs the owner to pull the plug.

@@ -18,11 +18,12 @@ original absolute endpoint; repeating a relative displacement can extend travel.
 The manufacturer's A6-RS real-time speed FAQ is for another family and supplies
 no ESS qualification. No live-speed API or hidden stop/restart is added here.
 
-Current `speed` selects future host intent and rejects changes while the simple
-session is pending. The current firmware does not issue the replacement start.
-Exact-firmware comparison of a bare speed write versus new speed plus absolute
-interrupt/start, with bounded travel, retained traffic/feedback and explicit
-stop/restoration, remains open. An echo alone cannot prove a speed change.
+On this image, `speed` selected future intent and a pending simple session
+blocked changes. The [later interrupt route](../../ess_position.md#native-stored-profile-interruption)
+retriggers an exact stored profile. That evidence does not establish
+a live speed change or safe replacement of an absolute endpoint.
+[Replacement work](../../ess_position.md#remaining-replacement-work)
+remains separate from the rounding tests.
 
 ## Rounding implementation
 

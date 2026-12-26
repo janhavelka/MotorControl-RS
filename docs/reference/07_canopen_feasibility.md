@@ -5,10 +5,12 @@ subsequently accepted on 2026-10-03. The requested concrete CANopen candidate
 is the Lichuan CL86-C. This report does not establish implemented device support.
 The existing ESS units/catalogue code remains unchanged by the decision.
 
-**Accepted direction: continue the serial motion library with ESS first;
-implement CANopen later in a separate library using the same documented motion
-contract.** Start that library with the verified CL86-C subset and trajectories
-executed inside the drive. Keep transports and platform integration explicit.
+The October decision placed CANopen in a separate library using the same
+documented motion contract. [MotorControl-CAN](https://github.com/janhavelka/MotorControl-CAN)
+has since implemented the Lichuan C profile and recorded limited CL86-C
+bench tests (source reviewed at `02b4f460`). The implementation steps below
+are the October proposal. CAN support and qualification belong to that project.
+Keep transports and platform integration explicit.
 Extract common units/types only when the second implementation demonstrates
 real reuse; no universal transport engine or speculative common framework.
 
@@ -185,7 +187,7 @@ Shared function names alone do not establish interchangeable behavior.
 ```mermaid
 flowchart TD
   Contract[Documented common motion contract] -.-> Serial[Serial motion library: ESS first]
-  Contract -.-> CAN[Separate future CANopen motion library: CL86-C first]
+  Contract -.-> CAN[MotorControl-CAN · CL86-C first]
   App[Standalone application or FieldCore] --> Serial
   App --> CAN
   Serial --> RTU[Application RS485 owner and platform driver]
@@ -197,9 +199,9 @@ Keep units/types here until a second real implementation justifies extracting
 them. Avoid copied conversion logic once both libraries depend on it; a small
 shared package can then carry tested common values without protocol dependencies.
 
-The current pure units and ESS catalogue need no conceptual rewrite. The
-future CANopen library must account for these protocol-specific boundaries;
-they do not require a universal transaction engine in this serial library:
+The pure units and ESS catalogue need no conceptual rewrite. The
+CANopen library must account for these protocol-specific boundaries.
+They do not require a universal transaction engine in this serial library.
 
 1. A yielded RTU byte transaction and a CAN frame/service request must retain
    their distinct metadata. Do not represent CAN as a UART byte stream.
@@ -221,7 +223,7 @@ they do not require a universal transaction engine in this serial library:
 
 Preserve common behavioral meaning in the [architecture](../architecture.md),
 [axis operations](../axis_contract.md) and [discovery](../discovery_contract.md).
-CAN-specific network, event and transport contracts belong to the future
+CAN-specific network, event and transport contracts belong to the separate
 library; this document adds no runtime behavior to either implementation.
 
 Separate packages isolate dependencies and releases, but require coordinated
@@ -303,7 +305,7 @@ The later adapter must handle stale motion explicitly, with tests against its
 actual pinned SDK. This finding does not claim that an adapter exists here.
 [Espressif recovery behavior](https://docs.espressif.com/projects/esp-idf/en/v5.5.1/esp32s3/api-reference/peripherals/twai.html#bus-errors-and-recovery)
 
-## Incremental recommendation
+## October implementation proposal
 
 1. Finish ESS codecs, non-changing probe/readback and small-motion qualification
    using the current E2 bench.
@@ -325,6 +327,6 @@ behavioral manual and bench evidence.
 
 The accepted engineering direction is **two focused protocol libraries with
 one documented motion contract**, sharing small proven components when both
-need them. CANopen still requires a substantial network/drive-state
-implementation and qualification. Separating it keeps that work contained
+need them. CANopen requires its own network and drive-state handling
+and qualification. Separating it keeps that work contained
 while preserving consistent upper-firmware behavior.
