@@ -11937,16 +11937,16 @@
    "case": "pt-segments P2r"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P7": {
-   "exclusion": "P7 absent from runner. Need Y0 timing on drive 4 discriminating the speed effect and exact restore"
+   "exclusion": "Need paired 0 and positive start speeds on slots 2-8, separated drive 4 Y0 timing intervals and exact restore"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P11": {
    "case": "pt-segments P11"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9s": {
-   "exclusion": "Need per-member restore before selecting next drive and renewed start-speed facts"
+   "exclusion": "Plan only. Restore each serial return profile before reselection and prove fresh group readiness on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3s": {
-   "exclusion": "Need per-member restore before selecting next drive and renewed start-speed facts"
+   "exclusion": "Need P11 in this session with -1500 sentinels and verified return restoration. Group alternative P9s remains plan-only"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#W0b": {
    "case": "pt-segments W0b"
@@ -12582,13 +12582,13 @@
    "exclusion": "Refuse a flagged stationary baseline and fault on each new overtravel bit before ON. Native guards only. No drive-decided start"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P4": {
-   "exclusion": "Need late selection with controlled setup and hold"
+   "exclusion": "No timed late selector route. Keep 60 ms setup and hold through pulse plus 50 ms. Need bounded travel for either selection"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P6": {
-   "exclusion": "Need retrigger during motion and independent stop"
+   "exclusion": "No second trigger on an active arm. Need bounded retrigger during observed motion and independent stop"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3": {
-   "exclusion": "Need sentinel non-selection"
+   "exclusion": "Need P1 in this session with +100 sentinels, all eight displacements and verified return restoration"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#setup-hold": {
    "exclusion": "Need 5 ms both sides versus 60 ms setup and 50 ms extra hold"

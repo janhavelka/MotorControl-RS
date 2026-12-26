@@ -19,7 +19,7 @@ that the hardware permits.
 | --- | --- |
 | 01–03 | [Image inventory](backlog.md#coverage-by-release-image), position and stop behavior, actions and enable timing |
 | 04–05 | [Verified recovery](reports/2026-12-26_ess_05.md#recovery-gate) before resuming homing, terminal and limit qualification |
-| 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning) through the ordinary installed API and reference firmware |
+| 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and group readiness before repeating selection trials. |
 | 09–11 | [Persistence, transport](backlog.md#transport-endurance-and-platform-qualification), discovery and [multi-drive behavior](backlog.md#multi-drive-broadcast-and-input-triggered-motion) |
 | 12 | [Image-specific regression and endurance](prompts/ess_driver/12_qualification.md), limits and handoff |
 

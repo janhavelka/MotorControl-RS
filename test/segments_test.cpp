@@ -173,6 +173,7 @@ void progressAndFailure() {
     assert(c.outcome==E::DriverOutcome::TRANSPORT_ERROR&&c.uncertain);
     assert(c.effects==(field(E::DriverField::SEGMENT_SPEED)|field(E::DriverField::SEGMENT_ACCELERATION)));
     assert(c.progress[0].readback==121&&c.progress[1].execution==ActionExecution::UNKNOWN&&c.progress[2].execution==ActionExecution::NOT_TRANSMITTED);
+    assert(work(c).kind == E::ActionWork::DONE);
     c=update(request()); auto interrupted=event(c,ReadEventKind::CANCEL); interrupted.transport.txAccepted=8;
     interrupted.txComplete=true; interrupted.transport.executionUnknown=true;
     assert(E::advanceDriver(c,interrupted,c.servicedUs+1)&&c.uncertain&&c.effects==field(E::DriverField::SEGMENT_SPEED));
@@ -368,6 +369,14 @@ void ptTargets() {
 // ends the sequence with REPLY_ERROR and publishes no readback words.
 void ptTargetReplyFailures() {
     const auto r = targetRequest(100000);
+    auto pending = update(targetRequest(-70000));
+    auto lost = event(pending, ReadEventKind::TRANSPORT_FAILURE);
+    lost.transport.txAccepted = 13;
+    lost.txComplete = lost.transport.executionUnknown = true;
+    assert(E::advanceDriver(pending, lost, pending.servicedUs + 1));
+    assert(pending.outcome == E::DriverOutcome::TRANSPORT_ERROR && pending.uncertain);
+    assert(pending.progress[3].execution == ActionExecution::UNKNOWN && !pending.progress[3].readbackKnown);
+    assert(work(pending).kind == E::ActionWork::DONE && !work(pending).length);
     std::vector<uint8_t> exception = {1, 0x90, 2}; appendCrc(exception);
     std::vector<uint8_t> wrongEcho = {1, 0x10, 0x00, 0x6D, 0x00, 0x02}; appendCrc(wrongEcho);
     std::vector<uint8_t> wrongCount = {1, 0x10, 0x00, 0x6C, 0x00, 0x01}; appendCrc(wrongCount);

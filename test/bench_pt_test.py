@@ -24,19 +24,27 @@ class EvidenceTest(unittest.TestCase):
     def test_group_returns_are_plan_only_and_sentinels_follow_source(self):
         argv = ["--scenario", "pt-segments", "--image-level", "21", "--address", "1",
                 "--firmware", __file__, "--evidence-mib", "64", "--evidence-records", "200000"]
-        for case in ("P9", "P10", "P9s"):
+        for case in ("P2", "P9", "P10", "P9s"):
             scenarios.arguments(argv + ["--plan-only", "--cases", case])
             with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
                 scenarios.arguments(argv + ["--run-dir", "build/bench/2026-12-26_wb13_group", "--cases", case])
             self.assertIn("plan-only", err.getvalue())
+        for drives in (["4"], ["1", "2"]):
+            with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                scenarios.arguments(argv + ["--run-dir", "build/bench/2026-12-26_wb13_group",
+                                            "--cases", "P1", "--drives", *drives])
+            self.assertIn("single", err.getvalue())
         for cases in (["P3s", "P11"], ["P3s"], ["P11", "P3s", "P9s"], ["P3", "P1"]):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 scenarios.arguments(argv + ["--plan-only", "--cases", *cases])
         scenarios.arguments(argv + ["--plan-only", "--cases", "P11", "P2r", "P3s"])
 
-    def verdict(self, case, trials):
+    def verdict(self, case, trials, source=None):
         run = Mock()
-        pt.case_verdicts(run, case, {"address": 1, "cases": {case: {"trials": trials}}}, None)
+        cases = {case: {"trials": trials}}
+        if source:
+            cases["P9s"] = {"trials": source}
+        pt.case_verdicts(run, case, {"address": 1, "cases": cases}, None)
         return run.verdict.call_args.args[2]
 
     def test_absolute_requires_no_operation_and_observed_counters(self):
@@ -50,18 +58,48 @@ class EvidenceTest(unittest.TestCase):
     def test_signed_observation_requires_each_member_and_slot(self):
         def trial(n):
             changes = {1: 400*n, 2: -400*n, 4: 300*n}
-            return dict(record=n, source="P9s", members=[1, 2, 4], sentinels=pt.CASES["P9s"]["sentinels"],
+            words = {a: [pt.CASES["P9s"]["tables"][a]["rpm"], 100, 100, (v >> 16) & 65535, v & 65535]
+                     for a, v in changes.items()}
+            rows = [dict(address=a, admit=True, member=True, mode=0, stored_known=True, io=[0, 12, 14, 15, 16],
+                         stored_started_us=100, io_started_us=200, state_started_us=300, state_reply_us=400,
+                         stored_age_us=900, io_age_us=800, state_age_us=700,
+                         stored=w[3:]+w[:3], state=[0, 1, (n-1)*2, 0, 0, 0, 0]) for a, w in words.items()]
+            armed = [dict(address=a, record=n, record_words=words[a], record_target=v, baseline_position=0)
+                     for a, v in changes.items()]
+            return dict(record=n, mode=0, members=[1, 2, 4], trigger={"ok": True}, on_us=1000,
+                        session={"isolation": dict(admitted=True, rows=rows)}, record_words=words, armed=armed,
+                        start=dict.fromkeys(changes, 0), after=changes.copy(),
                         expected=changes, results={a: dict(position_change=v, outcome="attributed",
                                                            completion="finite_stopped") for a, v in changes.items()})
         rows = [trial(n) for n in range(1, 9)]
+        sentinels = [dict(t, source="P9s", sentinels=pt.CASES["P9s"]["sentinels"]) for t in rows]
+        self.assertEqual(self.verdict("P3s", sentinels), "FAIL")
+        self.assertEqual(self.verdict("P3s", sentinels, rows), "PASS")
+        self.assertEqual(self.verdict("P3s", sentinels, rows[:-1]), "FAIL")
         for case in ("P9s", "P3s"):
-            self.assertEqual(self.verdict(case, rows), "PASS")
+            def check(data):
+                if case == "P9s":
+                    return self.verdict(case, data)
+                return self.verdict(case, [dict(t, source="P9s", sentinels=pt.CASES["P9s"]["sentinels"])
+                                           for t in data], data)
+            self.assertEqual(check(rows), "PASS")
             for bad in (dict(rows[0], results={}), dict(rows[0], refused="trigger"), rows[1],
+                        dict(rows[0], repeat=True), dict(rows[0], mode=1), dict(rows[0], after={1: 0}),
+                        dict(rows[0], session={}), dict(rows[0], trigger={"ok": False}),
                         dict(rows[0], members=[1, 4]), dict(rows[0], continued_motion=[1])):
-                self.assertEqual(self.verdict(case, [bad, *rows[1:]]), "FAIL")
-            self.assertEqual(self.verdict(case, rows[:-1]), "FAIL")
+                self.assertEqual(check([bad, *rows[1:]]), "FAIL")
+            self.assertEqual(check(rows[:-1]), "FAIL")
+        for change in (dict(mode=1), dict(io=[]), dict(state=[0, 1, 2, 0, 0, 0, 0]), dict(stored_known=False),
+                       dict(stored=[]), dict(stored_age_us=2000000), dict(state_reply_us=1001)):
+            bad = trial(1)
+            bad["session"]["isolation"]["rows"][0].update(change)
+            self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
+        for change in (dict(record=7), dict(record_target=-400), dict(baseline_position=1), dict(record_words=[])):
+            bad = trial(1)
+            bad["armed"][0].update(change)
+            self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
         rows[0]["results"][2]["position_change"] = 1500
-        self.assertEqual(self.verdict("P3s", rows), "FAIL")
+        self.assertEqual(self.verdict("P3s", sentinels, rows), "FAIL")
 
     def test_changed_record_before_arm(self):
         live = Mock()
@@ -74,6 +112,33 @@ class EvidenceTest(unittest.TestCase):
                     patch.object(pt, "arm_reads", return_value=(changed, 0)), self.assertRaisesRegex(pt.probe.BenchError, "changed"):
                 pt.pt_trial(live, 1, 0, [1])
             live.call.assert_not_called()
+
+    def test_table_abort_keeps_observations_and_stops_before_return(self):
+        trial = dict(record=1, mode=0, members=[1], refused="unsafe endpoint")
+        for error in (None, "return failed"):
+            runs = []
+            with patch.object(pt, "pt_trial", return_value=trial.copy()) as start, \
+                    patch.object(pt, "return_to", side_effect=pt.probe.BenchError("return failed")) as back, \
+                    patch.object(pt, "table_trial_problem", return_value=None if error else "unsafe endpoint"), \
+                    self.assertRaisesRegex(pt.probe.BenchError, error or "unsafe endpoint"):
+                if error:
+                    start.return_value = dict(record=1, mode=0, members=[1], start={1: 200},
+                                              expected={1: 400}, results={1: dict(outcome="attributed", position_change=400)})
+                pt.run_table(Mock(), 1, "P1", runs)
+            self.assertEqual(len(runs), 1)
+            self.assertEqual(start.call_count, 1)
+            self.assertEqual(back.call_count, int(bool(error)))
+
+    def test_changed_sentinel_in_setup_prevents_layout(self):
+        live = Mock()
+        live.checked.return_value = {"observation": {"raw": [0] * 7}}
+        before = {n: [60 if n <= 8 else 15, 100, 100, 0, v] for n, v in targets().items()}
+        after = dict(before)
+        after[16] = [15, 99, 100, 0, 100]
+        with patch.object(pt, "read_records", side_effect=[before, after]), \
+                patch.object(pt, "assign_layout") as layout, self.assertRaisesRegex(pt.probe.BenchError, "record 16"):
+            pt.setup_table(live, 1, 0)
+        layout.assert_not_called()
 
 
 class PinMapTest(unittest.TestCase):
@@ -110,6 +175,13 @@ class SelectionConsequenceTest(unittest.TestCase):
         t[8] = 4001  # relative +4001 from the start
         problem = pt.selection_problem(t, 1000, 0, pt.table_bounds(0))
         self.assertIn("record 8", problem)
+
+    def test_unintended_slot_crosses_native_limit(self):
+        for sign in (-1, 1):
+            table = {n: v * sign for n, v in targets().items()}
+            start = sign * (0x0FFFFFFF - 500)
+            self.assertIn("record 2", pt.selection_problem(table, start, 0, pt.table_bounds(0)))
+        self.assertIsNotNone(pt.selection_problem(targets(), None, 0, pt.table_bounds(0)))
 
     def test_unreachable_record_still_checked(self):
         t = targets()
@@ -190,6 +262,8 @@ class RunVerdictTest(unittest.TestCase):
     def test_repeat_moves_nothing(self):
         still = {"repeat": True, "expected_change": 0, "result": {"outcome": "indeterminate", "position_change": 0}}
         self.assertEqual(pt.run_verdict(still)[0], "PASS")
+        # Historical P2 selected slot 3 again after slot 8, from a different position.
+        self.assertEqual(pt.run_verdict(dict(still, expected_change=-13201))[0], "FAIL")
         moved = {"repeat": True, "expected_change": 0, "result": {"outcome": "attributed", "position_change": 800,
                                                                     "running_observed": True}}
         self.assertEqual(pt.run_verdict(moved)[0], "FAIL")
@@ -352,7 +426,7 @@ class SignedTest(unittest.TestCase):
         self.assertEqual(pt.sentinel_moves([trial(3, {1: 1200, 2: 1501, 4: 900}, signed)]), ["record 3 drive 2 moved +1501"])
         self.assertEqual(pt.sentinel_moves([trial(2, {1: -1499}, {1: -1500})]), ["record 2 drive 1 moved -1499"])
         self.assertEqual(pt.sentinel_moves([trial(2, {1: 100})]), ["record 2 drive 1 moved +100"])  # P3: +100.
-        self.assertEqual(pt.sentinel_moves([trial(2, {1: 100}, repeat=True)]), [])
+        self.assertEqual(pt.sentinel_moves([trial(2, {1: 100}, repeat=True)]), ["record 2 drive 1 moved +100"])
 
     def test_cases(self):
         self.assertEqual(pt.CASES["W0b"]["record1"], (-200, 60))

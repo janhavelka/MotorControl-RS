@@ -684,9 +684,12 @@ require an exact match to the [end rule](ess_homing.md#auxiliary-choices-and-off
 
 ## PT segments (wired bench 13)
 
-`--scenario pt-segments --cases ID... --address A --image-level 13`
-(`scripts/bench_pt.py`; W0a and B1 take `--drives`). One run folder runs the named
-cases in order. Each armed drive gets the layout X0 = 12 (`mosfet1`, the
+Use `--plan-only --scenario pt-segments --cases ID... --address A --image-level 21`.
+Keep the [bench hold](reports/2026-12-26_ess_05.md#recovery-gate) and
+[return and cleanup exclusions](reports/2026-12-26_ess_06.md#return-and-cleanup-gates).
+The parser rejects live P2, P9, P10, P9s and drive lists other than
+the single selected address. W0a requires the historical level 12
+image. Cases run in order. The default layout uses X0 = 12 (`mosfet1`, the
 trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 `io set` with ASSIGN facts and read-back, and its records through the promoted
 `segment position N set target` and the segment speed setter; records 9-16 hold
@@ -695,10 +698,13 @@ trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 | Case | Work |
 | --- | --- |
 | W0a | Word-order witness: record 1 = [`0x0001`,`0x0000`] at 300 rpm, selectors off. Needs the recorded experimental image (`driver experiment`), which later images refuse |
-| P1 | Drive A relative, records 1-8 = +400·N at 60 rpm, one trigger each; each run is returned by a serial absolute move |
+| P1 | Relative slots 1–8 on one drive. Address 1 uses +400·N at 60 rpm, 2 uses +200·N at 90 and 4 uses +300·N at 120. A separate serial move returns to the start. |
 | P2 | The same with `0x0050` = 1 and a repeated record (ran on image C; `absolute` is now refused) |
 | P2r | `arm segment x0 absolute 1` refused `pt_absolute_unresolved`, no operation, no pulse |
-| P3 | No P1/P2 run of the same folder moved the +100 sentinel |
+| P3 | Follow P1 in the same session. Check all eight runs against the planned table and +100 sentinel. Historical P2 stays separate. |
+| P11 | Level 21 or later, drive 1, −400·N at 60 rpm. Slots 9–16 hold −1500 at 15 rpm. |
+| P9s | Level 21 or later, addresses 1, 2 and 4 together at +400·N, −400·N and +300·N respectively. Sentinels −1500, +1500 and −1500. Plan only. |
+| P3s | Follow P11 or P9s in the same session. Require complete source trials and no sentinel displacement on any member. |
 | P5 | Record 2 with a 2000 ms trigger |
 | P8 | `stop normal` and `stop fast` during record 8 (stop hook at 1.2 s) |
 | P9 | Drives 1, 2, 4 as one group, records 1-8, one selector state and one edge per record |
@@ -706,17 +712,19 @@ trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 | P12 | Record 1 at 2500 rpm: the arm refuses `record_rate_ceiling` with no operation and no pulse |
 | B1 | Wired bench 21: `pt2-deadman` on each drive (X0 = 12, X1 = 14, X2 = 15, X3 = 5 with polarity 1 held by `mosfet2`, set up and restored through `bench_velocity`'s dead-man route), record 1 = +4000 at 60 rpm, one 50 ms trigger, the dead-man renewed until 0.5 s and then let lapse. PASS: `stop_input_observed` after the ON, `finite_stopped`, a change short of the target, no further start, standstill. The layout is restored (the stop released) before the return move |
 
-Every trial runs, in order: the evidence-headroom check (as in wired bench
-12); the selection-consequence check over all sixteen stored records, which
-refuses the trigger if any endpoint the drive could start lies outside the
-travel bound (±4000 relative, ±8000 absolute; in W0a record 1's path bound and
-+100 for the others); the PIN helper `select_record` (record bit 0 on
+After the evidence-headroom check the PIN helper `select_record` sets
+the selector levels (record minus one, bit 0 on
 `relay2`, bit 1 on `relay1`, bit 2 on `mosfet2`, each through the interlocked
 `bench_records.bench_on` with the drives as named selection members, a 60 ms
 settle after the last change, then a `read state` that must show the levels or
-no trigger is sent; it refuses any other layout it reads); the fresh reads and
-FINITE_MOVE records; `arm segment`; and the firmware's `arm trigger ID mosfet1
-50`. The PINs stay on until every armed drive has stopped, then go off. In W0a
+no trigger is sent). Before arm, compare all five selected words with
+the verified table and check all sixteen endpoints against ±0x0FFFFFFF
+and the case bounds (ordinary relative tables ±4000, historical absolute
+targets ±8000, separate W0 bounds). Check any narrower axis and soft
+limits for every possible selection. The owner checks the intended slot.
+Fresh reads and FINITE_MOVE records precede `arm segment` and the firmware's
+`arm trigger ID mosfet1 50`. The PINs normally stay on until every armed
+drive has stopped. A stop request drops the outputs. In W0a
 the path guard compares each sample's `position_change` with the band
 min(D, v·t) + 400 above and min(D, v·(t - 0.4 s)) - 400 below, at the sample's
 `last_request_us`/`last_reply_us` bracket, and sends the prepared stop when it

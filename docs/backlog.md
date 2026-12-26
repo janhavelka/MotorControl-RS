@@ -289,11 +289,12 @@ is proven.
   selector change), P6 (second edge) and P7 (speed effect on 2–8)
   need harness work. Position start-speed scaling, activation timing
   and persistence also lack qualification.
-- **Trigger evidence.** [Stage 06](prompts/ess_driver/06_position_records.md)
-  must check pre-edge mode and record reads separately from completion,
-  arrival and settling. The PT audit has native coverage for travel
-  bounds, selector hold, lost acknowledgements and cache invalidation.
-  Check P9s return-profile restoration before reuse. The A2-F5 review still lacks
+- **Trigger evidence.** [Stage 06](reports/2026-12-26_ess_06.md)
+  checked 24 P1 trials from 15–16 December. Six changed by a count after first
+  completion. P11 and P9s lack the later pre-edge stored reads. Keep
+  PT runs excluded pending verified same-drive return restoration,
+  abort cleanup and renewed group readiness. P2 and multi-drive runs
+  are plan-only. The A2-F5 review still lacks
   exhaustive selector and velocity terminal permutations.
 
 ### Velocity, JOG and PV

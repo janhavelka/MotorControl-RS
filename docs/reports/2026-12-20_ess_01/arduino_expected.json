@@ -10582,7 +10582,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments P1",
-   "step": "Check signed stored target, selected path and final standstill"
+   "step": "Slots 1-8 at +400*N. Check mode 0, five stored words, selectors, pre-edge state, first completion, arrival and later feedback. Prove same-drive return restore first"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P2r": {
    "drive": 1,
@@ -10590,14 +10590,14 @@
    "level": "local",
    "gate": "G2",
    "case": "pt-segments P2r",
-   "step": "Refuse absolute PT before trigger despite 0050 = 1"
+   "step": "Refuse absolute PT with no TX, operation or trigger ON. No mode write required"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P7": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "P7 absent from runner. Need Y0 timing on drive 4 discriminating the speed effect and exact restore"
+   "exclusion": "Need paired 0 and positive start speeds on slots 2-8, separated drive 4 Y0 timing intervals and exact restore"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P11": {
    "drive": 1,
@@ -10605,21 +10605,21 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments P11",
-   "step": "Check signed stored target, selected path and final standstill"
+   "step": "Drive 1 level 21+, slots 1-8 at -400*N. Check trigger rereads, completion, arrival and later feedback. Prove same-drive return restore first"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9s": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need per-member restore before selecting next drive and renewed start-speed facts"
+   "exclusion": "Plan only. Restore each serial return profile before reselection and prove fresh group readiness on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3s": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need per-member restore before selecting next drive and renewed start-speed facts"
+   "exclusion": "Need P11 in this session with -1500 sentinels and verified return restoration. Group alternative P9s remains plan-only"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#W0b": {
    "drive": 1,
@@ -11491,21 +11491,21 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need late selection with controlled setup and hold"
+   "exclusion": "No timed late selector route. Keep 60 ms setup and hold through pulse plus 50 ms. Need bounded travel for either selection"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P6": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need retrigger during motion and independent stop"
+   "exclusion": "No second trigger on an active arm. Need bounded retrigger during observed motion and independent stop"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need sentinel non-selection"
+   "exclusion": "Need P1 in this session with +100 sentinels, all eight displacements and verified return restoration"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#setup-hold": {
    "drive": 1,

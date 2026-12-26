@@ -313,6 +313,11 @@ the SHA-256, fixture, cases and exclusions, remove all `trials` and
 and after the campaign.
 Historical inventory states stay visible outside image roll-ups.
 
+The [stage 06 review](reports/2026-12-26_ess_06.md) separates historical
+PT displacement results from trigger rereads on later images. Count
+P2r only as an absolute refusal. P3s requires its own P11 or P9s source
+trials in the same session. No historical trial fills a release-image gap.
+
 Omit `--strict`, `--expected` and `--companion` to display the
 [November map](reports/2026-11-26_wired_bench_20_case_map.json). Its
 operation defaults can show PASS for choices the run never observed.

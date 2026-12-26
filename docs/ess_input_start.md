@@ -234,16 +234,21 @@ in that attempt.
 session that has not triggered, a MOSFET output mapped to the armed terminal
 (a relay output refuses), no output already on (a PT session admits held
 selector outputs, [above](#pt-records-function-12-wired-bench-13)) and no
-other accepted operation pending (D14). Then, as the last bus traffic before the ON, it reads
-for every drive the board table declares connected on the terminal, non-members
-first and members last, each in address order:
+other accepted operation pending (D14). The final FC03 reads before
+ON run in two passes, as in `InputStartApp.h` function `triggerRead`.
 
-- a member only: FC03 of its mode word (`0x0050/1` for position and PT,
-  `0x0051/1` for PV, none for velocity), then FC03 of the words its input runs
-  (`0x0021/5`, the PT record `0x0060+6(n-1)/5`, `0x001D/3` or the PV record
-  `0x00C0+3(n-1)/3`), then
-- FC03 `0x0040/5` (input polarity, X0..X3 functions), then
-- FC03 `0x0006/7` (alarm, motion, inputs, outputs, position, speed).
+1. For each member, read its mode (`0x0050/1` for position and PT,
+   `0x0051/1` for PV, none for velocity), then the words its input runs
+   (`0x0021/5`, the PT record `0x0060+6(n-1)/5`, `0x001D/3` or the PV record
+   `0x00C0+3(n-1)/3`). Finish all members before the second pass.
+2. For every connected drive, non-members first and members last, each
+   in address order, read `0x0040/5` (input polarity and X0..X3 functions)
+   then `0x0006/7` (alarm, motion, inputs, outputs, position and speed).
+
+The [December change](reports/2026-12-15_camera_campaign.md#regression-and-the-input-start-fix)
+keeps stored reads out of the interval between a member's pre-edge
+state and ON. For functions 7 and 12 the installed observer interprets
+mode 1 as an endpoint. This does not authorize an absolute PT arm.
 
 The member reads close audit A2-F2 (15 December 2026): D14 ownership keeps
 host writes off a reserved drive, but a drive restart reloads its stored

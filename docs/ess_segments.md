@@ -28,6 +28,41 @@ before the reserved sixth word. A speed read includes three words; a shared
 starting-speed read includes one word. No grouped write may span a reserved
 word, and no missing address is invented.
 
+### PT record map
+
+Addresses are hexadecimal. Each row gives the FC10 target pair, then
+the three FC06 fields in order. Skip the reserved word. START is a
+separate PT/PV word. The selector columns show PIN2..0 and PIN1..0 with
+X0 as trigger. A dash means `record_unreachable` for that layout.
+
+| Slot | Target | Speed | Accel | Decel | Reserved | START | pin3 | pt2-deadman |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0060–0061 | 0062 | 0063 | 0064 | 0065 | 0130 | 000 | 00 |
+| 2 | 0066–0067 | 0068 | 0069 | 006A | 006B | 0131 | 001 | 01 |
+| 3 | 006C–006D | 006E | 006F | 0070 | 0071 | 0132 | 010 | 10 |
+| 4 | 0072–0073 | 0074 | 0075 | 0076 | 0077 | 0133 | 011 | 11 |
+| 5 | 0078–0079 | 007A | 007B | 007C | 007D | 0134 | 100 | – |
+| 6 | 007E–007F | 0080 | 0081 | 0082 | 0083 | 0135 | 101 | – |
+| 7 | 0084–0085 | 0086 | 0087 | 0088 | 0089 | 0136 | 110 | – |
+| 8 | 008A–008B | 008C | 008D | 008E | 008F | 0137 | 111 | – |
+| 9 | 0090–0091 | 0092 | 0093 | 0094 | 0095 | 0138 | – | – |
+| 10 | 0096–0097 | 0098 | 0099 | 009A | 009B | 0139 | – | – |
+| 11 | 009C–009D | 009E | 009F | 00A0 | 00A1 | 013A | – | – |
+| 12 | 00A2–00A3 | 00A4 | 00A5 | 00A6 | 00A7 | 013B | – | – |
+| 13 | 00A8–00A9 | 00AA | 00AB | 00AC | 00AD | 013C | – | – |
+| 14 | 00AE–00AF | 00B0 | 00B1 | 00B2 | 00B3 | 013D | – | – |
+| 15 | 00B4–00B5 | 00B6 | 00B7 | 00B8 | 00B9 | 013E | – | – |
+| 16 | 00BA–00BB | 00BC | 00BD | 00BE | 00BF | 013F | – | – |
+
+For signed targets within ±`0x0FFFFFFF`, require order 0, inhibited
+starts and a fresh five-word read of that slot. Retain the original
+words. Verify the pair by FC03 after FC10 and check the whole slot
+again before arming. Restore the original pair together on the same
+drive and verify it and each changed scalar. Leave a missing ACK or
+mismatch unresolved and stop the sequence. Never retry or split a pair.
+START accepts 0–180 rpm only. See the [stage 06 evidence](reports/2026-12-26_ess_06.md)
+for trigger rereads, completion, settling and restoration limits.
+
 The position target preserves both raw words and an unsigned assembled value
 only when the retained word order is established; at order 0 the pair is two's
 complement ([wired bench 21](reports/2026-12-10_wired_bench_21_signed_records.md)). Physical command scale remains a separate
@@ -235,8 +270,11 @@ selector state); each member has its own table and its own record read
 - **Timing.** The harness changes the PIN levels at least 60 ms before the
   trigger (relay about 3 ms plus bounce, the 10 ms level rule and the measured
   input delay up to 32.4 ms), confirms them with `read state`, and holds them
-  until every armed drive has stopped. Measured from the PIN change to the
-  trigger ON: 636–654 ms (controller GPIO-write times). Offsets near the 5 ms
+  through the pulse plus a 50 ms margin and normally to standstill.
+  A stop request drops the outputs. The controller measured 636–644 ms
+  from changed PIN to ON in November P1 on image C and 408–429 ms in
+  [December P1](reports/2026-12-26_ess_06.md#december-p1-timing).
+  These are GPIO-write times. Offsets near the 5 ms
   rule, a change while armed and a change after the ON were not tested (P4).
 - **Rate ceiling.** Storage admits 0–3000 rpm: a stored record is not motion.
   The arm treats a record as a drive positioning and refuses a speed above the
@@ -247,8 +285,9 @@ selector state); each member has its own table and its own record read
 - **Absolute mode refused.** Pages 23 and 75 say `0x0050` selects relative or
   absolute multi-segment positioning. With `0x0050` = 1 read back, every record
   moved its target as a displacement from the trigger position on drive 1 (not
-  homed: +401, +799, ..., +3201; a repeated record 3 moved +1199 again) and on
-  drive 4 (homed: +301, +600, ..., +2400; repeat +899) (P2 FAIL). Absolute PT
+  homed, +401, +799, ..., +3201) and on drive 4 (homed, +301, +600, ...,
+  +2400). Reselecting record 3 after record 8 moved +1199 and +899
+  respectively (P2 FAIL). Absolute PT
   endpoints cannot be predicted on `0x4EEA`/`0x0029` within a power cycle, so
   `absolute` refuses `pt_absolute_unresolved` (P2r). Whether PT reads `0x0050`
   only at power-up needs a save and restart (deferred to the owner's return).
@@ -348,8 +387,8 @@ Each of 1, 10, 60 and 180 written to `0x0130` received an exact,
 source-confirmed FC06 echo, and every readback was still 0. Record 2
 (`0x0131`, 1) and record 16 (`0x013F`, 100) read back their values and were
 restored. A full typed read sweep found no other register holding the written
-values. Firmware `0x0029` acknowledges writes to record 1's start speed and
-discards them; the setter keeps reporting `READBACK_MISMATCH` for it.
+values. Firmware `0x0029` acknowledged the writes. The reason for the
+zero readback remains unknown. The setter reports `READBACK_MISMATCH`.
 
 The same session changed speed, acceleration and deceleration by one native
 step in all 16 PT and all 16 PV records of drive 1, and in records 1 and 16 on

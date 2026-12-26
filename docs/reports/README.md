@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 26 December
 
+- [ESS driver 06](2026-12-26_ess_06.md)
 - [ESS driver 05](2026-12-26_ess_05.md)
 - [ESS driver 04 acceptance](2026-12-26_ess_04.md)
 
