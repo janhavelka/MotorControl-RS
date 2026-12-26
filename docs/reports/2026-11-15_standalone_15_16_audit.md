@@ -100,7 +100,7 @@ No new scheduler, queue, transport owner, recovery loop or replay was added.
 The shared readiness helper derives state from retained results; it adds no
 shadow lifecycle state.
 
-Remaining limits are unchanged: new-image bench regression, physical stop/rate
-qualification, missing switch fixtures, source ambiguities and the separately
-listed application APIs. Standalone 02 and 14 remain the next software/bench
-blocks. This audit does not close the whole standalone promptset.
+Subsequent [profile staging](2026-11-15_standalone_02_profile_staging.md)
+and [stage 14 regression](2026-11-16_hil_regression.md) covered the next
+software and bench steps on their own images. The [standalone closeout](2026-12-10_standalone_closeout.md)
+tracks the remaining evidence by finding.

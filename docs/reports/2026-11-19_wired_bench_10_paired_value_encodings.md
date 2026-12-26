@@ -4,10 +4,9 @@
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate **G2** (bench motion).
 State: **Complete** for the owned work. Every case has a verdict; the two
 soft-limit windows were promoted (D10) with a typed setter, the home offset got
-a production subset (method 35, auxiliary 6, order 0), and the PT target pairs
-stay experimental for prompt 13. No new owner action is needed; drive 4's
-inherited RAM words from 06 and 09 stay open. The four CI jobs belong to the
-lead and were not run here.
+a production subset (method 35, auxiliary 6, order 0). PT targets were
+experimental at this point. [11](2026-11-19_wired_bench_11_limits.md)
+records the matching drive 4 baseline after the power cycle.
 
 ## Objective and scope
 
@@ -199,8 +198,9 @@ Memory on image B (`quick`): internal free 341,484, minimum 336,336; PSRAM free
    slots. Same fix (rebind, pinned source); `rb_after_p3` restored it, P3 rerun
    clean.
 3. **E1 acknowledged level:** the run's own verdict used the home's completion;
-   from a homed state HOMED clears for about 13 ms only (06), so the -500 and
-   order-1 homes ended `observation_limit` although staging and trigger were
+   06 measured a roughly 13 ms Y0 off pulse from a homed state. Serial
+   sampling did not establish the duration of a HOMED transition. The -500
+   and order-1 homes ended `observation_limit` although staging and trigger were
    acknowledged. The level is recomputed from `setup_execution`/`execution`
    (`e1/session.jsonl`); the run record keeps FAIL. Each unobserved home was
    reconciled with `stop normal` and a fresh read; nothing was resent.
@@ -297,16 +297,17 @@ flashes `_flash_a`, `_flash_a2`, `_flash_a3`, `_flash_b`; compares
 `ending_reads.json` and `result.json`; `e3p` lacks `pairs.json` and
 `ending_reads.json` (deviation 4).
 
-## Blockers and next work
+## Follow-up
 
-- 11: production soft-limit enable and recovery away from a limit, with the E3
-  result and the motor-release exit (clears the flag and HOMED).
-- 12: auxiliary 3 (keeps the running coordinate) and the other choices,
-  offsets with switch methods, method 35 completion from a homed state.
-- 13: PT target promotion through W0 with the kept experiment windows,
-  builder and `PairExperimentApp.h` (add W0's candidate words there).
-- 17: whether 0x0019 = 1 takes effect after a save and restart.
-- Owner (G3, from 06/09): drive 4 power cycle, then `baseline-compare`.
+- [11](2026-11-19_wired_bench_11_limits.md) covers the limit tests.
+- [12](2026-11-19_wired_bench_12_switch_homing.md) and
+  [standalone 05](2026-12-01_standalone_05_homing.md) extend home coverage.
+- [13](2026-11-19_wired_bench_13_pt_segments.md) and
+  [21](2026-12-10_wired_bench_21_signed_records.md) supersede the PT
+  experiment windows with typed order-0 writes including signed targets.
+  Order 1 remains outside that contract.
+  [Session 2](2026-12-05_owner_session_2.md) observed swapped position
+  words after saving `0x0019` = 1 and restarting.
 
 ## Commits and CI
 

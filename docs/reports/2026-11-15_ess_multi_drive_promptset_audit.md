@@ -17,9 +17,9 @@ The audit findings below describe the inspected baseline, not the corrected code
 **Follow-up, 16 November:** [multi-drive 04](2026-11-16_multi_drive_04_input_programming.md)
 delivers M03's software: terminal facts, intermediate-write checks, confirmed
 connected writes and shared per-function readiness. Native/firmware checks and
-unconnected register round trips with restoration pass. Wired effects and
-status/polarity mapping remain unqualified. M06's startup and persistence
-questions remain open; this run did not restart a drive.
+unconnected register round trips with restoration pass. [Wired bench 05](2026-11-19_wired_bench_05_status_mapping_input_timing.md)
+later established the input polarity mapping on this fixture. The startup
+and persistence questions need separate evidence.
 
 The six findings in the [12 November review](2026-11-12_broadcast_and_sync_review.md)
 were checked individually against current source, callers/tests, original
@@ -27,12 +27,9 @@ manuals and retained bench evidence. No separate independent `audit.md` was
 present in `docs/prompts/ess_multi_drive`; this report records the revalidation
 of its M01-M06 finding map and the later stage 07 investigation.
 
-The prompt corrections are applied. Broadcast remains NO-GO. The group
-implementation exists, but its original full scope is not complete: a native
-reproduction confirms lost enable waits after group changes, and the public
-request still applies one relative intent to all members. These need application
-changes in new prompts 08 and 09. No runtime behavior was changed by this audit;
-the one source edit corrects a misleading fixture comment.
+The prompt corrections were applied. Broadcast remains NO-GO. The group
+defects below describe `13cf955`. Multi-drive 08 and 09 fixed the lost wait
+and added per-member intent. This audit changed only a fixture comment in source.
 
 ## Review boundary
 
@@ -99,7 +96,7 @@ NO-GO decision is ever revisited.
 
 ## M02 - Group application and readiness
 
-**Partly resolved; one confirmed defect and one unimplemented requirement.**
+**Both gaps found at this baseline were addressed in 08 and 09.**
 [DriveGroup.h](../../examples/probe_cli/DriveGroup.h),
 [GroupApp.h](../../examples/probe_cli/GroupApp.h),
 [PositionStageApp.h](../../examples/probe_cli/PositionStageApp.h) and
@@ -109,17 +106,11 @@ reserved stops and checked staging before starts. Three-drive functional
 evidence exists. The old one-axis, two-stop-slot and missing-staging claims
 must not be used as current requirements.
 
-Prepared `stagePositionMove` is distinct from standalone 02's unfinished
-archive/candidate import and console route. It does not need that later work
-to stage an ordinary finite move. Group identity admission intentionally
-accepts only the owner-confirmed `0x4EEA/0x0029` fixture; this is not universal
-ESS model detection.
-
-The original requirement that member targets may differ is unmet.
-`GroupMoveRequest` contains one `MoveRequest`; `startGroupMove` copies it and
-rejects absolute/wrapped requests. New [09](../archive/prompts/ess_multi_drive/09_member_motion_requests.md)
-requires bounded per-member intents and separate reference/configuration
-provenance, preserving the existing common-relative API.
+`stagePositionMove` could already stage an ordinary move independently of
+[standalone 02 candidate import](2026-11-15_standalone_02_profile_staging.md).
+The group identity check applied to the owner-confirmed `0x4EEA/0x0029`
+fixture. The common request held one relative intent. [Multi-drive 09](2026-11-15_multi_drive_09_member_motion_requests.md)
+added bounded member requests with their own reference and configuration facts.
 
 The readiness defect is independent of that feature gap. `startGroupSet`
 preserves wiring, then reconstructs the members; `clearGroupMembers` also
@@ -176,16 +167,14 @@ than enabling new motor behavior without implementation tests.
 
 ## M04 - Input-started motion
 
-**Valid missing workflow, with staging dependency and semantics corrected.**
-No ordinary arm/observe/disarm operation exists. Staging already exists; input
-assignment and readiness still need 04. Ordinary serial stops exist, but their
-interaction with held external triggers is not qualified.
+The baseline lacked ordinary arm/observe/disarm. [Wired bench 08](2026-11-19_wired_bench_08_input_start_software.md)
+delivered the input-start session. [Wired bench 09](2026-11-19_wired_bench_09_input_and_serial_starts.md)
+tested held inputs and serial interaction within the recorded cases.
 
 Function p17 describes a valid level, while p27 explicitly calls function 7
-edge-effective. This is not proof that a held level repeats a move. Its actual
-held-level behavior stays unresolved. `0x0050` selects relative/absolute input
-positioning. Repeating an absolute target limits the endpoint but does not
-prove that a second start did not occur.
+edge-effective. A4 showed a single observed relative start under a 2000 ms
+hold. A5 could not exclude a zero-length absolute restart. `0x0050` selects
+relative or absolute input positioning.
 
 [05](../archive/prompts/ess_multi_drive/05_input_triggered_start.md) now inhibits the
 source before staging, distinguishes host arming from physical inhibition,
@@ -195,11 +184,9 @@ assignment-removal evidence. Current I/O writes require standstill, so function
 source, issue the explicit stop, confirm standstill, then remove/read back the
 assignment when required. Cancellation is not a stop or hardware disarm.
 
-PT still needs the guarded stored-target work and shared-start investigation.
-The malformed negative PV range on p76 and direction description on p23 do
-not establish signed wire encoding. Negative support remains guarded; existing
-nonnegative stored settings are preserved, and a future positive-only execution
-subset must state its scope and velocity fixture requirements explicitly.
+The manual alone did not establish the negative PV encoding. [Wired bench 21](2026-12-10_wired_bench_21_signed_records.md)
+subsequently supported signed PV speeds and signed relative PT targets
+at word order 0. Absolute stored PT remains refused.
 
 ## M05 - Fixture and qualification
 
@@ -222,9 +209,9 @@ the established cause of the observed failures.
 **Valid unresolved questions; claimed contradiction narrowed.** Hardware p9's
 unspecified/invalid startup-input wording and function pp73-74's assignment
 defaults may describe effective inputs and stored values respectively. They
-do not prove contradictory register defaults. Saved assignment persistence,
-startup effects, held-trigger behavior and input-to-motion delay remain unknown
-without the relevant restart/wired-fixture or vendor evidence.
+do not prove contradictory register defaults. The wired results for function 7
+above are limited to the tested assignments and timings. For persistence and
+startup observations see [the owner session](2026-12-04_owner_session.md).
 
 No vendor message was sent in this task, and the repository does not establish
 whether the owner sent one elsewhere. The questions remain owner work. D6/D7
@@ -272,7 +259,6 @@ The existing CI workflow was inspected. Checks completed:
 The full native/firmware suites were not rerun for documentation and a comment.
 No remote CI dispatch, flash or hardware run was performed by this audit.
 
-All M01-M06 findings have a disposition above. The promptset, backlog, roadmap
-and indexes now distinguish delivered code, source ambiguity and physical
-qualification. The open code work is 08/09 plus the existing input workflow
-stages; broadcast misses and physical gates remain unresolved.
+Multi-drive 04, 08 and 09 and the wired input-start work supersede
+the original implementation gaps. The broadcast misses remain unresolved.
+Testing with one powered responder and independent bus capture is still missing.

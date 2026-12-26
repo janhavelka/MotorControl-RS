@@ -104,13 +104,13 @@ obligation/evidence/gap/public-surface stages and clarifying settings group
 decoding. Compare full derived inventory/readback output, not just totals.
 They do not justify a new command registry or semantic C++ parser.
 
-## Current FieldCore comparison
+## FieldCore comparison on 11 October
 
-Inspected relevant current source read-only at
+Inspected the following source read-only at
 `c591ecddcd28ad3965c89a60b37279aa7f9e9940`: owner/transaction/backend,
 device modules and CLI owner/parser/presenter boundaries. Its code has advanced
 since the previous audit. Separate parser/writer/module responsibilities are
-useful organizational references; its eight-byte TX, fixed/suffix completion,
+useful organizational references. The earlier eight-byte TX, fixed/suffix completion,
 matching-prefix echo removal, measurement results and sensor retries are not
 motor policies to import. The library keeps independent protocol implementations
 and application owners. No FieldCore file was edited.
@@ -135,5 +135,5 @@ exact run is reported with the completed work.
 
 Hardware **NOT RUN**: no upload or serial-port access. Existing bench firmware,
 settings and evidence remain untouched. Plans and software tests do not close
-the remaining native-family gaps or qualify guarded setters. Physical
+the native-family gaps or qualify setters guarded at this baseline. Physical
 qualification scope is unchanged.

@@ -2,10 +2,13 @@
 
 ## Maintenance and integration
 
-The [ESS driver completion plan](prompts/ess_driver/README.md) is the
-remaining work for this repository. Use the [stage 01 inventory](reports/2026-12-20_ess_01.md)
-for each image. Continue independent [terminal checks](prompts/ess_driver/05_terminals.md)
-while the homing regression awaits exclusive COM13 access.
+The [ESS driver completion plan](prompts/ess_driver/README.md) covers
+the remaining ESS stages. The [functional audit](functional-audit-2026-12-25.md)
+also identifies two open host defects. Use the [stage 01 inventory](reports/2026-12-20_ess_01.md)
+for the original image plans and [stage 05](reports/2026-12-26_ess_05.md#recovery-gate)
+for the latest state. COM13 was available in stage 05. The S4 cleanup
+failed. Live work remains suspended pending reconciliation and verified
+restoration of drive 4. The drive 1 homing regression is still outstanding.
 Use the [drive](reference/16_ess_driver_reaudit.md) and
 [transport](reference/15_ess_transport_reaudit.md) reviews alongside the
 original manuals. Keep supported behavior available through the installed
@@ -14,7 +17,7 @@ that the hardware permits.
 
 | Stages | Deliverable |
 | --- | --- |
-| 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. Carry the 1,675 checks per image forward with their owners and trial history. |
+| 01 | [Completed offline](reports/2026-12-20_ess_01.md) for both 1.2.0 images. The original 1,675 keys per image grew to 1,700 by stage 05. |
 | 02 | [Review complete](reports/2026-12-20_ess_02.md), 1,685 checks per image. G2 qualification remains partial. Keep pair-only restoration, endpoint errors and interrupt attribution open. |
 | 03 | [Actions reviewed](reports/2026-12-21_ess_03.md), 1,693 checks per image. Drive 4 home and velocity observed with the default wait. Keep short-pulse failures, timing limits and mechanical brake qualification open. |
 | 04 | [Homing blocked at G2](reports/2026-12-26_ess_04.md), 1,695 checks per image. Keep the drive 4 interruption. Verify drive 1 H0/H7/H8/H9 and cleanup after fresh baseline and stop checks. H10 remains refused. |

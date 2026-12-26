@@ -50,10 +50,10 @@ dependencies of the standalone examples.
 | `DeviceRequestKind`: Probe/Measure/ReadLast; float readings | Add typed motor intent and exact integer/evidence results; do not tunnel writes through measurement |
 | Administrative cancellation/module enable and sensor retry policy | Keep these distinct from physical stop/enable; never replay an uncertain motor write |
 
-These were adaptation requirements at the inspected commits, not a request to replace FieldCore's task
-or all serial completion rules. Its buffered UART can receive independently of
-the worker; a 5 ms worker interval alone does not prove byte loss. The missing
-piece is exposed timing/framing evidence and a bounded operation-service budget.
+These requirements describe the inspected commits. The buffered UART can
+receive independently of the worker. A 5 ms worker interval alone does not
+prove byte loss. The Arduino backend still leaves RX closure timing
+unqualified.
 Its pre-TX/inter-request guards are application choices, not ESS response or
 transceiver timing guarantees.
 
@@ -140,12 +140,11 @@ engines or extract a universal transport framework in advance of concrete
 integration. Motor sequences remain installed core code; queues, UART capture,
 FreeRTOS, cache placement and product health remain application responsibilities.
 
-## Expected size of the FieldCore change
+## FieldCore integration scope
 
-Read-only motor observations are a smaller integration than motion. Complete
-motion needs coordinated owner/backend, command/result, module, product and
-CLI changes. Preserve the current architecture while adding enough information
-to distinguish accepted, transmitted, acknowledged, completed and unknown.
+RodTester now prepares ESS moves, stops and reads in `Rs485MotorModule`.
+Its owner and backend use different capture and scheduling paths from the
+standalone example. Keep the product's transport qualification separate.
 
 Required integration tests cover short exceptions, local/no echo and FC06
 provenance, partial TX, cancellation settlement, stale/late frames, priority

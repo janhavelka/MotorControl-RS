@@ -25,10 +25,10 @@ FC06 and its exact reply. Existing renders inspected:
 The table does not specify when a stored write becomes active or prove an
 immediate counter change. Neither requested7 nor matching readback7 establishes
 active policy or a calibrated origin. No source ambiguity was replaced with a
-bitmask or a physical conversion. Current `prepareHome` still admits only its
-independently qualified auxiliary7/zero-offset/native-parameter subset and
-methods33/34/35. Negative methods, method18, nonzero offsets and all other
-unimplemented trajectories retain their guards.
+bitmask or a physical conversion. This implementation limited `prepareHome`
+to qualified auxiliary 7, zero offset and methods 33/34/35. The
+[later auxiliary and offset rules](../ess_homing.md#auxiliary-choices-and-offsets-with-moving-methods)
+still distinguish a stored readback from permission to execute home.
 
 Relevant current FieldCore `Rs485MotorModule.cpp` was inspected read-only at
 `5ad9292dc8481cf08be9a61f662495a6474d1da0`. It has no analogous auxiliary setter;

@@ -58,11 +58,15 @@ The table below gives the decision for each disputed or limiting fact.
 
 ## Baseline for the new assignments
 
-The three operation checkers passed. The strict matrix with the
-[November map](../reports/2026-11-26_wired_bench_20_case_map.json) produced
-626 rows for 57 operations. That checks mappings and exclusions. Historical
+The three operation checkers passed. The [November table](../reports/2026-11-26_wired_bench_20_coverage_matrix.md)
+has 625 rows. Joining its [map](../reports/2026-11-26_wired_bench_20_case_map.json)
+to the later inventory in historical mode produces 626 rows for 57
+operations, including method 18. At `fa68a24` the strict checker
+requires a separate expected set and companion file for each image.
+The November map alone cannot supply that check. Historical
 aggregate hardware labels (52 PASS, 4 NOT_RUN, 1 FAIL) cannot qualify each
-choice or the current image. Stage 01 must reconcile them with dated results.
+choice or the current image. The [stage 01 reconciliation](../reports/2026-12-20_ess_01.md)
+separates operation coverage from dated hardware evidence.
 
 The reference application exposes [inputStartSession](../../examples/probe_cli/ProbeApp.h)
 and checks armed words [before triggering](../../test/input_start_app_test.cpp).

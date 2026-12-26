@@ -121,11 +121,9 @@ Core package SHA-256:
 Evidence archive SHA-256:
 `d36520d828406c50033bb0d6786691de39370b1e20e758e8a38569cfc9cfda76`.
 
-Physical successful absolute motion was NOT RUN in this follow-up because the
-existing example requires absolute starting feedback/target in 0–250 and the
-current feedback is outside that range. Native fixtures exercise its successful
-wire path; the test did not reset the device position to manufacture admission.
-Independent shaft/angle and electrical measurements remain unmeasured. Negative
-encoding, configured machine travel and other existing release gaps remain open.
-The console simplification does not expand the bench envelope or claim full ESS
-qualification. The package remains unpublished 0.6.0.
+This run skipped absolute hardware motion because feedback lay outside
+the image's 0–250 window. Native fixtures exercised the successful wire
+path. No device position reset was used to force admission. The
+[later subdivision trial](2026-10-06_simple_subdivision.md) exercised
+absolute moves and returns at two scales. Neither trial calibrated shaft
+angle or machine travel. This 0.6.0 package was unpublished.

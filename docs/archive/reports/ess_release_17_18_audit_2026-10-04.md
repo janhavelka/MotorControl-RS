@@ -2,7 +2,7 @@
 
 Baseline: `a077b97` on `main`, synchronized with `origin/main`. Final revision
 is the commit containing this report. Only prompts 17/18 and bounded defects in
-their shared settings path were changed; prompt 19 remains unexecuted.
+their shared settings path were changed; prompt 19 was outside this audit.
 
 Both full prompts, execution contract, prerequisite production paths, original
 ledger and manual pages were reread. Three independent reviewers inspected
@@ -46,7 +46,7 @@ authors. No remaining production defect was found within the dispatched scope.
 | Algorithm, configured encoder, effective/closed/base/open/lock currents, lock delay | `ControlSettings.h`, checked `prepareControlSettings`, `getControl`, shared `DriverContext` | All eight descriptors, enum/range/model/current-tuple dependencies, stale context, partial/cancel/unknown results; actual app and 23 formatter/parity cases PASS | All eight reads and bounded lock-delay stored restoration PASS | Mode, feedback, current and torque effects NOT RUN; exact current formula/model ceiling unresolved |
 | Input/pulse filters, deviation, arrival window/time | `Tuning.h`, `prepareTuningValue`, `prepareTuningSettings`, `getTuning` | Resolved masks/ranges, grouped candidates and changed completion assumptions PASS | All six reads and input-filter stored restoration PASS | Electrical filter delay and arrival/deviation behavior NOT RUN |
 | Current-loop Kp multiplier/Kp/Ki/Kc; two LA Kp/Kv/node stages, Kvf and position Ki | Same bounded tuning API and checked native CLI | All twelve descriptors, stage boundaries, invalid index/range/no-TX and partial failures PASS | All twelve raw reads PASS | Gain perturbations and physical scaling NOT RUN; no engineering-unit formula claimed |
-| Later collision threshold/current; earlier conflicting locations | Reviewed later descriptors; existing access policy guards earlier words | Legal later ranges, forbidden gaps/access, no aliases and no-TX guards PASS | Later raw values remain `0,0`, known mask zero | Firmware applicability remains unresolved; earlier `0x003B/0x003C` unspecified access remains unavailable |
+| Later collision threshold/current; earlier conflicting locations | Reviewed later descriptors; existing access policy guards earlier words | Legal later ranges, forbidden gaps/access, no aliases and no-TX guards PASS | Later raw values remain `0,0`, known mask zero | The earlier words were unavailable here. [T14](../../reports/2026-12-04_ess_core_gaps.md) later confirmed read access only |
 | Snapshot expiry and forged baseline envelope | Shared core deadline/decode | Earliest first/second settings window, expiry before later write, late echo UNKNOWN, immutable rejected output PASS | Final-image settings regression PASS | Deadline fault injection is native evidence |
 | Failed partial refresh and cache/reference effects | Actual `main.cpp` owner/settlement path | Changed/unchanged prefixes, CRC-failed later window, repeat service and unchanged historical contexts PASS | No deliberate wire corruption injected | Native fault evidence remains separate from physical behavior |
 | Console/API/Python correlation and parser settlement | Existing console and `bench_probe.py` | 23 control + 66 tuning real formatter cases and mutation checks PASS | Exact command/response lines retained | Electrical response-source qualification remains open |

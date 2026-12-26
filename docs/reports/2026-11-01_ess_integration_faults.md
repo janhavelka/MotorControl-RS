@@ -1,8 +1,9 @@
 # ESS stage13: cross-operation faults and ordinary-route parity
 
 SOFTWARE COMPLETE at `bfa2e91d358082a89f32283f837ea213c0154d37`, with fresh local
-verification and all four exact-commit CI jobs passing. No confirmed in-scope
-finding remains; physical qualification and the stated source limits stay open.
+verification and all four exact-commit CI jobs passing. These traces covered the cases listed below.
+The [later reproductions](2026-11-02_standalone_promptset_audit.md) exposed
+additional stop and homing failures despite the passing suite.
 
 Started from clean, synchronized `main` at
 `f608587fd477157257b06ca4cc4751dc61104cf1`. Stages02-12 were inspected against
@@ -96,7 +97,7 @@ The subsequent documentation-only checkpoint changes no tested code/build input
 and uses local document/reference/inventory checks under repository policy.
 No separate scheduler or fake success model was introduced.
 
-Coverage remains 54 producing operations, 121 implemented choices, 144 classified
+Coverage at this commit was 54 producing operations, 121 implemented choices, 144 classified
 public functions, five named gaps and 18 guarded paired setters. Homing has 30
 implemented methods and five unresolved methods; the 27 planned switch methods
 are software implementations only. N05 remains PARTIAL for arbitrary active

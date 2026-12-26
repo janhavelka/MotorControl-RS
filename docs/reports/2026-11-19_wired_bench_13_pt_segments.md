@@ -3,14 +3,16 @@
 [Prompt 13](../archive/prompts/ess_wired_bench/13_pt_segments.md) under
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md) and the owner-absence rules (D15).
 Gate G2. State: **Partial**. The W0a order witness passed on drives 1, 2 and 4,
-so the sixteen stored PT target windows are promoted at word order 0 for
+so this image promoted the sixteen stored PT target windows at order 0 for
 non-negative targets only (W0b, the sign witness, did not run). The PT arm
 (`arm segment`) is in the ordinary API and console; all eight selectable records
-executed on drive 1 with matching displacements; a held trigger, serial stops,
+executed on drive 1 within ±1 increment of the target displacements; a held trigger, serial stops,
 the rate ceiling and three-drive shared execution have results. Absolute PT mode
 did not behave as documented: with `0x0050` = 1 every record moved as a
 displacement, so the arm now refuses `absolute`. W0b, P4 (late PIN changes), P6,
-P7 and P11 were not run. The lead owns Git and the four CI jobs.
+P7 and P11 were not run here. [21](2026-12-10_wired_bench_21_signed_records.md)
+later established signed targets at word order 0. P11 passed on the
+production image and P2r retained the absolute-mode refusal.
 
 ## Objective and scope
 
@@ -76,7 +78,7 @@ Model `0x4EEA`, firmware `0x0029`, measured 19 November 2026.
   with continued inhibition on the trigger and every selector; trigger inactive;
   the PIN levels select the record; a fresh read of that record (selected-axis
   cache, or a new per-member record cache for group members); word order 0;
-  non-negative target; speed not 0 and inside the position rate ceiling
+  non-negative target on this image; speed not 0 and inside the position rate ceiling
   `positionSpeedLimit(subdivision)` (Implement 2; storage keeps 0..3000); endpoint
   inside ±`0x0FFFFFFF` and the axis native limits; stop and limit inputs; soft
   limits known disabled or bound with the endpoint inside. Records 9-16 refuse
@@ -281,28 +283,22 @@ and `result.json`.
 
 ## Blockers and next work
 
-- **W0b / signed claim:** needs a drive-side stop on a free terminal (owner
-  rewiring or a fifth input) or a deliberate function-12 start path beyond an
-  enabled soft limit; then drive 2's table, the sentinels and P11.
-- **Absolute PT:** whether `0x0050` = 1 takes effect for PT after a save and
-  restart (deferred row; prompt 17 can combine it with its power cycles).
+- **W0b and P11** ran in 21 using the `pt2-deadman` sign test and
+  separate `pin3` execution. Absolute PT after saving and restarting
+  with `0x0050` = 1 remains unmeasured.
 - **P4, P6, P7:** PIN changes while armed (an interlock row for a reserved member),
   a deliberate retrigger during a run, start-speed timing with Y0 = 2.
-- Inherited: prompt 14 adds its own two-selector layout (the helper refuses any
-  other).
+- [14](2026-11-19_wired_bench_14_velocity_jog_pv.md) added the two-selector layout.
 
 ## Deliberately left
 
-- The position arm keeps its own copy of the shared pre-checks that the PT arm
-  calls as `armPreflight` (identical lines); folding them would have changed the
-  firmware after image E's regression. A follow-up can call `armPreflight` from
-  the position arm.
+- [Period A](2026-11-28_period_a_complexity_review.md) folded the
+  position arm checks into `armPreflight` after this regression.
 - `bench_pt.py` keeps the W0a procedure (`w0a`, `experiment_target`) and
   `bench_pairs.py` its experiment calls: they document the recorded runs on
   images A and A-A3; new images refuse `driver experiment`. `bench_probe.py` keeps
   the `driver-experiment` reply checks for those recorded folders.
 - The P2 table runner stays for the recorded case; new runs use P2r.
-- The backlog's PT promotion item stays open (sign unmeasured).
 
 ## Minor open items
 

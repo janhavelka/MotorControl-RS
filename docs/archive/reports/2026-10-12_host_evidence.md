@@ -78,7 +78,7 @@ group masks, unknown-value handling and settlement policies in `bench_probe`.
 Current FieldCore result/evidence/binding/owner and SHZK module source was inspected
 read-only at `c591ecddcd28ad3965c89a60b37279aa7f9e9940`. Its device results contain
 float measurements and valid/stale/error masks; owner observations borrow RX bytes
-until delivery and record millisecond completion. Its transport has eight-byte TX
+until delivery and record millisecond completion. That transport had eight-byte TX
 storage, 8N1 validation and TX-prefix stripping; the SHZK module can retry within
 deadlines. The host checker keeps motor-specific retained frames, microsecond
 closure/delivery intervals, target/generation provenance, write-source uncertainty

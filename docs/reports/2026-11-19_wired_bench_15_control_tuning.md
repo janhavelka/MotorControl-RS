@@ -9,13 +9,14 @@ restore sources and the deviation-threshold D6 call; the harness runs reference
 move M with drive 4's Y0. B, T1-T9, T11 and T13 pass as recorded: the arrival
 time delays the arrival output by about 1 ms per unit; the arrival window,
 pulse filters and ±25 % current-loop and LA gains change nothing measurable on
-serial moves; the brake output does not follow the lock time; deviation
-threshold brackets per drive and speed; the listed closed-loop rows down to 10 %
+these serial moves. T7 saw no Y0 brake edge in the tested windows. Deviation
+thresholds were bracketed per drive and speed. The listed closed-loop rows down to 10 %
 complete at 600 rpm. A mid-move alarm 5 exposed an application deadlock
 (`alarm-clear` refused behind an unreconcilable conflict), fixed in image K.
-T10 and T12 are not run (no qualified algorithm transition; owner away), T14 is
-not run (no route to a codec-refused register). The lead owns Git and the four
-CI jobs.
+T10, T12 and T14 did not run here. [Session 2](2026-12-05_owner_session_2.md)
+later recorded T12 FAIL with violent hunting on drive 4. The example
+again refuses encoder changes. [T14](2026-12-04_ess_core_gaps.md)
+read 200/50 via D8 on all three drives.
 
 ## Objective and scope
 
@@ -159,7 +160,7 @@ Y0 intervals: function 2 on to off, function 4 off to on.
 | T4 | `t4b` | controller-timestamped | PASS | Pulse low-pass 1, 1024 and pulse mean 1, 256: 1102.27-1102.33 ms against 1102.27-1102.38: no effect on serial moves. Pulse mean 0 reads back 1 (deviation 3) |
 | T5 | `t5b`, `t5c` | controller-timestamped | PASS | Each current-loop word at 75 % then 125 % of `6553, 1024, 102, 409` (decreases first): every M completed, no alarm, 1102.0-1102.2 ms inside the baseline spread |
 | T6 | `t6a`, `t6b` | controller-timestamped | PASS | Each LA word at 75 % then 125 % of `2560, 256, 20, 2560, 128, 100, 10, 2` (position Ki 2 then 3): every M completed, no alarm, within 0.2 ms of the baseline |
-| T7 | `t7_t8b` | controller-timestamped | PASS | Lock time 1000, 3000 with function 5 on after an enable: no brake edge during M or within the lock time plus 1.5 s after the stop, as at 200: the edge does not track the lock time |
+| T7 | `t7_t8b` | controller-timestamped | PASS | Lock time 1000, 3000 with function 5 on after an enable: no brake edge during M or within the lock time plus 1.5 s after the stop, as at 200. No physical brake or lock-state measurement |
 | T8 | `t7_t8b` | drive-reported | PASS | Lock current 20 (listed 50 % of 40), restore proven (`exact_restore`): M completed as before (IN_POSITION 1136-1144 ms); stored word only; 40 restored by the exact restore |
 | T9 | `t3_t9_d4c` (K), `t3_t9_d2` (K) | drive-reported | PASS | Closed-loop maximum 50, 25, 10 of 100 (listed rows, `exact_restore` proven before each): M at 600 rpm completed to +2000 with no alarm on both drives, so 10 is the lowest passing word tried. Drive 4's function 2 interval 489.4 ms at 100, then 499.6, 323.7, 377.9 ms; drive 2's first IN_POSITION sample 524 ms at 100, then 586, 646, 425 ms. No current claim; the cause of the interval changes is not established |
 | T10 | — | drive-reported | NOT RUN | Needs T11 |
@@ -340,13 +341,12 @@ hold `scenario.json`, `session.jsonl`, `console.log`, `tuning.json`,
 - **T10, T11 forward transition:** a qualified target-mode current tuple for
   algorithm 1 or 2 (percent base, effective ceiling) and its inverse
   restoration.
-- **T12:** owner supervision (deferred row).
-- **T14 (D8):** a ledger field for experimental read access of
-  `0x003B/0x003C` and a bounded read route, then the FC03 probe on drives 1,
-  2 and 4.
-- **Prompt 16:** the alarm table is `SettingCandidates.h`; alarm 5 mid-move
-  leaves RUNNING set until `alarm-clear` and clears HOMED; the `alarm-clear`
-  admission change needs its own review there.
+- **T12** later failed. `SettingCandidates.h` refuses encoder changes
+  with `encoder_change_refused`.
+- **T14** established read access only. Meaning, aliases and write access
+  remain unverified.
+- **Alarm clear** subsequently gained a [narrower witness](2026-12-14_d21_named_refusals_bench.md)
+  tested with the wired bench 16 G1 sequence.
 
 ## Deliberately left
 

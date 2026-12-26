@@ -9,12 +9,12 @@ witness. Bench: drive 4 (`0x4EEA`/`0x0029`) on COM13, under the owner-absence ru
 Result: PARTIAL. Part 1 is implemented. On image L it is qualified at the
 drive-reported level for the case where the application holds a newer RUNNING-clear
 `read state` sample. The wire level is indeterminate because raw traffic was lossy.
-Parts 2 and 3 have no source or route, so they remain N05 work.
+Parts 2 and 3 remain open. The [stage 02 review](2026-12-20_ess_02.md)
+distinguishes these image L refusals from the later I3K failure of the
+no-change test and the I3N race. Replacement completion remains unobserved.
 
-Authorization: standalone 03 asks for explicit user confirmation before writes
-during motion. That confirmation is the owner's 2026-11-18 authorization recorded in
-AGENTS.md ("velocity, JOG and input-started motion ... any test the work needs
-without asking again"), within the D15 owner-absence limits.
+This session recorded the 18 November owner authorization under D15 for
+its motion tests. That record applies to the historical run.
 
 ## Source review (function manual, physical pages)
 
@@ -232,10 +232,9 @@ run `2026-11-29_wb20_q4i3b_k`, recovery `restore_i3b/`) and
   speed word.
 - Raw debug drops records under read-state load. Wire frame counts there are
   indeterminate, so the `sent` level needs complete traffic or an independent TX record.
-- The remaining F6 test variants (backlog): the stopped sample before owner admission
-  as well as while queued; target id and address variants; the motion-sample age
-  boundary at the freshness helper; retained original evidence and the interlock
-  state after the cancel.
+- At review F6 still called for pre-admission, target identity, age,
+  retained evidence and post-cancel interlock variants. Stage 02 added
+  native coverage through ACK, later arrival and a separate stop.
 
 ## Independent review (stage c)
 
@@ -252,10 +251,10 @@ behavior is documented. Dispositions (firmware unchanged):
 | F3 (high): admission and the last RUNNING bit were taken as a retrigger | Fixed. Execution comes from the retained replacement result and trigger evidence (transmitted, not transmitted, unknown). The physical class comes from the drive-reported relative endpoint (retrigger, consistent with the open race, unsent). I1R has an explicit retrigger expectation. Tests: admitted but unsent, lost ACK (unknown), stale sample |
 | F4 (medium): a partial I3K could pass without exercising the refusal | Fixed. The planned trial count (with a `runs` override) and the stopped-early error are checked. `refuse_after_end` needs a qualifying `original_stopped` refusal (newest read fresh and RUNNING clear, no motion after); otherwise indeterminate, with no retry demanded. An admission after a fresh RUNNING-clear read fails (the image K shape). The two-of-six test now expects indeterminate |
 | F5 (medium): pre-command markers and earlier feedback were labelled as TX measurements | Fixed in this report: request marker, age at marker, displacement from start and from last feedback; the open-race wording; the image K speed claim narrowed to the samples; a preceding read narrows the interval but does not remove it |
-| F6 (medium): the dispatch test proved no TX, not cancellation for the stopped sample | Partly fixed (native tests only). The dispatch case asserts CANCELLED, NOT_TRANSMITTED and termination before the deadline. New case 8: a RUNNING-clear, ARRIVED-clear sample before any RUNNING refuses. New case 9: another target generation does not decide. The other variants are in the backlog |
+| F6 (medium): the dispatch test proved no TX, not cancellation for the stopped sample | Partly fixed (native tests only). The dispatch case asserts CANCELLED, NOT_TRANSMITTED and termination before the deadline. New case 8: a RUNNING-clear, ARRIVED-clear sample before any RUNNING refuses. New case 9: another target generation does not decide. The remaining variants at review are listed above |
 | F7 (medium): the raw-debug restore was not verified | Fixed. The prior mode is captured and the switch is inside the protected scope. `restore_debug` restores and re-reads the mode when the console is synchronized, and records a cleanup deviation on failure without masking the trial error. Tests: refused restore, lost restore reply, lost switch reply |
 | Q1: do the cache producer and `Probe::fresh` enforce target, invalidation and age, and is `observedEarliestUs` the read-start bound? | Yes, from the code. `Probe::current` (`examples/probe_cli/StateCache.h`) requires a valid block, the same target id, address and generation, and `observedEarliestUs > invalidatedUs`, which an action TX on the address sets. `Probe::fresh` adds the age bound from `observedEarliestUs` (0 disables it, the bench default). `stateResult` publishes only checked, decoded blocks of STATE reads of the selected axis's generation (`ProbeApp.cpp`). It sets `observedEarliestUs` to the owner's transaction start and rejects a transaction start later than the request's TX earliest bound, so it is a conservative read-start bound. Requiring it to be later than the ACK's latest bound means the read was dispatched after the ACK closed |
-| Q2: which explicit confirmation covered writes during motion? | The owner's 2026-11-18 authorization in AGENTS.md (see Authorization above) |
+| Q2: which explicit confirmation covered writes during motion? | The run cited the 18 November 2026 authorization under D15 |
 
 ## Commits and CI
 

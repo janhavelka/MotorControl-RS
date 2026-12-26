@@ -2,7 +2,7 @@
 
 Baseline `7ad80bf`, clean and synchronized with the configured upstream after
 fetch. Final commit is the commit introducing this audit report. Only prompt 05
-was audited; prompt 06 remains unexecuted. Local date 2026-10-04, Europe/Prague;
+was audited before prompt 06. Local date 2026-10-04, Europe/Prague;
 raw evidence uses UTC 2026-10-03. Production code, generated descriptors and
 firmware were unchanged by this audit.
 
@@ -103,9 +103,9 @@ The original implementation archive and vendor files are preserved.
 
 The actual installed APIs, lifetimes and sequencing remain those in
 [the read contract](../../ess_reads.md) and the original prompt-05 report.
-Prompt06 can consume target/generation-tagged identity/configuration provenance;
-07-09 still need reviewed state, units, limits, enable/stop and motion contracts.
-Model4EEA/version0029 and algorithm3 remain unmapped. A configured encoder4000
-does not identify its manufacturer or prove physical resolution. Missing physical
-label/firmware identification, subdivision interpretation, input levels/wiring,
-specific input arbitration and independent electrical qualification remain open.
+[State reads](ess_release_06_2026-10-04.md) followed. The connected
+ESS23-RS20 was later [identified by the owner](ess_release_11_2026-10-04.md).
+Model word `0x4EEA`, version `0x0029` and configured encoder 4000 alone
+do not identify the encoder manufacturer, prove physical resolution or
+resolve algorithm 3. See the [I/O guide](../../ess_io.md) for subsequent
+wiring and input trials.

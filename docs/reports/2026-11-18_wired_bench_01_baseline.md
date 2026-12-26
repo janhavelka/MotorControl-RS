@@ -2,9 +2,11 @@
 
 [Prompt 01](../archive/prompts/ess_wired_bench/01_baseline_and_fixture.md) under
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate G2 (B07, B08 motion; the
-rest G1). State: **Partial**: B11 is BLOCKED and the specified B08 staged
-writes are NOT RUN until [prompt 03](../archive/prompts/ess_wired_bench/03_connected_terminal_setters.md);
-everything else passed.
+rest G1). State at the end of 01 **Partial**. B11 was BLOCKED and B08's
+staged writes were NOT RUN. The [03 rerun](2026-11-18_wired_bench_03_connected_setters.md#prompt-01-follow-up)
+closed both rows. B11 sent only FC03 for an equal profile. B08 staged two
+moves, stopped the second and restored the profiles with 177/177 ending
+reads equal to baseline.
 
 ## Objective and scope
 
@@ -213,14 +215,11 @@ no disposition changed, `io_settings_write` stays NOT_RUN for 05/06).
 `_y0_map`, `_idf_parity`: scenario records, scripts, JSONL logs, raw reply
 files, build/flash logs and `result.json` per folder. Not committed.
 
-## Blockers and next work
+## Follow-up
 
-- 03: connected-terminal facts for start speed, homing auxiliary, tuning
-  experiments, subdivision, segments and the profile stage; then rerun B11 and
-  the specified B08.
-- 02: board wiring declarations at boot (both images still boot UNCONNECTED).
-- 04: accept the profile READ without an operation ID, select before
-  selected-axis reads, and use `position_words` for non-selected drives.
+[02](2026-11-18_wired_bench_02_fixture_wiring.md) added the board declarations,
+[03](2026-11-18_wired_bench_03_connected_setters.md) covered the setter routes
+and [04](2026-11-19_wired_bench_04_harness.md) records the harness changes.
 
 ## Commits and CI
 

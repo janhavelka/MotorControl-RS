@@ -2,11 +2,11 @@
 
 Date: 2026-11-25 to 2026-11-26. Prompt:
 [20 soak, regression and closeout](../archive/prompts/ess_wired_bench/20_soak_regression_closeout.md).
-Owner absent (D15): no save, factory restore or communication-setting write; owner
-steps deferred. Status: **Partial**. K1, K2, M2 and M3 passed on frozen image H;
-the independent review's fixes went into the final image I, which passed the
-affected-case reruns (item 8); M1 is recorded as the coverage matrix; the
-owner-deferred cases of 16-19 stay open.
+Under D15, no save, factory restore or communication-setting write was
+sent in this session. Status **Partial**. K1, K2, M2 and M3 passed on
+image H in the runs listed below. Final image I passed a smaller regression
+after the review fixes. The [M1 matrix](#coverage-matrix-m1) is a
+historical inventory with inherited verdicts.
 
 ## Result
 
@@ -21,7 +21,8 @@ owner-deferred cases of 16-19 stay open.
   extended mix failed (path 1, below) and passed with `simple` skipped.
 - M2: PASS (UNSUPPORTED refusal before TX). M3: stack and heap recorded per image.
 - M1: [coverage matrix](2026-11-26_wired_bench_20_coverage_matrix.md) (625 rows, 57
-  operations, `coverage_matrix.py --strict` 0 problems).
+  operations). The November checker reported zero problems. The current
+  strict check rejects that historical map alone.
 - Three firmware defects and five harness defects were found by the soak and fixed
   with regressions before the final image.
 
@@ -114,27 +115,33 @@ the 18 November figures stay as cited (distributor copy).
 
 [Matrix](2026-11-26_wired_bench_20_coverage_matrix.md),
 [JSON](2026-11-26_wired_bench_20_coverage_matrix.json),
-[case map](2026-11-26_wired_bench_20_case_map.json). Roll-up of the 57 operations:
-26 PASS on image H; 24 PARTIAL (historical PASS stands, not re-exercised on H, each
-with its exclusion reason); 5 NOT_RUN (`communication_setting`, `save_parameters`,
-`restore_factory` are G3, deferred; `io_settings_write`, `control_settings_update`
-keep their inventory state); 1 REFUSED (`io_custom2_unresolved`, refusal only); 1
-FAIL kept (`stored_start_speed_write`). G3 rows cite 17-19 and are never a
-final-image PASS. M2 is the UNSUPPORTED refusal check.
+[case map](2026-11-26_wired_bench_20_case_map.json). The November roll-up
+assigned 26 PASS, 24 PARTIAL, 5 NOT_RUN, 1 REFUSED (`io_custom2_unresolved`)
+and 1 FAIL (`stored_start_speed_write`) across 57 operations.
+
+The 625 generated rows inherited operation-level results. For example,
+ordinary state reads did not exercise each listed alarm. K1 ran velocity
+on drives 2 and 4 and executed PT records. That does not establish a
+drive 1 velocity run or a PV trigger. The inherited PASS rows cannot serve
+as individual field, route, choice or final-image evidence. M2 checked
+UNSUPPORTED refusals.
+
+[Stage 01](2026-12-20_ess_01.md) reconciles the historical keys with the
+later inventory and checks trials separately for each image.
 
 ## Reconciliation
 
-Inventory before and after: 57 operations; hardware PASS 50, NOT_RUN 6, FAIL 1
-(unchanged: no state was promoted from the soak). The 26 operations exercised on
-image H now also cite this report. The release scope, the root README, the backlog
-and AGENTS already state four native-family gaps; no count changed.
+The November inventory was unchanged at 57 operations (50 hardware PASS,
+6 NOT_RUN and 1 FAIL). The soak promoted no state.
 
 ## Archive decision (item 6)
 
-The set stays active: the owner-deferred cases of 16-19 (README "Deferred to owner
-return") are open, and 19 E1 and the broadcast items stay as recorded. The README
-rows are annotated; no files moved and the checker path is unchanged. The owner
-runs the deferred rows on return; the lead owns the review fixes and CI.
+The prompt set stayed active at this review and has since been archived.
+See the [owner sessions](2026-12-04_owner_session.md),
+[link-loss trials](2026-12-07_bus_faults.md),
+[E1S measurements](2026-12-15_existing_bench_leftovers.md) and
+[closeout](2026-12-10_standalone_closeout.md) for subsequent results
+and remaining limits.
 
 ## Ending state
 

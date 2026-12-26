@@ -1,33 +1,35 @@
 # Stop normal creep and the 50,000 increments/s ceiling, 2 to 4 November 2026
 
 Audit finding HW-14. On firmware `0x0029`, a `stop normal` sent late in a
-move's acceleration ramp can leave the drive creeping forward without end. It
-happened from 66,667 command increments/s upward, and never at 60,000 or below.
+move's acceleration ramp left the reported position increasing for up to
+100 s before intervention. We saw failures from 66,667 commanded increments/s
+upward and none in the tested cases at 60,000 or below.
 The default position ceiling is therefore **50,000 increments/s**, down from
 200,000. At the new ceiling, the failing stop geometry gave **0 failures in 190
-stops** at six subdivisions. The rates it used to fail at are now refused before
-any motor write. The owner approved the change on 4 November 2026.
+stops** in six configurations across five subdivisions. With the default
+limits, requests at the failing rates were refused before any motor write.
+The owner approved the change on 4 November 2026.
 
 ## The failure
 
 A `stop normal` (FC06 `0x0027=0x0100`) is sent while a position move is still
 accelerating, at about the moment its braking ramp would end at the target. The
 drive echoes the stop correctly. It then runs about 1.1 turns past the target and
-never stops: status `6` (RUNNING, HOMED), speed word 0, alarm 0, position rising
+keeps reporting motion, with status `6` (RUNNING, HOMED), speed word 0, alarm 0, position rising
 at a constant 52 to 56 increments/s. In the first case the drive was 6,832
 increments past the target 4 s after the stop and still moving 100 s later.
 
-- One `stop fast` (`0x0200`) stopped every occurrence at once: status `2`,
-  position frozen, alarm 0. Later moves on the same power-up landed exactly, so
-  nothing lasting remained (unlike HW-01).
-- The application behaved correctly. It failed closed and reported the stop
-  `observation_limit`, not observed, motion unresolved. But the shaft kept
-  moving until someone sent `stop fast`.
+- Each follow-up `stop fast` (`0x0200`) returned a successful result with
+  status `2`, position frozen and alarm 0. Later moves on the same power-up
+  landed exactly. This trial showed no persistent failure like HW-01.
+- The application reported `observation_limit` with the stop unobserved
+  and motion unresolved. The [camera follow-up](2026-12-16_camera_campaign_2.md)
+  later confirmed physical overshoot in a separate trial.
 - It was found at 03:52 on 3 November by the policy-ceiling soak: subdivision
   6000 at the then ceiling of 2,000 rpm (200,000 increments/s), 271 cases in 16
   minutes.
 
-On the wire, failing stops left 371.6 to 386.6 ms after the start frame
+In the controller traffic log, failing stops left 371.6 to 386.6 ms after the start frame
 `010600270001F801`, each with an exact echo of `0106002701003851`. Every failure
 on one trajectory falls in a band about 15 ms wide. Stops earlier than the band
 end short of the target. Stops inside it end on the target or fail.
@@ -43,21 +45,20 @@ end short of the target. Stops inside it end on the target or fail.
 
 The only rate figure is the hardware manual's "Pulse frequency 0..200 kHz"
 (PDF p5) and the datasheet's "MAX. INPUT FREQUENCY 200KHZ". Neither says that it
-applies to serial positioning. So the failure does not come from an undocumented
-combination. It comes from the internal command rate, which the manual does not
-specify.
+applies to serial positioning. The tested fields were individually
+in range. The manual gives no limit for this combination or internal rate.
 
 ## Measurements
 
 Rates are the requested peak rate, subdivision x rpm / 60, which is what
-admission limits. The failing stop is always sent during the ramp, below that
-peak. Each sweep chose the stop delay at random in a window from 25 ms before to
+admission limits. The trials targeted the nominal ramp. Instantaneous
+shaft speed was unmeasured. The matrix and recheck chose a random delay from 25 ms before to
 5 ms after the computed band, `sqrt(turns x ramp / rps)`.
 
 ### Night sweeps: the same shaft trajectory at different subdivisions
 
 10 turns at 2,000 rpm, 500 ms ramps, stop sent 0.355 to 0.400 s after the start.
-Shaft motion is identical; only the command rate changes.
+The requested shaft trajectory is the same. Subdivision and command rate vary together.
 
 | Subdivision | Rate (increments/s) | Failed stops |
 | ---: | ---: | ---: |
@@ -75,8 +76,11 @@ speed before the band. `stop fast` in the band: 0/40 failures.
 ### Conventional microstep values
 
 30 trials each. Rows with 10 turns use the night's trajectory; the others scale
-the distance so the band falls 0.4 s into the 500 ms ramp. "Short" stops came
-before the band, "on target" stops reached the target, "past target" is the failure.
+the distance so the band falls 0.4 s into the 500 ms ramp. The archived
+`hw14_summary.py` bins the change in reported position. "Short" means more
+than 1% short, "on target" means a successful stop within ±1% of the requested
+displacement. A failed stop or an overshoot above 1% goes in the last category.
+These bins do not measure stop timing or exact endpoint equality.
 
 | Subdivision | rpm | Ramp (ms) | Rate (increments/s) | Failed stops | Short | On target |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -91,14 +95,14 @@ before the band, "on target" stops reached the target, "past target" is the fail
 | 6000 | 2000 | 200 | 200,000 | 1 / 30 | 15 | 14 |
 | 1000 | 2000 | 200 | 33,333 | 0 / 30 | 14 | 16 |
 
-It fails at binary and decimal subdivisions alike, at 51200 already at 234 rpm,
-so shaft speed plays no part. A shorter ramp still failed. The creep rate of the
-stuck state was the same 52 to 56 increments/s at subdivisions 2000, 2400, 3000
-and 6000, not a constant rpm. That places the fault in the drive's internal
-command generation, which counts in increments.
+It fails at binary and decimal subdivisions alike, including 234 rpm at 51200.
+A high requested rpm alone cannot explain the failures. A shorter ramp still
+failed. The creep rate was 52 to 56 increments/s at subdivisions 2000, 2400,
+3000 and 6000. This supports a link to the command rate. The drive's internal
+mechanism remains unknown.
 
 Across both studies, no trial at or below 60,000 increments/s failed: 400
-trials, 150 of them in the exact band geometry (subdivisions 1000, 1500 and 1600
+trials, 150 of them in the listed near-band runs (subdivisions 1000, 1500 and 1600
 at 2,000 rpm with 500 ms ramps, and 1000 with 200 ms ramps). Failures began at 66,667.
 
 ### Recheck at the new ceiling, 4 November
@@ -125,9 +129,12 @@ The failing geometry at the new ceiling, using the same script as the matrix:
 | 51200 | 58 | 0.3 | 500 | 49,493 | 0 / 30 | 2 | 28 |
 | 6000 | 500 | 1.25 | 200 | 50,000 | 0 / 30 | 11 | 19 |
 
-The stops landed in the same delay windows as the failing runs (0.36 to 0.41 s,
-or 0.15 to 0.18 s for 200 ms ramps), and 177 of 190 reached the target, so the
-band was exercised. Subdivision was restored to 1000 with checked readback.
+The requested stop delays overlapped the failing windows (about 0.36 to 0.41 s,
+or 0.15 to 0.18 s for 200 ms ramps). Of the 190 reported deltas in
+`28_hw14_ceiling/*/trials.jsonl`, 177 fell within ±1% and 13 were short.
+Only two deltas matched exactly. The script retained detailed traffic on
+failures, so requested delays alone cannot establish precise wire timing.
+Subdivision was restored to 1000 with checked readback.
 
 Short regression on the same image, `scripts/bench_stress.py`: the extended mix at
 subdivision 1000 (8 minutes, 118 cases, 0.79 M increments), then the policy-ceiling
@@ -144,11 +151,11 @@ subdivision 1000, status 3, alarm 0, speed 0.
   `min(2000, floor(3000000 / subdivision))` rpm: 2,000 up to subdivision 1,500,
   500 at 6,000 and 58 at 51,200. The full table is in
   [position limits](../ess_position.md#default-position-operating-limits).
-- Why 50,000: it is the highest rate with no failure in the failing geometry, a
-  quarter below the first failure at 66,667, and it keeps 2,000 rpm at the factory
-  subdivision 1,000 and up to 1,500.
-- The `settings` text, `speed` help, harness ceiling check and every document that
-  stated 200,000 now state 50,000. Native tests cover the boundary at every integer
+- The 50,000 default is a quarter below the first observed failure at
+  66,667. The 53,333 row also had zero failures in 30 trials. The default keeps
+  2,000 rpm at the factory subdivision 1,000 and up to 1,500.
+- The `settings` text, `speed` help, harness ceiling check and active
+  position guide were updated for 50,000. Native tests cover the boundary at every integer
   subdivision 400..51200 against the new formula.
 - Not added: automatic `stop fast` after a failed `stop normal`. Under the default
   ceiling the failing rates are refused before any write, and the console already
@@ -157,12 +164,12 @@ subdivision 1000, status 3, alarm 0, speed 0.
 
 ## What the ceiling does not cover
 
-- An explicit caller `PositionLimits` above 50,000 keeps its value and owns the
-  defect. Treat a `stop normal` that ends `observation_limit` with RUNNING still
-  set as possible endless motion, and send `stop fast`.
-- Velocity runs and homing speeds have no rate ceiling. Their stops at high rates
-  were not tested: velocity was outside the unattended finite-position rule. Audit
-  finding R-16 already proposes applying the position ceiling to homing speeds.
+- A caller can override the default. A failed stop with RUNNING set leaves
+  motion unresolved. The successful fast stops here do not guarantee recovery.
+- This study did not test velocity or homing at high rates. The
+  [later R-16 guard](2026-11-15_standalone_audit_revalidation.md#re-audit-findings)
+  checks both homing rates against 50,000 in the standalone application.
+  It does not qualify the physical stops.
 - Raw codecs, other motors and other firmware.
 - Negative moves: every trial here moved in the positive direction.
 - The mechanism inside the drive, and whether HW-01 (persistent RUNNING at 1,000

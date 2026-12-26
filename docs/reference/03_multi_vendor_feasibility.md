@@ -217,7 +217,9 @@ ready-made, qualified, heap-free ESP32 library covering the families above.
 
 This section records the engineering conclusions inferred from the evidence.
 The adopted, more detailed axis contract now defines the common API, including
-explicit step/angle/travel modes. These remain unimplemented contracts.
+explicit step/angle/travel modes. [Axis preparation](../axis_preparation.md)
+implements conversions and checked targets. The table records the design
+criteria. Each profile supports its own subset.
 
 | Common operation or data | Required contract |
 | --- | --- |
@@ -292,9 +294,9 @@ uncertain results against the original target. Generic scanning must not send
 guessed motion/configuration commands to identify a drive.
 
 The same contracts and sequence logic can serve the standalone console and
-FieldCore. Its existing bus remains the hardware owner. The
-[FieldCore gaps](02_ecosystem_review.md#fieldcore-integration-gaps) still apply;
-TMCL's nine-byte packet also exceeds its current eight-byte TX capacity.
+FieldCore. Its existing bus remains the hardware owner. TMCL's nine-byte
+packet exceeded the [October TX limit](02_ecosystem_review.md#fieldcore-integration-gaps)
+but fits the 21-byte storage now used by RodTester.
 Additional protocols need explicit framing/response contracts. Merely
 supporting two families in one library does not establish that their protocols
 can coexist safely on the same physical bus.
@@ -341,7 +343,10 @@ starts or a common torque-control loop. Such features need a separate bus and
 drive capability design. A host timeout cannot itself stop an unreachable
 motor; communication-loss behavior must be qualified per profile.
 
-Implementation order under the adopted broader scope:
+The October proposal below used Leadshine as a design contrast. Later
+software work added [LC57BK](13_lichuan_lc57bk_rs485.md) and
+[TL57](14_lichuan_tl57_rs485.md). Both await hardware testing. See the
+[roadmap](../roadmap.md) for the current order.
 
 1. Keep ESS-RS as the concrete first backend and finish its unresolved register
    contract. The package is now `MotorControl-RS`, with namespace `MotorControlRS`.

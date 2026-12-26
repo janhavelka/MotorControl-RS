@@ -2,7 +2,7 @@
 
 Reviewed 2026-10-03 from repository baseline `fdb9926`. The scope is a general
 RS485 motor library with manufacturer profiles, starting with ESS. FieldCore
-is a future consumer, not the product specification for this repository.
+was a prospective consumer at this baseline.
 
 ## Findings and fixes
 
@@ -10,8 +10,8 @@ is a future consumer, not the product specification for this repository.
 | --- | --- | --- |
 | No E2 sensor-bus implementation or FieldCore dependency exists in `include/` or `src/`. Example names and product-specific prose nevertheless suggested one. | Renamed adapter, fixture, board/build environments and prompt 03; removed unrelated product/bus requirements from live prompts. | Actual source/include/build audit and all 30 prompt blocks reviewed. |
 | The UART adapter read `BoardPins.h` internally and assumed active-high DE. | `Esp32S3Uart::begin(Pins, baud)` receives checked TX/RX/DE and polarity. Only the application selects the bench preset. | Alternate GPIO4/5/6 and active-low tests, invalid/colliding pin rejection, setup-failure/retry tests and physical regression on the existing pins. |
-| Board configuration included an unused UART-index setting although the adapter supports UART2 only. | Removed the misleading setting; documented the current UART2/115200-8N1 adapter limits. | Call-site search, native tests and four firmware builds. |
-| Broad FieldCore/product guidance blurred the reference boundary. | Prompts describe a portable request/wait/result workflow and a later RS485-task handoff for a motor device that does not yet exist. Bench pins and memory settings are example-only. | Current FieldCore RS485 source inspected read-only; no changes there. |
+| Board configuration included an unused UART-index setting although the adapter supports UART2 only. | Removed the misleading setting; documented the UART2/115200-8N1 limits of that build. | Call-site search, native tests and four firmware builds. |
+| Broad FieldCore/product guidance blurred the reference boundary. | Prompts describe a portable request/wait/result workflow and a later RS485-task handoff for a motor device absent from that revision. Bench pins and memory settings are example-only. | Current FieldCore RS485 source inspected read-only; no changes there. |
 | Unconnected versus disabled drive I/O was not explicit. | Axis/profile/CLI contracts and dependent prompts now allow unused I/O, document native no-function assignment and require signals only for methods using them. | Original ESS PDF tables inspected visually; existing register ledger/enums checked. |
 | Long board provenance text mixed bench facts with unrelated product composition. | Replaced it with [standalone bench configuration](../../reference/04_esp32_bench.md). Preserved original vendor downloads and dated bench evidence. | Current paths/links checked; historical report links updated without changing recorded measurements. |
 
@@ -25,10 +25,10 @@ FieldCore source was inspected at `960dfdba2a4785f99ef4e67dcd47006a6379616d`:
 `Rs485OwnerTransaction.h`, `Rs485Backend.h`, `Rs485DeviceBinding.h`,
 `Rs485Task.cpp` and `ArduinoRs485Backend.cpp`. Useful similarities are bounded
 admission/results, one bus owner, per-request validation and explicit transport
-evidence. Its eight-byte TX limit, echo stripping and measurement-only results
-still need later motor integration work. Unrelated local FieldCore edits were
-left untouched. This repository does not implement its sensor buses or product
-composition.
+evidence. The eight-byte TX limit, prefix stripping and measurement-only
+results belonged to that snapshot. The [RodTester handoff](../../fieldcore_handoff.md)
+records the subsequent motor module, 21-byte TX storage, RTU echo policy
+and remaining receive timing limit. FieldCore was read-only.
 
 ## Optional drive I/O
 
@@ -37,12 +37,11 @@ no terminal function. Existing generated `InputFunction::UNDEFINED` and
 `OutputFunction::UNDEFINED` already encode it. X0-X3 function registers are
 `0x0041..0x0044`; Y0/Y1 function registers are `0x004C..0x004D`.
 
-The future typed function setter/CLI `none` choice must use this same reviewed
-encoding. No new register, generic GPIO API or placeholder setter was added.
-Typed I/O operations remain prompt 15 work. Unconnected wiring alone does not
-disable an assignment; polarity inversion is not disable; disabling an output
+The [later typed I/O route](ess_release_15_2026-10-04.md) uses this
+no-function encoding. Unconnected wiring alone does not disable an
+assignment. Polarity inversion is not disable. Disabling an output
 assignment does not establish its electrical level. Serial-versus-release-input
-precedence remains unresolved for ESS. Readiness checks must account for actual
+precedence was outside these tests. See [measured I/O effects](../../ess_io.md). Readiness checks must account for actual
 configured inputs without requiring optional switches for every serial move.
 Switch-based homing and external segment triggers still require their signals.
 
@@ -107,8 +106,7 @@ timer image with injected workload disabled. No automatic probes run afterward.
 
 These short read-only runs do not qualify alternate physical wiring/polarity,
 electrical TX/RX/DE timing, cache-off operation, motion or I/O disable effects.
-Those remain distinct open checks. The next implementation block is still
-prompt 01, the small standalone RS485 bus-owner reference.
+The [standalone bus owner](ess_release_01_2026-10-03.md) followed in prompt 01.
 
 ## Separate bootloader readback issue
 
@@ -122,7 +120,7 @@ handling. The trace receives 4096 bytes of the next SLIP packet and then waits
 three seconds before `Packet content transfer stopped`. The motor firmware is
 not executing while the bootloader stub handles this transfer.
 
-The exact cause is unresolved. Retained trace and logs distinguish the failure
+[Later flash reads](../../reports/2026-12-10_standalone_12_flash_read.md) did not reproduce the truncation. Its cause is unresolved. Retained trace and logs distinguish the failure
 from an RS485 transaction or a proven application defect. A targeted stub/ROM
 read comparison and USB capture at the failing packet are still needed; a longer
 timeout or successful motor probe would not establish a fix. No library timing

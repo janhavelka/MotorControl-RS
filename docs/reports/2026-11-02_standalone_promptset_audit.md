@@ -1,11 +1,11 @@
 # Code and standalone promptset audit - 2 November 2026
 
-**Status: PROCESSED - 15 November 2026.** Each finding has a current disposition
-in the [revalidation report](2026-11-15_standalone_audit_revalidation.md).
-Confirmed small fixes and prompt corrections were applied in `2e82ccc`;
-remaining work is assigned to the updated standalone prompts. Processed does
-not mean all implementation or hardware qualification is complete. Use the
-updated prompts as instructions; the findings below remain dated evidence.
+This audit describes `363255a` and the early November fixes. The
+[15 November revalidation](2026-11-15_standalone_audit_revalidation.md)
+and [standalone closeout](2026-12-10_standalone_closeout.md) record the
+subsequent corrections. The prompts and proposed fixes below are historical.
+Use the [backlog](../backlog.md) for the open questions, including HW-01,
+HW-12, the HW-14 mechanism and N05 attribution.
 
 This original work list audits the library, the example firmware
 and the [standalone promptset](../archive/prompts/standalone/README.md) against the source,
@@ -17,9 +17,9 @@ The audit itself changed nothing except this file and its index entries, and ran
 hardware, firmware flash or remote CI. The findings below describe the code as audited.
 See "Status" for what has since been fixed.
 
-## HARDWARE FINDINGS (live section, newest first)
+## Hardware findings through 4 November
 
-Everything learned on the real motor is recorded here. Each run's detail is in its own report.
+The entries below run from the 4 November decision back to the original trials.
 
 ### Overnight stress run, 2-3 November 2026
 
@@ -27,24 +27,24 @@ Autonomous run on branch `overnight-stress-20261102` (worktree `../MotorControl-
 
 <!-- overnight entries -->
 
-﻿**4 November (owner decision): HW-14 fixed by a 50,000 increments/s ceiling; HW-13 and HW-15 closed.**
+**4 November decision.** Adopt a 50,000 increments/s default position ceiling for HW-14. Negative position moves and the enable guard passed their bounded checks.
 
-**HW-14, fixed on the branch (`d3cd883`).** The owner chose the rate ceiling. `PositionLimits::maximumCommandRate` now defaults to 50,000, down from 200,000, so the speed ceiling is `min(2000, floor(3000000 / subdivision))` rpm: 2,000 up to subdivision 1,500 (the factory 1,000 is unaffected), 500 at 6,000, 58 at 51,200. The `settings` text, `speed` help, harness ceiling check and every document that stated 200,000 were updated. A dedicated report holds the whole study, the datasheet check and the evidence archive: `docs/reports/2026-11-04_stop_normal_rate_ceiling.md`. Automatic `stop fast` escalation was not added. Under the default ceiling the failing rates never reach the drive, and the console already lets an operator escalate a running `stop normal`. An automatic second motor write is a policy the caller did not ask for. Recount: the earlier "0 of 300 at or below 60,000/s" is 0 of 400 counting every sweep; 150 of them were in the exact band geometry.
+**HW-14, mitigated on the branch (`d3cd883`).** The owner chose the rate ceiling. `PositionLimits::maximumCommandRate` now defaults to 50,000, down from 200,000, so the speed ceiling is `min(2000, floor(3000000 / subdivision))` rpm: 2,000 up to subdivision 1,500 (the factory 1,000 is unaffected), 500 at 6,000, 58 at 51,200. The `settings` text, `speed` help, harness ceiling check and every document that stated 200,000 were updated. A dedicated report holds the whole study, the datasheet check and the evidence archive: `docs/reports/2026-11-04_stop_normal_rate_ceiling.md`. Automatic `stop fast` escalation was not added. Under the default ceiling the failing rates never reach the drive, and the console already lets an operator escalate a running `stop normal`. An automatic second motor write is a policy the caller did not ask for. Recount: the earlier "0 of 300 at or below 60,000/s" is 0 of 400 counting every sweep; 150 of them were in the exact band geometry.
 
-*Recheck on hardware* (image SHA-256 `56F4F0BF...FF27`): the old failing rates and the ceiling plus 1 rpm were refused at subdivisions 6000, 3200 and 51200, through both `move relative` and `moveby`. No FC06 or FC10 frame went out, and `settings` reported 500, 937 and 58 rpm. The failing stop geometry at the new ceiling gave 0 failures in 190 stops: subdivision 1500 at 2,000 rpm 0/40; 3200 at 937, 6000 at 500, 12800 at 234 and 51200 at 58 rpm, each 0/30 with 500 ms ramps; 6000 at 500 rpm with 200 ms ramps 0/30. The stops landed in the same delay windows as the failing runs, and 177 of 190 reached the target, so the band was exercised. Short regression on the same image: the extended mix (8 minutes, 118 cases) and the policy-ceiling mix that first found HW-14, at subdivision 6000 and now 500 rpm (10 minutes, 212 cases), no anomaly and no USB stall. Native 90/90 with spot checks of the tabulated ceilings; `verify.py --mode quick` passes. CI passed on `d3cd883` (run 41828082139).
+*Recheck on hardware* (image SHA-256 `56F4F0BF...FF27`): the old failing rates and the ceiling plus 1 rpm were refused at subdivisions 6000, 3200 and 51200, through both `move relative` and `moveby`. No FC06 or FC10 frame went out, and `settings` reported 500, 937 and 58 rpm. The failing stop geometry at the new ceiling gave 0 failures in 190 stops: subdivision 1500 at 2,000 rpm 0/40; 3200 at 937, 6000 at 500, 12800 at 234 and 51200 at 58 rpm, each 0/30 with 500 ms ramps; 6000 at 500 rpm with 200 ms ramps 0/30. Requested stop delays overlapped the failing windows. The [archived recheck](2026-11-04_stop_normal_rate_ceiling.md#recheck-at-the-new-ceiling-4-november) puts 177 of 190 reported deltas within ±1% of the requested displacement, including two exact matches. Short regression on the same image: the extended mix (8 minutes, 118 cases) and the policy-ceiling mix that first found HW-14, at subdivision 6000 and now 500 rpm (10 minutes, 212 cases), no anomaly and no USB stall. Native 90/90 with spot checks of the tabulated ceilings; `verify.py --mode quick` passes. CI passed on `d3cd883` (run 41828082139).
 
-Not covered, recorded in the report and backlog: velocity and homing have no rate ceiling and their high-rate stops are untested (R-16 proposes the ceiling for homing); an explicit caller limit above 50,000 owns the defect; the vendor has not been asked.
+That study did not test high-rate velocity or homing stops. Standalone 16b later added the 50,000/s application limit to both home rates (R-16).
 
-**HW-13 closed.** Negative position moves are enabled and verified (`2b7a2b2`, entry below). Negative velocity, stored segment targets and home offsets were never part of HW-13 and stay in the backlog.
+**HW-13.** Negative position moves were enabled and verified (`2b7a2b2`). Other signed fields needed separate trials, including [stored records](2026-12-10_wired_bench_21_signed_records.md).
 
-**HW-15 closed.** The 1 s enable window is in place and rechecked (`3f4b073`, `dea393f`, `ec5b564`). Its behavior and limits are now in `docs/console.md` next to the stop commands, in `docs/cli_contract.md` and in the changelog. The unmeasured cases (home and velocity starts, other drives, an enable to an enabled drive, an alarm clear with an alarm latched) are a backlog item.
+**HW-15.** The one-second position guard was rechecked (`3f4b073`, `dea393f`, `ec5b564`). [Per-address waits](2026-11-15_multi_drive_08_enable_wait_lifetime.md) replaced the one-slot implementation. [Stage 03](2026-12-21_ess_03.md) distinguishes enable, redundant enable, alarm clear, home and velocity evidence.
 
 | Finding | State | Where |
 | --- | --- | --- |
 | HW-11 finished home reported failed | Fixed, rechecked | `c53f6d3` |
 | HW-12 USB console output stall | Unresolved; diagnostic only, never fired again | `e36027c` |
 | HW-13 negative moves | Closed: enabled and verified | `98cc6d3`, `2b7a2b2` |
-| HW-14 late `stop normal` creep | Closed by the ceiling. The drive defect remains above 60,000/s | `d3cd883` |
+| HW-14 late `stop normal` creep | Default rates reduced. Failures observed from 66,667/s | `d3cd883` |
 | HW-15 start ignored after enable | Closed: 1 s window, limits documented | `3f4b073`, `dea393f`, `ec5b564` |
 | HW-01 persistent RUNNING | Open | |
 
@@ -52,7 +52,7 @@ Branch `overnight-stress-20261102` was merged into `main` on 4 November as `7d2a
 
 **Follow-up on 3 November (owner present), newest work first.**
 
-**HW-14 deeper: documented settings, conventional subdivisions, same failure.** Datasheet check: the function manual documents subdivision `0x0011` (printed p67) as a continuous range "400~51200", default 1000. It gives no list of allowed values and no granularity. Every other parameter was also inside its documented range: speed `0x0023` 0 to 3000 rpm (2,000 used), ramps `0x0021`/`0x0022` 0 to 2000 ms (500 and 200 used), start speed `0x0020` 30 (the default). The only figure that resembles a rate limit is the hardware manual's 200 kHz pulse frequency (p3) and the datasheet's "MAX. INPUT FREQUENCY 200KHZ". These describe the pulse input. Neither says whether internal serial positioning is good up to that rate. So no setting was undocumented. The one undocumented question is the internal command rate, and that is where it fails.
+**HW-14 deeper: documented settings, conventional subdivisions, same failure.** Datasheet check: the function manual documents subdivision `0x0011` (printed p67) as a continuous range "400~51200", default 1000. It gives no list of allowed values and no granularity. Every other parameter was also inside its documented range: speed `0x0023` 0 to 3000 rpm (2,000 used), ramps `0x0021`/`0x0022` 0 to 2000 ms (500 and 200 used), start speed `0x0020` 30 (the default). The only figure that resembles a rate limit is the hardware manual's 200 kHz pulse frequency (p3) and the datasheet's "MAX. INPUT FREQUENCY 200KHZ". Neither figure establishes a serial-positioning ceiling. The individual settings were within the listed ranges. Failed stops correlated with the calculated command rate, but the mechanism is unresolved.
 
 Matrix with conventional microstep values, 30 trials each, `stop normal` swept across the band where the braking ramp would end at the target:
 
@@ -69,13 +69,13 @@ Matrix with conventional microstep values, 30 trials each, `stop normal` swept a
 | 6000, 200 ms ramps | 2000 | 200,000 | 1 / 30 |
 | 1000, 200 ms ramps | 2000 | 33,333 | 0 / 30 |
 
-Rows 1 to 4 used the night's trajectory (10 turns, 500 ms ramps). Rows 5 to 8 scaled the target so the band falls 0.4 s into the ramp. It fails at the conventional binary and decimal values alike, and at subdivision 51200 already at 234 rpm, so shaft speed plays no part. A shorter 200 ms ramp still failed. The stuck state also creeps at a constant 52 to 56 increments/s at every subdivision (2000, 2400, 3000, 6000), not at a constant rpm. That places the fault in the drive's internal command generation, in increment units. Combined with the night: no failure at or below 60,000 increments/s (0 of 300 across 1000, 1500, 1600 and 600 rpm at 6000), and failures from 66,667 upward. The recommendation stands: a default ceiling of 50,000 increments/s, plus `stop fast` escalation after a failed `stop normal`. Evidence: `build/stress/25_hw14_matrix/`.
+Rows 1 to 4 used the night's trajectory (10 turns, 500 ms ramps). Rows 5 to 8 scaled the target so the band falls 0.4 s into the ramp. The failures include 234 rpm at subdivision 51200 and a shorter 200 ms ramp. Reported creep of 52 to 56 increments/s at subdivisions 2000, 2400, 3000 and 6000 suggests a rate dependence. The internal mechanism is unknown. The [complete study](2026-11-04_stop_normal_rate_ceiling.md) counted 0 failures in 400 trials at or below 60,000/s and failures from 66,667/s. Evidence in `build/stress/25_hw14_matrix/`.
 
-**HW-13, done on the branch (`2b7a2b2`): negative moves are enabled.** Bench verification first, after a position clear and an MCU reset so the RAM boot zero was exactly 0. Staged targets were two's complement (`FFFFFF9C` for -100, `FFFFFC18`, `FFFFF830`, `FFFE7960` for -100,000). Each moved backwards by the commanded amount, and feedback below zero read back the same way (`FFFFFF9C`, `FFFFF3E4`, ...). Covered: `moveby`, `moveto` to negative boot coordinates, advanced relative and absolute, and 100 turns at 2,000 rpm, 11/11 within 2 increments. Code: the standalone now states the profile's existing `negativeTwosComplementVerified` prerequisite. The old sign gate and the HW-13 refusal message are gone. The RAM boot zero reads feedback as signed 32-bit, so it survives crossing zero. Feedback beyond the documented +/-0x0FFFFFFF target range (p70) still gives no zero. Native regressions: two's-complement staging, and `moveto -300` from negative feedback. 90/90 pass, and `verify.py --mode quick` passes. Soak: 20 minutes, 305 cases, 46 of them negative, plus a boot zero taken at -2,793, no anomaly. Not changed: velocity (its own `negative` qualification fact), stored segment targets and home offsets (backlog).
+**HW-13, done on the branch (`2b7a2b2`): negative moves are enabled.** Bench verification first, after a position clear and an MCU reset so the RAM boot zero was exactly 0. Staged targets were two's complement (`FFFFFF9C` for -100, `FFFFFC18`, `FFFFF830`, `FFFE7960` for -100,000). The reported changes were negative and within two increments of the targets. Feedback below zero used the same encoding (`FFFFFF9C`, `FFFFF3E4`, ...). Covered: `moveby`, `moveto` to negative boot coordinates, advanced relative and absolute, and 100 turns at 2,000 rpm, 11/11 within 2 increments. Code: the standalone now states the profile's existing `negativeTwosComplementVerified` prerequisite. The old sign gate and the HW-13 refusal message are gone. The RAM boot zero reads feedback as signed 32-bit, so it survives crossing zero. Feedback beyond the documented +/-0x0FFFFFFF target range (p70) still gives no zero. Native regressions: two's-complement staging, and `moveto -300` from negative feedback. 90/90 pass, and `verify.py --mode quick` passes. Soak: 20 minutes, 305 cases, 46 of them negative, plus a boot zero taken at -2,793, no anomaly. Not changed: velocity (its own `negative` qualification fact), stored segment targets and home offsets (backlog).
 
 **HW-15, behavior and limits of the fix.** After an `enable` frame goes out, the application holds motion starts on that address for 1 s. A `moveby`/`moveto` waits out the second inside its 5 s preparation deadline. An advanced `move`, `velocity` or `home` answers `busy` without bus traffic. Stops, releases, alarm clears and reads are never held. Limits:
 - The 1 s is a margin over 0.6 s, measured on one drive (firmware `0x0029`) for position starts. Home and velocity starts after an enable are guarded but not measured.
-- There is one slot. On a shared bus, enabling a second drive within the second replaces the first drive's guard.
+- On this image, enabling a second drive within the second replaced the first drive's guard. Multi-drive 08 removed this limitation.
 - It knows only enables this firmware sent. An MCU reset inside the window, an enable by another master, and the state after a drive power-up are not covered.
 - Not measured: an enable sent to an already-enabled drive, and an alarm clear with a real alarm latched. An alarm clear on a healthy drive opens no window: 0 of 25 moves sent 0.06 to 0.48 s after it failed.
 
@@ -88,19 +88,19 @@ Rows 1 to 4 used the night's trajectory (10 turns, 500 ms ramps). Rows 5 to 8 sc
 | HW-11 finished home reported failed | Fixed and rechecked on hardware | `c53f6d3` |
 | HW-12 USB console output stall | Seen once, in the first 52 minutes. Not again in about 10 hours with the firmware counter, which never recorded even a 300 ms stall. **Unresolved** | Diagnostic `e36027c` |
 | HW-13 negative `moveby`: misleading message | Fixed and rechecked on hardware | `98cc6d3` |
-| HW-14 `stop normal` overshoot and endless creep at high command rates | Root cause established and reproduced 42 times. **Fix needs the owner's decision** (rate ceiling and/or `stop fast` escalation) | Evidence only |
+| HW-14 `stop normal` overshoot and continued creep | 42 deliberate reproductions in the night sweeps. Internal cause unknown. The 4 November decision above supersedes the proposal. | Evidence only |
 | HW-15 start ignored within about 0.6 s of enable | Fixed and rechecked on hardware: 0/65 against 10/25 and 15/15 before | `3f4b073`, `dea393f`, `ec5b564` |
 | HW-01 persistent RUNNING at 1,000 increments/s | No recurrence in about 3,400 interrupted moves. Still unexplained. HW-14 is a different stuck mode: position creeps, and `stop fast` clears it | Open |
 
-Branch `overnight-stress-20261102` has 13 commits on `3adf25f`. It merges cleanly with current `main`. CI passed on the final commit `ec5b564`. One intermediate commit, `3f4b073`, failed the IDF build on a joined line (`-Werror=misleading-indentation`), fixed in the next commit. Native suite 90/90. Ready to merge: the HW-11, HW-13 and HW-15 fixes and `scripts/bench_stress.py`. Owner's choice: the HW-12 diagnostic. Its `usb_stall` counters in `drv` cost nothing, but its one-packet nudge changes USB behavior once per stall and could hide the stall it is meant to measure. It never fired tonight. Not done tonight: the HW-14 fix, velocity (outside the unattended finite-position rule), negative target encoding, R-01 to R-18 and M-01 to M-12.
+At the end of the overnight run, `overnight-stress-20261102` had 13 commits on `3adf25f`. CI passed on `ec5b564`. An intermediate commit, `3f4b073`, failed the IDF build on a joined line (`-Werror=misleading-indentation`), fixed in the next commit. Native suite 90/90. The HW-12 diagnostic's packet nudge could mask a stall by changing USB behavior. It never fired during that run. See the 4 November merge and dispositions above.
 
-Ending state. COM13 runs the branch image `ec5b564` (`bench_s3_load_timer`, SHA-256 `4E095DBC...F53F`), not `main`. Drive: status `3`, alarm 0, position 85,413, subdivision 1000 (restored, the stored value). Left changed in drive RAM: auxiliary 7, homing `34/60/30/100` (power-on `24/120/60/100`), and motion-profile words from the last staged move. No save or factory restore was issued. Power-cycle the motor to return the stored values, then verify by reading.
+At the end of that run COM13 ran the branch image `ec5b564` (`bench_s3_load_timer`, SHA-256 `4E095DBC...F53F`), not `main`. Drive: status `3`, alarm 0, position 85,413, subdivision 1000 (restored, the stored value). Left changed in drive RAM: auxiliary 7, homing `34/60/30/100` (power-on `24/120/60/100`), and motion-profile words from the last staged move. No save or factory restore was issued. No reload was checked at this point.
 
-**HW-15, fixed on the branch (`3f4b073`, `dea393f`) and rechecked: a move started soon after `enable` is acknowledged and never runs.** Found by the final regression at 04:53. `moveby 3000` came about 0.4 s after a release/enable case. Staging and start were echoed and checked, the profile read back exactly as staged, and transport had 0 failures in 324 frames. Yet RUNNING was never reported, position never changed, and status dropped from `1` to `0` (not in position, not running, alarm 0) and stayed there until a `stop normal`. The console failed closed: the move ended `observation_limit`, uncertain, with an axis conflict.
+**HW-15, fixed on the branch (`3f4b073`, `dea393f`) and rechecked: an early start was acknowledged with no motion observed.** Found by the final regression at 04:53. `moveby 3000` came about 0.4 s after a release/enable case. Staging and start were echoed and checked, the profile read back exactly as staged, and transport had 0 failures in 324 frames. Yet RUNNING was never reported, position never changed, and status dropped from `1` to `0` (not in position, not running, alarm 0) and stayed there until a `stop normal`. The console failed closed: the move ended `observation_limit`, uncertain, with an axis conflict.
 
-*Reproduction.* After `motor-release` and `enable`, then `moveby 3000` after a varying gap: 10 of 25 failed, every one with the move sent within 0.40 s of the enable completing; all 15 at 0.41 s or later succeeded. Controls: the same gaps without release/enable, 0/15. With release/enable and 100/100 ms ramps instead of 1000/1000, 15/15 failed. At 300 rpm the same cutoff held (failures to 0.404 s, success from 0.408 s). On the wire, failed starts left 335 to 598 ms after the enable frame `0106002D001299CE`. Status sampled every 0.1 s after enable stayed `0` throughout, so no bit shows readiness. The enable action itself completes in about 80 ms.
+*Reproduction.* After `motor-release` and `enable`, then `moveby 3000` after a varying gap: 10 of 25 failed, every one with the move sent within 0.40 s of the enable completing; all 15 at 0.41 s or later succeeded. Controls: the same gaps without release/enable, 0/15. With release/enable and 100/100 ms ramps instead of 1000/1000, 15/15 failed. At 300 rpm the same cutoff held (failures to 0.404 s, success from 0.408 s). On the wire, failed starts left 335 to 598 ms after the enable frame `0106002D001299CE`. Status sampled every 0.1 s after enable stayed `0` throughout, so these samples showed no readiness transition. The enable action itself completes in about 80 ms.
 
-*Cause.* Firmware `0x0029` ignores a start (`0x0027=1`) sent within about 0.6 s of a motor enable (`0x002D=0x12`), while still echoing it. The function manual (p26, p71) gives no settling time. Its "Lock time" (`0x0107`, p78; 200 ms on this drive) is the delay before holding current after a stop, unrelated. Measured on one drive and firmware, for position starts. Home and velocity starts use the same register and are guarded too, but they were not measured.
+*Observation.* After release, firmware `0x0029` sometimes ignored a start (`0x0027=1`) sent within about 0.6 s of a motor enable (`0x002D=0x12`), while still echoing it. The function manual (p26, p71) gives no settling time. Its "Lock time" (`0x0107`, p78; 200 ms on this drive) is the delay before holding current after a stop, unrelated. Measured on one drive and firmware, for position starts. Home and velocity starts use the same register and are guarded too, but they were not measured.
 
 *Fix.* The application records when an enable leaves the wire and holds motion starts on that address for 1 s (`ENABLE_SETTLE_US`, margin over 0.6 s). The simple route waits, within its 5 s preparation deadline. Advanced position, velocity and home starts are refused before any write. Stops, releases and alarm clears are never held. Native regressions: the enable sets the window (`probe_app_test`), and a simple move waits, sends nothing, then completes (`simple_motion_app_test`, fails without the fix). 90/90 pass.
 
@@ -108,11 +108,11 @@ Ending state. COM13 runs the branch image `ec5b564` (`bench_s3_load_timer`, SHA-
 
 **HW-13 rechecked on hardware** (image `AE28BF6F...3AD5`, `98cc6d3`): the same three sequences now report "Negative native targets are refused until the drive's signed encoding is verified" (detail `UNRESOLVED_SIGN`), not transmitted, and the next positive `moveby` works.
 
-**HW-14, root cause established, policy decision for the owner: `stop normal` near the end of a fast move overshoots the target and leaves the drive creeping forever.** Found at 03:52 by the policy-ceiling soak (subdivision 6000, 16 minutes, 271 cases), then reproduced 42 more times on purpose.
+**HW-14.** At 03:52, a late `stop normal` left the drive reporting continued creep after overshoot. The policy-ceiling soak (subdivision 6000, 16 minutes, 271 cases) found it, then the night sweeps reproduced it 42 times.
 
-*What happens.* A `stop normal` (FC06 `0x0027=0x0100`) is acknowledged while the move is still accelerating, at the moment where the deceleration ramp would end slightly beyond the target. The drive then runs about 1.1 turns past the target and never stops: status `6` (RUNNING, HOMED), speed word 0, alarm 0, position rising about 0.5 rpm without limit. In the first case it was 6,832 increments past the target 4 s after the stop and still moving 100 s later. The console reported it correctly: stop `observation_limit`, not observed, motion unresolved. One `stop fast` (`0x0200`) stopped every occurrence at once (status `2`, position frozen, alarm 0), and the next moves on the same power-up landed exactly, so unlike HW-01 there was no lasting degradation.
+*What happens.* A `stop normal` (FC06 `0x0027=0x0100`) is acknowledged while the move is still accelerating, at the moment where the deceleration ramp would end slightly beyond the target. The drive then runs about 1.1 turns past the target and continues reporting status `6` (RUNNING, HOMED), speed word 0, alarm 0, position rising at about 0.5 rpm during observation. In the first case it was 6,832 increments past the target 4 s after the stop and still moving 100 s later. The console reported it correctly: stop `observation_limit`, not observed, motion unresolved. One `stop fast` (`0x0200`) settled each observed occurrence (status `2`, position frozen, alarm 0), and the next moves on the same power-up landed exactly, so unlike HW-01 there was no lasting degradation.
 
-*Reproduction, all with the failing trajectory:* 10 turns at 2,000 rpm, drive ramps 500/500 ms, `stop normal` sent 0.355 to 0.400 s after the move. Shaft motion is identical at every subdivision; only the command-increment rate changes.
+*Reproduction, all with the failing trajectory:* 10 turns at 2,000 rpm, drive ramps 500/500 ms, `stop normal` sent 0.355 to 0.400 s after the move. The requested trajectory is the same at each subdivision. The nominal command rate changes.
 
 | Subdivision | Rate (increments/s) | Failed stops |
 | --- | ---: | ---: |
@@ -125,11 +125,9 @@ Ending state. COM13 runs the branch image `ec5b564` (`bench_s3_load_timer`, SHA-
 
 Every failure on this trajectory falls in a band about 15 ms wide. On the wire, the stop frame `0106002701003851` left 371.6 to 386.6 ms after the start frame `010600270001F801`, most of them 372 to 380 ms, each with an exact echo. Outside the band the move ends on target or, for earlier stops, short of it. At subdivision 6000 the same band also failed at 1,500 rpm (11/40) and 1,000 rpm (4/40), and not at 600 rpm (0/80, 60,000 increments/s, different geometry). `stop fast` in the band: 0/40 failures.
 
-*Cause.* A defect in the drive firmware (word `0x0029`) in how `stop normal` deceleration is planned when it overruns the remaining distance at a high command rate. The cause is the command-increment rate, not shaft speed and not one subdivision: the same trajectory fails at subdivisions 2000, 2400, 3000 and 6000 and never at 1000 or 1500. Not established: the internal mechanism, other ramp lengths, and whether HW-01 is related (HW-01 was 1,000 increments/s with an interrupt, and `stop fast` did not clear it).
+*Interpretation.* The same requested trajectory failed at subdivisions 2000, 2400, 3000 and 6000 and passed at 1000 and 1500. The then-default 200,000 increments/s admitted failing rates. The trials establish a repeatable failure under these conditions. They do not establish how the drive plans its deceleration or whether HW-01 is related. HW-01 occurred at 1,000 increments/s with an interrupt and persisted after `stop fast`.
 
-*Consequence.* The library's default ceiling of 200,000 increments/s (`Position.h:19`) admits rates where a routine `stop normal` can leave the shaft moving with no end. The application path behaves correctly (fails closed, reports the stop as not observed), but the motor keeps moving until someone sends `stop fast`.
-
-*Fix: not applied, because it changes a default the owner set on 7 October.* Recommended, simplest and safest: lower `PositionLimits::maximumCommandRate` to 50,000 increments/s, the highest rate with no failure here (0/90). This keeps 2,000 rpm up to subdivision 1500, 1,000 rpm at 3000, 500 at 6000, and 58 at 51200. It touches the constant, the `settings` text and about 15 documents. Second, independent of the ceiling: after a `stop normal` that ends `observation_limit` with RUNNING still set, the application should send `stop fast`. The console allows that today, but only by hand. Both need the owner's decision. Recheck after either: rerun the subdivision 6000 band (`build/stress/repro_stop.py`, expected: refused before any write at the new ceiling) and the subdivision 1500 band (expected: 0 failures).
+The owner adopted the proposed 50,000 increments/s default on 4 November. Automatic fast-stop escalation was left out. See the recheck above.
 
 Evidence on the branch worktree: `build/stress/18_limit_6000/` (first occurrence, incident rings), `build/stress/20_hw14/` (each sweep's `trials.jsonl`, with the raw wire traffic of every failed trial).
 
@@ -137,9 +135,9 @@ Also fixed in the harness (`scripts/bench_stress.py`): `release_all` kept every 
 
 **Segment 5, 00:31-03:31, clean: 2,184 cases, 11.3 M increments, no anomaly.** Adds the ordinary operator route with `debug decoded`: 287 `moveby` with speed 60 to 600 rpm and every ramp pair from 100 to 2,000 ms; 46 boot-zero sessions (MCU reset, then three `moveto` relative to the RAM boot zero, ending at 0, all within tolerance); 57 position clears, each reading exactly 0; plus 425 interrupted moves left to finish, 199 at 600 to 2,000 rpm, 213 fast plain, 199 interrupt then stop, 185 stop while moving, 142 homes, 51 release/enable, 23 MCU resets. Firmware counters, sampled every 100 cases (24 samples): `usb_stall.count` 0 throughout, `output_blocked` 0, `input_dropped` 0, 5 short USB writes under decoded output (handled), owner stack minimum 1,124 bytes free, internal heap minimum 342,212 bytes. The stack margin is the smallest resource figure seen tonight; nothing else is close to a limit.
 
-HW-13 fix on the branch (`98cc6d3`): the simple route now names the unresolved sign before admission (status detail `UNRESOLVED_SIGN`) and says that `moveto` a lower target moves back. Native regression added (it fails without the fix), 90/90 pass. Hardware recheck is pending until the current soak ends.
+HW-13 fix on the branch (`98cc6d3`): the simple route now names the unresolved sign before admission (status detail `UNRESOLVED_SIGN`) and says that `moveto` a lower target moves back. Native regression added (it fails without the fix), 90/90 pass. The subsequent hardware recheck is above.
 
-**HW-13, open, low: a negative `moveby` is refused with a misleading message.** `moveby -100` always fails before any write, `execution` `not_transmitted`, saying "check enable, inputs, limits, starting speed and position units", none of which is the reason. The real reason is a deliberate gate at `MotionReadinessApp.h:59`: relative moves must be positive until the signed target encoding is resolved (`docs/backlog.md:94`). The refusal itself is correct and fails closed; the message and the `help moveby` text should state the gate. Reverse motion is available with `moveto` to a lower target, which worked. Not changed tonight: this is not a failure, and resolving the negative encoding is its own qualification.
+**HW-13, initial finding before `98cc6d3`.** On this build `moveby -100` failed before any write, `execution` `not_transmitted`, saying "check enable, inputs, limits, starting speed and position units". The reason was a gate at `MotionReadinessApp.h:59` pending signed encoding evidence. Reverse motion with `moveto` to a lower target worked. The later `2b7a2b2` trial above superseded this restriction.
 
 **Segment 4, 21:23-00:23, clean: 2,520 cases, 16.9 M increments, no anomaly.** Wider mix with `debug raw`: 643 interrupted moves left to finish, 309 interrupted at 600 to 2,000 rpm (up to 33,333 increments/s, within the limit), 279 fast plain moves up to 30,000 increments, 273 stop while moving, 250 repeated-interrupt attempts, 227 interrupt then stop, 229 plain, 212 homes, 78 release/enable, 20 MCU resets (70% during a move; the drive finished every move on its own, delta exactly 3,000 within tolerance). No HW-01 and no USB stall visible to the host. Limits on this evidence: the firmware `usb_stall` counter restarts at each MCU reset, so its 0 at the end covers only the time after the last reset, not the whole segment. Owner stack minimum was 1,156 bytes free, also since the last reset.
 
@@ -162,15 +160,15 @@ Facts from this segment: a second `position interrupt` is refused with `already_
 | HW-01 | **Persistent RUNNING at low rate.** After an interrupted relative 3,000 at 60 rpm (1,000 increments/s, 0.5% of the limit), status stayed `4` at speed 0, position frozen, alarm 0. `stop normal` and `stop fast` were acknowledged and did not clear it. Seen once in four runs of an interrupted move left to finish | **Open, cause unknown** |
 | HW-02 | **The stuck state is in the drive.** A controller reset did not change it. Release then enable cleared the flag | Established |
 | HW-03 | **Release and enable do not fully recover it.** Afterward relative 3,000 stopped after exactly 112 increments on two runs, missed one reply about 1.6 s in, then alarm 5 (out of tolerance). Relative 500 moved 603 and stuck again. Only a motor power cycle restored normal behavior | Established for this occurrence |
-| HW-04 | Release and enable are harmless on a healthy drive: 500 and 3000 landed exactly afterward | Established |
-| HW-05 | **Position interrupt restarts the stored relative move** from the current position. Interrupted relative 3,000 moved 4,935, 4,445, 4,876, 4,751 | Established for this case; evidence for N05 |
+| HW-04 | After release and enable on a healthy drive, 500 and 3000 landed exactly | Observed on this fixture |
+| HW-05 | Interrupted relative 3,000 reported changes of 4,935, 4,445, 4,876 and 4,751 | Consistent with a stored retrigger. N05 origin and completion attribution remain open |
 | HW-06 | **Homing 35, 34, 33 work.** Status ends `3`, position reads exactly 0. On 33 and 34 HOMED falls and RUNNING is reported. Answers H-02 for these methods | Established |
-| HW-07 | Stop during a method 34 search works: stopped, status `1`, not homed, no reference published. Frame on the wire within about 60 ms | Established |
+| HW-07 | Stop during a method 34 search works: stopped, status `1`, not homed, no reference published. Frame logged within about 60 ms on the host | Established |
 | HW-08 | `alarm-clear` clears alarm 5 over serial, although hardware manual p12 lists re-power | Established |
 | HW-09 | Stored parameter reads after power-on: homing ramp and velocity ramps read 100, supporting the manual's parenthesized "(100ms)"; search speed 120 does not follow the same reading | Observation |
-| HW-10 | The drive has no software restart: `0x002D` lists release, enable, alarm clear, position clear, factory restore and save (function manual p71). Nothing on the board switches motor power | Established; limits autonomous recovery |
+| HW-10 | No software restart is documented in the reviewed command table. `0x002D` lists release, enable, alarm clear, position clear, factory restore and save (function manual p71). Nothing on the board switches motor power | Established; limits autonomous recovery |
 
-Open code findings from that run:
+Code findings at the time of this run, later reviewed in the [R-16 to R-18 dispositions](2026-11-15_standalone_audit_revalidation.md#re-audit-findings).
 
 | ID | Sev | Finding |
 | --- | --- | --- |
@@ -178,7 +176,7 @@ Open code findings from that run:
 | R-17 | Medium | With the drive stuck, the failed stop leaves motion unresolved, so `motor-release`, `enable` and `alarm-clear` return `axis_conflict`. Only a controller reset gets past it |
 | R-18 | Low | A correlated JSON session fills retained results, refusing `read state` with `results_full` until released |
 
-Also open from the re-audit: R-01 and R-02 and the rest of R-03 to R-15 below, none exercised by this run.
+This run did not exercise R-01 through R-15.
 
 ## Status (2 November 2026)
 
@@ -226,7 +224,7 @@ No finding was rejected outright. Corrections are applied in place above and bel
 
 Two statements of this audit were wrong and are corrected: stage 08's "encoder quantization is a weak explanation", and the "only known printed errors" list.
 
-### New findings (open, unfixed)
+### Findings at `513251d`
 
 | ID | Sev | Location | Problem | Fix | Evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -237,7 +235,7 @@ Two statements of this audit were wrong and are corrected: stage 08's "encoder q
 | R-05 | Low | Stop observation | A UART fault after a stop's ACK leaves it pending to its full deadline (3.003 s), where it used to be 0.5 s | End observation on an interlocked bus | REPORTED, run by reviewer |
 | R-06 | Low | `scripts/bench_probe.py:2331` | Raises on a third unreleased stop that firmware has accepted, so its terminal report goes uncollected | Align the harness quota with overwriting | REPORTED, read only |
 | R-07 | Low | Console | A monitor-on advanced move replies generic `invalid` for a fixable condition | Return `busy` or a named reason | RUN by reviewer |
-| R-08 | Low | `motion-profile restore` | A stored target above the bound parses but cannot be restored: FAILED, no TX. If a drive ever holds such a value, that also disproves the bound | Report a specific reason | Read; fails closed |
+| R-08 | Low | `motion-profile restore` | A stored target above the bound parses but cannot be restored: FAILED, no TX. Readability alone does not establish a valid motion target | Report a specific reason | Read; fails closed |
 | R-09 | Low | `ProbeApp.cpp:3228` | Position-clear qualification is a bare flag, not bound to a target or generation. It survives `recover`; home and velocity are generation-bound. State checks still apply | Bind it like the others | READ |
 | R-10 | Low | `Communication.cpp` (K-09) | A rejected write followed by `readback == previous` sets `uncertain=1`; `communication_test.cpp` pins this | Limit the K-09 change to contradictions | RUN by reviewer |
 | R-11 | Low | `Homing.cpp:72`, `:89`, `:91`, `docs/ess_homing.md` | "Contradicts the path" and "interrupt whichever method is running" state fail-closed choices as facts. No direction awareness: method 1 parked on the positive limit moves away yet is rejected | Reword as "undocumented start, fail closed" | READ by reviewer |
@@ -246,17 +244,17 @@ Two statements of this audit were wrong and are corrected: stage 08's "encoder q
 | R-14 | Low | `serviceOutput` | Now nests up to the 3 retained stop replies; stack not measured | Check `memory` on the first bench run | REPORTED |
 | R-15 | Low | D1-D5 | Recorded in this audit and the execution contract, not in `AGENTS.md`, which an agent reads first | Owner's choice | READ |
 
-## Bottom line
+## Conclusions at `363255a`
 
-- Nothing found should corrupt a finite position move. Registers, frames, command
-  words and all 35 homing descriptors match the manual.
-- The urgent `stop` is the main defect. In several reachable states it is refused or
-  silently expires without reaching the wire. These paths mostly predate the ESS
-  software work, so a passing earlier bench run does not exonerate them.
-- Homing is software-complete but unreachable on the flashed image. Once reachable,
-  its supervision budget (about 2 s) and its input check will fail normal runs.
-- The promptset's evidence claims are mostly accurate. Its problems are stale state,
-  missing owners, undefined gates, and one wrongly framed vendor question (stage 04).
+- The reviewed frames and command words agreed with the checked examples
+  except for the printed discrepancies recorded below. Endpoint mismatch
+  handling and the homing caption conflicts needed separate review.
+- The stop reproducers showed refused or expired stops. The [15/16 audit](2026-11-15_standalone_15_16_audit.md)
+  covers the corrected software and its regression limits.
+- On the original image, homing lacked an install route for qualification.
+  Reproducers also exposed a short observation budget and input refusals.
+  The [first regression](2026-11-02_standalone_14_bench_regression.md)
+  later exercised methods 33, 34 and 35.
 
 [The ESS final audit](2026-11-02_ess_final_audit.md) says no confirmed in-scope runtime
 defect was found. The compiled reproducers below contradict that for the stop and
@@ -758,7 +756,7 @@ from ctags and a normalized-line detector; line deltas are estimates. All REPORT
 No action: `METHODS` is properly table-driven, `advanceMove`/`advanceHome`/`Runner::poll` are long but linear, `ProbeApp` has no clean file seam, installed public functions without in-repo callers
 stay, and `-Wall -Wextra -Wunused` is clean on `src/`. Evidence ZIPs stay in place. A size rule for new evidence needs its own contract text, because the execution contract today requires `<same>_evidence.zip` and no release just to close a prompt.
 
-## Verified correct: do not re-audit
+## Additional checks at the audit baseline
 
 - Ledger: all 77 descriptors, 3 indexed groups and enums against p68-79 (address, width, access, signedness, default, range, gaps). `generate_ess_registers.py --check` passes. REPORTED.
 - Frames: FC03/06/10 layouts and all p7-26 example frames with an independent CRC. Printed errors: p8 figure `B9 56` (prose `FD 12` is right), p11 `61 C1`, p11 `01 06 FF 00 0B 58 0B` (7 bytes, not a valid FC06), p16 request, and p10's deliberate `85 C1`, whose printed reply contradicts its "does not return any data" prose. Re-checked: 45 frames on p6-27.

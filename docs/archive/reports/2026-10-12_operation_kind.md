@@ -60,12 +60,12 @@ large reset temporary was introduced.
 Current FieldCore source was inspected read-only at
 `c591ecddcd28ad3965c89a60b37279aa7f9e9940`: `DeviceMeasurement.h`,
 `Rs485DeviceBinding.h`, `Rs485OwnerTransaction.h`, `Rs485Task.cpp` and the SHZK
-module's request/result/cancellation paths. FieldCore retains measurement
+module's request/result/cancellation paths. That revision used measurement
 requests and float results, eight-byte TX storage, 8N1-only validation and
 TX-prefix stripping that would remove an FC06 acknowledgement. Its result
 consumption frees reservations; this application's lookup is non-consuming
 and release is explicit. Typed motor results, urgent-stop capacity and retained
-physical uncertainty remain deliberate standalone differences. No FieldCore
+physical uncertainty distinguished this standalone path at the time. No FieldCore
 framework types, sensor retry policy or source edits were imported.
 
 ## Acceptance coverage

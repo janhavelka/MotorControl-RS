@@ -2,8 +2,8 @@
 
 Stage08 is SOFTWARE COMPLETE on synchronized `main`, starting at `4234c6b` and
 delivered in `77f98863a3c6e6c49df0418526cc6589ca43b6dd`. Final verification and
-exact-commit CI passed. Methods33/34/35 remain the only executable methods;27 switch
-methods await stages09-12 and N08 stays PARTIAL. Physical checks are NOT RUN.
+exact-commit CI passed. This stage covered methods 33/34/35 only.
+Physical checks were NOT RUN.
 
 ## Delivered contract
 
@@ -108,6 +108,6 @@ input and uses local document/reference/inventory checks under repository policy
 Serial enumeration found COM11,12,15 with other USB identities; recorded COM13 /
 `3C:0F:02:CD:6B:98` is absent. No alternate board was flashed or used. Physical
 homing, input edges, internal Z, shaft behavior and short bench regression are
-NOT RUN. There are no supplied physical fixture facts in ordinary firmware.
-Next implementation is stage09 (methods1/2/17), using this shared lifecycle;
-method18, negative/collision methods and nonzero offset retain their guards.
+NOT RUN. [Stage 09](2026-10-31_ess_limit_homing.md) extended this lifecycle
+to methods 1, 2 and 17. The subsequent [HW-11 fix](2026-11-02_standalone_promptset_audit.md)
+removed the extra ARRIVED requirement.

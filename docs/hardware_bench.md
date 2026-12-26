@@ -402,10 +402,10 @@ built, not flashed (comment-only difference). Ending state:
   setting changed.
 - **Relay wear:** none added (no bench output commanded in prompt 18; 20
   `mosfet1` pulses in the A1 regression).
-- **Measured on drive 4 (`0x0029`, wired bench 18):** serial velocity kept
-  running through 10.7, 30.7 and 60.7 s of bus silence after controller resets
-  (no watchdog within 60 s); finite moves finished alone through an RTS reset
-  and a reflash; with stop (5) on X0-X3 no strapping-pin pulse stopped a move.
+- **Drive 4 (`0x0029`, wired bench 18).** The first reads after 10.7,
+  30.7 and 60.7 s of silence showed RUNNING at 120 rpm. No automatic
+  stop was observed. Finite moves finished across an RTS reset and a
+  reflash. With stop (5) on X0-X3 no input stop was observed.
 
 On 19 November [wired bench 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md)
 flashed Arduino `bench_s3_load_timer` image T

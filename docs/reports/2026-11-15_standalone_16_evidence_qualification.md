@@ -142,15 +142,9 @@ also passed independent review and final Clang CI. Completed instructions are
 Final report/navigation changes are documentation only; local consistency
 checks apply without another remote verification campaign.
 
-Hardware qualification is NOT RUN. Source scales, method 18,
-negative methods, nonzero offsets, physical switches, drive faults and electrical
-timing retain their existing owners.
-
-Next software work is [standalone 02](../archive/prompts/standalone/02_profile_staging.md)
-candidate/archive import. [Standalone 14](../archive/prompts/standalone/14_bench_regression.md)
-owns the short regression on the new image: fresh configuration/state, clear
-qualification lifecycle, low-rate 35 then 33/34 with supplied facts, explicit
-stop/restoration and retained raw evidence. Do not use a simulated ambiguous echo
-as physical source qualification. Switch methods still need their actual fixture.
-Optional [17 cleanup](../archive/prompts/standalone/17_application_cleanup.md) can follow
-the frozen contracts without changing evidence or admission rules.
+This software review ran no physical tests. [Stage 14](2026-11-16_hil_regression.md)
+later exercised clear qualification and methods 35, 33 and 34.
+[Standalone 05](2026-12-01_standalone_05_homing.md) records the method 18
+and offset work. A simulated ambiguous echo does not qualify a physical
+source. Collision methods, loaded switch behavior and electrical timing
+remain separate limits.

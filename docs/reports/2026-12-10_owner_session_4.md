@@ -83,8 +83,8 @@ harness check correctly refuses a board source without a board value. A local
 because a controller reset would have lost the node record that D2 needs.
 Fixed after the session: a finish that moves the drive to another address now
 starts it from that address's board entry, or UNKNOWN without one, as `useaddr`
-does (native regression `addressChangeRestartsWiring`). The image on the bench
-(T) does not have the fix yet.
+does (native regression `addressChangeRestartsWiring`). The tested image T predated that fix. The regression checks the
+address change in software. It adds no later live D1 trial.
 
 ## D2: drive 2 back to address 2
 
@@ -92,8 +92,8 @@ With the power off, the owner set SW3 ON again, then switched the power on.
 Run `d2a`:
 
 - drives 1, 2 and 4 answered on the first probe; address 20 was silent 3/3;
-- drive 2's gate equalled S1 except custom node 20, so the DIP address wins
-  while any address switch is ON;
+- drive 2's gate equalled S1 except custom node 20, so DIP 2 took precedence over stored address 20
+  with SW3 ON;
 - `persistence node restore 0 61 dip-observed` wrote `0x0013` = 0
   (previous 20, readback 0), then saved (verified, finished);
 - drive 2's table equalled S1.
@@ -119,11 +119,11 @@ Each stopped on its first transport fault with the documented host interlock
 | 115200 8O1 | address 6 | `RX_ERROR` | 0 | 1 |
 | 115200 8N2 | address 1 | `RX_ERROR` | 0 | 1 |
 
-- **8N2:** expected. An 8N1 drive reads an 8N2 request (the extra stop bit
-  is idle time) and answers in 8N1, which a host at 8N2 sees as a line error.
-- **38400:** the byte `E2` 497 µs after the request to address 2 matches the
-  7 December finding, where drives at 115200 transmit when a 38400 frame
-  passes. The two bytes about 64.5 ms after the request to address 1 (the
+- **8N2:** an 8N1 response to a request with an extra stop bit could
+  give the 8N2 receiver a line error. No response format was captured.
+- **38400:** the byte `E2` 497 µs after the request to address 2 matches
+  [7 December](2026-12-07_bus_faults.md). Its sender was not identified.
+  The two bytes about 64.5 ms after the request to address 1 (the
   same in two runs) are not explained.
 - **8E1 and 8O1:** the line errors after address 6 are not explained.
 

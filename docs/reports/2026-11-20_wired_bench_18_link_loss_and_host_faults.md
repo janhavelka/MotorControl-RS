@@ -7,15 +7,15 @@ failing-first native tests: a velocity run's stop budget had no recovery
 allowance (a direct stop could expire unsent after a late failed poll), and an
 explicit `recover` cancelled a moving velocity run so that it ended with no
 stop. The same-context delayed-reply boundary has a native test. On drive 4
-(`0x4EEA`/`0x0029`) serial velocity kept running through 10.7, 30.7 and 60.7 s
-of bus silence after controller resets (no drive-side watchdog within 60 s);
-finite moves finished alone through an RTS reset and a full reflash; no
+(`0x4EEA`/`0x0029`) the first reads after 10.7, 30.7 and 60.7 s
+of silence showed RUNNING and 120 rpm. No watchdog stop was observed.
+Finite moves finished alone through an RTS reset and a full reflash; no
 strapping-pin pulse stopped a move with stop (5) on X0-X3; a paused reader,
-a killed harness and 10,000 saturating console lines left every result intact
-(5 lines of 10,000 lost uncounted during a move). A 4-hour extended stress run
+a killed harness and saturating console traffic preserved the observed
+move results. Five of 10,000 lines had no reply or discard count during a move. A 4-hour extended stress run
 over drives 1, 2 and 4 with `debug raw` (3155 cases) found no USB stall: HW-12
-NOT REPRODUCED and still open. L1-L4 and U1 need the owner and are deferred.
-The lead owns Git and CI.
+NOT REPRODUCED and still open. L1-L4 and U1 were deferred here. [7 December](2026-12-07_bus_faults.md#link-loss-pulls-wired-bench-18)
+records L2, L4 and U1. Single-drive breaks remained untested.
 
 ## Objective and scope
 
@@ -58,7 +58,7 @@ reflash; nothing was saved and no communication setting was written.
 
 | Claim | Source | Status |
 | --- | --- | --- |
-| No ESS register or page documents a communication timeout, watchdog or heartbeat | Function manual (ledger notes on `0x001D`, `0x0027`, `0x0107`), hardware manual | documented absence; **measured**: none acted within 60.7 s on drive 4 (W1) |
+| No ESS register or page documents a communication timeout, watchdog or heartbeat | Function manual (ledger notes on `0x001D`, `0x0027`, `0x0107`), hardware manual | No documented guarantee. W1 first read after 60.7 s on drive 4 still showed RUNNING |
 | Controller resets during short moves leave the drive to finish them | 2 November and later stress runs | **measured** again: +10000 completed through a reset 3.2 s in (W2) |
 | Opening the port with default DTR/RTS reset the board once | 17 / standalone 11 | the harness opens with DTR/RTS low; only the deliberate reset raises RTS |
 | The board stays powered without USB | — | not tested (U1 deferred) |
@@ -143,7 +143,7 @@ Drive 4 unless stated; drives 1 and 2 idle, read before and after; subdivision
 | RV | `rv` | sent / drive-reported | PASS / PASS | 60 rpm 1000 ms normal: `recover` 0.4 s in replied `busy`, binding generation 13 before and after; the run ended observed with its own stop acknowledged and observed (sent re-evaluated offline: the run's own polls advance the frame counter) | the run's timed stop |
 | H1 | `h1` | drive-reported / controller-timestamped | PASS / PASS | +15000 at 60 rpm, `debug raw`, no host read for 10 s: terminal intact, +15001; `output_short_writes` 0 -> 7944, `usb_stall` count 1, longest 7.87 s, nudges 0, `output_blocked` 0, `input_dropped` 0 | the move's end (15 s) |
 | H2 | `h2` | drive-reported / sent | PASS / PASS | 120 rpm 5000 ms normal (cell) started by a child process killed 1.54 s later; after reconnect the retained result: run observed, stop acknowledged and observed, `needs_stop` false; standstill | the controller's own end stop (5 s) |
-| W1 | `w1` | drive-reported | PASS | Soft limits +-150000 bound after `home 35 120 60 100`; 120 rpm (baseline JOG words, cell); RTS reset 0.3 s in; first motor traffic 10.71, 30.72 and 60.73 s after the reset: RUNNING (motion 6), speed 120, travel 22055, 62024 and 121985 increments, alarm 0; stop fast observed each time. **No drive-side watchdog stopped serial velocity within 60.7 s of silence** (drive 4, this firmware) | the rebooted controller's stop fast after 10.7/30.7/60.7 s at 2000 increments/s; drive-side end: soft limit at +150000 (75 s) |
+| W1 | `w1` | drive-reported | PASS | Soft limits +-150000 bound after `home 35 120 60 100`; 120 rpm (baseline JOG words, cell); RTS reset 0.3 s in; first motor traffic 10.71, 30.72 and 60.73 s after the reset: RUNNING (motion 6), speed 120, travel 22055, 62024 and 121985 increments, alarm 0; stop fast observed each time. No stop observed on return. The reads do not trace the full silent interval or establish the absence of a watchdog | the rebooted controller's stop fast after 10.7/30.7/60.7 s at 2000 increments/s; drive-side end: soft limit at +150000 (75 s) |
 | W2 | `w2` | drive-reported | PASS | +10000 at 60 rpm, RTS reset 3.2 s in; first read 3.6 s after the reset RUNNING; final +10001, alarm 0 | the move's end |
 | W3 | `w3` | sent / drive-reported | PASS / PASS | Interlock passed; RTS reset; first request a move: refused `unavailable`, frame count 0 -> 0; `stop fast 4` admitted without a probe, acknowledged and observed (frames 0 -> 2: the stop and its read); standstill | none (stopped) |
 | G1 | `g1` | drive-reported | PASS (no pulse detected) | X0-X3 = 5; +12000 at 60 rpm; RTS reset 0.3 s in; RUNNING at the first read 3.6 s later; completed +12001, alarm 0, I/O words `[0,5,5,5,5,...]` (RAM marker intact) | the move's end (12 s) |
@@ -228,12 +228,12 @@ was opened.
 
 ## Deferred to the owner (D15)
 
-L1 (drive 4's RS485 plug pulled 10 s during velocity), L2 (the trunk at the
-controller, 10 s, velocity), L3 (drive 4's plug 5 s during a long move), L4
-(trunk 5 s during a group move on 1, 2, 4) and U1 (USB unplugged 10 s during
-motion, board on the 24 V supply), each with the owner present; `bench_link.py
---case L1..L4|U1` records them refused before traffic until then. Listening to
-the relays during G2 and an oscilloscope on GPIO3/45/46 at reset are optional.
+[The December pulls](2026-12-07_bus_faults.md#link-loss-pulls-wired-bench-18)
+supersede the L2, L4 and U1 deferrals. L2b kept sent PASS and
+drive-reported FAIL with a harness bracket defect. L4 members finished
+independently. U1 retained a harness FAIL despite observed completion.
+L1, L3 and wired bench 16 F4 still lacked a drive-only RS485 disconnect
+with power maintained.
 
 ## Checks
 
@@ -277,7 +277,7 @@ promptset README (status row 18, deferred row).
 
 ## Blockers and next work
 
-- L1-L4 and U1 with the owner (deferred row).
+- L1 and L3 remain outside the controller-side pull evidence.
 - W1 on drives 1 and 2 and windows beyond 60 s, if a consumer needs them.
 - Q13: an RX ring overflow count needs a driver change outside this prompt.
 - HW-12: keep the stall watcher and the capture path; the next long run is prompt 20's soak.

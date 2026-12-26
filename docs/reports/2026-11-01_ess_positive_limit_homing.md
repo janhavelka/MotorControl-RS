@@ -2,9 +2,9 @@
 
 Stage11 implements N08 methods 7,8,9,10,23,24,25,26 through the existing bounded
 homing core, public qualification/application API and ordinary console route.
-N08 remains PARTIAL: 22 methods are implemented, eight negative-limit-assisted
-methods are unimplemented and five methods remain unresolved. Physical
-qualification is NOT RUN for each newly implemented method.
+This brought the total to 22 implemented methods. [Stage 12](2026-11-01_ess_negative_limit_homing.md)
+subsequently added the eight negative-limit-assisted methods. Stage 11 ran
+no physical trials.
 
 ## Original source and contract
 
@@ -59,8 +59,8 @@ Logical samples are already polarity adjusted and are not inverted again.
 The drive executes after one staging write and one trigger. The host retains
 raw checked observations separately from supplied qualification. Constant
 samples can miss every transition and do not independently prove a stuck switch
-or a physical reversal. Fresh post-trigger RUNNING and HOMED-low, then stopped
-HOMED/ARRIVED and checked final zero remain necessary. Missing status evidence
+or a physical reversal. This build required fresh RUNNING and HOMED-low, then
+stopped HOMED/ARRIVED and checked zero. HW-11 later dropped ARRIVED. Missing status evidence
 fails within the unchanged poll/deadline bounds. Completion does not prove
 every edge, physical direction, limit reversal or internal Z. Uncertain writes
 retain possible effects and never replay or roll back.

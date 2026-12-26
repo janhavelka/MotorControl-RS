@@ -3,8 +3,9 @@
 Date: 29 October 2026. Scope: N01, N02, N04, N05, N07 and N08.
 Stage 01 settles planned contracts only. No public declaration, implementation,
 operation-ledger entry, support flag, firmware image or hardware setting changed.
-Stages 02-15 remain NOT STARTED. The next executable implementation is
-[02, velocity parameter reads](2026-10-29_ess_velocity_reads.md).
+The table below describes the pre-implementation baseline. Stages 02–15
+subsequently delivered the [bounded software subset](2026-11-02_ess_final_audit.md).
+See the [current inventory](../ess_api_cli_coverage.md) for remaining gaps.
 
 ## Revision and source evidence
 
@@ -34,12 +35,12 @@ material; the shared function manual's other families supply no ESS permissions.
 
 ## Reproduced gaps and implementation destinations
 
-The operation checker still reports nine named gaps, 221 records, 49 operations,
+The operation checker then reported nine named gaps, 221 records, 49 operations,
 135 named choices and 136 classified public functions. These six selected gap
 IDs and their historical owner fields remain unchanged. The other three gaps
 and 18 guarded paired setters remain outside this stage.
 
-| Finding | Current source/caller/test evidence | Planned producing API and normal route | Owning contract / implementation stage |
+| Finding | Evidence at the 29 October baseline | Planned producing API and normal route | Owning contract / implementation stage |
 | --- | --- | --- | --- |
 | N01 `velocity_parameter_reads` | `Reads.h::ReadKind` only has IDENTITY/CONFIG/STATE; `Velocity.cpp` stages supplied words. `reads_test.cpp`, `velocity_app_test.cpp`, `velocity_console_parity_test.py` contain no producing parameter read. | `prepareVelocityParameters` / `getVelocityParameters`, existing next/advance read; exported `submitVelocityParameterRead`; `velocity read` | [Read contract](../ess_reads.md#native-velocity-parameter-read), 02 |
 | N02 `homing_parameter_reads` | `HomeContext::words` is caller-supplied staging, not a read. `Reads.cpp::words` passes capacity 5. Existing home/read tests do not produce the seven-word family. | `prepareHomingParameters` / `getHomingParameters`; exported `submitHomingParameterRead`; `home read` | [Read contract](../ess_reads.md#native-homing-parameter-read), 03 |
@@ -64,10 +65,10 @@ transport and result storage.
 | p16 and continued control table p71 | Serial bit 3 is ignore/interruption, separate from external PV policy. Bits yield 1/5 legacy starts and 9/13 explicit start-or-interrupt values. This establishes no active-write staging isolation or only-if-busy guarantee. |
 | p25 | Normal stop uses pre-motion deceleration; this does not prove that every position register is latched or harmless to edit while moving. |
 | pp32-67 | All 27 switch methods have documented drive-managed trajectories; retain the 3/8/8/8 method partition and independent index requirements. No host edge-replay engine is needed. |
-| p51 | Method 18's positive-limit prose/negative-limit drawings remain conflicting. Keep the guard. |
+| p51 | Method 18 prose and trajectory indicate the positive limit, while captions say negative. [Later switch trials](2026-12-01_standalone_05_homing.md) supported the positive-limit interpretation. |
 | pp63-64 | Method 28's direct/far-side a/b drawings appear exchanged relative to prose. Both paths converge on negative low-speed origin rising; derive fixtures from spatial trajectories, retain discrepancy. |
-| pp40,43,48,50,61,65,67 | Specific c-caption inactive/active discrepancies are recorded in the maintained method guide, without rewriting the source. |
-| pp68-69,73-74 | State I/O values are logical valid levels. Configuration gives function/polarity, not live input levels; functions 1/2/3 select origin/positive/negative limit. Never invert logical I/O twice or infer disabled functions from unplugged wiring. |
+| pp43,48,50,61,65,67 | The c-caption discrepancies exclude p40. The [method 8 review](2026-11-01_ess_positive_limit_homing.md) found its VALID caption agrees with the active-origin drawing. |
+| pp68-69,73-74 | The manual names valid levels without specifying inversion order. [Wired bench 05](2026-11-19_wired_bench_05_status_mapping_input_timing.md) later measured input status after polarity on drives 1, 2 and 4. Configuration gives function and polarity, separate from live levels. |
 
 The source permits the two reads, two explicit settings and the reviewed
 zero-offset homing software subset without resolving physical rates, nonzero
@@ -142,5 +143,4 @@ matched 221 descriptors and 242 words. Independent checks covered the
 under `build/stage01_lead/`.
 Implementation builds, full quick compilation, remote CI dispatch/wait and all
 hardware tests are NOT RUN for this stage. No fixture was changed or qualified.
-Start stage02 from the planned read contract and this unchanged gap baseline;
-retain the full stage verification requirements when actual APIs/behavior land.
+Stage 02 subsequently implemented the [velocity parameter read](2026-10-29_ess_velocity_reads.md).

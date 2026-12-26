@@ -22,7 +22,7 @@ are retained in [sources.json](sources.json).
 ## Supplemental product evidence
 
 The [7 October motion web review](12_ess_rs_motion_web_review.md) records
-vendor FAQ/community source applicability, current download findings and the
+vendor FAQ/community source applicability, downloads checked that day and the
 exact hardware manual's unresolved 200 kHz entry. It supplements the preserved
 PDFs; it does not replace their bytes or establish new register constants.
 
@@ -62,10 +62,10 @@ Applied Motion SCL. See the [protocol review](08_serial_protocol_review.md),
 [download inventory](../vendor/contrasts/README.md) and separate
 [hash/source manifest](serial_contrasts_sources.json). The nine original
 snapshots above remain unchanged. Downloading a manual does not add profile
-support. ESS-RS is the implemented profile; its current typed operations and
-remaining gaps are listed in the [API inventory](../ess_api_cli_coverage.md).
+support. The [ESS-RS inventory](../ess_api_cli_coverage.md) lists its typed
+operations and gaps. The two Lichuan profiles below have software coverage only.
 
-## Lichuan LC57BK-R / RC RS485 candidate
+## Lichuan LC57BK-R / RC RS485
 
 Collected on 2026-10-23: the exact-family 20-page user manual and 7-page
 operation manual, plus a preserved manufacturer product page. See the
@@ -73,11 +73,12 @@ operation manual, plus a preserved manufacturer product page. See the
 [separate hash manifest](lichuan_lc57bk_rs485_sources.json),
 [extracted engineering review](13_lichuan_lc57bk_rs485.md) and
 [implementation prompts](../prompts/lichuan_lc57bk_rs485/README.md).
-The 127 register rows, 21 frame examples and eight listing variants are
-research evidence; no Lichuan implementation or hardware qualification is implied.
+The source bundle covers 127 register rows, 21 frame examples and eight
+listing variants. The [LC57BK software closeout](../reports/2026-12-14_lc57bk_12b_software_closeout.md)
+records 39 implemented, 20 partial and 17 unimplemented operations.
 Existing ESS and serial-contrast snapshots remain unchanged.
 
-## Lichuan TLO57R / TLC57R RS485 candidate
+## Lichuan TLO57R / TLC57R RS485
 
 Collected on 2026-10-23: the TL57-R user manual (26 pages), operation manual
 (18 pages), TL-R serial examples (12 pages) and original manufacturer product
@@ -85,8 +86,9 @@ HTML. See the [original-source inventory](../vendor/lichuan_tl57_rs485/README.md
 [hash manifest](lichuan_tl57_rs485_sources.json),
 [engineering comparison and issues](14_lichuan_tl57_rs485.md) and
 [separate promptset](../prompts/lichuan_tl57_rs485/README.md).
-The 203 register words, 53 unique published frames and six RS485 model candidates
-are preparation evidence, not implemented or tested support. Three printed frames
-fail CRC checks; their original bytes remain retained. The English-manual candidate
+The source bundle covers 203 register words, 53 unique published frames and
+six RS485 model candidates. The [TL57 software closeout](../reports/2026-12-14_tl57_12_software_closeout.md)
+records 37 implemented, 6 unresolved and 7 unsupported operations. Three
+printed frames failed CRC checks and retain their original bytes. The English-manual candidate
 was unavailable; all three retained PDFs are Chinese. Original LC57BK and other
 vendor snapshots remain unchanged.

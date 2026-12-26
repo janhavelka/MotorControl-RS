@@ -15,8 +15,8 @@ backend/physical gates; the findings below describe the older source.
 
 ## Source scope and provenance
 
-The direct standalone RS485 peers found in the current Projects directory
-are SHZK-PT, VTN4xx and VibWire-108. FieldCore-node is the intended application
+The direct standalone RS485 peers found on 2 October
+were SHZK-PT, VTN4xx and VibWire-108. FieldCore-node is the intended application
 consumer. EE871-E2 uses GPIO E2, and LGClimateLink is UART/LIN application
 firmware; neither defines the RS485 codec boundary. Archived projects were
 excluded from the current baseline.
@@ -28,7 +28,7 @@ excluded from the current baseline.
 | VibWire-108 | `9365df6a51800755f417a1fa251088ee42be9dc0` | `1.2.0` |
 | FieldCore-node | `450e2b8272fb4a2d89af87ac5b37044fcf170acb` | Application, not a codec package |
 
-Inspection used current working trees. The three codec repositories reported
+Inspection used the working trees at the revisions above. The three codec repositories reported
 no changes; FieldCore contained unrelated settings-transfer edits, which were
 left untouched. Git reported an unreadable global ignore file. No sibling was
 fetched, updated, built or edited. The links below navigate adjacent local
@@ -209,7 +209,7 @@ and [RS485 runtime publication](../../../FieldCore-node/src/rs485/Rs485Diagnosti
 
 Application state has several distinct dimensions:
 
-| Dimension | Current values |
+| Dimension | Values in the inspected source |
 | --- | --- |
 | Admission | `Accepted`, `Busy`, `Disabled`, `Unsupported`, `Rejected` |
 | Terminal device result | `Ok`, `Disabled`, `Absent`, `Timeout`, `Stale`, `Cancelled`, `Failed` |
@@ -235,11 +235,12 @@ No route exposes raw transactions. See
 
 ## FieldCore integration gaps
 
-These are observed limits in the inspected code, rechecked against the owner,
-backend and command contracts at the 11 October commit above. No FieldCore
-changes are made by this audit.
+These findings describe the 11 October source. RodTester has since added
+21-byte TX storage, typed motor requests and results, RTU framing and an
+explicit echo policy. Its Arduino backend still uses 8N1 and leaves RX
+closure timing unqualified. See the [handoff](../fieldcore_handoff.md).
 
-| Current evidence | Consequence for ESS integration |
+| Evidence at the October baseline | Consequence for ESS integration |
 | --- | --- |
 | `Rs485Task::processResponse` strips a received prefix equal to TX as local echo | A valid FC06 acknowledgement is identical to TX and can be discarded on a no-echo bus. Define topology-aware handling and test no echo, local echo, split echo, acknowledgement and echo-only ambiguity. |
 | `kRs485TransactionTxCapacity = 8` | FC06 fits; reviewed ESS FC10 requests need up to 21 bytes. Increase copied request capacity and check every containing queue's memory use. |
@@ -256,14 +257,13 @@ Primary evidence: [Rs485OwnerTransaction.h](../../../FieldCore-node/include/Tunn
 [ArduinoRs485Backend.cpp](../../../FieldCore-node/src/rs485/ArduinoRs485Backend.cpp),
 and [DeviceMeasurement.h](../../../FieldCore-node/include/TunnelMonitor/contracts/DeviceMeasurement.h).
 
-FieldCore currently selects SHZK and VibWire, with no ESS or VTN module found
-in `include`, `src` or `config`. Actual dependency pins are SHZK `v3.0.0` and
+The October baseline selected SHZK and VibWire, with no ESS or VTN module found
+in `include`, `src` or `config`. Its dependency pins were SHZK `v3.0.0` and
 VibWire `v1.2.0` in
 [build_profiles.json](../../../FieldCore-node/config/build_profiles.json).
 Its [RS485 guideline](../../../FieldCore-node/docs/guidelines/rs485_devices.md)
-still names SHZK `v2.3.0`, while source asserts version `30000`. Record that
-drift rather than copying the stale pin; reconcile it in FieldCore before a
-future integration. The selected board's TX47/RX48/DE21 pins are product
+named SHZK `v2.3.0`, while source asserted version `30000`. This was a
+discrepancy at the inspected revision. The selected board's TX47/RX48/DE21 pins are product
 facts, not ESS defaults.
 
 ## Packaging and verification conventions

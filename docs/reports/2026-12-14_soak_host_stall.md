@@ -3,20 +3,18 @@
 ## Result
 
 The second overnight K1 soak on image `1abafb8` stopped after 241 cases with
-"command response deadline expired; command was not replayed". The drive and
-the controller met the deadline: the reply arrived 22 ms after the command. The
-host test process then did not run for at least 5 s while it recorded that
-reply. The harness checked the same deadline a second time after recording,
-and failed the command. The harness now judges the deadline when the reply
-arrives, and records the measurements that identify such a stall.
+"command response deadline expired; command was not replayed". The host
+read the controller's `group-show` reply 22 ms after the request. The
+second deadline check failed after recording it. The original trace
+cannot distinguish scheduling, computation or file I/O delays. The
+harness now judges arrival at the read and records timing diagnostics.
 
 A diagnostic K1 soak with those measurements stopped after 427 cases the same
-way. Writing one evidence line to disk blocked the test process for 8.5 s, so
+way. Writing one evidence line took the main thread 8.469 s, so
 it read the next reply late. Thirteen writes took 1 s or more; ten of them fell
-during parallel native builds. The process itself kept running. The harness
+during parallel native builds. The harness
 now writes evidence on a background thread and judges arrival by the time the
-bytes were read. What blocked the disk during the last stalls is not
-established.
+bytes were read. The reason for the last write delays remains unknown.
 
 With that harness, an overnight K1 soak on image `9cc1c77` ran 1776 cases in
 4.8 h with 0 anomalies and no slow write, and ended at baseline.
@@ -42,7 +40,8 @@ Between the `reply` record and the missing `complete` record the harness ran
 only the evidence write (JSON encode, file write and flush to `session.jsonl`)
 and dictionary checks, then the second deadline check in `Console._complete`.
 That check can fail only if the host clock passed the 5 s deadline in between.
-The host process therefore did not execute for at least 4.98 s at that point.
+At least about 4.98 s elapsed after the read before that check.
+No scheduling trace covers the interval.
 
 The firmware saw nothing unusual. Health samples at 175, 200 and 225 cases had
 0 failed transactions, 0 timeouts, 0 RX errors and a maximum poll gap of 69 us.
@@ -70,8 +69,7 @@ fail a reply that arrived in time. The second check is removed. A reply read
 after its deadline still fails in `_dispatch`, and a missing reply still fails
 in `_check_deadlines`. No timeout was changed and nothing is retried.
 
-Why the host did not run for 5 s is not established. The measurements were not
-being taken. Three bounded diagnostics now record it:
+The original delay remains unexplained. Three diagnostics were added.
 
 - A `deadline_expired` evidence record before every response-deadline failure:
   the command, the phase (`waiting` or `reply`), whether it was accepted, the
@@ -83,8 +81,8 @@ being taken. Three bounded diagnostics now record it:
   I/O; a slow encode points at the process (CPU or garbage collection).
 - `HostWatch` in the soak: a daemon thread that wakes every 0.1 s and keeps the
   16 largest gaps of 0.5 s or more, and the 16 longest full garbage
-  collections of 0.2 s or more. A gap means the whole process did not run. A
-  `host_stall` with no gap here means the main thread was blocked in I/O. The
+  collections of 0.2 s or more. A gap measures a late watchdog sample. It cannot establish that
+  every thread stopped. Check write and encode times separately. The
   values go to every health sample, each incident file and `soak.json`.
 
 Regressions: `test/bench_probe_test.py` (an in-time reply completes although
@@ -120,8 +118,8 @@ the same deadline error on `read-config` (id 146753).
 
 The `deadline_expired` record shows phase `reply`, 8.516 s waited, timeout 5 s
 and 8.469 s since the last input read. The `host_stall` record before it shows
-one `line` evidence write of 8.469 s. The reply bytes were in the serial buffer
-in time; the process could not read them while it was blocked in that write.
+one `line` evidence write of 8.469 s. The next input read was late. The log cannot
+show when the bytes reached the serial buffer.
 
 | UTC | Stalled record | Write (s) | Parallel work |
 | --- | --- | --- | --- |
@@ -139,12 +137,12 @@ in time; the process could not read them while it was blocked in that write.
 | 20:19:33 | reply | 1.13 | none recorded |
 | 20:21:10 | line | 8.47 | none recorded |
 
-Every stall was write time; JSON encoding took 0 s. `HostWatch` recorded no
-process gap and no long garbage collection, so the process kept running while
-its main thread waited for the disk. The firmware was clean throughout: 0
-failed transactions, 0 timeouts, 0 RX errors, maximum poll gap 69 us. The
-session file had reached 484 MB. Nothing in the run identifies the disk
-activity at 20:19-20:21 UTC.
+The delays were recorded in the write interval. Encode time rounded
+to 0 s. `HostWatch` recorded no gap of 0.5 s or more or full garbage
+collection of 0.2 s or more. These samples do not trace thread scheduling
+or disk activity. Firmware recorded 0 failed transactions, 0 timeouts,
+0 RX errors and a maximum poll gap of 69 µs. The session file had
+reached 484 MB.
 
 The console marked itself desynchronized and skipped the restoration, as
 designed. Drives 1 and 2 were left with `io.x0` = 0, drive 4 with `io.x0` = 7
@@ -156,20 +154,19 @@ and `io.y0` = 2.
   read, not the time at which the line is processed. Host time spent recording
   earlier lines no longer makes an in-time reply late. A reply read after its
   deadline still fails.
-- `BackgroundFile` writes the session evidence and the console transcript on a
-  daemon thread. The test thread queues text and never waits for the disk. A
-  write failure is latched and stops the session at the next write or at close.
-  Writes of 1 s or more are kept as `slow_writes` in the session summary and
-  in the soak's `host` snapshot.
-- The bench notes ask for a quiet host during soaks.
+- [BackgroundFile](../../scripts/bench_probe.py) writes the evidence and
+  console transcript on background threads. Each queue holds up to
+  65,536 items by default. A full queue blocks the producer and closing
+  joins the writer. A failed write is latched. Each writer keeps up
+  to 16 of the longest write and flush batches lasting at least 1 s.
 - `bench_soak_wired.py --recover` replaces the ad hoc wrapper used to recover
   this run: one smoke case may start from differing I/O words, records that as
   a deviation, and its BASE entry and ending restoration return the drives.
   Active bench outputs still refuse.
 
 No timeout changed and nothing is retried. Regressions: an in-time reply read
-before a 1 s line-record stall completes; `BackgroundFile` keeps order without
-waiting, latches a failed write and keeps slow writes; `--recover` needs one
+before a 1 s line-record stall completes; `BackgroundFile` keeps order while
+queue space is available, latches a failed write and keeps slow writes; `--recover` needs one
 smoke case; `baseline_before` refuses a difference unless recovering and always
 refuses an active output.
 
@@ -219,7 +216,8 @@ a baseline compare (`2026-12-14_wb21_img9cc`, 573/573 equal).
 Stopped start. The first overnight start, `2026-12-14_wb20_k1img9cc`, was
 given a mistyped `--commit` value. It was stopped by hand at 22:31:25 after two
 complete cases (`start_absolute`, `velocity`), while the third case read drive
-4's configuration. The folder has no `soak.json` or result. Recovery, the first
+4's configuration. The retained `summary.json` is empty (0 bytes). There is no `soak.json`
+or verdict for this interrupted run. Recovery, the first
 bench use of `--recover`:
 
 - Controller reset, then baseline compare `2026-12-14_wb21_stoppedbase`: 573
@@ -258,8 +256,8 @@ image checks).
 
 ## Remaining
 
-- The source of the disk stalls at 20:19-20:21 UTC is unmeasured. The writer
-  thread now keeps any recurrence away from the reply deadlines and records it.
+- The source of the write delays at 20:19-20:21 UTC is unmeasured. The writer
+  thread moves evidence writes off the reader and records slow writes.
   No soak since has had a write of 1 s or more, so the writer's behaviour
   during a real multi-second stall is covered by unit tests only.
 - A host stall that delays the reading itself still ends the run. That is

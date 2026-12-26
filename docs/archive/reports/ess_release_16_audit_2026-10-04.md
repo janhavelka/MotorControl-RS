@@ -26,8 +26,10 @@ board counters193frames/1920RX; errors/timeouts/discards/capture faults/drops0.
 PT/PV original records, shared-start0, configuration/I/O/state remain unchanged.
 Minutes-later shared-start reads remain0 and do not transform the original
 uncertain0-to1 mismatch into success or prove firmware ignored the write.
-No write or hidden retry occurs in this audit. Electrical FC06 source/acceptance
-or exact firmware0029 documentation is still required to establish its cause.
+No write or hidden retry occurred in this audit. On
+[16 November](../../reports/2026-11-16_unattended_bench_tests.md#shared-start-speed-record-1-the-4-october-fail-reproduced)
+a source-confirmed write still read back 0 on record 1. Records 2 and
+16 stored their values. The discrepancy remains unexplained.
 
 Final owner/results empty, DE released, no recovery required; load/monitor off.
 Owner/capture maximum gaps302/54us and stack headroom3444/3268bytes; RAM/PSRAM

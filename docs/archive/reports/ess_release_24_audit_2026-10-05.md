@@ -4,9 +4,9 @@ Baseline `57f2a8c29b9cad16df37c2b66263ca96f160d4a1`; final revision is the
 commit containing this report. This independently re-reads prompt24 and its
 execution contract, actual Python/console paths, tests and implementation diff.
 No prompt25 implementation, motor semantics, generated register data or
-firmware changes are included. The fifteen named scenarios and eight earlier
-native-family gaps remain visible in the [scenario contract](../../bench_scenarios.md)
-and [complete coverage inventory](../../ess_api_cli_coverage.md).
+firmware changes are included. Fifteen scenarios and eight earlier
+native-family gaps describe this snapshot. See the [scenario guide](../../bench_scenarios.md)
+and [coverage inventory](../../ess_api_cli_coverage.md) for later scope.
 
 ## Confirmed findings and corrections
 
@@ -121,7 +121,7 @@ confirmed finding, checked the serial reviewer's raw-parser diff independently,
 and the serial reviewer re-audited the lead's session/startup corrections.
 Final reviews found no further confirmed scoped defect.
 
-FieldCore current HEAD`d19758865852f4e215ea05c6572d060edc4f0c66` RS485 task,
+FieldCore `d19758865852f4e215ea05c6572d060edc4f0c66` RS485 task,
 transaction/backend/CLI and serial harness were inspected read-only. Its bounded
 request/result ownership and synchronization vocabulary are compatible; its
 eight-byte TX limit, byte-identical echo stripping, sensor retry policy and

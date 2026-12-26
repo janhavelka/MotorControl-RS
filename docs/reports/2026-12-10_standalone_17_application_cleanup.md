@@ -52,11 +52,10 @@ Left as they are, because the copies differ:
 
 **3. Tests and qualification (M-08, R-13).**
 
-- **R-13:** `homeInstallRowsWithoutNamedReads` in
-  `qualification_routes_app_test` compares the `homeFirstRead` diagnostics with
-  `homeReadiness` admission. It pins the current results, including these five
-  findings. They are not fixed here, because changing a diagnostic changes
-  console output:
+- **R-13.** The stage 17 regression `homeInstallRowsWithoutNamedReads`
+  captured these discrepancies between `homeFirstRead` and `homeReadiness`.
+  The [11 December change](2026-12-11_r13_home_refusals.md) replaced that
+  regression with named refusal checks. Admission stayed unchanged.
   1. An active release/stop input or a non-required limit gives
      `qualification_rejected` without a named read.
   2. Unknown motion bits (0x80, 0x100) and input bit 0x10 give

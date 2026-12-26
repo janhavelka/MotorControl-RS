@@ -9,8 +9,10 @@ the ordinary API, console and harness with native tests. R1-R6 passed before
 any other run longer than 1 s (R5 after one unreproduced no-start). Phase B
 measured the ramp mapping, JOG, the speed input and PV records 1-8 on drive 1;
 phase C ran 238 velocity runs (120-3000 rpm cells, 10 s runs, 160 HW-14 creep runs at 50,000-100,000 increments/s and two deceleration-2000 stops), all passing with no creep on drive 2. No cell is promoted in this change (the table
-is empty; promotion is a separate change). J4, PV2, PV4, PV5 and PV6 were not
-run. The lead owns Git and the four CI jobs.
+is empty). J4, PV2, PV4, PV5 and PV6 were not run here.
+[21](2026-12-10_wired_bench_21_signed_records.md) subsequently measured
+negative PV speeds. [PV6](2026-12-15_existing_bench_leftovers.md)
+records the group trial and its stop-history dependence.
 
 ## Objective and scope
 
@@ -39,7 +41,7 @@ direction: only high-value issues; minor findings are listed at the end.
   delivered and R1-R6 run first; the legacy envelope stays the default (D12).
 - **A2-F9** (experiment-to-production path for negative PV): the arm refuses
   negative PV words; the exact-target experiment was not run (PV4), so
-  negative PV stays unsupported.
+  this image did not support negative PV.
 - **A2-F11** (selectors drop on stop; PV5 reuses the three-bit helper): every
   stop request still drops every bench output; each PV layout has its own helper
   that refuses the other layouts (native test).
@@ -61,7 +63,7 @@ pages 17-19, 23-25, 27, 29, 70, 75, 76).
 | `0x0051`: 0 level valid, 1 rising edge valid | p75 | documented; **measured**: with 1 a 50 ms and a 3000 ms edge each started a run that lasted until a stop (PV3) |
 | A normal stop uses the deceleration set before the run | p25 | documented; consistent (C4) |
 | Mixing PV and PT (interrupt fixed length) needs `0x0051` = 1 | p29 | documented; not run (PV5) |
-| `0x001D` range printed `-3000 -300 0`; PV speed range printed `-3000 -3000` | p70, p76 | documented, ambiguous; signed 16-bit two's complement measured for `0x001D` (16 November, again here); negative PV words unmeasured |
+| `0x001D` range printed `-3000 -300 0`; PV speed range printed `-3000 -3000` | p70, p76 | documented, ambiguous; signed 16-bit two's complement measured for `0x001D` (16 November, again here); negative PV unmeasured here |
 | Ramp words in ms | p17, p70 | documented; **measured**: the ramp to full speed takes the word in ms at every tested speed (V1, C1) |
 
 Model `0x4EEA`, firmware `0x0029`, measured 19 November 2026.
@@ -169,9 +171,9 @@ Drive 1 unless stated; subdivision 1000; ramps 100.
 | PV1 | `v1_pv_c` | drive-reported | PASS | `pin3`, `0x0051` = 0, records 1-8 at 12..54 rpm, 1000 ms: 200, 300, 398, 496, 597, 700, 797, 898 increments/s against 200-900 |
 | PV2 | — | — | NOT RUN | A PIN change during a held run needs an interlock row for a running member's selector |
 | PV3 | `v1_pv_c` | drive-reported | PASS | `pv2-deadman`, edge mode: a 50 ms edge started a run that went on until the prepared stop at 1.16 s (+642); a 3000 ms edge until the stop at 4.17 s (+2149); the second edge after `disarm` not run (an unarmed function 13 pulse has no named start member in the interlock) |
-| PV4 | — | — | NOT RUN | Negative PV needs an exact-target write route for `0xFFE2` (none since prompt 13 removed the experiment builder); negative PV stays unsupported |
+| PV4 | — | — | NOT RUN | Negative PV needs an exact-target write route for `0xFFE2` (none since prompt 13 removed the experiment builder); unsupported in this run |
 | PV5 | — | — | NOT RUN | The second ON (`mosfet2`, X3 = 12) during an edge PV run needs an interlock row for a running member |
-| PV6 | — | — | NOT RUN | The PV arm is delivered for the selected axis only |
+| PV6 | — | — | NOT RUN | This image supported only a selected-axis PV arm |
 | C1 | `c1_c2` (55 runs, evaluated from the session log), `c1b_c2` (18 runs) | drive-reported | PASS | Drive 2, subdivision 1000, 2 s: 120, 300, 600, 1200, 2000, 3000 rpm x ramps 100, 500 x both signs, 3 trials each (72 graded runs, 73 run): every slope within 0.4 %, every stop observed, no alarm, no row aborted. Ramp 500 took 0.50-0.53 s at every speed |
 | C2 | `c2` | drive-reported | PASS | 300 rpm for 10 s, twice: 4987 increments/s against 5000 (a first 10 s run in `c1b_c2` ended normally but lost the console, deviation 6) |
 | C3 | `c3` | drive-reported | PASS | Subdivision 6000, 500/600/700/1000 rpm (50,000-100,000 increments/s), ramp 500, both signs, `stop normal` at 0.9 of the ramp (450 ms) and at constant speed (2000 ms), 10 each: 160 runs, no creep (also offline with the creep detector on the samples 0.5 s after each stop; largest settle change 7 increments), no alarm |
@@ -184,12 +186,12 @@ dead-man checks + 2 cell runs (R2); phase C on drive 2: 73 (C1) + 3 (C2) + 160
 Decisions. **Ramp mapping:** the native ramp word is the time to and from full
 speed in ms, independent of speed (V1 at 60 rpm, C1 at 120-3000 rpm, C4 at
 3000 rpm); measured, not an exact acceleration law, so the ACCELERATION policy
-stays UNSUPPORTED. **Velocity rate:** no creep in velocity mode up to 100,000
+stays UNSUPPORTED. **Velocity rate:** no creep observed in the sampled velocity runs up to 100,000
 increments/s; the velocity limits record stays the only ceiling. **Position
 ceiling:** unchanged at 50,000 (the late-stop position matrix was not rerun).
 **Promotion:** every phase C cell passed; none is promoted in this change. The
 lead may add them to `VelocityPromoted.h` in a separate commit with this
-evidence (the C3 cells as `standalone`). **Negative PV:** stays UNSUPPORTED
+evidence (the C3 cells as `standalone`). **Negative PV:** UNSUPPORTED on these images
 (PV4 not run). **Dead-man credits:** serial velocity (R4), JOG+ on X0 (R5) and
 the `pv2-deadman` layout (R6).
 
@@ -307,15 +309,14 @@ was re-evaluated without a rerun.
 
 ## Blockers and next work
 
-- **Promotion:** the passing phase C cells into `VelocityPromoted.h`, in a
-  separate commit with this evidence (C3 cells `standalone`); then a short
-  bench check of `velocity limits raise`.
+- **Promotion** remains a separate decision. The sample of passing
+  runs does not authorize raised limits. `VelocityPromoted.h` still
+  sets `VELOCITY_PROMOTED_COUNT` to zero.
 - **J4, PV2, PV5:** an interlock row for a second bench ON while an
   input-started run is active (a named running input-start member).
-- **PV4:** an exact-target experiment route for the PV speed word (per drive,
-  D7 restore proof, dead-man check); negative PV stays unsupported until it runs
-  on all three drives.
-- **PV6:** a group PV arm with per-member speed-record reads.
+- **PV4** passed on all three drives in 21.
+- **PV6** passed on rerun. The earlier failed starts after a limit
+  stop remain relevant to the tested sequence.
 - **R5 first-attempt no-start:** keep raw `0x0007`/`0x0008` words per session
   sample (bounded) to explain a repeat.
 
@@ -390,12 +391,8 @@ built, not flashed; the board still runs image G.
 
 ## Commits and CI
 
-The lead owns Git and CI. Nothing was committed, pushed or dispatched by this
-session; the four CI jobs are required on the recording commit (core,
-firmware, console and harness changed). The promotion of passing phase C
-cells, if the lead accepts it, belongs in its own commit with this evidence.
+The recording commit covered the core, firmware, console and harness.
 The lead committed the work, with the audit fixes, as `d750246`; CI run
 44577211008 on that exact commit passed all four jobs (native gcc, native
 clang, Arduino, ESP-IDF). The independent audit was aud-20261119-171053-5db43c.
-No phase C cell is promoted yet: promotion waits for a later stage, together
-with the promoted-table reporting the audit asked for (backlog).
+The recording commit did not promote phase C cells.

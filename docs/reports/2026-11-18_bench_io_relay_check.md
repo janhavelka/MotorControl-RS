@@ -2,7 +2,7 @@
 
 Owner request: pulse both board relays a few times so the owner can confirm
 they switch. First hardware use of the [bench I/O fixture](../bench_io.md).
-Nothing is wired to the drive terminals yet.
+The first relay pulses preceded the terminal wiring. The final map and drive 4 Y0 results follow below.
 
 ## Setup
 
@@ -46,10 +46,10 @@ one explicit host `recover` (a silent reply latches the owner fault):
 | `afe3588` (bench I/O) | NO_RESPONSE, 8 TX / 0 RX (twice) | NO_RESPONSE, 8 / 0 | NO_RESPONSE, 8 / 0 |
 | `f7368a2` (retained `build/multidrive3/image_extra`, flashed for this check) | NO_RESPONSE, 8 / 0 | not sent | not sent |
 
-The previous image, which answered on all three drives on 16 November, is
-equally silent, so the new firmware is not the cause. The likely causes are
-physical: drive power, the drives' RS485/power connectors, or the board's
-RS485 terminal after the rewiring. Drive power and LEDs were not observed. No
+The old image also received no response at address 1. The owner later
+connected the RS485 bus and all three drives answered. This comparison
+alone cannot identify the cause of the silence. Drive power and LEDs were
+not observed. No
 bench output was switched and no write was sent. The `afe3588` image was
 flashed back (application region, hash verified); the fixture reports ready
 with all outputs off.
@@ -92,17 +92,16 @@ the drive's output status read Y0 valid (raw 1) on every drive, but the board
 input stayed active with no edge on any of them. All three drives ended with
 I/O words `[0,1,2,3,0,0,0,0,0]`, stopped and alarm-free.
 
-So no drive's Y0 controls the board input in this wiring. The input is held
-active by a constant source, most likely its wire landing on a +24 V point
-(XCOM pin 5 or YCOM pin 8) in the last connected cable, which belongs to
-drive 4. Not yet measured. A first script attempt was refused before its
+None of the tested changes produced a board edge in this configuration.
+The early hypothesis of a fixed +24 V connection was unverified.
+A first script attempt was refused before its
 second write (`reads_required`): it read state before settings after a
 setting change; the run above reads settings first.
 
 Evidence: `2026-11-18_io_map_2.jsonl` to `_4.jsonl`, `2026-11-18_io_all_on.jsonl`,
 `2026-11-18_y0_find.jsonl` and `2026-11-18_y0_find_2.jsonl` under `build/bench/`.
 
-## Y0 leakage
+## Initial unloaded readings
 
 The owner measured YCOM at 24 V and the Y0 wire through 1 kΩ to the board
 input. With that wire unplugged from the board, a DMM on it read about 24 V
@@ -111,16 +110,11 @@ even with no output active. While drive 4's Y0 was switched as a custom output
 23.7 V and 24.9 V, so drive 4 is the drive whose Y0 is wired, and its output
 switches.
 
-The off state is therefore not an open circuit for a high-impedance load:
-23.7 V on a 10 MΩ meter means roughly 0.5 MΩ to YCOM (about 50 kΩ if the meter
-is 1 MΩ; its input impedance was not recorded). The board input switches at
-about 1.6 V and 13 µA, so that leakage alone holds it active, which matches
-the constant active reading above. The manual's output drawing (hardware
-manual p8) shows an opto-driven back-to-back MOSFET switch with no leakage or
-rating figures. Remedy: a 4.7 kΩ pull-down at the board input, keeping the
-1 kΩ series resistor; not yet fitted or retested.
+The meter input impedance was not recorded. These voltage readings do
+not determine leakage, output resistance or the internal current path.
+The later wiring faults also invalidate the original pull-down proposal.
 
-## Correction: the output conducts, it does not leak
+## Readings with the pull-down fitted
 
 With the 4.7 kΩ pull-down fitted, the board input still read active, and the
 terminal sat near 18.4 V whatever any drive's Y0 did. Toggling Y0 on drives 4,
@@ -130,36 +124,25 @@ connected: it moved between about 23.4 V (off) and 24.7 V (on) in step with
 drive 4. Without the drive connected the terminal read 0 V and the board LED
 was red; with it, about 24 V and green.
 
-An open switch cannot hold 23.4 V while supplying the roughly 4 mA the 1 kΩ,
-4.7 kΩ and input draw. With YCOM at +24 V the off output conducts through a
-diode-like path, and turning it on only removes that drop. The earlier
-leakage explanation and the pull-down remedy were wrong. The guide now wires
-the output sinking: YCOM to 0 V, Y0 straight to the terminal, 4.7 kΩ pull-up
-from +24 V, read inverted. Not yet rewired or retested.
+The initial interpretation of an internal diode-like path was unsupported.
+The loaded and unloaded readings were taken before both wiring faults below
+were corrected.
 
 The board's EasyEDA schematic (CO2Station, board CO2_WIFI, Switching page;
-read-only netlist, version not checked) gives the actual parts: relays
-FTR-B4GA4.5Z-B05 on the 5 V rail through 10 Ω, MOSFETs XRS130N10LF, input
-26.7 kΩ into a DDTC144EE with 100 nF and a 5.1 V zener, and an RGB LED that is
-green when the input is energized. The board input and the firmware's
-polarity are correct.
+read-only netlist, version not checked) lists relays FTR-B4GA4.5Z-B05 on
+the 5 V rail through 10 Ω, MOSFETs XRS130N10LF and an input with 26.7 kΩ,
+a DDTC144EE, 100 nF and a 5.1 V zener. Component values were not verified
+on the board.
 
 ## Sinking wiring: the input now stays inactive
 
-After the owner rewired drive 4's output sinking (YCOM to 0 V, Y0 to the
-terminal, 4.7 kΩ pull-up from +24 V), the input map again passed on all three
+During the first attempted sinking connection the input map passed on all three
 drives. The board input read inactive with Y0 off, and stayed inactive with no
 edge through five 2 s on/off cycles of drive 4's Y0; the drive's output status
 followed every step and the I/O words were restored.
 
-Both wirings fit one explanation: roughly 300 Ω between Y0 and YCOM that
-conducts in both directions while the output is off. With YCOM at +24 V that
-gives about 23.4 V into the earlier 5.5 kΩ load (measured), and with the
-pull-up about 1.4 V at the terminal, just under the input's 1.5 V threshold.
-A working output is open when off, so either the wiring bridges Y0 and YCOM
-or the drive's output conducts. Not yet measured; an unpowered resistance check
-across the drive's Y0 and YCOM pins, and on the harness, separates the two.
-
+The initial estimate of about 300 Ω between Y0 and YCOM assumed correct
+wiring. The subsequent checks invalidated that assumption.
 Evidence: `2026-11-18_io_map_6.jsonl` and `2026-11-18_y0_toggle_sink_d4.jsonl`.
 
 ## Drive 4 Y0 works when wired sinking
@@ -169,9 +152,8 @@ GND instead of as a pull-up, and later the Y0 wire did not reach the terminal.
 During a 3 s toggle with the wire disconnected, the owner measured drive 4's
 Y0 against board GND at about 2 mV on and 0.55 V off, so with YCOM at 0 V the
 output switches. The earlier YCOM-at-+24 V readings were taken with those
-wiring faults and are not reliable evidence of conduction while off; the
-"Correction" and "Sinking wiring" sections above reflect the faults, not the
-drive.
+wiring faults and do not establish off-state conduction. The measurements
+below use the corrected connection.
 
 With the wire reconnected (Y0 straight to `AUX_DI1_24V` pin 2, 4.7 kΩ from
 +24 V to pin 2, YCOM to 0 V), the terminal read 21.09 V with Y0 off. Five

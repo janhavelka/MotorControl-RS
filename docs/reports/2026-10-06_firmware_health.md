@@ -166,7 +166,9 @@ Images, matching ELFs and private memory dumps are retained locally under
 
 ## Remaining diagnosis
 
-A repeat of the failed overnight duration remains open. Another stall needs
+The [next overnight attempt](2026-10-07_overnight_hil.md) also failed.
+It captured a full HWCDC transmit ring on a responsive controller. The
+first outage lacks that diagnostic snapshot. Comparing the two would need
 its matching image, reset reason, RTC progress marker, fresh dump (if any),
 and host USB state to distinguish blocked owner, interrupt starvation and USB
 link failure. Stable heap readings or a later passing short test alone cannot

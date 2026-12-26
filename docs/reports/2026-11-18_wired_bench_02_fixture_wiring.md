@@ -220,11 +220,11 @@ source diff, flashed IDF binary), `_idf_parity`, `_fixture_wiring` (scenario,
 scripts, JSONL per case group, `ending.jsonl`); `result.json` in each. Not
 committed.
 
-## Blockers and next work
+## Follow-up
 
-- 03: named refusal reasons and the connected-terminal setter routes (start
-  speed, homing auxiliary, tuning experiments, subdivision, segments, stage).
-- 04 can drop manual declarations from its scenarios and use the `board` key.
+[03](2026-11-18_wired_bench_03_connected_setters.md) covers the setter routes
+with connected terminals. [04](2026-11-19_wired_bench_04_harness.md)
+covers the harness and board declarations.
 
 ## Commits and CI
 

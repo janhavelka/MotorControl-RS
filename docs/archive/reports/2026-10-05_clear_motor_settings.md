@@ -29,8 +29,10 @@ A move still needs nonzero speed at least as large as the drive's starting speed
 Startup performs no movement, enable, I/O reassignment, position clear or save.
 Default host angle scale is explicitly ASSUMED 1000 command steps/turn; it is
 neither a calibrated angle nor an inferred equivalence to subdivision. Native
-steps remain command increments. Host origins, linear travel and unresolved
-negative encoding retain their independent prerequisites.
+steps remain command increments. Host origins and linear travel need their own
+evidence. Negative encoding was outside this run. Later [signed target evidence](../../ess_pair_writes.md)
+and [position limits](../../ess_position.md#default-position-operating-limits)
+supersede the admission assumptions of this image.
 
 Preparation is bounded to five seconds. Once admitted, move observation gets its
 own finite deadline (default 30 seconds; ApplicationOptions allows 1..30000 ms).

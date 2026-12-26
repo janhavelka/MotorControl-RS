@@ -20,11 +20,11 @@ forward move and normal stop on drive 1, `baseline-compare` 573/573 equal.
 | wb11 L1, L3, S4, drive 1 | `wb11_d1_polls2` | PASS | Polls only. L1 +4000 toward X1: input-stopped after about 1218 steps, stop bracket about 97-137 ms (controller-timestamped NOT RUN, no Y0 edge). L3 -4000 toward X2: stopped at about -1201 to -1221. S4 ±60 rpm into soft limits ±500: stopped at +563/-565 (`0x0017` = 0), terminal `reply_error` detail 29 |
 | wb11 L1, L3, S4, drive 2 | `wb11_d2_polls2` | PASS | Same as drive 1 |
 | S4 over-limit 1 | `wb11_d1_s4ol1`, `wb11_d2_s4ol1` | PASS | `0x0017` = 1 stopped at +512/+513 and -515 |
-| wb09 A3n | `wb09_widths_a11e` | PASS (recorded) | Drive 4, 10 pulses per width: 6 ms 0/10, 7 ms 0/10, 8 ms 3/10, 9 ms 5/10 single starts; every other pulse no start (no double start). With wb09's 10 ms 3/3 and 5 ms 0/3, the transition is 8-9 ms |
+| wb09 A3n | `wb09_widths_a11e` | PASS (recorded) | Drive 4, 10 pulses per width: 6 ms 0/10, 7 ms 0/10, 8 ms 3/10, 9 ms 5/10 single starts; every other pulse no start (no double start). With wb09's 10 ms 3/3 and 5 ms 0/3, both 8 and 9 ms gave mixed results. No guaranteed minimum follows |
 | wb09 A11e | `wb09_widths_a11e` | FAIL (open) | p29 method 1 fixed length +100 after the PT edge: travel from the edge bracketed [104,205], [105,206], [105,203] |
 | wb09 B1p | `wb09_b1p_poll20r` | indeterminate | `poll-ms 20` with three members: every member moved ±2000 in 10 of 10 trials; achieved spacing median about 27.7 ms per member (max 64.0/45.0/39.3 ms on drives 1/2/4); drive 1 late 10, drive 2 late 9, lost 0 |
 | wb06 O7h | `wb06_o7h_rerun` | PASS | `home 35` from homed on drive 4, five homes: Y0 off pulse 12.70-12.73 ms in every home; HOMED set and stationary at 0; serial terminal `observation_limit` |
-| wb14 PV6 | `wb14_pv6_group` (FAIL), `wb14_pv6_rerun`, `wb14_pv6_repro` | PASS after cause | Group PV arm, record 2 at 20/30/40 rpm, one 2000 ms level: see below |
+| wb14 PV6 | `wb14_pv6_group` (FAIL), `wb14_pv6_rerun`, `wb14_pv6_repro` | PASS on listed reruns | Group PV arm, record 2 at 20/30/40 rpm, one 2000 ms level: see below |
 | wb19 G1, G2, R1 | `wb19_r1_reorder` | PASS | G1 20 trials, endpoint error max 1; start TX spread median 46.7 ms sequential, 19.0 ms staged. G2 refused `invalid` before TX. R1 per drive: reads, group +500 first, +1000, `stop fast`, profile words restored and read back equal |
 | HW-15 E1S | `wb19_e1s` | PASS (recorded) | Below |
 
@@ -39,21 +39,21 @@ acknowledgement to the trigger ON, nominal delays 0.2-1.0 s in 0.1 s steps.
 | 2 | ignored up to 588 ms (0.2-0.5 s nominal), started from 676 ms (0.6-1.0 s) | started at every delay (smallest 368 ms) |
 | 4 | ignored up to 581 ms, started from 680 ms | started at every delay (smallest 369 ms) |
 
-The drive accepts an input start between about 0.59 and 0.68 s after enabling
-from released. That agrees with wired bench 16 A3: a start 0.59 s after an
-alarm clear was ignored. The 1000 ms default wait keeps about 0.32 s margin
-over the measured bracket and stays. An enable to an already-enabled drive
-needs no settling within the tested range. Home and velocity starts after an
-enable were not measured.
+The sampled starts bracket the transition separately on drives 2 and 4.
+The default 1000 ms wait is 320 ms above the later first success.
+That difference is specific to these runs. The already-enabled case
+does not cover delays below 368 ms. [Stage 03](2026-12-21_ess_03.md)
+later observed home and finite velocity on drive 4 with the default wait.
+It did not measure a minimum wait.
 
-## PV6: first PV start after a limit stop is ignored
+## PV6 after a positive-limit stop
 
 First run (`wb14_pv6_group`): every member armed record 2 with its words checked.
 The interlock admitted every member at row M, and `mosfet1` was ON for 2000 ms.
 Drive 4 ran at +40 rpm (+1329). Drives 1 and 2 reported X0 active
 (`input_observed`) with PIN0 active, but did not start (`no_start`, change 0).
 I/O functions, configuration and alarm words were equal on all three drives.
-The only difference: drive 4 was homed after O7h.
+Drive 4 had been homed during O7h. Prior limit histories also differed.
 
 Deliberate reruns:
 
@@ -65,22 +65,21 @@ Deliberate reruns:
 | `wb14_pv6_after_l1_b` | the failed PV6, reset | +664 | +997 | +1329 |
 | `wb14_pv6_after_stop` | L1 on drive 1, reset, serial `stop normal 1` (`wb14_pv6_stop_only`) | no start | +996 | +1330 |
 
-Cause: after a positive-limit input stop (L1, X1 = function 2), the drive
-ignores the first PV level trigger (function 13). The next PV trigger runs
-normally. The first run had the same precondition: drives 1 and 2 had run wb11
-L1/L3 earlier, and drive 4 had not.
+Drive 1 showed no start on both first PV6 attempts after L1. Drive 2
+started in both controls. The next documented attempt after the first
+reproduction passed. One reproduction included a serial stop, both
+included a controller reset. Neither prevented the observed no-start.
+The original group failure followed earlier L1/L3 trials on drives 1
+and 2 with intervening PT starts. The run did not isolate those effects.
 
-What does not clear the state:
-- a serial stop;
-- a controller reset;
-- PT starts. B1p moved drives 1 and 2 on every trial between wb11 and the first PV6.
+The [next camera campaign](2026-12-16_camera_campaign_2.md) recorded
+a successful PV6 start on all three drives. That case supplies a group
+comparison. It did not repeat the drive 1 L1 sequence.
 
-Homing is not required: the drives were unhomed in every passing run. Drive 2
-served as the control in the reproductions.
-
-The firmware reported the no-start correctly (`no_start`, not attributed), so
-the library needs no change. Applications must treat a PV no-start after a
-limit stop as possible and check the outcome.
+The successful runs included unhomed drives. The firmware reported
+`no_start` without attributing a start. Check the observed outcome
+after a limit stop. The internal cause and conditions for recovery
+are unknown.
 
 Open:
 - whether the reverse direction, JOG, speed input or a limit press without motion has the same effect;
@@ -88,25 +87,26 @@ Open:
 - the vendor's explanation.
 
 Wired bench 14's first R5 no-start (JOG+ right after R4's dead-man stop) has
-not been linked to this cause; a repeat of R4 then R5 passed.
+not been linked to L1; a repeat of R4 then R5 passed.
 
 ## A11e: open
 
 Drive 4 has subdivision 1000, encoder 4000 and closed-loop position in
 subdivision units. Samples are about 70 ms apart and the speed is about 620
 steps/s. The lower travel bound (104-105) exceeds the staged +100 in all three
-trials. The likely explanation is following error at the switch sample:
-position feedback lags the command when the speed changes to the fixed length.
+trials. The [later camera check](2026-12-16_camera_campaign_2.md#a11e-on-the-camera)
+could not distinguish a small endpoint discrepancy from uncertainty in
+the switch time. Following error remains a hypothesis.
 Missing measurement: the command position or following error at the switch
 sample. A11e stays open.
 
-## B1p: 20 ms polling with three members is not achievable
+## B1p polling with three members
 
 At 115200 baud, three members' `0x0006/7` FC03 reads take about 28 ms per
 round, so the achieved spacing median is about 27.7 ms per member. The case is
 indeterminate on drives 1 and 2 (late samples), with no lost samples and every
-start attributed by position. With three armed members the practical minimum
-`poll-ms` is about 30 ms.
+start attributed by position. The samples exceeded the requested 20 ms interval on this image.
+These runs establish no minimum sustainable interval.
 
 ## Defects found and fixed
 
@@ -132,6 +132,6 @@ at addresses 1, 2, 4, 115200 8N1, enabled, stopped, alarm-free; outputs off;
 COM13 closed. No save or communication write. Relay totals: relay1 236, relay2
 1122 (+16/+24 today).
 
-Still open in the backlog: A11e, the PV-after-limit questions above, home and
-velocity starts after an enable, and the items that need rewiring or an
-instrument (deferred by the owner).
+A11e, the PV-after-limit questions and work needing a different fixture
+remain open. The later drive 4 starts leave shorter waits and other
+drives unqualified.

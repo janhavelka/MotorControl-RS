@@ -72,7 +72,7 @@ not pretend to reproduce the full ESP32 scheduler or USB electrical behavior.
 COM13 still identifies USB `303A:1001`, serial `3C:0F:02:CD:6B:98`, on E2
 revision 2.0.0. UART2 uses TX47/RX48/DE21. Tests read only ESS model register
 `0x0000` at address 1, 115200 8N1. Checked model result remains `0x4EEA`;
-the exact model/firmware mapping is unresolved. The 304-us first-reply override
+this probe alone did not establish the model or firmware. The 304-us first-reply override
 and other host timing policies remain as documented in the probe guide.
 
 | Campaign | Work per 10 ms / owner delay / console payload | Checked probes | Result |
@@ -144,7 +144,7 @@ efficient UART interrupt capture path merits implementation and qualification.
 Do not reduce sampling frequency just to improve a CPU number without testing
 the resulting timing bounds and failure behavior.
 
-Still unqualified: independent TX/RX/DE waveforms, RX publication and idle
+This load test did not qualify independent TX/RX/DE waveforms, RX publication and idle
 assumptions, physical GPIO delay, cache-off/flash activity, arbitrary competing
 interrupt load, longer frames on real hardware, extended soak/disconnect/power
 cycles, and all motion/stop operations. `timing_qualified` remains false.
@@ -169,7 +169,8 @@ COM13 is left on the timer load/probe firmware, with `load 0 0 0` explicitly
 applied and three final checked probes passed. There is no automatic motor
 traffic after the host stops issuing probes. Original-firmware restore remains
 untested as recorded in the earlier bench report.
-
-Next implement the small bounded bus owner, then typed ESS identity/state
-reads. Keep electrical qualification and CPU-budget work visible in parallel.
-The [roadmap](../../roadmap.md) defines the remaining release gates.
+The [bus owner](ess_release_01_2026-10-03.md),
+[identity](ess_release_05_2026-10-04.md) and
+[state](ess_release_06_2026-10-04.md) stages followed. The
+[backlog](../../backlog.md#transport-endurance-and-platform-qualification)
+retains electrical qualification and the capture CPU budget.

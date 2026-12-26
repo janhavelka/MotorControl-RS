@@ -47,14 +47,15 @@ and configuration identity, API/console parity, every method's source branches,
 unknown input states, required index rejection and non-indexed independence.
 Malformed/stale/unrelated events, fault, timeout, cancellation, every phase of
 negative-family stop, failed zero and lost ACK retain uncertainty without replay.
-Input samples do not prove physical edges or index. RUNNING/HOMED-low followed
-by stopped HOMED/ARRIVED and checked zero remain required for moving methods.
-No additional source, core, application or scope gap was confirmed.
+Input samples do not prove physical edges or index. The audited version
+required RUNNING/HOMED-low, stopped HOMED/ARRIVED and checked zero for moving
+methods. The [HW-11 correction](2026-11-02_standalone_promptset_audit.md)
+later dropped ARRIVED. The [current completion rules](../ess_homing.md#completion-stop-and-reference)
+depend on method and coordinate policy.
 
-All27 planned switch methods remain implemented, alongside33/34/35. Method18,
-collision−4..−1, undocumented IDs and nonzero offsets retain their guards.
-Accounting stays30 implemented/five unresolved methods and121 implemented/12
-remaining inventory choices. N08 remains PARTIAL and physical NOT RUN.
+This audit counted 30 implemented and five unresolved methods, 121 implemented
+and 12 remaining choices. It ran no physical trials. [Stage 05](2026-12-01_standalone_05_homing.md)
+subsequently added method 18 and further offset support.
 
 Current FieldCore contract and RS485 motor implementation were inspected
 read-only at `5ad9292dc8481cf08be9a61f662495a6474d1da0`. The contract explicitly

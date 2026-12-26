@@ -2,8 +2,8 @@
 
 ## Result
 
-Image `07b0f65` passes every new console behaviour on COM13 and the existing
-regression. Owner decision D21 (stop to a configured address without a checked
+Image `07b0f65` passed the listed console cases on COM13 and the
+regression. The untested hardware cases are listed below. Owner decision D21 (stop to a configured address without a checked
 reply) and the named `io set`, `enable_settling` and `not_selected` refusals
 behave as the [CLI contract](../cli_contract.md) states. The narrowed
 alarm-clear witness still admits the wired bench 16 G1 case. The

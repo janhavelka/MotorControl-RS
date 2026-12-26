@@ -64,9 +64,9 @@ python scripts/bench_camera.py compare build/bench/camera CSV SESSION_JSONL
   checked against the drive instead. Latencies include the camera's own delay.
 - Tracking needs less than 180 degrees per frame. In practice 2000 rpm is the
   top: at 3000 rpm (150 degrees per frame) the 16 December runs read 0.34-0.88
-  of the speed. One turn was lost at 1000 rpm in a window with an 87 ms gap,
-  and one in the 16 December soak at about 650 rpm with a 40.6 ms gap; the
-  gap check and `gap_ms` catch both.
+  of the speed. The camera read about one turn less than the drive at 1000 rpm
+  in a window with an 87 ms gap and at about 650 rpm with a 40.6 ms gap
+  on 16 December. `gap_ms` flags the gap without correcting the count.
 - Start spread across shafts is resolved to about one frame (8.3 ms); a fixed
   angle threshold delays members that run slower.
 - The camera observes rotation only. It does not see torque, current, LEDs,

@@ -119,10 +119,8 @@ Load-generated console lines/drops0/0. Internal free/min/largest
 3492/3268 bytes. DE released, pending/retained/reserved0, recovery requiredfalse,
 load and monitoring off.
 
-Physical settings changes/readback/restoration **NOT RUN**: independent TX/RX/DE
-and FC06 response-source evidence plus commissioned input policy remain absent.
-No setting changed, so no restore was needed or claimed. Software-limit motion
-**NOT RUN**: pair setters, signed/native mapping, device-homed reference and
-fixture are unresolved. Simulation does not qualify these cases. Prompt14 can
-reuse the actual installed observations/effects; it must establish its own
-homing/reference semantics, with optional input configuration owned by15.
+Physical settings changes, readback, restoration and software-limit motion
+were **NOT RUN** here. No setting changed. Simulation did not qualify
+those operations. The later [pair review](../../reports/2026-11-30_standalone_04_paired_values.md)
+covers the measured order-0 setters. The [limits report](../../reports/2026-11-19_wired_bench_11_limits.md)
+records the motion cases and omissions.

@@ -161,14 +161,13 @@ instructions from the vendor before attempting it.
    normal-stop failure followed by confirmed fast stop from the existing report.
    Also request the definition of algorithm `3`, speed feedback and firmware
    `0x0029`. These questions are prepared, not sent on the user's behalf.
-3. A follow-up rate experiment should bracket 200,000 equivalent increments/s
-   at several subdivisions with finite distances and recorded actual staging.
-   Separate requested speed, feedback-derived average and independently measured
-   peak speed; a short triangular move is not a sustained-rate qualification.
-   Plan explicit fast-stop cleanup and restoration, and preserve failures.
-   This review did not run that additional experiment. The later
-   [stop normal study](../reports/2026-11-04_stop_normal_rate_ceiling.md) bracketed
-   the rate for one stop case and found failures from 66,667 increments/s.
+3. The [rate-boundary experiment](../reports/2026-10-07_rate_boundary.md)
+   followed this review. The later [normal-stop study](../reports/2026-11-04_stop_normal_rate_ceiling.md)
+   found failures from 66,667 increments/s for one stop case. The
+   [December reconciliation](../reports/2026-12-20_ess_02.md) separates
+   Q04 volatile-state loss, Q05 persistent RUNNING and HW-14 failed stops.
+   The internal causes remain open. A short triangular move cannot establish
+   sustained speed.
 4. Preserve the existing completion contract: fresh correlated stopped endpoint
    evidence can finish a short move whose RUNNING interval was missed. Persistent
    RUNNING cannot be overridden just because feedback is near the target.

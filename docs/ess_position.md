@@ -26,7 +26,7 @@ firmware `0x0029` reporting RUNNING after expected travel. See the
 [measured cases](reports/2026-10-07_position_completion.md) and
 [manual, FAQ and forum review](reference/12_ess_rs_motion_web_review.md).
 Above about 60,000 command increments/s, a `stop normal` sent late in the
-acceleration ramp can leave the same firmware creeping without end; the default
+acceleration ramp can leave the same firmware creeping until intervention; the default
 ceiling below refuses those rates ([stop normal study](reports/2026-11-04_stop_normal_rate_ceiling.md)).
 The exact RS hardware manual lists an unexplained 200 kHz pulse-frequency limit;
 its applicability to serial motion remains unresolved. Legal individual fields
@@ -91,23 +91,25 @@ Until 4 November 2026 the default was 200,000 increments/s. Then the
 [stop normal study](reports/2026-11-04_stop_normal_rate_ceiling.md) found a
 firmware `0x0029` defect. A `stop normal` sent while a move is still
 accelerating, near the moment its braking ramp would end at the target, is
-acknowledged. The drive then overshoots and keeps creeping in the move direction
-without end, at about 52 to 56 increments/s, still reporting RUNNING. Only
-`stop fast` ends it. All tested moves were positive.
+acknowledged. In failing cases the drive reported continued motion,
+about 52 to 56 increments/s, for up to 100 s before intervention.
+The follow-up `stop fast` ended those cases. A later [camera trial](reports/2026-12-16_camera_campaign_2.md)
+confirmed physical overshoot. All tested moves in the study were positive.
 
-- It depends on the command rate, not on shaft speed. It failed at subdivisions
+- Failures tracked command rate across the tested speeds. They occurred at subdivisions
   2,000 to 51,200, at binary and decimal values alike, and at 51,200 already at
   234 rpm. It also failed with 200 ms ramps.
 - No failure occurred at or below 60,000 increments/s, in 400 trials. Failures
   began at 66,667 increments/s. At the new ceiling the same stop geometry gave
-  0 failures in 190 stops at six subdivisions.
+  0 failed stops in 190 attempts across six configurations and five subdivisions.
+  This count concerns stopping. It does not imply 190 exact displacements.
 - Every setting involved was inside its documented range. The function manual
   documents subdivision as a continuous range 400..51,200 and states no rate limit
   for serial positioning. The only rate figure, the hardware manual's 200 kHz pulse
   frequency, does not say that it applies to serial positioning.
 
-50,000 is the highest rate with no failure in the failing geometry, and it keeps
-2,000 rpm up to subdivision 1,500. The ceiling limits the requested peak rate,
+50,000 is the selected default. The 53,333 row also had no failures in
+30 trials. The default keeps 2,000 rpm up to subdivision 1,500. The ceiling limits the requested peak rate,
 which is what admission controls.
 
 What it does not cover:
@@ -847,8 +849,8 @@ arbitrary displacement, tolerance, lost trigger acknowledgement or persistent
 RUNNING is accepted. A missed-RUNNING move that stops one increment short (as
 plain serial moves on drive 4 sometimes do) therefore ends `OBSERVATION_LIMIT`
 with completion `NOT_OBSERVED`; its last checked report stays in
-`observedPosition`/`lastObservation` (native test). Exact matching stays until
-an independent shaft measurement supports a tolerance. The usual RUNNING path also requires zero reported speed
+`observedPosition`/`lastObservation` (native test). The [camera results](reports/2026-12-15_camera_campaign.md#endpoint-offset-e1)
+do not establish an acceptable tolerance. Exact matching stays in effect. The usual RUNNING path also requires zero reported speed
 when feedback is available. The window is not documented as an atomic internal
 snapshot; the two reports do not claim exact drive sample timing.
 

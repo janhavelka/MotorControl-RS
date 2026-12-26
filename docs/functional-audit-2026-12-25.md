@@ -2,23 +2,39 @@
 
 2026-12-25 · [`main` at `f79b579c7967`](https://github.com/janhavelka/MotorControl-RS/commit/f79b579c7967d02f98ca47bc4be1950df65383e1)
 
-**2 confirmed functional bugs.**
+**Two host defects reproduced on 26 December at [fa68a24](https://github.com/janhavelka/MotorControl-RS/commit/fa68a242d51957145eacb2a88465e3132de41970).**
+One affects local reporting of a transmit-only window. The other affects
+admission of an approximate TL57 JOG request. The probes sent no device traffic.
 
 ## Scope and evidence
 
-Shared axis and unit arithmetic, ESS and Lichuan velocity and position preparation, transaction admission, RTU framing, cancellation, recovery, command-number parsing, and related host test fixtures.
+The December 25 review also inspected shared units and target preparation,
+ESS and Lichuan profiles, transaction admission, RTU framing, recovery and
+number parsing. The recheck used C++17 and the repository fixtures in
+[runner_test.cpp](../test/runner_test.cpp) and
+[tl57_velocity_test.cpp](../test/tl57_velocity_test.cpp). The tables below
+give the focused probe results. No physical outcome can be inferred.
 
-Reviewed snapshot source, host test fixtures, contracts and verification workflow. Compiled and ran two independent focused C++17 probes with MinGW GCC 15.1 using the repository fake RTU port and TL57 JOG fixtures. The RTU probe reported SILENT and recovery false at 202160 us after a 100000 us deadline, while a control serviced at 100000 us reported REQUEST_DEADLINE. The TL57 probe accepted 2999.9999999999986 rpm with a 4.2632564145605992e-11 rpm error bound although its upper bound was 3000.0000000000414 rpm. Remaining paths were reviewed statically. Full suite, remote CI and hardware were not run.
-
-[`src/Axis.cpp:90-185`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/Axis.cpp#L90-L185) · [`src/Axis.cpp:493-608`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/Axis.cpp#L493-L608) · [`src/Axis.cpp:609-748`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/Axis.cpp#L609-L748) · [`src/Units.cpp:35-153`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/Units.cpp#L35-L153) · [`src/UnitFactors.h:21-68`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/UnitFactors.h#L21-L68) · [`src/profiles/ess_rs/Position.cpp:46-111`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/ess_rs/Position.cpp#L46-L111) · [`src/profiles/ess_rs/Velocity.cpp:120-199`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/ess_rs/Velocity.cpp#L120-L199) · [`src/profiles/ess_rs/Velocity.cpp:200-415`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/ess_rs/Velocity.cpp#L200-L415) · [`src/profiles/lichuan_lc57bk_rs485/Velocity.cpp:47-205`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/lichuan_lc57bk_rs485/Velocity.cpp#L47-L205) · [`src/profiles/lichuan_tl57_rs485/Velocity.cpp:63-254`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/lichuan_tl57_rs485/Velocity.cpp#L63-L254) · [`examples/common/RtuRunner.cpp:174-187`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.cpp#L174-L187) · [`examples/common/RtuRunner.cpp:257-460`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.cpp#L257-L460) · [`examples/common/RtuRunner.cpp:520-743`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.cpp#L520-L743) · [`examples/common/RtuBusOwner.cpp:77-176`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuBusOwner.cpp#L77-L176) · [`examples/common/RtuBusOwner.cpp:199-390`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuBusOwner.cpp#L199-L390) · [`examples/probe_cli/ConsoleNumbers.h:10-80`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/probe_cli/ConsoleNumbers.h#L10-L80) · [`examples/probe_cli/Tl57JogApp.h:13-49`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/probe_cli/Tl57JogApp.h#L13-L49) · [`test/axis_test.cpp:203-268`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/axis_test.cpp#L203-L268) · [`test/velocity_test.cpp:283-327`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/velocity_test.cpp#L283-L327) · [`test/tl57_velocity_test.cpp:20-99`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/tl57_velocity_test.cpp#L20-L99) · [`test/runner_test.cpp:1273-1384`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/runner_test.cpp#L1273-L1384) · [`docs/runner.md:183-204`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/docs/runner.md#L183-L204) · [`docs/axis_contract.md:254-261`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/docs/axis_contract.md#L254-L261)
-
-## 1. Late service can report transmit-only success past the absolute deadline
+## 1. Late service can hide an earlier deadline or cancellation
 
 [`examples/common/RtuRunner.cpp:654-668`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.cpp#L654-L668) · [`examples/common/RtuRunner.h:109-117`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.h#L109-L117) · [`examples/common/RtuBusOwner.cpp:167-170`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuBusOwner.cpp#L167-L170) · [`docs/runner.md:185-202`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/docs/runner.md#L185-L202) · [`test/runner_test.cpp:1368-1384`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/runner_test.cpp#L1368-L1384)
 
 **Reproduction** Use the existing broadcast fixture with a 200000 us silent window, absolute deadline 100000 us, and completed TX at 2160 us. Settle DE release normally, then next poll at 202160 us with an empty RX watermark. The deadline precedes window closure.
 
-**Observed behavior** The runner returns SILENT and leaves recovery clear, which the bus owner maps to SENT. The same request returns REQUEST_DEADLINE with recovery required when serviced at the actual deadline. The closed test checks whether the watermark has passed the window and suppresses earlier deadline or cancellation expiry, violating the absolute closure deadline.
+| Deadline (µs) | Captured cancellation (µs) | Next poll (µs) | Runner result | Recovery required |
+| ---: | ---: | ---: | --- | --- |
+| 100000 | none | 100000 | `REQUEST_DEADLINE` | yes |
+| 100000 | none | 202160 | `SILENT` | no |
+| 300000 | 100000 | 100000 | `CANCELLED` | yes |
+| 300000 | 100000 | 202160 | `SILENT` | no |
+
+The window ends at 202160 µs. A poll at 301000 µs also returned `SILENT`
+for deadlines of 202159, 202160, 202161 and 300000 µs. Only the first
+of those four deadlines clearly precedes closure. The later watermark
+sets `closed` and skips both earlier cutoffs in [the runner](../examples/common/RtuRunner.cpp).
+The [owner](../examples/common/RtuBusOwner.cpp) maps `SILENT` to `SENT`
+and retains execution uncertainty for a transmitted request. The probe
+exercised the runner directly. `SENT` gives no drive acknowledgement.
 
 **Recommended fix** Compare the actual window closure time, safely computed from TX end and duration, against the absolute deadline and earliest accepted cancellation before interpreting a later watermark as a completed window. Preserve a genuinely on-time historical closure.
 
@@ -30,7 +46,20 @@ Reviewed snapshot source, host test fixtures, contracts and verification workflo
 
 **Reproduction** Use the TL57 JOG fixture with maximumRpm 3000. Request 1884955592153875/100000000000 radians per minute in MOTOR frame, NEAREST rounding, approximation enabled and both approximation and quantization allowances 1e-8 rpm.
 
-**Observed behavior** The common conversion reports 2999.9999999999986 rpm and error bound 4.2632564145605992e-11 rpm. Its upper limit is 3000.0000000000414 rpm, but TL57 returns success and prepares native rpm 3000. The profile only compares the center estimate against the declared operating limit, despite the contract requiring rejection when uncertainty crosses a limit.
+Both signs gave the same decisions. The table shows magnitudes using the
+same denominator of 100000000000 for each numerator.
+
+| Absolute numerator | Approximate rpm | Outer bound in rpm | JOG preparation |
+| ---: | ---: | ---: | --- |
+| 1884955592153775 | 2999.9999999998395 | 2999.9999999998822 | accepted |
+| 1884955592153875 | 2999.9999999999986 | 3000.0000000000414 | accepted |
+| 1884955592153975 | 3000.0000000001578 | 3000.0000000002005 | refused |
+
+At the middle value, [the profile](../src/profiles/lichuan_tl57_rs485/Velocity.cpp)
+checks the center estimate without its 4.2632564145605992e-11 rpm error
+bound. It prepares +3000 or −3000 rpm. The [axis contract](axis_contract.md)
+requires refusal when uncertainty crosses the limit. The prepared word
+itself remains within the limit. No overspeed was measured.
 
 **Recommended fix** Check the complete approximate requested-RPM interval, including both signed endpoints, against the configured maximum as the ESS profile already does. Preserve the existing exact-rational and rounded-word limit checks.
 

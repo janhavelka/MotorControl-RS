@@ -94,8 +94,9 @@ clones. Current source navigation lives in the [source map](../source_map.md).
 - The maintained [operation ledger](../reference/ess_rs_operations.json) points
   to the relocated evidence. Its implementation and qualification dispositions
   remain separate. Archiving an evidence file does not remove its obligation.
-  Numeric `gaps[].owner` values such as `09/11` identify the archived ESS
-  delivery prompts, not the completed maintainability sequence.
+  The [stage 01 crosswalk](../reports/2026-12-20_ess_01.md)
+  reassigned the four remaining gap IDs to the [ESS driver plan](../prompts/ess_driver/README.md).
+  Read older numeric owners in the context of their original prompt set.
 
 Original vendor references and their manifests remain in their existing
 locations. The unpublished candidate artifacts are historical snapshots, not

@@ -2,10 +2,9 @@
 
 Stage12 implements N08 methods 11,12,13,14,27,28,29,30 through the existing
 bounded core, qualification/application API and ordinary console route.
-All27 planned switch methods are delivered in software: 3 + 8 + 8 + 8.
-Together with33/34/35, the disposition is30 IMPLEMENTED, zero UNIMPLEMENTED
-and five UNRESOLVED. N08 remains PARTIAL for method18, collision methods−4..−1
-and physical qualification. Undocumented IDs and nonzero offsets remain guarded.
+This completed the 27 planned switch methods (3 + 8 + 8 + 8). With 33/34/35,
+the November count was 30 implemented and five unresolved. [Standalone 05](2026-12-01_standalone_05_homing.md)
+later added method 18. Collision methods −4 through −1 remain unresolved.
 
 ## Original source and integration contract
 
@@ -60,8 +59,8 @@ one trigger leave intermediate motion to the drive.
 Required negative-limit activation is distinct from soft-limit faults and an
 unexpected active assigned positive limit. Samples do not prove every physical
 edge, index, direction or reversal. Constant/missed levels do not independently
-prove a stuck sensor. Fresh post-trigger RUNNING/HOMED-low, stopped HOMED/ARRIVED
-and checked final zero remain necessary. Missing required status evidence fails
+prove a stuck sensor. This build required fresh post-trigger RUNNING/HOMED-low,
+stopped HOMED/ARRIVED and checked final zero. HW-11 later removed the ARRIVED check. Missing required status evidence fails
 within unchanged poll/deadline limits. Stop, cancellation, fault and uncertain
 writes conserve evidence, prevent a new reference and never cause replay.
 

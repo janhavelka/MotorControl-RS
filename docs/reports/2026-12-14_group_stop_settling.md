@@ -3,17 +3,17 @@
 ## Result
 
 The K1 soak on image `07b0f65` stopped at its 14th case, and the deliberate
-rerun stopped at its second. Both failures come from the same drive behaviour.
+rerun stopped at its second. The reruns support two different checks for post-stop settling.
 After a stop, the speed word lags and the position can still change by one
 increment ([post-stop settling](../ess_position.md#post-stop-settling)). Faster
 reads now see both effects. A state read takes one FC03 request, about 10 ms
 instead of 25 ms (`11b8ef3`), and the USB console drain (`dde1724`) removed the
 host-side gaps. The first read after a group stop now arrives 27 to 85 ms after
 the stop ends. It arrived 97 to 269 ms after on images F to I, and 106 to 218 ms
-after in the 10 December soak. Both failures are fixed at their cause, one in
-the test harness and one in the firmware. No timeout was changed and nothing is
-retried. The overnight soak that followed stopped on the same lag after a
-completed plan; the harness now waits for it there too (section 3).
+after in the 10 December soak. The harness now waits for each member, and the
+firmware handles the measured one-count settling case. No timeout was changed and nothing is
+retried. A later overnight soak stopped after a completed plan. Its log
+lacked speed words. The rerun supports a similar explanation (section 3).
 
 ## 1. Harness: a stop check that ended on one member's settling
 
@@ -35,21 +35,22 @@ member reported raw motion 0. The harness then read each member in turn:
 
 The old `stopped_states` ended the wait as soon as any member's position
 changed. Drive 1 settled by one increment at 197 ms, so the wait ended with
-drive 4's last sample still showing speed 2, and the check flagged it. Nothing
-moved: drive 4 read speed 0 at 519 ms and every position stayed within one
-increment.
+drive 4's last sample still showing speed 2, and the check flagged it. Drive 4
+reported speed 0 at 519 ms. All reported positions stayed within one
+increment. There was no independent shaft trace.
 
 An analysis of 191 group stops on images F, G, H and I, the 10 December soak and
 this run shows the speed word staying nonzero with RUNNING clear for up to about
-260 ms while the position does not move. The value either decays (time constant
+260 ms while the reported position stayed unchanged. The value either decays (time constant
 about 25 to 58 ms) or holds (drive 4: 2, then 2). One-increment settling occurs
 0.2 to 0.45 s after the stop. Earlier images read late enough that the speed word
 was already 0.
 
 Fix (`scripts/bench_multi.py`): `stopped_states` judges each member on its own
 reads. A member is done after two reads in a row with RUNNING clear, speed 0 and
-positions within one increment. Only a position more than one increment from
-the member's first read ends the wait at once as continued motion. The time
+positions within one increment. Drift beyond one increment from the
+member's first sample ends the wait. Missing state or position also
+ends the current check without establishing standstill. The time
 limit is unchanged. `test/bench_multi_test.py` replays the case-14 trace and a
 slow two-increment drift.
 
@@ -124,9 +125,9 @@ stationary sample, and speed 0 is part of that rule. The harness asked too
 early. It only waited for stationary reads after a stop.
 
 Fix (`scripts/bench_multi.py`): after a plan, `submit` runs the same
-`stopped_states` wait as after a stop. After a completed plan,
-`require_stationary` ends the case if a member's last sample is not RUNNING
-clear with speed 0 within the 2 s limit. `test/bench_multi_test.py` replays
+`stopped_states` wait as after a stop. The [current check](../../scripts/bench_multi.py) requires a pair
+of stationary readings per member before the deadline. The final
+sample alone is insufficient. `test/bench_multi_test.py` replays
 plan 1 and a held speed word.
 
 Rerun `2026-12-14_wb20_refready` (smoke, `--only` the four group plan cases,

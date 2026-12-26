@@ -13,7 +13,7 @@ regression passed on its Arduino and IDF images, final 573/573 equal.
 
 Three independent read-only reviewers (one per period) listed candidates against
 `bdadc1c`; the lead agreed eleven, split by disjoint file sets for three
-implementers. Each item added its missing tests first and ran them on the old code.
+implementers. The step request change used existing exact-frame and echo tests (F1 below).
 
 | Item | Period | Change | Commit |
 | --- | --- | --- | --- |
@@ -39,8 +39,8 @@ Backlog leftovers: the `motionProfileRoute`/`homeRoute` ending, audit F1, the M-
 step requests and the `caps` row are done. The `checked` harness copies (base class
 for about eight lines) and the console-versus-export admissions (one admission path
 by design) are closed unchanged. The large console frames and the move of production
-CRC expectations into `test/TestCrc.h` stay deferred. R-13 changes console
-diagnostics and waits for an owner decision; the proposed rule is in the backlog.
+CRC expectations into `test/TestCrc.h` stay deferred. [R-13](2026-12-11_r13_home_refusals.md)
+was subsequently resolved with named diagnostics and unchanged admission.
 Rejected: merging the `advance*` outcome ladders or service events, templates for the
 LC57 programmatic functions, sharing status triplets, splitting evidence formatters,
 cross-family envelope or validator sharing, the rest of M-12 (mass reformatting,
@@ -108,7 +108,7 @@ image of the same commit: `65318158…CCE1DB`.
 | B08v | X | PASS: move 1 +5000/+5000/+4999 complete; move 2 stopped by `group stop normal` after 1.7 s, every member's stop observed; +6498/+6485/+6472 over both moves; all stopped, enabled, alarm 0. The script's state summary prints `None` as in the release run |
 | B09 | X | PASS (`2026-12-11_wb01_bcdiomap`) |
 | B10 | X | PASS on drive 4 (`2026-12-11_wb01_bcdy0map`), Y0 and custom restored (RAM) |
-| B11 | X | PASS: drive 1 archive exported and staged back `unchanged`, `not_transmitted`; FC03 frames only. The raw tap listed 9 frames here and 8 in the release run; both runs observed 120 records and dropped 39, so the list is a sample (see the raw debug drops backlog row) |
+| B11 | X | PASS: drive 1 archive exported and staged back `unchanged`, `not_transmitted`. The sampled frames were FC03. The raw tap listed 9 frames here and 8 in the release run; both runs observed 120 records and dropped 39, so the list is a sample (see the raw debug drops backlog row) |
 | Route smoke | X | `read identity\|config\|state`, `velocity read`, `home read`: `read_kind` and terminal OK. `motion-profile read` then `inspect`: session OK, `[30,100,100,60,0,5000]`. `caps` shows the two persistence fields. LC57/TL57 trailing addresses 0, 248, 300: `invalid_address` 5/5. `lc57 position`/`lc57 home` without facts `unsupported`, `tl57 move` `invalid`; `started` stayed 706 over these eight commands |
 | M3 | X | 706 frames, 0 failed, 0 timeouts; internal heap minimum 331,872 bytes; stack free 9,940 bytes (as in the release) |
 | B12 | IDF | PASS: `quick` 10 on drive 1; `baseline-compare` 573/573 equal (`2026-12-11_wb21_bcdidf`) |

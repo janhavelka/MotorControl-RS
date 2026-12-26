@@ -237,7 +237,7 @@ drive 1 selected with board declarations; group empty; debug off; COM13 closed.
 ## Prompt 01 follow-up
 
 Folder `build/bench/2026-11-18_wb01_rerun`, after the 03 cases and the first
-reset. 01's report stays unchanged; this closes its two open rows.
+reset. The following cases closed the two open rows from 01.
 
 | Case | Evidence level | Verdict | Result |
 | --- | --- | --- | --- |

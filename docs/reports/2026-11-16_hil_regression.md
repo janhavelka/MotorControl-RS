@@ -1,4 +1,4 @@
-# HIL regression of the current image and the missing bench tests, 16 November 2026
+# HIL regression on `e56d4c0` and `baa91c9`, 16 November 2026
 
 The owner power-cycled the motors and asked for HIL testing of the new
 implementation and for every missing test that this bench can run. Three
@@ -7,7 +7,7 @@ have power and RS485 only; their shafts are free.
 
 ## Result
 
-- **The standalone 14 regression passes on the current image.** That covers:
+- **The standalone 14 scenarios below passed on `e56d4c0`.** That covers:
   - reads;
   - finite moves, including absolute and return phases;
   - stop normal and fast;
@@ -38,7 +38,7 @@ have power and RS485 only; their shafts are free.
   failing sequence.
 - **Finding: stack margin.** The group move path leaves 900 bytes of loop
   stack free, the lowest yet; an ordinary move leaves 1,124 bytes. Nothing
-  failed; the margin should be widened.
+  failed. The [next image](2026-11-16_unattended_bench_tests.md) increased stack space.
 
 ## Fixture and images
 
@@ -165,9 +165,9 @@ The loop stack's low-water mark after a controller reset:
 | After a group stop | 900 |
 
 For comparison, the first ordinary position move takes it to 1,124 bytes. On
-`b7dd6fb` the group runs had left 1,220, so the group path added since then is
-the deepest path. Nothing failed. Widening the loop task stack, or moving large
-group locals into application storage, should come before more group work.
+`b7dd6fb` the group runs had left 1,220. This was the lowest margin in
+this run. The later 12 KiB stack on `f7368a2` left 4,996 bytes after
+group motion on that build.
 
 ## Test-script errors
 
@@ -199,15 +199,13 @@ Each of these was my own sequencing error, refused before TX unless stated.
 - I/O, filter and control settings at the power-up values; homing auxiliary
   restored to 0 on every drive.
 - RAM still holds the last move profile, the staged homing method and rates,
-  and the JOG speed. No register was saved; a power cycle returns the stored
-  values.
+  and the JOG speed. No save or subsequent power-cycle check was made here.
 - Drive 1 is selected, the group is empty, the owner is idle and COM13 is closed.
 
-## Not run
+## Not run in this regression
 
 - Switch homing methods and wired input/output effects: no fixture.
-- Negative velocity: the encoding is unverified, and stating the `negative`
-  fact would be false.
+- Negative velocity was unverified on this image. [Later signed trials](2026-11-16_unattended_bench_tests.md) also covered alarm 5.
 - Velocity above ±60 rpm: refused by the application limit.
 - `motor-release after-stop` after a genuinely failed stop.
 - Alarm clear with a latched alarm.

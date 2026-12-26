@@ -4,13 +4,11 @@
 [COMMON](../archive/prompts/ess_wired_bench/COMMON.md). Gate **G2** (bench motion).
 State: **Partial**. Every case has a verdict on the final image or a recorded
 earlier one. Function 7 starts were attributed in every final run (A1, A2,
-B1), held levels started one move, and serial, group and X3 stops ended
-input-started moves short. Two route defects found on the bench were fixed in
-the firmware with native regressions (`aux1` ring wrap; stop tails reported as
-second starts). Open: drive 4's velocity speed word stays 30 in RAM next to
-06's homing words (owner power cycle), the interrupt after an unseen arrival
-(I3) and the rest of N05. The four CI jobs belong to the lead and were not run
-here.
+B1). A4 showed one relative start per hold. A5 could not exclude a
+zero-length absolute restart. Serial, group and X3 stops ended input-started
+moves short. Two defects were fixed with native regressions (`aux1` ring
+wrap and stop tails reported as second starts). The [compare before 11](2026-11-19_wired_bench_11_limits.md)
+closed the four drive 4 RAM differences. N05 remains partial.
 
 ## Objective and scope
 
@@ -74,9 +72,9 @@ Rendered pages and text: `build/bench/2026-11-19_wb09_pdf/`.
 | Claim | Source (physical page) | Status |
 | --- | --- | --- |
 | `0x0027` bit 0 position start, bit 2 relative 0 / absolute 1, bit 3 "0 ignore motion commands; 1 interrupt the current motion and execute it immediately", bit 8 stop | Function manual p13 | documented |
-| Bit 3: "the current exercise is not completed ... 1 interrupt the current motion and execute it immediately ... only valid in positioning mode"; relative 1000 example frames | p16 | documented; relative retrigger meaning **measured** (I1, I3, I4): restart of the stored displacement from the current position |
+| Bit 3: "the current exercise is not completed ... 1 interrupt the current motion and execute it immediately ... only valid in positioning mode"; relative 1000 example frames | p16 | documented; I1, I3 and I4 travel supports a restart, with the exact moving basis and replacement completion unverified |
 | Function 7: "When a valid level signal is given to this terminal, the driver completes the action according to the given motion parameters" | p17 | documented (level wording) |
-| Input table: 7 "the edge is valid" (11, 12 edge; 8-10, 13 level) | p27 | documented (edge wording), contradicts p17; **measured**: one start per 2000 ms held assertion in both modes, none after the release (A4, A5) - fits both readings |
+| Input table: 7 "the edge is valid" (11, 12 edge; 8-10, 13 level) | p27 | documented (edge wording), contradicts p17; one start seen per 2000 ms assertion, none seen after release (A4, A5). A5 cannot exclude a zero-length restart |
 | Interrupt fixed length, method 1: function 7 during serial speed mode, "the motor enters fixed-length positioning", length in `0x0024/25` | p29 | documented; **measured** (A11): the drive switched from the velocity run to the staged 60 rpm positioning speed; the length is not measured because the velocity route's timed stop came first |
 | `0x0050`: "when using IO to control positioning motion / multisegment position control, 0 relative, 1 absolute" | p75 | documented; both modes used |
 | X0-X3 "level pulse width ... greater than 10 ms, otherwise the drive may not" respond | Hardware manual p9 | documented; **measured** on drive 4 at filter 2: 10 ms started 3/3, 5 ms 0/3 (A3) |
@@ -85,8 +83,8 @@ All measurements: model `0x4EEA`, firmware `0x0029`, 19 November 2026.
 
 ## Implemented artifacts and decisions
 
-- **Implement 1 (pulse limits).** A3 showed 10 ms reliable (3/3 single starts
-  at 10, 12, 15, 20, 30, 50 and 200 ms; 0/3 at 5 ms). The route's minimum
+- **Implement 1 (pulse limits).** A3 recorded 3/3 single starts
+  at 10, 12, 15, 20, 30, 50 and 200 ms and 0/3 at 5 ms. The route's minimum
   `INPUT_START_MIN_WIDTH_MS` stays 20 ms (10 ms plus a 10 ms margin), now with
   that evidence in `InputStartRoute.h`; native test admits a trigger of exactly
   20 ms (19 ms already refused). A4 and A5 showed one start per 2000 ms held
@@ -183,9 +181,9 @@ the final-image runs decide, earlier failing runs are kept as defect evidence.
 | B1 shared starts | 50 (`b1`, B), 10 (`c_b1`, C), 10 (`d_b1`, D) | controller-timestamped (4), samples (1, 2) / drive-reported | PASS / FAIL | 70/70 `attributed` on every member, one start, no late or lost sample. D 12.99/14.37/15.46 (n = 50, B), 12.96/14.34/15.46 (D). Brackets (B, medians): drive 1 +2.0..+62.7, drive 2 -30.9..+29.8, drive 4 -10.8..+49.9. Spread: at most 91.9/94.9/103.3 and at least 0 (brackets overlap): sampling bounds it, no skew measurement. Spacing per member median 51.0, max 59.6. Endpoints: drive 1 exact 50/50 (B) and 10/10 (D), drive 2 exact 27 and +1 23 (B), 10/10 exact (D), drive 4 0/-1/-2 |
 | B2 group stop | 10 (`d_b23`, D); 10 (`b23`, B), 10 (`c_b23`, C) | drive-reported | PASS (D) | D: `group stop normal` 5, `fast` 5 at about 1.2 s: 30/30 member results `stopped`, short (1134-1318 of 3000), no further start, no Y0 running edge after; stop-service delay 21.2-29.8 ms with three armed members. B: 10/30, C: 12/30 false `second_start` (deviation 6) |
 | B3 shared X3 stop | 3 (`d_b23`, D); 3 (B), 3 (C) | controller-timestamped, samples / drive-reported | PASS / PASS (D) | D: X3 = 5 on 1, 2, 4, `mosfet2` 200 ms at about 1.6 s with three session members: 9/9 members stopped short (1545-1592), Y0 off 108.1-113.5 ms after the ON, no further start |
-| I1 relative retrigger | 10 (`c_i`, C) | drive-reported | PASS (recorded) | Every run: final = interrupt sample + 3105..3110 (start + 4049..4133): the stored displacement restarts from the position at the retrigger. Original `cancelled`, replacement `acknowledged`/`not_observed`; ARRIVED set once 3042-3072 ms after the interrupt TX, Y0 running off once |
+| I1 relative retrigger | 10 (`c_i`, C) | drive-reported | PASS (recorded) | Every run: final = interrupt sample + 3105..3110 (start + 4049..4133): consistent with a relative restart. The exact basis was not sampled at consumption. Original `cancelled`, replacement `acknowledged`/`not_observed`; ARRIVED set once 3042-3072 ms after the interrupt TX, Y0 running off once |
 | I2 absolute retrigger | 5 (`c_i`, C) | drive-reported | FAIL (endpoint rule) | Final T in 2 (backward) and T-1 in 3 (forward), drive 4's serial offset (E1 6/6 at T-1); ARRIVED once at 1883-2050 ms |
-| I3 near completion | 3 (`c_i34`, C) | sent / drive-reported | PASS / FAIL | 0.85 s and 0.95 s: running, restart (+1101, -1076 from the interrupt sample). 1.05 s: the original had arrived 72-157 ms before the interrupt TX; its observer had not concluded, the route admitted the write and it ran as an ordinary new start (+1000, Y0 on 43 ms after the TX). Matches the documented start-or-interrupt race; fails "no idle start". No replay |
+| I3 near completion | 3 (`c_i34`, C) | sent / drive-reported | PASS / FAIL | 0.85 s and 0.95 s: running, travel consistent with restart (+1101, -1076 from the interrupt sample). 1.05 s: the original had arrived 72-157 ms before the interrupt TX; its observer had not concluded, the route admitted the write and it ran as an ordinary new start (+1000, Y0 on 43 ms after the TX). Matches the documented start-or-interrupt race; fails "no idle start". No replay |
 | I4 completion witness, Y0 = 4 | 5 + 5 (`c_i34`, C) | controller-timestamped / drive-reported | PASS / PASS (recorded) | Relative: final - interrupt sample 3102-3109. Absolute: T 2, T-1 3. Y0 arrival on once (aux1 edge 3090-3100 ms relative, 1962-2051 ms absolute after the TX) and `0x0007` bit 0 set once; nothing at the retrigger. ARRIVED does not separate the replacement from the original: Implement 3 not extended |
 | E1 serial endpoint (diagnostic) | 18 (`c_i`, C) | drive-reported | PASS (recorded) | Plain absolute ±2000 moves: drives 1 and 2 exact 12/12, drive 4 T-1 6/6 with IN_POSITION set |
 | A6d, B2d (diagnostics) | 4 + 4 (`a6d` B, `c_b2d2` C) | drive-reported | recorded | Back-to-back reads after the stop (deviation 6) |
@@ -256,8 +254,8 @@ images B and C; `indeterminate` outcomes only in `b123` (the `aux1` defect).
     steps first; their `useaddr` made drive 4's `velocity read` snapshot stale
     and `velocity restore` was refused `unavailable`. `0x001D` stays 30 in RAM
     (baseline 120); no route can write the baseline word without a snapshot of
-    the same binding. Harness fix `snapshot_steps_first` with a test. The word
-    returns with the pending drive 4 power cycle (owner action, 06).
+    the same binding. Harness fix `snapshot_steps_first` with a test. The later compare
+    before 11 confirmed the word was back at 120.
 11. **I3 at 1.05 s became an ordinary new start** (see the I3 row). The route
     behaves as `docs/ess_position.md` documents for a race its original's
     observer has not seen, but this fails the prompt's "no idle start" rule.
@@ -291,8 +289,7 @@ COM15 and no other port were opened.
 `final_baseline_compare` (image D): 573 fields compared, 569 equal, 4 differ
 (drive 4 `homing.method` 35, `homing.search-speed` 60, `homing.return-speed`
 30, `jog.speed` 30 against 24, 120, 60, 120), 0 unknown; integrity and session
-PASS. RAM only: nothing was saved and no drive restarted, so a power cycle of
-drive 4 is expected to reload the stored words; that is not verified.
+PASS. Nothing was saved and no drive restarted during 09.
 
 Two runs ended without their own restoration when the console stopped at the
 evidence limit (`b123`, `c_i`); each was restored from its recorded plan in a
@@ -358,25 +355,18 @@ image B `_b1`, `_b23`, `_a12`, `_a3`, `_a3b`, `_a45`, `_a6d`; image C
 `a3_width_table.json`, `check_all.py`/`.txt`); chains `wb09_chain_c.sh`,
 `wb09_chain_d.sh`.
 
-## Blockers and next work
+## Follow-up
 
-- **Owner action (G3, conditional, joins 06's):** power-cycle drive 4, then
-  `python scripts/bench_scenarios.py --scenario baseline-compare --image-level
-  09 --run-dir build/bench/<date>_wb09_power_cycle_compare --firmware IMAGE` to
-  confirm the homing words 24/120/60 and the velocity speed word 120.
-- **N05 (PARTIAL):** staging isolation while moving (Implement 4, no evidence
-  collected), a completion witness that separates the replacement, and a
-  refusal of an interrupt once a newer checked state sample shows the original
-  ended (I3). The gap stays `position_interrupt`, owner 09 in the inventory;
-  the lead decides where the remainder goes.
-- **A11:** the fixed length of p29 method 1 needs a pulse earlier than the
-  velocity route's timed stop (or a longer run, which needs prompt 14's
-  limits).
-- **Endpoint feedback:** drives 2 and 4 rest one or two increments off their
-  commanded targets in input-started and serial moves (E1). Whether the
-  feedback or the position is off is not established; an independent shaft
-  measurement would decide it.
-- Not run: `poll-ms 20` with three armed members; widths between 5 and 10 ms.
+- [Standalone 03](2026-11-29_standalone_03_n05_evidence.md) added a
+  guard for a newer observed end. [Stage 02](2026-12-20_ess_02.md)
+  still records the I3 race and distinguishes ACK from attribution.
+  [N05](../ess_position.md#remaining-replacement-work) lists the evidence gaps.
+- [The December runs](2026-12-15_existing_bench_leftovers.md) found mixed
+  starts at 8 and 9 ms. Three-member 20 ms polling was indeterminate and
+  A11e failed its length check.
+- [The E1 camera comparison](2026-12-15_camera_campaign.md#endpoint-offset-e1)
+  adds independent shaft observations for the moves it covered. The
+  original endpoint failures here stand.
 
 ## Commits and CI
 

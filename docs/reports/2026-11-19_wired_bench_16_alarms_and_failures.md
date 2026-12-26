@@ -8,9 +8,9 @@ drive 2, its silence classified by the new reporting rule, and every alarm
 cleared by `alarm-clear`. A start 0.59 s after `alarm-clear` was ignored, so
 accepted alarm-clear bytes now start the 1 s enable wait (image Q). Under named
 limits the HW-14 creep reproduced on the fifth try and the release after the
-failed stop ended it; Q05's persistent RUNNING reproduced 6 of 6. F3 is not run
-(no interlock row for a moving drive without a pending operation); F4, R1, R3
-and drive 1's alarm are deferred to the owner. The lead owns Git and CI.
+failed stop ended it. Q05's persistent RUNNING reproduced 6 of 6.
+F3, F4, R1, R3 and the drive 1 alarm were not run in this session.
+The later F3, R1, R3 and alarm results are linked below.
 
 ## Objective and scope
 
@@ -126,7 +126,7 @@ acknowledgement unless stated.
 | A4 | `alarms_d4` (P) | controller-timestamped | PASS | `0x004B` bit 0 = 1: aux1 went **active** at the latch (Y0 off, inverted) 1108.5 ms after the acknowledgement, inside the bracket, and inactive 5.9 ms after the clear request; polarity 0 restored and read back |
 | A5 | `alarms_d4` (60 rpm), `a3_repeat` (120 rpm, D6 cell) (P) | sent / drive-reported | PASS / PASS | Velocity 1000 ms, normal stop, threshold 1: `transport_error`, first poll 0 RX; the run's own stop was held for one automatic recovery (0.50 s) and sent once (one `0x0027=0x0100` frame in the raw traffic), ending UNKNOWN with `needs_stop`; no resend; the read at >= 2.0 s: `alarm_after_silence`; then the prepared `stop fast` reconciled it |
 | F1 | `f1` (Q) | acknowledged / drive-reported | PASS / PASS (reproduced) | Subdivision 4000, ramps 500, limits `hw14`, +40000 at 2000 rpm (each result echoed `hw14`). Stops at 394.6, 367.7, 387.8, 375.7 ms after the start frame completed (+40,001 to +40,011). The fifth, at 371.1 ms, was echoed and ended `observation_limit`: RUNNING (motion 4), speed word 0, position rising 17 increments in about 0.25 s, +43,361 in all. Eligible and moving: reproduced; the loop stopped there |
-| F2 | `f1` (Q) | drive-reported | PASS on every step; check move 199 of 200 (FAIL as recorded, deviation 7) | `motor-release after-stop` observed (motion word 16, RUNNING cleared), the position stopped; `enable` and `alarm-clear` refused `axis_conflict`; `stop fast` observed; `enable` admitted; +200 at 60 rpm completed `observed`, drive-reported change 199 |
+| F2 | `f1` (Q) | drive-reported | Release observed. Check move FAIL, 199 of 200 (deviation 7) | `motor-release after-stop` observed (motion word 16, RUNNING cleared), the position stopped; `enable` and `alarm-clear` refused `axis_conflict`; `stop fast` observed; `enable` admitted; +200 at 60 rpm completed `observed`, drive-reported change 199 |
 | F3 | — | — | NOT RUN | The shared-output interlock has no row for a drive that moves with no pending operation (creep after a failed stop); not built (owner scope direction) |
 | F4 | — | — | NOT RUN | Deferred: owner away (cable pull) |
 | R1 | — | — | NOT RUN | Deferred: owner away (D15 item 3; HW-01 needed a power cycle) |
@@ -237,11 +237,13 @@ README (status row 16, deferred row 16).
 
 ## Blockers and next work
 
-- **Owner (deferred row 16):** F4 cable pull; R1 and R3 with a power cycle
-  ready and, if available, a supply instrument; alarm 5 on drive 1.
-- **F3:** an interlock row for an input stop on a drive that moves with no
-  pending operation (named member keyed on the failed stop), then F1 again
-  with X3 = 6.
+- [Session 1](2026-12-04_owner_session.md) passed the drive 1 alarm
+  leg. [Session 2](2026-12-05_owner_session_2.md) did not reproduce R1
+  in 24 tries or R3 in three tries plus control. F4 was still untested
+  in the [bus fault runs](2026-12-07_bus_faults.md).
+- [F3](2026-12-15_existing_bench_leftovers.md) passed on rerun after
+  fixing the harness's member selection. X3 function 6 stopped the
+  observed creep on drive 4.
 - **Vendor:** the bundle's questions (HW-14, Q05, Q04, HW-01, alarm 5 silence
   and the post-clear start delay).
 
@@ -249,7 +251,6 @@ README (status row 16, deferred row 16).
 
 - `move` results echo the limits; the simple `moveby`/`moveto` result (motor
   settings format) does not; `settings` shows the active ceiling.
-- The F3 machinery (interlock row) is not built.
 - `SILENCE_READS_S` keeps its fixed read times although each recovery takes
   0.50 s (deviation 4).
 

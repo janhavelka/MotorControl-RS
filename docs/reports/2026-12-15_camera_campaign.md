@@ -24,13 +24,13 @@ the ordinary console commands, with the tracker running beside it.
 
 | Case | Drives | Result |
 | --- | --- | --- |
-| C1 scale and sign | 1, 2, 4 | 12 moves each, 37 to 2000 steps at 60 rpm. Camera against drive: slope 0.9995-1.0004 degrees per reported degree, residual at most 1.37 degrees. A positive position change turns the shaft counter-clockwise, seen facing the shaft end. Each move's camera turns match the drive within 0.005 turn (1.5 degrees) |
-| C2 ramps | 1, 2, 4 | Acceleration word 300, 500, 1000 and 2000 at 60, 300, 1000 and 2000 rpm. The word is the time in ms from standstill to the commanded speed, whatever the speed. Measured 293-359, 466-526, 954-1060 and 1840-2053 ms. Cruise speed 0.992-0.9998 of the command; drive 2 runs about 0.25 % slower than drives 1 and 4. Camera distance equals drive distance within 0.001 turn up to 100 turns. First camera motion 47-108 ms after the host sent the move; this includes the camera's own delay |
+| C1 scale and sign | 1, 2, 4 | 12 moves each, 37 to 2000 steps at 60 rpm. Camera against drive: slope 0.9995-1.0004 degrees per reported degree, residual at most 1.37 degrees. A positive position change turns the shaft counter-clockwise, seen facing the shaft end. Each move's camera turns match the drive within 0.005 turn (1.8 degrees) |
+| C2 ramps | 1, 2, 4 | Acceleration word 300, 500, 1000 and 2000 at 60, 300, 1000 and 2000 rpm. On the tested profiles, ramp duration in ms tracked the acceleration word. Measured 293-359, 466-526, 954-1060 and 1840-2053 ms. Cruise speed 0.992-0.9998 of the command; drive 2 runs about 0.25 % slower than drives 1 and 4. Camera distance equals drive distance within 0.001 turn up to 100 turns. First camera motion 47-108 ms after the host sent the move; this includes the camera's own delay |
 | C3 stops | 1, 2, 4 | 1000 rpm, deceleration word 1000. `stop normal`: deceleration 940-1090 ms, 9.26-9.31 turns. `stop fast`: deceleration 40-82 ms, standstill 128-153 ms after the stop was sent, 0.85-1.03 turns |
 | C3b escalation | 1, 2, 4 | `stop fast` sent 330 ms into a normal stop: standstill 87-122 ms after the fast stop, 0.60-0.69 turn, 3.7 turns shorter than a normal stop. Totals match the drive within 0.004 turn |
 | C4 release and enable | 1, 2, 4 | Six cycles per drive. Release lets the shaft relax 0.10-0.26 degrees; enable pulls it 0.18-0.29 degrees back to the same place each cycle. The first enable after moves jumped drive 1 +1.91 degrees (+5 steps reported), drive 4 +2.59 degrees (+7) and drive 2 -0.93 degrees (-2). The reported position follows the shaft: drive 2 reported 130780 then 130779 at each enable |
 | C5 homing | 1, 2, 4 | Methods 33 and 34, four homes each per drive, all ending at position 0 (table below). Homing words restored to `[24, 120, 60, 100, 0, 0]` and read back equal |
-| D1 endpoint | 4 | Serial ±2000 at 300 rpm, 12 moves: reported endpoints alternate -1 and 2000 (each change ±2001). Camera, comparing rest positions at the same shaft angle: each move turned 720 degrees minus 0.02-0.16 degrees (mean -0.10, n = 11) |
+| D1 endpoint | 4 | Serial ±2000 at 300 rpm, 12 moves: reported endpoints alternate -1 and 2000 (each change ±2001). 11 camera estimates at rest were 0.02–0.16° below 720° (mean −0.10°) |
 | D2 endpoint after clear | 4 | `position-clear` at -1, then the D1 moves: 0 and 2001. The span is still 2001 |
 | D3 endpoint, drive-reported | 1, 2, 4 | Below |
 
@@ -66,30 +66,30 @@ The pattern is not fixed: in C1 (image `84db225`, before the homing runs) drive 
 reported 249 for +250 and -349 for -350 and the other changes exactly, and in
 wired bench 09 drives 1 and 2 were exact while drive 4 rested one step short.
 
-The camera (D1) shows the shaft travels the commanded distance, less than half
-a step short, while the report says one step more. The offset is in the drive's
-reported position (`0x000A`), not in the shaft. How the drive forms that report
-is not documented.
+D1 yielded 11 camera comparisons for 12 commands on drive 4. The estimates
+fell 0.02–0.16° below 720°. One step is 0.36° at subdivision 1000.
+The [standstill resolution](../bench_camera.md#limits) is about 0.2°
+after averaging. This supports travel near two turns, without establishing
+exact shaft travel or the cause of the one-count difference.
+
+D2 repeated the reported span after a position clear. D3 compared
+drive reports across direction changes. Neither adds a camera trace.
 
 Effects:
 
-- K-01: for a free shaft at subdivision 1000, the reported endpoint can differ
-  from the shaft by one step in either direction. The library keeps exact
-  matching (decision of 4 December), so such a move found idle without a
-  `RUNNING` report stays unconfirmed. A one-step tolerance is now a measured
-  option for the owner rather than an unknown. A1's -2002 shows that an
-  input-started return can be off by two.
-- The `input-start-single` A1 drive-reported FAIL on `c31eb41`
-  (`wb09_cam_a1`, returns -2001/-2002 against -2000) is this offset. Its
-  controller-timestamped level passed with 20 attributed single starts. The
-  no-tolerance endpoint rule stays.
+- K-01. The drive reported changes one count above or below the command
+  on some free-shaft moves. The missed-`RUNNING` fallback still requires
+  exact agreement. D1 alone cannot justify a one-count tolerance.
+- A1 on `c31eb41` (`wb09_cam_a1`) retained drive-reported FAIL.
+  Returns were −2001 or −2002 against −2000. All 20 starts passed
+  the controller check. D1 does not explain the A1 return errors.
 
 ## Regression and the input-start fix
 
 | Image | Run | Result |
 | --- | --- | --- |
 | `c31eb41` | `quick` 1, 2, 4 | PASS |
-| `c31eb41` | A1 `wb09_cam_a1` | controller-timestamped PASS; drive-reported FAIL by E1 (above) |
+| `c31eb41` | A1 `wb09_cam_a1` | controller-timestamped PASS; drive-reported FAIL on the return counts (above) |
 | `c31eb41` | P1 `wb13_c31_p1b`, J1 and PV1 `wb14_c31_j1pv1b` | PASS (first attempts were refused before any write: D3's saved profile snapshot was still open; restored and forgotten first) |
 | `c31eb41` | B1 `wb09_c31_b1b` | every arm refused `move_readiness` before any write: the profile stages earlier in the same controller session revoke the group start-speed relation. Interlocked controller reset |
 | `c31eb41` | B1 `wb09_c31_b1c` | every trial indeterminate on `spacing`, drive 1: one late sample, spacing 105.9 ms against a 50 ms poll |
@@ -111,10 +111,10 @@ state read to the ON; it fails on the old order.
 
 Camera tests stopped at dusk: creep and failed stops under the camera, A11e
 (p29 fixed length), start spread of group moves, a soak, JOG and PV speed and
-ramps under the camera. They need only the camera and daylight. The
-velocity-mode ramp (`0x001D`) was not measured with the camera, so the
-ACCELERATION policy stays unsupported. Loaded mechanisms, linear travel,
-electrical timing and power cycles need hardware that is not on the bench.
+ramps under the camera. [Day two](2026-12-16_camera_campaign_2.md)
+covered those cases. The later [acceleration check](2026-12-16_acceleration_ramp_bench.md)
+exercised the velocity ACCELERATION policy. These camera tests do not
+qualify a loaded mechanism, linear travel or electrical timing.
 
 ## Ending state
 

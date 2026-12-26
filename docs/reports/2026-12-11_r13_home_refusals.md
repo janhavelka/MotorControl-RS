@@ -2,24 +2,29 @@
 
 ## Result
 
-`home qualification install` now names each refusal that the console used to
-report as `qualification_rejected` (backlog R-13, owner agreement the same
-day). `read_first` appears only when a fresh read could change the answer, and
-a refusal caused by one input names it in `terminal`. Admission is unchanged:
-`homeReadiness` and the core `ESS::checkHomeQualification` still decide. The
-[CLI contract](../cli_contract.md) lists the reasons.
+R-13 added named diagnostics for the `home qualification install`
+cases below. The [owner](../../examples/probe_cli/QualificationApp.h)
+still returns `qualification_rejected` for other failed installs,
+including [an order-1 offset](../../test/paired_values_app_test.cpp)
+and [a missing declared origin](../../test/fixture_wiring_app_test.cpp).
+Input refusals in this table identify the terminal. The
+[CLI contract](../cli_contract.md) lists the reasons. Admission still
+depends on `homeReadiness` and `ESS::checkHomeQualification`.
 
 | Case | Before | Now |
 | --- | --- | --- |
 | Active release (4) or stop (5, 6) input | `qualification_rejected` | `release_input_active` / `stop_input_active`, "read state", terminal |
 | Active limit the method does not use (not method 35) | `qualification_rejected` | `limit_input_active`, "read state", terminal |
-| Active motion trigger input (7-13) | `qualification_rejected` | `trigger_input_active`, "read state", terminal |
+| Active motion trigger input (7-13) declared `unconnected` | `qualification_rejected` | `trigger_input_active`, "read state", terminal |
 | Trigger input not stated `unconnected` | `qualification_rejected` | `trigger_input_wired`, terminal, no read |
 | Unknown motion bits or input bit 0x10 | `qualification_rejected` | `unknown_state_bits`, "read state" |
 | Word order not 0 or 1 where it matters | `reads_required` "read config" | `word_order_unsupported`, no read |
 | Input polarity bits outside X0-X3 | `qualification_rejected` | `input_polarity_unknown`, no read |
 
-`homeFirstRead` also requires attempted <= earliest <= latest on each read.
+`homeFirstRead` checks attempted ≤ earliest ≤ latest for configuration
+and homing parameter reads. For cached motion and I/O it checks currency,
+the matching configuration operation and age. Trigger wiring is checked
+before trigger activity.
 
 ## Checks
 

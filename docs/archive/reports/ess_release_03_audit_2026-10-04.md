@@ -3,8 +3,8 @@
 Audited the complete original prompt 03 against baseline `b6d8535`, the actual
 production sources, affected callers/tests and the `204c0e9..b6d8535` diff.
 Completed 2026-10-04 local time (bench timestamps are 2026-10-03 UTC).
-The final commit is the commit introducing this report. Prompt 04 remains
-unexecuted. Historical prompt 03 evidence is preserved separately.
+The [capture evaluation](ess_release_04_2026-10-04.md) followed in 04.
+Historical prompt 03 evidence is preserved separately.
 
 ## Confirmed findings and corrections
 
@@ -130,6 +130,5 @@ and strict transport. Callback views borrow bytes only during synchronous
 formatting and are replaced on successful lookup. Core remains framework-free;
 all application calls stay in one cooperative owner context. External electrical
 timing, physical USB saturation/disconnect, cache-off, motion/stop and soak
-qualification remain separate and unperformed. No qualification was inferred
-from the expected pre-TX failure or native fakes. Root completes commit/push;
-the final hash is obtainable from the commit introducing this report.
+qualification were outside this audit. No qualification was inferred
+from the expected pre-TX failure or native fakes.

@@ -238,14 +238,13 @@ staged [30, 250, 500], [-60, 600, 857] and, from 180 deg/s with 720 and
 
 No ESS page documents a communication timeout, watchdog or heartbeat. Measured
 on drive 4 (`0x4EEA`/`0x0029`, 20 November 2026, image X): a serial run at
-120 rpm (the baseline JOG words through a one-run cell) kept running through
-RTS controller resets with no bus traffic for 10.7, 30.7 and 60.7 s (travel
-22055, 62024 and 121985 increments, RUNNING set) until the rebooted
-controller's `stop fast`. So no drive-side watchdog stopped serial velocity
-within 60 s of silence on this drive and firmware. A pulled cable agrees
-(7 December 2026, image Q, [bus faults](reports/2026-12-07_bus_faults.md)):
-with the controller-side RS485 connector out during a 60 rpm run on drive 4
-(L2), the drive kept turning while the link was silent (1.8-4.8 s). The run's
+120 rpm used the baseline JOG words. The first reads after 10.7, 30.7
+and 60.7 s of silence reported RUNNING at 120 rpm and travel of 22055,
+62024 and 121985 increments. The rebooted controller's `stop fast` was
+observed. These samples do not trace motion during the gap. On
+[7 December](reports/2026-12-07_bus_faults.md#link-loss-pulls-wired-bench-18)
+the shared trunk was disconnected during a 60 rpm request on drive 4
+(L2b, image Q). Feedback on return supported continued motion. The run's
 timed end stop failed during the loss and was not resent; after the return one
 fast stop was observed and the drive stood still. With the same pull during a
 group +20000 move (L4), each member completed alone. Longer windows, drives 1
@@ -346,11 +345,11 @@ its limits record; the passing phase C cells are promotion candidates for the
 table in a separate change. The position ceiling stays 50,000 increments/s:
 its late-stop matrix was not rerun.
 
-The ACCELERATION ramp ([above](#acceleration-ramp)) rests on this camera
-rule: each `0x001D` ramp word is the time in ms between
-standstill and the commanded speed, whatever the speed, and the acceleration
-and deceleration words act independently (words 100-2000 at 60-2000 rpm on
-drives 1 and 2, [16 December 2026](reports/2026-12-16_camera_campaign_2.md);
+The ACCELERATION ramp ([above](#acceleration-ramp)) uses the measured
+relationship between ramp words and elapsed time. In the `0x001D/3`
+block, `0x001D` is speed. Acceleration (`0x001E`) and deceleration
+(`0x001F`) tracked their respective durations in milliseconds for the
+sampled words and speeds (drives 1 and 2, [16 December 2026](reports/2026-12-16_camera_campaign_2.md);
 `0x0021` on 15 December, [camera campaign](reports/2026-12-15_camera_campaign.md)).
 Measured: word 100 gave 84-165 ms (near the camera's time resolution), 500
 gave 440-562 ms, 1000 gave 920-1035 ms and 2000 gave 1880-2005 ms.

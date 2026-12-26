@@ -162,9 +162,11 @@ wired bench 20), `reset1_j/`, `reset2_j/`, `m3_k1_j/`, and the drivers
 
 ## Open items
 
-In the [backlog](../backlog.md#period-a-complexity-review): item 5, the review's minor
-items, `parameterRead`'s address-only snapshot copy (`ProbeConsole.cpp:1262`), the other
-large console frames, the deferred 12 KiB stack and the soak driver's relation check.
+`Console::parameterRead` subsequently switched to `selectedAddress()`.
+The [4 December session](2026-12-04_owner_session.md) confirmed the soak
+relation check stops before writes. [Periods B-D](2026-12-11_period_bcd_complexity_review.md)
+track the subsequent preflight test and console frame review. Period A
+left the optional `folder_plan` cleanup and 12 KiB stack change out.
 
 ## Independent review (stage c)
 
@@ -176,7 +178,7 @@ file is over the auditor's size limit.
 
 | Finding | Disposition |
 | --- | --- |
-| F1 (medium): the `bus_busy` and `session_active` cases of `testArmPreflightRefusals` reject added writes and output ON, but not added reads | Agreed; backlog. The no-write property is asserted |
+| F1 (medium): the `bus_busy` and `session_active` cases of `testArmPreflightRefusals` reject added writes and output ON, but not added reads | The original test asserted no writes. Period B-D5 added the read check (`f3ea4dd`) |
 | F2 (low): the report called the extraction re-indent only, although routes re-derive dispatch locals | Agreed; Item 3 above corrected |
 | Question: does the action guard match the commands that set the action name? | Checked by the lead: only the five guarded commands set it, and the moved block returns on every path |
 | Question: was a C++ input-start API a wired bench 08 deliverable? | The console route is the delivered interface; the wired bench 08 report carries a dated correction |

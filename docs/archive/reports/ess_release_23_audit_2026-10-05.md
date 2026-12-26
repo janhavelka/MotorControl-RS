@@ -17,7 +17,7 @@ No subsequent prompt was started.
 | Failed restore could lose its sole uncertain write evidence | `serviceMotionProfile` retains bytes, accepted count, closure, UNKNOWN, original write deadline and three generations; `restoreUnsettled` reserves the axis | CRC failure, no replay/forget/rebind, explicit recovery, stale stationary refusal, readback disagreement and matching read-only reconciliation | Normal acknowledged restoration/readback PASS | Lost-ACK injection NOT RUN on motor |
 | Read refresh could misattribute uncertainty or erase unsent attempt | Fresh read resets its uncertainty from historical write only; history retained by write frame length, including zero accepted bytes | Failed-read→successful-read and cancelled zero-TX restore regressions PASS | Normal repeated inspection/readback PASS | Simulated boundary evidence |
 | Python rejected repaired-tuple reconciliation | Strict `_check_motion_profile` retains historical write tuple/context while allowing an explicit new reconciliation read after repair | Lost-ACK lifecycle, immutable metadata mutations and repaired serial-generation tests PASS | Normal correlated restoration PASS | Framing failure still ends the session; no retry |
-| Coverage hid arbitrary profile staging behind original snapshot restoration | Inventory explicitly adds the09/11 partial staging/archive obligation; inspect/forget/wiring receive no device-operation credit | Complete inventory checker plus26 adversarial tests PASS | Archive import remains unavailable | Eight named prerequisite gaps remain open |
+| Coverage hid arbitrary profile staging behind original snapshot restoration | Inventory explicitly adds the09/11 partial staging/archive obligation; inspect/forget/wiring receive no device-operation credit | Complete inventory checker plus26 adversarial tests PASS | Archive import was unavailable at this revision | Eight gaps at `0766e6e` |
 | Stop responsiveness, cached commands and diagnostic isolation | Same production move/action/owner/parser path; five passive commands before priority stop | Full native suite includes actual app pressure, strict parsing, generations and reset/recover uncertainty cases | Finite100 move and two loaded moving-normal-stop campaigns PASS; final-image ten probes after each cleanup PASS | Physical shaft/electrical latency and endurance NOT RUN |
 
 The implementation adds no core platform dependency, second console, queue,
@@ -81,9 +81,9 @@ target100. Successful final-image sessions captured/restored their actual
 restoration of the audit's starting target100 or historical target5000. Both
 originals remain archived. No arbitrary register write or motion replay was
 used to hide that limitation. The final staged target250 has no pending trigger;
-the motor reports enabled standstill. Arbitrary archived staging remains the
-explicit09/11 gap. Future experiments must keep the backup/session open through
-cleanup; a USB restart does not restore motor parameters.
+the motor reported enabled standstill. [Later archive staging](../../reports/2026-11-15_standalone_02_profile_staging.md)
+cannot restore this run's lost target retroactively. A USB restart
+does not restore motor parameters.
 
 The final image passed an unloaded finite100-step/60-native-rpm move and two
 distinct finite250-step moving-normal-stop experiments. Each obtained new
@@ -142,12 +142,12 @@ RS485 task/transaction/backend/CLI conventions remain comparisons. Cooperative
 ownership and explicit result provenance are useful; sensor retry/echo stripping,
 firmware modules and framework types are deliberately not imported.
 
-Coverage stays **221 records/135 choices/49 operations/130 installed free
+Coverage at `0766e6e` was **221 records/135 choices/49 operations/130 installed free
 functions**;69 choices implemented,65 not implemented and one unsupported.
 Read192 implemented/nine missing; write170 implemented/two missing/three partial/
-18 guarded unsupported. Eight named gaps return to09/11,14,12/13/16 and18,
-as listed in [coverage](../../ess_api_cli_coverage.md). No denominator was reduced
-and this audit does not declare the whole native family/release complete.
+18 guarded unsupported. [Prompt 28](ess_release_28_2026-10-05.md)
+subsequently added position interruption as a ninth gap.
+[Current coverage](../../ess_api_cli_coverage.md) retains four gaps.
 
 Prompts24–26 inherit the same command/result contract, explicit wiring callback,
 immutable restoration evidence and strict Python checks. External switches/loads,

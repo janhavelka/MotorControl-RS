@@ -86,8 +86,8 @@ supply data the October cause stays unresolved.
   cycles 2 and 3.
 - Inherited 10/11: drive 1 word order 1 and over-limit 1 saved (save A). After
   cycle 1 both read back, and the position words are low word first (swapped).
-  Wired bench 10 saw no swap within a power cycle, so word order applies at the
-  restart. After the route back (save B, cycle 1b) the layout is high word first
+  Wired bench 10 saw no swap within a power cycle, and the saved setting was reflected in the
+  position read after restart. After the route back (save B, cycle 1b) the layout is high word first
   again.
 - P4a: with X3 = 5 stored, a 200 ms `mosfet2` pulse during a +3000 move stopped
   it (input-stopped). The first two attempts were harness faults
@@ -135,6 +135,12 @@ confirmation. A 3 s quiet time followed the save. After cycle 6, drive 2
 answered its first probe at 115200 and its full table equals S1.
 
 ## Unresolved bus faults
+
+[7 December](2026-12-07_bus_faults.md) reproduced the early `E2` with
+all drives at 115200. After the 38400 first-reply check changed, the
+three drives passed together at 38400 8N1. The later [8E1](2026-12-09_owner_session_3.md)
+and [other format and address checks](2026-12-10_owner_session_4.md)
+used different images. These results leave the source of the stream open.
 
 - **Stream (about 15:20-15:30).** After the first 38400 probes the host UART filled
   its 64-entry capture with validly framed bytes at 115200 while the host sent

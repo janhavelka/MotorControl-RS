@@ -132,7 +132,7 @@ Local core package SHA-256:
 `7ada1538ef83d7e4dfb77081b7faf7aa1267b8bd500abc7d72f7351196bfbc67`.
 No tag or release was created.
 Completed software instructions are [archived](../archive/prompts/standalone/02_profile_staging.md).
-The active stage 14 prompt retains the pending physical checks. The final
+The subsequent stage 14 regression is linked below. The final
 closeout changes only documentation and evidence; it does not change the
 implementation verified above.
 
@@ -165,9 +165,7 @@ It ended NO_RESPONSE after 202,873 us: eight TX bytes, zero RX bytes. The host
 released its retained result. No flash, motor write or motion followed.
 Power state cannot be inferred from the missing reply.
 
-When the drive responds, stage 14 should run a short regression on the verified
-image, export the original profile, stage one bounded changed candidate, check
-five-word readback and unchanged `0x0020`, then explicitly restore and verify the
-drive-read original. Retain exact image/settings/traffic evidence. Do not replay
-an uncertain candidate or restore automatically. HW-15, broader N05, paired
-write/source questions and other physical work remain separate.
+The [16 November follow-up](2026-11-16_hil_regression.md) exercised equal
+and changed profile candidates and restoration. [Wired bench 03](2026-11-18_wired_bench_03_connected_setters.md)
+later tested staging with connected terminals. These tests are separate
+from the failed initial preflight.

@@ -49,10 +49,10 @@ Built Arduino timer image: `build/unified_help/pio/bench_s3_load_timer/firmware.
 `adee86da8022ea5aba250967df9d99043a1a6c4428530b5a14fad87539276d12`.
 
 Hardware regression **NOT RUN**: upload could not open COM13 (`PermissionError`,
-access denied / port busy). No upload or motor command took place. The previously
-recorded settings-follow-up image and stopped bench state are the last established
-hardware evidence; this new image is not claimed to be installed. The user was
-asked to release the serial monitor. The prepared finite runner checks matching
+access denied / port busy). No upload or motor command took place. The
+settings image was the last verified image at that point. A
+[later image](2026-10-05_fast_stop_console.md) passed grouped help and stop
+checks. That result applies to the later build. The prepared finite runner checks matching
 menus, unique entries, stop/move/driver help, subdivision display, identity,
 stopped state and three probes; it sends zero motor writes.
 

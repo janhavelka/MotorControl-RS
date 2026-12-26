@@ -104,12 +104,12 @@ NOT RUN:
 - Adapter defect fixes (work item 5): none were found.
 - The IDF image on the bench (built in CI only).
 
-Open items:
-
-- `scripts/bench_probe.py` and `_bench_evidence.py` do not know
-  `read-exception` yet; the bench uses the raw console.
-- The passive traffic decoder decodes these requests as `UNSUPPORTED`, with
-  raw bytes kept.
+[14 December follow-up](2026-12-14_d21_named_refusals_bench.md).
+`bench_probe.py read-exception` now sends the documented examples.
+`_bench_evidence.py` checks the request, reply and timing bounds.
+`ConsoleTraffic.cpp` labels matching examples on TX and correlated RX.
+The label can coexist with `UNSUPPORTED` from the passive decoder. These
+changes supply no electrical timing evidence.
 
 ## Ending state
 

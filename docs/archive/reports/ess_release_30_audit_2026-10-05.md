@@ -29,7 +29,10 @@ match their manifest, with no unlisted members. Original software/export and
 bench failures remain retained separately from their corrections. The original
 Arduino aggregate in29 remains FAIL; its separate prerequisite correction stays
 PASS. Nine native-family gaps,18 guarded pairs and physical/endurance cases stay
-in the [candidate gate table](ess_release_30_2026-10-05.md).
+in the [candidate gate table](ess_release_30_2026-10-05.md). Those counts
+apply to this candidate. See [release 1.2.0](../../releases/1.2.0.md) for
+the later four gaps and [RodTester](../../fieldcore_handoff.md) for the
+implemented consumer.
 
 Fresh full verifier PASS:20 required command groups,74 registered Release CTest
 checks,28 isolated headers across strict C++11/C++17 source/install consumers,

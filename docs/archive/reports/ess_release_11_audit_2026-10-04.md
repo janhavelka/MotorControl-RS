@@ -63,7 +63,7 @@ configured encoder resolution does not prove physical feedback or speed semantic
 
 Current FieldCore owner, task and CLI were inspected read-only. Its
 RequestTransaction/WaitUntil and accepted/retained-result vocabulary are useful;
-its eight-byte TX capacity cannot carry fifteen-byte velocity staging, completion
+at the inspected revision eight-byte TX could not carry 15-byte velocity staging. Completion
 milliseconds are not closure bounds, and sensor prefix-echo/retry behavior is
 unsuitable for response-identical FC06 motor ACKs. No FieldCore, generated ledger
 or vendor bytes changed. Exact reference hashes are in the JSON evidence.
@@ -111,10 +111,10 @@ stack measurements cover read-only and gated paths, not qualified velocity.
 Ending load 0/0/0, monitoring off, DE released, owner pending/retained/reserved 0,
 no axis conflict or recovery requirement, console drops 0. Read-only cleanup
 PASS. Physical velocity, acceleration, dynamic stop and independent shaft
-comparison remain **NOT RUN**: independent timing/response-source evidence and
-exact firmware speed/ramp/input/stop prerequisites remain unresolved. Serial I/O
-interruption/link loss retains unknown stop; deliberate live link-loss testing
-still needs an independent stop fixture.
+comparison were **NOT RUN** in this audit. [Later camera measurements](../../reports/2026-12-16_camera_campaign_2.md)
+and [acceleration runs](../../reports/2026-12-16_acceleration_ramp_bench.md)
+cover named cases. [Link loss](../../ess_velocity.md#bus-silence-and-host-loss-wired-bench-18)
+still leaves a stop unconfirmed without new evidence.
 
 Prompt 12 receives the same actual installed velocity APIs, caller-owned lifetime,
 immutable deadlines/ramp snapshots and retained uncertainty. No new paired-write

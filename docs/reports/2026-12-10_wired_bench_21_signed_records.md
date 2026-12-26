@@ -220,9 +220,11 @@ restart first.
 
 ## Open items
 
-- The segment read reply still reports `"paired_write_supported":false` and
-  `"signed_encoding":"unresolved"` for PT records. Both are stale since wired
-  bench 13; they were left unchanged so that the promoted image equals the
-  candidate. Fix in a later change with its own image.
+- At `fa68a24` the [segment report](../../examples/probe_cli/ProbeConsole.cpp)
+  still emits `"paired_write_supported":false` and
+  `"signed_encoding":"unresolved"` for the raw record. As general PT
+  capability statements these conflict with the order-0 pair setter
+  from wired bench 13 and signed target support from wired bench 21.
+  A raw record alone cannot establish the active word order.
 - Absolute PT, word order 1 and the START speed sign remain unmeasured and
   refused.

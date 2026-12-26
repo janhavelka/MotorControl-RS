@@ -165,9 +165,9 @@ GNU ELF section measurements for the same Arduino environments follow
 | load_timer | 429027 -> 429031 | 175231 -> 175231 | 1039898 -> 1039898 |
 | native-IDF S3 application | 403901 -> 403881 | 159116 -> 159116 | 1038793 -> 1038793 |
 
-Small text differences are compiler/link layout effects; there is no claimed
-memory optimization. Every pushed chunk still requires GCC, Clang, Arduino and
-native-IDF CI on its exact commit before final delivery.
+Small text differences are compiler/link layout effects. No memory saving
+was claimed. The [completion review](2026-10-12_maintainability_completion.md#verification)
+records CI for the pushed changes.
 
 Fresh full verification in `build/application-modules-idf` passed another
 **78/78 suites and all 19 checks**, including pinned ESP-IDF 5.5.5 S3 application,

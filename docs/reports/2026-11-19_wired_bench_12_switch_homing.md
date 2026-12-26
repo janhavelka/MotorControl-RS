@@ -5,8 +5,9 @@
 Gate G2. State: **Partial**. Every branch of methods 1-14, 17 and 19-30 ran on
 drive 1 with emulated switches and passed at both evidence levels; auxiliary
 0-11 and offsets ran with method 20. D0 (dead-man stop), H10 (home start input)
-and H11 (method 18) were not run; the collision methods stay unresolved and
-need the owner (deferred). The lead owns Git and the four CI jobs.
+and H11 (method 18) were not run here. [Standalone 05](2026-12-01_standalone_05_homing.md)
+later established the positive-limit interpretation of method 18.
+Collision methods remain unresolved.
 
 ## Objective and scope
 
@@ -38,8 +39,7 @@ high-value issues; minor findings are listed at the end.
 - **A2-F5** (dependencies on 06, 08, 11): consumed as listed; 08's route was not
   extended (H10 NOT RUN).
 - **A2-F9** (experiment-to-production path for method 18): item 4's path is
-  documented and kept; the experiment record was not built, so method 18 stays
-  unresolved with no new evidence.
+  documented. This prompt provided no method 18 measurements.
 - **A2-F10** (inter-sample travel): the bound runs from the request start `t0`
   of the last old-side sample to the GPIO time plus the input delay, at the
   larger of the commanded and the fastest observed speed (implemented as
@@ -173,7 +173,7 @@ edge's `dx`, gaps, delays).
 | H8 | 12 (`h8_aux`) | drive-reported | PASS | Method 20 from before the window, offset 0, stored choice 0-11 through `home auxiliary`: 0, 1, 2, 6, 7, 8 ended at coordinate 0 (checked by the core); 3, 4, 5, 9, 10, 11 kept the drive's coordinate (3131-9418, equal to the tracked position, published as observed); every home completed, every edge valid |
 | H9 | 24 (`h9_aux`) | drive-reported | PASS | Method 20, offsets +2000 and -2000, choices 0-11: table below; every home completed, every edge valid |
 | H10 | — | — | NOT RUN | The armed `arm home` staging (prompt 08 route) is not built and still refuses `home_staging_prompt_12`; serial `home` refuses X3 = 11 on a connected terminal. X3 was never set to 11 (D15 safeguard) |
-| H11 | — | — | NOT RUN | Method 18 needs item 4's exact-target experiment record for an unresolved descriptor; not built. Method 18 stays unresolved. Later run in [standalone 05](2026-12-01_standalone_05_homing.md): method 18 implemented on the positive limit |
+| H11 | — | — | NOT RUN | No experiment record in this run. Later run in [standalone 05](2026-12-01_standalone_05_homing.md): method 18 implemented on the positive limit |
 | H12 | 1 (`drive4_reps`, drive 4, Y0 = 3) | controller-timestamped | PASS | Method 24 approaching completed; the Y0 homed edge on `aux1` (inverted) lay 59.5 ms after the request start of the last HOMED-low sample and 55.3 ms before the reply end of the first HOMED-high sample |
 | H13 | 1 (`drive4_reps`, drive 4) | drive-reported | PASS | Auxiliary 7 and pairs +500/-500 (prompt 11 setup), method 24 with the `soft-limits` and `reference` facts ended at 0; `driver set soft-limit 1` read back 1 through the enable route, host limits [-500, 500] installed after it; absolute moves to +400 and -400 completed at 400 and -400; disable, pairs [0,0] and auxiliary 0 restored |
 | L8 (from 11) | 1 (`h6_h7_l8_b`) | drive-reported | PASS | Method 20 (origin only) with X1 (`relay2`, function 2) asserted 1000 increments into the +L search, drive named with effect `limit`: the drive stopped 140 increments past the threshold (within the edge's `dx` 221 plus deceleration), as for moves in 11; the home ended `cancelled` (`QUALIFICATION_REVOKED`: the fresh read showed an active limit the method does not use) rather than `INPUT_REQUIRED`; no reference; no stop needed |
@@ -307,18 +307,16 @@ Each run folder has `scenario.json`, `session.jsonl`, `console.log`,
 - D0: a multi-output interlock rule (an output may stay on when no participant
   holds 7-17 on any terminal) would let the dead-man stop guard every switch
   case; until then the exposure is stated (deviation 1 is that exposure).
-- H10: the `arm home` staging of prompt 08's route; then function 11 on X3
-  through `arm trigger`, X3 restored to 0 between runs.
-- H11: an exact-target experiment record for method 18 (drive 1, words
-  60/30/100, guard 6000, H+ with X1 = 2 and H− with X2 = 3); promotion needs one
-  hypothesis passing both branches twice.
+- H10 (function 11) was untested here. There is no home-start evidence
+  from this serial test series.
+- H11 is superseded by the positive-limit measurements in standalone 05.
 - Collision methods −1..−4: a mechanical stop (owner) and the vendor's negative
   encoding (deferred row).
-- Inherited and not run here: method 35 completion from a homed state (06, 10;
-  the drive clears HOMED for about 13 ms only) and a home whose own polls miss a
-  short stop input (07; H7 used a serial stop). Both hand on to 20's regression.
-  Inherited L5b/S5 (a drive-decided start away from a held limit) stay with 11;
-  the switch work gave no cheaper path for them.
+- The [O7h follow-up](2026-12-15_existing_bench_leftovers.md) measured
+  12.70-12.73 ms Y0 off pulses during `home 35` from homed. Serial
+  observation ended `observation_limit`. No HOMED-low duration was established.
+- H7 used a serial stop. A home whose polls miss a short stop input and
+  drive-decided L5b/S5 starts were outside these tests.
 
 ## Minor open items
 

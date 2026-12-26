@@ -24,12 +24,12 @@ RS485 only, free shafts and declared-unconnected terminals. The session ran from
 - **`alarm-clear` clears a latched alarm 5** without a power cycle. Threshold 1
   latched alarm 5 on the next move each of five times: four on drive 4, once on
   drive 2.
-- **New finding:** while firmware `0x0029` latches alarm 5, the drive does not answer
-  Modbus for 1.0 to 1.9 s. Other drives answer during that time. The application
-  ends the move as a transport error with the start acknowledged and completion
-  unknown, and needs explicit recovery and a stop. Nothing is resent.
-- **The wider group start spread of the morning is explained:** raw traffic
-  copying was on. With it off, the medians are 16.8 ms staged and 41.0 ms
+- **Communication gaps during alarm 5.** The affected drives missed polls
+  and probes. Drive 1 replied during two diagnostic reruns. Replies from
+  drives 2 and 4 resumed by the checks at +1.94 and +1.95 s. The start
+  remained acknowledged with completion unknown. Nothing was resent.
+- **Raw traffic copying increased measured start-frame spread.**
+  With it off, the medians are 16.8 ms staged and 41.0 ms
   sequential.
 
 ## Fixture and images
@@ -41,16 +41,17 @@ RS485 only, free shafts and declared-unconnected terminals. The session ran from
 | Image B | `bench_s3_load_timer` from `f7368a2`, SHA-256 `C1E33A28318D6848C08888C174688F95D7EBABBD5527F93473770D913DF79866`; flashed and hash-verified on COM13 |
 | Harness | `bench_probe.py` functions, `bench_scenarios.py`, `bench_stress.py`; sequencing scripts `extra.py` and `extra2.py` are in the evidence |
 
-Every write was one attempt, checked by its acknowledgement and a separate
-readback, then restored the same way. Nothing was saved.
+Settings trials used single writes with separate readback. The mismatched
+shared-start readback and RAM values left changed are recorded below. No save was issued.
 
 ## Homing auxiliary, all twelve choices (image A)
 
 On each drive, choices 1-6 and 8-11 were written in turn, each followed by a
 `home read`, and 0 was written last. All 33 writes were acknowledged and read
 back. With choices 0 and 7 from earlier runs, every choice is now written and
-read back. No home ran with choices other than 0 and 7, so their homing
-behavior is untested.
+read back. Only choices 0 and 7 had homing evidence here. [Wired bench
+12](2026-11-19_wired_bench_12_switch_homing.md) later ran choices 0-11
+with method 20.
 
 ## Stored segment records (image A)
 
@@ -65,8 +66,9 @@ was refused before TX with `invalid`: the segment gate needs a fresh `io read`
 in the current configuration generation. The script now reads it before each
 record baseline.
 
-Executing a record needs trigger or selector inputs, so stored-record
-execution is still untested.
+This run did not execute stored records. [Wired bench 13](2026-11-19_wired_bench_13_pt_segments.md)
+and [21](2026-12-10_wired_bench_21_signed_records.md) later used trigger
+and selector inputs for PT execution.
 
 ## Shared start speed, record 1: the 4 October FAIL reproduced
 
@@ -88,8 +90,9 @@ A full read sweep afterwards matched the earlier baseline on all three drives
 and showed no other register holding the written values. This sweep covered
 every typed read plus the position profile.
 
-Firmware `0x0029` therefore acknowledges writes to `0x0130` and discards them.
-Records 2 and 16 store theirs. The manual gives no reason. The inventory keeps
+Firmware `0x0029` echoed each of the four writes to `0x0130` and
+readback stayed zero. The test did not determine why. Records 2 and 16
+read back the requested words. The inventory keeps
 this as FAIL, and the record 1 setter still reports that readback mismatch.
 
 ## Driver settings (image A)
@@ -129,12 +132,14 @@ used the configured ramps, and position was read 2 s after the stop:
 | 2 | −60, then +60 rpm, 500 ms, normal | −489, +489 |
 | 4 | −60, then +60 rpm, 500 ms, normal | −489, +489 |
 
-Firmware `0x0029` takes the two's-complement speed word as reverse motion. The
-magnitude equals the positive case, and −6 rpm gives about a tenth of −60 rpm.
+On firmware `0x0029` the two's-complement speed words produced negative
+reported displacements. At ±60 rpm for 500 ms the magnitudes were close
+(487–490 increments). The −6 rpm trial gave roughly one tenth as much.
 No run raised an alarm, and every run ended stopped. The application still
 requires the stated fact; this bench result supports stating it for this
-model and firmware only. Speeds beyond ±60 rpm remain outside the application
-envelope.
+model and firmware only. This image was limited to ±60 rpm. [Wired bench
+14](2026-11-19_wired_bench_14_velocity_jog_pv.md) later exercised qualified
+serial velocity cells above that limit. The promoted table remains empty.
 
 ## Image B: alarm-threshold experiment and stack (`f7368a2`)
 
@@ -207,12 +212,11 @@ The morning measured medians of 18.9 ms staged and 49.5 ms sequential, against 1
 | `debug raw` | 19.8 ms (18.9–20.8) | 50.6 ms (48.8–50.7) |
 | off | 16.8 ms (16.1–17.1) | 41.0 ms (40.1–42.2) |
 
-Formatting the copied traffic runs in the same service loop as the bus owner. It
-adds about 1 ms per member to a staged start and about 3 ms per member to a
-sequential one. It does not block or reorder transactions, but a timing
-measurement must state whether copying was on. Against `b7dd6fb`, 0.8 ms staged
-and 2.5 ms sequential remain unattributed; that run did not record whether copying
-was on.
+Formatting the copied traffic shares the bus owner's service loop. Across
+three drives, median frame spread rose about 3.0 ms staged and 9.6 ms
+sequential with raw output enabled. These differences do not isolate
+per-member costs. The remaining 0.8 ms staged and 2.5 ms sequential
+differences from `b7dd6fb` are unattributed. Its debug mode was unrecorded.
 
 ## Direction with motion (image B, drive 4)
 
@@ -224,9 +228,8 @@ was on.
 | Direction 1→0 | acknowledged and read back |
 | 200-step move, direction 0 | +200 |
 
-With the direction reversed, the reported feedback still follows the command sign
-and the closed loop stays stable. The physical rotation direction needs an
-independent shaft observation and is not measured.
+Reported feedback followed the command sign under both direction settings.
+This trial did not measure physical direction or closed-loop stability.
 
 ## Latched alarm and `alarm-clear` (image B, drives 4 and 2)
 
@@ -243,8 +246,7 @@ The plan was to lower the threshold to 1, latch alarm 5 with one 2000-step move 
    needed explicit recovery, so the scripted next read was refused.
 4. After one `recover`, probes and reads showed drive 4 with alarm 5, motion
    word 24 (alarm and released) and an unchanged position.
-5. Its RAM still held session values (JOG 60, auxiliary 7), so the drive had not
-   restarted.
+5. Session values (JOG 60, auxiliary 7) survived. No restart reason was available.
 6. A tuning read was refused with `axis_conflict`: the uncertain move held drive
    4's conflict, as documented.
 
@@ -273,13 +275,14 @@ acknowledgement:
 
 - **Host counters.** Each run added exactly two timeouts: the move's poll and the
   first probe. There were no frame errors and no partial bytes.
-- **No restart.** Alarm 5 latched every time, and the drive's RAM survived.
+- **Retained settings.** Alarm 5 latched each time. The observed RAM values survived.
 - **Restored each time.** `alarm-clear`, threshold 4000 and a confirming 200-step
   move passed after every run.
 
-**Cause.** Drive 1 answered at +0.93 s while drive 4 (or 2) did not, so the bus and
-host were working. While it latches alarm 5, firmware `0x0029` stops answering
-Modbus for between 1.0 and 1.9 s, without restarting. Two drives behave the same.
+**Interpretation.** Drive 1 answered at +0.93 s in runs 3 and 4 while
+the affected drive missed a probe at +1.00 s. The samples associate lost
+replies with alarm 5. They do not measure uninterrupted silence, isolate
+a firmware mechanism or exclude an internal reset.
 
 **Handling.** The application handles this correctly:
 
@@ -288,10 +291,9 @@ Modbus for between 1.0 and 1.9 s, without restarting. Two drives behave the same
 - stop reconciles the conflict;
 - nothing is resent.
 
-An application that gets no reply right after a start should read state again
-after at least 2 s before deciding the drive is gone. That read shows the alarm.
+The successful post-recovery reads in these trials give no general two-second response guarantee.
 
-## Not run
+## Not run in this session
 
 - **Needs the owner at the bench or a power cycle:**
   - save, factory restore and the restart persistence of saved settings;
@@ -308,9 +310,9 @@ after at least 2 s before deciding the drive is gone. That read shows the alarm.
   - the other tuning, current-loop, LA, collision and control fields, which have
     no application route;
   - soft-limit enable.
-- **Not provoked:** `motor-release after-stop` after a genuinely failed stop. Every
-  stop confirmed standstill. The stop observation window is longer than the longest
-  native deceleration, so a failed stop needs a wire fault.
+- **Not provoked.** `motor-release after-stop` needed an eligible failed
+  stop. All stops here confirmed standstill. [HW-01](2026-11-02_standalone_14_bench_regression.md#the-failure)
+  shows that a failed stop can follow a valid reply.
 - **Deferred by the owner:** broadcast misses (multi-drive 07) and fail-safe bias.
 
 ## Ending state (image B)
@@ -322,7 +324,7 @@ after at least 2 s before deciding the drive is gone. That read shows the alarm.
   - all 16 position, 16 speed and 16 start-speed records;
   - homing auxiliary 0, written back after the soak's homes.
 - **Still in RAM:** the last move profiles, homing method 33 or 34, and JOG speed
-  60 on drives 2 and 4. Nothing was saved; a power cycle returns the stored values.
+  60 on drives 2 and 4. Nothing was saved. No subsequent power cycle was checked here.
 - **Controller:** image B, idle, no recovery pending, 4,996 stack bytes free. COM13
   is closed.
 

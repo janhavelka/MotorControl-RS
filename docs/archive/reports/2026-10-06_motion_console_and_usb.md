@@ -10,6 +10,9 @@ original overnight run: 339 completed moves and 38 stop cases had successful
 individual cleanup before the unanswered local `stats` query. Its aggregate
 FAIL and unknown final cleanup remain unchanged in the
 [overnight report](../../reports/2026-10-05_overnight_hil.md).
+A [separate stall](../../reports/2026-10-07_overnight_hil.md) exposed
+a lost HWCDC TX wakeup. Arduino later switched to the shared IDF USB
+driver. The earlier failure had no dump to establish the same cause.
 
 ## Confirmed defects and corrections
 
@@ -51,9 +54,9 @@ upstream changes, not an untracked local patch. The adapter uses 64-byte writes,
 zero TX timeout and bounded queues. `stats` also snapshots capture/heap/stack,
 so its unanswered command alone cannot identify which layer stopped.
 
-Espressif's open [connection-state issue](https://github.com/espressif/arduino-esp32/issues/12782)
+Espressif's [connection-state issue](https://github.com/espressif/arduino-esp32/issues/12782)
 describes a related USB symptom, including reconnect failures, but is **not proof
-of this run's cause**. Windows currently has USB selective suspend enabled;
+of this run's cause**. Windows had USB selective suspend enabled during the test;
 that setting is not evidence that a suspend occurred at the failure. No power
 policy or SDK version was changed speculatively.
 
@@ -147,9 +150,9 @@ reclassified as PASS or used as justification to replay an uncertain write.
 exact script, failed/passing raw attempts, upload logs, image and full-verifier
 manifest. Complete local USB logs remain under `build/usb_motion_fix`.
 
-Current FieldCore owner types were inspected read-only; its eight-byte TX
-capacity and suffix/RTU modes remain unchanged. These are standalone application
-policy/diagnostic fixes, with no framework types added to the core.
+The FieldCore comparison used an earlier eight-byte TX owner. See the
+[consumer handoff](../../fieldcore_handoff.md) for the later 21-byte motor
+transport. These standalone fixes added no framework types to the core.
 
 Implementation commit `bba676f739d4ffa5cb793a5922546845f82078c9` is synchronized;
 all four [exact-commit CI jobs](https://github.com/janhavelka/ESS23-RS/actions/runs/37439647130)
@@ -163,7 +166,7 @@ configuration and stationary feedback established RAM-only zero at native
 result was released, final speed/alarm were zero, DE released, pending/reserved/
 retained/output queues empty, recovery false, load/monitor/debug off. COM13 was
 closed and released. Host defaults are 60 rpm and 100 ms ramps; no ESP NVS
-position exists. Fixed origin remains known for the user's subsequent commands.
+position exists. The fixed origin was known in that session only.
 
 `final_zero` is a retained failed **harness** attempt: it compared against an
 undecoded pre-configuration pair (`pair_known=false`), although firmware

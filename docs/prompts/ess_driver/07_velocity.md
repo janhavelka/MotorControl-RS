@@ -17,8 +17,9 @@ Check function pp. 17–19, 23–24, 27–29, 70 and 75–77 against
 ### Primary evidence to recheck
 
 [PV6 after L1](../../reports/2026-12-15_existing_bench_leftovers.md)
-missed the first level start on the affected drive. A controller reset,
-serial stop or PT start did not clear it. Ordinary PV6 subsequently passed.
+missed the first level start on the affected drive. Both reproductions included a controller reset,
+one also included a serial stop. The original run followed PT starts.
+Other PV6 runs passed.
 Keep the first R5 no-start separate. [A11e](../../reports/2026-12-16_camera_campaign_2.md)
 still fails the exact fixed-length check. The camera cannot resolve the
 difference. [Velocity acceleration](../../reports/2026-12-16_acceleration_ramp_bench.md)
@@ -54,7 +55,7 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`
    peer isolation and trigger control in the owner.
 5. Serial duration starts at admission and includes setup. The caller must
    service the stop. Extend [the late-poll test](../../../test/velocity_app_test.cpp#L616-L658)
-   for [wb18 F2](../../backlog.md#L1118-L1119) offline. For normal and direct
+   for [wb18 F2](../../backlog.md#wb18-recovery) offline. For normal and direct
    stops, make recovery ready 1 µs before, exactly at and 1 µs after its
    deadline. Supply a quiet, fully drained bus at each exact service time.
    Check [the owner's expiry comparison](../../../examples/common/RtuBusOwner.cpp#L356-L373).
@@ -64,7 +65,7 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`
 ## Bench procedure
 
 Use `velocity-jog-pv` J1/J2/J3n and PV1/PV4 as controls. Retain
-[PV3n](../../reports/2026-12-10_wired_bench_21_signed_records.md#L179)
+[PV3n](../../reports/2026-12-10_wired_bench_21_signed_records.md#phase-d-image-p)
 as a negative-speed edge control. Run PV6 alone.
 Compare a fresh control with a previous positive or negative limit stop,
 an idle limit press, both directions, JOG and speed input as admissible.

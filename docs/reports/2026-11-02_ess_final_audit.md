@@ -18,9 +18,8 @@ labels and previous summaries were not used as implementation proof.
 Concurrent commit `8c24c31` added only a `CLAUDE.md` link/import of `AGENTS.md`;
 it was preserved and is not part of this audit's owned changes.
 
-The bounded software is delivered. No confirmed in-scope runtime, API, host
-validation or package defect was found. Current documentation understated
-delivered coverage and is corrected below. The broader objective remains
+This review missed the later reproduced stop and homing failures.
+It did correct the reported software coverage. The broader objective was
 **PARTIAL** because N05 arbitrary active replacement and attributable completion
 are unimplemented pending source/firmware evidence. N08's 27 planned switch
 methods are delivered; its other source and physical obligations remain open.
@@ -210,20 +209,23 @@ run/job JSON, artifact metadata and downloaded logs/summaries are retained under
 the supported matrix. No earlier green SHA is credited to this checkpoint.
 
 Stage 15 is SOFTWARE COMPLETE for its independent audit and bounded closeout.
-All three reviewer dispositions are PASS; no confirmed in-scope finding remains.
+All three reviewers recorded PASS before the same-day counterexamples.
 The broader software objective remains PARTIAL as stated above. The following
 evidence-only documentation commit records these results and uses local checks;
 it changes no tested implementation, build input or package content.
 
-Physical checks are NOT RUN. Fresh serial enumeration finds only another USB
+Physical checks were NOT RUN here. Serial enumeration then found another USB
 device on COM15 (`94A990398B40`) and Bluetooth ports; the recorded COM13/
-`3C:0F:02:CD:6B:98` bench is absent. No alternate board was opened or flashed.
+`3C:0F:02:CD:6B:98` bench was absent. No alternate board was opened or flashed.
 Switch fixtures, independent electrical/shaft measurements, runtime memory
-watermarks, S2 hardware and restart/persistence trials remain unqualified.
+watermarks, S2 hardware and restart/persistence trials were outside this audit.
 
 The [active handoff](../ess_position.md#remaining-replacement-work)
 names the missing N05 consumption/isolation, moving-basis and completion
-evidence. Separate N03 archived-profile staging, N06 nonzero offsets, unresolved
-N08 method18/collision semantics, N09 collision access, paired setters and
-physical campaigns remain in the [backlog](../backlog.md). No tag, release,
-FieldCore upgrade or whole-native-coverage claim is made.
+evidence. The [December closeout](2026-12-10_standalone_closeout.md)
+records subsequent N03 profile staging, N06 offsets, method 18 and paired
+setters. Collision methods remain unresolved. For N09,
+[the D8/T14 experiment](2026-12-04_ess_core_gaps.md) later read 200 and 50
+at `0x003B/2` on all three drives. The meaning, possible aliases and
+write access remain unverified. No tag,
+release or FieldCore upgrade was part of this audit.

@@ -21,7 +21,7 @@ Keep wired case IDs distinct from old multi-drive stage numbers.
 and [G3 settling](../../reports/2026-12-14_group_stop_settling.md) cover
 independent staging and stop observations. In the [camera runs](../../reports/2026-12-16_camera_campaign_2.md)
 G1 passed. B1 passed controller timing but failed the drive 4 endpoint
-after R2. Keep the [B1p spacing result](../../reports/2026-12-15_existing_bench_leftovers.md#b1p-20-ms-polling-with-three-members-is-not-achievable)
+after R2. Keep the [B1p spacing result](../../reports/2026-12-15_existing_bench_leftovers.md#b1p-polling-with-three-members)
 indeterminate. [Broadcast acceptance](../../reports/2026-11-13_multi_drive_01_broadcast_acceptance.md)
 remains NO-GO. Four of 113 effects were missed, including a stop.
 
@@ -54,8 +54,8 @@ the next group or B1.
 Compare independent unicast requests with `input-start-shared` B1.
 Retain each first and last state sample, TX spread, trigger, observed
 arrival and post-stop settling. Compare one failed
-member with healthy peers offline. The measured three-drive 20 ms polling
-request was unsustainable. Report achieved intervals and missing samples.
+member with healthy peers offline. The three-drive trial missed its requested
+20 ms interval. Report achieved intervals and missing samples.
 
 ## Error cases and negative tests
 

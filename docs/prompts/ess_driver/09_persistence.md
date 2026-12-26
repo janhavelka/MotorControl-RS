@@ -26,7 +26,7 @@ with [S1/S2 and the first saves](../../reports/2026-12-04_owner_session.md),
 A controller reset does not witness a drive restart. Distinguish the old
 D1 run from the later software correction to the wiring view. The
 [host restart witness](../../../scripts/bench_persistence.py#L199-L205)
-uses a JOG marker after the session. The [in-app witness](../../backlog.md#L1203-L1207)
+uses a JOG marker after the session. The [in-app witness](../../backlog.md#restart-witness)
 would need that operation inside the session and remains deferred.
 
 ## Files and interfaces
@@ -42,7 +42,7 @@ Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
    address and evidence across host changes. Account for D1, D2, C2, P0
    and S3 results separately. Stage 10 owns foreign-format faults.
    Reconcile the seven raw bits of `0x0003` (function p. 68) with SW1
-   termination and SW2–SW5 addressing (hardware p. 11). The [photos](../../reports/2026-12-09_owner_session_3.md#L118-L123)
+   termination and SW2–SW5 addressing (hardware p. 11). The [photos](../../reports/2026-12-09_owner_session_3.md#dip-switches)
    identify physical settings. Leave unverified bit mappings raw.
 2. Track remaining `0x0018` durability, `0x0050` absolute PT after restart,
    startup under held inputs P4b/P4c and wiring after address change.

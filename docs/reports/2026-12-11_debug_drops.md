@@ -6,11 +6,12 @@
 chunk per main-loop pass. At 800-900 passes/s that caps output near 50 KB/s
 (measured 32-38 KB/s with replies). One probe transaction makes six raw lines
 of about 345 bytes, so the six usable output slots filled before USB drained
-them and the debug observer dropped the rest. USB never refused a write.
+them and the debug observer dropped the rest. The sampled runs recorded no refused USB write.
 
 The fix offers up to 1024 bytes per pass in writes of at most 64 bytes and
 ends the turn at the first short or refused write. Probe, monitor and depth-4
-probe/read loads now drop no record. Measurements and the build/bench checks
+probe/read loads on image Z recorded no drops. The depth-8 flood still
+dropped 24 and missed 149. Measurements and the build/bench checks
 are below.
 
 ## Path
@@ -98,7 +99,7 @@ At a matched offered rate the increase is about 0.3 ms:
 
 The extra time is the formatting and writing of the records X dropped.
 Earlier loaded runs already reached 8-11 ms (see the 2026-10 release reports).
-Timer capture keeps every byte across such gaps. No owner-gap or stop-latency
+No capture faults or RX errors were recorded in the comparison above. No owner-gap or stop-latency
 limit is defined for debug output during motion; that stays a backlog item.
 
 ## Independent review

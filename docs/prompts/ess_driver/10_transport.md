@@ -46,10 +46,10 @@ and the runner, bus owner, UART, capture and discovery app tests.
 3. Check default fail-fast and optional single-tuple `past-silent` behavior
    through the existing owner. Keep minimal probes independent of identity.
    Indistinguishable replies cannot prove a unique responder.
-4. Review [moving link loss](../../backlog.md#L1083-L1112) offline. Compare
-   [W1](../../reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md#L146)
+4. Review [moving link loss](../../backlog.md#moving-link-loss) offline. Compare
+   [W1](../../reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md#results)
    (drive 4 reported 120 rpm after 60.7 s of silence) with
-   [L2b at 60 rpm](../../reports/2026-12-07_bus_faults.md#L133-L152).
+   [L2b at 60 rpm](../../reports/2026-12-07_bus_faults.md#link-loss-pulls-wired-bench-18).
    Preserve the first L2 NOT RUN, L2b drive-reported FAIL and U1 harness
    failure alongside the offline passes and restoration. Neither velocity
    observation establishes general watchdog behavior. Keep the
@@ -60,7 +60,7 @@ and the runner, bus owner, UART, capture and discovery app tests.
 
 With every drive stopped, run `bench_multi.py --group D2` and `--group D3`
 separately on the verified active tuple. D2 should settle all five silent
-addresses including the last one. [Image A settled only four](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md#L219-L260).
+addresses including the last one. [Image A settled only four](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md#after-the-audit).
 D3 should stop at address 3. Check interlock, recovery and restoration
 on both paths. Only investigate foreign settings with passive
 evidence, a non-changing request, explicit host restoration and known
