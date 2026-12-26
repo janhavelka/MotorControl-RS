@@ -80,7 +80,7 @@ Exercise sign inversion, stale arm data, ambiguous first edge, failed trigger
 after possible ON, no start, missed stop and late speed samples.
 Mixed PT/PV needs edge mode (function pp. 29, 75). The edge route requires
 a different dead-man layout. Keep PV5 refused before TX or ON in both
-modes. Reuse the [existing tests](../../../test/input_start_app_test.cpp#L1668-L1678).
+modes. Reuse the [existing tests](../../../test/input_start_app_test.cpp#L1729-L1742).
 For JOG setup and restore, check wrong binding, readback mismatch and lost
 reply. Require a fresh checked read after unknown execution before reuse.
 

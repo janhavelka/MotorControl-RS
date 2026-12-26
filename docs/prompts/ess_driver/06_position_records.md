@@ -24,7 +24,7 @@ trigger rereads on the [December image](../../reports/2026-12-15_camera_campaign
 The [slot 1 failure](../../reports/2026-11-16_unattended_bench_tests.md#shared-start-speed-record-1-the-4-october-fail-reproduced)
 concerns only the shared PT/PV starting speed at `0x0130`. Writes of 1, 10,
 60 and 180 echoed but read back zero. Compare the successful readbacks
-at slots 2 and 16 and the separate [PT target 1 evidence](../../ess_segments.md#L53-L62).
+at slots 2 and 16 and the separate [PT target 1 evidence](../../ess_segments.md#L88-L96).
 
 ## Files and interfaces
 
@@ -54,7 +54,7 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
 
 Use `pt-segments` P1 and P2r as controls. P11 needs drive 1 and image
 level 21 or later. P9s uses all three members. Before repeating P9s, check
-the [serial returns](../../../scripts/bench_pt.py#L970-L989) against COMMON.
+the [serial returns](../../../scripts/bench_pt.py#L978-L996) against COMMON.
 They change profiles and select the next drive before session cleanup.
 Use historical evidence until same-drive restoration and later group
 readiness are proven. P3s checks P11 or P9s in the same session.
@@ -72,7 +72,7 @@ Never synthesize a serial record trigger or split a failed pair.
 ## Verify and exit
 
 **Checks.** Run segment, input-start, parity and PT harness suites. Reuse
-the [start-speed tests](../../../test/segments_test.cpp#L113-L125) for
+the [start-speed tests](../../../test/segments_test.cpp#L117-L129) for
 −1 (unsupported) and 181 (out of range).
 
 **Acceptance.** Separate storage coverage from physical selection. Record

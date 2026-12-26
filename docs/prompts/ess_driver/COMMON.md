@@ -110,7 +110,7 @@ Keep these local records out of Git and preserve them across build cleanup.
    Investigate drift before writing. Never use this bench for Lichuan.
 2. Before any flash or controller reset, check all three for RUNNING clear,
    zero speed, no alarm and no input function 7–17 assigned. Use the
-   [before-flash check](../../../scripts/bench_records.py#L1019-L1057).
+   [before-flash check](../../../scripts/bench_records.py#L1035-L1071).
    It requires three readable drives. The separate D19 flash exception
    for one silent drive requires a recorded check in this session meeting
    those conditions and no subsequent write reaching it. Otherwise do not
