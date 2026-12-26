@@ -24,6 +24,10 @@ A completed assignment can still have open qualification work.
 
 ## Drive 4 and the bench
 
+**High · Open restoration hold.** The last two reads differ from the
+pre-trial RAM values. The observed refusal blocked cleanup. The present
+drive state and any persistent effect remain unknown.
+
 [Stage 05](reports/2026-12-26_ess_05.md) regained COM13 access after
 [stage 04](reports/2026-12-26_ess_04.md). S4 then failed during cleanup
 on drive 4, binding 21. The requested second read, 3815, had been evicted.
@@ -54,9 +58,15 @@ Both cases reproduced on 26 December at
 [`fa68a24`](https://github.com/janhavelka/MotorControl-RS/commit/fa68a242d51957145eacb2a88465e3132de41970)
 with C++17 and the [runner](../test/runner_test.cpp) and
 [TL57 velocity](../test/tl57_velocity_test.cpp) fixtures. The probes sent
-no device traffic. Both defects remain open.
+no device traffic. Fresh host probes at `86863e8` reproduced both cases,
+including the early poll controls and positive and negative JOG inputs.
 
 ### Transmit-only deadline and cancellation
+
+**Medium · Confirmed in the runner.** At `86863e8`, the `!closed` guards
+still skip both cutoffs on a late empty poll. This can suppress local
+recovery. The owner still flags execution as unknown, and the result
+does not establish drive acceptance or a missed physical stop.
 
 A delayed poll can return `SILENT` and leave recovery clear even when
 the request expired or was cancelled before the window closed.
@@ -89,6 +99,10 @@ to cover both late-service cases, recovery and an on-time closure
 observed late.
 
 ### TL57 JOG speed limit
+
+**Low · Confirmed admission error.** At `86863e8`, the TL57 profile still
+compares only the center estimate. The error concerns the uncertainty
+rule at the boundary. The encoded integer command is within range.
 
 JOG accepts an approximate speed whose uncertainty crosses either
 configured limit. The encoded speed stays within the limit.
