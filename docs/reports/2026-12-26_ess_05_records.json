@@ -103,7 +103,7 @@
  },
  "s05-held-positive": {
   "source": "build/bench/2026-12-26_wb11_ess05_held/limits.json",
-  "observed": "Input 2 then 0, position 2217, speed zero. Four limit_input_active refusals, decoded traffic count fixed at 456.",
+  "observed": "Input 2 then 0, position 2217, speed zero. Four limit_input_active refusals, decoded traffic count fixed at 456. In the same folder, console.log replies 149, 153, 157 and 161 show operation ID zero. Each adjacent debug pair shows decoded mode.",
   "result": {
    "keys": [
     "io_settings_write:io set#L5a-d4"
@@ -121,7 +121,7 @@
  },
  "s05-held-negative": {
   "source": "build/bench/2026-12-26_wb11_ess05_held/limits.json",
-  "observed": "Input 4 then 0, position 2217, speed zero. Four limit_input_active refusals, decoded traffic count fixed at 1350.",
+  "observed": "Input 4 then 0, position 2217, speed zero. Four limit_input_active refusals, decoded traffic count fixed at 1350. In the same folder, console.log replies 525, 529, 533 and 537 show operation ID zero. Each adjacent debug pair shows decoded mode.",
   "result": {
    "keys": [
     "io_settings_write:io set#L5a-d4"

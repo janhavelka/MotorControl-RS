@@ -599,8 +599,10 @@ before live work. L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
 with effect `limit`. Only its reserved pre-start I/O words may be up to
 10000 ms old. Keep final state and idle peer checks within 1000 ms.
 Input start trigger reads retain their own 1000 ms bound. L10 holds
-each relay on stopped drives. L5a requires the matching terminal refusal
-and unchanged decoded traffic for both signs of move and velocity.
+each relay on stopped drives. L5a requires the matching terminal refusal,
+operation ID zero and the same decoded traffic count before and after
+each sign of move and velocity. On unexpected admission send the fast
+stop before collecting the start result. End the trial.
 L9 is plan-only until every group profile can be pinned and restored.
 Limits refuse `--leave-profile`.
 
@@ -608,7 +610,10 @@ Check the full hold, matching OFF, input clearance, motion bits 3–6,
 alarm, speed and position through release. Reject contradictory samples,
 reassertion and renewed motion after standstill. Check standstill before
 the independent stop. `--polls-only` skips the Y0 = 2 write and is
-required on drives 1 and 2, which allow only L1, L3 and S4.
+required on drives 1 and 2, which allow only L1, L3 and S4. Omit the
+controller verdict for polls alone. For L1 on wired drive 4, require
+serial Y0 active before relay ON and inactive at the end, both inverted
+aux1 edges and no lost window for controller credit.
 `--over-limit 0|1` selects `0x0017` for S4, L1–L4, L5a, L6 and L7.
 S1, S2, S3, S6, S7 share one flow with ±500 pairs, home 35, enable,
 moves, endpoint refusal, position clear, recovery and disable.

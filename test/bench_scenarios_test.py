@@ -2351,12 +2351,76 @@ class LimitsOtherDrivesTest(unittest.TestCase):
                 limits.unbind(live, initial=held)
             self.assertEqual(live.checked.call_count, i + 1)
 
+    def test_held_limit_stops_unexpected_start_before_waiting(self):
+        baseline = dict(address=4, position_words=[0, 100], motion=1, inputs=0, speed=0, alarm=0)
+        for admit_at in range(4):
+            live = self.live(4)
+            live.snapshots['profile'] = dict(current=[30])
+            live.state = Mock(return_value=dict(baseline, inputs=2))
+            live.view = Mock(return_value=dict(outputs=[dict(name='relay2', active=True, on_us=42)]))
+            live.checked = Mock(return_value=dict(mode='decoded', observed=31))
+            live.console = Mock(synchronized=True)
+            refused = Mock(accepted=False, operation_id=0)
+            admitted = Mock(accepted=True, operation_id=78)
+            live.console.begin.side_effect = [refused] * admit_at + [admitted]
+            sequence = []
+
+            def wait(handle, release=False):
+                if handle.accepted:
+                    sequence.append(('wait', handle.operation_id, release))
+                    return dict(operation_id=78, outcome='interrupted')
+                return dict(ok=False, result='unavailable', reason='limit_input_active',
+                            terminal='x1', address=4, purpose='motion', operation_id=0)
+            live.console.wait.side_effect = wait
+            live.call = lambda name, **kwargs: (dict(ok=True) if name == 'motion-profile-start-speed-relation'
+                                                else wait(live.console.begin(name, **kwargs), release=True))
+            with self.subTest(admit_at=admit_at), patch.object(limits.stop, 'motion_ready'), \
+                    patch.object(limits, 'pin_velocity'), patch.object(limits, 'pulse', return_value=(42, 4000042)), \
+                    patch.object(limits.stop, 'pre_start', return_value={'state': baseline}), \
+                    patch.object(limits.stop, 'reconcile', side_effect=lambda _, a: sequence.append(('stop', a))):
+                with self.assertRaisesRegex(probe.BenchError, 'unexpected admission'):
+                    limits.held_trial(live, 'positive', 4000)
+                self.assertEqual(sequence, [('stop', [4]), ('wait', 78, True)])
+                self.assertEqual(live.console.begin.call_count, admit_at + 1)
+                self.assertEqual(live.events[-1]['operation_id'], 78)
+                self.assertEqual(live.events[-1]['terminal']['outcome'], 'interrupted')
+
+    def test_held_limit_rejects_bad_baseline_before_pulse(self):
+        baseline = dict(address=4, position_words=[0, 100], motion=1, inputs=0, speed=0, alarm=0)
+        for change in (dict(motion=4), dict(speed=60), dict(alarm=5), dict(inputs=2), dict(motion=34)):
+            live = self.live(4)
+            live.console = Mock(synchronized=True)
+            live.checked = Mock(return_value=dict(mode='off'))
+            with self.subTest(change=change), patch.object(limits.stop, 'motion_ready'), \
+                    patch.object(limits, 'pin_velocity'), patch.object(limits, 'pulse') as pulse, \
+                    patch.object(limits.stop, 'pre_start', return_value={'state': dict(baseline, **change)}), \
+                    patch.object(limits.stop, 'reconcile') as stop:
+                with self.assertRaises(probe.BenchError):
+                    limits.held_trial(live, 'positive', 4000)
+                pulse.assert_not_called()
+                live.console.begin.assert_not_called()
+                if change.get('motion') == 4 or change.get('speed'):
+                    stop.assert_called_once_with(live, [4])
+                else:
+                    stop.assert_not_called()
+
+    def test_stationary_checks_stop_the_moving_drive_first(self):
+        for cid, address in [('L5a', 4), ('L10', 2)]:
+            live = self.live(4)
+            live.select(cid)
+            moving = dict(address=address, motion=4, alarm=0, speed=60, position_words=[0, 100])
+            with patch.object(limits.stop.Live, 'state', return_value=moving), \
+                    patch.object(limits.stop, 'reconcile') as stop, self.assertRaises(probe.BenchError):
+                limits.Live.state(live, address)
+            stop.assert_called_once_with(live, [address])
+
     def test_incomplete_held_limit_session_cannot_pass(self):
         def held(limit):
             spec = limits.LIMITS[limit]
             return dict(limit=limit, still_held=True, off_us=4100000,
                         refusals=[dict(label=label, ok=False, result='unavailable', reason='limit_input_active',
-                                       observed_before=42, observed_after=42, tx_records=0,
+                                       observed_before=42, observed_after=42, tx_records=0, operation_id=0,
+                                       debug_modes=['decoded', 'decoded'],
                                        terminal=spec['terminal'], address=4, purpose='motion')
                                   for label in ('move +500', 'move -500', 'velocity +60', 'velocity -60')])
         trial = held('positive')
@@ -2366,7 +2430,8 @@ class LimitsOtherDrivesTest(unittest.TestCase):
             limits.case_verdicts(run, 'L5a', dict(cases=dict(L5a=dict(trials=trials))), error)
             self.assertEqual(run.verdict.call_args.args[2], expected)
         for change in (dict(terminal='x2'), dict(address=1), dict(result='busy'), dict(observed_after=43),
-                       dict(label='move -500'), dict(tx_records=None)):
+                       dict(label='move -500'), dict(tx_records=None), dict(operation_id=1), dict(operation_id=None),
+                       dict(debug_modes=['off', 'decoded']), dict(debug_modes=['decoded', 'off']), dict(debug_modes=None)):
             trial = held('positive')
             trial['refusals'][0].update(change)
             run = Mock()
@@ -2388,6 +2453,41 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         return dict(address=4, operation_id=123, limit='positive', function=2, input_bit=2, stimulus=True,
                     start_position=5000, toward=toward, steps=4000 if toward else -4000, samples=samples,
                     on_us=200, off_us=400, start_us=50, terminal=terminal, before_reconcile=limits.flags(samples[-1]))
+
+    def test_l1_polls_only_omits_controller_verdict_even_on_abort(self):
+        trial = self.limit_trial()
+        trial['analysis'] = limits.stop.classify(trial)
+        trial['phases'] = limits.phase_flags(trial['samples'], trial['on_us'], trial['off_us'])
+        for error in (None, 'aborted'):
+            run = Mock()
+            detail = dict(polls_only=True, cases=dict(L1=dict(trials=[trial])))
+            limits.case_verdicts(run, 'L1', detail, error)
+            self.assertEqual([c.args[1] for c in run.verdict.call_args_list], ['drive-reported'])
+            self.assertEqual(run.verdict.call_args.args[2], 'indeterminate' if error else 'PASS')
+        run = Mock()
+        limits.case_verdicts(run, 'L1', dict(detail, polls_only=False), None)
+        self.assertEqual(run.verdict.call_args.args[1:3], ('controller-timestamped', 'indeterminate'))
+
+    def test_l1_controller_evidence_needs_both_aux_edges_and_serial_y0(self):
+        trial = self.limit_trial()
+        trial['y0'] = 2
+        trial['phases'] = limits.phase_flags(trial['samples'], trial['on_us'], trial['off_us'])
+        start = dict(at_us=80, active=False)
+        end = dict(at_us=209, active=True)
+        for edges, outputs, expected in [
+                ([start, end], [1, 0, 0, 0, 0, 0], 'PASS'),
+                ([end], [1, 0, 0, 0, 0, 0], 'indeterminate'),
+                ([start, end], [0] * 6, 'indeterminate'),
+                ([start, end], [1] * 6, 'indeterminate'),
+                ([start, dict(end, at_us=600)], [1, 0, 0, 0, 0, 0], 'indeterminate')]:
+            trial['edges'] = edges
+            for sample, value in zip(trial['samples'], outputs):
+                sample['outputs'] = value
+            trial['analysis'] = limits.stop.classify(trial)
+            run = Mock()
+            limits.case_verdicts(run, 'L1', dict(cases=dict(L1=dict(trials=[trial])), lost_edge_windows=[]), None)
+            self.assertEqual([c.args[1:3] for c in run.verdict.call_args_list],
+                             [('drive-reported', 'PASS'), ('controller-timestamped', expected)])
 
     def test_incomplete_limit_evidence_and_restarts_do_not_pass(self):
         def verdict(trial):

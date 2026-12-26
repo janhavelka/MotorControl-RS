@@ -112,7 +112,7 @@ class Live(stop.Live):
         self.timeout = timeout
         self.case = dict(CASES[cid], y0=None if args.polls_only else 2)
         self.address = getattr(args, "address", None) or OWNER
-        self.samples, self.views, self.events, self.trials, self.refusals = [], [], [], [], []
+        self.samples, self.views, self.events, self.trials = [], [], [], []
         self.snapshots = {}
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": self.address,
                        "limit_stimulus": True}
@@ -126,12 +126,12 @@ class Live(stop.Live):
 
     def state(self, address=OWNER):
         state = super().state(address)
+        if self.case["kind"] in ("held", "stationary"):
+            check_idle_motion(self, state, address)
         if not state or state["address"] != address or stop.position(state) is None:
             raise probe.BenchError("missing limit sample on drive %d" % address)
         if state["alarm"] or state["motion"] & (ALARM | RELEASED | POSITIVE_FLAG | NEGATIVE_FLAG):
             raise probe.BenchError("unexpected alarm, release or overtravel on drive %d" % address)
-        if self.case["kind"] in ("held", "stationary") and stop.moving(state):
-            raise probe.BenchError("unexpected motion during stationary limit test")
         return state
 
 
@@ -421,25 +421,38 @@ def stationary_trial(live, limit, hold_ms):
     return trial
 
 
+def stop_unexpected_start(live, handle, row):
+    """Keep the original handle while the independent stop takes priority."""
+    row["operation_id"] = handle.operation_id
+    live.events.append(row)
+    row["reconcile"] = stop.reconcile(live, [live.address])
+    row["terminal"] = live.console.wait(handle, release=True)
+    raise probe.BenchError("unexpected admission during limit refusal check")
+
+
 def held_refusal(r, limit):
     return (r.get("ok") is False and r.get("result") == "unavailable" and
             r.get("reason") == "limit_input_active" and r.get("purpose") == "motion" and
             r.get("address") == OWNER and r.get("terminal") == LIMITS[limit]["terminal"] and
-            r.get("tx_records") == 0 and type(r.get("observed_before")) is int and
+            type(r.get("operation_id")) is int and r["operation_id"] == 0 and
+            r.get("debug_modes") == ["decoded", "decoded"] and r.get("tx_records") == 0 and
+            type(r.get("observed_before")) is int and type(r.get("observed_after")) is int and
             r["observed_before"] == r.get("observed_after"))
 
 
 def held_trial(live, limit, hold_ms):
     """L5a: the limit line held on stopped drives; each motion kind refused
     before TX, counted by the debug decoded traffic records (prompt 07 S5)."""
-    trial = {"limit": limit, "hold_ms": hold_ms}
+    trial = {"limit": limit, "hold_ms": hold_ms, "refusals": []}
     stop.motion_ready(live)
     pin_velocity(live)
     live.checked("velocity-qualification-install", host_args=("rpm", "ramp", "inputs", "negative"))
-    baseline = stop.pre_start(live)["state"]
-    if not baseline or stop.moving(baseline) or stop.position(baseline) is None:
-        raise probe.BenchError("no stationary position before held limit")
+    baseline = trial["baseline"] = flags(stop.pre_start(live)["state"])
+    check_idle_motion(live, baseline)
+    if not baseline or not stationary(baseline, OWNER, baseline["position"]) or baseline["inputs"]:
+        raise probe.BenchError("no stationary baseline with clear inputs before held limit")
     first = len(live.samples)
+    previous = live.checked("debug", host_args=())["mode"]
     live.checked("debug", host_args=("decoded",))
     try:
         try:
@@ -450,7 +463,7 @@ def held_trial(live, limit, hold_ms):
         trial["on_us"] = on
         trial["state"] = flags(live.state(OWNER))
         if (not trial["state"] or trial["state"]["inputs"] != LIMITS[limit]["bit"] or
-                not stationary(trial["state"], OWNER, stop.position(baseline))):
+                not stationary(trial["state"], OWNER, baseline["position"])):
             raise probe.BenchError("held limit input not confirmed")
         word = str(live.snapshots["profile"]["current"][0])
         live.call("motion-profile-start-speed-relation", host_args=(word, word))
@@ -462,7 +475,21 @@ def held_trial(live, limit, hold_ms):
             held = records._bench_view(live.view())["outputs"][LIMITS[limit]["output"]]
             if not held["active"] or held["on_us"] != on:
                 raise probe.BenchError("limit hold ended before refusal check")
-            r = stop.refused_before_tx(live, label, name, address=OWNER, **kwargs)
+            before = live.checked("debug", host_args=())
+            if before.get("mode") != "decoded" or type(before.get("observed")) is not int:
+                raise probe.BenchError("no decoded traffic count before held limit check")
+            r = {"label": label, "command": name, "observed_before": before["observed"]}
+            trial["refusals"].append(r)
+            handle = live.console.begin(name, address=OWNER, timeout_s=live.timeout, **kwargs)
+            if handle.accepted:
+                stop_unexpected_start(live, handle, r)
+            reply = live.console.wait(handle)
+            r.update({k: reply.get(k) for k in ("ok", "result", "reason", "terminal", "purpose", "address", "operation_id")})
+            live.events.append(r)
+            after = live.checked("debug", host_args=())
+            count = after.get("observed")
+            r.update(observed_after=count, debug_modes=[before["mode"], after.get("mode")],
+                     tx_records=count - before["observed"] if type(count) is int else None)
             if not held_refusal(r, limit):
                 raise probe.BenchError("held limit did not refuse %s before TX" % label)
         view = live.view()
@@ -474,13 +501,12 @@ def held_trial(live, limit, hold_ms):
         stop.observe(live, [OWNER], max(0.0, remaining) + 1.0)
         trial["off_us"] = off_us(live, limit, on, hold_ms)
     finally:
-        live.checked("debug", host_args=("off",))
-        trial["refusals"] = list(live.refusals)
-        live.refusals.clear()
+        if live.console.synchronized:
+            live.checked("debug", host_args=(previous,))
     trial["state_after"] = flags(stop.sample(records.enabled_idle(live, OWNER)))
     trial["samples"] = live.samples[first:]
-    if (not stationary(trial["state_after"], OWNER, stop.position(baseline)) or trial["state_after"]["inputs"] or
-            not limit_samples(trial, OWNER, stop.position(baseline))):
+    if (not stationary(trial["state_after"], OWNER, baseline["position"]) or trial["state_after"]["inputs"] or
+            not limit_samples(trial, OWNER, baseline["position"])):
         raise probe.BenchError("position changed or limit still active after held trial")
     return trial
 
@@ -781,6 +807,27 @@ def stationary_verdict(trials: list) -> tuple[str, str | None]:
     return "PASS", None
 
 
+def case_levels(case, polls_only):
+    return [level for level in case["levels"] if not (polls_only and level == "controller-timestamped")]
+
+
+def y0_observed(trial):
+    """Pair serial RUNNING with inverted aux1 on the wired drive."""
+    if trial.get("address") != OWNER or trial.get("y0") != 2 or not trial.get("start_us"):
+        return False
+    on = trial["on_us"]
+    samples = trial["samples"]
+    end = samples[-1]["windows"]["motion"][1]
+    edges = [e for e in trial.get("edges", []) if trial["start_us"] <= e["at_us"] <= end]
+    if (len(edges) != 2 or edges[0]["active"] is not False or edges[1]["active"] is not True
+            or not edges[0]["at_us"] < on <= edges[1]["at_us"]):
+        return False
+    before = [s for s in samples if s["windows"]["motion"][1] <= on]
+    if not before or any(type(s.get("outputs")) is not int for s in samples):
+        return False
+    return bool(before[-1]["outputs"] & 1 and not samples[-1]["outputs"] & 1)
+
+
 def case_verdicts(run, cid, detail, error):
     case = CASES[cid]
     if case["kind"] in ("soft", "soft-velocity"):
@@ -809,10 +856,10 @@ def case_verdicts(run, cid, detail, error):
         verdict, reason = "indeterminate", "stopped early: %s" % error
     if not trials and error:
         verdict, reason = "NOT RUN", "stopped early: %s" % error
-    for level in case["levels"]:
-        if level == "controller-timestamped" and verdict == "PASS" and (detail.get("lost_edge_windows") or not all(
-                (t.get("analysis") or {}).get("witnesses", {}).get("y0_edge_us") is not None for t in trials)):
-            run.verdict(cid, level, "indeterminate", "missing Y0 edge or lost window", evidence)
+    for level in case_levels(case, detail.get("polls_only")):
+        if level == "controller-timestamped" and verdict == "PASS" and (
+                detail.get("lost_edge_windows") != [] or not all(y0_observed(t) for t in trials)):
+            run.verdict(cid, level, "indeterminate", "missing serial Y0, aux1 edge pair or complete window", evidence)
             continue
         run.verdict(cid, level, verdict, reason, evidence)
 
@@ -949,11 +996,11 @@ def at_reference(s):
                 and s["inputs"] == 0 and (s["motion"] & ~IN_POSITION) == HOMED)
 
 
-def check_idle_motion(live, state):
+def check_idle_motion(live, state, address=None):
     """Stop the affected drive before any further trial or debug command."""
     if isinstance(live, Live) and state and stop.moving(state):
-        stop.reconcile(live, [live.address])
-        raise probe.BenchError("unexpected motion during stationary soft-limit check")
+        stop.reconcile(live, [live.address if address is None else address])
+        raise probe.BenchError("unexpected motion during stationary limit check")
 
 
 def unbind(live, *, initial=None):
@@ -1022,11 +1069,7 @@ def absolute_move(live, target, *, refusal=None):
         row["debug_modes"] = [debug_before.get("mode"), debug_after.get("mode")]
     else:
         if refusal is not None:
-            live.events.append(row)
-            row["operation_id"] = handle.operation_id
-            row["reconcile"] = stop.reconcile(live, [live.address])
-            row["terminal"] = live.console.wait(handle, release=True)
-            raise probe.BenchError("unexpected admission of the soft-limit refusal check")
+            stop_unexpected_start(live, handle, row)
         t = live.console.wait(handle, release=True)
         row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
                                                  "uncertain", "execution", "setup_execution")}

@@ -2900,7 +2900,7 @@ def _limits_plan(args, baseline, facts):
         assertion = case['assertion']
         if args.over_limit is not None:
             assertion = assertion.replace('0x0017 = %d' % case['over_limit'], '0x0017 = %d' % args.over_limit)
-        levels = [lvl for lvl in case['levels'] if not (args.polls_only and lvl == 'controller-timestamped')]
+        levels = bench_lim.case_levels(case, args.polls_only)
         cases.append(_case(cid, assertion + (' (polls only)' if args.polls_only else ''), levels))
     commands = ['check wiring, identity, baseline I/O, config and enabled standstill on 1, 2, 4']
     if any(records.stage_step(step) for step in plan['steps']):
@@ -2998,7 +2998,8 @@ def _limits(console, args, record, run, baseline):
             if current != step['baseline'] or (step['key'] == 'drive.soft-limit' and current != 0):
                 raise probe.BenchError('limits requires baseline settings and disabled soft limits before setup')
     live.record['declarations'] = declarations
-    detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
+    detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict'],
+              'polls_only': args.polls_only, 'address': args.address}
     error = None
     run.hold_selection = True
     try:
