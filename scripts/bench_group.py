@@ -349,7 +349,8 @@ def restore_original(live, address, *, selected=False):
     p, binding = checked_profile(live, address, binding=pin["binding"] if selected else None, serial=pin["serial"])
     before = pin["before_restore"] = p["current"]
     expected = pin["words"]
-    if before[0] != expected[0] or p["original"] != before or (selected and before != pin["selected"]):
+    if (before[0] != expected[0] or p["original"] != before or (selected and before != pin["selected"])
+            or "staged" in pin and before != pin["staged"]):
         raise probe.BenchError("drive %d profile changed before baseline restoration" % address)
     step, = [s for s in live.run.scenario["restoration_plan"]["steps"]
              if s["drive"] == address and records.stage_step(s)]

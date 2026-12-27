@@ -359,7 +359,7 @@ def baseline_before(live, recovery=False):
     A recovery run records the difference as a deviation instead: its BASE entry and ending
     restoration return the drives from a stopped run's state. Active bench outputs still refuse."""
     _preflight(live.console, live.run, live.timeout)
-    if getattr(live.args, "group", None) == "MOTION":
+    if getattr(live.args, "group", None) == "MOTION" or getattr(live.args, "case_id", None) in ("K1", "smoke"):
         require_closed_profile(live)  # Checking declarations can change the selection.
     declarations = records.check_declarations(live.console, timeout_s=live.timeout)
     before = {a: records.read_drive(live.console, a, ("io", "state", "config"), select=False, timeout_s=live.timeout)
@@ -523,6 +523,7 @@ def submit(live, intents, mode, label, *, stop=None):
         time.sleep(STOP_AFTER_S)
         trial["stop_attempted"] = True
         stop_handle = live.console.begin("group-stop", host_args=(stop,), timeout_s=max(live.timeout, 10))
+        trial["stop_id"] = getattr(stop_handle, "operation_id", None)
         trial["stop"] = live.console.wait(stop_handle, release=True)
         problems = group.stop_terminal_problems(trial["stop"])
         if problems:

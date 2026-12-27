@@ -8,7 +8,7 @@ import sys
 import types
 import unittest
 from unittest import mock
-from bench_probe_test import motion_profile_reply, typed_terminal
+from bench_probe_test import action_terminal, motion_profile_reply, typed_terminal
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +20,15 @@ bench = importlib.util.module_from_spec(spec)
 with mock.patch.dict(sys.modules, {"serial": serial, "serial.tools": serial.tools,
                                   "serial.tools.list_ports": serial.tools.list_ports}):
     spec.loader.exec_module(bench)
+
+
+from stress_cleanup import StressCleanupTests, addressed, checked_read
+from stress_home import HomeTests
+
+
+def capacity():
+    return dict(ok=True, command="drv", busy=False, recovery_required=False, pending=0, reserved=0,
+                retained=0, result_capacity=8, outstanding_capacity=10)
 
 
 def idle(position=0, **changes):
@@ -61,6 +70,8 @@ class Console:
         self.sent.append(command)
         ident = self.next_id
         self.next_id += 1
+        if command == "drv":
+            return capacity()
         if command != "stop normal 1":
             return {}
         if self.timeout == "send":
@@ -82,10 +93,9 @@ class Console:
 
 
 def stopped(**changes):
-    item = dict(type="action", ok=True, action_kind="stop", stop_policy="normal",
-                target=1, address=1, state="succeeded", outcome="observed",
-                execution="acknowledged", completion="observed", observation_known=True,
-                raw_alarm=0, raw_motion=2)
+    item = addressed(action_terminal(1, "stop", changes.get("stop_policy", "normal")), changes.get("address", 1))
+    for key in ("id", "command_id", "operation_id"):
+        del item[key]
     item.update(changes)
     return item
 
@@ -178,7 +188,8 @@ class UsbStopTests(UsbStopFixture):
 
 
 def profile_view(**overrides):
-    return motion_profile_reply(1) | overrides
+    return dict(motion_profile_reply(1), binding_generation=9, start_speed_relation_required=False,
+                start_speed_relation_valid=False, relation_qualified_us=0) | overrides
 
 
 CHANGED = dict(current=[30, 50, 50, 60, 0, 5001], rx_hex="01030c001e00320032003c000013893169")
@@ -206,6 +217,8 @@ class ScriptedConsole:
         self.sent.append(command)
         ident = self.next_id
         self.next_id += 1
+        if command == "drv":
+            return dict(capacity(), _id=ident)
         if command == "motion-profile inspect":
             return profile_view(saved=self.saved, _id=ident) | self.profile
         if command == "motion-profile read":
@@ -228,22 +241,23 @@ class ScriptedConsole:
         if command.startswith("useaddr ") or command.startswith("wiring ") or command == "probe":
             return dict(ok=True, result="done", _id=ident)
         if command.startswith("read state "):
-            return dict(ok=True, result="accepted", _id=ident, address=int(command.split()[-1]))
+            return dict(ok=True, result="accepted", _id=ident, operation_id=ident + 100, address=int(command.split()[-1]))
         return dict(ok=True, _id=ident)
 
     def terminal(self, reply, wait):
         address = reply["address"]
         motion, alarm, position = self.states[address]
-        return dict(ok=True, state_blocks=[dict(raw_motion=motion, raw_alarm=alarm, raw_speed=0,
-                                                position_words=[position >> 16, position & 0xFFFF])])
+        return checked_read(reply["_id"], "state", address, motion=motion, alarm=alarm, position=position)
 
 
 class MultiDriveTests(unittest.TestCase):
     def test_prepare_cannot_infer_a_minimum_from_a_profile(self):
         run = self.run_fixture(mock.Mock())
-        run.read, run.state = mock.Mock(), mock.Mock(return_value=idle())
+        config = checked_read(10, "config", 1)
+        config["host_serial"]["generation"] = 1
+        run.read, run.state = mock.Mock(return_value=config), mock.Mock(return_value=idle())
         view = profile_view()
-        accepted = dict(ok=True, pending=True)
+        accepted = dict(ok=True, pending=True, _id=40)
         for reply, result in ((accepted, view), (dict(ok=False), view),
                               (accepted, dict(view, address=4)), (accepted, dict(view, pending=True)),
                               (accepted, dict(view, session_ok=False)), (accepted, dict(view, rx_hex="")),
@@ -306,9 +320,10 @@ class MultiDriveTests(unittest.TestCase):
             run.console.send.return_value = reply
             run.console.terminal.side_effect = [dict(home, homing_parameters=dict(raw_auxiliary=value, auxiliary_known=True)),
                                                 dict(ok=True)]
-            run.prepare_auxiliary()
-            self.assertEqual([c.args[0] for c in run.console.send.call_args_list],
-                             ["home read"] + (["home auxiliary 7"] if value == 6 else []))
+            with self.assertRaises(bench.Anomaly) as caught:
+                run.prepare_auxiliary()
+            self.assertEqual(caught.exception.kind, "AUX_READ")
+            run.console.send.assert_called_once_with("home read")
 
     def test_reset_prepares_the_selected_drive_only_once(self):
         run = self.run_fixture(ScriptedConsole(), addresses=(1,))
@@ -325,8 +340,21 @@ class MultiDriveTests(unittest.TestCase):
         run.random.choice = mock.Mock(side_effect=[60, 2, 60, 2])
         run.prepare = mock.Mock(return_value={"position": 0})
         run.start_move = mock.Mock(return_value={"operation_id": 1})
-        run.console.send.side_effect = [{"ok": False, "result": "busy"}, {"ok": True, "operation_id": 2},
-                                        {"ok": True, "operation_id": 3}]
+        from bench_probe_test import position_interrupt_terminal
+        run.operations = []
+        run.console.next_id = 20
+
+        def admit(command):
+            ident = run.console.next_id
+            run.console.next_id += 1
+            reply = dict(command="position-interrupt", address=1, id=ident, _id=ident)
+            if ident == 20:
+                return dict(reply, ok=False, result="busy", operation_id=0)
+            return dict(reply, ok=True, result="accepted", operation_id=ident + 100)
+
+        run.console.send.side_effect = admit
+        run.console.terminal.side_effect = [position_interrupt_terminal(21, 1),
+                                            position_interrupt_terminal(22, 121)]
         run.settle, run.stop = mock.Mock(), mock.Mock()
         run.state = mock.Mock(return_value={"position": 3000, "raw_motion": 0})
         self.assertIn("interrupts=0 delta=3000 refused=busy", run.case_double_interrupt())
@@ -395,9 +423,12 @@ class MultiDriveTests(unittest.TestCase):
     def profile_case(self, inverse=None):
         console = ScriptedConsole()
         run = self.run_fixture(console)
-        run.read, run.state = mock.Mock(), mock.Mock(return_value=idle())
+        config = checked_read(10, "config", 1)
+        config["host_serial"]["generation"] = 1
+        run.read, run.state = mock.Mock(return_value=config), mock.Mock(return_value=idle())
         run.prepare()
         console.profile = CHANGED
+        run.staged_profile = CHANGED["current"][1:]
         console.inverse = inverse or {}
         send = console.send
         def commands(command, wait=None):
@@ -463,7 +494,8 @@ class MultiDriveTests(unittest.TestCase):
                             reply.update(result="accepted", operation_id=reply["_id"] + 100, kind=command.split()[1])
                         return reply
                     def terminal(reply, wait):
-                        item = typed_terminal(reply["_id"], reply["kind"])
+                        item = checked_read(reply["_id"], reply["kind"], 1)
+                        item["host_serial"]["generation"] = 1
                         if reply["kind"] == kind:
                             if mismatch == "rx":
                                 item["steps"][0]["rx"] = ""
@@ -583,7 +615,7 @@ class MultiDriveTests(unittest.TestCase):
             run.state = mock.Mock(side_effect=[idle(42, raw_speed=1), idle(42), idle(42), idle(42)])
             with self.subTest(hold=hold), mock.patch.object(bench.time, "monotonic", clock.time):
                 self.assertEqual(run.settled_position(hold=hold), 42)
-                self.assertEqual(clock.now, 0.25 + hold)
+                self.assertEqual(clock.now, 0.25 + max(hold, 0.25))
 
     def test_reference_position_waits_for_post_stop_settling(self):
         clock = Clock()
@@ -625,6 +657,277 @@ class MultiDriveTests(unittest.TestCase):
 class UsbModeTests(unittest.TestCase):
     """Wired bench 18: the slow-reader pause, the saturation figure and the skipped cases."""
 
+    class FloodConsole(ScriptedConsole):
+        """Host writes, drive transactions and returned USB lines are independent."""
+        def __init__(self, clock, fault, counters):
+            super().__init__()
+            self.fault, self.counters = fault, iter(counters)
+            self.port, self.pump = self, clock.sleep
+            self.pauses, self.replies, self.terminals = [], {}, {}
+            self.drives, self.dropped = [], []
+            self.phase = "idle"
+            self.after_samples = 0
+            raw = bytes.fromhex("01030c001e00320032003c00004e20")
+            self.staged = dict(current=[30, 50, 50, 60, 0, 20000],
+                               rx_hex=(raw + bench.probe.wire_crc(raw).to_bytes(2, "little")).hex())
+            if fault == "unchanged":
+                self.profile = dict(self.staged, original=self.staged["current"])
+
+        def close(self):
+            pass
+
+        def terminal(self, reply, wait):
+            return self.terminals.pop(reply["_id"], None)
+
+        def read_terminal(self, command, ident):
+            if self.phase == "move" and command == "read state":
+                self.after_samples += 1
+            running = self.fault == "unexpected" or (self.fault == "running" and self.phase == "move")
+            current = self.after_samples if self.fault == "drift" else 0
+            item = checked_read(ident, command.split()[1], 1, position=current,
+                                motion=bench.RUNNING if running else 0)
+            item["host_serial"]["generation"] = 1
+            return item
+
+        def send(self, command, wait=None):
+            from bench_probe_test import move_terminal
+            if command == "motion-profile read" and self.profile.get("restored"):
+                self.profile = {}
+            response = super().send(command, wait)
+            ident = response["_id"]
+            if command == "drv":
+                response.update(command="drv", input_dropped=next(self.counters), busy=False,
+                                recovery_required=False, pending=0, reserved=0,
+                                retained=7 if self.fault == "full" else 0,
+                                result_capacity=8, outstanding_capacity=10)
+                if response["input_dropped"] == "timeout":
+                    raise bench.Unresponsive(command)
+            elif command == "motion-profile inspect" and self.saved and self.fault == "revoked":
+                response.update(start_speed_relation_required=True, start_speed_relation_valid=False)
+            elif command in ("read config", "read state"):
+                self.terminals[ident] = self.read_terminal(command, ident)
+                response.update(result="accepted", operation_id=ident + 100, address=1)
+            elif command.startswith("move relative"):
+                self.phase = "move"
+                self.drives.extend(["stage", "start"])
+                if self.fault == "admission":
+                    raise bench.Unresponsive(command)
+                if self.fault != "unchanged":
+                    self.profile = self.staged
+                item = move_terminal(ident)
+                item["requested"]["numerator"] = 20000
+                item["prerequisites"]["start_speed"] = 30
+                item.update(effective_native=20000, displacement_native=20000,
+                            staging_words=[50, 50, 60, 0, 20000], ok=False, state="failed",
+                            outcome="cancelled", interrupted_by_stop=True, completion="not_observed",
+                            uncertain=True, raw_motion=4, status="ILLEGAL_VALUE", detail=18,
+                            polls=1, last_observation=item["activity_evidence"])
+                item["failure_evidence"].update(step=3, event=2, delivered_us=item["serviced_us"],
+                                                status="ILLEGAL_VALUE", detail=18)
+                item["host_serial"] = dict(known=True, baud=115200, format="8N1", generation=1)
+                if self.fault != "move_terminal":
+                    self.terminals[ident] = item
+                response.update(id=ident, command="move-relative", result="accepted",
+                                operation_id=ident + 100, address=1)
+            elif command.startswith("stop "):
+                from bench_probe_test import action_terminal
+                self.drives.append("stop")
+                response.update(id=ident, command="stop", result="accepted", operation_id=ident + 100, address=1)
+                self.terminals[ident] = action_terminal(ident, "stop", "fast")
+                self.terminals[ident]["host_serial"] = dict(known=True, baud=115200, format="8N1", generation=1)
+            return response
+
+        def write(self, data):
+            from bench_probe_test import action_terminal
+            tag, command = data.decode().strip().split(" ", 1)
+            ident = int(tag[1:])
+            self.sent.append(command)
+            if command == "version":
+                if self.fault == "interrupt" and self.phase == "move":
+                    raise KeyboardInterrupt
+                if self.fault == self.phase and not self.dropped:
+                    self.dropped.append(ident)
+                else:
+                    self.replies[ident] = dict(id=ident, command=command, ok=True)
+            else:
+                if self.fault == "before":
+                    raise OSError("no stop bytes")
+                if self.fault == "short":
+                    return 2
+                self.drives.append("stop")
+                if self.fault == "after":
+                    raise OSError("lost completion")
+                item = action_terminal(ident, "stop", "fast")
+                item["host_serial"] = dict(known=True, baud=115200, format="8N1", generation=1)
+                if self.fault == "stale":
+                    item["operation_id"] += 1
+                if self.fault == "binding":
+                    item["generation"] += 1
+                if self.fault == "serial":
+                    item["host_serial"]["generation"] += 1
+                if self.fault not in ("lost", "running", "missing"):
+                    self.terminals[ident] = item
+                if self.fault in ("lost", "running", "reply"):
+                    self.dropped.append(ident)
+                else:
+                    self.replies[ident] = dict(id=ident, command="stop", ok=True,
+                                              address=1, result="accepted", operation_id=ident + 100)
+            return len(data)
+
+    def saturation(self, fault=None, counters=(0, 0, 0, 0)):
+        import contextlib
+        import json
+        import tempfile
+        clock = Clock()
+        console = self.FloodConsole(clock, fault, counters)
+        if fault == "inverse":
+            console.inverse = {"write_execution_unknown": True}
+
+        with tempfile.TemporaryDirectory() as out:
+            argv = ["bench_stress.py", "--out", out, "--usb", "saturate", "--count", "3"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(bench, "keep_awake"), \
+                    mock.patch.object(bench, "Console", return_value=console), \
+                    mock.patch.object(bench.time, "monotonic", clock.time), \
+                    mock.patch.object(bench, "host_info", return_value={}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = bench.main()
+            data = json.loads((Path(out) / "summary.json").read_text())
+            self.assertEqual(data["final"], code)
+            self.assertTrue((Path(out) / "saturation_idle_ring.jsonl").exists())
+            return console, data
+
+    def test_idle_traffic_must_balance_before_any_motion(self):
+        for counters in ((0, 0), (0, None), (None, 1), (False, 1), (1, 0), (-1, 0),
+                         (0, 2), (0, 1.0), (0, "timeout"), (2**64 - 1, 2**64)):
+            with self.subTest(counters=counters):
+                c, data = self.saturation("idle", (*counters, 0, 0))
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(data["saturation"]["idle"]["unanswered_ids"], c.dropped)
+                self.assertEqual(c.drives, [])
+                self.assertFalse(any(cmd.startswith(("move ", "stop ")) for cmd in c.sent))
+                self.assertNotIn("motion-profile read", c.sent)
+
+    def test_balanced_phases_verify_stop_settling_and_profile(self):
+        for fault, counters in ((None, (0, 0, 0, 0)), ("idle", (0, 1, 1, 1))):
+            with self.subTest(fault=fault):
+                c, data = self.saturation(fault, counters)
+                self.assertEqual(data["final"], 0)
+                self.assertEqual(c.drives, ["stage", "start", "stop"])
+                self.assertEqual(c.sent.count("stop fast 1"), 1)
+                self.assertEqual(c.sent.count("motion-profile restore"), 1)
+                self.assertEqual(c.sent.count("motion-profile read"), 3)
+                self.assertTrue(data["latest_profile_checks"]["1"]["verified"])
+                self.assertFalse(data["profile_due"] or data["restore_pending"])
+                self.assertFalse(data["duration_met"])
+                move = data["saturation"]["move"]
+                self.assertEqual(move["stop_id"], move["stop_terminal"]["command_id"])
+                self.assertEqual(move["move_reply"]["operation_id"], move["move_terminal"]["operation_id"])
+                self.assertEqual(move["settled_position"], 0)
+                self.assertTrue(move["stop_confirmed"])
+
+    def test_saturation_verifies_unchanged_words_without_an_inverse(self):
+        c, data = self.saturation("unchanged")
+        self.assertEqual(data["final"], 0)
+        self.assertTrue(data["latest_profile_checks"]["1"]["verified"])
+        self.assertFalse(data["profile_due"])
+        self.assertEqual(c.sent.count("motion-profile read"), 2)
+        self.assertNotIn("motion-profile restore", c.sent)
+
+    def test_saturation_requires_capacity_and_valid_counter_before_move(self):
+        for fault, before in (("full", 0), (None, None), (None, 1)):
+            c, data = self.saturation(fault, (0, 0, before, 0))
+            self.assertNotEqual(data["final"], 0)
+            self.assertEqual(c.drives, [])
+            self.assertNotIn("motion-profile read", c.sent)
+
+    def test_saturation_preserves_the_independent_speed_gate(self):
+        c, data = self.saturation("revoked")
+        self.assertNotEqual(data["final"], 0)
+        self.assertIn("motion-profile read", c.sent)
+        self.assertFalse(any(command.startswith(("move ", "stop ")) for command in c.sent))
+        self.assertEqual(c.drives, [])
+
+    def test_confirmed_stop_does_not_replace_move_evidence(self):
+        for fault in ("move_terminal", "drift"):
+            c, data = self.saturation(fault)
+            self.assertNotEqual(data["final"], 0)
+            self.assertTrue(data["saturation"]["move"]["stop_confirmed"])
+            self.assertTrue(data["profile_due"])
+            self.assertNotIn("motion-profile restore", c.sent)
+            self.assertEqual(c.sent.count("stop fast 1"), 1)
+            self.assertGreater(c.after_samples, 1)
+
+    def test_move_loss_fails_even_after_known_cleanup(self):
+        for counter in (0, None, "timeout"):
+            c, data = self.saturation("move", (0, 0, 0, counter))
+            self.assertNotEqual(data["final"], 0)
+            self.assertEqual(data["saturation"]["move"]["unanswered_ids"], c.dropped)
+            self.assertEqual(c.sent.count("motion-profile restore"), 1)
+            self.assertFalse(data["profile_due"])
+
+    def test_ring_exhaustion_fails_and_preserves_earlier_loss(self):
+        ordinary = Path.open
+
+        def open_file(path, *args, **kwargs):
+            if path.name == "saturation_move_ring.jsonl":
+                raise OSError("no space")
+            return ordinary(path, *args, **kwargs)
+
+        for fault, first in ((None, "OSError"), ("move", "SATURATION_LOSS")):
+            with mock.patch.object(Path, "open", open_file):
+                c, data = self.saturation(fault)
+            self.assertNotEqual(data["final"], 0)
+            self.assertEqual(data["anomalies"][0]["kind"], first)
+            self.assertEqual(data["saturation"]["move"]["ring_error"], "no space")
+            self.assertEqual(c.sent.count("motion-profile restore"), 1)
+            self.assertEqual(c.sent.count("stop fast 1"), 1)
+
+    def test_unverified_stop_blocks_replay_and_inverse(self):
+        for fault in ("lost", "running", "reply", "missing", "stale", "binding", "serial", "before", "after", "short"):
+            with self.subTest(fault=fault):
+                c, data = self.saturation(fault)
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(c.sent.count("stop fast 1"), 1)
+                self.assertEqual(c.drives.count("stop"), int(fault not in ("before", "short")))
+                self.assertNotIn("motion-profile restore", c.sent)
+                self.assertTrue(data["profile_due"])
+                self.assertIsNotNone(data["profile_pin"])
+                move = data["saturation"]["move"]
+                self.assertTrue(move["stop_attempted"])
+                self.assertFalse(move["stop_confirmed"])
+                self.assertGreater(move["profile_source"], 0)
+                self.assertLess(move["profile_source"], move["move_id"])
+                self.assertEqual(data["stops"]["1"]["command_id"], move["stop_id"])
+                self.assertEqual(data["pending_stop"], 1)
+                if fault == "running":
+                    self.assertEqual(move["after"]["raw_motion"], bench.RUNNING)
+                    self.assertEqual(move["unanswered_ids"], [move["stop_id"]])
+                if fault == "reply":
+                    self.assertEqual(move["stop_terminal"]["command_id"], move["stop_id"])
+
+    def test_safety_stop_remains_available_before_embedded_stop(self):
+        for fault in ("admission", "interrupt", "unexpected"):
+            with self.subTest(fault=fault):
+                c, data = self.saturation(fault)
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(c.sent.count("stop fast 1"), 1)
+                self.assertEqual(c.drives.count("start"), int(fault != "unexpected"))
+                self.assertEqual(c.drives.count("stop"), 1)
+                self.assertTrue(data["stops"]["1"]["confirmed"])
+                if fault == "unexpected":
+                    self.assertTrue(data["cleanup_errors"])
+                    self.assertFalse(data["safety_confirmed"])
+                else:
+                    self.assertEqual(len(data["saturation"]["move"]["exit_states"]), 2)
+                self.assertNotIn("motion-profile restore", c.sent)
+
+    def test_saturation_never_credits_an_unverified_inverse(self):
+        c, data = self.saturation("inverse")
+        self.assertNotEqual(data["final"], 0)
+        self.assertTrue(data["profile_due"] and data["restore_pending"])
+        self.assertEqual(c.sent.count("motion-profile restore"), 1)
+        self.assertEqual(c.sent.count("stop fast 1"), 1)
+
     def test_saturation_loss_counts_only_unexplained_lines(self):
         self.assertEqual(bench.saturation_loss(10000, 9990, 5, 12)["uncounted"], 3)
         self.assertEqual(bench.saturation_loss(10000, 10000, 0, 0)["uncounted"], 0)
@@ -633,8 +936,9 @@ class UsbModeTests(unittest.TestCase):
     def test_flood_preserves_ids_and_one_stop_on_the_selected_drive(self):
         run = bench.Run.__new__(bench.Run)
         run.address, run.console = 4, Console(Clock(), None)
+        run.console.port = io.BytesIO()
         self.assertEqual(run.flood(3, stop_at=1), ([1, 2, 3], 2))
-        self.assertEqual(run.console.ring, [b"@1 version\n", b"@2 stop fast 4\n", b"@3 version\n"])
+        self.assertEqual(run.console.port.getvalue(), b"@1 version\n@2 stop fast 4\n@3 version\n")
 
     def test_slow_reader_pause_extends_the_wait_it_interrupts(self):
         console = bench.Console.__new__(bench.Console)
@@ -677,24 +981,39 @@ class UsbModeTests(unittest.TestCase):
             run.reset_interlock()
 
     def test_safety_stop_binds_an_unavailable_drive_and_sends_one_new_stop(self):
-        run = bench.Run.__new__(bench.Run)
-        run.addresses = [1, 2]
-        console = ScriptedConsole(states={2: (1, 0, 0)})
-        stops = {"stop fast 2": iter([dict(ok=False, result="unavailable"), dict(ok=True, result="accepted")])}
-        plain_send = console.send
+        class BindingConsole(ScriptedConsole):
+            def send(self, command, wait=None):
+                reply = super().send(command, wait)
+                if command == "stop fast 2" and self.sent.count(command) == 1:
+                    return dict(reply, ok=False, result="unavailable")
+                if command.startswith("stop "):
+                    reply.update(result="accepted", operation_id=reply["_id"] + 100,
+                                 stop_address=int(command.split()[-1]))
+                return reply
 
-        def send(command, wait=None):
-            if command in stops:
-                console.sent.append(command)
-                return dict(next(stops[command]), _id=99)
-            return plain_send(command, wait)
-        console.send = send
-        console.terminal = lambda reply, wait: {"outcome": "observed", "ok": True, "state_blocks": []}
-        run.console = console
-        run.safety_stop()
-        self.assertEqual([c for c in console.sent if c.startswith(("stop", "read"))],
-                         ["stop fast 1", "stop fast 2", "read state 2", "stop fast 2"])
-        self.assertEqual([s[1] for s in run.safety_stops], [None, "unavailable, bound by read", "accepted"])
+            def terminal(self, reply, wait):
+                if "stop_address" in reply:
+                    return stopped(id=reply["_id"], command_id=reply["_id"], operation_id=reply["operation_id"],
+                                   address=reply["stop_address"], target=reply["stop_address"], stop_policy="fast")
+                item = super().terminal(reply, wait)
+                if self.wrong_binding:
+                    item["address"] = item["target"] = 1
+                return item
+
+        for wrong_binding in (False, True):
+            with self.subTest(wrong_binding=wrong_binding):
+                run = bench.Run.__new__(bench.Run)
+                run.addresses = [1, 2]
+                run.console = BindingConsole(states={2: (1, 0, 0)})
+                run.console.wrong_binding = wrong_binding
+                run.safety_stop()
+                run.safety_stop()
+                expected = ["stop fast 1", "stop fast 2", "read state 2"]
+                if not wrong_binding:
+                    expected.append("stop fast 2")
+                self.assertEqual(run.console.sent, expected)
+                self.assertEqual(run.safety_confirmed, not wrong_binding)
+                self.assertEqual(run.safety_stops[-1][1], "failed" if wrong_binding else "accepted")
 
     def test_skipped_home_keeps_the_auxiliary_word(self):
         run = bench.Run.__new__(bench.Run)
@@ -864,14 +1183,14 @@ class InterlockConsole(ScriptedConsole):
             return super().send(command, wait)
         self.sent.append(command)
         words = command.split()
-        return dict(ok=True, result="accepted", _id=len(self.sent), kind=words[1], address=int(words[2]))
+        return dict(ok=True, result="accepted", _id=len(self.sent), operation_id=len(self.sent) + 100,
+                    kind=words[1], address=int(words[2]))
 
     def terminal(self, reply, wait):
-        if reply["kind"] == "config":
-            return dict(ok=True, config=dict(inputs=[dict(function=f, known=True) for f in self.functions[reply["address"]]]))
-        motion, alarm, position = self.states[reply["address"]]
-        return dict(ok=True, state_blocks=[dict(raw_motion=motion, raw_alarm=alarm, raw_speed=0,
-                                                position_words=[position >> 16, position & 0xFFFF])])
+        address = reply["address"]
+        motion, alarm, position = self.states[address]
+        return checked_read(reply["_id"], reply["kind"], address, functions=self.functions[address],
+                            motion=motion, alarm=alarm, position=position)
 
 
 class SoakSafetyTests(unittest.TestCase):
@@ -894,11 +1213,13 @@ class SoakSafetyTests(unittest.TestCase):
         with self.assertRaises(bench.Anomaly):
             run.cross_read()  # An alarm is never by design.
 
-    def test_reset_interlock_reads_every_drive_and_refuses_start_functions(self):
+    @mock.patch.object(bench.Run, "check_reset_profiles")
+    def test_reset_interlock_reads_every_drive_and_refuses_start_functions(self, check_profiles):
         states = {a: (1, 0, 0) for a in (1, 2, 4)}
         clean = {a: [1, 2, 3, 0] for a in (1, 2, 4)}
         run = self.run_fixture(InterlockConsole(clean, states))
         rows = run.reset_interlock()
+        check_profiles.assert_called_once()
         self.assertEqual(sorted(rows), [1, 2, 4])
         self.assertEqual([c for c in run.console.sent if c.startswith("read config")],
                          ["read config 1", "read config 2", "read config 4"])
@@ -970,6 +1291,7 @@ class SoakSafetyTests(unittest.TestCase):
         run.relays, run.completed, run.by_design, run.group_active = bench.RelayCounter(), 0, set(), False
         run.counts, run.anomalies, run.usb_stalls, run.moved = collections.Counter(), [], [], 0
         run.select, run.sample_health, run.summary = mock.Mock(), mock.Mock(), mock.Mock()
+        run.read_other = mock.Mock(return_value=idle())
         run.profile_due = False
         run.state = mock.Mock(return_value=idle())
         run.case_plain = case
@@ -994,7 +1316,7 @@ class SoakSafetyTests(unittest.TestCase):
 
     def test_running_drive_does_not_earn_case_credit(self):
         run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
-        run.state.side_effect = [idle(), idle(raw_motion=bench.RUNNING)]
+        run.state.side_effect = [idle(), idle(), idle(raw_motion=bench.RUNNING)]
         run.safety_stop, run.incident, run.postmortem = mock.Mock(), mock.Mock(return_value=Path("incident")), mock.Mock()
         self.assertEqual(run.loop(), 3)
         self.assertEqual(run.completed, 0)
@@ -1002,7 +1324,7 @@ class SoakSafetyTests(unittest.TestCase):
 
     def test_post_case_read_failure_does_not_count_a_case(self):
         run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
-        run.state.side_effect = [idle(), bench.Anomaly("POSITION", "changed")]
+        run.state.side_effect = [idle(), idle(), bench.Anomaly("POSITION", "changed")]
         run.incident = mock.Mock(return_value=Path("incident"))
         run.postmortem = mock.Mock(return_value=[])
         self.assertEqual(run.loop(), 3)

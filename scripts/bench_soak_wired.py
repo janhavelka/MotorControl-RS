@@ -30,8 +30,8 @@ edge's role against the planned assignments of all three drives. After every
 case: group clear, the baseline I/O state through the ordinary setters with
 readback (``enter_state BASE``), a per-field diff of the I/O words of 1, 2
 and 4 against the 01 baseline and fresh stopped, alarm-free reads. Serial
-group plans pin and restore each drive's profile in the same case. Other
-profile-changing cases still require same-drive proof before selection.
+group and input starts pin and restore each affected profile in the same case.
+Use one position layout at a time. PT has its own PIN-layout return evidence.
 Check every member before setup. A profile inverse can revoke readiness.
 Require independent evidence for every affected member, installed on the
 declaration used for the move or arm. The temporary preflight never installs.
@@ -43,7 +43,7 @@ pulse (prompt 11) and prompt 07's own stop-input procedure (A7 is the stop
 input). K2 uses the standard and extended mixes in bench_stress.py.
 Exit 0 requires a completed segment or case count and a passing run check.
 Headroom and relay cutoffs leave an incomplete run. A segment never certifies
-a campaign or proves restoration before a drive change.
+a campaign.
 """
 import argparse
 import gc
@@ -59,13 +59,15 @@ import bench_group
 import bench_input_starts as starts
 import bench_multi as multi
 import bench_probe as probe
+import bench_position as position
 import bench_pt as pt
 import bench_records as records
 import bench_stop_inputs as stops
 import bench_stress as stress
+import bench_soak_starts as inputs
 import bench_switch
 import bench_velocity as velocity
-from bench_scenarios import _Run, _finish, _stop_restore
+from bench_scenarios import _Run, _finish, window_values
 from bench_session import run_recorded
 
 DRIVES = tuple(records.FIXTURE["input_drives"])
@@ -133,22 +135,35 @@ def revoked_relation(console, names, timeout):
     return [a for a in DRIVES if seen.get(a) is not False]
 
 
+def position_layouts(names):
+    """One evidence record can cover only one X0-X3 layout per drive."""
+    layouts = set()
+    for name in names:
+        family, _, argument = CASES[name]
+        if family in ("starts", "group"):
+            state = starts.CASES[argument]["state"] if family == "starts" else "BASE"
+            layouts.add(tuple(starts.expected_io(starts.STATES[state], starts.OWNER)[1:5]))
+    return layouts
+
+
 def group_preflight(console, names, timeout, args):
-    """Keep the original refusal before setup, including after a prior inverse."""
-    if not GROUP_CASES.intersection(names):
+    if "pt_trigger" in names and args.cases != 1:
+        missing = [a for a in PT_DRIVES if a not in (args.pt_relations or {})]
+        if missing:
+            raise probe.BenchError("repeated PT returns need --pt-relations for drives %s" % missing)
+    layouts = position_layouts(names)
+    if len(layouts) > 1:
+        raise probe.BenchError("mixed position layouts require separate qualified segments")
+    if not layouts:
         return
     required = revoked_relation(console, names, timeout)
     if args.cases != 1:
-        # A previous case can have staged a different target on any member.
-        required = DRIVES
+        # An inverse in the previous case may have revoked any affected member.
+        required = DRIVES if GROUP_CASES.intersection(names) else (starts.OWNER,)
     missing = [a for a in required if a not in (args.group_relations or {})]
     if missing:
         raise probe.BenchError("start_speed_relation: supply independent --group-relations for drives %s "
-                               "or exclude the group cases before setup" % missing)
-    if ("group_stop_armed" in names or any(CASES[n][0] == "starts" and n != "start_group" for n in names)
-            or "start_group" in names and any(CASES[n][0] == "group" for n in names)):
-        raise probe.BenchError("mixed position layouts or unverified per-case stop and inverse, "
-                               "run a single qualified group layout")
+                               "or exclude the affected cases before setup" % missing)
 
 
 # --------------------------------------------------------------------------
@@ -201,8 +216,15 @@ def plan_steps(names):
 def start_problems(name, cid, detail, error=None):
     """Every non-PASS level of the prompt 09 verdicts of one start case, endpoints within START_TOLERANCE."""
     verdicts = starts.case_verdicts(cid, detail, error, START_TOLERANCE)
-    return ["%s %s %s: %s" % (name, level, verdict, reason) for level, (verdict, reason) in verdicts.items()
-            if verdict != "PASS"]
+    problems = ["%s %s %s: %s" % (name, level, verdict, reason) for level, (verdict, reason) in verdicts.items()
+                if verdict != "PASS"]
+    if cid in ("A7", "B2"):
+        trials = detail.get("trials", [])
+        if cid == "B2" and [t.get("policy") for t in trials] != list(starts.CASES[cid]["policies"]):
+            problems.append("missing B2 stop trial")
+        if not trials or not all(inputs.stop_results(t, cid == "B2") for t in trials):
+            problems.append("%s lacks a matching final stop observation" % cid)
+    return problems
 
 
 def group_problems(name, trials, tolerance=TOLERANCE):
@@ -359,7 +381,10 @@ class Soak:
         return {PT_RELAY: math.ceil(2 * self.args.cases * share * PT_RELAY_OPS_MAX)}
 
     def plan_check(self):
-        return stress.plan_check(plan_steps(self.names), self.args.relay_used, self.relay_planned())
+        problems = stress.plan_check(plan_steps(self.names), self.args.relay_used, self.relay_planned())
+        if len(position_layouts(self.names)) > 1:
+            problems.append("mixed position layouts require separate qualified segments")
+        return problems
 
     # Runners: each returns (detail, problems).
     def share_declarations(self, declarations):
@@ -377,9 +402,13 @@ class Soak:
                 live.record["declarations"] = declarations
 
     def run_start(self, name, cid):
-        if cid == "B1":
-            bench_group.pin_setup(self.live, DRIVES)
+        guard = self.live.start_guard = inputs.StartCase(self.live, cid)
+        guard.begin()
         detail = starts.run_case(self.live, cid)
+        if cid == "A7":
+            for arm, trial in zip(guard.case["arms"], detail["trials"]):
+                arm["stop_pulse"] = trial.get("stop_pulse")
+                arm["results"] = (trial.get("session") or {}).get("members")
         detail["verdicts"] = {level: list(v) for level, v in
                               starts.case_verdicts(cid, detail, None, START_TOLERANCE).items()}
         return detail, start_problems(name, cid, detail)
@@ -387,10 +416,10 @@ class Soak:
     def run_group(self, name, argument):
         form, mode, stop = argument
         live = self.live
-        if live.current != "BASE":
-            starts.enter_state(live, "BASE")
+        if live.current != "BASE" or live.group:
+            raise probe.BenchError("group plan requires verified BASE and no active declaration")
         for address in DRIVES:
-            multi.pin_original(live, address)
+            multi.pin_original(live, address, before_layout=True)
         origins = multi.install_coordinates(live)
         live.group = True
         if form == "relative":
@@ -399,53 +428,106 @@ class Soak:
         else:
             target = multi.LONG if stop else multi.OFFSETS
             plans = [({a: ("absolute", v) for a, v in target.items()}, stop), ({a: ("absolute", 0) for a in DRIVES}, None)]
-        trials = []
+        trials = live.detail["group_trials"] = []
         for index, (intents, stop_policy) in enumerate(plans):
             live.detail.pop("last_trial", None)
             t = multi.submit(live, intents, mode, "%s %d" % (name, index + 1), stop=stop_policy)
             t["stopped_by_case"] = bool(stop_policy)
+            if stop_policy and t.get("accepted") and not t.get("stop_problems"):
+                terminal = t.get("stop")
+                if (not inputs.current_group_stop(live, terminal, stop_policy)
+                        or terminal["operation_id"] != t.get("stop_id")):
+                    t["stop_problems"] = ["stop IDs or declaration differ from the active plan"]
             if t.get("ok") and not stop_policy:
                 t["errors"] = multi.endpoint_errors(multi.member_targets(origins, intents, t["start"]), t["end"])
             trials.append(t)
             problems = group_problems(name, [t])
             if problems:
-                return {"trials": trials}, problems
+                if stop_policy or not t.get("ok") or not t.get("settling"):
+                    return {"trials": trials}, problems
+                # A known, settled endpoint error needs its inverse but no recovery move.
+                multi.require_stationary(t["settling"])
+                break
         live.checked("group-clear")
         live.group = False
         multi.finish_profiles(live)
-        live.detail.pop("cleanup_started", None)
-        return {"trials": trials}, []
+        return {"trials": trials}, problems
 
     def run_velocity(self, name, _argument):
         v = self.vlive
         v.address = self.random.choice(VELOCITY_DRIVES)
-        self.velocity_drives.add(v.address)
-        v.snapshots.pop("velocity", None)
-        records.use_drive(v.console, v.address, timeout_s=v.timeout)
-        velocity.qualify_velocity(v)
+        plan = self.velocity_plans[v.address]
+        if not plan["admissible"] or len(plan["steps"]) != 1:
+            raise probe.BenchError("velocity requires one exact restore window")
+        step = plan["steps"][0]
+        if step["drive"] != v.address or step.get("snapshot") != "velocity":
+            raise probe.BenchError("wrong velocity restore route")
+        inputs.standstill(self.live)
+        binding, _ = records.use_drive(v.console, v.address, timeout_s=v.timeout)
         rpm = self.random.choice(VELOCITY_RPM)
-        detail = {"address": v.address, "rpm": rpm}
-        try:
-            run = velocity.velocity_run(v, rpm, VELOCITY_MS, cell=(100, 100, velocity.SUBDIVISION))
-            run["settle"] = velocity.settle(v)
-            detail["run"] = run
-        finally:
-            # Restore the snapshot on the same drive before another selection.
-            if getattr(v, "stop_unconfirmed", False):
-                self.live.detail["last_trial"] = {"stop_attempted": True, "address": v.address}
-            velocity.require_settled(v)
-            detail["restored"] = [{k: r.get(k) for k in ("key", "restored", "uncertain", "reason")} for r in
-                                  self.restore_member(v, v.address, self.velocity_plans[v.address])]
-            v.snapshots.pop("velocity", None)
+        detail = self.live.detail["velocity_case"] = {"address": v.address, "rpm": rpm}
+        v.snapshots.pop("velocity", None)
+        velocity.qualify_velocity(v)
+        pin = detail["source"] = v.snapshots["velocity"]
+        if (pin["address"] != v.address or pin["target"] != v.address or pin["binding"] != binding["generation"]
+                or not pin["serial"] or not pin["operation_id"] or pin["words"] != step["words"]):
+            raise probe.BenchError("velocity read differs from baseline or binding")
+        self.velocity_drives.add(v.address)
+        trial = self.live.detail["last_trial"] = v.soak_trial = dict(address=v.address)
+        run = detail["run"] = velocity.velocity_run(v, rpm, VELOCITY_MS, cell=(100, 100, velocity.SUBDIVISION))
+        terminal = run.get("terminal") or {}
+        if terminal.get("stop_execution") in ("acknowledged", "unknown"):
+            trial.update(stop_attempted=True, stop=terminal)
+        if (not run.get("operation_id") or terminal.get("operation_id") != run["operation_id"]
+                or terminal.get("generation") != pin["binding"] or terminal.get("target") != v.address
+                or terminal.get("address") != v.address or terminal.get("uncertain") is not False
+                or terminal.get("stop_execution") != "acknowledged" or terminal.get("stop_completion") != "observed"
+                or terminal.get("execution") != "acknowledged" or terminal.get("setup_execution") != "acknowledged"
+                or terminal.get("staging_applied") is not True or terminal.get("staging_words") != [rpm, 100, 100]):
+            raise probe.BenchError("velocity staging, admission or timed stop not confirmed")
+        run["settle"] = velocity.settle(v)
+        velocity.require_settled(v)
+        inputs.standstill(self.live)
+        self.live.detail["cleanup_started"] = True
+        self.restore_velocity(detail, step)
+        v.snapshots.pop("velocity")
         return detail, velocity_problems(name, detail)
 
-    def restore_member(self, member, address, plan):
-        """A lost per-case cleanup must not start another cleanup on the shared bus."""
-        self.live.detail["cleanup_started"] = True
-        rows = _stop_restore(member.console, member, member.run, plan, member.timeout, owner=address)
-        if all(r.get("restored") and not r.get("uncertain") for r in rows):
-            del self.live.detail["cleanup_started"]
-        return rows
+    def restore_velocity(self, detail, step):
+        """Use only the original window ID. Check both the write session and a separate read."""
+        v = self.vlive
+        pin = detail["source"]
+        expected = pin["words"]
+
+        def read():
+            words, entry = records._snapshot_read(v.console, step, v.timeout)
+            reply = entry.get("reply") or {}
+            if (reply.get("address") != v.address or reply.get("target") != v.address
+                    or reply.get("generation") != pin["binding"] or not reply.get("operation_id")
+                    or (reply.get("host_serial") or {}).get("generation") != pin["serial"]):
+                raise probe.BenchError("lost velocity binding")
+            return dict(words=words, operation_id=reply["operation_id"])
+
+        before = detail["before_restore"] = read()
+        if before["operation_id"] <= pin["operation_id"] or before["words"] != detail["run"]["terminal"]["staging_words"]:
+            raise probe.BenchError("unexpected velocity drift before inverse")
+        if before["words"] != expected:
+            detail["attempted"] = True
+            outcome = detail["inverse"] = records.snapshot_restore(v.console, step, v.snapshots, timeout_s=v.timeout)
+            reply = outcome.get("final") or {}
+            if (not outcome["written"] or outcome["uncertain"] or reply.get("session_ok") is not True
+                    or reply.get("execution") != "acknowledged" or reply.get("address") != v.address
+                    or reply.get("operation_id") != outcome["admission"]["operation_id"]
+                    or reply.get("snapshot_id") != pin["operation_id"] or reply.get("target_generation") != pin["binding"]
+                    or reply.get("serial_generation") != pin["serial"] or reply.get("words") != expected
+                    or reply.get("readback") != expected):
+                raise probe.BenchError("unconfirmed velocity restore, no replay")
+        final = detail["final"] = read()
+        if final["words"] != expected or final["operation_id"] <= before["operation_id"]:
+            raise probe.BenchError("velocity restore verification failed")
+        for key, value in window_values("velocity", expected).items():
+            v.run.field(dict(drive=v.address, key=key, index=None), baseline=value, ending=value, restored=True)
+        detail["verified"] = True
 
     def run_pt(self, name, _argument):
         """One prompt 13 G1 regression; layout, records and mode restored on the same drive."""
@@ -486,21 +568,37 @@ class Soak:
             live.views.clear()
 
     def restore_case(self):
-        """Group clear, the baseline I/O state with readback, then the per-field diff and fresh reads."""
+        """Never repair new drift. Only read and verify after the family's own inverses."""
         live = self.live
-        if live.group:
-            live.checked("group-clear")
-            live.group = False
-        if live.current != "BASE":
-            starts.enter_state(live, "BASE")
-        if live.snapshots.get("original_profiles"):
-            multi.finish_profiles(live)
-            live.snapshots.pop("original_profiles")
-            live.detail.pop("cleanup_started", None)
-        reads = {a: records.read_drive(live.console, a, ("io",), select=False, timeout_s=live.timeout) for a in DRIVES}
-        diff = records.diff_fields(live.baseline, {a: records.raws_from(r) for a, r in reads.items()}, ("io",))
-        states = {a: live.read_state(a) for a in DRIVES}
-        return restoration_problems(diff, states)
+        off = records.outputs_off(live.console, timeout_s=live.timeout)
+        live.detail["outputs_off"] = off["off"] and off["outputs_off"]
+        if not live.detail["outputs_off"]:
+            raise probe.BenchError("bench outputs not confirmed off")
+        if live.current != "BASE" or live.group or live.snapshots.get("original_profiles"):
+            raise probe.BenchError("case left an open profile, input layout or group")
+        if "pt_case" in live.detail:
+            case = live.detail["pt_case"]
+            cleanup = (case.get("cleanup") or [{}])[-1]
+            if not cleanup.get("restored") or cleanup.get("verified") != [case["address"]]:
+                raise probe.BenchError("no verified PT case cleanup on the selected drive")
+        if "velocity_case" in live.detail and not live.detail["velocity_case"].get("verified"):
+            raise probe.BenchError("no verified velocity window")
+        if any(not pin["verified"] for pin in live.detail.get("profiles", {}).values()):
+            raise probe.BenchError("case lacks per-member profile verification")
+        inputs.standstill(live)
+        reads = {a: records.read_drive(live.console, a, ("io", "driver"), select=False, timeout_s=live.timeout)
+                 for a in DRIVES}
+        for address, drive in reads.items():
+            for key, entry in drive.items():
+                reply = entry.get("reply") or {}
+                last = live.detail["standstill"][address][-1]
+                if (reply.get("address") != address or reply.get("target", address) != address
+                        or (reply.get("host_serial") or {}).get("generation") != last["serial"]
+                        or reply.get("generation") != last["binding"]
+                        or reply.get("operation_id", 0) <= last["operation_id"]):
+                    raise probe.BenchError("unbound drive %d %s verification" % (address, key))
+        raw = live.detail["layout"] = {a: records.raws_from(r) for a, r in reads.items()}
+        return restoration_problems(records.diff_fields(live.baseline, raw, ("io", "driver")), {})
 
     def sample_health(self):
         sample = {"when": time.strftime("%H:%M:%S"), "cases": self.completed}
@@ -541,6 +639,8 @@ class Soak:
 
     def loop(self):
         """Only completed cases count. End before the next case on any failure."""
+        if self.anomalies:
+            raise probe.BenchError("failed segment cannot be resumed")
         weights = [CASES[n][1] for n in self.names]
         self.relays.observe(self.live.call("bench", host_args=()).get("outputs"))
         self.live.checked("velocity-limits", host_args=("reset",))
@@ -559,33 +659,58 @@ class Soak:
                 break
             name = self.random.choices(self.names, weights)[0]
             family, _, argument = CASES[name]
+            # Reserve both policies or both serial plans before the first setter.
+            if family == "group" or argument == "B2":
+                headroom = probe.headroom_problem(self.live.console, 2 * bench_switch.TRIAL_EVIDENCE_BYTES,
+                                                  2 * bench_switch.TRIAL_EVIDENCE_RECORDS, "both trials and cleanup")
+            elif family == "pt":
+                need = pt.case_records("G1", 1)
+                headroom = probe.headroom_problem(self.live.console, need * pt.RECORD_BYTES, need, "PT setup and return")
+            if headroom:
+                self.ended = "evidence headroom: " + headroom
+                break
             if family == "pt" and self.relays.total(PT_RELAY) + PT_RELAY_OPS_MAX > stress.RELAY_BUDGET:
                 self.ended = "relay budget"
                 break
             detail, problems, error = None, [], None
-            self.live.detail.pop("pt_case", None)
-            self.live.detail.pop("last_trial", None)
-            self.live.detail.pop("profiles", None)
-            self.live.detail.pop("group_declarations", None)
-            self.live.snapshots.pop("cleanup_stops", None)
+            for key in ("pt_case", "start_case", "last_trial", "profiles", "group_declarations", "standstill",
+                        "layout", "velocity_case", "cleanup_started", "cleanup_stops", "group_stops",
+                        "outputs_off", "group_trials"):
+                self.live.detail.pop(key, None)
+                self.live.snapshots.pop(key, None)
             began = time.monotonic()
             try:
                 detail, problems = self.runners[family](name, argument)
-                if not problems:
-                    problems = self.restore_case()
-            except Exception as caught:  # noqa: BLE001 - every failure ends the soak with its evidence.
+            except (Exception, KeyboardInterrupt) as caught:  # Record the first failure before cleanup.
                 error = "%s: %s" % (type(caught).__name__, caught)
+            try:
+                if getattr(self.live, "start_guard", None):
+                    self.live.start_guard.cleanup()
+                if not error and not problems:
+                    problems = self.restore_case()
+            except (Exception, KeyboardInterrupt) as caught:
+                problems.append("cleanup %s: %s" % (type(caught).__name__, caught))
             if error or problems:
                 # The group runner may already have sent the independent stops.
                 trial = self.live.detail.get("last_trial") if family == "group" else None
                 if self.live.detail.get("pt_case"):
                     detail = self.live.detail["pt_case"]
-                elif not trial or not trial.get("prepared_stops_attempted"):
-                    multi.prepared_stops(self.live)
+                elif self.live.console.synchronized and (not trial or not trial.get("prepared_stops_attempted")):
+                    try:
+                        multi.prepared_stops(self.live)
+                    except (Exception, KeyboardInterrupt) as caught:
+                        problems.append("prepared stops: %s" % caught)
                 if detail is None and trial:
                     detail = {"trials": [trial]}
+            if family in ("velocity", "group") and (error or problems) and self.live.console.synchronized:
+                try:
+                    off = records.outputs_off(self.live.console, timeout_s=self.live.timeout)
+                    self.live.detail["outputs_off"] = off["off"] and off["outputs_off"]
+                except (Exception, KeyboardInterrupt) as caught:
+                    problems.append("outputs off: %s" % caught)
             self.case_record(name, detail, problems, error, began)
             if error or problems:
+                self.active_s = time.monotonic() - started
                 self.incident(name, detail, problems, error)
                 self.ended = "anomaly"
                 return 3
@@ -602,16 +727,16 @@ class Soak:
         """One line per case in ``cases.jsonl``: duration, problems, start verdicts and the evidence used."""
         budget = getattr(self.live.console, "evidence_budget", None)
         entry = {"when": time.strftime("%H:%M:%S"), "case": name, "seconds": round(time.monotonic() - began, 1),
-                 "problems": problems, "error": error, "verdicts": (detail or {}).get("verdicts"),
+                 "credited": not problems and not error, "problems": problems, "error": error,
+                 "verdicts": (detail or {}).get("verdicts"),
                  "evidence_bytes": getattr(budget, "bytes", None), "evidence_records": getattr(budget, "records", None)}
-        if self.live.detail.get("pt_case"):
-            entry["pt_case"] = self.live.detail["pt_case"]
-        if self.live.detail.get("profiles"):
-            entry["profiles"] = self.live.detail["profiles"]
-        if self.live.detail.get("group_declarations"):
-            entry["group_declarations"] = self.live.detail["group_declarations"]
-        if self.live.snapshots.get("cleanup_stops"):
-            entry["cleanup_stops"] = self.live.snapshots["cleanup_stops"]
+        for key in ("pt_case", "start_case", "profiles", "group_declarations", "standstill", "layout",
+                    "last_trial", "velocity_case", "prepared_stop_errors", "outputs_off", "group_trials"):
+            if key in self.live.detail:
+                entry[key] = self.live.detail[key]
+        for key in ("cleanup_stops", "group_stops"):
+            if self.live.snapshots.get(key):
+                entry[key] = self.live.snapshots[key]
         with open(self.folder / "cases.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, default=str) + "\n")
 
@@ -660,13 +785,16 @@ def finish_soak(live, between_cases):
     run, console = live.run, live.console
     run.hold_selection = True
     detail = live.detail.get("pt_case")
-    if detail and (not between_cases or not console.synchronized):
-        run.folder.write_json("pt_interrupted.json", detail)
-    elif console.synchronized:
-        if detail:
-            if not detail["cleanup"][-1]["restored"]:
+    try:
+        if between_cases and not console.synchronized:
+            raise probe.BenchError("console framing lost before final verification")
+        if detail and not between_cases:
+            run.folder.write_json("pt_interrupted.json", detail)
+        elif console.synchronized and between_cases:
+            if detail and not detail["cleanup"][-1]["restored"]:
                 raise probe.BenchError("unverified PT cleanup")
-            # PT already stopped the fixture. The remaining session check is read-only.
+            # All inverses and stops belong to their cases. Never repair unexplained drift.
+            live.detail["cleanup_started"] = True
             plan = final_plan(run.scenario["restoration_plan"])
             rows = records.restore(console, dict(plan, steps=[dict(s, verify_only=True) for s in plan["steps"]]),
                                    timeout_s=live.timeout)
@@ -674,14 +802,12 @@ def finish_soak(live, between_cases):
                 run.field(row, baseline=row["baseline"], ending=row["ending"], restored=row["restored"],
                           uncertain=row["uncertain"], reason=row["reason"])
             run.hold_selection = any(not row["restored"] or row["uncertain"] for row in rows)
-        elif not between_cases or live.detail.get("cleanup_started"):
+            if run.hold_selection:
+                raise probe.BenchError("unverified final soak comparison")
+        elif console.synchronized:
             multi.prepared_stops(live)
-        else:
-            live.checked("group-clear")
-            live.detail["cleanup_started"] = True
-            rows = _stop_restore(console, live, run, final_plan(run.scenario["restoration_plan"]), live.timeout)
-            run.hold_selection = any(not r["restored"] or r["uncertain"] for r in rows)
-    _finish(console, run, live.timeout)
+    finally:
+        _finish(console, run, live.timeout)
 
 
 def merge_facts(*sources):
@@ -708,8 +834,16 @@ def scenario_record(args, image, baseline):
     cid = args.case_id
     facts = soak_facts()
     names = args.only or CASES
-    functions = [7, 2, 3, 0] if "start_group" in names or "group_stop_armed" in names else None
+    layouts = position_layouts(names)
+    functions = list(next(iter(layouts))) if len(layouts) == 1 else None
     bench_group.plan_relations(args, baseline, facts, functions)
+    for address, relation in (getattr(args, "pt_relations", None) or {}).items():
+        reads = baseline["drives"][str(address)]["reads"]
+        if (not position.matches(relation, address, reads["motion-profile"]["raw"][0],
+                                 reads["config"]["raw"], list(pt.LAYOUT.values()))
+                or relation["minimum_rpm"] > pt.MAX_RPM):
+            position._refuse(address, "PT evidence does not cover the G1 return")
+        facts[str(address)]["position_relation"] = relation
     return dict(image=image, commit=args.commit, port=args.port,
                 drives=[{"address": a, "required_enabled": True} for a in DRIVES], terminals=["x0", "x1", "x2", "x3", "y0"],
                 commands=["check per-member requirements on a temporary declaration before setup, qualify and "
@@ -720,7 +854,7 @@ def scenario_record(args, image, baseline):
                           "velocity restore on the same drive), bench_pt.case_scope with setup_table + run_regression (records 1-8, "
                           "sentinels 9-16, layout, PIN0 on relay2, arm segment, arm trigger, verify return and profile, "
                           "layout, records and mode on the same drive), then group clear, enter state BASE, io diff, read state 1 2 4",
-                          "restore: stop fast 1, 2, 4; restoration plan (profile stage, I/O words, PT records and position mode)"],
+                          "per-case inverse, independent profile and layout readback, verify-only final comparison"],
                 cases=[{"id": cid, "required": True, "assertion": "wired segment: requested count or time, zero anomalies, restoration clean",
                         "required_levels": ["drive-reported", "controller-timestamped"]}],
                 running_members=[], write_list=entries,
@@ -778,18 +912,24 @@ def arguments(argv=None):
     parser.add_argument("--only", nargs="+", choices=tuple(CASES), help="only these cases")
     parser.add_argument("--group-relations", type=bench_group.relations, metavar="PATH",
                         help="JSON list of start-speed records for one group layout, all members for repeated cases")
+    parser.add_argument("--pt-relations", type=bench_group.relations, metavar="PATH",
+                        help="independent speed records for the G1 serial return in the PIN layout")
     parser.add_argument("--health-every", type=int, default=25)
     parser.add_argument("--evidence-mib", type=int, default=512,
                         help="session evidence budget; about 2.5 MB per case, so 512 MiB is about 2 h")
     parser.add_argument("--relay-used", type=stress.relay_totals, required=True,
                         help="relay operations since prompt 01, relay1=N,relay2=N")
     parser.add_argument("--recover", action="store_true",
-                        help="after a stopped run: start from I/O words that differ from the baseline (recorded "
-                             "as a deviation); the BASE entry and ending restoration return them. Needs "
-                             "--case-id smoke --cases 1; check with baseline-compare afterwards")
+                        help="legacy one-case recovery smoke selector. Requires a fully restored baseline.")
     args = parser.parse_args(argv)
-    if args.group_relations and not GROUP_CASES.intersection(args.only or CASES):
-        parser.error("--group-relations requires a group case")
+    if args.pt_relations and "pt_trigger" not in (args.only or CASES):
+        parser.error("--pt-relations requires pt_trigger")
+    if args.only and len(args.only) != len(set(args.only)):
+        parser.error("duplicate --only case")
+    if args.group_relations and not position_layouts(args.only or CASES):
+        parser.error("--group-relations requires a position case")
+    if not math.isfinite(args.timeout) or not 0 < args.timeout <= 60:
+        parser.error("--timeout must be positive and at most 60 s")
     if not math.isfinite(args.duration) or args.duration <= 0:
         parser.error("--duration must be finite and positive")
     if args.port != records.FIXTURE["board"]["port"]:
@@ -820,8 +960,11 @@ def main(argv=None):
     live = multi.Live(run, baseline, args)
     vlive = velocity.Live(None, run, baseline, drive_args(args, VELOCITY_DRIVES[0]), args.timeout)
     ptlive = pt.Live(None, run, baseline, drive_args(args, PT_DRIVES[0]), args.timeout)
+    ptlive.facts = scenario["facts"]
     soak = Soak(live, vlive, args, folder.path, ptlive)
     problems = soak.plan_check()
+    if not scenario["restoration_plan"]["admissible"]:
+        problems.append("no supported restoration plan")
     folder.write_json("plan_check.json", {"steps": plan_steps(soak.names), "problems": problems})
     if problems:
         raise SystemExit("plan check refused: " + "; ".join(problems))
@@ -830,13 +973,19 @@ def main(argv=None):
     def work(console):
         nonlocal code
         live.console = vlive.console = ptlive.console = console
-        if GROUP_CASES.intersection(soak.names):
-            multi.require_closed_profile(live)
-        multi.baseline_before(live, recovery=args.recover)
+        try:
+            inputs.standstill(live)
+        except (Exception, KeyboardInterrupt):
+            run.hold_selection = True
+            if console.synchronized:
+                multi.prepared_stops(live)
+                run.outputs_off = records.outputs_off(console, timeout_s=live.timeout)["outputs_off"]
+            raise
+        multi.baseline_before(live)
         group_preflight(console, soak.names, live.timeout, args)
         soak.share_declarations(records.check_declarations(console, timeout_s=live.timeout))
+        starts.enter_state(live, "BASE", verify_only=True)
         live.detail["motion"] = True
-        starts.enter_state(live, "BASE")
         soak.velocity_plans = {a: records.restoration_plan(
             baseline, [e for e in scenario["write_list"] if e["drive"] == a and records.snapshot_route(e["key"])],
             args.image_level, starts.facts(), context=SNAPSHOTS) for a in VELOCITY_DRIVES}

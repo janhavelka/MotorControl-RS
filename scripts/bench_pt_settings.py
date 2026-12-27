@@ -41,12 +41,16 @@ def select(live, address):
 
 
 def receipt(live, address, reply):
-    case = live.pt_case
+    return checked_id(live.pt_case, address, reply)
+
+
+def checked_id(case, address, reply):
     serial = (reply.get("host_serial") or {}).get("generation")
-    if (reply.get("ok") is not True or reply.get("address") != address or not reply.get("operation_id")
+    if (reply.get("ok") is not True or reply.get("address") != address or reply.get("target", address) != address
+            or not reply.get("operation_id")
             or address != case["selected"] or reply.get("generation") != case["binding"]
             or not serial or serial != case.setdefault("serial", serial)):
-        raise probe.BenchError("drive %d PT reply has wrong member, binding or serial generation" % address)
+        raise probe.BenchError("drive %d reply has wrong member, binding or serial generation" % address)
     return reply["operation_id"]
 
 
@@ -111,17 +115,21 @@ def acknowledged(reply, step, prior, value):
 def write(live, address, key, value, index=None, mappings=None):
     """Check prior and binding before dispatch. Leave any unconfirmed write latched."""
     require_known(live)
-    case = live.pt_case
-    if not case.get("started") or case["selected"] != address:
-        raise probe.BenchError("PT settings require the selected original")
+    return write_setting(live, live.pt_case, address, key, value, index, mappings)
+
+
+def write_setting(live, case, address, key, value, index=None, mappings=None):
+    """The PT and soak input layouts share the same prior, ACK and independent read checks."""
+    if not case.get("started") or case["selected"] != address or live.pending_write:
+        raise probe.BenchError("settings require the selected original and no unresolved write")
     entry = dict(drive=address, key=key, index=index, candidate=value)
     steps, refusal = records.plan_entry(live.baseline, entry, live.args.image_level, live.facts, restore=False)
     if refusal:
-        raise probe.BenchError("PT route refused for %s: %s" % (key, refusal["reason"]))
+        raise probe.BenchError("setting route refused for %s: %s" % (key, refusal["reason"]))
     step = dict(steps[0], target=value, candidate=value, mappings=mappings or {})
     command, kwargs, text = records.write_call(entry, value, address)
     step["write"] = dict(command=command, kwargs=kwargs, text=text)
-    source = original(live, step)
+    source = records.field_value(step, case["before"][address]["reads"][step["read"]]["raw"])
     previous = next((w for w in reversed(case["writes"]) if w["drive"] == address
                      and w["key"] == key and w["index"] == index and w["confirmed"]), None)
     prior = previous["candidate"] if previous else source
@@ -131,18 +139,18 @@ def write(live, address, key, value, index=None, mappings=None):
                command=text, inverse=value == source, confirmed=False)
     case["writes"].append(row)
     field = live.run.field(entry, baseline=source, restored=False, uncertain=True, ending=None,
-                           reason="PT write not confirmed")
+                           reason="setting write not confirmed")
     live.pending_write = row
 
     def check(reads):
         group = reads["io"] if step["read"] == "io" else reads["group"]
-        row["prior_id"] = receipt(live, address, group)
+        row["prior_id"] = checked_id(case, address, group)
         if records.field_value(step, records.raw_of(step["read"], group)) != prior:
-            raise probe.BenchError("PT prior drift on %d %s" % (address, key))
+            raise probe.BenchError("prior drift on %d %s" % (address, key))
         if "identity" in reads:
-            receipt(live, address, reads["identity"])
+            checked_id(case, address, reads["identity"])
             if records.raw_of("identity", reads["identity"]) != case["before"][address]["reads"]["identity"]["raw"]:
-                raise probe.BenchError("PT responder changed")
+                raise probe.BenchError("responder changed")
         row["ready"] = True
 
     try:
@@ -151,13 +159,13 @@ def write(live, address, key, value, index=None, mappings=None):
         row["reply"] = {k: reply.get(k) for k in ("operation_id", "outcome", "state", "progress", "pair_words", "uncertain")}
         if (not outcome["written"] or outcome["uncertain"] or not row.get("ready")
                 or not acknowledged(reply, step, prior, value)):
-            raise probe.BenchError("unconfirmed PT write on %d %s" % (address, key))
-        row["write_id"] = receipt(live, address, reply)
+            raise probe.BenchError("unconfirmed setting write on %d %s" % (address, key))
+        row["write_id"] = checked_id(case, address, reply)
         ending, read = records.readback(live.console, step, timeout_s=live.timeout)
         row["readback"] = ending
-        row["read_id"] = receipt(live, address, read.get("reply") or {})
+        row["read_id"] = checked_id(case, address, read.get("reply") or {})
         if ending != value or row["read_id"] <= row["write_id"] or row["write_id"] <= row["prior_id"]:
-            raise probe.BenchError("PT readback differs or out of sequence on %d %s" % (address, key))
+            raise probe.BenchError("readback differs or out of sequence on %d %s" % (address, key))
     except BaseException as error:
         row["error"] = repr(error)
         # A qualification refusal after valid prior checks cannot have sent the setter.

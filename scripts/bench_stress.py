@@ -36,8 +36,10 @@ import random
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import bench_stress_home as home  # noqa: E402
 import bench_records as records  # noqa: E402  (no pyserial import)
 import bench_probe as probe  # noqa: E402
 from _bench_evidence import check_typed_read  # noqa: E402
@@ -74,8 +76,6 @@ RELAYS = ("relay1", "relay2")
 RELAY_BUDGET = 10000         # Per relay for the whole set: 10 % of the FTR-B4 rated electrical minimum.
 RELAY_MIN_INTERVAL_S = 2.0   # Per relay, no faster than the rated test rate (0.5 Hz).
 RESET_CASES = ("mcu_reset", "simple_boot")
-# Anomalies that can mean continued motion: the prepared stop fast goes out at once.
-CONTINUED_MOTION = ("OTHER_DRIVE", "RUNNING_STUCK", "RUNNING_AFTER_STOP", "NOT_SETTLED")
 
 
 def plan_check(steps, relay_used=None, relay_planned=None):
@@ -170,6 +170,8 @@ def workload_plan(args, addresses):
     unknown = set(getattr(args, "skip", ())) - MIXES[args.mix].keys()
     if unknown:
         problems.append("unknown --skip cases for this mix: " + ", ".join(sorted(unknown)))
+    if getattr(args, "subdivision", None) is not None and set(names).intersection(RESET_CASES):
+        problems.append("subdivision trials cannot include controller resets")
     if not names:
         problems.append("no runnable cases in the selected mix")
     return dict(mix=args.mix, cases=names, weights=list(selected.values()), excluded=excluded, problems=problems)
@@ -234,6 +236,14 @@ def option_problems(args):
         problems.append("--declare-unconnected contradicts the declared wiring of prompt 02")
     if getattr(args, "cases", None) is not None and args.cases < 1:
         problems.append("--cases needs a positive count")
+    if getattr(args, "subdivision", None) is not None:
+        if len(args.addresses) != 1 or args.usb == "saturate":
+            problems.append("--subdivision needs one drive and a case workload")
+        if not 400 <= args.subdivision <= 51200:
+            problems.append("--subdivision must be 400..51200")
+    if getattr(args, "restore", None) is not None and (
+            args.subdivision is None or not 400 <= args.restore <= 51200):
+        problems.append("--restore needs --subdivision and an original value in 400..51200")
     return problems
 
 
@@ -427,8 +437,10 @@ def host_info():
 
 
 def saturation_loss(sent: int, replied: int, dropped_before, dropped_after):
-    """Q13: commands neither answered nor counted by the firmware as dropped input."""
-    dropped = None if dropped_before is None or dropped_after is None else dropped_after - dropped_before
+    """Only monotonic uint64 firmware counters can account for unanswered lines."""
+    valid = (all(type(v) is int and 0 <= v < 2**64 for v in (dropped_before, dropped_after))
+             and dropped_after >= dropped_before)
+    dropped = dropped_after - dropped_before if valid else None
     return dict(sent=sent, replied=replied, input_dropped=dropped,
                 uncounted=None if dropped is None else sent - replied - dropped)
 
@@ -471,8 +483,15 @@ def stationary(fields):
 
 def stop_confirmed(reply, item, address, policy="normal"):
     """A checked stop of the requested drive and policy with RUNNING clear."""
+    if not item or item.get("ok") is not True:
+        return False
+    try:
+        probe.Console._check_action(item, "stop", address, policy)
+        probe.Console._check_host_serial(item)
+    except probe.BenchError:
+        return False
     return bool(
-        reply.get("ok") and reply.get("result") == "accepted"
+        reply.get("ok") is True and reply.get("result") == "accepted"
         and item and item.get("ok") is True and item.get("type") == "action"
         and item.get("id") == reply.get("_id") and item.get("command_id") == reply.get("_id")
         and reply.get("operation_id") and item.get("operation_id") == reply["operation_id"]
@@ -488,6 +507,14 @@ class Run:
     pending_stop = None
     safety_attempted = False
     safety_confirmed = False
+    home_due = profile_due = restore_pending = False
+    home_pending = subdivision_pin = pending_write = None
+    profile_source = None
+    staged_profile = None
+    release_due = False
+    release_source = None
+    enable_attempted = False
+    cleanup_started = False
 
     def __init__(self, args):
         self.args = args
@@ -496,9 +523,16 @@ class Run:
         self.selected = None
         self.profile_pin = None
         self.profile_checks = {}
+        self.reset_profiles = {}
         self.profile_due = False
         self.restore_pending = False
         self.auxiliary_ready = set()
+        self.home_pins = {}
+        self.cleanup_errors = []
+        self.operations = []
+        self.stops = {}
+        self.read_ids = {}
+        self.configuration_source = None
         self.positions = {}
         self.per_drive = collections.Counter()
         self.out = pathlib.Path(args.out)
@@ -530,22 +564,31 @@ class Run:
         if reply.get("result") == "results_full":
             self.console.release_all()
             reply = self.console.send(f"read {kind}")
-        if not reply.get("ok"):
+        if reply.get("ok") is not True:
             raise Anomaly("READ_REFUSED", f"read {kind}: {reply.get('result')}")
         item = self.console.terminal(reply, wait)
         self.console.release_all()
-        if item is None or not item.get("ok"):
+        if item is None or item.get("ok") is not True:
             raise Anomaly("READ_FAILED", f"read {kind}: {item and item.get('outcome')}")
-        if kind in ("config", "state"):
+        parts = kind.split()
+        if parts[0] in ("config", "state"):
+            address = int(parts[1]) if len(parts) == 2 else self.address
             if (reply.get("result") != "accepted" or item.get("type") != "read" or
                     not reply.get("operation_id") or item.get("operation_id") != reply["operation_id"] or
                     item.get("id") != reply["_id"] or item.get("command_id") != reply["_id"] or
-                    item.get("target") != self.address):
+                    item.get("target") != address):
                 raise Anomaly("READ_FAILED", f"unmatched read {kind} receipt")
             try:
-                check_typed_read(item, kind, self.address)
+                check_typed_read(item, parts[0], address)
+                probe.Console._check_host_serial(item)
             except probe.BenchError as error:
                 raise Anomaly("READ_FAILED", str(error)) from error
+            pin = getattr(self, "profile_pin", None)
+            if pin and pin[0] == address and (item["generation"] != pin[3] or
+                    (item.get("host_serial") or {}).get("generation") != pin[1]):
+                raise Anomaly("READ_FAILED", "profile binding or serial generation changed")
+            if hasattr(self, "read_ids"):
+                self.read_ids[kind] = item["operation_id"]
         return item
 
     def state(self, check=True):
@@ -555,17 +598,14 @@ class Run:
         return fields
 
     def read_other(self, address):
-        reply = self.console.send(f"read state {address}")
-        if reply.get("result") == "results_full":
-            self.console.release_all()
-            reply = self.console.send(f"read state {address}")
-        if not reply.get("ok"):
-            raise Anomaly("CROSS_READ_REFUSED", f"read state {address}: {reply.get('result')}")
-        item = self.console.terminal(reply, 2.0)
-        self.console.release_all()
-        if item is None or not item.get("ok"):
-            raise Anomaly("CROSS_READ_FAILED", f"read state {address}: {item and item.get('outcome')}")
-        return state_fields(item)
+        return state_fields(self.read(f"state {address}"))
+
+    def require_standstill(self):
+        first, second = self.state(), self.state()
+        if (any(not stationary(s) or s["raw_motion"] & RELEASED for s in (first, second))
+                or type(first.get("position")) is not int or first["position"] != second.get("position")):
+            raise Anomaly("NOT_SETTLED", [first, second])
+        return first, second
 
     def cross_read(self):
         """One read of another drive: it must stay stopped, alarm-free and in place,
@@ -610,7 +650,7 @@ class Run:
                 since = None
             elif since is None or current != position:
                 since = now
-            if since is not None and now - since >= hold:
+            elif now - since >= hold:
                 return current
             position = current
             self.console.pump(0.25)
@@ -657,6 +697,7 @@ class Run:
         except probe.BenchError as error:
             raise Anomaly("PROFILE_READ", str(error)) from error
         if (not view["session_ok"] or view["address"] != self.selected or
+                view.get("binding_generation", binding) != binding or
                 view["restored"] != restore or (restore and (
                     view["write_binding_generation"] != binding or
                     view["write_serial_generation"] != view["serial_generation"] or
@@ -667,6 +708,7 @@ class Run:
             if restore or view["original"] != view["current"]:
                 raise Anomaly("PROFILE_CHANGED", view)
             self.profile_pin = pin
+            self.profile_source = reply.get("_id")
         elif self.profile_pin != pin:
             raise Anomaly("PROFILE_CHANGED", view)
         return view
@@ -675,19 +717,19 @@ class Run:
         """Only a successful, settled case can restore its own five profile words."""
         if not self.profile_due:
             return
-        if self.restore_pending or not self.profile_pin:
+        if self.restore_pending or self.pending_write or self.pending_stop or not self.profile_pin:
             raise Anomaly("PROFILE_CHANGED", self.profile_pin)
         self.read("config")
         before = self.read_profile()
         evidence = self.profile_checks[self.address] = {
-            "pin": self.profile_pin, "before": before["current"], "verified": False}
+            "pin": self.profile_pin, "source_id": self.profile_source, "before": before["current"],
+            "configuration_id": self.configuration_source, "verified": False}
         if before["current"][0] != before["original"][0]:
             raise Anomaly("PROFILE_CHANGED", before)
         if before["current"] != before["original"]:
-            first, second = self.state(), self.state()
-            if (any(not stationary(s) or s["raw_motion"] & RELEASED for s in (first, second)) or
-                    type(first.get("position")) is not int or first["position"] != second.get("position")):
-                raise Anomaly("PROFILE_STANDSTILL", [first, second])
+            if before["current"][1:] != self.staged_profile:
+                raise Anomaly("PROFILE_CHANGED", before)
+            evidence["standstill"] = self.require_standstill()
             result = self.read_profile(restore=True)
             evidence.update(write=result["write_tx_hex"], echo=result["write_reply_hex"])
             if result["current"] != result["original"]:
@@ -718,16 +760,20 @@ class Run:
             raise Anomaly("PROFILE_CHANGED", fresh)
         return True
 
-    def select(self, address, force=False):
-        """Never discard an unverified profile to select another drive."""
-        if address == self.selected and not force:
-            return
-        self.console.release_all()
+    def release_profile(self):
         if self.check_saved_profile():
             forgotten = self.console.send("motion-profile forget")
             if forgotten.get("ok") is not True or forgotten.get("saved") is not False:
                 raise Anomaly("SELECT", ("motion-profile forget", forgotten.get("result")))
-            self.profile_pin = None
+            self.profile_pin = self.profile_source = None
+
+    def select(self, address, force=False):
+        """Never discard an unverified profile to select another drive."""
+        if address == self.selected and not force:
+            return
+        self.require_clean()
+        self.console.release_all()
+        self.release_profile()
         reply = self.console.send(f"useaddr {address}")
         if not reply.get("ok"):
             raise Anomaly("SELECT", (f"useaddr {address}", reply.get("result")))
@@ -759,24 +805,52 @@ class Run:
         self.console.send("probe", 3.0)
         self.console.pump(0.05)
         self.console.release_all()
-        if address not in self.auxiliary_ready:
+        if address not in self.auxiliary_ready or address in getattr(self, "home_pins", {}):
             self.prepare_auxiliary()
             self.auxiliary_ready.add(address)
 
+    def require_clean(self):
+        if self.pending_stop is not None or (self.safety_attempted and not self.safety_confirmed):
+            raise Anomaly("RESET_INTERLOCK", "unconfirmed stop")
+        if self.profile_due or self.restore_pending:
+            raise Anomaly("PROFILE_CHANGED", "unverified profile")
+        if self.release_due or self.home_due or self.home_pending or self.pending_write or (
+                self.subdivision_pin and not self.subdivision_pin["verified"]):
+            raise Anomaly("CLEANUP_PENDING", "unverified drive change")
+
     def after_reset(self):
         """A controller reset selects node 1 again; restore this run's selection."""
+        self.require_clean()
         self.selected = None
-        self.profile_pin = None
+        self.profile_pin = self.profile_source = None
         self.profile_due = False
         self.auxiliary_ready.clear()
         self.select(self.address, force=True)
 
-    def prepare(self):
-        self.read("config")
-        before = self.state()
+    def checked_profile(self):
+        config = self.read("config")
+        before, _ = self.require_standstill()
         view = self.read_profile()
         if view["original"] != view["current"]:
             raise Anomaly("PROFILE_CHANGED", view)
+        if (not self.profile_source or config["generation"] != view.get("binding_generation") or
+                (config.get("host_serial") or {}).get("generation") != view["serial_generation"]):
+            raise Anomaly("PROFILE_BINDING", config)
+        return config, before, view
+
+    def prepare(self):
+        config, before, view = self.checked_profile()
+        self.configuration_source = config["operation_id"]
+        if view.get("start_speed_relation_required") is not False and not view.get("start_speed_relation_valid"):
+            raise Anomaly("PROFILE_READINESS", "independent start-speed evidence required")
+        order = config["config"]["raw"]["word_order"]
+        if order not in (0, 1):
+            raise Anomaly("PROFILE_ORDER", order)
+        high, low = view["original"][4:6] if order == 0 else reversed(view["original"][4:6])
+        if offset((high << 16) | low, 0) > 0x0FFFFFFF:
+            raise Anomaly("PROFILE_TARGET_RANGE", view["original"])
+        self.staged_profile = None
+        self.word_order = order
         self.profile_due = True
         return before
 
@@ -796,29 +870,131 @@ class Run:
             self.cross_read()
             self.console.pump(self.random.uniform(0.05, 0.25))
 
+    def before_motion(self):
+        if self.pending_stop is not None or self.pending_write:
+            raise Anomaly("CLEANUP_PENDING", "unresolved operation")
+        if hasattr(self, "stops"):
+            self.stops.pop(self.address, None)
+        self.safety_attempted = self.safety_confirmed = False
+
+    def reserve_stop(self, address, policy):
+        if not hasattr(self, "stops"):
+            self.stops = {}
+        if address in self.stops or self.pending_stop == address:
+            raise Anomaly("STOP_FAILED", "stop already attempted")
+        record = self.stops[address] = dict(address=address, policy=policy, confirmed=False,
+                                            command_id=getattr(self.console, "next_id", None))
+        if address == self.address:
+            self.pending_stop = address
+        return record
+
+    def checked_stop(self, reply, item, address, policy):
+        if not stop_confirmed(reply, item, address, policy):
+            return False
+        if address != self.address:
+            return True
+        if self.home_due:
+            source = self.home_pins[address]
+            return item["generation"] == source["binding"] and item.get("host_serial") == source["serial"]
+        pin = getattr(self, "profile_pin", None)
+        if pin:
+            return item["generation"] == pin[3] and (item.get("host_serial") or {}).get("generation") == pin[1]
+        if self.subdivision_pin:
+            source = self.subdivision_pin["original"]
+            return item["generation"] == source["binding"] and item.get("host_serial") == source["serial"]
+        return True
+
     def stop(self, policy):
-        if self.pending_stop is not None:
-            raise Anomaly("STOP_FAILED", "previous stop still unconfirmed")
-        self.pending_stop = self.address
-        reply = self.console.send(f"stop {policy} {self.address}")
+        record = self.reserve_stop(self.address, policy)
+        reply = record["reply"] = self.console.send(f"stop {policy} {self.address}")
         if not reply.get("ok"):
             if reply.get("result") == "unavailable" and not records._uncertain(reply):
                 self.pending_stop = None
+                record["before_tx"] = True
             raise Anomaly("STOP_REFUSED", reply.get("result"))
-        item = self.console.terminal(reply, 7.0)
+        item = record["terminal"] = self.console.terminal(reply, 7.0)
         if item is None:
             raise Anomaly("STOP_NO_TERMINAL", policy)
-        if not stop_confirmed(reply, item, self.address, policy):
-            raise Anomaly("STOP_FAILED", {k: item.get(k) for k in ("outcome", "execution", "completion", "raw_motion", "raw_alarm")})
+        if not self.checked_stop(reply, item, self.address, policy):
+            raise Anomaly("STOP_FAILED", item)
+        record["confirmed"] = True
         self.pending_stop = None
+        if self.pending_write and self.pending_write["command"].startswith("move relative"):
+            self.finish_move(2.0, stopped=True)
         self.console.pump(0.05)
         return item
 
+    def admitted(self, reply, ident, command):
+        return (reply.get("ok") is True and reply.get("result") == "accepted"
+                and reply.get("id") == reply.get("_id") == ident and reply.get("command") == command
+                and reply.get("address") == self.address and type(reply.get("operation_id")) is int
+                and reply["operation_id"] > 0)
+
+    def begin_write(self, command):
+        op = dict(command=command, command_id=self.console.next_id, address=self.address)
+        self.operations.append(op)
+        self.pending_write = op
+        return op
+
+    def terminal_for(self, op, wait):
+        reply = op["reply"]
+        item = op["terminal"] = self.console.terminal(reply, wait)
+        if (not item or item.get("command") != reply["command"] or item.get("id") != op["command_id"] or
+                item.get("command_id") != op["command_id"] or item.get("operation_id") != reply["operation_id"] or
+                item.get("address") != self.address or item.get("target") != self.address):
+            raise Anomaly("UNMATCHED_TERMINAL", op)
+        probe.Console._check_host_serial(item)
+        if self.profile_pin and (item.get("generation") != self.profile_pin[3] or
+                                 (item.get("host_serial") or {}).get("generation") != self.profile_pin[1]):
+            raise Anomaly("PROFILE_BINDING", item)
+        return item
+
     def start_move(self, steps, rpm):
+        self.before_motion()
         self.t0 = time.time()
-        reply = self.console.send(f"move relative {steps} steps native {rpm} configured")
-        if not reply.get("ok"):
-            raise Anomaly("MOVE_REFUSED", reply.get("result"))
+        command = f"move relative {steps} steps native {rpm} configured"
+        if getattr(self.args, "usb", None) == "saturate":
+            return self.console.send(command)
+        op = self.begin_write(command)
+        reply = op["reply"] = self.console.send(command)
+        if not self.admitted(reply, op["command_id"], "move-relative"):
+            raise Anomaly("MOVE_REFUSED", reply)
+        return reply
+
+    def finish_move(self, wait, *, stopped=False, replacement=None):
+        op = self.pending_write
+        item = self.terminal_for(op, wait)
+        probe.Console._check_move(item, self.address, tuple(op["command"].split()[2:]))
+        interrupted = item["outcome"] == "cancelled" and (
+            (stopped and item["interrupted_by_stop"]) or
+            (replacement and item.get("relation") == replacement["relation"]))
+        if (item.get("type") != "move" or not item["staging_applied"] or
+                item["setup_execution"] != "acknowledged" or item["execution"] != "acknowledged" or
+                not (item["ok"] or interrupted)):
+            raise Anomaly("MOVE_FAILED", item)
+        self.staged_profile = item["staging_words"]
+        self.pending_write = None
+        return item
+
+    def interrupt(self, original):
+        move = self.pending_write
+        op = self.begin_write(f"position interrupt {original}")
+        reply = op["reply"] = self.console.send(op["command"])
+        if (reply.get("ok") is False and not records._uncertain(reply) and not reply.get("operation_id")
+                and reply.get("id") == reply.get("_id") == op["command_id"] and
+                reply.get("command") == "position-interrupt" and reply.get("address") == self.address):
+            self.pending_write = move
+            self.counts["interrupt_refused"] += 1
+            return reply
+        if not self.admitted(reply, op["command_id"], "position-interrupt"):
+            raise Anomaly("INTERRUPT_ADMISSION", reply)
+        item = self.terminal_for(op, 2.0)
+        probe.Console._check_position_interrupt(item, self.address, original)
+        if item["execution"] != "acknowledged" or not item["relation"]["observation_superseded"]:
+            raise Anomaly("INTERRUPT_FAILED", item)
+        self.pending_write = move
+        if move:
+            self.finish_move(2.0, replacement=item)
         return reply
 
     def duration(self, steps, rpm):
@@ -829,21 +1005,107 @@ class Run:
         """20 increments at subdivision 1000; one 4,000-count encoder count is subdivision/4000 increments."""
         return max(20, 2 * self.subdivision // 4000 + 8)
 
-    def set_subdivision(self, value):
-        """Typed drive setting with checked readback, RAM only: no save is issued."""
-        self.read("config")
-        self.state()
-        reply = self.console.send(f"subdivision {value}", 3.0)
-        item = self.console.terminal(reply, 8.0) if reply.get("ok") else None
+    def configure_inputs(self, config, state):
+        """Install the actual four settings facts for this selected, inactive fixture."""
+        inputs = config["inputs"]
+        if (len(inputs) != 4 or config["raw"]["input_polarity"] or state.get("raw_inputs") != 0 or
+                any(p.get("known") is not True or p["function"] > 3 for p in inputs)):
+            raise Anomaly("CONFIGURE_INPUTS", inputs)
+        if all(p.get("wiring") == 1 for p in inputs):
+            return []
+        ids = []
+        for i, p in enumerate(inputs):
+            args = (str(self.address), f"x{i}", str(p["function"]), "0", "configure", "unknown")
+            handle = SimpleNamespace(command="io-qualification-install", host_args=args)
+            reply = self.console.send("io qualification install " + " ".join(args))
+            try:
+                probe.Console._check_io_qualification(handle, reply)
+            except probe.BenchError as error:
+                raise Anomaly("CONFIGURE_INPUTS", str(error)) from error
+            if (reply.get("ok") is not True or reply.get("command") != handle.command or
+                    reply.get("id") != reply.get("_id")):
+                raise Anomaly("CONFIGURE_INPUTS", reply)
+            ids.append(reply["_id"])
+        return ids
+
+    def subdivision_read(self):
+        item = self.read("config")
+        serial = item.get("host_serial") or {}
+        binding = self.profile_binding()
+        value = item["config"]["raw"]["subdivision"]
+        if (self.address != self.selected or item["generation"] != binding or
+                serial.get("known") is not True or not 400 <= value <= 51200):
+            raise Anomaly("SUBDIVISION_SOURCE", item)
+        return dict(address=self.address, binding=binding, serial=serial, source=item["operation_id"],
+                    command_id=item["command_id"], value=value, rx=item["steps"][0]["rx"], config=item["config"])
+
+    def set_subdivision(self, value, *, restore=False):
+        """One checked RAM setter. A missing terminal leaves the operation pinned."""
+        if self.pending_write or self.pending_stop or self.profile_due or self.home_due:
+            raise Anomaly("CLEANUP_PENDING", "subdivision")
+        current = self.subdivision_read()
+        pin = self.subdivision_pin
+        if restore:
+            if not pin or pin["verified"] or pin.get("inverse") or value != pin["original"]["value"]:
+                raise Anomaly("SUBDIVISION", "no eligible inverse")
+            self.check_subdivision(current, pin["requested"])
+        else:
+            if pin and not pin["verified"]:
+                raise Anomaly("SUBDIVISION", "previous trial still unresolved")
+            if pin:
+                self.check_subdivision(current, pin["original"]["value"])
+            if (not 400 <= value <= 51200 or len(self.addresses) != 1 or
+                    self.args.restore not in (None, current["value"])):
+                raise Anomaly("SUBDIVISION", dict(source=current, restore=self.args.restore))
+            pin = self.subdivision_pin = dict(original=current, requested=value, verified=True)
+        _, state = self.require_standstill()
+        if current["value"] != value:
+            facts = self.configure_inputs(current["config"], state)
+            key = "inverse" if restore else "change"
+            op = pin[key] = dict(command_id=self.console.next_id, value=value, configure_ids=facts)
+            pin["verified"] = False
+            self.pending_write = op
+            item = op["terminal"] = self.console.simple(f"subdivision {value}", 8.0)
+            if (not item or item.get("ok") is not True or item.get("type") != "subdivision" or
+                    item.get("pending") is not False or item.get("uncertain") is not False or
+                    item.get("id") != op["command_id"] or item.get("command_id") != op["command_id"] or
+                    not item.get("operation_id") or not item.get("driver_operation_id") or
+                    item.get("status") != "OK" or item.get("requested") != value or item.get("readback") != value):
+                raise Anomaly("SUBDIVISION", op)
+            self.console.release_all()
+            fresh = op["readback"] = self.subdivision_read()
+            self.check_subdivision(fresh, value)
+            if fresh["source"] == current["source"]:
+                raise Anomaly("SUBDIVISION", "stale configuration read")
+            self.pending_write = None
+        settings = self.console.simple("settings", 5.0) or {}
         self.console.release_all()
-        if not item or not item.get("ok") or item.get("readback") != value:
-            raise Anomaly("SUBDIVISION", {"requested": value, "reply": reply.get("result"), "item": item})
-        item = self.console.simple("settings", 5.0)
-        self.console.release_all()
-        self.subdivision = value
-        self.ceiling = (item or {}).get("maximum_position_rpm") or 0
-        if self.ceiling != min(2000, 3000000 // value):
-            raise Anomaly("CEILING", {"subdivision": value, "reported": self.ceiling})
+        actual = settings.get("actual") or {}
+        ceiling = settings.get("maximum_position_rpm")
+        if (settings.get("type") != "motor_settings" or settings.get("ok") is not True or
+                settings.get("address") != self.address or settings.get("pending") is not False or
+                actual.get("config_known") is not True or actual.get("subdivision") != value or
+                ceiling != min(2000, 3000000 // value)):
+            raise Anomaly("CEILING", dict(subdivision=value, settings=settings))
+        self.subdivision, self.ceiling = value, ceiling
+        pin["ceiling"] = ceiling
+        if restore:
+            self.require_standstill()
+            pin["verified"] = True
+
+    def check_subdivision(self, current, expected):
+        source = self.subdivision_pin["original"]
+        if (current["value"] != expected or
+                any(current[k] != source[k] for k in ("address", "binding", "serial"))):
+            raise Anomaly("SUBDIVISION_SOURCE", current)
+
+    def finish_subdivision(self):
+        pin = self.subdivision_pin
+        if pin and not pin["verified"]:
+            # The firmware binds the saved profile to the entire raw configuration.
+            if self.profile_pin:
+                self.release_profile()
+            self.set_subdivision(pin["original"]["value"], restore=True)
 
     def limit_rpm(self):
         return self.random.choice([self.ceiling, self.ceiling, self.ceiling - 1, min(600, self.ceiling)])
@@ -853,9 +1115,8 @@ class Run:
         turns = self.random.choice([0.25, 1, 5, 20])
         steps, rpm = int(turns * self.subdivision), self.limit_rpm()
         before = self.prepare()
-        reply = self.start_move(steps, rpm)
-        item = self.console.terminal(reply, self.duration(steps, rpm) + 5)
-        self.check_terminal(item, "MOVE")
+        self.start_move(steps, rpm)
+        self.finish_move(self.duration(steps, rpm) + 5)
         after = self.state()
         delta = (after["position"] - before["position"]) & 0xFFFFFFFF
         if abs(delta - steps) > self.tolerance or after["raw_motion"] & RUNNING:
@@ -879,21 +1140,13 @@ class Run:
         self.console.release_all()
         return f"sub={self.subdivision} policy={policy} rpm={rpm}"
 
-    def check_terminal(self, item, kind):
-        if item is None:
-            raise Anomaly(f"{kind}_NO_TERMINAL", "")
-        if item.get("ok"):
-            return
-        raise Anomaly(f"{kind}_FAILED", {k: item.get(k) for k in ("outcome", "execution", "completion", "raw_motion", "raw_alarm", "uncertain", "detail", "status")})
-
     # Cases
     def case_plain(self):
         steps = self.random.choice([100, 500, 1000, 3000]) * self.random.choice([1, -1])
         rpm = self.random.choice([60, 60, 120, 300])
         before = self.prepare()
-        reply = self.start_move(steps, rpm)
-        item = self.console.terminal(reply, self.duration(abs(steps), rpm) + 5)
-        self.check_terminal(item, "MOVE")
+        self.start_move(steps, rpm)
+        item = self.finish_move(self.duration(abs(steps), rpm) + 5)
         if item.get("position_mismatch"):
             self.counts["position_mismatch"] += 1
         after = self.state()
@@ -915,9 +1168,8 @@ class Run:
         steps = self.random.choice([3000, 10000, 30000]) * self.random.choice([1, -1])
         rpm = self.random.choice([600, 1000, 2000])
         before = self.prepare()
-        reply = self.start_move(steps, rpm)
-        item = self.console.terminal(reply, self.duration(abs(steps), rpm) + 5)
-        self.check_terminal(item, "MOVE")
+        self.start_move(steps, rpm)
+        self.finish_move(self.duration(abs(steps), rpm) + 5)
         after = self.state()
         delta = (after["position"] - before["position"]) & 0xFFFFFFFF
         if offset(delta, steps) > self.tolerance or after["raw_motion"] & RUNNING:
@@ -936,14 +1188,14 @@ class Run:
         refused = None
         for _ in range(self.random.choice([2, 2, 3])):
             self.console.pump(self.random.uniform(0.05, duration * 0.8))
-            interrupt = self.console.send(f"position interrupt {current}")
+            interrupt = self.interrupt(current)
             if not interrupt.get("ok"):
-                self.counts["interrupt_refused"] += 1
                 refused = interrupt.get("result")
+                if self.pending_write:
+                    self.finish_move(duration + 5)
                 break
             interrupts += 1
             current = interrupt["operation_id"]
-            self.console.terminal(interrupt, 2.0)
         self.settle(duration * (interrupts + 1) + 3)
         settled = self.state()
         delta = (settled["position"] - before["position"]) & 0xFFFFFFFF
@@ -957,13 +1209,26 @@ class Run:
         self.moved += delta
         return f"rpm={rpm} interrupts={interrupts} delta={delta} refused={refused}"
 
+    def check_reset_profiles(self):
+        """A reset loses speed qualifications and revocations on every participant."""
+        selected = self.address
+        self.reset_profiles = {}
+        for address in [a for a in self.addresses if a != selected] + [selected]:
+            self.select(address)
+            config, _, view = self.checked_profile()
+            required = view.get("start_speed_relation_required")
+            self.reset_profiles[address] = dict(pin=self.profile_pin, source_id=self.profile_source,
+                                                configuration_id=config["operation_id"], required=required)
+            if required is not False:
+                raise Anomaly("PROFILE_READINESS", {"reset_would_lose_speed_evidence": address})
+
     def reset_interlock(self):
         """COMMON "Before every flash or controller reset", read back just before
         the reset: drives 1, 2 and 4 stopped, alarm-free, at zero speed and with
         no input function 7-17. RESET_INTERLOCK otherwise; nothing is reset."""
-        if self.pending_stop is not None or (self.safety_attempted and not self.safety_confirmed):
-            raise Anomaly("RESET_INTERLOCK", "unconfirmed stop")
+        self.require_clean()
         self.check_saved_profile()
+        self.check_reset_profiles()
         rows = {}
         for address in DRIVES:
             config = self.read(f"config {address}")
@@ -975,9 +1240,11 @@ class Run:
                 problems.append("input functions not known")
             elif any(type(f) is not int or 7 <= f <= 17 for f in functions):
                 problems.append(f"input function 7-17 assigned: {functions}")
-            if not stationary(fields):
-                problems.append("not reported stopped, alarm-free and at zero speed")
-            rows[address] = dict(functions=functions, problems=problems)
+            second = self.read_other(address)
+            if (not stationary(fields) or not stationary(second) or
+                    type(fields.get("position")) is not int or fields["position"] != second.get("position")):
+                problems.append("standstill not verified")
+            rows[address] = dict(functions=functions, states=[fields, second], problems=problems)
         self.counts["reset_interlock"] += 1
         if any(r["problems"] for r in rows.values()):
             raise Anomaly("RESET_INTERLOCK", rows)
@@ -987,6 +1254,9 @@ class Run:
         """Controller reset at standstill after the before-reset interlock; resets
         during motion stay wired bench 18's evidence."""
         before = self.prepare()
+        self.closing_case = True
+        self.finish_profile()
+        self.closing_case = False
         self.reset_interlock()
         self.console.reset_mcu()
         self.t0 = time.time()
@@ -1015,8 +1285,22 @@ class Run:
     def simple_move(self, command, steps, ramps):
         rpm, accel, decel = ramps
         self.t0 = time.time()
-        item = self.console.simple(command, self.duration(abs(steps), rpm) + (accel + decel) / 1000 + 5)
-        self.check_terminal(item, "SIMPLE")
+        self.before_motion()
+        op = self.begin_write(command)
+        wait = self.duration(abs(steps), rpm) + (accel + decel) / 1000 + 5
+        item = op["terminal"] = self.console.simple(command, wait)
+        if (not item or item.get("type") != "simple_move" or item.get("ok") is not True or
+                item.get("pending") is not False or item.get("uncertain") is not False or
+                item.get("id") != op["command_id"] or item.get("command_id") != op["command_id"] or
+                item.get("address") != self.address or item.get("command") != command.split()[0] or
+                not item.get("operation_id") or not (item.get("already_at_target") or
+                    (item.get("execution") == "acknowledged" and item.get("completion") == "observed"))):
+            raise Anomaly("SIMPLE_FAILED", op)
+        if not item.get("already_at_target"):
+            bits = item["effective_native"] & 0xFFFFFFFF
+            pair = [bits >> 16, bits & 0xFFFF]
+            self.staged_profile = [accel, decel, rpm, *(pair[::-1] if self.word_order else pair)]
+        self.pending_write = None
         self.console.release_all()
 
     def case_simple(self):
@@ -1053,20 +1337,35 @@ class Run:
                 raise Anomaly("POSITION", {"target": target, "zero": zero, "offset": delta, "ramps": ramps, "motion": after["raw_motion"]})
         return f"zero={zero} ramps={ramps}"
 
+    def action(self, command, source):
+        text = command if command == "position-clear" else f"{command} {self.address}"
+        op = self.begin_write(text)
+        op["source"] = source["operation_id"]
+        reply = op["reply"] = self.console.send(text)
+        if not self.admitted(reply, op["command_id"], command):
+            raise Anomaly("ACTION_REFUSED", op)
+        item = self.terminal_for(op, 3.0)
+        probe.Console._check_action(item, command, self.address, None)
+        if (item.get("type") != "action" or item.get("ok") is not True or
+                item.get("generation") != source["generation"] or not source.get("host_serial") or
+                item.get("host_serial") != source["host_serial"]):
+            raise Anomaly("ACTION_FAILED", op)
+        if command == "motor-release":
+            self.release_due = True
+        self.pending_write = None
+        self.console.release_all()
+
     def case_position_clear(self):
-        self.read("config")
-        self.state()
+        source = self.read("config")
+        before, _ = self.require_standstill()
         reply = self.console.send("position-clear qualification install clear-semantics")
         if not reply.get("ok"):
             raise Anomaly("CLEAR_INSTALL", reply.get("result"))
-        reply = self.console.send("position-clear")
-        if not reply.get("ok"):
-            raise Anomaly("CLEAR_REFUSED", reply.get("result"))
-        self.check_terminal(self.console.terminal(reply, 3), "CLEAR")
-        after = self.state()
-        if after["position"] != 0 or after["raw_motion"] & RUNNING:
+        self.action("position-clear", source)
+        after, _ = self.require_standstill()
+        self.operations[-1].update(previous=before, after=after)
+        if after["position"] != 0:
             raise Anomaly("CLEAR_END", after)
-        self.console.release_all()
         return "ok"
 
     def interrupt_finish(self, steps, rpm):
@@ -1077,14 +1376,9 @@ class Run:
         original = reply["operation_id"]
         while time.time() - self.t0 < delay:
             self.console.pump(0.005)
-        interrupt = self.console.send(f"position interrupt {original}")
-        admitted = interrupt.get("ok")
-        if admitted:
-            self.console.terminal(interrupt, 2.0)
-        else:
-            self.counts["interrupt_refused"] += 1
-            item = self.console.terminal(reply, duration + 5)
-            self.check_terminal(item, "MOVE")
+        interrupt = self.interrupt(original)
+        if not interrupt.get("ok"):
+            self.finish_move(duration + 5)
             self.console.release_all()
             return f"steps={steps} refused={interrupt.get('result')}"
         wait_before = self.random.choice(["sample", "sample", "silent"])
@@ -1113,9 +1407,7 @@ class Run:
         reply = self.start_move(steps, rpm)
         original = reply["operation_id"]
         self.console.pump(self.random.uniform(0.05, 1.5))
-        interrupt = self.console.send(f"position interrupt {original}")
-        if interrupt.get("ok"):
-            self.console.terminal(interrupt, 2.0)
+        self.interrupt(original)
         self.console.pump(self.random.uniform(0, 0.8))
         policy = self.random.choice(["normal", "fast"])
         self.stop(policy)
@@ -1138,86 +1430,62 @@ class Run:
         self.console.release_all()
         return f"policy={policy} rpm={rpm}"
 
+    home_error = Anomaly
+
     def case_home(self):
-        method = self.random.choice([33, 34, 34, 33, 35])
-        fields = self.state()
-        if method == 35 and fields["raw_motion"] & HOMED:
-            method = 34
-        self.read("config")
-        fields = self.state()
-        reply = self.console.send("home read")
-        if reply.get("ok"):
-            self.console.terminal(reply, 2.0)
-        self.console.release_all()
-        index = " index" if method != 35 else ""
-        reply = self.console.send(f"home qualification install {method} 60 30 100 {HOME_FACTS}{index}")
-        if not reply.get("ok"):
-            raise Anomaly("HOME_INSTALL", reply)
-        self.t0 = time.time()
-        reply = self.console.send(f"home {method} 60 30 100 zero")
-        if not reply.get("ok"):
-            raise Anomaly("HOME_REFUSED", reply.get("result"))
+        method, reply = home.start(self, self.random.choice([33, 34, 34, 33, 35]), HOME_FACTS)
         interrupt = self.random.random() < 0.2 and method != 35
         if interrupt:
             self.console.pump(self.random.uniform(0.05, 0.6))
             self.stop(self.random.choice(["normal", "fast"]))
-            self.console.terminal(reply, 2.0)
-        else:
-            item = self.console.terminal(reply, 35)
-            self.check_terminal(item, "HOME")
+        if home.observe(self, method, reply, interrupt):
             self.console.pump(0.02)
             after = self.state()
             if after["position"] != 0 or after["raw_motion"] & (RUNNING | HOMED) != HOMED:
                 raise Anomaly("HOME_END", after)
-        self.console.release_all()
-        return f"method={method} stopped={interrupt}"
+        home.finish(self)
+        source = self.home_pins[self.address]
+        return (f"method={method} stopped={interrupt} source={source['operation_id']} "
+                f"verified={source['last_read']['operation_id']}")
 
     def case_release_enable(self):
-        self.read("config")
-        self.state()
-        for command in (f"motor-release {self.address}", f"enable {self.address}"):
-            reply = self.console.send(command)
-            if not reply.get("ok"):
-                raise Anomaly("ACTION_REFUSED", (command, reply.get("result")))
-            item = self.console.terminal(reply, 3)
-            self.check_terminal(item, "ACTION")
-        after = self.state()
-        if after["raw_motion"] & (RUNNING | RELEASED):
-            raise Anomaly("RELEASE_ENABLE", after)
-        self.console.release_all()
-        self.console.pump(1.1)  # Starts answer busy for 1 s after an enable (HW-15).
+        source = self.read("config")
+        before, _ = self.require_standstill()
+        self.release_source = dict(address=self.address, operation_id=source["operation_id"],
+                                   generation=source["generation"], host_serial=source["host_serial"], before=before)
+        self.enable_attempted = False
+        self.action("motor-release", source)
+        self.finish_release()
         return "ok"
+
+    def finish_release(self):
+        pin = self.release_source
+        if not self.release_due or self.enable_attempted or self.address != self.selected or self.address != pin["address"]:
+            raise Anomaly("RELEASE_ENABLE", pin)
+        current = self.read("config")
+        if any(current.get(k) != pin[k] for k in ("generation", "host_serial", "address")):
+            raise Anomaly("RELEASE_ENABLE", current)
+        first, second = self.state(), self.state()
+        if (any(not stationary(s) or not s["raw_motion"] & RELEASED for s in (first, second)) or
+                first["position"] != second["position"]):
+            raise Anomaly("RELEASE_ENABLE", [first, second])
+        self.enable_attempted = True
+        self.action("enable", pin)
+        self.operations[-1]["after"] = self.require_standstill()
+        self.release_due = False
+        self.console.pump(1.1)  # Starts answer busy for 1 s after an enable (HW-15).
 
     def prepare_auxiliary(self):
         if ("home" in getattr(self.args, "skip", ()) or getattr(self.args, "only", None) not in (None, "home")
                 or getattr(self.args, "usb", None) == "saturate"):
             return  # No home in the mix. Leave its auxiliary word as found.
-        reply = self.console.send("home read")
-        item = self.console.terminal(reply, 2) if reply.get("ok") else None
-        self.console.release_all()
-        words = (item or {}).get("homing_parameters")
-        if (reply.get("result") != "accepted" or not reply.get("operation_id") or reply.get("address") != self.address
-                or not item or item.get("ok") is not True or item.get("type") != "read"
-                or item.get("id") != reply["_id"] or item.get("command_id") != reply["_id"]
-                or item.get("operation_id") != reply["operation_id"] or item.get("address") != self.address
-                or item.get("target") != self.address or item.get("read_kind") != "homing_parameters"
-                or not isinstance(words, dict)
-                or words.get("auxiliary_known") is not True or type(words.get("raw_auxiliary")) is not int
-                or not 0 <= words["raw_auxiliary"] <= 11):
-            raise Anomaly("AUX_READ", {"address": self.address, "reply": reply, "terminal": item})
-        if words["raw_auxiliary"] == 7:
-            return
-        self.read("config")
-        self.state()
-        reply = self.console.send("home auxiliary 7")
-        if not reply.get("ok"):
-            raise Anomaly("AUX", reply.get("result"))
-        self.check_terminal(self.console.terminal(reply, 3), "AUX")
-        self.console.release_all()
+        home.pin_selected(self)
 
     # USB stall: keep the same handle first, because reconnecting hides where bytes were.
     def usb_stall(self, detail):
         c = self.console
+        if self.pending_write or self.home_due or self.profile_due or self.pending_stop:
+            self.safety_stop()  # No diagnostic wait ahead of a possible moving drive.
         begun = time.time()
         arrivals = []
         probe_sent = False
@@ -1255,20 +1523,21 @@ class Run:
             record["stops"] = []
             try:
                 if getattr(self, "group_active", False):
+                    record["group_stop"] = dict(attempted=True, confirmed=False)
                     reply = c.send("group stop normal", 10.0)
                     item = c.terminal(reply, 10.0) if reply.get("ok") else None
                     record["group_stop"] = dict(reply=reply, terminal=item,
                                                 confirmed=bool(item and item.get("ok") is True))
                 for address in [self.address] + sorted(set(getattr(self, "by_design", ())) - {self.address}):
-                    if address == self.pending_stop:
-                        record["stops"].append(dict(address=address, confirmed=False, skipped="unconfirmed stop"))
+                    prior = getattr(self, "stops", {}).get(address)
+                    if prior or address == self.pending_stop:
+                        record["stops"].append(prior or dict(address=address, confirmed=False, skipped="pending stop"))
                         continue
-                    if address == self.address:
-                        self.pending_stop = address
-                    reply = c.send(f"stop normal {address}", 3.0)
-                    item = c.terminal(reply, 7.0) if reply.get("ok") and reply.get("result") == "accepted" else None
-                    record["stops"].append(dict(address=address, reply=reply, terminal=item,
-                                                confirmed=stop_confirmed(reply, item, address)))
+                    attempt = self.reserve_stop(address, "normal")
+                    record["stops"].append(attempt)
+                    reply = attempt["reply"] = c.send(f"stop normal {address}", 3.0)
+                    item = attempt["terminal"] = c.terminal(reply, 7.0) if reply.get("ok") and reply.get("result") == "accepted" else None
+                    attempt["confirmed"] = self.checked_stop(reply, item, address, "normal")
                     if address == self.address:
                         record["stop_reply"], record["stop_terminal"] = reply, item
                         if record["stops"][-1]["confirmed"] or (reply.get("result") == "unavailable"
@@ -1321,31 +1590,26 @@ class Run:
         log = []
         log.append(("interlock", self.reset_interlock()))
         self.safety_attempted = False
+        self.cleanup_started = False
         self.console.reset_mcu()
         log.append("mcu_reset")
         self.after_reset()
         self.console.pump(0.3)
-        self.read("config")
+        source = self.read("config")
         fields = self.state(check=False)
         log.append(("after_reset", fields.get("raw_motion"), fields.get("raw_alarm"), fields.get("position")))
         if fields.get("raw_alarm"):
-            reply = self.console.send(f"alarm-clear {self.address}")
-            self.console.terminal(reply, 3)
-            self.console.release_all()
+            self.action("alarm-clear", source)
             log.append("alarm_clear")
-        self.console.send(f"motor-release {self.address}")
-        self.console.pump(0.8)
-        self.console.send(f"enable {self.address}")
-        self.console.pump(0.8)
-        self.console.release_all()
+        self.case_release_enable()
+        self.require_stop_capacity()
         ladder = []
         healthy = True
         for steps in (100, 500, 1000, 3000):
             try:
                 before = self.prepare()
-                reply = self.start_move(steps, 60)
-                item = self.console.terminal(reply, self.duration(steps, 60) + 5)
-                self.check_terminal(item, "MOVE")
+                self.start_move(steps, 60)
+                self.finish_move(self.duration(steps, 60) + 5)
                 after = self.state()
                 delta = (after["position"] - before["position"]) & 0xFFFFFFFF
                 ladder.append((steps, delta, after["raw_motion"]))
@@ -1364,124 +1628,255 @@ class Run:
 
     def sample_health(self):
         """Keeps the firmware's own counters, which show trouble that caused no failed case."""
-        try:
-            reply = self.console.send("drv", 2.0)
-            self.health = {k: reply.get(k) for k in ("output_blocked", "output_short_writes", "input_dropped", "stop_evidence_overwritten", "reset_reason", "usb_stall")}
-            self.health["memory"] = self.console.send("memory", 2.0)
-            self.health["stats"] = self.console.send("stats", 2.0)
-            bench = self.console.send("bench", 2.0)
-            self.relays.observe(bench.get("outputs"))
-            self.health["bench"] = {o.get("name"): {k: o.get(k) for k in ("active", "ons", "off_reason")}
-                                    for o in bench.get("outputs") or ()}
-            self.health["relay_ops"] = self.relays.totals()
-            with open(self.out / "health.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps(dict(when=time.strftime("%H:%M:%S"), cases=self.completed, **self.health)) + chr(10))
-        except Unresponsive:
-            pass
+        reply = self.console.send("drv", 2.0)
+        self.health = {k: reply.get(k) for k in ("output_blocked", "output_short_writes", "input_dropped", "stop_evidence_overwritten", "reset_reason", "usb_stall")}
+        self.health["memory"] = self.console.send("memory", 2.0)
+        self.health["stats"] = self.console.send("stats", 2.0)
+        bench = self.console.send("bench", 2.0)
+        self.relays.observe(bench.get("outputs"))
+        self.health["bench"] = {o.get("name"): {k: o.get(k) for k in ("active", "ons", "off_reason")}
+                                for o in bench.get("outputs") or ()}
+        self.health["relay_ops"] = self.relays.totals()
+        with open(self.out / "health.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(when=time.strftime("%H:%M:%S"), cases=self.completed, **self.health)) + chr(10))
 
-    def flood(self, count, stop_at=None):
-        """Write ``count`` numbered `version` lines as fast as the port takes them,
-        reading between writes. One `stop fast` replaces line ``stop_at``.
-        Return the sent IDs and the stop ID."""
+    def flood(self, count, stop_at=None, *, record=None):
+        """Write numbered host requests. One fast stop replaces line stop_at."""
         c = self.console
-        stop_id, sent = None, []
+        row = record if record is not None else {}
+        sent = row["sent_ids"] = []
         for n in range(count):
             ident = c.next_id
-            c.next_id += 1
             if n == stop_at:
-                stop_id = ident
+                # A short write or exception can leave a complete stop on the wire.
+                self.reserve_stop(self.address, "fast")
+                row.update(stop_id=ident, stop_attempted=True)
                 line = f"@{ident} stop fast {self.address}\n"
             else:
                 line = f"@{ident} version\n"
-            c.port.write(line.encode())
+            c.next_id += 1
+            row["write_pending"] = ident
+            size = c.port.write(line.encode())
+            if size != len(line):
+                raise Unresponsive(f"short write @{ident}")
             sent.append(ident)
+            row["write_pending"] = None
             if n % 16 == 0:
                 c.pump(0)
         c.pump(3.0)
-        return sent, stop_id
+        return sent, row.get("stop_id")
+
+    def require_stop_capacity(self):
+        """A move and its stop need both admissions and room for a state read."""
+        reply = self.console.send("drv", 3.0)
+        if (reply.get("ok") is not True or reply.get("command") != "drv"
+                or reply.get("busy") is not False or reply.get("recovery_required") is not False
+                or any(type(reply.get(k)) is not int or reply[k] < 0
+                       for k in ("pending", "reserved", "retained", "outstanding_capacity", "result_capacity"))
+                or reply["pending"] or reply["reserved"] or reply["outstanding_capacity"] < 2
+                or reply["result_capacity"] - reply["retained"] < 3):
+            raise Anomaly("STOP_CAPACITY", reply)
+        return reply
+
+    def saturation_counter(self):
+        reply = self.console.send("drv", 3.0)
+        if reply.get("ok") is not True or reply.get("command") != "drv":
+            return None
+        return reply.get("input_dropped")
+
+    def saturation_terminal(self, row, name):
+        """Match both the admission and the terminal to the pinned selection."""
+        ident = row[name + "_id"]
+        c = self.console
+        if name == "stop":
+            reply = c.replies.get(ident)
+            row["stop_reply"] = dict(reply, _id=ident) if reply else None
+        reply = row[name + "_reply"] or {}
+        op = reply.get("operation_id")
+        accepted = self.admitted(reply, ident, "stop" if name == "stop" else "move-relative")
+        if not accepted or (name == "stop" and op == row.get("move_operation_id")):
+            row[name + "_terminal"] = c.terminals.get(ident)
+            return False
+        if op not in c.retained:
+            c.retained.append(op)  # The embedded stop bypassed Console.send.
+        receipt = dict(command_id=ident, reply=reply)
+        try:
+            item = self.terminal_for(receipt, 7.0)
+            if name == "stop":
+                probe.Console._check_action(item, "stop", self.address, "fast")
+                return stop_confirmed(reply, item, self.address, "fast")
+            probe.Console._check_move(item, self.address, ("20000", "steps", "native", "60", "configured"))
+        except (Anomaly, probe.BenchError) as error:
+            row[name + "_error"] = error.kind if isinstance(error, Anomaly) else str(error)
+            return False
+        finally:
+            row[name + "_terminal"] = receipt.get("terminal")
+        # A stop can cancel observation after both setup and start were acknowledged.
+        return (item.get("type") == "move" and item["setup_execution"] == item["execution"] == "acknowledged"
+                and item["staging_applied"] and (item["ok"] or (
+                    item["outcome"] == "cancelled" and item["interrupted_by_stop"]
+                    and item["running_observed"] and alarm_free(item))))
+
+    def finish_saturation_move(self, row):
+        row["stop_confirmed"] = self.saturation_terminal(row, "stop")
+        self.stops[self.address].update(confirmed=row["stop_confirmed"], reply=row["stop_reply"],
+                                        terminal=row["stop_terminal"])
+        row["move_confirmed"] = self.saturation_terminal(row, "move")
+        after = row["after"] = self.state(check=False)
+        if not alarm_free(after) or after["raw_motion"] & RUNNING:
+            raise Anomaly("SATURATION_NOT_STOPPED", after)
+        row["settled_position"] = self.settled_position()
+        if row["stop_confirmed"]:
+            self.pending_stop = None
+        if not row["stop_confirmed"] or not row["move_confirmed"]:
+            raise Anomaly("SATURATION_UNCONFIRMED", (row["move_id"], row["stop_id"]))
+        self.staged_profile = row["move_terminal"]["staging_words"]
+        self.finish_profile()
+
+    def saturation_flood(self, row, count, stop_at):
+        """A missing counter or interrupted write must leave the unanswered IDs."""
+        c = self.console
+        begun = time.monotonic()
+        try:
+            self.flood(count, stop_at, record=row)
+            row["seconds"] = round(time.monotonic() - begun, 2)
+            try:
+                row["dropped_after"] = self.saturation_counter()
+            except Unresponsive as error:
+                row["dropped_after"] = None
+                row["counter_error"] = str(error)
+        finally:
+            sent = row.pop("sent_ids", [])
+            missing = row["unanswered_ids"] = [i for i in sent if i not in c.replies]
+            row["invalid_ids"] = [i for i in sent if i in c.replies and i != row.get("stop_id")
+                                  and (c.replies[i].get("command") != "version" or c.replies[i].get("ok") is not True)]
+            row.update(saturation_loss(len(sent), len(sent) - len(missing),
+                                       row["dropped_before"], row.get("dropped_after")))
+        return sent
 
     def saturate(self, count):
-        """Q13: saturation idle, then during a finite move with one stop fast in the middle."""
+        """Q13 requires complete idle accounting before any move preparation."""
         c = self.console
-        out = {}
-        self.console.send("debug off", 3.0)
+        self.saturation = {}
         for phase in ("idle", "move"):
-            before = c.send("drv", 3.0).get("input_dropped")
-            row = {}
-            if phase == "move":
-                self.prepare()
-                start = self.start_move(20000, 60)
-                row["move_operation_id"] = start.get("operation_id")
-                c.pump(1.0)
-            begun = time.time()
-            sent, stop_id = self.flood(count, stop_at=count // 2 if phase == "move" else None)
-            row["seconds"] = round(time.time() - begun, 2)
-            replied = sum(1 for i in sent if i in c.replies)
-            after = c.send("drv", 3.0).get("input_dropped")
-            row.update(saturation_loss(len(sent), replied, before, after))
-            row["unanswered_ids"] = [i for i in sent if i not in c.replies][:40] if row.get("uncounted") else []
-            with open(self.out / ("saturation_%s_ring.jsonl" % phase), "w", encoding="utf-8") as ring:
-                for entry in c.ring:  # The last 6000 lines around the flood.
-                    ring.write(json.dumps(entry) + chr(10))
-            if stop_id is not None:
-                reply = c.replies.get(stop_id)
-                row["stop_reply"] = reply and {k: reply.get(k) for k in ("ok", "result", "operation_id")}
-                item = c.terminals.get(stop_id)
-                if item is None and reply and reply.get("ok"):
-                    item = c.terminal(dict(reply, _id=stop_id), 7.0)
-                row["stop_terminal"] = item and {k: item.get(k) for k in ("ok", "outcome", "execution", "completion")}
-                state = self.state(check=False)
-                row["after"] = {k: state.get(k) for k in ("raw_motion", "raw_speed", "position", "raw_alarm")}
-                if state.get("raw_motion", 0) & RUNNING:
-                    row["safety_stop"] = self.stop("fast").get("outcome")
-            for i in sent:
-                c.replies.pop(i, None)
+            row = self.saturation[phase] = dict(address=self.address, unanswered_ids=[])
+            moving = phase == "move"
+            try:
+                if not moving:
+                    if count < 1 or c.send("debug off", 3.0).get("ok") is not True:
+                        raise Anomaly("SATURATION_SETUP", count)
+                    row["dropped_before"] = self.saturation_counter()
+                else:
+                    before = row["dropped_before"] = self.require_stop_capacity().get("input_dropped")
+                    if type(before) is not int or before != self.saturation["idle"]["dropped_after"]:
+                        raise Anomaly("SATURATION_COUNTER", before)
+                    row["before"] = self.prepare()
+                    row["profile_source"] = self.profile_source
+                    if type(self.profile_source) is not int or self.profile_source < 1:
+                        raise Anomaly("PROFILE_SOURCE", self.profile_source)
+                    row.update(move_attempted=True, move_id=c.next_id, move_confirmed=False,
+                               stop_attempted=False, stop_confirmed=False)
+                    start = row["move_reply"] = self.start_move(20000, 60)
+                    row["move_operation_id"] = start.get("operation_id")
+                    if not self.admitted(start, row["move_id"], "move-relative"):
+                        raise Anomaly("SATURATION_ADMISSION", start)
+                    c.pump(1.0)
+                sent = self.saturation_flood(row, count, count // 2 if moving else None)
+                if moving:
+                    self.finish_saturation_move(row)
+                if row["uncounted"] != 0 or row["invalid_ids"]:
+                    raise Anomaly("SATURATION_LOSS", (phase, row["uncounted"]))
+            except (Exception, KeyboardInterrupt) as error:
+                # Do not delay a still-available stop until after the ring dump.
+                row["failure"] = error.kind if isinstance(error, Anomaly) else type(error).__name__
+                if moving and not row.get("stop_attempted"):
+                    if isinstance(error, Anomaly) and error.kind == "NOT_SETTLED":
+                        first, second = error.detail
+                        row["unexpected_motion"] = (first.get("position") != second.get("position")
+                                                    or any(s.get("raw_motion", 0) & RUNNING or s.get("raw_speed")
+                                                           for s in (first, second)))
+                    self.safety_stop()
+                raise
+            finally:
+                # The raw ring is bounded. Keep the two motion receipts separately
+                # even if the host failed mid-flood or while waiting for a terminal.
+                for name in ("move", "stop"):
+                    ident = row.get(name + "_id")
+                    if ident is not None:
+                        if row.get(name + "_reply") is None:
+                            row[name + "_reply"] = c.replies.get(ident)
+                        if row.get(name + "_terminal") is None:
+                            row[name + "_terminal"] = c.terminals.get(ident)
+                try:
+                    with (self.out / f"saturation_{phase}_ring.jsonl").open("w", encoding="utf-8") as ring:
+                        for entry in c.ring:
+                            ring.write(json.dumps(entry) + "\n")
+                except OSError as error:
+                    row["ring_error"] = str(error)
+                    if "failure" not in row:
+                        raise
+            for ident in sent:
+                c.replies.pop(ident, None)
             c.release_all()
-            out[phase] = row
-        self.saturation = out
-        return out
+        return self.saturation
 
     def safety_stop(self):
-        """Attempt one fresh stop fast per drive and retain each result.
-        A failed console leaves the state unknown."""
+        """Stop each affected drive once. Keep the attempt even if send raises."""
         if self.safety_attempted:
             return
         self.safety_attempted = True
         self.safety_confirmed = False
-        confirmed = []
         self.safety_stops = []
+        if not hasattr(self, "stops"):
+            self.stops = {}
+        if getattr(getattr(self, 'args', None), "usb", None) == "saturate":
+            move = getattr(self, "saturation", {}).get("move", {})
+            if not (move.get("move_attempted") or move.get("unexpected_motion")) or move.get("stop_attempted"):
+                self.safety_confirmed = bool(move.get("stop_confirmed") and "settled_position" in move)
+                return
         for address in self.addresses:
-            if address == self.pending_stop:
-                self.safety_stops.append((address, "prior stop unconfirmed", None))
+            prior = self.stops.get(address)
+            if address == self.pending_stop or (prior and not prior.get("before_tx")):
+                self.safety_stops.append((address, "prior stop", (prior or {}).get("confirmed", False)))
                 continue
             try:
-                reply = self.console.send(f"stop fast {address}", 3.0)
+                if prior:
+                    self.stops.pop(address)
+                record = self.reserve_stop(address, "fast")
+                if prior:
+                    record["previous"] = prior
+                reply = record["reply"] = self.console.send(f"stop fast {address}", 3.0)
                 if reply.get("result") == "unavailable" and not records._uncertain(reply):
-                    # Refused before TX: an older image, or an address that is not configured (D21
-                    # admits a stop to the selected drive, a group member or a board-table address
-                    # without a checked reply; wired bench 20 b4). One read binds it; the new stop
-                    # is no replay.
-                    bound = self.console.send(f"read state {address}", 3.0)
-                    if bound.get("ok"):
-                        self.console.terminal(bound, 2.0)
-                    self.safety_stops.append((address, "unavailable, bound by read", bound.get("result")))
-                    reply = self.console.send(f"stop fast {address}", 3.0)
-                item = self.console.terminal(reply, 7.0) if reply.get("ok") else None
-                if stop_confirmed(reply, item, address, "fast"):
-                    confirmed.append(address)
+                    # Only an explicit pre-TX refusal permits a fresh addressed stop.
+                    record["refusal"] = reply
+                    self.read_other(address)
+                    self.safety_stops.append((address, "unavailable, bound by read", "accepted"))
+                    record["command_id"] = self.console.next_id
+                    reply = record["reply"] = self.console.send(f"stop fast {address}", 3.0)
+                item = record["terminal"] = self.console.terminal(reply, 7.0) if reply.get("ok") else None
+                record["confirmed"] = self.checked_stop(reply, item, address, "fast")
+                if record["confirmed"] and address == self.address:
+                    self.pending_stop = None
                 self.safety_stops.append((address, reply.get("result"), (item or {}).get("outcome")))
-            except Exception as error:  # A dead console cannot stop anything; say so.
+            except (Exception, KeyboardInterrupt) as error:
                 self.safety_stops.append((address, "failed", str(error)))
-        self.safety_confirmed = confirmed == list(self.addresses)
-        try:  # Free the stop results, so a later strict session finds no foreign retained stop.
+        self.safety_confirmed = all(self.stops.get(a, {}).get("confirmed") for a in self.addresses)
+        try:
             self.console.release_all()
-        except Exception as error:
+        except (Exception, KeyboardInterrupt) as error:
             self.safety_stops.append((None, "release failed", str(error)))
 
     def summary(self, final=None):
         data = dict(elapsed_s=round(time.time() - self.started), moved_increments=self.moved, counts=dict(self.counts),
                     profile_pin=self.profile_pin, profile_due=self.profile_due, restore_pending=self.restore_pending,
                     pending_stop=self.pending_stop, latest_profile_checks=self.profile_checks,
+                    reset_profiles=self.reset_profiles,
+                    selected=self.selected, pending_write=self.pending_write, operations=self.operations,
+                    release_due=self.release_due, release_source=self.release_source,
+                    enable_attempted=self.enable_attempted,
+                    stops=self.stops, safety_confirmed=self.safety_confirmed, cleanup_errors=self.cleanup_errors,
+                    home_pins=self.home_pins, home_due=self.home_due, home_pending=self.home_pending,
+                    subdivision=self.subdivision_pin,
                     addresses=self.addresses, per_drive=dict(self.per_drive),
                     anomalies=self.anomalies, usb_stalls=self.usb_stalls, health=self.health, final=final, seed=self.args.seed,
                     host=getattr(self, "host", None), usb=getattr(self.args, "usb", "off"),
@@ -1489,12 +1884,75 @@ class Run:
                     saturation=getattr(self, "saturation", None), safety_stops=getattr(self, "safety_stops", None),
                     completed=getattr(self, "completed", None), case_limit=getattr(self.args, "cases", None),
                     plan=getattr(self, "plan", None), ended=self.ended, active_s=self.active_s, rest_s=self.rest_s,
-                    duration_s=self.args.duration, duration_met=self.completed > 0 and self.active_s >= self.args.duration,
+                    duration_s=self.args.duration, duration_met=final == 0 and self.completed > 0 and self.active_s >= self.args.duration,
                     relay_ops=self.relays.totals() if hasattr(self, "relays") else None)
         (self.out / "summary.json").write_text(json.dumps(data, indent=1))
         return data
 
+    def record_failure(self, error):
+        kind = error.kind if isinstance(error, Anomaly) else type(error).__name__
+        detail = error.detail if isinstance(error, Anomaly) else error
+        self.anomalies.append(dict(when=time.strftime("%H:%M:%S"), address=self.address,
+                                   case=getattr(self, "active_case", self.ended),
+                                   kind=kind, detail=str(detail)))
+        self.ended = "interrupted" if isinstance(error, KeyboardInterrupt) else "anomaly"
+
+    def abort(self):
+        """One exit path for setup, case and summary failures. Never retry an inverse."""
+        if self.cleanup_started:
+            return
+        self.cleanup_started = True
+        if not hasattr(self, "cleanup_errors"):
+            self.cleanup_errors = []
+        if not self.safety_attempted:
+            self.safety_stop()
+        if getattr(self.args, "usb", None) == "saturate":
+            move = getattr(self, "saturation", {}).get("move", {})
+            if (move.get("move_attempted") or move.get("unexpected_motion")) and "settled_position" not in move:
+                try:
+                    move["exit_states"] = self.require_standstill()
+                except (Exception, KeyboardInterrupt) as error:
+                    self.cleanup_errors.append(repr(error))
+                    self.safety_confirmed = False
+            return  # The flood owns its only restoration attempt.
+        for address in self.addresses:
+            try:
+                first = self.read_other(address)
+                second = self.read_other(address)
+                if (not stationary(first) or not stationary(second) or
+                        type(first.get("position")) is not int or first["position"] != second.get("position")):
+                    raise Anomaly("NOT_SETTLED", (address, first, second))
+                if address in self.stops:
+                    self.stops[address]["settled"] = [first, second]
+            except (Exception, KeyboardInterrupt) as error:
+                self.safety_confirmed = False
+                self.cleanup_errors.append(f"drive {address}: {error!r}")
+        if (self.cleanup_errors or getattr(self, "usb_stalls", None) or not self.safety_confirmed or
+                self.pending_stop or self.pending_write or
+                self.home_pending or self.restore_pending or getattr(self, "closing_case", False)):
+            return
+        try:
+            if self.release_due:
+                self.finish_release()
+            if self.home_due:
+                home.finish(self)
+            if self.profile_due:
+                self.finish_profile()
+            self.finish_subdivision()
+        except (Exception, KeyboardInterrupt) as error:
+            self.cleanup_errors.append(repr(error))
+
     def loop(self):
+        try:
+            code = self.run_cases()
+        except (Exception, KeyboardInterrupt) as error:
+            self.record_failure(error)
+            code = 4 if isinstance(error, Unresponsive) else 3
+        if code:
+            self.abort()
+        return code
+
+    def run_cases(self):
         self.plan = workload_plan(self.args, self.addresses)
         if self.plan["problems"]:
             raise SystemExit("plan check refused: " + "; ".join(self.plan["problems"]))
@@ -1508,7 +1966,8 @@ class Run:
             self.select(address, force=True)
             self.positions[address] = self.settled_position(hold=hold)
         self.console.pump(0.3)
-        if self.args.subdivision:
+        if self.args.subdivision is not None:
+            self.require_stop_capacity()
             self.set_subdivision(self.args.subdivision)
         started = time.monotonic()
         self.rest_s, self.ended = 0.0, "interrupted"
@@ -1530,45 +1989,69 @@ class Run:
                 self.rest_s += resumed - now
                 rest = resumed + 1200
                 continue
-            name = self.random.choices(names, weights)[0]
+            name = self.active_case = self.random.choices(names, weights)[0]
+            self.operations = []
+            self.read_ids = {}
+            # The preceding case has verified every stop and returned all sources.
+            self.stops = {}
             begun = time.monotonic()
             try:
                 address = self.random.choice(self.addresses)
                 self.select(1 if name == "simple_boot" else address)
+                self.require_stop_capacity()
+                self.before_motion()
+                if self.completed and self.args.subdivision is not None:
+                    self.set_subdivision(self.args.subdivision)
                 note = table[name]()
                 self.by_design.clear()
                 self.group_active = False
                 self.positions[self.address] = self.settled_position(hold=hold)
+                self.closing_case = True
                 self.finish_profile()
-                self.completed += 1
-                self.counts[name] += 1
-                self.per_drive[self.address] += 1
+                self.finish_subdivision()
+                self.require_clean()
+                self.closing_case = False
+                if hasattr(self, "out"):
+                    row = dict(case=name, number=self.completed + 1, address=self.address,
+                               position=self.positions[self.address], operations=self.operations,
+                               stop=self.stops.get(self.address), subdivision=self.subdivision_pin,
+                               profile=(self.profile_checks.get(self.address)
+                                        if name not in ("home", "position_clear", "release_enable") else None),
+                               reset_profiles=self.reset_profiles if name in RESET_CASES else None,
+                               read_ids=self.read_ids,
+                               home=self.home_pins.get(self.address) if name == "home" else None)
+                    with (self.out / "cases.jsonl").open("a", encoding="utf-8") as log:
+                        log.write(json.dumps(row) + "\n")
                 note = f"a={self.address} {note}"
                 self.cases.write(f"{time.strftime('%H:%M:%S')},{name},ok,{time.monotonic() - begun:.2f},{note}\n")
                 self.cases.flush()
+                self.completed += 1
+                self.counts[name] += 1
+                self.per_drive[self.address] += 1
             except (Anomaly, Unresponsive) as exc:
                 kind = exc.kind if isinstance(exc, Anomaly) else "CONSOLE_UNRESPONSIVE"
                 detail = exc.detail if isinstance(exc, Anomaly) else str(exc)
                 self.ended = "USB stall" if kind == "CONSOLE_UNRESPONSIVE" else "anomaly"
                 elapsed = time.monotonic() - begun
+                entry = dict(when=time.strftime("%H:%M:%S"), case=name, address=self.address,
+                             kind=kind, detail=str(detail))
+                self.anomalies.append(entry)
                 if kind == "CONSOLE_UNRESPONSIVE" and self.usb_stall(detail):
                     self.cases.write(f"{time.strftime('%H:%M:%S')},{name},usb_stall,{elapsed:.2f},{detail}\n")
                     self.cases.flush()
                     return 4
+                self.abort()
                 self.counts["anomaly_" + kind] += 1
                 self.cases.write(f"{time.strftime('%H:%M:%S')},{name},{kind},{elapsed:.2f},a={self.address} {detail}\n")
                 self.cases.flush()
-                if kind in CONTINUED_MOTION:
-                    self.safety_stop()  # COMMON: the prepared stop fast at once, before diagnosis.
                 path = self.incident(kind, detail)
                 postmortem = None
                 if kind != "CONSOLE_UNRESPONSIVE":
                     postmortem = self.postmortem()
                     self.incident(kind + "_post", postmortem)
-                entry = dict(when=time.strftime("%H:%M:%S"), case=name, address=self.address, kind=kind, detail=str(detail), file=path.name, postmortem=postmortem)
-                self.anomalies.append(entry)
+                entry.update(file=path.name, postmortem=postmortem)
                 self.summary()
-                if kind == "CONSOLE_UNRESPONSIVE" or not self.args.recover:
+                if (kind != "POSITION" or not self.args.recover or self.cleanup_errors or self.release_due):
                     return 4 if kind == "CONSOLE_UNRESPONSIVE" else 3
                 try:
                     healthy, log = self.recover()
@@ -1583,8 +2066,6 @@ class Run:
                 self.sample_health()
                 self.summary()
         self.sample_health()
-        if self.args.subdivision and self.args.restore:
-            self.set_subdivision(self.args.restore)
         expected = "duration" if limit is None else "case limit"
         return 0 if self.completed and self.ended == expected else 3
 
@@ -1610,7 +2091,7 @@ def main():
     parser.add_argument("--recover", action="store_true")
     parser.add_argument("--mix", choices=tuple(MIXES), default="standard")
     parser.add_argument("--subdivision", type=int, help="drive subdivision for this run, set in RAM with readback")
-    parser.add_argument("--restore", type=int, default=1000, help="subdivision restored after a clean run")
+    parser.add_argument("--restore", type=int, help="require this original subdivision before a trial")
     parser.add_argument("--only", help="run one case repeatedly, for a targeted reproduction")
     parser.add_argument("--addresses", default="1", help="comma-separated ESS drives; each case picks one")
     parser.add_argument("--cross-reads", action="store_true", help="read the other drives while one moves")
@@ -1634,14 +2115,16 @@ def main():
     if (not args.addresses or len(set(args.addresses)) != len(args.addresses) or
             not all(1 <= a <= 247 for a in args.addresses)):
         parser.error("--addresses needs distinct drives within 1..247")
-    if args.subdivision and len(args.addresses) > 1:
-        parser.error("--subdivision applies to one drive only")
     for problem in option_problems(args):
         parser.error(problem)
     if not math.isfinite(args.duration) or args.duration <= 0:
         parser.error("--duration must be finite and positive")
-    if args.usb == "saturate" and args.count < 1:
-        parser.error("--count must be positive")
+    if args.usb == "saturate":
+        if args.count < 1:
+            parser.error("--count must be positive")
+        if (len(args.addresses) != 1 or args.only or args.skip or args.cases or args.cross_reads or
+                args.mix != "standard" or args.recover):
+            parser.error("--usb saturate takes one drive and no case workload or recovery options")
     if args.usb != "saturate":
         for problem in workload_plan(args, args.addresses)["problems"]:
             parser.error(problem)
@@ -1656,11 +2139,17 @@ def main():
             code = 0
         else:
             code = run.loop()
+    except (Exception, KeyboardInterrupt) as error:
+        run.record_failure(error)
+        code = 4 if isinstance(error, Unresponsive) else 3
     finally:
-        if code != 0:
-            run.safety_stop()
-        data = run.summary(final=code)
-        run.console.close()
+        try:
+            if code:
+                run.abort()
+            data = run.summary(final=code)
+        finally:
+            run.cases.close()
+            run.console.close()
     print(json.dumps({k: data[k] for k in ("elapsed_s", "moved_increments", "counts", "final")}))
     for u in data["usb_stalls"]:
         print("usb_stall", u["when"], u["detail"][:60], "same_handle=", u["recovered_on_same_handle"], u["drv"])

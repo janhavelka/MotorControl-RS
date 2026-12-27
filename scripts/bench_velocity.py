@@ -332,7 +332,13 @@ headroom = bench_switch.require_headroom
 def prepared_stop(live):
     """The prepared independent stop: stop fast (every bench output drops first)."""
     live.deadman_on_us = None
-    return records.trial_command(live, live.call, "stop", stop_policy="fast", address=live.address)
+    trial = vars(live).get("soak_trial")
+    if trial is not None:
+        trial["stop_attempted"] = True
+    reply = records.trial_command(live, live.call, "stop", stop_policy="fast", address=live.address)
+    if trial is not None:
+        trial["stop"] = reply
+    return reply
 
 
 def require_settled(live):
@@ -514,7 +520,9 @@ def velocity_snapshot(live):
     v = reply["velocity_parameters"]
     words = [v["raw_speed"], v["raw_acceleration_time"], v["raw_deceleration_time"]]
     if "velocity" not in live.snapshots:
-        live.snapshots["velocity"] = {"operation_id": reply["operation_id"], "address": live.address, "words": words}
+        live.snapshots["velocity"] = {"operation_id": reply["operation_id"], "address": reply.get("address", live.address),
+                                      "target": reply.get("target"), "binding": reply.get("generation"),
+                                      "serial": (reply.get("host_serial") or {}).get("generation"), "words": words}
     return words
 
 
@@ -596,6 +604,8 @@ def velocity_run(live, rpm, duration_ms, stop="normal", cell=None, sample=True, 
                 time.sleep(pause_s or 0.05)
         t = live.console.wait(handle, release=True)
         trial["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
+                                                     "operation_id", "address", "target", "generation", "setup_execution",
+                                                     "execution", "staging_applied", "staging_words", "stop_execution",
                                                      "stop_completion", "stop_due_us", "uncertain")}
         trial["start_us"] = (t.get("trigger_evidence") or {}).get("latest_us")
         trial["stop_due_us"] = t.get("stop_due_us")

@@ -590,6 +590,7 @@ class Live:
         self.written = set()
         self.group = False
         self.stop_unconfirmed = False
+        self.start_guard = None  # Wired 20 retains each case's sources until verified.
 
     def call(self, name, **kwargs):
         reply = self.console.command(name, timeout_s=kwargs.pop("timeout_s", self.timeout), **kwargs)
@@ -673,7 +674,7 @@ def read_modes(live):
     return out
 
 
-def enter_state(live, name):
+def enter_state(live, name, *, verify_only=False):
     """Write the differing fields of the named state in a safe order: start
     functions removed first, X3, Y0, the position mode, function 7 last; each
     read back. Ends with a line check and clears the cached input agreement."""
@@ -683,6 +684,7 @@ def enter_state(live, name):
         live.group = False
     current = read_line(live)
     modes = read_modes(live)
+    guard = vars(live).get("start_guard")
     plan = []
     for address in DRIVES:
         words = current[address]["io"]
@@ -700,9 +702,14 @@ def enter_state(live, name):
         words = current[address]["io"]
         if words[1] != state["x0"][address] and not (words[1] == 7 and state["x0"][address] != 7):
             plan.append((address, "io.x0", state["x0"][address]))
+    if verify_only and plan:
+        raise probe.BenchError("initial layout or position mode differs from BASE")
     done = []
     for address, key, value in plan:
-        write_setting(live, address, key, value)
+        if guard:
+            guard.write(address, key, value)
+        else:
+            write_setting(live, address, key, value)
         done.append({"drive": address, "key": key, "value": value})
     # The session-level io/config agreement, while no drive is reserved: an
     # armed member refuses its io read (axis_conflict), so a later interlock
@@ -710,8 +717,16 @@ def enter_state(live, name):
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     live.current = name
     line = line_check(live, name)
-    # A selection change invalidates all member bindings.
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
+    if guard:
+        if live.record["input_agreement"].get("verdict") != "PASS":
+            raise probe.BenchError("input agreement failed for " + name)
+        after = read_modes(live)
+        if any(after[a] != state["mode"].get(a, 0) for a in DRIVES):
+            raise probe.BenchError("position modes differ from " + name)
+        guard.select(OWNER)
+    else:
+        # A selection change invalidates all member bindings.
+        records.use_drive(live.console, OWNER, timeout_s=live.timeout)
     if state["group"]:
         joined = live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
         live.group = True
@@ -781,7 +796,15 @@ def reference_reads(console, address, timeout):
 def selected_reference(live, address=OWNER):
     """reference_reads, then the FINITE_MOVE record with triggers inhibited
     (installed last: a later record for the terminal replaces it)."""
-    reads = reference_reads(live.console, address, live.timeout)
+    if vars(live).get("start_guard"):
+        profile = live.start_guard.reference()
+        driver = live.checked("driver", driver_args=("read",), address=address)["observation"]
+        if driver["raw"][6] != STATES[live.current]["mode"][address]:
+            raise probe.BenchError("selected position mode changed")
+        reads = {"motion-profile": profile["current"], "driver": driver,
+                 "read-state": live.checked("read-state", address=address)}
+    else:
+        reads = reference_reads(live.console, address, live.timeout)
     live.events.append({"command": "reference reads", "address": address, "driver": reads["driver"]["raw"],
                         "profile": reads["motion-profile"]})
     s = stops.sample(reads["read-state"])
@@ -868,7 +891,9 @@ def settle_stopped(live, members, group=False):
         if s is None or stops.moving(s):
             moving.append(address)
     if moving:
-        if group and live.snapshots.get("member_relations"):
+        if vars(live).get("start_guard"):
+            live.start_guard.stop()
+        elif group and live.snapshots.get("member_relations"):
             bench_group.fast_stop(live)
         elif group:
             live.call("group-stop", host_args=("fast",), timeout_s=max(live.timeout, 10))
@@ -905,8 +930,13 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
     require_headroom(live)
     trial = {"form": form, "value": value, "width_ms": width_ms, "group": group}
     trial["reference"] = group_reference(live) if group else selected_reference(live)
+    guard = vars(live).get("start_guard")
+    if guard:
+        guard.case["pending"] = "arm-position"
     session, armed = arm(live, form, value, group=group, poll_ms=poll_ms)
     if session is None:
+        if guard and bench_group._refused_before_tx(armed):
+            guard.case["pending"] = None
         trial["refused"] = "arm %s %s" % (armed.get("result"), armed.get("reason"))
         trial["arm_reply"] = {k: armed.get(k) for k in ("result", "reason", "refused_address")}
         return trial
@@ -918,15 +948,23 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
         trial["armed"] = {"members": [{k: m.get(k) for k in ("address", "staged_words", "expected_displacement",
                                                              "expected_endpoint", "baseline_position", "position_mode")}
                                       for m in armed.get("members", [])]}
+        if guard:
+            guard.staged(session, armed, trial)
         if group and not live.snapshots.get("memory_three_armed"):
             mem = live.call("memory")
             live.snapshots["memory_three_armed"] = {k: v for k, v in mem.items() if k not in ("type", "profile", "id")}
         state = STATES[live.current]
         trial["line"] = line_check(live, live.current, skip=state["members"])
         live.view()
+        if guard:
+            guard.case["pending"] = "arm-trigger"
         trigger = live.call("arm-trigger", host_args=(str(session), START_OUTPUT, str(width_ms)))
         trial["trigger"] = {k: trigger.get(k) for k in ("ok", "result", "reason", "refused_address")}
         decided = wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
+        if guard:
+            if decided.get("operation_id") != session or decided.get("phase") == "triggering":
+                raise probe.BenchError("unresolved input trigger")
+            guard.case["pending"] = None
         isolation = decided.get("isolation") or {}
         trial["isolation"] = {"admitted": isolation.get("admitted"), "row": isolation.get("row"),
                               "reason": isolation.get("reason"),
@@ -967,8 +1005,17 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
         trial["edges"] = [e for e in found if e["at_us"] >= (on_us or 0) - 2000000]
         trial["lost_edge_windows"] = lost
         trial["analysis"] = start_trial(final, trial["edges"])
+    except BaseException as error:
+        if guard:
+            guard.case["first_error"] = repr(error)
+            if live.console.synchronized and not live.stop_unconfirmed:
+                guard.stop()
+        raise
     finally:
         trial["finish"] = finish_session(live, session)
+        if guard and trial["finish"]["release"] is not True:
+            guard.case["pending"] = "release"
+            raise probe.BenchError("start session release failed")
         if settle:
             members = STATES[live.current]["members"] if group else [OWNER]
             moving, reads = settle_stopped(live, members, group=group)
@@ -1526,6 +1573,7 @@ def run_group_stop(live, case):
                     else:
                         sent["reply"] = live_.call("group-stop", host_args=(policy,), timeout_s=max(live_.timeout, 10))
                     bench_group.end_stop(live_, sent["reply"])
+                    trial["stop_terminal"] = sent["reply"]
                     trial["stop"] = {"policy": policy, "result": sent["reply"].get("result"), "at_us": view.get("now_us"),
                                      "witness_before": dict(w),
                                      "members": [{k: m.get(k) for k in ("address", "state", "outcome", "completion")}
@@ -1538,8 +1586,13 @@ def run_group_stop(live, case):
             trials.append(trial)
             if trial.get("continued_motion"):
                 raise probe.BenchError("group motion continued after the group stop; group stop fast sent; case ended")
-            if trial.get("refused"):
+            if trial.get("refused") or not trial.get("stop_terminal"):
                 return {"trials": trials}
+            if vars(live).get("start_guard"):
+                live.start_guard.check_policy_stop(trial)
+                if (set(trial["classification"]) != set(DRIVES)
+                        or any(row["class"] != "stopped" for row in trial["classification"].values())):
+                    return {"trials": trials}
     return {"trials": trials}
 
 
@@ -1677,8 +1730,10 @@ def interrupt_stage(plan):
 
 def pin_interrupt_profile(live, plan):
     stage = interrupt_stage(plan)
-    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    words = [30, *map(int, stage["write"]["kwargs"]["host_args"][:5])]
+    guard = vars(live).get("start_guard")
+    profile = guard.reference() if guard else motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+    start_word = live.detail["profiles"][OWNER]["words"][0] if guard else 30
+    words = [start_word, *map(int, stage["write"]["kwargs"]["host_args"][:5])]
     if (profile["address"] != OWNER or profile["original"] != words or profile["current"] != words
             or profile.get("restore_unsettled") or profile.get("write_execution_unknown")):
         raise probe.BenchError("interrupt profile differs from the original baseline")
@@ -1703,7 +1758,8 @@ def settle_interrupt(live, plan, trial, handles=()):
     """Stop once even on abort. Never select another drive after uncertain cleanup."""
     if not live.console.synchronized:
         raise probe.BenchError("console lost during interrupt")
-    stop = live.call("stop", stop_policy="fast", address=OWNER)
+    guard = vars(live).get("start_guard")
+    stop = guard.stop() if guard else live.call("stop", stop_policy="fast", address=OWNER)
     trial["stop"] = stop
     if not probe.stop_observed(stop):
         raise probe.BenchError("interrupt stop not observed")
@@ -1717,7 +1773,22 @@ def settle_interrupt(live, plan, trial, handles=()):
     trial["release_ids"] = [handle.operation_id for _, handle in reversed(handles)]
     for operation in trial["release_ids"]:
         live.checked("release", operation_id=operation)
-    restore_interrupt_profile(live, plan)
+    if guard:
+        original = trial.get("original", {})
+        if (trial.get("interrupt_pending") or original.get("operation_id") != trial.get("original_id")
+                or not original.get("operation_id")
+                or original.get("setup_execution") != "acknowledged" or original.get("execution") != "acknowledged"
+                or interrupt_execution(trial) == "unknown"):
+            raise probe.BenchError("unconfirmed interrupt execution")
+        pin = live.detail["profiles"][OWNER]
+        if (original.get("address") != OWNER or original.get("generation") != pin["selected_binding"]
+                or not original.get("staging_applied") or len(original.get("staging_words") or []) != 5):
+            raise probe.BenchError("wrong interrupt binding or staged words")
+        pin["staged"] = [pin["words"][0], *original["staging_words"]]
+        guard.case["pending"] = None
+        live.snapshots["interrupt"]["pending"] = False
+    else:
+        restore_interrupt_profile(live, plan)
 
 
 def interrupt_trial(live, form, steps, at_s, index, read_before=True):
@@ -1741,9 +1812,15 @@ def interrupt_trial(live, form, steps, at_s, index, read_before=True):
     handles = []
     first = len(live.samples)
     pin["pending"] = True
+    if vars(live).get("start_guard"):
+        live.start_guard.case.update(interrupt=trial, pending="position interrupt")
     try:
         try:
             run_retrigger(live, trial, read_before, handles)
+        except BaseException as error:
+            if vars(live).get("start_guard"):
+                live.start_guard.case["first_error"] = repr(error)
+            raise
         finally:
             settle_interrupt(live, plan, trial, handles)
     except BaseException:
@@ -1782,19 +1859,23 @@ def run_retrigger(live, trial, read_before, handles):
     view = live.view()
     # Retain the log key. This clock sample precedes the request, even on refusal.
     trial["interrupt_tx_us"] = view.get("now_us")
+    trial["interrupt_pending"] = True
     interrupt = live.console.begin("position-interrupt", host_args=(str(handle.operation_id),),
                                    timeout_s=max(live.timeout, 10))
     trial["interrupt_accepted"] = interrupt.accepted
     if interrupt.accepted:
         handles.append(("interrupt", interrupt))
+        trial["interrupt_pending"] = False
     else:
         refusal = interrupt.terminal if isinstance(interrupt.terminal, dict) else {}
         trial["interrupt_refusal"] = {k: refusal.get(k) for k in ("ok", "result", "reason")}
+        trial["interrupt_pending"] = not bench_group._refused_before_tx(refusal)
     sample_for(live, OWNER, abs(steps) / 1000.0 + 1.5 + POST_RELEASE_S)
     trial["window_end_us"] = live.view().get("now_us")
     trial["original"] = {k: v for k, v in live.console.wait(handle, release=False).items()
                          if k in ("ok", "state", "outcome", "status", "detail", "completion", "execution", "relation",
-                                  "uncertain", "polls", "setup_execution", "trigger_evidence", "operation_id")}
+                                  "uncertain", "polls", "setup_execution", "staging_words", "staging_applied",
+                                  "address", "generation", "trigger_evidence", "operation_id")}
     trial["interrupt"] = {k: v for k, v in (live.console.wait(interrupt, release=False) if interrupt.accepted
                                             else trial.get("interrupt_refusal") or {}).items()
                           if k in ("ok", "result", "state", "outcome", "status", "detail", "completion", "execution",
@@ -2315,6 +2396,10 @@ def case_verdicts(cid, detail, error, tolerance=0):
                 continue
             if t.get("continued_motion"):
                 fails.append("trial %s continued" % t.get("index"))
+            if kind == "group-stop":
+                open_.extend(bench_group.stop_terminal_problems(t.get("stop_terminal")))
+                if set(t.get("classification") or {}) != set(DRIVES):
+                    open_.append("incomplete group stop classification")
             for address, c in (t.get("classification") or {}).items():
                 if c["class"] == "fail":
                     fails.append("trial %s drive %s: %s" % (t.get("index"), address, c["missing"]))

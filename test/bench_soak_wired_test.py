@@ -1,10 +1,9 @@
 """Offline checks of the wired soak driver (wired bench 20): plan, verdicts,
 per-case restoration, stops and bookkeeping. No port is opened."""
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 from pathlib import Path
-import random
 import sys
 import tempfile
 import types
@@ -15,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import bench_soak_wired as soak  # noqa: E402
 import bench_stress as stress  # noqa: E402
+from soak_cleanup import SoakCleanupTests  # noqa: E402,F401
 
 USED = {"relay1": 0, "relay2": 0}
 
@@ -192,20 +192,24 @@ class LoopTests(unittest.TestCase):
         origins = {a: 0 for a in soak.DRIVES}
         moved = {a: a for a in soak.DRIVES}
         live = types.SimpleNamespace(read_state=lambda a: {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, a]})
-        stop = dict(ok=True, members=[dict(address=a, completion="observed", outcome="observed", execution="acknowledged",
-                                           uncertain=False, state="succeeded") for a in soak.DRIVES])
+        stop = dict(ok=True, state="succeeded", operation_id=10, declaration=4, binding_generation=5,
+                    group_kind="stop", stop_policy="fast", members=[
+                        dict(address=a, operation_id=10+a, admission="admitted", completion="observed",
+                             outcome="observed", execution="acknowledged", uncertain=False, state="succeeded")
+                        for a in soak.DRIVES])
         terminal = dict(members=[dict(address=a, start="started", execution="acknowledged", outcome="cancelled", interrupted_by_stop=True)
                                  for a in soak.DRIVES])
         first = dict(label="first", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
-                     stop=stop, settling=soak.multi.stopped_states(live), stop_problems=[])
+                     stop=stop, stop_id=10, settling=soak.multi.stopped_states(live), stop_problems=[])
         back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)
         order = []
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(soak.multi, "pin_original", side_effect=lambda live, a: order.append(("pin", a))), \
+                mock.patch.object(soak.multi, "pin_original", side_effect=lambda live, a, **kw: order.append(("pin", a))), \
                 mock.patch.object(soak.multi, "finish_profiles", side_effect=lambda live: order.append(("restore", live.group))), \
                 mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
                 mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
             s = self.fixture(folder)
+            s.live.detail["group_declarations"] = [{a: dict(declaration=4, binding_generation=5) for a in soak.DRIVES}]
             self.assertEqual(s.run_group("group_stop_fast", ("absolute", "staged", "fast"))[1], [])
             self.assertEqual(submit.call_count, 2)
             self.assertEqual(order, [("pin", a) for a in soak.DRIVES] + [("restore", False)])
@@ -257,23 +261,6 @@ class LoopTests(unittest.TestCase):
                 self.assertEqual(index[0]["case"], "velocity")
                 self.assertTrue((Path(folder) / index[0]["file"]).exists())
                 self.assertEqual((s.completed, s.ended), (0, "anomaly"))
-
-    def test_velocity_words_are_restored_on_the_same_drive_even_when_the_run_fails(self):
-        with tempfile.TemporaryDirectory() as folder:
-            s = self.fixture(folder)
-            s.random = random.Random(2)
-            s.velocity_plans = {2: {"steps": ["plan 2"]}, 4: {"steps": ["plan 4"]}}
-            restore = mock.Mock(return_value=[{"key": "velocity.window", "restored": True, "uncertain": False}])
-            with mock.patch.object(soak.records, "use_drive"), mock.patch.object(soak.velocity, "qualify_velocity"), \
-                    mock.patch.object(soak.velocity, "velocity_run", side_effect=soak.probe.BenchError("lost")), \
-                    mock.patch.object(soak, "_stop_restore", restore):
-                with self.assertRaises(soak.probe.BenchError):
-                    s.run_velocity("velocity", None)
-            address = s.vlive.address
-            self.assertIn(address, soak.VELOCITY_DRIVES)
-            self.assertEqual(restore.call_args.args[3], s.velocity_plans[address])
-            self.assertEqual(restore.call_args.kwargs["owner"], address)
-            self.assertNotIn("velocity", s.vlive.snapshots)
 
     def test_trim_bounds_host_memory(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -363,6 +350,7 @@ class ScenarioTests(unittest.TestCase):
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, \
                     mock.patch.object(soak, "run_recorded", record), mock.patch.object(soak.records, "check_board"), \
                     mock.patch.object(soak.multi, "baseline_before"), mock.patch.object(soak.starts, "enter_state"), \
+                    mock.patch.object(soak.inputs, "standstill"), \
                     mock.patch.object(soak.records, "check_declarations", return_value={"verdict": "PASS"}), \
                     mock.patch.object(soak.Soak, "loop", finish), mock.patch.object(soak, "finish_soak") as cleanup, \
                     mock.patch.object(soak.records, "check_run", return_value={"integrity": {"verdict": "FAIL"}}), \
@@ -385,9 +373,10 @@ class ScenarioTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(soak, "run_recorded", record), \
                 mock.patch.object(soak.records, "check_board"), mock.patch.object(soak.multi, "baseline_before"), \
+                mock.patch.object(soak.inputs, "standstill"), \
                 mock.patch.object(soak.records, "check_declarations", return_value={"verdict": "PASS"}), \
                 mock.patch.object(soak.starts, "enter_state"), mock.patch.object(soak.Soak, "loop", finish), \
-                mock.patch.object(soak, "_stop_restore"), mock.patch.object(soak, "_finish"), \
+                mock.patch.object(soak.records, "restore", return_value=[]), mock.patch.object(soak, "_finish"), \
                 mock.patch.object(soak.records, "check_run") as check, mock.patch("builtins.print"):
             for expected, integrity, session in ((1, "FAIL", "NOT RUN"), (2, "PASS", "FAIL"), (0, "PASS", "PASS")):
                 check.return_value = {"integrity": {"verdict": integrity}, "session": {"verdict": session}}
@@ -493,7 +482,7 @@ class PtTests(unittest.TestCase):
             s.live.run = mock.Mock()
             with mock.patch.object(soak.pt, "setup_table", side_effect=lambda live, a, mode: order.append("setup")), \
                     mock.patch.object(soak.pt, "run_regression", side_effect=soak.probe.BenchError("lost")), \
-                    mock.patch.object(soak.pt, "case_scope", scope), mock.patch.object(soak, "_stop_restore") as restore, \
+                    mock.patch.object(soak.pt, "case_scope", scope), mock.patch.object(soak.records, "restore") as restore, \
                     mock.patch.object(soak.time, "sleep", side_effect=lambda s_: order.append("wait %.0f" % s_)), \
                     mock.patch.object(soak.multi, "prepared_stops") as stops, mock.patch.object(soak, "_finish"):
                 with self.assertRaises(soak.probe.BenchError):
@@ -568,7 +557,7 @@ class PtTests(unittest.TestCase):
             s.names, s.args.cases = list(soak.CASES), 1000
             share = soak.CASES["pt_trigger"][1] / sum(c[1] for c in soak.CASES.values())
             self.assertEqual(s.relay_planned(), {"relay2": soak.math.ceil(2 * 1000 * share * soak.PT_RELAY_OPS_MAX)})
-            self.assertEqual(s.plan_check(), [])
+            self.assertRegex(s.plan_check()[0], "mixed position layouts")
             s.args.relay_used = {"relay1": 0, "relay2": stress.RELAY_BUDGET}
             self.assertRegex(s.plan_check()[0], "exceed the budget")
 
@@ -660,28 +649,23 @@ class PreparedStopTests(unittest.TestCase):
         for completed, started, restored in ((False, True, False), (False, False, False),
                                             (True, False, False), (True, False, True)):
             live = FakeLive()
-            live.run = types.SimpleNamespace(scenario={"restoration_plan": {"steps": []}})
+            live.run = types.SimpleNamespace(scenario={"restoration_plan": {"steps": [{"key": "io.x0"}]}},
+                                             field=mock.Mock())
             live.console = types.SimpleNamespace(synchronized=True)
             live.detail["cleanup_started"] = started
-            rows = [dict(restored=restored, uncertain=not restored)]
+            rows = [dict(restored=restored, uncertain=not restored, baseline=1, ending=1, reason=None)]
             with self.subTest(completed=completed, started=started, restored=restored), \
-                    mock.patch.object(soak, "_stop_restore", return_value=rows) as restore, \
+                    mock.patch.object(soak.records, "restore", return_value=rows) as restore, \
                     mock.patch.object(soak, "_finish") as finish:
-                soak.finish_soak(live, completed)
+                with self.assertRaises(soak.probe.BenchError) if completed and not restored else nullcontext():
+                    soak.finish_soak(live, completed)
                 self.assertEqual(restore.called, completed)
+                if completed:
+                    self.assertTrue(restore.call_args.args[1]["steps"][0]["verify_only"])
                 self.assertEqual(live.run.hold_selection, not restored)
                 finish.assert_called_once()
                 soak.multi.prepared_stops(live)  # Outer session's exception handler.
-                self.assertEqual(live.events, ["group-clear"] if completed else [] if started else ["group-stop"])
-
-    def test_lost_member_cleanup_is_not_replayed_from_the_outer_soak(self):
-        live = FakeLive()
-        with mock.patch.object(soak, "_stop_restore", side_effect=soak.probe.BenchError("lost")) as restore:
-            with self.assertRaises(soak.probe.BenchError):
-                soak.Soak.restore_member(types.SimpleNamespace(live=live), live, 2, {})
-            soak.multi.prepared_stops(live)
-        restore.assert_called_once()
-        self.assertEqual(live.events, [])
+                self.assertEqual(live.events, [] if completed or started else ["group-stop"])
 
     def test_an_unavailable_drive_is_bound_by_one_read_then_stopped(self):
         """Wired bench 20 b4: a stop to a drive with no checked reply since the last selection is refused."""
