@@ -224,6 +224,24 @@ class StartCase:
             group.check(live)
         live.detail.pop("last_trial", None)
 
+    def check_completion(self, trial):
+        """Compare the terminal expectation with the checked stage before grading travel."""
+        arm = self.case["arms"][-1]
+        session = trial.get("session") or {}
+        results = arm["results"] = session.get("members") or []
+        if (session.get("phase") != "done" or session.get("operation_id") != arm["id"]
+                or [row["address"] for row in results] != list(self.members)):
+            raise probe.BenchError("incomplete or different input session")
+        for staged, row in zip(arm["members"], results):
+            change = (staged["expected_displacement"] if trial["form"] == "relative"
+                      else staged["expected_endpoint"] - staged["baseline_position"])
+            result = row.get("result") or {}
+            if (row.get("stage_operation_id") != staged["stage_operation_id"]
+                    or row.get("staged_words") != staged["staged_words"]
+                    or result.get("completion") != "finite_stopped" or result.get("position_known") is not True
+                    or result.get("expected_known") is not True or result.get("expected_change") != change):
+                raise probe.BenchError("unconfirmed input endpoint on drive %d" % row["address"])
+
     def check_policy_stop(self, trial):
         """Short travel is inconclusive. The arm observer must name each actual unicast."""
         reply = trial["stop_terminal"]
@@ -278,6 +296,7 @@ class StartCase:
                     or final["current"] != pin["words"] or pin["final"]["started_us"] < result["delivered_us"]):
                 raise probe.BenchError("drive 4 profile verification failed")
         pin["verified"] = True
+        group.profile_fields(live, OWNER, pin)
         position._release(live, OWNER)
 
     def cleanup(self):
@@ -304,7 +323,7 @@ class StartCase:
             if self.state["group"]:
                 for address in DRIVES:
                     self.select(address)
-                    group.restore_original(live, address)
+                    group.restore_original(live, address, verify_only="staged" not in pins[address])
             elif pins[OWNER].get("selected_id"):
                 self.restore_selected(pins[OWNER])
             elif case["arms"]:

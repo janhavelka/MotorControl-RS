@@ -613,6 +613,8 @@ class Live:
             if not s or s["alarm"] or s["motion"] & (ALARM | RELEASED) or s["address"] != OWNER:
                 raise probe.BenchError("lost valid drive state during interrupt")
         if s:
+            s.update(binding=reply.get("generation"), serial=(reply.get("host_serial") or {}).get("generation"),
+                     target=reply.get("target"))
             self.samples.append(s)
         return s
 

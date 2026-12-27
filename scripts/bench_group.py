@@ -210,8 +210,8 @@ def prepared_stops(live, *, addressed=None):
             if reply.get("result") == "unavailable" and _refused_before_tx(reply):
                 live.call("read-state", address=address)
                 attempts[address] = addressed("stop", stop_policy="fast", address=address)
-        except Exception as error:  # noqa: BLE001 - recorded, not retried.
-            live.detail.setdefault("prepared_stop_errors", []).append("stop %d: %s" % (address, error))
+        except (Exception, KeyboardInterrupt) as error:  # Preserve first attempts on the other drives.
+            live.detail.setdefault("prepared_stop_errors", []).append("stop %d: %r" % (address, error))
 
 
 def begin_stop(live):
@@ -266,8 +266,8 @@ def addressed_stops(live, addresses, replies, detail):
             reply = live.console.command("stop", stop_policy="fast", address=address, timeout_s=live.timeout)
             replies[address] = reply
             observed[address] = probe.stop_observed(reply)
-        except Exception as error:  # noqa: BLE001 - never repeat this address.
-            detail.setdefault("prepared_stop_errors", []).append("stop %d: %s" % (address, error))
+        except (Exception, KeyboardInterrupt) as error:  # Never repeat this address.
+            detail.setdefault("prepared_stop_errors", []).append("stop %d: %r" % (address, error))
     return observed
 
 
@@ -342,7 +342,18 @@ def pin_setup(live, addresses):
     live.snapshots["original_profiles"] = live.detail["profiles"]
 
 
-def restore_original(live, address, *, selected=False):
+def profile_fields(live, address, pin):
+    """A new source supersedes any earlier restoration of these fields."""
+    for entry in live.run.scenario["write_list"]:
+        if entry["drive"] == address and entry["key"].startswith("profile."):
+            field = dict(entry, read="motion-profile")
+            value = records.field_value(field, pin["words"])
+            verified = pin["verified"]
+            live.run.field(field, baseline=value, ending=value if verified else None, restored=verified,
+                           uncertain=not verified, restoration=pin, reason=None if verified else "profile not verified")
+
+
+def restore_original(live, address, *, selected=False, verify_only=False):
     """One same-drive baseline stage, if needed, then a separate six-word verification."""
     pin = live.detail["profiles"][address]
     if pin.get("attempted"):
@@ -355,6 +366,7 @@ def restore_original(live, address, *, selected=False):
     before = pin["before_restore"] = p["current"]
     expected = pin["words"]
     if (before[0] != expected[0] or p["original"] != before or (selected and before != pin["selected"])
+            or verify_only and before != expected
             or "staged" in pin and before != pin["staged"]):
         raise probe.BenchError("drive %d profile changed before baseline restoration" % address)
     step, = [s for s in live.run.scenario["restoration_plan"]["steps"]
@@ -380,10 +392,6 @@ def restore_original(live, address, *, selected=False):
     if p["current"] != expected:
         raise probe.BenchError("drive %d original profile not restored" % address)
     pin["verified"] = True
-    for entry in live.run.scenario["write_list"]:
-        if entry["drive"] == address and entry["key"].startswith("profile."):
-            field = dict(entry, read="motion-profile")
-            value = records.field_value(field, expected)
-            live.run.field(field, baseline=value, ending=value, restored=True, restoration=pin)
+    profile_fields(live, address, pin)
     live.checked("motion-profile", host_args=("forget",))
     return pin

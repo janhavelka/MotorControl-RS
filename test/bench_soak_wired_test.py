@@ -179,6 +179,7 @@ class LoopTests(unittest.TestCase):
         for first in (refused, incomplete, dict(incomplete, stop_problems=["member 2 moving"])):
             with self.subTest(first=first), tempfile.TemporaryDirectory() as folder, \
                     mock.patch.object(soak.multi, "pin_original"), mock.patch.object(soak.multi, "finish_profiles") as cleanup, \
+                    mock.patch.object(soak.bench_group, "profile_fields"), \
                     mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
                     mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
                 s = self.fixture(folder)
@@ -191,7 +192,10 @@ class LoopTests(unittest.TestCase):
     def test_return_after_observed_interruption(self):
         origins = {a: 0 for a in soak.DRIVES}
         moved = {a: a for a in soak.DRIVES}
-        live = types.SimpleNamespace(read_state=lambda a: {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, a]})
+        ids = iter([*range(15, 21), *range(26, 32)])
+        live = types.SimpleNamespace(read_state=lambda a: dict(address=a, target=a, binding=5, serial=1,
+                                                              operation_id=next(ids), alarm=0, motion=0,
+                                                              speed=0, position_words=[0, a]))
         binding = dict(declaration=4, binding_generation=5, host_serial={"generation": 1})
         stop = dict(binding, ok=True, state="succeeded", operation_id=10,
                     group_kind="stop", stop_policy="fast", members=[
@@ -206,11 +210,13 @@ class LoopTests(unittest.TestCase):
         first = dict(label="first", mode="staged", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
                      stop=stop, stop_id=10, settling=soak.multi.stopped_states(live), stop_problems=[])
         back = dict(label="return", mode="staged", accepted=True, ok=True, start=moved, end=origins,
-                    terminal=dict(binding, operation_id=20,
-                                  members=[dict(m, operation_id=20+m["address"], effective_native=0) for m in terminal["members"]]))
+                    settling=soak.multi.stopped_states(live),
+                    terminal=dict(binding, operation_id=21,
+                                  members=[dict(m, operation_id=21+m["address"], effective_native=0) for m in terminal["members"]]))
         order = []
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(soak.multi, "pin_original", side_effect=lambda live, a, **kw: order.append(("pin", a))), \
+                mock.patch.object(soak.bench_group, "profile_fields"), \
                 mock.patch.object(soak.multi, "finish_profiles", side_effect=lambda live, **kw: order.append(("restore", live.group))), \
                 mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
                 mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:

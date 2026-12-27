@@ -266,11 +266,24 @@ def check_group_stages(live, trial, origins, intents):
         pin = live.detail["profiles"][address]
         pin["staged"] = [*pin["words"][:3], multi.RPM, target >> 16 & 65535, target & 65535]
 
+    # The first plan's rest samples authorize a return. The second precedes cleanup.
+    if trial.get("stop"):
+        last = max(m["operation_id"] for m in trial["stop"]["members"])
+    for address in DRIVES:
+        state = trial["settling"][address]
+        first, previous = state["first"], state["previous"]
+        if (not last < first["operation_id"] <= previous["operation_id"] < state["operation_id"]
+                or any(row["target"] != address or row["binding"] != terminal["binding_generation"]
+                       or row["serial"] != terminal["host_serial"]["generation"]
+                       for row in (first, previous, state))):
+            raise probe.BenchError("stale or unbound group settling samples on drive %d" % address)
+
 
 def check_group_cleanup(live):
     """Require fresh addressed stops on the return plan's binding before any inverse."""
-    terminal = live.detail["group_trials"][-1]["terminal"]
-    last = max(m["operation_id"] for m in terminal["members"])
+    trial = live.detail["group_trials"][-1]
+    terminal = trial["terminal"]
+    last = max(trial["settling"][a]["operation_id"] for a in DRIVES)
     for address in DRIVES:
         reply = live.snapshots["cleanup_stops"][address]
         if (not stop_confirmed(reply, [address]) or reply.get("target") != address
@@ -444,8 +457,14 @@ class Soak:
     def run_start(self, name, cid):
         guard = self.live.start_guard = inputs.StartCase(self.live, cid)
         guard.begin()
+        for address, pin in self.live.detail["profiles"].items():
+            bench_group.profile_fields(self.live, address, pin)
         detail = starts.run_case(self.live, cid)
-        if cid == "A7":
+        if cid in ("A1", "A2", "B1"):
+            for trial in detail["trials"]:
+                if not trial.get("refused"):
+                    guard.check_completion(trial)
+        elif cid == "A7":
             for arm, trial in zip(guard.case["arms"], detail["trials"]):
                 arm["stop_pulse"] = trial.get("stop_pulse")
                 arm["results"] = (trial.get("session") or {}).get("members")
@@ -459,7 +478,8 @@ class Soak:
         if live.current != "BASE" or live.group:
             raise probe.BenchError("group plan requires verified BASE and no active declaration")
         for address in DRIVES:
-            multi.pin_original(live, address, before_layout=True)
+            pin = multi.pin_original(live, address, before_layout=True)
+            bench_group.profile_fields(live, address, pin)
         origins = multi.install_coordinates(live)
         live.group = True
         if form == "relative":
@@ -516,6 +536,9 @@ class Soak:
                 or not pin["serial"] or not pin["operation_id"] or pin["words"] != step["words"]):
             raise probe.BenchError("velocity read differs from baseline or binding")
         self.velocity_drives.add(v.address)
+        for key, value in window_values("velocity", pin["words"]).items():
+            v.run.field(dict(drive=v.address, key=key), baseline=value, ending=None, restored=False,
+                        uncertain=True, reason="velocity window not verified")
         trial = self.live.detail["last_trial"] = v.soak_trial = dict(address=v.address)
         run = detail["run"] = velocity.velocity_run(v, rpm, VELOCITY_MS, cell=(100, 100, velocity.SUBDIVISION))
         terminal = run.get("terminal") or {}
@@ -574,7 +597,8 @@ class Soak:
         if final["words"] != expected or final["operation_id"] <= last_id:
             raise probe.BenchError("velocity restore verification failed")
         for key, value in window_values("velocity", expected).items():
-            v.run.field(dict(drive=v.address, key=key, index=None), baseline=value, ending=value, restored=True)
+            v.run.field(dict(drive=v.address, key=key), baseline=value, ending=value, restored=True,
+                        uncertain=False, reason=None)
         detail["verified"] = True
 
     def run_pt(self, name, _argument):

@@ -156,6 +156,8 @@ class Fixture(ReturnBench):
                         progress_columns=soak.probe.DRIVER_PROGRESS_COLUMNS, pair_words=pair,
                         progress=[[1, register, prior, current, True, True, current, False, 0, "acknowledged"]])
         if name == "stop":
+            if self.fault == "interrupt first stop" and address == 1:
+                raise KeyboardInterrupt
             if self.fault == "lost stop":
                 raise TimeoutError("lost stop")
             reply = super()._command(name, address, host, driver, kwargs)
@@ -167,6 +169,16 @@ class Fixture(ReturnBench):
             return reply
         if name == "read-state" and self.fault == "drift" and self.after_stage:
             self.state[address]["position"][-1] += 1
+        if (name == "read-state" and len(self.plans) == 1 and address == 2
+                and self.fault in ("stale settling", "settling binding", "settling serial")):
+            reply = super()._command(name, address, host, driver, kwargs)
+            if self.fault == "stale settling":
+                reply["operation_id"] = 1
+            if self.fault == "settling binding":
+                reply["generation"] += 1
+            if self.fault == "settling serial":
+                reply["host_serial"]["generation"] += 1
+            return reply
         if name == "read-state" and self.fault == "old state" and any(
                 cmd in ("stop", "group-stop", "velocity") for cmd, _ in self.calls):
             reply = super()._command(name, address, host, driver, kwargs)
@@ -263,6 +275,13 @@ class Fixture(ReturnBench):
                                         expected_change=delta, expected_known=True,
                                         change_observed=True, running_observed=True,
                                         change_start_us=self.now_us, change_end_us=self.now_us + 1)
+            final = self.session["members"][-1]["result"]
+            if self.fault == "different expectation":
+                final.update(expected_change=0, position_change=0)
+            if self.fault == "incomplete":
+                final["completion"] = "not_observed"
+            if self.fault == "unknown position":
+                final["position_known"] = False
             if self.fault == "trigger":
                 raise TimeoutError("lost trigger")
             return dict(ok=True)
@@ -331,6 +350,44 @@ class SoakCleanupTests(unittest.TestCase):
             with self.subTest(terminal=terminal):
                 self.assertTrue(soak.start_problems("group_stop_armed", "B2", dict(trials=[trial], runs=1)))
 
+    def test_completion_must_match_the_armed_displacement(self):
+        for name in ("start_relative", "start_absolute", "start_group"):
+            for fault in ("different expectation", "incomplete", "unknown position"):
+                runner, console = self.fixture(name)
+                console.fault = fault
+                with self.subTest(case=name, fault=fault):
+                    self.assertEqual(runner.loop(), 3)
+                    self.assertEqual(runner.completed, 0)
+                    self.assertEqual(console.settings, console.before)
+                    self.assertEqual(console.inverse, list(soak.DRIVES) if name == "start_group" else [4])
+
+    def test_second_inverse_loss_cannot_reuse_first_case_restoration(self):
+        for name, addresses, prefix in (("velocity", [2], "jog."), ("group_absolute_staged", soak.DRIVES, "profile."),
+                                        ("start_group", soak.DRIVES, "profile."), ("start_relative", [4], "profile.")):
+            runner, console = self.fixture(name)
+            runner.args.cases = 2
+            family = soak.CASES[name][0]
+            run = runner.runners[family]
+
+            def fault_second(*args):
+                if runner.completed:
+                    console.fault = "lost"
+                return run(*args)
+
+            runner.runners[family] = fault_second
+            with self.subTest(case=name), patch.object(runner.random, "choice", side_effect=[2, 600, 2, 600]), \
+                    patch.object(soak.velocity, "settle", return_value={"moving": False}):
+                self.assertEqual(runner.loop(), 3)
+                self.assertEqual(runner.completed, 1)
+                self.assertEqual(console.inverse, [*addresses, addresses[0]])
+                rows = [r for r in runner.live.run.fields.values() if r["key"].startswith(prefix)]
+                self.assertEqual({row["drive"] for row in rows}, set(addresses))
+                for row in rows:
+                    self.assertFalse(row["restored"])
+                    self.assertTrue(row["uncertain"])
+                    self.assertIsNone(row["ending"])
+                    self.assertFalse((row.get("restoration") or {}).get("verified"))
+
     def test_selected_inverse_requires_an_echo_even_with_matching_words(self):
         runner, console = self.fixture()
         console.fail_at = "exception"
@@ -349,6 +406,23 @@ class SoakCleanupTests(unittest.TestCase):
                     self.assertEqual(runner.completed, 0)
                     self.assertFalse(console.inverse)
                     self.assertEqual([cmd for cmd, _ in console.calls].count("arm-trigger"), int(name != "group_absolute_staged"))
+
+    def test_cleanup_stop_cannot_reuse_a_settling_operation(self):
+        runner, console = self.fixture("group_absolute_staged")
+        command = console._command
+
+        def stale(name, address, host, driver, kwargs):
+            reply = command(name, address, host, driver, kwargs)
+            if name == "stop" and address == 1:
+                settled = runner.live.detail["group_trials"][-1]["settling"]
+                reply["operation_id"] = settled[1]["operation_id"]
+            return reply
+
+        console._command = stale
+        self.assertEqual(runner.loop(), 3)
+        self.assertEqual(len(console.plans), 2)
+        self.assertFalse(console.inverse)
+        self.assertTrue(runner.live.run.hold_selection)
 
     def test_group_plan_checks_actual_target_and_profile_before_inverse(self):
         for name in ("group_relative_staged", "group_absolute_sequential", "group_stop_fast"):
@@ -422,6 +496,46 @@ class SoakCleanupTests(unittest.TestCase):
                 self.assertEqual(console.inverse, list(soak.DRIVES))
                 self.assertEqual(console.before, console.settings)
                 self.assertEqual(runner.summary()["counts"], {name: 1})
+
+    def test_return_needs_current_settling_samples_on_every_member(self):
+        for name in ("group_stop_fast", "group_absolute_staged"):
+            for fault in ("stale settling", "settling binding", "settling serial"):
+                runner, console = self.fixture(name)
+                console.fault = fault
+                with self.subTest(case=name, fault=fault), patch.object(soak.multi, "STOP_AFTER_S", 0):
+                    self.assertEqual(runner.loop(), 3)
+                    self.assertEqual(len(console.plans), 1)
+                    self.assertFalse(console.inverse)
+                    self.assertEqual(runner.completed, 0)
+
+    def test_group_abort_before_arm_never_overwrites_unexplained_drift(self):
+        for name in ("start_group", "group_stop_armed"):
+            runner, console = self.fixture(name)
+
+            def refuse(live):
+                console.settings[1]["motion-profile"][-1] += 10
+                raise soak.probe.BenchError("budget before arm")
+
+            with self.subTest(case=name), patch.object(soak.starts, "require_headroom", refuse):
+                self.assertEqual(runner.loop(), 3)
+                self.assertIn("budget before arm", runner.anomalies[0]["error"])
+                self.assertFalse(console.moves or console.inverse)
+                self.assertEqual(console.selected, 1)
+                self.assertTrue(runner.live.run.hold_selection)
+
+    def test_interrupt_during_cleanup_stop_still_stops_other_members_once(self):
+        for name in ("group_absolute_staged", "group_stop_armed"):
+            runner, console = self.fixture(name)
+            console.fault = "interrupt first stop"
+            refused = dict(ok=False, result="unavailable", execution="not_transmitted")
+            with self.subTest(case=name), patch.dict(soak.starts.CASES["B2"], stop_at_s=0), \
+                    patch.object(console, "stop_group", return_value=refused):
+                self.assertEqual(runner.loop(), 3)
+                soak.finish_soak(runner.live, False)
+                self.assertEqual([kw["address"] for cmd, kw in console.calls if cmd == "stop"], list(soak.DRIVES))
+                self.assertFalse(console.inverse)
+                self.assertTrue(runner.live.run.hold_selection)
+                self.assertIn("KeyboardInterrupt", runner.live.detail["prepared_stop_errors"][0])
 
     def test_velocity_verified_on_same_drive_or_held_without_replay(self):
         for fault in (None, "admission", "lost", "wrong serial", "old velocity read"):
