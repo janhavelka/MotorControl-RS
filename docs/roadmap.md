@@ -7,9 +7,12 @@ bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 Use [manifest order](prompts/ess_driver/README.md#assignments) for the
 next batch. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
-maps open software work to later hardware checks.
-Before the corresponding live cases require the function 7 trigger
-checks in 13–14, the nested SAVE quiet period in 18 and the discovery
+maps open software work to later hardware checks. The
+[individual findings](reports/2026-12-27_ess_prompt_review.md#individual-findings)
+identify the existing controls to preserve.
+Before the corresponding live cases require checks for contradictory
+profile reads and function 7 trigger readiness in 13–14, the nested
+SAVE quiet period in 18 and the discovery
 identity checks in 10. Keep L9 plan-only under 05.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.

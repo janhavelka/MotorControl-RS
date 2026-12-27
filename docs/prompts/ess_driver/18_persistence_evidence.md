@@ -25,11 +25,12 @@ storage and restart decisions stay with the consumer.
 The [4 December session](../../reports/2026-12-04_owner_session.md)
 recorded an unsaved JOG marker followed by the stored word after a
 witnessed power cycle. Controller uptime continued. Trace the host
-`witness_plan` after `persistence finish`. That history does not prove
-the app held its lease across the change. Check the
+`witness_plan` after `persistence finish`. It describes a host procedure
+outside the SAVE invocation. Preserve that evidence and the recorded
+refusal of the later marker restore. Check the
 [post-save silence](../../reports/2026-12-05_post_save_silence.md)
 before scheduling any new read or marker.
-Reproduce the [early parent confirms](../../reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
+Reproduce the [early parent confirms and controls](../../reports/2026-12-27_ess_prompt_review.md#18-persistence)
 in `test/persistence_app_test.cpp` before extending the lease.
 
 ## Files and interfaces
@@ -43,17 +44,19 @@ and restart requests. The core already evaluates supplied evidence.
 
 ## Implement
 
-1. Reproduce the gap through the owner. Start with one unchanged,
+1. Reproduce the missing marker and restart path through the owner.
+   For this witness procedure start with one unchanged,
    verified responding endpoint and a known stored JOG baseline.
-   Before SAVE require the pinned RAM words to match that baseline
+   Before SAVE require the three pinned RAM JOG words to match that baseline
    or refuse. An old host log cannot establish the stored value.
    Keep the same commissioning token and invocation. Bind all steps
    to the drive, model, firmware, binding, configuration, host tuple
    and serial generation. Reject ambiguous identity or route changes.
    Preserve nested communication ownership and its confirmation rules.
-2. Keep the existing SAVE admission, two nonvolatile attempts per
-   controller boot and two verification captures per invocation,
-   including failed attempts. Retain the two-second quiet interval
+2. Keep the existing SAVE admission and budget of two invocations per
+   controller boot. Count failed capture attempts against the owner's
+   two VERIFY slots per invocation. Distinguish them from the core's
+   accepted verification count. Retain the two-second quiet interval
    through `writeEvidence.deliveredUs + SAVE_QUIET_US` after possible
    execution. Use the reviewed typed reads and JOG setter within that
    lease. Restrict additional work to the named prerequisites, marker,
@@ -64,10 +67,12 @@ and restart requests. The core already evaluates supplied evidence.
 
    Close the quiet-period gap in the existing commissioning owner.
    The scheduled verification capture already waits. The parent
-   communication session can send `CONFIRM_BEFORE` and
-   `CONFIRM_REQUESTED` immediately after the SAVE reply, or after
-   transport recovery on a lost reply. Guard both routes and any new
-   in-lease traffic. Preserve the lease and the remaining confirmation
+   communication session can send either `CONFIRM_BEFORE` or
+   `CONFIRM_REQUESTED` before VERIFY starts, after the SAVE reply or
+   after transport recovery on a lost reply. Use a fresh fixture for
+   each route. The initial confirmation has used one of two slots.
+   Guard both routes and any new in-lease traffic.
+   Preserve the lease and the remaining confirmation
    allowance on an early refusal. Verify no transmitted bytes before
    the boundary, eligibility at equality and after it when all other
    checks pass, and no new SAVE. Use actual fake UART write times.

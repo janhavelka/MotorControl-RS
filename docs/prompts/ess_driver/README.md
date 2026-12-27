@@ -25,6 +25,8 @@ the table below. The numbers in the runner's list can differ from these IDs.
   Running 18 early keeps its offline checks independent of the bench.
 - The [implementation and evidence map](../../reports/2026-12-27_ess_prompt_review.md)
   records which changes are already in the code and which are assignments.
+  Use the [individual findings for 13–18](../../reports/2026-12-27_ess_prompt_review.md#individual-findings)
+  for corrected inputs, existing controls and limits of each simulation.
 
 ## AgentCore handoff
 

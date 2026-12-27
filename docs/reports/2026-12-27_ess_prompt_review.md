@@ -15,6 +15,9 @@ and report IDs remain unchanged. The new cases below belong to those
 assignments and the existing stages 05, 09–11. The software fixes
 remain pending. All new reproductions used fake devices or host calls.
 
+For the current scope of 13–18 use the [individual findings](#individual-findings)
+rechecked at `becb0e9`. They qualify the earlier simulations below.
+
 ## What to run
 
 In a new selection for `docs/prompts/ess_driver`, use **Choose prompts…**,
@@ -50,7 +53,7 @@ assignments before fixing the behavior.
 
 | Owner | Control and observation | Required check |
 | --- | --- | --- |
-| 16 | [PT group and regression](../../scripts/bench_pt.py) received a valid start and a failed displacement on 4 (+500 vs +200). `run_group` attempted returns on 1, 2 and 4. `run_regression` attempted a return and the next arm. | Gate the return and subsequent arm on the applicable trial verdict for every member. Keep P9/P10/P9s excluded from live execution. Table trials already check `table_trial_problem`. |
+| 16 | [PT group and regression](../../scripts/bench_pt.py) received a valid start and a failed displacement. The original simulation used +500 vs +200 on 4. [Corrected P9 control](#16-pt-returns-and-cleanup) uses +300 as the expected value on 4. `run_group` attempted returns on 1, 2 and 4. `run_regression` attempted a return and the next arm. | Gate the return and subsequent arm on the applicable trial verdict for every member. Keep P9/P10/P9s excluded from live execution. Table trials already check `table_trial_problem`. |
 | 16 | P8 with an arm refusal and retained start attempted a return for each stop policy. A short stopped result with a recorded but unavailable stop reply could pass `stop_verdict`. | Verify the stop terminal and expected interruption independently of the final position. A refused start authorizes no return. |
 | 16 | [Scenario cleanup](../../scripts/bench_scenarios.py) with unconfirmed stop replies and a synchronized console attempted stops on all three, group clear, layout restoration and a second pass of stops. | Exercise `_pt`, `_stop_restore` and `_finish` together. Track every attempt before dispatch. Preserve selection and block duplicate cleanup. |
 | 07 | [PV6](../../scripts/bench_velocity.py) with a failed observation after trigger and an uncertain group stop reached [settle_stopped](../../scripts/bench_input_starts.py). Missing or moving feedback led to a second group stop. Outer cleanup reached unicast stops. With a simulated X0 difference, layout restoration attempted writes on all three. | Retain per-member stop outcomes through exceptions and cleanup. Test with idle, moving and unreadable feedback. Require no automatic replay or inverse on uncertainty. Resolve before live PV6. |
@@ -89,8 +92,9 @@ The recheck at `980fdef` extended the controls in
 - **14, contradictory reads.** The [profile path](../../examples/probe_cli/MotionProfileApp.h#L193-L197)
   checks drift for the selected session. [Member reads](../../examples/probe_cli/GroupApp.h#L162-L178)
   use different storage. Require tests for invalidation on contradictory
-  facts. This is a coverage requirement. Transfer of a valid qualification
-  between drives was never demonstrated.
+  facts. The [later check](#14-group-members) reproduced stale readiness
+  for the same drive. Transfer of a valid qualification between drives
+  was never demonstrated.
 - **05, L1 prerequisite.** The [limits planner](../../scripts/bench_scenarios.py#L609-L625)
   accepted a drive 4 plan with L1 and S4 at mode 1. In a simulated
   [run](../../scripts/bench_limits.py#L592-L612), S4 was reached first.
@@ -256,3 +260,158 @@ three source consumer tests, three installed consumer tests and both
 codec symbol checks. The verification workflow was manually disabled.
 No remote CI, firmware builds or bench runs were performed for this
 preparation.
+
+## Individual findings
+
+Reviewed the six pending assignments against synchronized `main`
+at `becb0e96a49c8fa1ddefec0f6e2e31dbb13eb897` on 27 December.
+The decisions below apply to the active prompts. Earlier run verdicts
+stand. The 60 checks below split compound findings into individual
+decisions. Several checks can point to the same defect. All six
+assignments still have open work. No software fixes were applied.
+
+- **Fix** marks a software failure traced in code or reproduced offline.
+- **Gap** marks a missing capability or missing evidence.
+- **Narrow** limits a claim to the path or observation that supports it.
+- **Correct** replaces a wrong premise.
+- **Control** keeps working behavior as a regression test.
+
+| Assignment | Fix | Gap | Narrow | Correct | Control |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [13 Selected drive](#13-selected-drive) | 4 | 2 | 4 | 0 | 2 |
+| [14 Group members](#14-group-members) | 2 | 1 | 2 | 0 | 1 |
+| [15 Active target pair](#15-active-target-pair) | 0 | 1 | 1 | 0 | 1 |
+| [16 PT returns and cleanup](#16-pt-returns-and-cleanup) | 8 | 0 | 7 | 1 | 1 |
+| [17 Workload cleanup](#17-workload-cleanup) | 8 | 0 | 4 | 0 | 2 |
+| [18 Persistence](#18-persistence) | 2 | 1 | 2 | 0 | 3 |
+| **Total** | **24** | **5** | **20** | **1** | **10** |
+
+The additional cases used temporary copies of native fixtures, fake
+Python consoles and in-memory changes to recorded replies. Admission
+means a request was accepted. An ON is a call to the fake output.
+Neither establishes motor execution.
+
+### 13 Selected drive
+
+| Finding | Decision | Evidence and scope |
+| --- | --- | --- |
+| L1 refusal | **Narrow** | [Drive 4 @130](2026-12-27_offline_followup.md#why-l1-refused) already returned address 4, `unavailable` and ID 0. No move TX. The guard explains the refusal but the reply omitted its cause. [The regression](../../test/motion_profile_app_test.cpp#L489-L532) uses drive 1, reselects it and admits a synthetic control cancelled before TX. |
+| Revocation after restoration | **Control** | [Accepted candidate write bytes](../../examples/probe_cli/ProfileCandidateApp.h#L23-L32) revoke that address even for `0x0021/5`. The start word stayed 30. A matching, unchanged [prior](../../examples/probe_cli/ProfileCandidateApp.h#L117-L131) takes the no-write branch. Keep the guard after possible execution or a lost echo. |
+| Missing reason | **Narrow** | [Selected advanced moves](../../examples/probe_cli/ProbeApp.cpp#L2052-L2096) can return generic unavailability. [Position arming](../../examples/probe_cli/InputStartApp.h#L194) uses `move_readiness`. [Simple moves](../../examples/probe_cli/SimpleMotionApp.h#L354-L362) and the [group diagnostic](../../examples/probe_cli/MotionReadinessApp.h#L272-L294) already distinguish an unusable relation from too low a request. |
+| Supplying evidence | **Gap** | [Typed installation](../../examples/probe_cli/ProbeApp.cpp#L5747-L5767), [console timestamping](../../examples/probe_cli/QualificationApp.h#L144-L157) and [V1 restore input](../../scripts/bench_records.py#L2056-L2099) exist. L1 lacks the reusable host input. The [nine clients](2026-12-27_offline_followup.md#start-speed) no longer fabricate minima. |
+| Keeping originals | **Narrow** | [Drive 4](../../scripts/bench_limits.py#L138-L154) delegates to [the stop-input helper](../../scripts/bench_stop_inputs.py#L442-L454). Both helpers can forget on error. V1 checks equality with the original and conditionally forgets. Preserve [L1's existing pin](../../scripts/bench_scenarios.py#L3015-L3025) across refreshes. The refusal did not lose the recorded original. |
+| Raw 30 | **Gap** | [08](2026-12-27_ess_08.md#ordinary-position-start-speed) leaves conversion and activation open. Function manual V1.0 p. 70 pairs 30 with 60 r/min. Neither that annotation nor p. 77's shared PT/PV settings qualify a minimum. 47 is synthetic. |
+| Serial speed and age | **Control** | With 30/47 and 500 ms maximum age, simple, advanced and simulated cached prerequisites refused 46 and admitted 47 and 60 on both frontends. Scale and origin preserved the timestamp. Expiry before dispatch gave zero writes. Expiry after setup gave no start. Keep [the existing cap](../../examples/probe_cli/ProbeApp.cpp#L2087-L2096) and [failed replacement guard](../../test/position_start_speed_app_test.cpp#L315-L321). |
+| Reselection | **Narrow** | [Selecting away and back](../../examples/probe_cli/ProbeApp.cpp#L4728-L4730) keeps a revoked address guarded. Installing 10/47 on a previously unrevoked 1, then selecting 2 and 1, dropped the witness and restored startup 10. Enforce an evidence-requiring caller's policy across bindings. |
+| Cancellation during candidate prior | **Fix** | In [the candidate fixture](../../test/motion_profile_app_test.cpp) install 10/47, schedule a prior with 61 and cancel before processing it. [Cancellation wins before drift handling](../../examples/probe_cli/ProfileCandidateApp.h#L117-L127). After one checked FC03 and zero FC10 the owner still admitted a 60 rpm move. Cancelling after prior processing revoked correctly. A matching prior or cancellation before any TX preserved the witness. Keep the [single-setting control](../../test/position_start_speed_app_test.cpp#L492-L518). |
+| Separate settings read | **Fix** | Install 30/47, then return 61 through [`settings`](../../examples/probe_cli/SimpleMotionApp.h#L150-L151) with matching configuration. [Only the main snapshot checks drift](../../examples/probe_cli/MotionProfileApp.h#L193-L197). The owner still admitted a 60 rpm move. The test cancelled it before TX. |
+| Function 7 drift | **Fix** | In [the selected fixture](../../test/input_start_app_test.cpp#L2127-L2161) arm at 60 on 1. Changing only 10 to 61 at `0x0020` still gave one ON under startup policy and with 10/47 installed. Unchanged gave one ON. Changing only `0x0025` gave zero. [The five-word read](../../examples/probe_cli/InputStartApp.h#L1536-L1570) starts at `0x0021`. |
+| Function 7 expiry | **Fix** | Set [observation age](../../examples/probe_cli/ProbeApp.h#L698-L710) to 500 ms. Supply 10/47 qualified 430 ms earlier, arm X3 relative 1000 at 60 and trigger immediately. The relation aged from 447,823 µs at trigger entry to 533,419 µs at ON. The profile was only 247,564 µs old. A 300 ms initial age gave ON at 403,419 µs. Both frontends also pulsed when already expired at trigger. Default zero disables timed expiry. |
+
+### 14 Group members
+
+| Finding | Decision | Evidence and scope |
+| --- | --- | --- |
+| Equal profiles, one restricted member | **Control** | [Group show @48](2026-12-27_offline_followup.md#why-l1-refused) showed the same six words on 1, 2 and 4. Only 4 required evidence. Simulating those flags gave `start_speed_relation` before any write. [The group test](../../test/group_app_test.cpp#L2241-L2253) also checks a different refusal and clears the reason after admission. |
+| Supplying member evidence | **Gap** | [Member facts](../../examples/probe_cli/GroupApp.h#L12-L17) use an empty relation. [Declaration](../../examples/probe_cli/GroupApp.h#L589-L597) copies the address guard. No installed member qualification exists to renew, expire or transfer. Test those cases when adding the route. |
+| Contradictory checked reads | **Fix** | With selected 1 qualified at 10/47, [group declaration](../../examples/probe_cli/GroupApp.h#L162-L178) read 61 on 1. The owner still admitted a selected move at 60 rpm. In reverse, declare at 10 then read 61 on selected 1. The owner still admitted a group move against startup 10. Both are stale facts on one drive. No cross-drive transfer was observed. |
+| Function 7 on a later member | **Fix** | In the [two-member fixture](../../test/input_start_app_test.cpp#L1081-L1096) changing only drive 2's `0x0020` from 10 to 61 gave one ON. Unchanged gave one. Changing its target gave zero and named 2. Member reads were `0050/1`, `0021/5`, `0040/5`, `0006/7`. Keep state last. This case used startup policy. |
+| K1 preflight | **Narrow** | [K1](../../scripts/bench_soak_wired.py#L109-L127) checks the flags on a temporary declaration, then clears it. It [refuses and suggests a restart](../../scripts/bench_soak_wired.py#L774-L781). No automatic reset occurs. Check each declaration used for motion and replace the advice once requalification exists. |
+| Deferred cleanup | **Narrow** | `--leave-profile` can omit profile steps for [group stop-input](../../scripts/bench_scenarios.py#L2624-L2636) and [non-interrupt input-start](../../scripts/bench_scenarios.py#L3572-L3579) plans. [Limits](../../scripts/bench_scenarios.py#L604-L618) and [interrupts](../../scripts/bench_scenarios.py#L744-L749) reject it. Preserve those refusals. |
+
+### 15 Active target pair
+
+| Finding | Decision | Evidence and scope |
+| --- | --- | --- |
+| Pair write support | **Control** | [Codec vectors](../../test/codec_test.cpp#L25-L26) cover the FC10 pair and echo. [Selective move setup](../../src/profiles/ess_rs/Position.cpp#L441-L454) already chooses offset 3, count 2 when only the target differs. [Tests](../../test/position_command_test.cpp#L175-L196) distinguish uncertain setup from ACK followed by start. |
+| Existing inverse evidence | **Narrow** | [The two-word tests](../../test/paired_values_app_test.cpp#L259-L284) cover soft limit `0037` and PT `0060`. [The active target test](../../test/motion_profile_app_test.cpp#L557-L596) changes only the target through `0021/5`. These successes stand. |
+| Isolated update and inverse | **Gap** | [The no-start stage](../../examples/probe_cli/PositionStageApp.h#L3-L29) always uses five words. [02](2026-12-20_ess_02.md) needs `0024/2` both ways and an exact two-word readback after each write. No failed hardware inverse or FC10 atomicity was demonstrated. Keep the [software range and order-0 restriction](../ess_pair_writes.md#qualification-and-further-experiments). |
+
+### 16 PT returns and cleanup
+
+The [planner](../../scripts/bench_scenarios.py#L671-L677) already
+excludes live P9, P10, P9s and multi-drive PT loops. These tests
+call the helpers directly. A call to `return_to` can still fail at
+selection, readiness or admission before a move reaches a drive.
+
+| Finding | Decision | Evidence and scope |
+| --- | --- | --- |
+| Initial and refreshed snapshots | **Fix** | [`_pt`](../../scripts/bench_scenarios.py#L3178-L3200) reads I/O, state and config but compares only I/O to baseline. [`_motion_ready`](../../scripts/bench_pt.py#L724-L738) requests forget before a new profile read. An accepted forget loses the original restore source. No proof of a historical drive left changed follows. |
+| Table checks | **Control** | [Setup](../../scripts/bench_pt.py#L782-L810) checks all 16 records, [arming](../../scripts/bench_pt.py#L606-L625) rechecks the selected record and bounds endpoints, and [`run_table`](../../scripts/bench_pt.py#L853-L868) raises on a failed verdict before returning. Keep these checks. |
+| P11 returns | **Narrow** | In `2026-12-10_wb21_p11/pt.json`, targets 1962–1969 had reads 1963–1970. All eight terminals succeeded. [`return_to`](../../scripts/bench_pt.py#L708-L721) records position but checks only acceptance and terminal success. The +1 is a feedback difference. Its physical cause is unknown. |
+| P9 expected displacement | **Correct** | [Slot 1](../../scripts/bench_pt.py#L118-L120) expects +400, +200, +300 on 1, 2, 4. The earlier +200 on 4 was a synthetic input. P9s changes drive 2 to −400 and keeps +300 on 4. |
+| P9 and P9s failed member | **Fix** | With valid starts and +500 on 4 against +300, [`run_group`](../../scripts/bench_pt.py#L976-L994) recorded member failure yet called all three returns in both cases. It already rejects continued motion and skips returns after refusal. |
+| G1 failed run | **Fix** | A failed first run with a known start and no refusal reached both the return and the [short-hold arm](../../scripts/bench_pt.py#L1011-L1026) when the mocked return succeeded. Check the first verdict before either action. |
+| P8 refused arm | **Fix** | [The start is recorded before arming](../../scripts/bench_pt.py#L625-L633). On an arm refusal that retained it, [the policy loop](../../scripts/bench_pt.py#L1077-L1087) called a return for both normal and fast stops. |
+| P8 and P10 stop evidence | **Narrow** | [`stop_verdict`](../../scripts/bench_pt.py#L921-L940) passed short stopped samples with an unavailable reply. That combination alone is a grader test. [The parser](../../scripts/bench_probe.py#L3000-L3002) requires a stop ID and a stopped sample. Changing an admitted stop terminal to failure also passed. Check [each actual stop outcome](../../examples/probe_cli/InputStartApp.h#L1068-L1092) before credit or return. Grade P10 against the expected interruption. |
+| P5 held trigger | **Fix** | [`run_held`](../../scripts/bench_pt.py#L885-L896) reached a return and [the grader](../../scripts/bench_pt.py#L1340-L1344) passed both `transport_error` and `no_start` with a known start, no refusal and successful mocked return. Continued motion followed by settlement did not prevent that pass. |
+| B1 dead-man lapse | **Fix** | A sparse fault gave FAIL but [still reached a return](../../scripts/bench_pt.py#L812-L828). Separately, retain the lapse, stop input, RUNNING and short `finite_stopped` evidence from `2026-12-10_wb21_b1d1`. Change the final result to failed with `transport_error`. [The grader](../../scripts/bench_pt.py#L155-L179) alone still passed. Adding continued motion made it fail. No historical trial was regraded. |
+| W0b and W0c | **Fix** | [Both signed cases](../../scripts/bench_pt.py#L831-L850) called a return after a returned `transport_error` despite FAIL, with and without continued motion in the injected trial. [The existing W0c skip](../../scripts/bench_pt.py#L1108-L1117) after a failed W0b is separate. |
+| Fault result versus exception | **Narrow** | The above returns require the trial and cleanup to return normally. In P5 a raised inspection error or failed settlement stopped the path before a return. A return exception left no appended trial and graded NOT RUN. Preserve the initial failure. |
+| W0b guard stop | **Narrow** | Timeout inside [the guard](../../scripts/bench_pt.py#L673-L704) left `guard_stop` unset. The exception handler called the stop again. With the actual [console](../../scripts/bench_probe.py#L5065-L5071) and a silent fake stream, synchronization was lost and only one console line was written. |
+| P8 timed stop | **Narrow** | [The hook](../../scripts/bench_pt.py#L899-L918) records the stop after another view. Both timeout and a synchronized post-stop view exception produced two host calls. The silent-stream control wrote one line. Neither test establishes two drive executions. |
+| Outer cleanup | **Fix** | [`_pt`](../../scripts/bench_scenarios.py#L3214-L3223) ignored a synchronized negative first stop reply. Stops on 1, 2, 4 and group clear preceded layout handling, then [`_stop_restore`](../../scripts/bench_scenarios.py#L2717-L2735) attempted stops on all three again. The second pass already checks its replies. |
+| Layout writes | **Narrow** | With X0 at baseline 1, [layout restoration](../../scripts/bench_pt.py#L475-L489) issued zero setting writes. With X0 at 12 it requested one write back to 1 despite the earlier unconfirmed stop. Repeated helper entry alone cannot establish duplicate writes. |
+| Selection after failure | **Narrow** | Starting on 2 and aborting on 1, [`_finish`](../../scripts/bench_scenarios.py#L1101-L1122) could reselect 2 after a successful second pass or a synchronized interruption on the first stop. All six negative replies held selection. Lost framing prevented ending reads and reselection. |
+
+### 17 Workload cleanup
+
+The [14 K1 cases](../../scripts/bench_soak_wired.py#L90-L103) have
+different cleanup paths. The two K2 comparison mixes use `--skip home`.
+Q13 bypasses the K2 loop. The counts below are simulated host results.
+
+| Finding | Decision | Evidence and scope |
+| --- | --- | --- |
+| K1 serial groups and R1 | **Control** | [Serial plans](../../scripts/bench_soak_wired.py#L361-L390) pin originals and call `finish_profiles`. [Wired 19 R1](2026-12-27_offline_followup.md#multiple-drives) checks its later snapshot separately. The older evidence gap does not establish a final changed profile. |
+| K1 A1, A2 and A7 | **Fix** | With fake arm results and idle baseline I/O, each case earned credit with a changed synthetic target on 4. [Mode and I/O transitions](../../scripts/bench_input_starts.py#L629-L718) already exist. [`restore_case`](../../scripts/bench_soak_wired.py#L461-L473) misses the staged profile before [counting](../../scripts/bench_soak_wired.py#L537-L557). |
+| K1 B1 and B2 | **Fix** | The same control earned credit with changed targets on all three members. [End-of-segment cleanup](../../scripts/bench_soak_wired.py#L622-L635) runs separately. The simulation establishes premature credit only. |
+| B2 stop grading | **Fix** | With prior motion and short stopped displacement on each member, [both policy hooks](../../scripts/bench_input_starts.py#L1493-L1527) could report unavailable and no member results yet the case counted. [Classification](../../scripts/bench_input_starts.py#L455-L482) omits terminal validation. This is a host grading test. |
+| K1 I1, velocity and PT | **Narrow** | [Interrupt restoration](../../scripts/bench_input_starts.py#L1654-L1736) and [velocity and PT cleanup](../../scripts/bench_soak_wired.py#L403-L447) have distinct routes. Keep their tests and check aborts. K1 PT uses the G1 helper from 16. The five start-case reproductions do not cover I1. |
+| K2 position moves | **Control** | [Profile settlement](../../scripts/bench_stress.py#L674-L702) already precedes [case credit](../../scripts/bench_stress.py#L1536-L1546). [Selection](../../scripts/bench_stress.py#L721-L732) rechecks the saved profile. Preserve the successful and aborted case tests. |
+| Home preparation | **Narrow** | [Initial selection](../../scripts/bench_stress.py#L1505-L1515) with `--only home`, addresses 1,2,4 and auxiliary 0 requested auxiliary 7 on 4, 2, 1 before the first draw. [`--skip home`](../../scripts/bench_stress.py#L1191-L1216) and saturation already bypass that setup. |
+| Home restoration | **Fix** | One simulated interrupted home counted and exited 0 without a home or auxiliary inverse. [`case_home`](../../scripts/bench_stress.py#L1141-L1173) does not pin the source for cleanup. [Firmware slot 0](../../examples/probe_cli/ParameterWriteApp.h#L19-L41) already protects the first six-word read on the binding and serial generation. Auxiliary is separate. |
+| Subdivision | **Fix** | [Single-drive admission](../../scripts/bench_stress.py#L1637-L1639), [readback and ceiling checks](../../scripts/bench_stress.py#L832-L846) exist. Starting at 1000, changing to 1600 and requesting 2000 restored 2000. Zero skipped restoration. Both exited 0. Interrupting before the loop also bypassed [clean-exit restoration](../../scripts/bench_stress.py#L1585-L1589). |
+| Reset interlock | **Narrow** | [All three drives are checked](../../scripts/bench_stress.py#L960-L984). Unlike [selected reads](../../scripts/bench_stress.py#L539-L568), addressed config and state reads accepted a synthetic reply for 4 carrying 1's address and target with a matching command ID. The interlock returned successfully. No reset was attempted. |
+| Q13 idle loss | **Fix** | Using [ScriptedConsole](../../test/bench_stress_test.py#L187-L238) and three lines per phase, one unanswered idle line with zero discard delta or unavailable counters still reached [`start_move(20000, 60)`](../../scripts/bench_stress.py#L1403-L1424). With unknown counters the unanswered IDs were also omitted. |
+| Q13 stop loss | **Fix** | A missing embedded stop reply and terminal gave [exit 0](../../scripts/bench_stress.py#L1652-L1663) at rest. With RUNNING set, [the moving phase](../../scripts/bench_stress.py#L1425-L1442) requested another fast stop and also exited 0. An accepted reply without a terminal could likewise pass. |
+| Q13 write exception | **Narrow** | An exception during [the embedded write](../../scripts/bench_stress.py#L1382-L1401) reached [outer safety cleanup](../../scripts/bench_stress.py#L1444-L1458) without a recorded pending stop. A second host request followed. Delivery of the first is unknown. Keep independent emergency stop capability. |
+| Q13 clean control | **Fix** | With all replies and one stop, [`prepare`](../../scripts/bench_stress.py#L774-L782) set `profile_due`. Saturation returned success without calling `finish_profile`. This is missing verification even when no word changed. |
+
+### 18 Persistence
+
+| Finding | Decision | Evidence and scope |
+| --- | --- | --- |
+| Field verification | **Control** | [The core](../../src/profiles/ess_rs/Persistence.cpp#L191-L223) already checks restart facts and computes masks. [The test](../../test/persistence_test.cpp#L181-L195) goes from live matches `0x7FFF`, verified zero, to verified `0x7FFE` after supplied restart evidence with one difference. [Console output](../../examples/probe_cli/ProbeConsole.cpp#L1188-L1206) and [parser checks](../../scripts/bench_probe.py#L2389-L2420) exist. |
+| Restart observation | **Gap** | [The owner](../../examples/probe_cli/PersistenceApp.h#L163-L170) clears restart fields before verification. [The console](../../examples/probe_cli/ProbeConsole.cpp#L1980-L1983) deliberately refuses marker and restart. Missing integration is confined to the in-lease procedure. |
+| Historical marker | **Narrow** | [The host plan](../../scripts/bench_persistence.py#L199-L225) starts the marker after finish. [4 December](2026-12-04_owner_session.md) records the owner power cycles, continued controller uptime, 7 reverting to 120 and verified mask zero. A restore after a watch timeout was refused. Do not assume the proposed inverse succeeded. |
+| Quiet period | **Control** | Function manual V1.0 p. 26 describes SAVE at standstill. The two seconds come from [the profile](../../include/MotorControlRS/profiles/ess_rs/Persistence.h#L110-L122) and [measurements](2026-12-05_post_save_silence.md). Standalone SAVE keeps its lease. [Scheduled capture](../../examples/probe_cli/PersistenceApp.h#L86-L100) already waits. |
+| Parent confirms after ACK | **Fix** | Repeated [the nested case](#nested-save-quiet-period) with both fake adapters. In separate invocations [CONFIRM_BEFORE and CONFIRM_REQUESTED](../../examples/probe_cli/CommunicationApp.h#L211-L223) each sent FC03 at +2,845 µs from result delivery, consuming the remaining confirmation. |
+| Parent confirms after loss | **Fix** | With the SAVE reply withheld and explicit host recovery, each route separately sent FC03 at +505,190 µs. For both loss and ACK, starting VERIFY first made both parent requests busy with no early TX or consumed confirmation. These timings describe the fake UART only. |
+| Budgets and finish | **Narrow** | [The owner](../../examples/probe_cli/PersistenceApp.h#L268-L306) counts invocations and VERIFY attempts. The core counts accepted verifications. [Recovery already invalidates finish](../../test/persistence_app_test.cpp#L316-L323). Preventing stale finish after a marker is a requirement for the new route. No such marker is admitted today. |
+| Factory restore and parity | **Control** | Keep [factory refusal](../../test/persistence_app_test.cpp#L275-L287). [CTest](../../CMakeLists.txt#L135-L144) registers the paired-value and persistence application fixtures for Arduino. [The IDF list](../../CMakeLists.txt#L202-L214) omits both. Temporary checks do not close permanent coverage. |
+
+### Checks for this review
+
+- Built the relevant native fixtures with GCC 15.1 and Ninja in
+  `C:/esp/build/mcrs-27b/adjudicate-13-18`. All 45 selected CTests
+  passed, including `bench_probe` with compiled fixtures, driver and
+  input-start console parity, both motion frontends, PT, wired soak,
+  stress, persistence and communication. The additional counterexamples
+  above are outside those passing tests.
+- The prompt checker, its 11 tests, repository checks and whitespace
+  checks passed. Verified local link targets and anchors in the six
+  prompts and this report, plus the new links in the index, roadmap
+  and backlog. Checked each table total against its individual rows.
+- Checked the local function and hardware PDF hashes against
+  [sources.json](../reference/sources.json). Function manual V1.0
+  pp. 8, 16, 26, 30, 70 and 77 distinguish parameter writes, start,
+  SAVE and shared segment settings. Hardware manual V1.0 pp. 11–12
+  covers addressing and revision history. No separate amendment
+  appears in the inventory.
+- Inspected FieldCore-node `5c824ef2` read-only. In
+  `src/devices/rs485_motor/Rs485MotorModule.cpp` lines 41–43, 150–191
+  and 534–575, the consumer owns the axis, finite move age, requests
+  and retained effects. Its stopped flag uses RUNNING. Keep repeated
+  positions and zero speed in the fixture.
+- No production change, port access, firmware build, remote CI,
+  qualification credit or change to the six Pending states.

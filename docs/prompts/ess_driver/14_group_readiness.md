@@ -23,6 +23,9 @@ showed identical six-word profiles on 1, 2 and 4. Only 4 required a
 relation. Reproduce this state offline. Verify what the per-address
 revocation bits survive and what a new group declaration discards.
 Separate candidate writes, unchanged candidates and contradictory reads.
+The [group checks](../../reports/2026-12-27_ess_prompt_review.md#14-group-members)
+already refuse a revoked member before writes. The missing capability
+is requalification on the current declaration.
 
 ## Files and interfaces
 
@@ -48,10 +51,13 @@ through `bench_probe.py`, `bench_multi.py`, `bench_input_starts.py` and
    Preserve the address's underlying revocation across group replacement.
    A selected-axis install cannot satisfy a member or vice versa.
    Trace `serviceMotionProfile` in `MotionProfileApp.h`. Its drift
-   check currently runs only for the selected profile. Test inconsistent
-   checked reads of the same drive through both paths. Invalidate a
-   contradicted witness without revoking unrelated members or copying
-   qualifications between bindings.
+   check currently runs only for the selected profile. Install synthetic
+   10/47 on selected drive 1, then read 61 for that drive during group
+   declaration. The selected check still accepts the cached 10/47.
+   Reverse the read order under startup policy and repeat with a
+   member install once available. Invalidate contradicted readiness
+   without revoking unrelated members or copying qualifications
+   between bindings.
 3. Apply the same rule to staged and sequential moves, individual
    member intents, saved plans and shared function 7 position arms.
    Check every member before the first write. Bound use by the oldest
@@ -65,8 +71,11 @@ through `bench_probe.py`, `bench_multi.py`, `bench_input_starts.py` and
    A temporary `group set` followed by `group clear` cannot qualify
    the next group. Check each renewed declaration after returns.
    Preserve per-drive original snapshots and independent stop evidence.
-   Replace the controller restart advice and test that live stop-input
-   and input-start series cannot use `--leave-profile` to skip cleanup.
+   Replace the K1 restart advice in `bench_soak_wired.py`. Preserve its
+   refusal before changes. In `bench_scenarios.py` cover the remaining
+   `--leave-profile` paths for group stop-input and non-interrupt
+   input-start series. Limits and interrupts already reject this option.
+   Prevent live use from skipping cleanup.
    Require a verified inverse when changed, then requalify as needed
    or exclude the case before changing anything. Update the scenario
    guide. Preserve old records. No reset, automatic retry or broadcast.

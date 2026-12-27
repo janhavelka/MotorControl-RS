@@ -25,6 +25,11 @@ move setup can use `0x0024/2` and then advance to a start. The
 [inverse tests](../../reports/2026-12-27_offline_followup.md#pair-restoration)
 exercise other pairs and a target change through `0x0021/5`. Trace
 both claims. Neither establishes an isolated active-pair inverse.
+Keep the [existing controls](../../reports/2026-12-27_ess_prompt_review.md#15-active-target-pair).
+`codec_test.cpp` already checks the pair frame and echo.
+`position_command_test.cpp` covers uncertain setup and the transition
+to start after acknowledgement. The missing step is an ordinary
+parameter-only update with exact readback and an explicit inverse.
 
 ## Files and interfaces
 
@@ -89,8 +94,9 @@ Distinguish zero accepted bytes from possible execution. Prove no replay.
 
 ## Verify and exit
 
-**Checks.** Run position, paired-value, profile, interrupt, console,
-Python client and owner tests. The paired-values fixture covers Arduino.
+**Checks.** Run codec, position, position command, paired-value, profile,
+interrupt, console, Python client and owner tests. The paired-values
+fixture covers Arduino.
 Add the pair checks to both `motion_profile_app` variants or register
 an equivalent IDF case. Use CTest `bench_probe` with the compiled
 fixtures. Apply COMMON package checks to any new public procedure

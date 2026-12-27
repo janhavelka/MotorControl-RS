@@ -21,8 +21,9 @@ fixture even when RUNNING is clear.
 
 ### Primary evidence to recheck
 
-Repeat the [USB stop and PT reproductions](../../reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
+Repeat the [workload checks](../../reports/2026-12-27_ess_prompt_review.md#17-workload-cleanup)
 with the current code. Use 16's corrected PT path for K1.
+USB saturation is wired 18 Q13. Keep it separate from wired 20 K2.
 
 Verify the [multi-drive fixes](../../reports/2026-12-27_offline_followup.md#multiple-drives)
 and [stress changes](../../reports/2026-12-27_offline_followup.md#stress-selection-and-resets)
@@ -54,25 +55,32 @@ reply parsers in `bench_probe.py`.
    evidence and stop budget before changing anything.
 2. K1 input starts and interruptions. Trace A1, A2, A7, B1, B2 and I1
    through their actual changes. Verify each profile, mode and I/O layout.
-   The I/O and stopped-state checks in `restore_case` cannot alone verify
-   staged profile words. Reuse existing protections for interrupt,
-   velocity, serial group and PT cases. Require verified restoration
+   Keep the mode and I/O checks in `enter_state`. The I/O and stopped
+   checks in `restore_case` alone miss the staged profile before case
+   credit. For B2 also test short travel with the group stop unavailable
+   or a member terminal missing. Require per-member stop evidence.
+   Reuse existing protections for interrupt, velocity, serial group
+   and PT cases. Require verified restoration
    on each affected member before losing its source, switching away
    or crediting the case. Verify group readiness again after staging.
-   Remove any guidance to reset the controller to regain readiness.
+   Verify 14's replacement for the K1 restart advice.
    Refuse an unsupported mix before writes. Do not silently drop cases.
-3. Stress homing. Selection can prepare auxiliary 7 before a home is
-   drawn. Pin the first checked home parameters and auxiliary word
-   before any change. Account for all six words at `0x0031/6` and the
-   separate auxiliary setting. Restore known changes through the proper
-   routes and verify both independently. Cover interrupted homes,
-   repeated selections, an evicted later read and reset boundaries.
-   A mix excluding home must leave those fields alone.
+3. Stress homing. In a home-enabled mix, initial selection can prepare
+   auxiliary 7 on all drives before a home is drawn. The firmware already
+   retains the first six-word read on the binding and serial generation.
+   Before any change pin its ID, all six words at `0x0031/6` and the
+   separate auxiliary word in the host. Restore known changes through
+   their own routes and verify both independently. Cover interrupted
+   homes, repeated selections, an evicted later read and reset boundaries.
+   Check that `--skip home` leaves all seven words unchanged in both
+   comparison mixes.
 4. Subdivision. Preserve the single-drive restriction. Bind the original
    value to a checked configuration read. Validate requested restoration
-   against it before TX. Verify clean exit and safe abort handling,
-   including interruption before the loop starts. Check readback and
-   recomputed motion bounds. Preserve the three-drive reset interlock.
+   against it before TX. Test a mismatched `--restore`, zero and an
+   interruption after the change but before the first case. Keep the
+   setter's readback and speed ceiling checks. Preserve the three-drive
+   reset interlock. Test addressed configuration and state replies with
+   a matching command ID but another drive's address and target.
    No reset, selection or recovery move may discard an unresolved change.
 5. USB saturation. Test the separate idle and moving phases through
    `main`. In `Run.saturate`, one unanswered idle request with no
@@ -88,8 +96,9 @@ reply parsers in `bench_probe.py`.
    status. Inspect the stop embedded in `flood`. Track its attempt
    before the first possible stop byte. Simulate a lost reply and a
    later RUNNING sample. Neither `saturate` nor `safety_stop` may
-   silently duplicate that stop. Require a nonzero exit on unverified
-   cleanup. Keep saturation separate from K2.
+   silently duplicate that stop. Count host requests separately from
+   drive traffic. Even the clean control must settle the profile that
+   `prepare` marked due. Require a nonzero exit on unverified cleanup.
 6. On every exit stop unexpected motion immediately, record attempts
    before dispatch and reconcile each affected member. Prevent duplicate
    stops or inverses from nested handlers. Keep the independent emergency

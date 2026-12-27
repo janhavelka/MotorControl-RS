@@ -6,11 +6,12 @@ L1 still needs independent start-speed evidence.
 
 The [implementation handoff](reports/2026-12-27_ess_prompt_review.md)
 assigns the remaining gaps. Stages 13–18 are pending software work.
-The [offline cleanup cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
-expose premature PT returns and repeated stop attempts in the PT, PV6
-and USB saturation paths. Keep the affected live trials excluded until
-their owners verify the corrections.
-The same review reproduced three more gaps. [Function 7](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
+The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
+separates premature PT returns, repeated host stop calls and actual
+console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
+under 07. Keep the affected live trials excluded until their owners
+verify the corrections.
+The preparation review also reproduced three gaps. [Function 7](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
 can pulse after the start word changes. [Nested SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
 can admit early parent reads. [D2/D3](reports/2026-12-27_ess_prompt_review.md#discovery-identity)
 can credit contradictory identities. Stages 13–14, 18 and 10 own these
@@ -482,8 +483,10 @@ Neither method establishes shaft-to-shaft timing.
   endurance work. A reset or change of selection can lose snapshots.
   K1 serial group cases and K2 position cases have
   [offline checks](reports/2026-12-27_offline_followup.md#stress-selection-and-resets).
-  Check K1 input starts and K2 home, auxiliary, subdivision on abort
-  and saturation separately before admitting those workloads.
+  [17](reports/2026-12-27_ess_prompt_review.md#17-workload-cleanup)
+  covers K1 input-start credit and B2 stop evidence, K2 addressed reset
+  checks, home-enabled stress, subdivision and the separate wired 18
+  Q13 saturation test. Both K2 comparison mixes exclude home.
 
 ## Coverage by release image
 
