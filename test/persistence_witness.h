@@ -90,7 +90,7 @@ void writeMarker() {
     assert(command(Kind::FINISH) != Probe::Action::OK);
     step(1000);
 }
-void witnessSuccess(bool cycle, bool unknown) {
+void witnessSuccess(bool cycle, bool unknown, bool emit = false) {
     saveWitness(unknown);
     const auto lease = app->commissioningLease;
     const auto outcome = app->persistence.outcome;
@@ -129,6 +129,7 @@ void witnessSuccess(bool cycle, bool unknown) {
     assert(Serial.output.find("\"matching_fields\":32766") != std::string::npos);
     assert(Serial.output.find(cycle ? "\"verified_fields\":32766" : "\"verified_fields\":0") != std::string::npos);
     assert(Serial.output.find(cycle ? "\"phase\":\"restarted\"" : "\"phase\":\"restored\"") != std::string::npos);
+    if (emit) std::printf("%s", Serial.output.c_str());
     assert(command(Kind::VERIFY) == Probe::Action::INVALID);
     assert(command(Kind::FINISH) == Probe::Action::OK && !inspect().owned);
     assert(witnessCommand(fact) != Probe::Action::OK);
@@ -292,6 +293,33 @@ void noRestartCredit() {
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
 
+void partialVerification() {
+    enum class Change { NONE, IDENTITY, ROUTE };
+    for (auto change : {Change::NONE, Change::IDENTITY, Change::ROUTE}) {
+        saveWitness(); writeMarker();
+        assert(witnessCommand(powerFact(true)) == Probe::Action::OK);
+        capturedRead(29, {120,100,100});
+        assert(command(Kind::VERIFY) == Probe::Action::OK);
+        capturedRead(0, {0x4EEA,0x0029,static_cast<uint16_t>(change == Change::IDENTITY ? 2 : 1),0});
+        capturedRead(0x10, {1,400}); // A different direction alone is a field difference.
+        capturedRead(0x13, {0,static_cast<uint16_t>(change == Change::ROUTE),0});
+        reply(crc({1,0x83,2})); // Later config window fails.
+        assert(inspect().snapshotFailed && inspect().owned && inspect().verificationAttempts == 1);
+        assert(!app->persistence.verificationCount && !app->persistence.verifiedFields);
+        if (change == Change::NONE) {
+            assert(command(Kind::VERIFY) == Probe::Action::OK);
+            checkedCapture(1);
+            assert(inspect().verificationAttempts == 2 && app->persistence.verificationCount == 1);
+            assert(app->persistence.verifiedFields == 0x7FFE && command(Kind::FINISH) == Probe::Action::OK);
+        } else {
+            const auto writes = hardware.writes;
+            assert(command(Kind::VERIFY) != Probe::Action::OK && command(Kind::FINISH) != Probe::Action::OK);
+            assert(witness().phase == Phase::FAILED && !std::strcmp(witness().error, "endpoint_changed"));
+            pump();
+            assert(hardware.writes == writes && inspect().verificationAttempts == 1 && inspect().owned);
+        }
+    }
+}
 
 void anotherInvocation() {
     saveWitness(); writeMarker();
@@ -449,6 +477,7 @@ void retainedWitnessReports(bool emit) {
 }
 
 void persistenceWitnessTests() {
+    partialVerification();
     expiresDuringSetup();
     retainedWitnessReports(false);
     witnessSuccess(true,false);

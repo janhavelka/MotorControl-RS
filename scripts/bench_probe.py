@@ -2400,7 +2400,7 @@ class Console:
             self.serial = None
         regs = (16,17,19,20,21,23,24,25,64,65,66,67,68,256,257)
         windows = ((16,2),(19,3),(23,3),(64,5),(256,2),(0,4),(6,7))  # State: one 0x0006/7 read (image S, 11b8ef3).
-        def snapshot(value, *, stationary=False):
+        def snapshot(value, *, stationary=False, capture=False):
             require(isinstance(value, dict), "missing partial snapshot")
             endpoint = value.get("endpoint")
             require(isinstance(endpoint, dict) and self._operation_id(endpoint.get("target")) and self._operation_id(endpoint.get("generation")) and
@@ -2431,10 +2431,18 @@ class Console:
                 elif index == 5: require(decoded == value["identity_words"], "snapshot differs from raw read")
                 else: require(decoded[:2] == value["motion_words"], "snapshot differs from raw read")  # Alarm, motion.
             require(words == value["config_words"], "config differs from raw reads")
+            if capture:
+                # The owner sends identity first, then config and state. Ordinary
+                # cached prerequisites can come from independent operations.
+                ordered = [evidence[5], *evidence[:5], evidence[6]]
+                require(len(set(value["operation_ids"])) == 1 and
+                        all(a[6] <= b[3] for a, b in zip(ordered, ordered[1:])),
+                        "mixed or out-of-order persistence capture")
             return value
         baseline=item.get("baseline")
+        witness = item.get("witness")
         if baseline is not None:
-            snapshot(baseline)
+            snapshot(baseline, capture=bool(witness))
             require(item["snapshot_known"], "unknown baseline was published")
         c=item.get("context");old=self.persistence
         # A new snapshot can replace a finished witness, never an open invocation.
@@ -2464,9 +2472,12 @@ class Console:
                 require(type(c.get(key)) is int and 0 <= c[key] <= 32767, "invalid field mask")
             require(all(type(c.get(k)) is int and 0 <= c[k] <= 0xFFFFFFFFFFFFFFFF for k in ("started_us","deadline_us","restart_us")) and
                     c["started_us"] < c["deadline_us"], "invalid write budget")
-            before=snapshot(c.get("before"), stationary=True);after=c.get("verification")
+            witnessed = isinstance(witness, dict) and bool(witness.get("save_id"))
+            before=snapshot(c.get("before"), stationary=True, capture=witnessed);after=c.get("verification")
+            if witnessed and baseline is not None:
+                require(baseline == before, "conflicting witness baseline")
             if c["verification_known"]:
-                snapshot(after, stationary=True)
+                snapshot(after, stationary=True, capture=True)
                 require(c["verification_count"] > 0 and c["live_readback_known"], "missing verification")
                 require(after["endpoint"] == before["endpoint"] and after["identity_words"][:2] == before["identity_words"][:2] and
                         after["configuration_generation"] >= before["configuration_generation"], "verification changed binding/identity")
@@ -2550,6 +2561,11 @@ class Console:
                 if c["verification_count"] == old["verification_count"]:
                     require(c["verification"] == old["verification"] and c["restart_observed"] == old["restart_observed"],
                             "comparison changed without a new verification")
+                elif old["verification_known"]:
+                    previous = old["verification"]
+                    require(after["operation_ids"][0] > previous["operation_ids"][0] and
+                            after["provenance"][5][3] >= previous["provenance"][6][6],
+                            "verification reused the previous capture")
         self._check_persistence_witness(expected, item, require)
         if item["ok"] and expected["action"] == 3:
             require(not item["pending"] and item["owned"] == item["parent_session"] and item["finished"] and host["active_known"] and not host["blocked"], "finish did not settle host/ownership")
@@ -2607,7 +2623,7 @@ class Console:
             require(not admitted and not (c and c["restart_observed"]), "missing JOG witness")
             if old:
                 closing = item["ok"] and expected["action"] == 3 and not old["save_id"]
-                replacing = item["ok"] and expected["action"] == 4 and self.persistence_finished
+                replacing = old["save_id"] and item["ok"] and expected["action"] in (1, 4) and self.persistence_finished
                 require(closing or replacing, "open witness disappeared")
             return
         require(isinstance(w, dict) and w.get("phase") in ("baseline", "ready", "saved", "marking", "marked",
@@ -2651,10 +2667,11 @@ class Console:
                 not before["motion_words"][0] and not before["motion_words"][1] & ~0x13 and
                 state[7:9] == state[15:17] == bytes(2) and w["baseline_us"] >= before["provenance"][6][6],
                 "unsupported endpoint or unsafe JOG baseline")
-        if phase != "failed" and not item["finished"]:
-            require(item["owned"] and not item["parent_session"] and
-                    item["host"]["active_known"] and item["host"]["active"] == dict(baud=endpoint["baud"], format=fmt) and
-                    item["host"]["serial_generation"] == w["serial_generation"], "witness changed owner or host")
+        if not w["save_id"] or not item["finished"]:
+            require(item["owned"] and not item["parent_session"], "witness lost its standalone lease")
+            if phase != "failed":
+                require(item["host"]["active_known"] and item["host"]["active"] == dict(baud=endpoint["baud"], format=fmt) and
+                        item["host"]["serial_generation"] == w["serial_generation"], "witness changed host")
         if phase == "ready" or w["save_id"]:
             require(w["prior_id"] > w["snapshot_id"] and w["prior"] == stored and w["prior_us"] >= w["baseline_us"],
                     "RAM differs from the stated stored baseline")
@@ -2680,7 +2697,8 @@ class Console:
             require(phase in ("baseline", "ready", "failed") and marker is None and restore is None and
                     not (c and c["restart_observed"]), "unbound marker or restart")
             return
-        require(c["kind"] == "save" and c["operation_id"] == w["save_id"] > w["prior_id"] and
+        require(c["kind"] == "save" and not c["communication_changed"] and
+                c["operation_id"] == w["save_id"] > w["prior_id"] and
                 w["prior_us"] <= c["started_us"] < before["provenance"][5][3] + 60_000_000,
                 "wrong or stale SAVE invocation")
         if item["finished"]:
@@ -2720,15 +2738,23 @@ class Console:
             require(phase == "restarted" and w["observation_source"] == c["restart_source"] and
                     w["observed_us"] == c["restart_us"], "restart differs from the witnessed drive cycle")
         after = c["verification"]
-        post_marker = marker and after and max(p[6] for p in after["provenance"]) > marker["started_us"]
-        if c["restart_observed"] or post_marker or (item["finished"] and marker):
-            require(phase in ("restarted", "restored") and after and c["restart_observed"] == w["power_cycle"] and
-                    min(p[3] for p in after["provenance"]) >= w["after_us"] and min(after["operation_ids"]) > w["after_id"] and
-                    after["identity_words"] == before["identity_words"] and after["config_words"][2:5] == words[2:5] and
-                    not after["motion_words"][1] & ~0x13 and bytes.fromhex(after["provenance"][6][2])[15:17] == bytes(2) and
-                    len(set(after["operation_ids"])) == 1 and
+        if not after:
+            require(not (item["finished"] and c["effects"]), "finished without a verification")
+            return
+        require(after["identity_words"] == before["identity_words"] and after["config_words"][2:5] == words[2:5] and
+                not after["motion_words"][1] & ~0x13 and bytes.fromhex(after["provenance"][6][2])[15:17] == bytes(2),
+                "verification changed endpoint or stationary feedback")
+        operation = after["operation_ids"][0]
+        if marker and after["provenance"][6][6] > marker["started_us"]:
+            require(phase in ("restarted", "restored") and c["restart_observed"] == w["power_cycle"] and
+                    after["provenance"][5][3] >= w["after_us"] and operation > w["after_id"] and
                     after["configuration_generation"] == w["configuration_generation"] + 3,
-                    "missing fresh verification on the original endpoint")
+                    "missing fresh verification after the marker")
+        else:
+            require(not c["restart_observed"] and operation > w["save_id"] and
+                    (not marker or (not item["finished"] and operation < marker["snapshot_id"])) and
+                    after["configuration_generation"] == w["configuration_generation"] + int(c["effects"]),
+                    "invalid live verification before the marker")
 
     @staticmethod
     def _check_commissioning(handle: Command, item: dict) -> None:

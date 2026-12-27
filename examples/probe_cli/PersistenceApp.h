@@ -81,6 +81,19 @@ Probe::Action persistenceCaptureStart(App& a, uint64_t now, bool after);
 
 void persistenceCaptureFailed(App& a) {
     if (witnessReading(a)) witnessFailed(a, "capture_failed");
+    else if (a.witness.lease && witnessSettled(a)) {
+        // A later failure cannot erase a checked change of identity or route.
+        // Ignore windows left over from an earlier capture.
+        const auto changed = [&](const ESS::ReadContext& read, uint8_t step, const ESS::ReadStepObservation& before) {
+            if (read.operationId != a.persistenceReadOperation || read.completedSteps <= step) return false;
+            const auto& observed = read.observations[step];
+            return observed.length != before.length || std::memcmp(observed.raw, before.raw, observed.length) != 0;
+        };
+        const auto& baseline = a.persistenceBaseline;
+        if (changed(a.persistenceReads[0], 0, baseline.beforeIdentity.provenance) ||
+            changed(a.persistenceReads[1], 1, baseline.beforeConfig.provenance[1]))
+            witnessFailed(a, "endpoint_changed");
+    }
     a.persistenceCapture = false; a.persistenceSnapshotFailed = true;
     a.persistenceConfirmedGeneration = 0; a.persistenceCaptureStartUs = 0;
     // Failed partial reads remain in their caller-owned contexts. No new attempt

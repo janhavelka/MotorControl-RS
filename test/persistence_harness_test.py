@@ -24,14 +24,16 @@ def snapshot(at=100):
     config=[0,1000,0,0,0,0,0,0,0,0,0,0,0,2,4000]
     identity=[0x4EEA,0x29,1,0];motion=[0,0]
     result=dict(endpoint=dict(target=1,address=1,generation=9,baud=115200,data_bits=8,parity=1,stop_bits=1,serial_known=True),
-                configuration_generation=2,operation_ids=[3,4,5],config_words=config,identity_words=identity,motion_words=motion,provenance=[])
+                configuration_generation=2,operation_ids=[3]*3,config_words=config,identity_words=identity,motion_words=motion,provenance=[])
     offset=0
     for index,(reg,count) in enumerate(WINDOWS):
         words=config[offset:offset+count] if index<5 else identity if index==5 else motion+[0]*5
         if index<5:offset+=count
         raw=bytes([1,3,count*2])+b"".join(v.to_bytes(2,"big") for v in words)
         raw+=bench.wire_crc(raw).to_bytes(2,"little")
-        result["provenance"].append([reg,count,raw.hex(),at,at+1,at+2,at+3])
+        # Identity precedes the five configuration windows and final state.
+        start = at + 3 * (5,0,1,2,3,4,6).index(index)
+        result["provenance"].append([reg,count,raw.hex(),start,start+1,start+2,start+3])
     return result
 
 def context(*,kind="save",failed=False,unconfirmed=False,verified=False,restarted=False):
@@ -272,6 +274,14 @@ class PersistenceTests(unittest.TestCase):
         for path in FIXTURES:
             trace = subprocess.check_output([path, "--emit-witness"], text=True)
             rows = iter(json.loads(line) for line in trace.splitlines() if line.strip())
+            for mask, execution in ((0x7ffe, 1), (0x7ffe, 3), (0, 1)):
+                with self.subTest(path=path, mask=mask, execution=execution):
+                    c, _ = self.console(lambda t: next(rows))
+                    row = c.command("persistence", host_args=("inspect",), timeout_s=.1)
+                    result = row["context"]
+                    self.assertEqual((row["verification_attempts"], result["verification_count"]), (2, 2))
+                    self.assertEqual((result["matching_fields"], result["verified_fields"]), (0x7ffe, mask))
+                    self.assertEqual((result["execution"], result["uncertain"]), (execution, execution == 3))
             for mask in (0x7fff, 0):
                 with self.subTest(path=path, mask=mask):
                     c, _ = self.console(lambda t: next(rows))
@@ -315,6 +325,58 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(bench.BenchError):
             c.command("persistence", host_args=("inspect",), timeout_s=.1)
 
+    def test_second_verification_requires_a_newer_capture(self):
+        for fault in ("same_id", "older_time"):
+            record = response(owned=True, context=context(verified=True, restarted=True), witness=witness(), invocations=1)
+            c, _ = self.console(lambda t: record)
+            c.command("persistence", host_args=("inspect",), timeout_s=.1)
+            record["verification_attempts"] = record["context"]["verification_count"] = 2
+            capture = record["context"]["verification"]
+            if fault == "older_time":
+                capture["operation_ids"] = [12]*3
+            else:
+                for window in capture["provenance"]:
+                    window[3:] = [t + 1000 for t in window[3:]]
+            with self.subTest(fault=fault), self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("inspect",), timeout_s=.1)
+
+    def test_witness_requires_one_ordered_capture_and_a_consistent_lease(self):
+        for fault in ("baseline_id", "baseline_order", "verification_order", "conflict", "lost_owner", "parent"):
+            result = context(verified=True, restarted=True)
+            row = response(owned=True, context=result, witness=witness(), invocations=1)
+            if fault == "baseline_id":
+                result["before"]["operation_ids"][1] = 4
+            elif fault in ("baseline_order", "verification_order"):
+                capture = result["before" if fault == "baseline_order" else "verification"]
+                capture["provenance"][0][3:] = capture["provenance"][5][3:]
+            elif fault == "conflict":
+                row.update(snapshot_known=True, baseline=snapshot(101))
+            else:
+                row.update(owned=fault == "parent", parent_session=fault == "parent", snapshot_failed=True)
+                row["witness"].update(phase="failed", error="capture_failed")
+                row["context"] = context()
+            c, _ = self.console(lambda t: row)
+            with self.subTest(fault=fault), self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("inspect",), timeout_s=.1)
+
+    def test_new_ordinary_begin_replaces_finished_witness_only(self):
+        for finished in (False, True):
+            old = response(owned=not finished, finished=finished, context=context(verified=True, restarted=True),
+                           witness=witness(), invocations=1)
+            new = context()
+            new.update(operation_id=20, started_us=3_000_000, deadline_us=3_100_000, before=snapshot(2_900_000))
+            new["before"].update(operation_ids=[17,16,18], configuration_generation=6)
+            new["write_evidence"].update(earliest_us=3_000_010, latest_us=3_000_020, delivered_us=3_000_030)
+            c, _ = self.console(lambda t: old if t == ("inspect",) else response(t, owned=True, context=new, invocations=2))
+            c.command("persistence", host_args=("inspect",), timeout_s=.1)
+            if finished:
+                current = c.command("persistence", host_args=("begin","save"), timeout_s=.1)
+                self.assertIsNone(current.get("witness"))
+                self.assertFalse(current["context"]["verified_fields"])
+            else:
+                with self.assertRaises(bench.BenchError):
+                    c.command("persistence", host_args=("begin","save"), timeout_s=.1)
+
     def test_failed_second_capture_cannot_finish_on_the_first(self):
         for inverse in (False, True):
             record = response(("finish",), finished=True, snapshot_failed=True, verification_attempts=2,
@@ -331,6 +393,8 @@ class PersistenceTests(unittest.TestCase):
                            readback_known=False, readback=[])
         retained = context(verified=True)
         retained["verification"] = snapshot(2_001_035)
+        retained["verification"].update(operation_ids=[8]*3, configuration_generation=3)
+        w["marker"].update(snapshot_id=9, operation_id=10)
         c, _ = self.console(lambda t: response(t, owned=t==("inspect",), finished=t==("finish",),
                                                context=retained, witness=w, invocations=1))
         inspected = c.command("persistence", host_args=("inspect",), timeout_s=.1)
@@ -341,6 +405,29 @@ class PersistenceTests(unittest.TestCase):
         w.update(phase="saved", error="none", marker=None)
         with self.assertRaises(bench.BenchError):
             c.command("persistence", host_args=("finish",), timeout_s=.1)
+    def test_live_verification_cannot_contradict_the_witness_or_follow_the_marker(self):
+        for fault in ("none", "wrong_generation", "later_operation", "route_changed", "old_operation"):
+            w, retained = witness(), context(verified=True)
+            w.update(phase="marked", power_cycle=False, observed_us=0, observation_source=0,
+                     after_id=0, after_us=0, after=[0]*3)
+            w["marker"].update(snapshot_id=9, operation_id=10)
+            after = retained["verification"] = snapshot(2_001_035)
+            after.update(operation_ids=[8]*3, configuration_generation=3)
+            if fault == "wrong_generation":
+                after["configuration_generation"] += 1
+            elif fault == "later_operation":
+                after["operation_ids"] = [11]*3
+            elif fault == "route_changed":
+                retained["communication_changed"] = True
+            elif fault == "old_operation":
+                after["operation_ids"] = [7]*3
+            c, _ = self.console(lambda t: response(t, owned=True, context=retained, witness=w, invocations=1))
+            if fault == "none":
+                self.assertFalse(c.command("persistence", host_args=("inspect",), timeout_s=.1)["context"]["verified_fields"])
+            else:
+                with self.subTest(fault=fault), self.assertRaises(bench.BenchError):
+                    c.command("persistence", host_args=("inspect",), timeout_s=.1)
+
     def test_failed_power_check_or_inverse_keeps_unknown_save(self):
         for inverse in (False, True):
             w = witness(inverse)
@@ -449,7 +536,7 @@ class PersistenceTests(unittest.TestCase):
         retained=context(verified=True);new=snapshot(3000);new["operation_ids"]=[8,9,10]
         c,p=self.console(lambda t:response(t,owned=True,finished=True,snapshot_known=True,baseline=new,context=retained,invocations=1))
         r=c.command("persistence",host_args=("inspect",),timeout_s=.1)
-        self.assertEqual(r["baseline"]["operation_ids"],[8,9,10]);self.assertEqual(r["context"]["before"]["operation_ids"],[3,4,5])
+        self.assertEqual(r["baseline"]["operation_ids"],[8,9,10]);self.assertEqual(r["context"]["before"]["operation_ids"],[3,3,3])
     def test_host_before_uses_new_baseline_when_old_invocation_finished(self):
         next=snapshot(3000);next["endpoint"]["baud"]=38400
         r=response(("host","before"),owned=True,finished=True,snapshot_known=True,baseline=next,context=context(verified=True),invocations=1)

@@ -83,6 +83,13 @@ def check_inventory(root, listing, build):
             python_command(registered, path)
             if len(registered["command"]) != 4:
                 raise RuntimeError("idf_config requires compiler and compiler ID")
+        elif path.name == "persistence_harness_test.py":
+            python_command(registered, path)
+            args = registered["command"][2:]
+            fixtures = [(build / (name + suffix)).resolve() for name in
+                        ("persistence_app_test", "idf_persistence_app_test")]
+            if args[:1] != ["--fixtures"] or [Path(arg).resolve() for arg in args[1:]] != fixtures:
+                raise RuntimeError("wrong persistence_harness fixtures")
         elif path.name == "bench_probe_test.py":
             python_command(registered, path)
             args = registered["command"][2:]

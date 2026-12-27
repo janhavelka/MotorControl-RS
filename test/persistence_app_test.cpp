@@ -715,9 +715,29 @@ void refusedRestoreKeepsPreviousResult() {
     assert(app->node.view.restore.ok && !std::strcmp(app->node.view.error, "none") && hardware.writes == writes + 2);
 }
 #include "persistence_witness.h"
+
+void ordinarySaveAfterWitness() {
+    saveWitness(); writeMarker();
+    assert(witnessCommand(powerFact(true)) == Probe::Action::OK);
+    capturedRead(29, {120,100,100});
+    verify();
+    assert(command(Kind::FINISH) == Probe::Action::OK);
+    const auto first = app->persistence.operationId;
+    baseline();  // Ordinary typed reads, without another persistence snapshot.
+    assert(inspect().witness && app->persistence.verifiedFields == 0x7FFF);
+    begin();
+    assert(inspect().invocations == 2 && app->persistence.operationId != first);
+    assert(!inspect().witness && !app->persistence.verifiedFields);
+    reply(); verify();
+    assert(!app->persistence.verification.restartObserved && !app->persistence.verifiedFields);
+    assert(command(Kind::FINISH) == Probe::Action::OK);
+}
 }
 int main(int argc, char** argv) {
     if (argc == 2 && !std::strcmp(argv[1], "--emit-witness")) {
+        witnessSuccess(true, false, true);
+        witnessSuccess(true, true, true);
+        witnessSuccess(false, false, true);
         retainedWitnessReports(true);
         return 0;
     }
@@ -729,6 +749,7 @@ int main(int argc, char** argv) {
             parentConfirmationQuietTime(route, lost, true, 0);
         }
     }
+    ordinarySaveAfterWitness();
     persistenceWitnessTests();
     admissionGuards(); acknowledgementAndLiveEvidence(); quietTimeBeforeVerification(); exclusionAndUnconfirmedReply();
     lostReplyRetainsBackup(); failedVerificationDoesNotReplaceBefore();

@@ -127,6 +127,24 @@ class VerificationFailures(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "missing or wrong native test"):
                         verify.check_inventory(root, wrong, build)
 
+    def test_persistence_harness_requires_both_frontends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            listing, build = self.inventory(root)
+            script = root / "test/persistence_harness_test.py"
+            script.touch()
+            suffix = ".exe" if verify.os.name == "nt" else ""
+            fixtures = [str(build / (name + suffix)) for name in
+                        ("persistence_app_test", "idf_persistence_app_test")]
+            command = [sys.executable, str(script)]
+            listing["tests"].append({"name": "persistence_harness", "command": command})
+            for args in ([], ["--fixtures", fixtures[0]], ["--fixtures", fixtures[0], fixtures[0]]):
+                command[2:] = args
+                with self.subTest(args=args), self.assertRaisesRegex(RuntimeError, "persistence_harness"):
+                    verify.check_inventory(root, listing, build)
+            command[2:] = ["--fixtures", *fixtures]
+            verify.check_inventory(root, listing, build)
+
     def test_lc57_parity_requires_distinct_frontends(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
