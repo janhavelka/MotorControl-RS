@@ -3,12 +3,12 @@
 ## Maintenance and integration
 
 The [findings and qualification backlog](backlog.md) records the current
-bench hold, software defects and evidence needed to close each issue.
+bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.
-Keep live work suspended until the [failed S4 cleanup](reports/2026-12-26_ess_05.md#recovery-gate)
-is reconciled and restoration verified.
+The [drive 4 recovery](reports/2026-12-27_offline_followup.md#bench-recovery)
+is complete. L1 still needs independent start-speed evidence.
 Use the [drive](reference/16_ess_driver_reaudit.md) and
 [transport](reference/15_ess_transport_reaudit.md) reviews alongside the
 original manuals. Keep supported behavior available through the installed
@@ -18,8 +18,8 @@ that the hardware permits.
 | Milestone | Deliverable |
 | --- | --- |
 | 01–03 | [Image inventory](backlog.md#coverage-by-release-image), position and stop behavior, actions and enable timing |
-| 04–05 | [Verified recovery](reports/2026-12-26_ess_05.md#recovery-gate) before resuming homing, terminal and limit qualification |
-| 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and group readiness. [08](reports/2026-12-27_ess_08.md) remains blocked on the 05 hold, bounded returns and independent start-speed evidence. |
+| 04–05 | Resume homing and terminal qualification under their own gates. [L1 must pass](reports/2026-12-27_offline_followup.md#bench-regression) before S4 mode 1. |
+| 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and group readiness. [08](reports/2026-12-27_ess_08.md) remains blocked on bounded returns and independent start-speed evidence. |
 | 09–11 | [Persistence, transport](backlog.md#transport-endurance-and-platform-qualification), discovery and [multi-drive behavior](backlog.md#multi-drive-broadcast-and-input-triggered-motion) |
 | 12 | [Image-specific regression and endurance](prompts/ess_driver/12_qualification.md), limits and handoff |
 
@@ -94,8 +94,8 @@ Its numbering records the earlier plan and carries no execution priority.
 | 10. FieldCore consumer qualification | [Handoff](fieldcore_handoff.md) | Consumer work in FieldCore-node, read-only here |
 
 The [ESS assignments](prompts/ess_driver/README.md) supersede the
-older queue. Hands-on work remains deferred. Follow the [bench hold](backlog.md#drive-4-and-the-bench)
-before resuming any live work.
+older queue. Hands-on work remains deferred. Check the [bench state](backlog.md#drive-4-and-the-bench)
+before live work.
 
 ### Lichuan profiles
 
@@ -109,10 +109,12 @@ checks admission in software. Hardware qualification remains open.
 ## Verification when work resumes
 
 The [integration review](reports/2026-12-27_audit_integration.md) covers
-the seven offline fixes and their regression tests. Run remote verification
+the seven offline fixes and their regression tests. The
+[follow-up](reports/2026-12-27_offline_followup.md) records the remaining
+software checks and the limits of the restoration evidence. Run remote verification
 on the exact revision when CI is available. The [stage 08 checks](reports/2026-12-27_ess_08.md)
 bound tuning returns in software. Physical verification still requires
-drive 4 recovery and independent evidence for the start-speed relation.
+checked returns and independent evidence for the start-speed relation.
 
 Implement one usable behavior through the ordinary public API, then exercise
 meaningful failure/interruption paths and source/package/build checks. Inspect

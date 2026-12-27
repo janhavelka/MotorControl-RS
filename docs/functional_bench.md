@@ -1,8 +1,8 @@
 # Short unattended motion checks
 
-**Live checks are suspended.** Use only `--plan-only` until the
-[drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate) is closed.
-The procedures below describe the fixture after verified recovery.
+Check the [bench state](hardware_bench.md#latest-recorded-image-and-settings)
+and [live gates](prompts/ess_driver/COMMON.md#gates-and-live-work).
+Drive 4 needs independent start-speed evidence before positioning.
 
 For the [stage 02 fixture](reports/2026-12-20_ess_02.md), use
 `scripts/bench_motion.py --address 1 --phase forward --comparison relative-positive`
@@ -79,9 +79,9 @@ no stop was already attempted and the console remains usable.
 Motion phases now keep the same connection until stop, fresh standstill and
 exact original profile restoration finish. Failed/unknown cleanup remains
 failed and retains the backup; closing/reconnecting is not restoration.
-The legacy motion script supplies `WORD max(WORD,1)` from its profile read.
-That assertion cannot establish the conversion to rpm. Before using a motion
-phase, qualify the relation independently for the drive and configuration.
+The motion script refreshes the profile without declaring a speed relation.
+If the firmware requires a new relation, stop there. Qualify the minimum
+rpm independently for the drive, configuration and raw start-speed word.
 See the [start-speed limits](reports/2026-12-27_ess_08.md).
 [Named scenarios](bench_scenarios.md) share this session/evidence owner and the
 existing strict parser. Their printed plan also includes fixed before/after

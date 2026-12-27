@@ -1,7 +1,7 @@
 # MotorControl-RS documentation
 
-**Live work on the three-drive bench is suspended.** See the
-[drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate).
+The [three-drive bench](reports/2026-12-27_offline_followup.md#bench-recovery)
+matched all 573 fields after recovery. L1 still needs speed evidence.
 The [software corrections](reports/2026-12-27_audit_integration.md)
 and [tuning review](reports/2026-12-27_ess_08.md) leave physical checks open.
 
@@ -75,11 +75,12 @@ prepares bounded requests and consumes supplied events; it performs no I/O.
 ## Tested limits and open work
 
 Start with the **[findings and qualification backlog](backlog.md)**.
-It collects the [bench hold](backlog.md#drive-4-and-the-bench),
+It collects the [bench status](backlog.md#drive-4-and-the-bench),
 [reproduced software defects](backlog.md#reproduced-software-defects),
 [ESS gaps](backlog.md#native-ess-coverage), [image results](backlog.md#coverage-by-release-image)
 and [release archive comparisons](backlog.md#release-archive-checks).
 
+- [Offline audit follow-up](reports/2026-12-27_offline_followup.md) covers start speed, restoration and the seven follow-up items.
 - [Reports by date](reports/README.md) and [archive](archive/README.md) retain the original trials.
 - [Roadmap](roadmap.md) and [ESS completion plan](prompts/ess_driver/README.md) define milestones and assignments.
 - [Hardware bench](hardware_bench.md) and [bench I/O](bench_io.md) describe the last recorded state and wiring.

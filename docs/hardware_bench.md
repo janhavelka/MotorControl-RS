@@ -1,9 +1,9 @@
 # Motor bench and testing authorization
 
-**Live work is suspended.** See the [drive 4 incident](backlog.md#drive-4-and-the-bench)
-and [recovery gate](reports/2026-12-26_ess_05.md#recovery-gate) before
-using this guide. Preserve the current selection and controller session.
-The standing procedure below applies after verified recovery.
+**Drive 4 is back at baseline.** The owner separately authorized the
+[27 December recovery and gated regression](reports/2026-12-27_offline_followup.md#bench-recovery).
+L1 remains blocked on independent start-speed evidence. Keep mode 1
+deferred until L1 passes. The standing gates still apply.
 
 ## Fixture and standing authorization
 
@@ -53,15 +53,15 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
-**Live work suspended.** [Stage 05](reports/2026-12-26_ess_05.md) regained
-COM13 access on 26 December. The S4 cleanup failed. Keep
-`build/bench/live-open.md` in place. Drive 4 last read home parameters
-[35,60,30,100,0,0] in RAM instead of [24,120,60,100,0,0]. No save.
-The three drives last reported enabled, stopped, alarm-free at
-176468, 260231 and −558. Outputs off, port closed. Require owner
-reconciliation before further trials. Preserve drive 4 selection,
-binding and controller session for the original restore source.
-Do not reset, reselect, flash or repeat the failed session.
+On 27 December 2026 the [recovery check](reports/2026-12-27_offline_followup.md#bench-recovery)
+verified the original binding and restored drive 4 home RAM from 3807.
+S4 mode 0 passed on Arduino 1.2.0 (`8320447`). L1 refused before
+transmission. The final comparison matched all 573 fields, including
+home words [24,120,60,100,0,0]. Drives 1, 2 and 4 were enabled,
+stopped and alarm-free at 176468, 260231 and −558. Outputs off,
+COM13 closed, live records archived. No reset, flash, save or cycle.
+An earlier five-word stage revoked drive 4's start-speed qualification.
+Do not install an inferred minimum rpm or reset to clear that restriction.
 The two [stage 04 denials](reports/2026-12-26_ess_04.md) remain recorded.
 
 On 21 December 2026 [ESS driver 03](reports/2026-12-21_ess_03.md)

@@ -10,9 +10,9 @@ The repository also contains a shared Arduino/native ESP-IDF ESP32-S3 console,
 bus owner and finite Python bench tests. These are application examples, not
 dependencies of the installed library.
 
-**The three-drive bench is on hold.** The drive 4 restore failed during
-S4. Follow the [recovery gate](docs/reports/2026-12-26_ess_05.md#recovery-gate)
-before any further trials. The [backlog](docs/backlog.md) tracks open
+The [three-drive bench](docs/hardware_bench.md) is back at baseline.
+Drive 4 still requires independent start-speed evidence before L1 can run.
+The [backlog](docs/backlog.md) tracks open
 findings and the [ESS plan](docs/prompts/ess_driver/README.md#status)
 records each stage's status. Firmware authors can
 [connect an adapter](docs/architecture.md#firmware-adapter). Machine workflows,
@@ -29,7 +29,8 @@ scope pages retain their original evidence.
 
 The [unreleased changes](CHANGELOG.md#unreleased) tighten transmit-only
 deadlines, input-start evidence, velocity admission and bench checks.
-See the [integration review](docs/reports/2026-12-27_audit_integration.md)
+See the [offline audit follow-up](docs/reports/2026-12-27_offline_followup.md),
+[integration review](docs/reports/2026-12-27_audit_integration.md)
 and [tuning evidence](docs/reports/2026-12-27_ess_08.md).
 
 ## Supported scope

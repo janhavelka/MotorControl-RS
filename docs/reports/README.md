@@ -1,7 +1,7 @@
 # MotorControl-RS evidence by date
 
 **[Current findings and qualification backlog](../backlog.md)** ·
-[Bench hold](../backlog.md#drive-4-and-the-bench) ·
+[Bench status](../backlog.md#drive-4-and-the-bench) ·
 [Software defects](../backlog.md#reproduced-software-defects) ·
 [Image coverage](../backlog.md#coverage-by-release-image) ·
 [Release ZIP checks](../backlog.md#release-archive-checks)
@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 27 December
 
+- [Audit follow-up, drive 4 recovery and L1 refusal](2026-12-27_offline_followup.md)
 - [Audit integration and independent review](2026-12-27_audit_integration.md)
 - [ESS driver 08](2026-12-27_ess_08.md)
 

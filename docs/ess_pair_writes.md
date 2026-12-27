@@ -252,6 +252,12 @@ open. For the latter, require unknown execution and no automatic replay.
 Order 1 candidate staging returns `unsupported` on the console and
 `INVALID_CONFIG` with `UNSUPPORTED` detail through submitProfileCandidate.
 
+The [offline inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
+cover a positive soft limit, a stored PT target and a target-only change
+through the full five-word profile. They check readback failures and lost
+acknowledgements. There is still no way to restore just the active pair
+without a start through the ordinary application.
+
 The [repeat-motion comparison](archive/reports/2026-10-05_repeat_motion_timing.md)
 records a successful `0x0024/2` selective-update case. That does not qualify the
 other paired-write families, negative encoding or atomicity. Wired bench 10

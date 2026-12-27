@@ -15,11 +15,10 @@ A documented refusal is a valid result for a disputed operation.
    the stage 12 prerequisite. Remove the flag before reopening 04.
 2. Keep the old scheduled runner stopped. Confirm exclusive ownership of
    clean, synchronized `main` and account for any unfinished work or push.
-   Inspect the last handoff and any open live record. The
-   [stage 05 recovery gate](../../reports/2026-12-26_ess_05.md#recovery-gate)
-   suspends all fixture access, including baseline scans.
+   Inspect the last handoff, [current bench state](../../hardware_bench.md#latest-recorded-image-and-settings)
+   and any open live record.
 3. For an authorized run select `docs/prompts/ess_driver` with pushes
-   enabled. Select only independent offline work while the hold applies.
+   enabled. Respect each stage's live prerequisites.
    Keep blocked rows and their exclusions visible. See the
    [work and review instructions](COMMON.md#agentcore-work-and-review).
 
@@ -58,11 +57,11 @@ dated report link and remaining limits as each stage runs.
 | 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. The count is for stage 01. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
-| 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Resolve the 05 restoration hold before fresh baseline, stop checks and H0/H7/H8/H9. H10 refused. |
-| 05 | Blocked | [26 December terminals](../../reports/2026-12-26_ess_05.md) · S4 cleanup failed. Owner reconciliation of drive 4 home RAM and verified restoration required before new trials. |
-| 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Resolve the 05 hold and prove same-drive return restoration, abort cleanup and group readiness before live trials. |
+| 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Fresh baseline, stop checks and H0/H7/H8/H9 still needed for 04. H10 refused. |
+| 05 | Partial | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. L1 refused before transmission. Require independent speed evidence and successful L1 before mode 1. |
+| 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Prove same-drive return restoration, abort cleanup and group readiness before live trials. |
 | 07 | Pending | PV, transitions and limit interactions |
-| 08 | Blocked | [27 December tuning](../../reports/2026-12-27_ess_08.md) · Resolve the 05 cleanup hold. Qualify returns, start speed and setting effects separately. Keep T12 FAIL. |
+| 08 | Blocked | [27 December tuning](../../reports/2026-12-27_ess_08.md) · Qualify returns, start speed and setting effects separately. Keep T12 FAIL. |
 | 09 | Pending | Route, durability and refusal matrix |
 | 10 | Pending | Protocol and reference adapter limits |
 | 11 | Pending | Per-address outcomes and broadcast decision |

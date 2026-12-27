@@ -59,9 +59,8 @@ checked stop followed. The four moves already going away completed.
 With a limit held at admission, both signs of move and velocity
 refused without TX. With software limits ±500, observed stops at
 +564 and −564 had motion words 34 and 66. S4 cleanup failed. Keep
-the flags as drive observations only. Do not start a new trial
-until the [open bench state](hardware_bench.md#latest-recorded-image-and-settings)
-is reconciled.
+the flags as drive observations only. The [27 December regression](reports/2026-12-27_offline_followup.md#bench-regression)
+repeated S4 mode 0 with verified cleanup. L1 refused before TX.
 
 ## Reviewed terminals and values
 

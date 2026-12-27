@@ -1,12 +1,12 @@
 # MotorControl-RS findings and qualification backlog
 
-**27 December 2026 · Live work is suspended.** The stage 05 restore on
-drive 4 failed. The [recovery gate](reports/2026-12-26_ess_05.md#recovery-gate)
-takes precedence over every pending bench assignment.
+**27 December 2026 · Drive 4 restored.** The [follow-up](reports/2026-12-27_offline_followup.md)
+records all seven software and test items and the three-drive regression.
+L1 still needs independent start-speed evidence.
 
 | Where to start | What remains |
 | --- | --- |
-| [Drive 4 and the bench](#drive-4-and-the-bench) | Reconcile the original session before any trials. |
+| [Drive 4 and the bench](#drive-4-and-the-bench) | Resolve the L1 refusal before mode 1. |
 | [Reproduced software defects](#reproduced-software-defects) | Seven corrections integrated. Remote CI and physical qualification remain open. |
 | [ESS motion](#native-ess-coverage) and [drive behavior](#exact-drive-behavior-and-motion-evidence) | Distinguish application refusals, observed failures and missing physical measurements. |
 | [Stored motion and tuning](#stored-motion-and-tuning) | Resolve PT and PV starts, velocity limits and disputed settings. |
@@ -24,34 +24,19 @@ A completed assignment can still have open qualification work.
 
 ## Drive 4 and the bench
 
-**High · Open restoration hold.** The last two reads differ from the
-pre-trial RAM values. The observed refusal blocked cleanup. The present
-drive state and any persistent effect remain unknown.
+**Stage 05 · Partial.** [Recovery](reports/2026-12-27_offline_followup.md#bench-recovery)
+verified binding 21 and restored drive 4 home RAM once from the first
+read, 3807. The [failed S4 session](reports/2026-12-26_ess_05.md)
+had requested the evicted second read, 3815. The fresh comparison,
+three stops and S4 mode 0 passed. The final check matched all 573 fields.
 
-[Stage 05](reports/2026-12-26_ess_05.md) regained COM13 access after
-[stage 04](reports/2026-12-26_ess_04.md). S4 then failed during cleanup
-on drive 4, binding 21. The requested second read, 3815, had been evicted.
-The owner refused the restore before transmission.
-
-The [offline retest](reports/2026-12-26_ess_05.md#soft-limit-harness-corrections)
-checks each S4 flag and exit action. S3 and S6 now require decoded
-traffic counts and stable idle feedback. Keep those live checks open.
-
-| Home RAM at `0x0031/6` | Recorded words |
-| --- | --- |
-| First read 3807 before S4 | `[24,120,60,100,0,0]` |
-| Last reads 4061 and 4069 | `[35,60,30,100,0,0]` |
-
-The present state and availability of 3807 are unknown. Keep the live
-record open. Preserve the session and selection. Do not start a selecting
-baseline scan, substitute a new snapshot, reset, save or replay a write.
-The bench owner must reconcile the binding and verify restoration under
-the [separate recovery procedure](reports/2026-12-26_ess_05.md#recovery-gate).
-It requires a full 573-field comparison and checked closure.
-
-The first-read change passed host and native regressions only. After
-recovery, stage 05 still needs a fresh baseline, three stop checks, S4
-mode 0 cleanup and L1 before mode 1. Stage 04 still needs the drive 1
+**Open · L1 refused before transmission.** The earlier five-word
+profile stage revoked drive 4's start-speed qualification. Obtain
+independent evidence for the minimum rpm and a checked route to supply
+it on the current binding. Do not copy the raw word or reset to clear
+the restriction. Repeat L1 before mode 1. See the [regression](reports/2026-12-27_offline_followup.md#bench-regression).
+Keep S3 and S6 traffic and standstill checks open on hardware.
+Stage 04 still needs the drive 1
 [H0/H7/H8/H9 regression](reports/2026-12-25_ess_04.md). Hands-on work
 remains deferred under the [bench guidance](hardware_bench.md#fixture-and-standing-authorization).
 
@@ -65,6 +50,11 @@ The [integration review](reports/2026-12-27_audit_integration.md)
 records the additional boundary cases. Remote verification remains
 disabled. The tables below preserve the original failures. No drive
 results changed.
+
+The [offline follow-up](reports/2026-12-27_offline_followup.md) collects
+the next seven items. It covers the host tools' start-speed assumptions,
+restoration checks, stop timing, input assignments and test evidence.
+Physical qualification remains open beyond the recorded checks.
 
 The 25 December audit reviewed [`f79b579`](https://github.com/janhavelka/MotorControl-RS/commit/f79b579c7967d02f98ca47bc4be1950df65383e1).
 Both cases reproduced on 26 December at
@@ -180,9 +170,11 @@ a pause is acceptable, stop, confirm standstill and issue a new move.
 ### Paired writes and homing
 
 - <a id="pair-restore"></a>**Pair restoration.** [Standalone 04](reports/2026-11-30_standalone_04_paired_values.md#open-items)
-  lacks a deliberate asymmetric order witness for `0x0024/2`, a dedicated
-  pair restore and an application failed-restore test. Establish the
-  same no-start window in both directions before fault injection.
+  lacks a deliberate asymmetric order witness and a no-start inverse
+  for `0x0024/2`. The [application tests](reports/2026-12-27_offline_followup.md#pair-restoration)
+  cover failed restores for soft limits, stored PT and the five-word
+  profile. The isolated active pair still needs the same no-start
+  window in both directions before fault injection.
   FC10 atomicity and partial failure remain unknown. Never replay an
   unconfirmed pair write. [Stage 02](reports/2026-12-20_ess_02.md)
   tightened endpoint, retrigger, stop and snapshot checks offline.
@@ -301,8 +293,9 @@ is proven.
   completion. P11 and P9s lack the later pre-edge stored reads. Keep
   PT runs excluded pending verified same-drive return restoration,
   abort cleanup and renewed group readiness. P2 and multi-drive runs
-  are plan-only. The A2-F5 review still lacks
-  exhaustive selector and velocity terminal permutations.
+  are plan-only. The [A2-F5 tests](reports/2026-12-27_offline_followup.md#input-assignments)
+  cover selector and velocity terminal permutations on simulated wiring.
+  Edge timing and physical qualification remain open.
 
 ### Velocity, JOG and PV
 
@@ -329,8 +322,8 @@ is proven.
 
 ### Collision, current and filter settings
 
-- **[Stage 08](reports/2026-12-27_ess_08.md) blocked.** Keep the 05
-  restoration hold. Reconcile drive 2 T9 feedback (+2001 then one
+- **[Stage 08](reports/2026-12-27_ess_08.md) blocked.**
+  Reconcile drive 2 T9 feedback (+2001 then one
   count short), gain and pulse trial offsets and Y0 edge warnings before
   endpoint or timing credit. Verify the software return bounds and
   same-drive cleanup on abort on the fixture. Qualify `0x0020` scaling and
@@ -385,8 +378,8 @@ traffic, exhaustion, duplicate physical responders and D2/D3 against
   drive check. U1 had a harness failure. Preserve later offline passes
   and L4 completion. There were no speed samples inside the break.
   Individual L1/L3 and wired 16 F4 need a different connection.
-- <a id="wb18-recovery"></a>**Wired 18 F2 and W1.** Pin the late-poll
-  recovery test at the deadline for both normal and direct stop.
+- <a id="wb18-recovery"></a>**Wired 18 F2 and W1.** The [F2 regression](reports/2026-12-27_offline_followup.md#recovery-deadline)
+  covers both stop policies just before, at and after recovery expiry.
   [W1](reports/2026-11-20_wired_bench_18_link_loss_and_host_faults.md#deviations-and-dispositions)
   lost its pinned read across reset. Same-binding home restoration does
   not resolve that case. Verify delayed replies, lost acknowledgements,
@@ -468,11 +461,17 @@ Neither method establishes shaft-to-shaft timing.
   missed 20 ms polls with three members (median about 27.7 ms).
   Mixed response at 8–9 ms in A3n leaves the 20 ms minimum trigger
   width unchanged. Do not equate pulse width with poll interval.
-- **Restoration.** [Stage 11](prompts/ess_driver/11_bus.md) needs
-  member-specific stop evidence, freshness and readback after each
+- **Restoration.** The [offline checks](reports/2026-12-27_offline_followup.md#multiple-drives)
+  distinguish the original profile from R1's later snapshot on each drive.
+  [Stage 11](prompts/ess_driver/11_bus.md) needs physical evidence of
+  member-specific stops, freshness and readback after each
   change. Verify [per-drive profile restoration](bench_scenarios.md#wired-soak-and-stress-results)
   on success, abort and selection changes before affected group and
   endurance work. A reset or change of selection can lose snapshots.
+  K1 serial group cases and K2 position cases have
+  [offline checks](reports/2026-12-27_offline_followup.md#stress-selection-and-resets).
+  Check K1 input starts and K2 home, auxiliary, subdivision on abort
+  and saturation separately before admitting those workloads.
 
 ## Coverage by release image
 
@@ -580,8 +579,8 @@ armed path before reconsidering 12 KiB.
 
 The [review](reports/2026-12-11_period_bcd_complexity_review.md) and
 [14 December dispositions](https://github.com/janhavelka/MotorControl-RS/blob/1372b7f1d6654319d2588e76391b79705b19badd/docs/backlog.md#period-b-d-complexity-review)
-record completed changes. The separate M-08 test cleanup remains.
-Migrate expected-frame CRCs built with production helpers or private
-copies to [TestCrc.h](../test/TestCrc.h) as those suites change.
+record completed changes. [M-08](reports/2026-12-27_offline_followup.md#independent-crcs)
+uses [TestCrc.h](../test/TestCrc.h) or independent wire vectors for
+scripted replies and expected frames.
 Further console and application extraction needs its own behavior
 and dependency review. Keep communication and persistence together.

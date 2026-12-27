@@ -8,6 +8,11 @@ All notable changes are documented here. The format follows
 
 ### Fixed
 
+- Bench tools no longer derive a minimum position speed from the raw
+  start-speed word. Wired 14 V1 requires independent evidence for the
+  restored setting. Multi-drive runs check each original profile before
+  accepting restoration. See the [offline audit follow-up](docs/reports/2026-12-27_offline_followup.md).
+
 - Transmit-only windows honor earlier deadlines and captured cancellations
   even on a late poll. A stalled capture after unexpected bytes now faults.
   Each fault requires explicit recovery.

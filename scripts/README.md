@@ -110,9 +110,11 @@ Wired bench 18 added `--usb slow-reader` (host read pauses of 0.5-5 s in
 result waits), `--usb saturate --count N` (the Q13 saturation figure, idle and
 during a move with one `stop fast`), `--skip CASE...` (with `home` the
 auxiliary word is not touched) and the host OS, pyserial and USB driver
-versions in the summary and every stall record. Before every move it states
-`motion-profile start-speed relation` from the fresh profile read. A possible
-change to the start-speed word can lock moves on that drive. A USB stall or motion
+versions in the summary and every stall record. A profile read cannot
+qualify a minimum position speed. A possible change to the start-speed
+word can lock moves on that drive. See the [V1 evidence fields](../docs/bench_scenarios.md#velocity-jog-and-pv-wired-bench-14)
+and [per-drive restoration checks](../docs/reports/2026-12-27_offline_followup.md#multiple-drives).
+A USB stall or motion
 anomaly ends the workload even if recovery succeeds. Check the per-drive
 stop outcomes on any failed exit.
 

@@ -1,8 +1,8 @@
 # ESP32-S3 standalone motor bench
 
-The [drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate)
-suspends live commands, resets and flashing on the three-drive fixture.
-Offline builds remain available.
+Check the [current bench state](hardware_bench.md#latest-recorded-image-and-settings)
+and [live gates](prompts/ess_driver/COMMON.md#gates-and-live-work)
+before commands, resets or flashing.
 
 This Arduino example uses the same application, owner, console and typed motor
 operations as the [native ESP-IDF example](esp_idf_probe.md). Start with

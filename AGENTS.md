@@ -153,6 +153,9 @@ expired absence rules do not govern current runs.
   cycles, plug pulls, DIP changes, rewiring and new equipment. No remote
   power control exists. Keep the wiring as found. Record any later change
   in owner direction here and in the bench guide.
+- The owner separately authorized the [27 December recovery and gated
+  regression](docs/reports/2026-12-27_offline_followup.md#bench-recovery).
+  Recovery is complete. Keep the L1 start-speed gate and hands-on deferrals.
 
 ### Production and diagnostic paths
 

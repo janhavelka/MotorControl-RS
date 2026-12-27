@@ -1,7 +1,7 @@
 # Finite Python bench scenarios
 
-**Live work is suspended.** The [drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate)
-applies before any scenario on this fixture.
+Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-settings).
+Drive 4 still needs independent start-speed evidence before positioning.
 
 Follow the [current ESS gates](prompts/ess_driver/COMMON.md#gates-and-live-work)
 before a live run. Defer hands-on work, including cable pulls and power
@@ -369,7 +369,7 @@ words; the others list them as left changed in RAM).
 
 | Kind | Cases | Per trial |
 | --- | --- | --- |
-| move | S1, S2 (absolute), S8, S9 (widths), R2a, R2b, R2d | profile read and start-speed relation, `io read`/`read config`/`read state`, the move, `read state` until RUNNING, interlocked `mosfet2` pulse (or the S8 serial stop at the same time), samples through the hold and 2 s, terminal, prepared `stop fast` |
+| move | S1, S2 (absolute), S8, S9 (widths), R2a, R2b, R2d | profile read, `io read`/`read config`/`read state`, the move, `read state` until RUNNING, interlocked `mosfet2` pulse (or the S8 serial stop at the same time), samples through the hold and 2 s, terminal, prepared `stop fast` |
 | velocity | S3 | snapshot `velocity read`, `velocity qualification install rpm ramp inputs`, 30 rpm 1000 ms, pulse as above |
 | home | S4 | snapshot `home read`, `home auxiliary 7`, `home 33`/`34` at 30 rpm search, pulse during the search |
 | held | S5 | group set, CONFIGURE records, pulse 3000 ms, then move, velocity, `home 35`, profile stage, staged and sequential group moves, each refused with its reason and the debug traffic counter unchanged |
@@ -522,12 +522,19 @@ An exit code of zero also requires both integrity and session PASS
 from `bench_records.py check`.
 
 **Restoration remains a separate requirement.** K1 restores velocity and
-PT within their cases but defers profile restoration to session end.
-Stress can discard saved profiles on selection or controller reset. For
-either workload, verify each changed field on its original drive before
-switching, resetting or flashing. Exclude cases without that proof under
+PT within their cases. Serial group plans now pin the six profile words
+on each member before setup and verify them before the next case.
+See `cases.jsonl`. An interrupted case cannot fall through to a second
+generic cleanup. Input-start cases that depend on a deferred stage
+still need per-drive proof. For both workloads, verify every changed
+field before switching, resetting or flashing. Exclude cases without that proof under
 [COMMON](prompts/ess_driver/COMMON.md#gates-and-live-work). A passing
 segment alone cannot establish that the sequence met this requirement.
+
+The [multi-drive follow-up](reports/2026-12-27_offline_followup.md#multiple-drives)
+also covers wired 19 G1–G4 and the separate R1 run. R1 checks both the
+post-group snapshot and the original profile before selecting another
+drive. A verified profile does not renew revoked start-speed evidence.
 
 ## Stress tool
 
@@ -549,9 +556,16 @@ the plan records the exclusion and omits the case from the draw. An empty
 mix is refused before opening the port.
 
 `--addresses 1,2,4` selects drives at random, except that `simple_boot`
-uses drive 1. Before a case on another drive, the tool releases the profile
-snapshot (stress runs never restore it), selects the drive with `useaddr`
-and probes it. It reselects after an MCU reset. `--declare-unconnected`
+uses drive 1. A successful position case checks the original six profile
+words. If only `0x0021/5` changed, it requires stable standstill,
+one explicit restore and a separate matching read before crediting the case.
+A changed start-speed word, lost binding, uncertain restore or mismatch
+holds the snapshot. Before releasing a snapshot for `useaddr` or reset,
+the tool requires a fresh match. The summary retains the current pin,
+pending status and `latest_profile_checks` per drive. Home, auxiliary,
+subdivision and saturation tests
+still require their own restoration evidence.
+It reselects after an MCU reset. `--declare-unconnected`
 states that no terminal of any drive is wired and declares this again after
 each `useaddr`. Use it only when that matches the fixture. The tool reads
 `wiring` first and refuses the declaration with `SELECT` if the table shows
@@ -577,11 +591,12 @@ during a +20000 move with one `stop fast` among them, and records sent,
 replied, `input_dropped` and the uncounted loss, the unanswered IDs and the
 console ring. Omitting home with `--skip home` or selecting only a different
 case leaves the auxiliary word as found. The summary records the host OS, pyserial and USB
-driver versions (wired bench 18). Before every move the tool states
-`motion-profile start-speed relation WORD WORD` from its fresh profile read.
+driver versions (wired bench 18). The stress tool refreshes the profile
+without inferring minimum rpm from the stored word.
 A possible change to the start-speed word can lock moves on that drive.
 See the [start-speed rules](ess_position.md) for when the relation must be
-renewed. After a failed or interrupted run the harness attempts `stop fast` on each drive. Inspect
+renewed. After a failed or interrupted run the harness attempts a prepared
+stop on each eligible drive. A stop with an unknown outcome is never replayed. Inspect
 the recorded stop outcomes and verify standstill independently.
 
 Use a new `--out` directory. It holds case results, health samples, a summary
@@ -606,8 +621,9 @@ campaign, physical stop behavior or USB driver timing. See the
 `--scenario limits --cases ID... --image-level 11 --address 4`
 (`scripts/bench_limits.py`). The position soft-limit flow runs first,
 then S4, then physical cases in the order requested.
-Check the [open session](reports/2026-12-26_ess_05.md#recovery-gate)
-before live work. L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
+The [27 December regression](reports/2026-12-27_offline_followup.md#bench-regression)
+passed S4 mode 0. Require a successful L1 before mode 1.
+L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
 (X2) during a move or velocity run. D14 checks the named running member
 with effect `limit`. Only its reserved pre-start I/O words may be up to
 10000 ms old. Keep final state and idle peer checks within 1000 ms.
@@ -698,7 +714,7 @@ require an exact match to the [end rule](ess_homing.md#auxiliary-choices-and-off
 ## PT segments (wired bench 13)
 
 Use `--plan-only --scenario pt-segments --cases ID... --address A --image-level 21`.
-Keep the [bench hold](reports/2026-12-26_ess_05.md#recovery-gate) and
+Keep the
 [return and cleanup exclusions](reports/2026-12-26_ess_06.md#return-and-cleanup-gates).
 The parser rejects live P2, P9, P10, P9s and drive lists other than
 the single selected address. W0a requires the historical level 12
@@ -767,6 +783,18 @@ Phase C needs `--evidence-records 200000 --evidence-mib 64`; `--c1-rows
 RAMP:SIGN` resumes C1 rows and `--c4-rpm` names C4's speed when C1 ran in an
 earlier folder. One run folder runs the named cases in order on drive A.
 
+V1 requires a native baseline word of 30 and `--v1-restore-relation PATH`.
+The JSON object must name the integer `address`, baseline `raw_word`,
+independently established `minimum_rpm` (1 to 3000), the full `config`
+object from `drives[<address>].reads.config.raw`, the `input_functions`
+array in X0 to X3 order from `drives[<address>].reads.io.raw[1:5]`
+and a nonblank `evidence` string identifying the source.
+Check that the source applies to this drive and firmware. The tool
+checks the record against the baseline and fresh reads, including
+identity. It cannot certify the source. Keep V1 blocked if the
+[qualification](reports/2026-12-27_offline_followup.md#start-speed)
+is missing. V1 installs no position relation for the temporary zero.
+
 | Case | Work |
 | --- | --- |
 | R1 | `velocity 61 rpm` and `1001 ms` refuse `outside_velocity_limits`, no operation |
@@ -801,7 +829,7 @@ subdivision). Results: [wired bench 14](reports/2026-11-19_wired_bench_14_veloci
 
 ## Control and tuning (wired bench 15)
 
-**Offline only under the [stage 05 hold](reports/2026-12-26_ess_05.md).**
+Keep unqualified returns and starts offline.
 See the [stage 08 review](reports/2026-12-27_ess_08.md) for exclusions.
 `--scenario control-tuning --cases ID... --address A --image-level 15`
 uses `scripts/bench_tuning.py`. T3 and T9 require `--address 2` or `4`.
@@ -945,7 +973,10 @@ later sessions open with no motor traffic until the case's first request.
 Every reset or reflash follows `before_flash_check` in the same session; the
 drive under test then starts its motion, the deliberate D11 deviation. Cases:
 R0 (image regression), RV (`recover` during velocity), H1, H2, W1, W2, W3, G1,
-G2, PR (profile words of 1, 2, 4 back to the baseline after stress runs).
+G2, PR (a separate baseline comparison and profile restoration for 1, 2, 4).
+PR cannot replace the original snapshot of a stress case. L4 checks
+the [original profile on each member](reports/2026-12-27_offline_followup.md#multiple-drives)
+before switching, with no second cleanup if a stop or inverse fails.
 L1–L4 and U1 require hands-on cable pulls and are deferred. The harness
 requires `--owner-present` for these cases. L2, L4 and U1 ran on 7 December 2026
 ([bus faults](reports/2026-12-07_bus_faults.md)). L1 and L3 need an RS485

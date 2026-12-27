@@ -122,9 +122,11 @@ after the last write, in this order:
 Step 3's session must stay open until the arm: a `motion-profile forget` after
 the read unbinds the move readiness and the arm refuses `move_readiness`
 (measured in wired bench 09, where the harness's baseline read helper forgot
-the session after reading). After a profile stage in the same controller
-session the selected axis also needs `motion-profile start-speed relation W W`
-for the stored start word `W`, as every move does.
+the session after reading). If the selected axis needs a new
+[start-speed relation](ess_position.md#native-position-start-speed-setting),
+obtain the minimum rpm independently for that drive and configuration.
+The harness cannot derive it from a profile read. An arm refusal leaves
+the interlock in effect.
 
 For group members the reads come from `group set` (identity, configuration,
 profile), then `group read state`, then `driver read ADDRESS` for each member,
