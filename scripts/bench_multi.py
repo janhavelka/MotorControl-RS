@@ -574,10 +574,11 @@ def submit(live, intents, mode, label, *, stop=None):
     starts_at = reference(live)
     plan(live, intents, mode)
     mark = frames(live)
-    handle = live.console.begin("group-plan-submit", host_args=(), timeout_s=max(live.timeout, 40))
     trial = {"label": label, "mode": mode, "intents": {str(a): list(v) for a, v in intents.items()},
-             "start": starts_at, "accepted": handle.accepted}
-    live.detail["last_trial"] = trial  # Keep a partial result if a wait or a stop check ends the run.
+             "start": starts_at}
+    live.detail["last_trial"] = trial  # A previous stop cannot cover a lost new admission.
+    handle = live.console.begin("group-plan-submit", host_args=(), timeout_s=max(live.timeout, 40))
+    trial["accepted"] = handle.accepted
     if not handle.accepted:
         terminal = live.console.wait(handle)
         trial.update(ok=False, state="refused", error=terminal.get("result"), frames=frames(live) - mark,
@@ -861,9 +862,10 @@ def selected_move(live, address, steps, *, stop_after=None):
     selected_ready(live, address)
     live.checked("io", driver_args=("read",), address=address)
     start = stops.position(live.read_state(address))
+    out = live.detail["last_trial"] = {"address": address, "steps": steps, "start": start}
     handle = live.console.begin("move-relative", move_args=(str(steps), "steps", "native", str(RPM), "configured"),
                                 address=address, timeout_s=max(live.timeout, steps / (RPM * 1000 / 60) + 10))
-    out = live.detail["last_trial"] = {"address": address, "steps": steps, "start": start, "accepted": handle.accepted}
+    out["accepted"] = handle.accepted
     if stop_after and handle.accepted:
         time.sleep(stop_after)
         out["stop_attempted"] = True
@@ -887,12 +889,13 @@ def r1_group_move(live, address):
     live.checked("group-set", host_args=(str(address),), timeout_s=max(live.timeout, 10))
     try:
         _, before = group_state(live)
+        out = live.detail["last_trial"] = {"address": address}
         handle = live.console.begin("group-move", host_args=("relative", str(R1_GROUP), "steps", "native", str(RPM),
                                                              "configured", "start", "staged", "on-failure", "stop", "fast"),
                                     timeout_s=max(live.timeout, 20))
+        out["accepted"] = handle.accepted
         terminal = live.console.wait(handle, release=True)
-        out = live.detail["last_trial"] = {"address": address, "ok": terminal.get("ok"), "state": terminal.get("state"),
-                                          "accepted": handle.accepted, "terminal": terminal}
+        out.update(ok=terminal.get("ok"), state=terminal.get("state"), terminal=terminal)
         check_settling(live, out, (address,))
         _, after = group_state(live)
     finally:

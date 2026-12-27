@@ -709,6 +709,17 @@ class GroupAdmissionTests(unittest.TestCase):
         self.assertEqual(trial["stop"]["result"], "unavailable")
         self.assertEqual(trial["terminal"]["result"], "failed")
 
+    def test_prior_stop_does_not_cover_lost_resume_admission(self):
+        self.live.detail["last_trial"] = dict(stop_attempted=True, stop=group_stop())
+        self.live.console.begin.side_effect = multi.probe.BenchError("lost admission")
+        self.live.call = mock.Mock(return_value=group_stop())
+        with mock.patch.object(multi.bench_switch, "require_headroom"), mock.patch.object(multi, "plan"), \
+                mock.patch.object(multi, "reference", return_value=self.origins), mock.patch.object(multi, "frames", return_value=0):
+            with self.assertRaises(multi.probe.BenchError):
+                multi.submit(self.live, {}, "staged", "resume")
+        multi.prepared_stops(self.live)
+        self.live.call.assert_called_once_with("group-stop", host_args=("fast",))
+
     def test_both_plan_types_keep_drift_and_send_independent_stops_before_further_reads(self):
         for stop in (None, "fast"):
             readings = iter([900, 500, 500, 902])
