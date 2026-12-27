@@ -191,7 +191,9 @@ Probe::Action checkArmDrive(App& a, const Probe::InputStartRequest& r, const Pro
         noteSoftLimitRefusal(a, "soft_limit_state_unknown"); reason = "soft_limit_state_unknown";
         return Probe::Action::UNAVAILABLE;
     }
-    if (!moveRequirements(facts, want.move, now, prerequisites)) { reason = "move_readiness"; return Probe::Action::UNAVAILABLE; }
+    if (const char* problem = moveReadinessReason(facts, want.move, now, &prerequisites)) {
+        reason = problem; return Probe::Action::UNAVAILABLE;
+    }
     capMoveIoAge(facts, prerequisites);
     return Probe::Action::OK;
 }
@@ -888,6 +890,7 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
         auto& member = s.members[i];
         const auto& d = drives[i];
         member.address = r.members[i].address;
+        member.startSpeedWord = (d.member ? d.member->profile : a.motionProfile).view.current[0];
         member.context = ESS::InputStartContext(); member.sample = Rtu::RequestId();
         member.sampleSequence = 0; member.seenStopId = 0; member.stopTxSeen = false;
         auto& p = member.prerequisites;
@@ -1247,7 +1250,11 @@ const char* storedRowProblem(const App& a, const Probe::InputStartRow& row, uint
     std::size_t count = 3;
     if (s.view.kind == K::POSITION || s.view.kind == K::VELOCITY) std::memcpy(armed, mv.stagedWords, sizeof(armed));
     if (s.view.kind == K::PV) std::memcpy(armed, mv.recordWords, sizeof(armed));
-    if (s.view.kind == K::POSITION) count = 5;
+    if (s.view.kind == K::POSITION) {
+        const auto& member = s.members[memberIndex];
+        if (member.triggerStartSpeedWord != member.startSpeedWord) return "member start speed changed since arming";
+        count = 5;
+    }
     if (s.view.kind == K::SEGMENT) { // Armed order: speed, acceleration, deceleration, pulse pair.
         const uint16_t wire[5] = {mv.recordWords[3], mv.recordWords[4], mv.recordWords[0], mv.recordWords[1], mv.recordWords[2]};
         std::memcpy(armed, wire, sizeof(armed)); count = 5;
@@ -1277,12 +1284,6 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         const auto& s = a.inputStart;
         const auto& mv = s.view.members[memberIndex];
         const uint16_t polarity = (row.io[0] >> terminal) & 1u;
-        bool witness = false;
-        if (s.view.group) {
-            const auto* m = groupMember(a, mv.address);
-            witness = m && memberWitnessValid(a, *m, mv.stagedWords);
-        } else witness = a.rememberedMoveGeneration == a.axis.generation && a.rememberedMoveBinding == a.bindingGeneration &&
-            a.rememberedMoveSerial == a.serial.generation && !std::memcmp(a.rememberedMoveWords, mv.stagedWords, sizeof(mv.stagedWords));
         if (running) { set("L4", false, "armed member running"); return; }
         // A stop input the arm read inactive (a held dead-man) must still read inactive.
         const auto& prerequisites = s.members[memberIndex].prerequisites;
@@ -1313,6 +1314,17 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         }
         if (function != 7 || polarity != mv.polarity) { set("L4", false, "member assignment changed since arming"); return; }
         if (row.state[1] & static_cast<uint16_t>(ESS::MotionStatusBit::RELEASED)) { set("L4", false, "armed member released"); return; }
+        // A matching FC03 cannot extend the original qualification through the interlock reads.
+        const auto* member = s.view.group ? groupMember(a, mv.address) : nullptr;
+        if (s.view.group && !member) { set("L4", false, "not_a_member"); return; }
+        const auto facts = member ? memberFacts(a, *member) : selectedFacts(a);
+        uint16_t minimumRpm = 0;
+        if (const char* problem = positionSpeedProblem(facts, now, mv.stagedWords[2], minimumRpm)) {
+            set("L4", false, problem); return;
+        }
+        const bool witness = member ? memberWitnessValid(a, *member, mv.stagedWords) :
+            a.rememberedMoveGeneration == a.axis.generation && a.rememberedMoveBinding == a.bindingGeneration &&
+            a.rememberedMoveSerial == a.serial.generation && !std::memcmp(a.rememberedMoveWords, mv.stagedWords, sizeof(mv.stagedWords));
         if (!witness) { set("L4", false, "staged words witness ended"); return; }
         set("M", true, "armed member, function 7, stopped, staged words current");
         row.row[1] = 0;
@@ -1511,6 +1523,7 @@ void decideTrigger(App& a, uint64_t now) {
 enum class TriggerReadKind : uint8_t { MODE, STORED, IO, STATE };
 struct TriggerRead {
     uint8_t row = 0;
+    int8_t member = -1;
     TriggerReadKind kind = TriggerReadKind::IO;
     uint16_t first = 0, count = 0;
 };
@@ -1532,19 +1545,37 @@ bool triggerRead(const App& a, uint8_t step, TriggerRead& r) {
         r.row = i; r.kind = step ? R::STATE : R::IO; found = true;
     }
     if (!found) return false;
-    const int8_t m = memberIndex(a, v.rows[r.row].address);
-    const uint8_t record = m < 0 ? 1 : v.members[m].record;
+    r.member = memberIndex(a, v.rows[r.row].address);
+    const uint8_t record = r.member < 0 ? 1 : v.members[r.member].record;
     switch (r.kind) {
     case R::MODE:
         r.first = v.kind == K::PV ? ESS::Registers::PV_TRIGGER_MODE : ESS::Registers::EXTERNAL_POSITION_MODE; r.count = 1; break;
     case R::STORED:
-        r.first = v.kind == K::POSITION ? ESS::Registers::POSITION_ACCELERATION_TIME :
+        r.first = v.kind == K::POSITION ? ESS::Registers::POSITION_START_SPEED :
                   velocity ? ESS::Registers::JOG_SPEED :
                   v.kind == K::SEGMENT ? static_cast<uint16_t>(ESS::Registers::POSITION_SEGMENT_01_PULSES + 6u * (record - 1u)) :
                   static_cast<uint16_t>(ESS::Registers::SPEED_SEGMENT_01_SPEED + 3u * (record - 1u));
-        r.count = v.kind == K::POSITION || v.kind == K::SEGMENT ? 5 : 3; break;
+        r.count = v.kind == K::POSITION ? 6 : v.kind == K::SEGMENT ? 5 : 3; break;
     case R::IO: r.first = INPUT_IO_FIRST; r.count = INPUT_IO_WORDS; break;
     case R::STATE: r.first = ESS::Registers::ERROR_CODE; r.count = ESS::INPUT_START_SAMPLE_WORDS; break;
+    }
+    return true;
+}
+// A disarm can end the session while this read is on the wire. A checked
+// contradiction still invalidates readiness, even when no pulse is pending.
+bool decodeTriggerRead(App& a, const TriggerRead& read, const Rtu::Completion& result, uint16_t (&words)[7]) {
+    const auto& s = a.inputStart;
+    const auto address = s.view.rows[read.row].address;
+    const auto& t = result.transport;
+    std::size_t count = 0;
+    if ((read.kind == TriggerReadKind::STORED && read.member < 0) ||
+        result.outcome != Rtu::Outcome::SUCCESS || t.reason != Rtu::Reason::FRAME ||
+        !ESS::parseRegisters(result.raw, t.rxLength, address, read.count, words, 7, count).isOk() ||
+        count != read.count) return false;
+    if (read.kind == TriggerReadKind::STORED && s.view.kind == Probe::InputStartKind::POSITION) {
+        if (words[0] != s.members[read.member].startSpeedWord) contradictPositionStartSpeed(a, address);
+        else if (std::memcmp(words + 1, s.view.members[read.member].stagedWords, sizeof(s.view.rows[read.row].stored)))
+            invalidatePositionProfile(a, address);
     }
     return true;
 }
@@ -1560,12 +1591,16 @@ void serviceInputTrigger(App& a, uint64_t now) {
         triggerRead(a, s.step, read);
         auto& row = v.rows[read.row];
         uint16_t words[7] = {};
-        std::size_t count = 0;
         const auto& t = result->transport;
-        const bool ok = result->outcome == Rtu::Outcome::SUCCESS && t.reason == Rtu::Reason::FRAME &&
-            ESS::parseRegisters(result->raw, t.rxLength, row.address, read.count, words, 7, count).isOk();
+        const bool ok = decodeTriggerRead(a, read, *result, words);
         if (ok && read.kind == R::MODE) row.mode = words[0];
-        if (ok && read.kind == R::STORED) { std::memcpy(row.stored, words, read.count * sizeof(uint16_t)); row.storedKnown = true; }
+        if (ok && read.kind == R::STORED) {
+            if (v.kind == Probe::InputStartKind::POSITION) {
+                s.members[read.member].triggerStartSpeedWord = words[0];
+                std::memcpy(row.stored, words + 1, sizeof(row.stored));
+            } else std::memcpy(row.stored, words, read.count * sizeof(uint16_t));
+            row.storedKnown = true;
+        }
         if (ok && read.kind == R::IO) { std::memcpy(row.io, words, sizeof(row.io)); row.ioKnown = true; }
         if (ok && read.kind == R::STATE) {
             std::memcpy(row.state, words, sizeof(row.state)); row.stateKnown = true;
@@ -1601,7 +1636,14 @@ void serviceInputStart(App& a, uint64_t now) {
             if (s.members[i].sample.owner && a.owner.result(s.members[i].sample)) {
                 a.owner.release(s.members[i].sample); s.members[i].sample = Rtu::RequestId();
             }
-        if (s.triggerRequest.owner && a.owner.result(s.triggerRequest)) { a.owner.release(s.triggerRequest); s.triggerRequest = Rtu::RequestId(); }
+        if (s.triggerRequest.owner) {
+            const auto* result = a.owner.result(s.triggerRequest);
+            if (!result) return;
+            TriggerRead read;
+            uint16_t words[7] = {};
+            if (triggerRead(a, s.step, read)) decodeTriggerRead(a, read, *result, words);
+            a.owner.release(s.triggerRequest); s.triggerRequest = Rtu::RequestId();
+        }
         return;
     }
     if (!inputStartCurrent(a)) { finishInputStart(a, "invalidated", now); return; }

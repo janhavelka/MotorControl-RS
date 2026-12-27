@@ -713,8 +713,8 @@ HelpText helpText(const Entry& entry, const Host& host) {
             text.description = "Explicitly set the native position start-speed word.";
             text.effect = "explicit_native_start_speed_setting";
         } else if (host.qualification) {
-            text.syntax = "motion-profile read|inspect|restore|forget | motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware] | motion-profile start-speed <native> | motion-profile start-speed relation RAW_WORD MIN_RPM";
-            text.description = "Read, inspect or restore position parameters; explicitly set native start speed; a set locks moves until start-speed relation states the minimum rpm for the stored word. A controller restart forgets that lock and uses the stored word under the startup policy.";
+            text.syntax = "motion-profile read|inspect|restore|forget | motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware] | motion-profile start-speed <native> | motion-profile start-speed relation RAW_WORD MIN_RPM [ADDRESS BINDING CONFIG SERIAL]";
+            text.description = "Read, inspect or restore position parameters. After a possible change, supply an independently qualified minimum rpm for the stored word. Optional address and generations must match the selected drive.";
         }
     } else if (entry.command == Command::IO && host.ioQualification) {
         text.syntax = "io read [address] | io set FIELD VALUE [FIELD VALUE ...] [address] | io qualification install [member] ADDRESS xN FUNCTION POLARITY PURPOSE MAPPING [triggers-inhibited] [protection-removal] | io qualification install ADDRESS yN FUNCTION POLARITY CUSTOM assign MAPPING LOAD LEVELS | io qualification inspect [member] ADDRESS TERMINAL PURPOSE | io qualification revoke [member] ADDRESS TERMINAL PURPOSE";
@@ -1069,11 +1069,13 @@ void Console::action(uint32_t id, const char* command, Action result, uint8_t ad
         if (!append(output_, sizeof(output_), used, ",\"replaced_operation_id\":%lu,\"stop_escalation\":%s}",
             static_cast<unsigned long>(replacedOperationId), boolean(stopEscalation))) return;
     }
-    // Settings refusals decided by the selected axis's input facts name their
-    // cause, and so do motion refusals the stop/release rule decided (wired bench 07).
+    // A full correlation table returns BUSY without calling the owner. Its
+    // previous refusal belongs to an earlier command.
     const bool setting = moveForm || listed(command, SETTING_REFUSALS);
     SettingsRefusal refusal;
-    if (result != Action::OK && setting && host_.settingsRefusal && host_.settingsRefusal(host_.context, refusal) && refusal.reason) {
+    if (result != Action::OK && setting && (result != Action::BUSY || availableSlot() != OUTSTANDING_SLOTS) &&
+        host_.settingsRefusal && host_.settingsRefusal(host_.context, refusal) && refusal.reason &&
+        (!refusal.address || refusal.address == address)) {
         std::size_t used = std::strlen(output_) - 1;
         if (!append(output_, sizeof(output_), used, ",\"reason\":\"%s\",\"purpose\":\"%s\",\"read_first\":\"%s\"",
                 refusal.reason, refusal.purpose ? refusal.purpose : "configure", refusal.readFirst ? refusal.readFirst : "read config") ||
@@ -1595,8 +1597,16 @@ void Console::qualificationRoute(uint32_t id, QualificationRoute route, const ch
     const char* rejected = nullptr;
     const char* named = nullptr;
     if (relation) {
-        uint32_t raw = 0, minimum = 0;
-        if (count != 2 || !number(tokens[0], raw) || raw > 3000 || !number(tokens[1], minimum) || !minimum || minimum > 3000) rejected = "invalid_arguments";
+        uint32_t raw = 0, minimum = 0, address = 0;
+        auto& expected = request.expected;
+        if ((count != 2 && count != 6) || !number(tokens[0], raw) || raw > 3000 ||
+            !number(tokens[1], minimum) || !minimum || minimum > 3000 ||
+            (count == 6 && (!number(tokens[2], address) || !address || address > 247 ||
+                !number(tokens[3], expected.bindingGeneration) || !expected.bindingGeneration ||
+                !number(tokens[4], expected.configurationGeneration) || !expected.configurationGeneration ||
+                !number(tokens[5], expected.serialGeneration) || !expected.serialGeneration)))
+            rejected = "invalid_arguments";
+        expected.address = static_cast<uint8_t>(address);
         request.rawStartSpeed = static_cast<uint16_t>(raw); request.minimumRpm = static_cast<uint16_t>(minimum);
     } else if (!request.revoke) {
         if (!count || std::strcmp(tokens[0], "install")) rejected = "invalid_arguments";
@@ -1609,6 +1619,20 @@ void Console::qualificationRoute(uint32_t id, QualificationRoute route, const ch
     }
     if (rejected) { qualificationReply(id, command, rejected, named ? "fact" : nullptr, named); return; }
     const QualificationReply reply = host_.qualification(host_.context, request);
+    if (reply.result == Action::OK && relation) {
+        const auto& binding = reply.installed;
+        std::size_t used = 0;
+        if (!append(output_, sizeof(output_), used,
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":true,\"result\":\"done\","
+            "\"bus_traffic\":false,\"address\":%u,\"binding_generation\":%lu,\"configuration_generation\":%lu,"
+            "\"serial_generation\":%lu,\"raw_word\":%u,\"minimum_rpm\":%u,\"qualified_us\":%llu,\"maximum_age_us\":%llu}",
+            static_cast<unsigned long>(id), command, binding.address, static_cast<unsigned long>(binding.bindingGeneration),
+            static_cast<unsigned long>(binding.configurationGeneration), static_cast<unsigned long>(binding.serialGeneration),
+            request.rawStartSpeed, request.minimumRpm, static_cast<unsigned long long>(reply.qualifiedUs),
+            static_cast<unsigned long long>(reply.maximumAgeUs))) { error(id, command, "output_full"); return; }
+        emit();
+        return;
+    }
     if (reply.result == Action::OK) { qualificationReply(id, command, "done", nullptr, nullptr, true); return; }
     qualificationReply(id, command, reply.reason ? reply.reason : actionName(reply.result),
         reply.readFirst ? "read_first" : nullptr, reply.readFirst, false, reply.terminal);
@@ -2160,7 +2184,7 @@ void Console::motionProfileRoute(uint32_t id, char** tokens, std::size_t first, 
     hex(v.tx,v.txLength,tx,sizeof(tx)); hex(v.rx,v.rxLength,rx,sizeof(rx));
     hex(v.writeReply,v.writeReplyLength,write,sizeof(write)); hex(v.writeTx,v.writeTxLength,writeTx,sizeof(writeTx));
     std::size_t used=0;
-    // One reply in three appends; only the last closes the object.
+    // Only the last append closes the object.
     if (append(output_,sizeof(output_),used,
         "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"motion-profile\",\"ok\":%s,\"result\":\"%s\",\"pending\":%s,\"saved\":%s,\"restored\":%s,\"session_ok\":%s,\"phase\":%u,\"address\":%u,\"configuration_generation\":%lu,\"serial_generation\":%lu,\"original\":[%u,%u,%u,%u,%u,%u],\"current\":[%u,%u,%u,%u,%u,%u],\"tx_hex\":\"%s\",\"rx_hex\":\"%s\",\"write_reply_hex\":\"%s\",\"tx_accepted\":%llu,\"closure_qualified\":%s,\"closure_earliest_us\":%llu,\"closure_latest_us\":%llu,\"execution_unknown\":%s,\"error\":\"%s\"",
         static_cast<unsigned long>(id),boolean(result==Action::OK),actionName(result),boolean(v.pending),boolean(v.saved),boolean(v.restored),boolean(v.ok),static_cast<unsigned>(v.phase),v.address,
@@ -2170,6 +2194,9 @@ void Console::motionProfileRoute(uint32_t id, char** tokens, std::size_t first, 
         static_cast<unsigned long long>(v.txAccepted),boolean(v.closureQualified),static_cast<unsigned long long>(v.closureEarliestUs),static_cast<unsigned long long>(v.closureLatestUs),boolean(v.executionUnknown),v.error) &&
         append(output_,sizeof(output_),used,",\"request\":\"%s\",\"tx_complete\":%s,\"write_tx_complete\":%s,\"deadline_us\":%llu,\"delivered_us\":%llu,\"write_tx_hex\":\"%s\",\"write_tx_accepted\":%llu,\"write_closure_qualified\":%s,\"write_closure_earliest_us\":%llu,\"write_closure_latest_us\":%llu,\"write_delivered_us\":%llu,\"write_execution_unknown\":%s",
             tokens[first+1],boolean(v.txComplete),boolean(v.writeTxComplete),static_cast<unsigned long long>(v.deadlineUs),static_cast<unsigned long long>(v.deliveredUs),writeTx,static_cast<unsigned long long>(v.writeTxAccepted),boolean(v.writeQualified),static_cast<unsigned long long>(v.writeEarliestUs),static_cast<unsigned long long>(v.writeLatestUs),static_cast<unsigned long long>(v.writeDeliveredUs),boolean(v.writeExecutionUnknown)) &&
+        append(output_,sizeof(output_),used,",\"binding_generation\":%lu,\"start_speed_relation_required\":%s,\"start_speed_relation_valid\":%s,\"relation_qualified_us\":%llu",
+            static_cast<unsigned long>(v.bindingGeneration),boolean(v.startSpeedRelationRequired),boolean(v.startSpeedRelationValid),
+            static_cast<unsigned long long>(v.relationQualifiedUs)) &&
         append(output_,sizeof(output_),used,",\"restore_unsettled\":%s,\"write_deadline_us\":%llu,\"write_configuration_generation\":%lu,\"write_serial_generation\":%lu,\"write_binding_generation\":%lu}",
             boolean(v.restoreUnsettled),static_cast<unsigned long long>(v.writeDeadlineUs),static_cast<unsigned long>(v.writeConfigurationGeneration),
             static_cast<unsigned long>(v.writeSerialGeneration),static_cast<unsigned long>(v.writeBindingGeneration))) emit();

@@ -142,6 +142,11 @@ Probe::QualificationReply installVelocityFacts(const App& a, const Probe::Qualif
     return statusReply(installVelocityQualification(p));
 }
 Probe::QualificationReply installStartSpeedRelation(const App& a, const Probe::QualificationCommand& c) {
+    const auto& expected = c.expected;
+    if (expected.address && (expected.address != a.axis.target.address ||
+        expected.bindingGeneration != a.axis.target.generation ||
+        expected.configurationGeneration != a.axis.generation || expected.serialGeneration != a.serial.generation))
+        return refusal(Probe::Action::UNAVAILABLE, "binding_changed");
     if (!a.axis.generation) return refusal(Probe::Action::UNAVAILABLE, "axis_configuration_unknown");
     if (!a.configuration.operationId || !Probe::sameTarget(a.configuration.target, a.axis.target)) return needRead("read config");
     const uint64_t now = uart.sample();
@@ -154,7 +159,16 @@ Probe::QualificationReply installStartSpeedRelation(const App& a, const Probe::Q
     relation.target = a.axis.target; relation.configurationGeneration = a.axis.generation;
     relation.rawStartSpeed = c.rawStartSpeed; relation.minimumPositionSpeedRpm = c.minimumRpm;
     relation.qualifiedUs = now;
-    return statusReply(installPositionStartSpeedRelation(relation));
+    auto reply = statusReply(installPositionStartSpeedRelation(relation));
+    if (reply.result == Probe::Action::OK) {
+        reply.installed.address = relation.target.address;
+        reply.installed.bindingGeneration = relation.target.generation;
+        reply.installed.configurationGeneration = relation.configurationGeneration;
+        reply.installed.serialGeneration = a.serial.generation;
+        reply.qualifiedUs = relation.qualifiedUs;
+        reply.maximumAgeUs = a.observationAgeUs();
+    }
+    return reply;
 }
 Probe::QualificationReply qualificationCommand(void* context, const Probe::QualificationCommand& c) {
     const App& a = *static_cast<App*>(context);

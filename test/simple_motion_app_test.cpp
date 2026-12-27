@@ -31,7 +31,7 @@ void simpleReadStep(uint16_t rawSpeed = 0, uint16_t subdivision = 1000, uint32_t
     }
     assert(false);
 }
-void prepareSimple(bool serviceAfterAdmission = true, uint32_t position = 0) {
+void prepareSimple(bool serviceAfterAdmission = true, uint32_t position = 0, uint16_t startWord = 30, uint16_t target = 5000) {
     for(unsigned i=0;i<20 && app->simple.view.pending && app->simple.view.phase!=Probe::SimpleMotionPhase::PROFILE;++i)
         simpleReadStep(0,1000,position);
     assert(app->simple.view.pending && app->simple.view.phase==Probe::SimpleMotionPhase::PROFILE);
@@ -44,7 +44,7 @@ void prepareSimple(bool serviceAfterAdmission = true, uint32_t position = 0) {
     const auto id=profile.request;
     for(unsigned i=0;i<25000 && !app->owner.txAccepted(id);++i) step();
     assert(app->owner.txAccepted(id) && hardware.tx[1]==3 && hardware.tx[3]==0x20);
-    scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),registers(app->simple.view.address,{30,100,100,60,0,5000}));
+    scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),registers(app->simple.view.address,{startWord,100,100,60,0,target}));
     for(unsigned i=0;i<25000 && profile.view.pending;++i) step();
     if (serviceAfterAdmission) pump();
 }
@@ -287,6 +287,119 @@ void testSettingsPrivateProfileSettlesBeforeCancelledWrapperRelease() {
     assert(!app->motionProfile.view.saved && !app->rememberedMoveGeneration);
     assert(release(app,wrapper)==Probe::Action::OK && !app->simple.settingsProfile.request.owner);
 }
+void restoreSimpleProfile(uint16_t target) {
+    Probe::MotionProfileView profile;
+    assert(motionProfileCommand(app,Probe::MotionProfileCommand::RESTORE,profile)==Probe::Action::OK);
+    for(unsigned i=0;i<2;++i) {
+        const auto request=app->motionProfile.request;
+        const auto phase=app->motionProfile.view.phase;
+        for(unsigned n=0;n<25000 && !app->owner.txAccepted(request);++n) step();
+        assert(app->owner.txAccepted(request));
+        const auto reply=i==0 ? crc({1,16,0,0x21,0,5}) : registers(1,{30,100,100,60,0,target});
+        scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),reply);
+        for(unsigned n=0;n<25000 && app->motionProfile.view.pending && app->motionProfile.view.phase==phase;++n) step();
+    }
+    assert(app->motionProfile.view.restored && app->motionProfile.view.ok);
+}
+void testSettingsReadChecksSelectedStartWord() {
+    for (const bool changed : {false,true}) {
+        fresh(); readProductionMoveBaseline(1,3);
+        restoreSimpleProfile(250);
+        command("@50 motion-profile start-speed relation 30 47\n");
+        const auto qualified = app->positionStartSpeedRelation.qualifiedUs;
+        const auto original = app->motionProfile.view;
+        assert(qualified);
+        const auto before = hardware.writes;
+        command("@51 settings\n");
+        prepareSimple(true,0,changed ? 61 : 30,250);
+        pump(1000);
+        assert(app->simple.view.ok && app->simple.view.profile[0]==(changed ? 61 : 30));
+        assert(hardware.writes==before+6);
+        assert(!std::memcmp(original.original,app->motionProfile.view.original,sizeof(original.original)));
+        assert(app->motionProfile.view.current[0]==30 && app->motionProfile.view.ok==!changed);
+        assert(app->motionProfile.view.restored==!changed && app->motionProfile.view.writeTxAccepted==19);
+        assert(!std::memcmp(original.writeReply,app->motionProfile.view.writeReply,original.writeReplyLength));
+        assert(app->positionStartSpeedRelation.qualifiedUs==(changed ? 0 : qualified));
+        uint32_t move = 0;
+        if (changed) {
+            assert(!submitMove(request().position,60,move) && !move && hardware.writes==before+6);
+            readProductionMoveBaseline(1,3);
+            const auto refused = submitMove(request().position,60,move);
+            assert(!refused && !move && !std::strcmp(refused.msg,"start_speed_relation"));
+            command("@52 motion-profile start-speed relation 30 47\n");
+        }
+        const auto frames = hardware.writes;
+        assert(submitMove(request().position,60,move));
+        assert(cancel(app,move)==Probe::Action::OK); pump();
+        assert(releaseMove(move) && hardware.writes==frames);
+    }
+}
+void testPositionQualificationDeadline() {
+    // Re-read after the install. Only the original qualification expires at
+    // the boundary below. Neither matching reads nor host scale changes renew it.
+    enum Route { DIRECT, CACHED, SIMPLE, STAGE };
+    for (const auto route : {DIRECT,CACHED,SIMPLE,STAGE}) {
+        for (const uint16_t speed : {46,47,60}) {
+            fresh(500); readProductionMoveBaseline(1,3);
+            ESS::MovePrerequisites cached;
+            if (route==CACHED) {
+                assert(moveRequirements(*app,request(),hardware.time,cached));
+                cached.maximumAgeUs=0; // No caller deadline can waive the controller's bound.
+            }
+            command("@50 motion-profile start-speed relation 30 47\n");
+            const auto qualified=app->positionStartSpeedRelation.qualifiedUs;
+            const auto generation=app->axis.generation;
+            assert(qualified);
+            uint32_t id=0;
+            if (route==SIMPLE) {
+                command("@51 stepsperturn 1500\n@52 speed "+std::to_string(speed)+"\n@53 moveby 100 steps\n");
+                prepareSimple(false,0,30,250);
+                id=app->simple.view.moveOperationId;
+                assert(app->axis.originKnown && app->axis.generation!=generation);
+                if (speed==46) assert(!std::strcmp(app->simple.view.error,"Requested speed is below the independently qualified minimum"));
+            } else {
+                readProductionMoveBaseline(1,3);
+                if (route==CACHED) app->movePrerequisites=cached;
+                const auto before=hardware.writes;
+                const auto admitted=route==STAGE ? stagePositionMove(request().position,speed,id) :
+                    submitMove(request().position,speed,id);
+                assert(admitted.isOk()==(speed>=47) && hardware.writes==before);
+                if (!admitted) assert(!std::strcmp(admitted.msg,"start_speed_above_request"));
+            }
+            assert(app->positionStartSpeedRelation.qualifiedUs==qualified);
+            Probe::SettingsRefusal cause;
+            if (speed<47) {
+                assert(!id && !app->owner.pending() && hardware.tx[1]==3);
+                assert(copySettingsRefusal(cause) && cause.address==1 && !std::strcmp(cause.reason,"start_speed_above_request"));
+                continue;
+            }
+            assert(id && !copySettingsRefusal(cause));
+            const auto writes=hardware.writes;
+            const auto expiry=qualified+500000;
+            if (route==STAGE) {
+                Probe::PositionStageView stage;
+                assert(copyPositionStage(id,stage) && stage.pending && stage.deadlineUs==expiry && stage.words[2]==speed);
+                advanceHardware(expiry); serviceApplication(); pump();
+                assert(copyPositionStage(id,stage) && !stage.pending && !stage.staged && !stage.writeEvidence.txAccepted);
+                assert(hardware.writes==writes);
+                continue;
+            }
+            const auto& move=*view(id).moveContext;
+            assert(move.prerequisites.startSpeed==47 && move.request.speedRpm==speed);
+            assert(move.prerequisites.observedUs==qualified && move.prerequisites.maximumAgeUs==500000);
+            const bool afterSetup=speed==60;
+            if (afterSetup) {
+                moveStep(id);
+                const auto target=static_cast<uint8_t>(route==SIMPLE ? 100 : 20);
+                assert(hardware.tx==crc({1,16,0,0x21,0,5,10,0,100,0,100,0,60,0,0,0,target}));
+            }
+            advanceHardware(expiry); serviceApplication(); pump();
+            assert(!view(id).pending && move.status.detail==static_cast<int32_t>(MoveError::READINESS));
+            assert(move.stagingApplied==afterSetup && move.uncertain==afterSetup);
+            assert(!move.triggerEvidence.txAccepted && hardware.writes==writes+afterSetup);
+        }
+    }
+}
 void testSpeedBelowDriveStartHasSpecificFailure() {
     fresh(); command("@1 speed 1\n@2 moveby 100\n");
     assert(app->simple.desired.speedRpm==1);
@@ -437,18 +550,7 @@ void testIdleAndProfileRestoreKeepBootZero() {
     for(unsigned n=0;n<25000 && view(state).pending;++n) step();
     pump(1000); assert(view(state).typedRead->state==ReadState::SUCCEEDED);
     assert(release(app,state)==Probe::Action::OK);
-    Probe::MotionProfileView profile;
-    assert(motionProfileCommand(app,Probe::MotionProfileCommand::RESTORE,profile)==Probe::Action::OK);
-    for(unsigned i=0;i<2;++i) {
-        const auto request=app->motionProfile.request;
-        const auto phase=app->motionProfile.view.phase;
-        for(unsigned n=0;n<25000 && !app->owner.txAccepted(request);++n) step();
-        assert(app->owner.txAccepted(request));
-        const auto reply=i==0 ? crc({1,16,0,0x21,0,5}) : registers(1,{30,100,100,60,0,5000});
-        scheduleReply(std::max(hardware.writeStarted+hardware.tx.size()*87+1000,hardware.time+1000),reply);
-        for(unsigned n=0;n<25000 && app->motionProfile.view.pending && app->motionProfile.view.phase==phase;++n) step();
-    }
-    assert(app->motionProfile.view.restored && app->motionProfile.view.ok);
+    restoreSimpleProfile(5000);
     assert(app->axis.generation==generation+1 && app->axis.originKnown && app->axis.originNative==49890);
     assert(!app->coordinateReference.nativeKnown && app->bootCoordinates && !app->bootOriginPending);
     command("@3 moveto 10 deg\n"); prepareSimple(true,50140);
@@ -890,6 +992,8 @@ int main() {
     testSettingsColdReadRetainsActualValuesAndReclaims();
     testSettingsFailureRemainsExplicitAndOwned();
     testSettingsPreserveRestorationAfterConfigurationAndTargetChanges();
+    testSettingsReadChecksSelectedStartWord();
+    testPositionQualificationDeadline();
     testSpeedBelowDriveStartHasSpecificFailure();
     testSettingsPrivateProfileSettlesBeforeCancelledWrapperRelease();
     testBootDefaultsManufacturerRangeAndLongerMove();

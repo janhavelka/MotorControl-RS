@@ -23,7 +23,7 @@ Soft-limit cases use the production enable route. S5 remains excluded.
 import random
 import time
 
-import bench_motion as motion
+import bench_position as readiness
 import bench_probe as probe
 import bench_records as records
 import bench_stop_inputs as stop
@@ -136,22 +136,7 @@ class Live(stop.Live):
 
 
 def motion_ready(live):
-    """``bench_stop_inputs.motion_ready`` for the run's drive (that helper is
-    bound to drive 4): selection, config and a profile read (snapshot kept once)."""
-    if live.address == OWNER:
-        return stop.motion_ready(live)
-    address = live.address
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    live.checked("read-config", address=address)
-    live.state(address)
-    try:
-        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    except probe.BenchError:
-        live.checked("motion-profile", host_args=("forget",))
-        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-        live.snapshots["profile_replaced"] = True
-    live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
-    return profile
+    return stop.motion_ready(live, live.address)
 
 
 def named(address, limit, operation_id, pre, console_id=None, console_address=None):
@@ -506,18 +491,20 @@ def held_trial(live, limit, hold_ms):
     return trial
 
 
-def recovery_trial(live, limit, steps, hold_ms, delay_s):
+def recovery_trial(live, limit, steps, hold_ms, delay_s, trials, index):
     """L6: a toward stop (L1 shape), then after the release a 1000-step move toward and one away."""
     trial = move_trial(live, limit, steps, hold_ms, delay_s)
+    trial["index"] = index
+    trials.append(trial)
     check_trial(trial)
     sign = 1 if steps > 0 else -1
     trial["follow"] = []
     for label, delta in (("toward", 1000 * sign), ("away", -1000 * sign)):
         follow = move_trial(live, limit, delta, hold_ms, delay_s, stimulus=False)
+        follow["label"] = label
+        trial["follow"].append(follow)
         check_trial(follow)
-        trial["follow"].append(dict(follow, label=label, travel=follow["before_reconcile"]["position"] -
-                                    follow["start_position"]))
-    return trial
+        follow["travel"] = follow["before_reconcile"]["position"] - follow["start_position"]
 
 
 def set_over_limit(live, value):
@@ -616,7 +603,8 @@ def run_cases(live, args, cases):
                     if case["kind"] == "move":
                         trial = move_trial(live, limit, amount, case["hold_ms"], case["delay_s"])
                     elif case["kind"] == "recovery":
-                        trial = recovery_trial(live, limit, amount, case["hold_ms"], case["delay_s"])
+                        recovery_trial(live, limit, amount, case["hold_ms"], case["delay_s"], out["trials"], index + 1)
+                        continue
                     elif case["kind"] == "velocity":
                         trial = velocity_trial(live, limit, amount, case["hold_ms"])
                     elif case["kind"] == "held":
@@ -1058,7 +1046,7 @@ def absolute_move(live, target, *, refusal=None):
     row["admitted"] = handle.accepted
     if not handle.accepted:
         refused = live.console.wait(handle)
-        row["refused"] = {k: refused.get(k) for k in ("ok", "result", "reason", "operation_id", "purpose")}
+        row["refused"] = {k: refused.get(k) for k in ("ok", "address", "result", "reason", "operation_id", "purpose")}
         debug_after = live.checked("debug", host_args=())
         row["debug_observed"] = [debug_before.get("observed"), debug_after.get("observed")]
         row["debug_modes"] = [debug_before.get("mode"), debug_after.get("mode")]
@@ -1218,6 +1206,7 @@ def run_soft(live, cases):
         s6["move"] = {}
         check_soft_refusal(live, 100, "soft_limit_state_unknown", s6["move"])
         s6["recover"] = {"unbind": unbind(live), "bind": bind(live)}
+    readiness.before_disable(live)
     if "S7" in cases:
         s7 = out["cases"]["S7"] = {"unbind": unbind(live)}
         s7["move"] = absolute_move(live, 700)

@@ -29,8 +29,8 @@ void fixtureSetup() {
         Board::kRs485DeReActiveHigh},Board::kRs485ReceiverDisabledDuringTransmit));
 }
 using TestCrc::crc;
-std::vector<uint8_t> words(std::initializer_list<uint16_t> w) {
-    std::vector<uint8_t> v={1,3,static_cast<uint8_t>(2*w.size())};
+std::vector<uint8_t> words(std::initializer_list<uint16_t> w, uint8_t address=1) {
+    std::vector<uint8_t> v={address,3,static_cast<uint8_t>(2*w.size())};
     for (auto x:w) { v.push_back(x>>8); v.push_back(x); } return crc(v);
 }
 void refresh() {
@@ -156,13 +156,14 @@ void candidateReadReply(uint32_t id,const std::vector<uint8_t>& bytes) {
     assert(!candidateView(id).pending || candidateView(id).typedRead->step!=token);
 }
 void candidateReadiness(ESS::WordOrder order=ESS::WordOrder::HIGH_WORD_FIRST) {
+    const uint8_t address=app->axis.target.address;
     candidateCommand("@601 read config\n"); const auto config=app->latestOperationId;
-    candidateReadReply(config,words({0,1000})); candidateReadReply(config,words({0,0,0}));
-    candidateReadReply(config,words({0,0,static_cast<uint16_t>(order)}));
-    candidateReadReply(config,words({0,0,0,0,0})); candidateReadReply(config,words({3,4000}));
+    candidateReadReply(config,words({0,1000},address)); candidateReadReply(config,words({0,0,0},address));
+    candidateReadReply(config,words({0,0,static_cast<uint16_t>(order)},address));
+    candidateReadReply(config,words({0,0,0,0,0},address)); candidateReadReply(config,words({3,4000},address));
     candidatePump(); assert(releaseOperation(config));
     candidateCommand("@602 read state\n"); const auto state=app->latestOperationId;
-    candidateReadReply(state,words({0,1,0,0,0,0,0})); candidatePump(); assert(releaseOperation(state));
+    candidateReadReply(state,words({0,1,0,0,0,0,0},address)); candidatePump(); assert(releaseOperation(state));
     assert(singleSettingPolicy(*app,hardware.time));
 }
 void candidateSnapshot(uint16_t a=0,uint16_t b=7,uint16_t speed=30) {
@@ -513,22 +514,74 @@ void testBaselineStageStillGuardsMoveAfterReselection() {
     const auto latest=app->latestOperationId;
     candidateCommand("@130 move relative 4000 steps native 60 configured 1\n");
     assert(Serial.output.find("\"result\":\"unavailable\"")!=std::string::npos);
-    assert(Serial.output.find("\"operation_id\":0")!=std::string::npos);
+    assert(Serial.output.find("\"address\":1,\"operation_id\":0")!=std::string::npos);
+    assert(Serial.output.find("\"reason\":\"start_speed_relation\"")!=std::string::npos);
     assert(hardware.writes==frames && app->latestOperationId==latest && !app->owner.pending());
 
     // Synthetic control isolates the missing relation. Cancel before the first frame.
-    PositionStartSpeedRelation relation;
-    relation.target=app->axis.target; relation.configurationGeneration=app->axis.generation;
-    relation.rawStartSpeed=30; relation.minimumPositionSpeedRpm=47; relation.qualifiedUs=hardware.time;
-    assert(installPositionStartSpeedRelation(relation));
+    candidateCommand("@131 motion-profile start-speed relation 30 47\n");
+    assert(Serial.output.find("\"ok\":true")!=std::string::npos && hardware.writes==frames);
     PositionRequest position; position.value=Rational(4000); position.unit=PositionUnit::STEPS;
     position.frame=CoordinateFrame::NATIVE; position.relative=true; position.basis=RelativeBasis::ACTUAL;
     position.configurationGeneration=app->axis.generation;
     uint32_t move=0;
+    const auto low=submitMove(position,46,move);
+    assert(!low && !std::strcmp(low.msg,"start_speed_above_request") && !move && hardware.writes==frames);
     assert(submitMove(position,60,move) && move);
+    Probe::SettingsRefusal refusal;
+    assert(!copySettingsRefusal(refusal));
     assert(cancel(app,move)==Probe::Action::OK);
     candidatePump();
     assert(terminal(*app,*findRecord(*app,move)) && hardware.writes==frames);
+    assert(releaseMove(move));
+    // Another possible change loses readiness even if the FC10 reply is lost.
+    c.words[4]=5001;
+    const auto next=candidateSubmit(c);
+    candidateReply(next,words({30,100,100,60,0,5000}));
+    candidateWait(next);
+    assert(hardware.writes==frames+2 && candidateResult(next).stage.execution==ActionExecution::UNKNOWN);
+    assert(app->positionStartSpeedRelationRequired && !app->positionStartSpeedRelation.target.id);
+    assert(app->motionProfile.view.original[5]==5000 && releaseProfileCandidate(next));
+}
+void testCancellationDuringCandidatePrior() {
+    for(unsigned variant=0;variant<4;++variant) {
+        candidateFresh();
+        candidateCommand("@7 motion-profile start-speed relation 10 47\n");
+        const auto qualified=app->positionStartSpeedRelation.qualifiedUs;
+        const auto generation=app->axis.generation;
+        assert(qualified);
+        const auto id=candidateSubmit(candidate());
+        const bool drift=variant>=2;
+        const auto raw=static_cast<uint16_t>(drift?61:10);
+        const auto prior=words({raw,100,100,30,0,7});
+        if(variant==3) candidateReply(id,prior); // Prior processed, FC10 still unsent.
+        else if(variant) reply(app->profileCandidate.request,prior); // FC03 in flight.
+        assert(cancel(app,id)==Probe::Action::OK);
+        candidateWait(id);
+        const auto result=candidateResult(id);
+        assert(result.stage.cancelled && !result.stage.writeEvidence.txAccepted && app->axis.generation==generation);
+        assert(candidateFrames.size()==(variant?1u:0u));
+        if(variant) {
+            assert(candidateFrames[0]==crc({1,3,0,0x20,0,6}));
+            assert(result.priorEvidence.qualified && result.priorEvidence.status && result.before[0]==raw);
+        }
+        assert(releaseProfileCandidate(id));
+        assert(app->motionProfile.view.original[0]==10 && app->motionProfile.view.original[5]==7);
+        assert(app->motionProfile.view.ok==!drift);
+        assert(app->positionStartSpeedRelation.qualifiedUs==(drift?0:qualified));
+        uint32_t move=0;
+        if(drift) {
+            assert(!moveBy(100,PositionUnit::STEPS,move,60) && !move);
+            candidateSnapshot();
+            assert(!moveBy(100,PositionUnit::STEPS,move,60) && !move);
+            candidateCommand("@8 motion-profile start-speed relation 10 47\n");
+        }
+        assert(moveBy(100,PositionUnit::STEPS,move,60));
+        assert(cancel(app,move)==Probe::Action::OK);
+        candidatePump();
+        assert(candidateFrames.size()==(variant?1u:0u)+(drift?1u:0u));
+        assert(releaseMove(move));
+    }
 }
 void candidatePreservesSnapshotEvidence(bool restored) {
     candidateFresh();
@@ -610,6 +663,63 @@ void testCandidateUnknownObservedWordOrder() {
         raw.rxLength==app->motionProfile.view.rxLength &&
         !std::memcmp(raw.rx,app->motionProfile.view.rx,raw.rxLength));
 }
+// L1 on the affected address. Feed the actual replies to the Python client.
+void emitPositionReadiness() {
+    candidateSetup(ESS::WordOrder::HIGH_WORD_FIRST);
+    assert(selectTarget(app,4)==Probe::Action::OK);
+    candidateReadiness();
+    candidateCommand("@90 motion-profile read\n");
+    fixtureReply(words({30,100,100,60,0xFFFF,0xF060},4));
+    auto c=candidate(); c.address=4; c.words[1]=100; c.words[4]=5000;
+    candidateFrames.clear(); captureCandidateFrames=true;
+    const auto id=candidateSubmit(c);
+    candidateReply(id,words({30,100,100,60,0xFFFF,0xF060},4));
+    candidateReply(id,crc({4,16,0,0x21,0,5}));
+    candidateReply(id,words({100,100,60,0,5000},4));
+    candidatePump();
+    assert(candidateResult(id).stage.staged && releaseProfileCandidate(id));
+    assert(candidateFrames.size()==3 && candidateFrames[0]==crc({4,3,0,0x20,0,6}) &&
+        candidateFrames[1]==crc({4,16,0,0x21,0,5,10,0,100,0,100,0,60,0,0,0x13,0x88}) &&
+        candidateFrames[2]==crc({4,3,0,0x21,0,5}));
+    candidateReadiness();
+    candidateCommand("@91 motion-profile read\n");
+    fixtureReply(words({30,100,100,60,0,5000},4));
+    assert(hardware.tx==crc({4,3,0,0x20,0,6}));
+    const auto frames=hardware.writes;
+    const auto emit=[](const std::string& line) {
+        candidateCommand(line+"\n");
+        std::printf("%s",Serial.output.c_str());
+    };
+    emit("@129 motion-profile inspect");
+    emit("@130 move relative 4000 steps native 60 configured 4");
+    const std::string binding=" "+std::to_string(app->bindingGeneration)+" "+
+        std::to_string(app->axis.generation)+" "+std::to_string(app->serial.generation);
+    emit("@131 motion-profile start-speed relation 30 47 4"+binding);
+    assert(app->positionStartSpeedRelation.minimumPositionSpeedRpm==47);
+    const auto installed=app->positionStartSpeedRelation.qualifiedUs;
+    emit("@132 motion-profile start-speed relation 30 1 1"+binding);
+    assert(app->positionStartSpeedRelation.qualifiedUs==installed);
+    emit("@133 motion-profile inspect");
+    emit("@134 move relative 4000 steps native 46 configured 4");
+    assert(hardware.writes==frames && !app->owner.pending());
+    // At the minimum the API admits. Cancel before TX, revoke the
+    // qualification and require a new explicit install on this address.
+    PositionRequest position; position.value=Rational(4000); position.unit=PositionUnit::STEPS;
+    position.frame=CoordinateFrame::NATIVE; position.relative=true; position.basis=RelativeBasis::ACTUAL;
+    position.configurationGeneration=app->axis.generation;
+    uint32_t move=0;
+    assert(submitMove(position,47,move) && move && cancel(app,move)==Probe::Action::OK);
+    candidatePump();
+    assert(releaseMove(move) && hardware.writes==frames);
+    revokePositionStartSpeedRelation(*app,4);
+    emit("@135 move relative 4000 steps native 60 configured 4");
+    emit("@136 motion-profile start-speed relation 30 47 4"+binding);
+    assert(hardware.writes==frames && !app->owner.pending());
+    emit("@137 move relative 4000 steps native 60 configured 4");
+    assert(findRecord(*app,app->latestOperationId)->move.prerequisites.startSpeed==47);
+    for(unsigned i=0;i<25000 && frames==hardware.writes;++i) step();
+    assert(hardware.writes==frames+1 && hardware.tx==crc({4,16,0,0x21,0,5,10,0,100,0,100,0,60,0,0,0x0F,0xA0}));
+}
 void emitSnapshotAfterCandidate(bool restored) {
     candidatePreservesSnapshotEvidence(restored);
     candidateCommand("@991 motion-profile inspect\n");
@@ -672,6 +782,9 @@ void emitCandidateResult(const std::string& scenario) {
 }
 }
 int main(int argc,char** argv) {
+    if(argc==2 && std::string(argv[1])=="--emit-position-readiness") {
+        emitPositionReadiness(); return 0;
+    }
     if((argc==2 || argc==3) && std::string(argv[1])=="--emit-profile-snapshot-after-stage") {
         assert(argc==2 || std::string(argv[2])=="restored"); emitSnapshotAfterCandidate(argc==3); return 0;
     }
@@ -686,6 +799,7 @@ int main(int argc,char** argv) {
     testCandidateStopRecoveryAndResultPressure();
     for(const auto phase:{"prior","write","readback"}) pendingCandidateStop(phase);
     testCandidateNeedsNewRelationAndKeepsMotionLimits();
+    testCancellationDuringCandidatePrior();
     testBaselineStageStillGuardsMoveAfterReselection();
     candidatePreservesSnapshotEvidence(false);
     candidatePreservesSnapshotEvidence(true);

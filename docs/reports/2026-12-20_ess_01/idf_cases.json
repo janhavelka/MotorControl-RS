@@ -9270,6 +9270,24 @@
   },
   "read_state:MotionStatusBit.NEGATIVE_SOFT_LIMIT#d4": {
    "case": "limits S4"
+  },
+  "move_relative:move relative#L1-unavailable-d4": {
+   "case": "L1"
+  },
+  "move_relative:move relative#L1-start-speed-d4": {
+   "case": "L1"
+  },
+  "finite_position_staging:move relative#qualification-age": {
+   "case": "K2"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word": {
+   "case": "L5b"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word-d2": {
+   "case": "B1"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-qualification-age": {
+   "case": "L5b"
   }
  },
  "record_files": {

@@ -56,9 +56,7 @@ void cancelSimplePreparation(App& a, uint8_t address, uint64_t now) {
         a.owner.cancelUnsent(profile.request, now);
 }
 bool simpleProfileReady(const App& a, uint64_t now) {
-    const auto& v = a.motionProfile.view;
-    return motionProfileBound(a) && v.ok && !v.pending && !v.restoreUnsettled && v.closureQualified &&
-        MotorControlRS::evidenceAgeValid(v.closureEarliestUs, now, a.observationAgeUs());
+    return !a.motionProfile.view.restoreUnsettled && !positionProfileProblem(selectedFacts(a), now);
 }
 bool simpleConfigurationReady(const App& a, uint64_t now) {
     if (!a.configuration.operationId || !Probe::sameTarget(a.configuration.target, a.axis.target) ||
@@ -75,6 +73,8 @@ Probe::Action simpleMotion(void* context, uint32_t commandId,
     App& a = *static_cast<App*>(context); auto& s = a.simple; auto& v = s.view;
     out = v; static_cast<Probe::SimpleMotionSettings&>(out) = s.desired;
     if (!command || command->kind == Kind::QUERY) return Probe::Action::OK;
+    if (command->kind == Kind::MOVE_BY || command->kind == Kind::MOVE_TO)
+        a.settingsRefusal = Probe::SettingsRefusal();
     if (v.pending) return Probe::Action::BUSY;
     switch (command->kind) {
     case Kind::SPEED:
@@ -352,11 +352,12 @@ void serviceSimpleMotion(App& a, uint64_t now) {
         finishSimpleMotion(a, Status(Err::ILLEGAL_VALUE, 0, "zero positioning speed"), "Speed is zero; set speed above zero before requesting movement"); return;
     }
     uint16_t minimumRpm = 0;
-    if (!positionStartingSpeed(a, now, minimumRpm)) {
-        finishSimpleMotion(a, Status(Err::INVALID_CONFIG, 0, "start-speed relationship unqualified"),
-            "Starting-speed relationship is unqualified; no move was admitted"); return;
-    }
-    if (v.speedRpm < minimumRpm) {
+    if (const char* reason = positionSpeedProblem(selectedFacts(a), now, v.speedRpm, minimumRpm)) {
+        refuseSelectedMove(a, reason);
+        if (!std::strcmp(reason, "start_speed_relation")) {
+            finishSimpleMotion(a, Status(Err::INVALID_CONFIG, 0, "start-speed relationship unqualified"),
+                "Starting-speed relationship is unqualified; no move was admitted"); return;
+        }
         finishSimpleMotion(a, Status(Err::ILLEGAL_VALUE, 0, "speed below drive starting speed"),
             a.positionStartSpeedRelationRequired ? "Requested speed is below the independently qualified minimum" :
             "Requested speed is below the drive starting speed; see settings"); return;

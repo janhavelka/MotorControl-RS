@@ -445,6 +445,10 @@ bool copyParameterWrite(uint32_t operationId, Probe::ParameterWriteView& output)
  * returned by a submit call or console command: reason, read_first, purpose and
  * terminal. Valid until the next serviceApplication turn or admission attempt.
  * False when the latest refusal had another cause. No traffic.
+ * A selected move or stage readiness refusal includes the drive address and
+ * the first failed check. start_speed_relation needs renewed independent
+ * evidence. start_speed_above_request means the request is below the minimum.
+ * The same reason is returned as the submit call's status message.
  * Wired bench 07: also a motion refusal of the shared stop/release rule
  * (purpose motion): moves, stages, group moves, velocity and home with an
  * assigned function 4-6 input active, stale or of unknown mapping, and enable

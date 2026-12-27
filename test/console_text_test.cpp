@@ -51,6 +51,11 @@ void evidenceAndHints() {
 }
 void conciseMotion() {
     char output[2048];
+    assert(renderHuman(R"({"command":"move-relative","ok":false,"result":"unavailable","address":4,"reason":"start_speed_relation"})", output, sizeof(output)));
+    contains(output, "Drive 4");
+    contains(output, "independent start-speed");
+    assert(renderHuman(R"({"command":"move-relative","ok":false,"result":"unavailable","address":4,"reason":"start_speed_above_request"})", output, sizeof(output)));
+    contains(output, "below the minimum");
     const char* complete = "{\"type\":\"move\",\"command\":\"move-relative\",\"ok\":true,\"operation_id\":118,\"state\":\"succeeded\",\"outcome\":\"observed\",\"completion\":\"observed\",\"execution\":\"acknowledged\",\"running_observed\":true,\"observation_known\":true,\"raw_alarm\":0,\"staging_words\":[100,100,60,0,100],\"prerequisites\":{\"raw_motion\":1}}";
     assert(renderHuman(complete, output, sizeof(output)));
     assert(std::strcmp(output, "Move complete (operation 118).\nDrive reported running, then target reached.\nNo drive alarm reported.\nDetails: @1 result 118.\n") == 0);

@@ -17,6 +17,7 @@ import time
 
 import bench_motion as motion
 import bench_outputs as bench_out
+import bench_position as position
 import bench_probe as probe
 import bench_records as records
 import bench_stop_inputs as bench_stop
@@ -194,6 +195,8 @@ def arguments(argv=None):
     parser.add_argument('--c1-rows', nargs='+', help='velocity-jog-pv C1: RAMP:SIGN rows to run (a resumed run), default all four')
     parser.add_argument('--v1-restore-relation', type=Path, metavar='PATH',
                         help='velocity-jog-pv V1: independent JSON qualification for restoring the baseline start speed')
+    parser.add_argument('--position-relation', type=Path, metavar='PATH',
+                        help='limits/stop-inputs: independent start-speed evidence for the selected position drive')
     parser.add_argument('--fields', nargs='+', help='control-tuning T5/T6: only these gain fields (a resumed run)')
     parser.add_argument('--delays', nargs='+', type=float, help='alarms-failures A3: starts after the alarm-clear ACK (s)')
     parser.add_argument('--owner-present', action='store_true',
@@ -281,6 +284,7 @@ def arguments(argv=None):
                           (args.c4_rpm, ('velocity-jog-pv',)),
                           (args.c1_rows, ('velocity-jog-pv',)),
                           (args.v1_restore_relation, ('velocity-jog-pv',)),
+                          (args.position_relation, ('limits', 'stop-inputs')),
                           (args.fields, ('control-tuning',)),
                           (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures', 'control-tuning')),
                           (args.terminals, ('status-mapping',)), (args.mapping_cases, ('status-mapping',)),
@@ -623,6 +627,16 @@ def _folder_arguments(parser, args):
                          % (records.FIXTURE['y0_owner'], ', '.join(bench_lim.OTHER_DRIVE_CASES)))
         if args.repetitions is not None and not 1 <= args.repetitions <= 10:
             parser.error('limits --repetitions overrides the case runs within 1..10')
+    if args.position_relation is not None:
+        if not _position_cases(args):
+            parser.error('--position-relation requires selected-drive position trials')
+        try:
+            relation = records._load_json(args.position_relation)
+        except (OSError, ValueError, probe.BenchError) as error:
+            parser.error('--position-relation: %s' % error)
+        if not isinstance(relation, dict):
+            parser.error('--position-relation requires one JSON object')
+        args.position_relation = relation
     if args.scenario == 'switch':
         if not args.cases or any(c not in bench_sw.CASES for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('switch needs --cases from %s' % ', '.join(bench_sw.CASES))
@@ -864,6 +878,64 @@ def _left_profile(write_list, reason):
     """Profile words a series leaves in RAM for its last run to restore (``--leave-profile``)."""
     return [{'drive': e['drive'], 'key': e['key'], 'index': None, 'storage': 'RAM', 'reason': reason}
             for e in write_list if e['key'].startswith('profile.')]
+
+
+def _position_cases(args):
+    """Selected-drive consumers only. A single record cannot qualify a group."""
+    if args.scenario == 'stop-inputs':
+        return [args.case] if bench_stop.CASES[args.case]['kind'] in (
+            'move', 'absolute', 'width', 'race', 'serial', 'held') else []
+    if args.scenario == 'limits' and 'L9' not in args.cases:
+        return [cid for cid in args.cases if bench_lim.CASES[cid]['kind'] in (
+            'move', 'recovery', 'held') or cid in ('S2', 'S3', 'S6', 'S7')]
+    return []
+
+
+def _position_plan(args, baseline, facts, plan):
+    """Validate evidence against each intended layout before opening a port."""
+    cases = _position_cases(args)
+    if not cases:
+        return
+    owner = records.FIXTURE['y0_owner']
+    limits = args.scenario == 'limits'
+    address = args.address if limits else owner
+    reads = baseline['drives'][str(address)]['reads']
+    profile = reads['motion-profile']['raw']
+    functions = reads['io']['raw'][1:5]
+    config = reads['config']['raw']
+    if limits:
+        configs = []
+        for cid in cases:
+            over = args.over_limit if args.over_limit is not None else bench_lim.CASES[cid]['over_limit']
+            configs.append(dict(config, soft_limit_enable=int(cid in ('S2', 'S3', 'S6')),
+                                over_limit_stop=0 if cid.startswith('S') else over))
+        required = address == owner and 'L1' in cases
+    else:
+        functions[3] = args.function
+        configs = [config]
+        # A deceleration stage revokes the relation even when 0x0020 stays unchanged.
+        decel = bench_stop.CASES[args.case].get('deceleration', args.deceleration)
+        required = decel is not None and decel != profile[2]
+    relation = getattr(args, 'position_relation', None)
+    stated = facts[str(address)]
+    stated['position_relation_required'] = required or relation is not None
+    stated['position_layout_change'] = not limits or any(raw != config for raw in configs)
+    stated['position_after_disable'] = limits and config in configs and any(raw['soft_limit_enable'] for raw in configs)
+    if relation is None and not required:
+        return
+    stated['position_relation'] = relation
+    if not all(position.matches(relation, address, profile[0], raw, functions) for raw in configs):
+        reason = 'start_speed_relation: need independent evidence matching the planned drive, word, config and inputs'
+    elif relation['minimum_rpm'] > 60:
+        reason = 'start_speed_above_request: trials use 60 rpm'
+    elif limits and len(args.cases) != 1:
+        reason = 'start_speed_relation: run one case per binding to avoid setup changes between trials'
+    else:
+        return ('verify selected identity, config, io, stable state and six-word profile before each position trial. '
+                'Install once with motion-profile start-speed relation %d %d %d BINDING CONFIGURATION SERIAL'
+                % (relation['raw_word'], relation['minimum_rpm'], address))
+    plan['admissible'] = False
+    plan['refused'].append(dict(drive=address, key='position_relation', reason=reason))
 
 
 def folder_plan(args, baseline):
@@ -2632,6 +2704,7 @@ def _stop_plan(args, baseline, facts):
     planned = [e for e in write_list if not (getattr(args, 'leave_profile', False) and e['key'].startswith('profile.'))]
     plan = records.restoration_plan(baseline, planned, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
+    position_command = _position_plan(args, baseline, facts, plan)
     cid = args.case
     effect = {4: 'release', 5: 'stop', 6: 'emergency stop'}[args.function]
     assertion = {
@@ -2678,6 +2751,10 @@ def _stop_plan(args, baseline, facts):
                 'restoration: stop fast, verify stable position and no alarm, enable if released and verify again, '
                 'plan steps (X3 0 with protection-removal, Y0 0, '
                 'profile stage, velocity/home restore of the pre-run read)']
+    if _position_cases(args):
+        commands.insert(1, 'pin original position profile, check relation requirement and release before X3 setup')
+    if position_command:
+        commands.insert(-2, position_command)
     bounds = {'repetitions': args.repetitions, 'moves_max_steps': 3000, 'speed_rpm': 60, 'velocity_rpm': 30,
               'velocity_ms': 1000, 'hold_ms_max': 5000, 'function': args.function}
     expected = {'controller-timestamped': 'mosfet2 on/off times, aux1 edges (Y0 2 running or 5 brake), the stop bracket '
@@ -2792,7 +2869,18 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         checked(console, 'read-state', address=pin['address'], timeout_s=timeout)
         restored = motion.profile_snapshot(console, timeout_s=timeout)
         live.snapshots['action_readback'] = restored
-        if restored['address'] != pin['address'] or restored['current'] != pin['original']:
+        matches = restored['address'] == pin['address'] and restored['current'] == pin['original']
+        if 'position_relation_required' in getattr(live, 'facts', {}).get(str(pin['address']), {}):
+            # One stage restores all five words. Record each field against
+            # the two checked snapshots, including the two-word target.
+            ending = restored['current'] if restored['address'] == pin['address'] else None
+            for key in PROFILE_KEYS:
+                field = dict(drive=pin['address'], key=key, read='motion-profile')
+                run.field(field, baseline=records.field_value(field, pin['original']),
+                          ending=records.field_value(field, ending), restored=matches, uncertain=not matches,
+                          profile_ids=[pin['id'], restored['id']],
+                          reason='verified against original profile' if matches else 'profile readback differs')
+        if not matches:
             raise probe.BenchError('action profile differs from the pinned read')
     if action_trial or pin or velocity_layout:
         run.hold_selection = incomplete
@@ -2802,19 +2890,26 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
 def _pin_action_profile(live, plan, owner=records.FIXTURE['y0_owner']):
     """Match the selected drive's profile to its restore step before the trial."""
     records.use_drive(live.console, owner, timeout_s=live.timeout)
-    live.checked('read-config', address=owner)
-    probe.observe_stopped(live.console, address=owner, timeout_s=live.timeout, stable=True)
-    profile = motion.profile_snapshot(live.console, timeout_s=live.timeout)
+    position_trial = 'position_relation_required' in getattr(live, 'facts', {}).get(str(owner), {})
+    if position_trial:
+        profile, _, _ = position.checked_profile(live, owner)
+    else:
+        live.checked('read-config', address=owner)
+        probe.observe_stopped(live.console, address=owner, timeout_s=live.timeout, stable=True)
+        profile = motion.profile_snapshot(live.console, timeout_s=live.timeout)
     stages = [step for step in plan['steps'] if records.stage_step(step)]
     if len(stages) != 1 or stages[0]['drive'] != owner:
         raise probe.BenchError('missing drive %d profile restore' % owner)
     args = stages[0]['write']['kwargs']['host_args']
-    words = [30, *map(int, args[:5])]
+    start = live.baseline['drives'][str(owner)]['reads']['motion-profile']['raw'][0] if position_trial else 30
+    words = [start, *map(int, args[:5])]
     if (tuple(args[5:]) != ('0', str(owner)) or profile['address'] != owner
             or profile['original'] != words or profile['current'] != words
             or profile.get('restore_unsettled') or profile.get('write_execution_unknown')):
         raise probe.BenchError('profile differs from the planned restore')
     live.snapshots['action_profile'] = profile
+    if position_trial:
+        position.preflight(live, owner, profile)
 
 
 def _stop_inputs(console, args, record, run, baseline):
@@ -2844,8 +2939,11 @@ def _stop_inputs(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_stop.Live(console, run, baseline, args, scenario['facts'], timeout)
-    if cid in ('R2a', 'R2b', 'R2d'):
+    if _position_cases(args):
         _pin_action_profile(live, plan)
+        # If the console is lost after setup, the pinned fields remain
+        # unverified until the stop and restoration checks finish.
+        run.hold_selection = True
     live.record['declarations'] = declarations
     detail = {'case': cid, 'function': args.function, 'declarations': declarations['verdict'], 'filters': filters,
               'debug_mode': debug.get('mode')}
@@ -2857,6 +2955,7 @@ def _stop_inputs(console, args, record, run, baseline):
     except (Exception, KeyboardInterrupt) as caught:
         error = caught
         run.deviations.append('case %s stopped: %s' % (cid, caught))
+        detail.update(error=str(caught), trials=live.trials)
     finally:
         if console.synchronized:
             try:
@@ -2924,6 +3023,13 @@ def _limits_plan(args, baseline, facts):
     plan = records.restoration_plan(baseline, write_list, args.image_level, facts,
                                     context={'snapshots': snapshots} if snapshots else None)
     _guard_limit_pairs(plan)
+    if args.address == records.FIXTURE['y0_owner'] and any(
+            (args.over_limit if args.over_limit is not None else bench_lim.CASES[cid]['over_limit']) == 1
+            for cid in args.cases if bench_lim.CASES[cid]['kind'] not in ('soft', 'stationary', 'group')):
+        plan['admissible'] = False
+        plan['refused'].append(dict(drive=args.address, key='mode_1',
+                                    reason='mode 1 deferred until a separate drive 4 L1 mode 0 run qualifies'))
+    position_command = _position_plan(args, baseline, facts, plan)
     cases = []
     for cid in args.cases:
         case = bench_lim.CASES[cid]
@@ -2934,7 +3040,7 @@ def _limits_plan(args, baseline, facts):
         cases.append(_case(cid, assertion + (' (polls only)' if args.polls_only else ''), levels))
     commands = ['check wiring, identity, baseline I/O, config and enabled standstill on 1, 2, 4']
     if any(records.stage_step(step) for step in plan['steps']):
-        commands.append('check profile against restore words' if 'L9' not in args.cases else
+        commands.append('pin original profile against restore words and check relation requirement' if 'L9' not in args.cases else
                         'L9 plan only, per-member profile restoration unavailable')
     if snapshots:
         commands.append('pin first ' + ' and '.join(sorted(snapshots)) + ' reads before setup')
@@ -2949,6 +3055,9 @@ def _limits_plan(args, baseline, facts):
                            ('S6', 'position-clear, verify zero, refuse +100 with debug decoded, disable and rebind'),
                            ('S7', 'verify disabled, absolute +700')]:
         if cid in args.cases:
+            if position_command:
+                commands.append(position_command)
+                position_command = None
             commands.append(cid + ' ' + operation)
     if 'S4' in args.cases:
         commands.append('S4 over-limit %d, +60 then -60 rpm for 1000 ms, fresh home and binding per sign. '
@@ -2956,9 +3065,8 @@ def _limits_plan(args, baseline, facts):
                         % (args.over_limit or 0))
     if 'home' in snapshots:
         commands.append('verify disabled before restoring pairs and auxiliary at the end of each soft flow')
-    if kinds & {'move', 'recovery', 'velocity', 'group'}:
-        commands.append('pre-start io read, config and state, verify RUNNING, name the moving member with effect '
-                        'limit, sample through release and 2 s more, check standstill before independent fast stop')
+    pre_start = 'pre-start io read, config and state, verify RUNNING, name the moving member with effect ' \
+                'limit, sample through release and 2 s more, check standstill before independent fast stop'
     for cid in args.cases:
         case = bench_lim.CASES[cid]
         if 'hold_ms' not in case:
@@ -2966,6 +3074,11 @@ def _limits_plan(args, baseline, facts):
         mode = args.over_limit if args.over_limit is not None else case['over_limit']
         if case['kind'] not in ('group', 'stationary'):
             commands.append('%s verify over-limit %d, set with CONFIGURE facts if needed' % (cid, mode))
+        if position_command and cid in _position_cases(args):
+            commands.append(position_command)
+            position_command = None
+        if case['kind'] in ('move', 'recovery', 'velocity', 'group'):
+            commands.append(pre_start)
         commands.append('%s interlock before bench on for %d ms, check timed OFF and release, %d runs'
                         % (cid, case['hold_ms'], args.repetitions or case['runs']))
     commands.append('restoration with checked fast stops, stable idle and exact readbacks per plan')
@@ -3727,6 +3840,10 @@ def run_folder(args, *, port_opener=None, check_board=None):
                      indent=1, default=str), flush=True)
     if args.plan_only:
         return 0
+    for refusal in plan['restoration_plan'].get('refused', []):
+        if refusal.get('key') in ('position_relation', 'mode_1'):
+            raise probe.BenchError('drive %d refused before opening the port: %s' %
+                                   (refusal['drive'], refusal['reason']))
     if args.scenario == 'velocity-jog-pv' and 'V1' in args.cases and not plan['restoration_plan']['admissible']:
         raise probe.BenchError('V1 refused before opening the port: ' +
                                '; '.join(item['reason'] for item in plan['restoration_plan']['refused']))

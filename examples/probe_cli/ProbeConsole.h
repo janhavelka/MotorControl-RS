@@ -87,7 +87,9 @@ struct MotionProfileView {
     bool restoreUnsettled = false; ///< Accepted restoration needs fresh stored-value reconciliation.
     MotionProfilePhase phase = MotionProfilePhase::EMPTY;
     uint8_t address = 0;
-    uint32_t generation = 0, serialGeneration = 0;
+    uint32_t generation = 0, serialGeneration = 0, bindingGeneration = 0;
+    bool startSpeedRelationRequired = false, startSpeedRelationValid = false;
+    uint64_t relationQualifiedUs = 0; ///< Original install time of a usable explicit relation.
     uint32_t writeConfigurationGeneration = 0, writeSerialGeneration = 0, writeBindingGeneration = 0;
     uint64_t writeDeadlineUs = 0; ///< Immutable deadline of retained restoration write, separate from new reads.
     uint16_t original[6] = {}, current[6] = {};
@@ -131,7 +133,7 @@ Action driverAdmissionStatus(const MotorControlRS::Status&) noexcept;
  * facts decided (wired bench 03). reason is input_facts_required (a terminal
  * has no record of the purpose), input_facts_stale (a record no longer matches
  * current reads, binding, configuration or age) or input_active (an assigned
- * limit/stop/control input reads active); null for every other refusal.
+ * limit/stop/control input reads active).
  * Purpose motion (wired bench 07): a move, velocity, home, group move or stage
  * refused by the shared stop/release rule, reason stop_input_active,
  * release_input_active, input_state_stale or input_mapping_unknown.
@@ -144,6 +146,7 @@ struct SettingsRefusal {
     const char* readFirst = nullptr;
     const char* purpose = nullptr; ///< configure, segment, motion or assign.
     int8_t terminal = -1; ///< X0..X3 = 0..3, Y0..Y1 = 4..5 (assign only): the first terminal that decided it.
+    uint8_t address = 0; ///< Requested drive for a move or stage readiness refusal.
 };
 
 /** Host-only qualification workload. Changes never configure the motor. */

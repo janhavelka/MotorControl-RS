@@ -27,6 +27,36 @@ WIRING_KEYS = dict(sources=["host"] * 6, board=None, fixture="absent")
 
 
 class EvidenceImports(unittest.TestCase):
+    def test_selected_relation_excludes_other_campaigns(self):
+        import bench_link
+        import bench_scenarios
+        import bench_multi
+        import bench_motion
+        import bench_repeat
+        import bench_soak_wired
+        import bench_stress
+        from unittest.mock import patch
+
+        evidence = ["--position-relation", "unused.json"]
+        for scenario in ("outputs", "position", "angle", "stop", "input-start-single", "input-start-shared",
+                         "position-interrupt", "pt-segments", "velocity-jog-pv", "alarms-failures", "control-tuning"):
+            error = io.StringIO()
+            with self.subTest(scenario=scenario), redirect_stderr(error), self.assertRaises(SystemExit):
+                bench_scenarios.arguments(["--scenario", scenario, "--plan-only", *evidence])
+            self.assertIn("scenario-specific arguments", error.getvalue())
+        folder = ["--run-dir", "unused", "--firmware", "unused.bin", "--commit", "unused"]
+        for parse, options in ((bench_multi.arguments, ["--group", "MOTION", *folder]),
+                               (bench_link.arguments, ["--case", "W1", *folder]),
+                               (bench_soak_wired.arguments, [*folder, "--relay-used", "relay1=0,relay2=0"]),
+                               (bench_repeat.main, ["--out", "unused", "--plan-only"]),
+                               (bench_motion.main, ["--phase", "forward", "--out", "unused", "--plan-only"]),
+                               (bench_stress.main, ["--out", "unused", "--duration", "0"])):
+            error = io.StringIO()
+            with self.subTest(parse=parse), redirect_stderr(error), self.assertRaises(SystemExit), \
+                    patch.object(sys, "argv", ["test", *options, *evidence]):
+                parse()
+            self.assertIn("unrecognized arguments: --position-relation", error.getvalue())
+
     def test_error_and_helpers_have_one_identity_across_supported_imports(self):
         import _bench_evidence as evidence
         import bench_probe as imported
@@ -1487,6 +1517,60 @@ class Framing(unittest.TestCase):
             with self.subTest(command=command, tokens=tokens), self.assertRaises(ValueError):
                 console.begin(command, host_args=tokens)
         self.assertEqual(len(self.port.writes), 1)
+
+    def test_binding_checked_start_speed_install(self):
+        route = "motion-profile-start-speed-relation"
+        request = ("30", "47", "4", "11", "23", "2")
+        receipt = dict(result="done", address=4, binding_generation=11, configuration_generation=23,
+                       serial_generation=2, raw_word=30, minimum_rpm=47, qualified_us=300,
+                       maximum_age_us=500000, bus_traffic=False)
+        def handler(i, command, args):
+            if command == "motion-profile":
+                self.assertEqual(args, ["start-speed", "relation", *request])
+                return encoded(reply(i, route, **fields))
+            return Serial.normal(i, command, args)
+        fields = receipt
+        console = self.session(handler)
+        self.assertEqual(console.command(route, host_args=request)["qualified_us"], 300)
+        for key in receipt:
+            with self.subTest(key=key):
+                fields = dict(receipt)
+                del fields[key]
+                with self.assertRaises(bench.BenchError):
+                    self.session(handler).command(route, host_args=request)
+        for key in ("address", "binding_generation", "configuration_generation", "serial_generation",
+                    "raw_word", "minimum_rpm", "qualified_us", "maximum_age_us", "bus_traffic", "tx_hex"):
+            fields = dict(receipt, **{key: True if key in ("bus_traffic", "qualified_us", "maximum_age_us") else 3})
+            with self.subTest(key=key), self.assertRaises(bench.BenchError):
+                self.session(handler).command(route, host_args=request)
+        for bad in (request[:3], request[:5], request + ("1",), ("30","47","248","1","1","1"),
+                    ("30","47","4","1","0","1"), ("30","47","4","1","1","4294967296")):
+            with self.assertRaises(ValueError):
+                console.begin(route, host_args=bad)
+
+    def test_selected_position_refusal_detail(self):
+        def stale(i, command, args):
+            if command == "move":
+                return encoded(reply(i, "move-relative", result="accepted", operation_id=10, address=1,
+                                     reason="start_speed_relation"))
+            return Serial.normal(i, command, args)
+        with self.assertRaisesRegex(bench.BenchError, "stale refusal"):
+            self.session(stale).begin("move-relative", address=1, move_args=self.MOVE_ARGS)
+        for command in bench.MOVE_COMMANDS:
+            handle = bench.Command(None, 1, command, 0, 1, 4, None, None)
+            for reason, read in (("start_speed_relation", "motion-profile read"),
+                                 ("start_speed_above_request", "none"), ("profile_stale", "motion-profile read")):
+                refusal = dict(ok=False, result="unavailable", address=4, operation_id=0,
+                               purpose="motion", reason=reason, read_first=read)
+                bench.Console._check_admission_refusal(handle, refusal)
+                for bad in (dict(refusal, address=1), dict(refusal, operation_id=1), dict(refusal, result="busy"),
+                            dict(refusal, terminal="x0"), dict(refusal, read_first="read config"),
+                            {k:v for k,v in refusal.items() if k != "address"}):
+                    with self.assertRaises(bench.BenchError):
+                        bench.Console._check_admission_refusal(handle, bad)
+                for other in ("enable", "group-move", "velocity"):
+                    with self.assertRaises(bench.BenchError):
+                        bench.Console._check_admission_refusal(bench.Command(None,1,other,0,1,4,None,None), refusal)
 
     def test_qualification_required_is_a_recognized_refusal(self):
         def handler(i, command, args):
@@ -3591,7 +3675,14 @@ class Framing(unittest.TestCase):
             lambda x: x.update(write_execution_unknown=True), lambda x: x.update(execution_unknown=True),
             lambda x: x.update(closure_latest_us=10001, delivered_us=10002),
             lambda x: x.update(write_closure_latest_us=10001, write_delivered_us=10002),
-            lambda x: x.update(closure_earliest_us=1200)]
+            lambda x: x.update(closure_earliest_us=1200),
+            lambda x: x.update(binding_generation=2),
+            lambda x: x.update(binding_generation=0, start_speed_relation_required=False,
+                               start_speed_relation_valid=False, relation_qualified_us=0),
+            lambda x: x.update(binding_generation=2, start_speed_relation_required=False,
+                               start_speed_relation_valid=True, relation_qualified_us=300),
+            lambda x: x.update(binding_generation=2, start_speed_relation_required=True,
+                               start_speed_relation_valid=False, relation_qualified_us=300)]
         for mutate in mutations:
             def handler(request_id, command, args):
                 if command != "motion-profile": return Serial.normal(request_id, command, args)
@@ -7827,11 +7918,49 @@ class ProfileArchiveTests(unittest.TestCase):
             self.assertEqual(refused[key],original[key])
 
 
+def check_position_readiness(executable):
+    output = subprocess.check_output([executable, "--emit-position-readiness"], text=True, timeout=10)
+    records = [json.loads(line, object_pairs_hook=bench.unique_object) for line in output.splitlines()]
+    assert [r["id"] for r in records] == list(range(129, 138))
+    clock = Clock()
+    def handler(i, command, args):
+        if command == "version":
+            return Serial.normal(i, command, args)
+        return encoded(dict(records.pop(0), id=i))
+    console = bench.Console(Serial(handler, fragment=17), clock=clock, sleeper=clock.sleep)
+    console.identify()
+    def inspect():
+        return console.command("motion-profile", host_args=("inspect",))
+    def move(speed):
+        return console.begin("move-relative", address=4, move_args=("4000","steps","native",str(speed),"configured"))
+    before = inspect()
+    assert before["start_speed_relation_required"] and not before["start_speed_relation_valid"]
+    assert before["original"] == [30,100,100,60,65535,61536] and before["current"] == [30,100,100,60,0,5000]
+    missing = console.wait(move(60))
+    assert missing["operation_id"] == 0 and missing["reason"] == "start_speed_relation"
+    binding = tuple(str(before[k]) for k in ("binding_generation", "configuration_generation", "serial_generation"))
+    route = "motion-profile-start-speed-relation"
+    receipt = console.command(route, host_args=("30","47","4",*binding))
+    assert receipt["qualified_us"] >= before["delivered_us"]
+    rejected = console.command(route, host_args=("30","1","1",*binding))
+    assert not rejected["ok"] and rejected["result"] == "binding_changed"
+    after = inspect()
+    assert after["start_speed_relation_valid"] and after["relation_qualified_us"] == receipt["qualified_us"]
+    low = console.wait(move(46))
+    assert low["operation_id"] == 0 and low["reason"] == "start_speed_above_request"
+    revoked = console.wait(move(60))
+    assert revoked["address"] == 4 and revoked["operation_id"] == 0 and revoked["reason"] == "start_speed_relation"
+    again = console.command(route, host_args=("30","47","4",*binding))
+    assert again["qualified_us"] > receipt["qualified_us"]
+    assert "reason" not in records[0] and move(60).accepted and not records
+
+
 def check_profile_stage_fixtures(executables):
     """Feed production Arduino/IDF result JSON through the ordinary host routes."""
     assert len(executables)==2 and Path(executables[0]).resolve()!=Path(executables[1]).resolve()
     by_frontend=[]
     for executable in executables:
+        check_position_readiness(executable)
         records=[]
         for scenario in ("success","unchanged","lost-ack","cancelled","malformed-prior","malformed-write","malformed-readback"):
             output=subprocess.check_output([executable,"--emit-profile-stage",scenario],text=True,timeout=10)

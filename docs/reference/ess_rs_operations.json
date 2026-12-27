@@ -4005,7 +4005,7 @@
     {
       "route": "motion-profile start-speed relation",
       "wire_command": "motion-profile-start-speed-relation",
-      "syntax": "motion-profile start-speed relation RAW_WORD MIN_RPM",
+      "syntax": "motion-profile start-speed relation RAW_WORD MIN_RPM [ADDRESS BINDING CONFIG SERIAL]",
       "api": "installPositionStartSpeedRelation",
       "facts": [],
       "reason": "Binds the stated minimum rpm to the exact word of a fresh profile read. Held in RAM: a controller restart forgets the requirement and uses the stored word under the startup policy."

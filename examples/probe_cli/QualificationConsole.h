@@ -17,6 +17,12 @@ namespace Probe {
 
 enum class QualificationRoute : uint8_t { HOME, VELOCITY, POSITION_CLEAR, START_SPEED_RELATION };
 
+/** An optional expectation on install and the actual binding on success. */
+struct RelationBinding {
+    uint8_t address = 0;
+    uint32_t bindingGeneration = 0, configurationGeneration = 0, serialGeneration = 0;
+};
+
 /** One install or revoke request, consumed during the callback. */
 struct QualificationCommand {
     QualificationRoute route = QualificationRoute::HOME;
@@ -34,6 +40,7 @@ struct QualificationCommand {
     bool rampTime = false;
     bool clearSemantics = false; ///< Position-clear fact.
     uint16_t rawStartSpeed = 0, minimumRpm = 0; ///< Start-speed relation.
+    RelationBinding expected; ///< Address zero uses the current selection.
 };
 
 enum class Action : uint8_t;
@@ -46,6 +53,8 @@ struct QualificationReply {
     const char* reason = nullptr;
     const char* readFirst = nullptr;
     int8_t terminal = -1;
+    RelationBinding installed;
+    uint64_t qualifiedUs = 0, maximumAgeUs = 0;
     explicit QualificationReply(Action value) : result(value) {}
 };
 

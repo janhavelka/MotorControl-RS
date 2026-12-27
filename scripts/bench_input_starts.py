@@ -752,9 +752,9 @@ def reference_reads(console, address, timeout):
     """The documented fresh sequence after the last write (docs/ess_input_start.md),
     selected axis: read config, driver read (0x0050), motion-profile read,
     read state. A read cannot qualify a speed relation. The profile session
-    stays open: ``bench_records.read_group`` forgets it after its read, which
-    unbinds the move readiness (the arm then refuses ``move_readiness``;
-    measured on the bench, wired bench 09). Raises on a refused read."""
+    stays open because ``bench_records.read_group`` forgets the snapshot
+    after its read. This campaign supplies no start-speed evidence. A
+    revoked drive must refuse the arm. Raises on a refused read."""
     records.use_drive(console, address, timeout_s=timeout)
     out = {}
     for name, kwargs in (("read-config", {}), ("driver", {"driver_args": ("read",)})):

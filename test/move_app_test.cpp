@@ -145,6 +145,50 @@ void testProductionGateAndImmutableAdmission() {
     assert(host(app).startMove(app, 3, 1, r, unchanged) == Probe::Action::INVALID);
     assert(unchanged == 77 && hardware.writes == 0 && !axisReserved(*app, 1));
 }
+void testPositionAdmissionReasons() {
+    fresh();
+    const auto refused=[](uint8_t address, const char* reason, const char* first) {
+        auto intent=request();
+        intent.position.frame=CoordinateFrame::MOTOR;
+        uint32_t id=0;
+        Probe::SettingsRefusal cause;
+        assert(startMove(app,10,address,intent,id)==Probe::Action::UNAVAILABLE);
+        assert(copySettingsRefusal(cause) && cause.address==address && !std::strcmp(cause.reason,reason));
+        assert(!std::strcmp(cause.readFirst,first) && !std::strcmp(cause.purpose,"motion"));
+        if (address==1) {
+            const auto stage=stagePositionMove(intent.position,intent.speedRpm,id);
+            assert(!stage && !std::strcmp(stage.msg,reason));
+            assert(copySettingsRefusal(cause) && cause.address==address && !std::strcmp(cause.reason,reason));
+        }
+        assert(!id && !hardware.writes && !app->owner.pending());
+    };
+    refused(1,"target_unknown","read identity");
+    qualify();
+    app->knownTargets[0] |= 1u<<2;
+    refused(2,"not_selected","useaddr");
+    command("@11 move relative 20 steps native 60 configured 2\n");
+    assert(Serial.output.find("\"address\":2,\"operation_id\":0")!=std::string::npos);
+    assert(Serial.output.find("\"reason\":\"not_selected\"")!=std::string::npos);
+    app->commandPolarityKnown=false;
+    refused(1,"command_polarity_unknown","axis config");
+    app->commandPolarityKnown=true;
+    app->configuration.operationId=0;
+    refused(1,"configuration_stale","read config");
+    qualify(); ++app->configuration.target.generation;
+    refused(1,"configuration_stale","read config");
+    platformReady=false;
+    refused(1,"platform_unavailable","none");
+    platformReady=true;
+    Probe::SettingsRefusal none;
+    uint32_t id=0;
+    auto invalid=request(); invalid.speedRpm=0;
+    assert(startMove(app,12,1,invalid,id)==Probe::Action::INVALID && !copySettingsRefusal(none));
+    uint32_t other=0;
+    assert(probe(app,13,2,other)==Probe::Action::OK);
+    assert(startMove(app,14,2,request(),id)==Probe::Action::BUSY);
+    assert(!id && !hardware.writes && !copySettingsRefusal(none));
+    finishProbe(other,2);
+}
 void testFailedPreparationAndCrossKindSlotReuse() {
     fresh(); qualify();
     auto& slot = app->records[0];
@@ -278,7 +322,7 @@ void testStopInputEndsMoveShortWithoutPollingToDeadline() {
         assert(host(app).startMove(app, 1, 1, request(), untouched) == Probe::Action::UNAVAILABLE);
         assert(untouched == 77 && !hardware.writes && !axisReserved(*app, 1));
         Probe::SettingsRefusal refusal;
-        assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, r.reason) && refusal.terminal == 3);
+        assert(copySettingsRefusal(refusal) && refusal.address == 1 && !std::strcmp(refusal.reason, r.reason) && refusal.terminal == 3);
         command("@4 move relative 20 steps native 60 configured\n");
         assert(!hardware.writes && Serial.output.find(std::string("\"reason\":\"") + r.reason) != std::string::npos);
     }
@@ -287,7 +331,7 @@ void testStopInputEndsMoveShortWithoutPollingToDeadline() {
     uint32_t untouched = 77;
     assert(host(app).startMove(app, 1, 1, request(), untouched) == Probe::Action::UNAVAILABLE && !hardware.writes);
     Probe::SettingsRefusal stale;
-    assert(copySettingsRefusal(stale) && !std::strcmp(stale.reason, "input_state_stale"));
+    assert(copySettingsRefusal(stale) && stale.address == 1 && !std::strcmp(stale.reason, "input_state_stale"));
     // Recorded words, pilot wb07_pilot_s1_f5c (drive 4, 0x4EEA/0x0029, X3 = 5):
     // running+homed 6 with inputs 0, then 6 with X3 active (8), then 2 (homed,
     // not running, not in position) with 8. At HEAD the move polled to its
@@ -992,7 +1036,7 @@ void testPositionClearBadObservationKeepsConflict() {
 
 // Establish admission through actual typed reads and the normal profile snapshot.
 // No qualify() flags or fabricated cache entries are used on the accepting path.
-static void readProductionMoveBaseline() {
+static void readProductionMoveBaseline(uint16_t node = 0, uint16_t baud = 0) {
     const auto read = [](ESS::ReadKind kind, const std::vector<std::vector<uint8_t>>& responses) {
         uint32_t operation = 0;
         assert(startTypedRead(app, 1, 1, kind, operation, false) == Probe::Action::OK);
@@ -1007,7 +1051,7 @@ static void readProductionMoveBaseline() {
         assert(!view(operation).pending && view(operation).typedRead->state == ReadState::SUCCEEDED);
         pump(); // Retain the completed read; profile/move admission must coexist with it.
     };
-    read(ESS::ReadKind::CONFIG, {registers(1, {0, 1000}), registers(1, {0, 0, 0}),
+    read(ESS::ReadKind::CONFIG, {registers(1, {0, 1000}), registers(1, {node, baud, 0}),
         registers(1, {0, 0, 0}), registers(1, {0, 1, 2, 3, 0}), registers(1, {3, 4000})});
     read(ESS::ReadKind::STATE, {registers(1, {0, 1, 0, 0, 0, 0, 0})});
     Probe::MotionProfileView profile;
@@ -1034,6 +1078,11 @@ static void testProductionMoveOptionalObservationAge() {
         if (scenario) {
             assert(admitted != Probe::Action::OK && operation == 99 && hardware.writes == writes);
             assert(!app->owner.active() && !app->owner.pending());
+            if (scenario < 3) {
+                Probe::SettingsRefusal refusal;
+                assert(copySettingsRefusal(refusal) && refusal.address == 1);
+                assert(!std::strcmp(refusal.reason, scenario == 1 ? "profile_stale" : "io_stale"));
+            }
             continue;
         }
         assert(admitted == Probe::Action::OK);
@@ -1146,7 +1195,8 @@ static void testRepeatedMovePolicies() {
     assert(releaseMove(id));
     refreshState();
     id=777;const auto writes=hardware.writes;
-    assert(!MotorControlRSExample::moveBy(101,PositionUnit::STEPS,id,60,MoveSetup::USE_STORED));
+    const auto mismatch=MotorControlRSExample::moveBy(101,PositionUnit::STEPS,id,60,MoveSetup::USE_STORED);
+    assert(!mismatch && !std::strcmp(mismatch.msg,"stored_setup_mismatch"));
     assert(id==777 && hardware.writes==writes);
     assert(MotorControlRSExample::moveBy(101,PositionUnit::STEPS,id,60,MoveSetup::VERIFY_AND_UPDATE));
     moveStep(id,registers(1,{100,100,60,0,100}));
@@ -1290,7 +1340,7 @@ void refusedMove(const MoveRequest& r, const char* reason, int8_t terminal = -1)
     assert(host(app).startMove(app, 1, 1, r, untouched) == Probe::Action::UNAVAILABLE);
     assert(untouched == 77 && app->nextOperationId == next && !hardware.writes && !axisReserved(*app, 1));
     Probe::SettingsRefusal refusal;
-    assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, reason) && !std::strcmp(refusal.purpose, "motion"));
+    assert(copySettingsRefusal(refusal) && refusal.address == 1 && !std::strcmp(refusal.reason, reason) && !std::strcmp(refusal.purpose, "motion"));
     assert(terminal < 0 || refusal.terminal == terminal);
 }
 MoveRequest moveBy(int64_t steps) { auto r = request(); r.position.value = Rational(steps); return r; }
@@ -1532,7 +1582,7 @@ void testAlarmClearWaitHoldsMove(uint32_t waitMs) {
     const auto writes = hardware.writes; uint32_t move = 77;
     assert(host(app).startMove(app, 61, 1, request(), move) == Probe::Action::BUSY && move == 77);
     Probe::SettingsRefusal refusal; // Standalone 18 G2: named like velocity and home.
-    assert(copySettingsRefusal(refusal) && !std::strcmp(refusal.reason, "enable_settling") && !std::strcmp(refusal.purpose, "motion"));
+    assert(copySettingsRefusal(refusal) && refusal.address==1 && !std::strcmp(refusal.reason, "enable_settling") && !std::strcmp(refusal.purpose, "motion"));
     pump(); assert(hardware.writes == writes && !app->owner.pending() && !app->owner.active());
     advanceHardware(std::max(hardware.time, until)); qualify();
     move = admitMove(62);
@@ -1551,6 +1601,7 @@ int main(int argc, char** argv) {
     testUserMoveInUnits();
     testProductionMoveOptionalObservationAge();
     testProductionGateAndImmutableAdmission(); testIndependentWritesRespectQualificationAndMoveStartup();
+    testPositionAdmissionReasons();
     testStageReservationAndFreshCompletion();
     testStopInputEndsMoveShortWithoutPollingToDeadline();
     testEnableRefusedWhileReleaseInputActive();

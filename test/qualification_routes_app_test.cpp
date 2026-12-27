@@ -619,6 +619,16 @@ void startSpeedRelationRestoresMoves() {
     }
     noNewFrames(); command(move); saying("\"result\":\"unavailable\""); noNewFrames();
     command("@6 motion-profile start-speed relation 30 61"); saying("\"command\":\"motion-profile-start-speed-relation\""); saying("\"result\":\"done\""); noNewFrames();
+    const auto qualified = app->positionStartSpeedRelation.qualifiedUs;
+    for (unsigned index = 0; index < 4; ++index) {
+        uint32_t expected[] = {1, app->bindingGeneration, app->axis.generation, app->serial.generation};
+        ++expected[index];
+        std::string line = "@6 motion-profile start-speed relation 30 47";
+        for (auto value : expected) line += " " + std::to_string(value);
+        command(line); saying("\"result\":\"binding_changed\""); noNewFrames();
+        assert(app->positionStartSpeedRelation.qualifiedUs == qualified &&
+               app->positionStartSpeedRelation.minimumPositionSpeedRpm == 61);
+    }
     command(move); saying("\"result\":\"unavailable\""); noNewFrames(); // 60 rpm is below the stated minimum.
     command("@6 motion-profile start-speed relation 30 20"); saying("\"result\":\"done\"");
     command(move); saying("\"result\":\"accepted\""); const auto started = app->latestOperationId;

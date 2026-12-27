@@ -205,6 +205,15 @@ bool motionProfileBound(const MotionFacts& f) {
     return motionProfileEndpoint(f, f.profile) && f.profile.view.generation == f.axis.generation;
 }
 bool motionProfileBound(const App& a) { return motionProfileBound(selectedFacts(a)); }
+// Cached prerequisites cannot waive the current profile check for an
+// independently qualified start speed.
+const char* positionProfileProblem(const MotionFacts& f, uint64_t now) {
+    const auto& profile = f.profile.view;
+    if (!motionProfileBound(f)) return "profile_unbound";
+    if (!profile.ok || profile.pending || !profile.closureQualified ||
+        !MotorControlRS::evidenceAgeValid(profile.closureEarliestUs, now, f.maximumAgeUs)) return "profile_stale";
+    return nullptr;
+}
 void revokePositionStartSpeedRelation(App& a, uint8_t address) {
     a.startSpeedRelationRevoked[address / 8] |= static_cast<uint8_t>(1U << (address % 8));
     if (auto* member = groupMember(a, address)) member->startSpeedRelationRequired = true;
@@ -212,6 +221,21 @@ void revokePositionStartSpeedRelation(App& a, uint8_t address) {
     a.positionStartSpeedRelationRequired = true;
     a.positionStartSpeedRelation = PositionStartSpeedRelation();
     a.movePrerequisites.startSpeedKnown = a.movePrerequisites.readinessQualified = false;
+}
+// Invalidate admission witnesses without losing restore words, checked frames
+// or any completed stage. The selected axis and member may share a drive.
+void invalidatePositionProfile(App& a, uint8_t address) {
+    storedWordsChanged(a, address);
+    for (auto& record : a.records)
+        if (record.address == address) record.storedPosition.qualified = false;
+    if (a.motionProfile.view.address == address)
+        a.motionProfile.view.ok = a.motionProfile.view.restored = false;
+    if (auto* member = groupMember(a, address))
+        member->profile.view.ok = member->profile.view.restored = false;
+}
+void contradictPositionStartSpeed(App& a, uint8_t address) {
+    revokePositionStartSpeedRelation(a, address);
+    invalidatePositionProfile(a, address);
 }
 /** The simple route's own host convention step (command scale, boot origin)
  * changes the configuration generation but no drive word. A start-speed
@@ -235,9 +259,7 @@ bool positionStartingSpeed(const MotionFacts& f, uint64_t now, uint16_t& minimum
     const auto& relation = f.startSpeedRelation;
     if (!Probe::sameTarget(relation.target, f.axis.target) ||
         relation.configurationGeneration != f.axis.generation || !f.axis.generation ||
-        !motionProfileBound(f) || !profile.ok || profile.pending || !profile.closureQualified ||
-        !MotorControlRS::evidenceAgeValid(profile.closureEarliestUs, now, f.maximumAgeUs) ||
-        relation.rawStartSpeed != profile.current[0] || relation.qualifiedUs > now ||
+        positionProfileProblem(f, now) || relation.rawStartSpeed != profile.current[0] ||
         !MotorControlRS::evidenceAgeValid(relation.qualifiedUs, now, f.maximumAgeUs)) return false;
     minimumRpm = relation.minimumPositionSpeedRpm; return true;
 }
@@ -269,14 +291,45 @@ inline bool absoluteMoveReady(const App& a, const MotorControlRS::MoveRequest& r
     const auto reference = axisReference(a);
     return absoluteMoveReady(selectedFacts(a, &reference), request, now);
 }
-/** Name of the first moveRequirements check that refuses, or nullptr when all
- * pass (wired bench 19: group refusals named no cause). Same order and terms. */
-const char* moveReadinessReason(const MotionFacts& f, const MotorControlRS::MoveRequest& request, uint64_t now) {
+const char* positionSpeedProblem(const MotionFacts& f, uint64_t now, uint16_t speedRpm, uint16_t& minimumRpm) {
+    if (!positionStartingSpeed(f, now, minimumRpm)) return "start_speed_relation";
+    return minimumRpm > speedRpm ? "start_speed_above_request" : nullptr;
+}
+Probe::Action refuseSelectedMove(App& a, const char* reason, uint8_t address = 0) {
+    auto& refusal = a.settingsRefusal;
+    refusal = Probe::SettingsRefusal();
+    refusal.address = address ? address : a.axis.target.address;
+    refusal.purpose = "motion";
+    refusal.reason = reason;
+    if (!std::strcmp(reason, "start_speed_relation") || !std::strcmp(reason, "profile_stale") ||
+        !std::strcmp(reason, "profile_unbound") || !std::strcmp(reason, "ramp_out_of_range") ||
+        !std::strcmp(reason, "stored_setup_mismatch"))
+        refusal.readFirst = "motion-profile read";
+    else if (!std::strcmp(reason, "request_basis") || !std::strcmp(reason, "start_speed_above_request") ||
+        !std::strcmp(reason, "platform_unavailable"))
+        refusal.readFirst = "none";
+    else if (!std::strcmp(reason, "word_order_unknown") || !std::strcmp(reason, "soft_limit_unbound") ||
+        !std::strcmp(reason, "configuration_stale"))
+        refusal.readFirst = "read config";
+    else if (!std::strcmp(reason, "target_unknown")) refusal.readFirst = "read identity";
+    else if (!std::strcmp(reason, "not_selected")) refusal.readFirst = "useaddr";
+    else if (!std::strcmp(reason, "command_polarity_unknown")) refusal.readFirst = "axis config";
+    else if (!std::strcmp(reason, "input_policy")) refusal.readFirst = "io qualification install";
+    else refusal.readFirst = "read state";
+    return Probe::Action::UNAVAILABLE;
+}
+const char* positionTargetProblem(const App& a, uint8_t address, const MotorControlRS::PositionRequest& position) {
+    if (!(a.knownTargets[address / 8] & (1U << (address % 8)))) return "target_unknown";
+    if (!a.commandPolarityKnown && position.frame != MotorControlRS::CoordinateFrame::NATIVE)
+        return "command_polarity_unknown";
+    return nullptr;
+}
+/** Return the first failed guard. On success publish the very facts checked. */
+const char* moveReadinessReason(const MotionFacts& f, const MotorControlRS::MoveRequest& request,
+                                uint64_t now, ESS::MovePrerequisites* result = nullptr) {
     using namespace MotorControlRS;
     const auto& profile = f.profile.view;
-    if (!motionProfileBound(f)) return "profile_unbound";
-    if (!profile.ok || profile.pending || !profile.closureQualified ||
-        !MotorControlRS::evidenceAgeValid(profile.closureEarliestUs, now, f.maximumAgeUs)) return "profile_stale";
+    if (const char* problem = positionProfileProblem(f, now)) return problem;
     if (request.position.wrapped || request.position.basis != RelativeBasis::ACTUAL) return "request_basis";
     if (!motionProfileStationary(f, now)) return "motion_not_stationary";
     const auto& io = f.block(ESS::StateBlock::IO);
@@ -285,43 +338,23 @@ const char* moveReadinessReason(const MotionFacts& f, const MotorControlRS::Move
     if (!f.configuration.wordOrderKnown) return "word_order_unknown";
     if (f.block(ESS::StateBlock::MOTION).value.released) return "released";
     uint16_t minimumRpm = 0;
-    if (!positionStartingSpeed(f, now, minimumRpm)) return "start_speed_relation";
-    if (minimumRpm > request.speedRpm) return "start_speed_above_request";
+    if (const char* problem = positionSpeedProblem(f, now, request.speedRpm, minimumRpm)) return problem;
     if (profile.current[1] > 2000 || profile.current[2] > 2000) return "ramp_out_of_range";
-    if (stopInputs(f, now).result != StopInputs::CLEAR) return "stop_input";
-    if (limitInputs(f, now).result != LimitInputs::CLEAR) return "limit_input";
-    if (!moveInputPolicy(f, now)) return "input_policy";
-    if (!request.position.relative && !absoluteMoveReady(f, request, now)) return "absolute_not_ready";
-    return nullptr;
-}
-bool moveRequirements(const MotionFacts& f, const MotorControlRS::MoveRequest& request,
-                      uint64_t now, ESS::MovePrerequisites& out) {
-    using namespace MotorControlRS;
-    const auto& profile = f.profile.view;
-    if (!motionProfileBound(f) || !profile.ok || profile.pending || !profile.closureQualified ||
-        !MotorControlRS::evidenceAgeValid(profile.closureEarliestUs, now, f.maximumAgeUs) ||
-        request.position.wrapped ||
-        request.position.basis != RelativeBasis::ACTUAL || !motionProfileStationary(f, now)) return false;
-    const auto& raw = f.configuration.raw;
-    const auto& io = f.block(ESS::StateBlock::IO);
-    const auto& motion = f.block(ESS::StateBlock::MOTION);
-    uint16_t minimumRpm = 0;
-    if (!Probe::fresh(io, f.axis.target, now, f.maximumAgeUs) || io.value.unknownInputBits ||
-        (raw.softLimitEnable != 0 && !f.softLimitBound) || !f.configuration.wordOrderKnown || motion.value.released ||
-        !positionStartingSpeed(f, now, minimumRpm) || minimumRpm > request.speedRpm ||
-        profile.current[1] > 2000 || profile.current[2] > 2000)
-        return false;
     // Unconnected wiring does not establish inactive assignments. Preserve them
     // and require the checked logical input report for each assigned input.
     // Origin level alone does not trigger a serial move or act as a limit.
     const StopInputCheck stops = stopInputs(f, now);
     const LimitInputCheck limits = limitInputs(f, now);
-    if (stops.result != StopInputs::CLEAR || limits.result != LimitInputs::CLEAR || !moveInputPolicy(f, now)) return false;
-    if (!request.position.relative && !absoluteMoveReady(f, request, now)) return false;
+    if (stops.result != StopInputs::CLEAR) return "stop_input";
+    if (limits.result != LimitInputs::CLEAR) return "limit_input";
+    if (!moveInputPolicy(f, now)) return "input_policy";
+    if (!request.position.relative && !absoluteMoveReady(f, request, now)) return "absolute_not_ready";
+    if (!result) return nullptr;
 
     // Publish only after every guard passes; rejected preparation preserves out.
     // prepareMove performs the shared unit conversion and signed/range checks.
     // These facts qualify native command words, not the caller's physical scales.
+    auto& out = *result;
     out = ESS::MovePrerequisites();
     out.target = f.axis.target;
     out.configurationGeneration = f.axis.generation;
@@ -337,7 +370,11 @@ bool moveRequirements(const MotionFacts& f, const MotorControlRS::MoveRequest& r
     out.maximumAgeUs = f.maximumAgeUs;
     out.stopInputMask = stops.mask; out.stopInputActiveLow = stops.activeLow;
     out.limitInputMask = limits.witness; out.limitInputActiveLow = limits.activeLow;
-    return true;
+    return nullptr;
+}
+bool moveRequirements(const MotionFacts& f, const MotorControlRS::MoveRequest& request,
+                      uint64_t now, ESS::MovePrerequisites& out) {
+    return !moveReadinessReason(f, request, now, &out);
 }
 bool moveRequirements(const App& a, const MotorControlRS::MoveRequest& request,
                       uint64_t now, ESS::MovePrerequisites& out) {

@@ -206,20 +206,20 @@ Probe::Action startSelectedStage(App& a, const MotorControlRS::MoveRequest& supp
     const uint8_t address = a.axis.target.address;
     a.settingsRefusal = Probe::SettingsRefusal();
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
-    if (!platformReady) return Probe::Action::UNAVAILABLE;
+    if (!platformReady) return refuseSelectedMove(a, "platform_unavailable");
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned() ||
         a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (!supplied.speedRpm || supplied.ramp != MoveRamp::VERIFIED_CONFIGURED || supplied.setup != MoveSetup::WRITE_ALL)
         return Probe::Action::INVALID;
-    if (!(a.knownTargets[address / 8] & (1U << (address % 8)))) return Probe::Action::UNAVAILABLE;
-    if (!a.commandPolarityKnown && supplied.position.frame != CoordinateFrame::NATIVE) return Probe::Action::UNAVAILABLE;
+    if (const char* problem = positionTargetProblem(a, address, supplied.position))
+        return refuseSelectedMove(a, problem);
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
     if (axisReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
     if (a.owner.active() || a.owner.pending()) return Probe::Action::BUSY;
     if (!a.configuration.operationId || !Probe::sameTarget(a.configuration.target, a.axis.target))
-        return Probe::Action::UNAVAILABLE;
+        return refuseSelectedMove(a, "configuration_stale");
     const uint64_t now = uart.sample();
-    if (enableSettling(a, address, now)) return Probe::Action::BUSY;
+    if (enableSettling(a, address, now)) return settlingRefusal(a, address);
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
     const auto prepared = prepareSelectedMove(a, supplied, now, deadline, a.stagePrepared, installedLimits);
     if (prepared != Probe::Action::OK) return prepared;

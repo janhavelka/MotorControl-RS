@@ -13079,6 +13079,54 @@
    "step": "At 0017 = 0 check HOMED, bit 6 only and stopped feedback after -60 rpm",
    "drive": 4,
    "firmware": "0x0029"
+  },
+  "move_relative:move relative#L1-unavailable-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "L1",
+   "step": "initial drive 4 move admission before qualification"
+  },
+  "move_relative:move relative#L1-start-speed-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "L1",
+   "step": "selected evidence and named admission"
+  },
+  "finite_position_staging:move relative#qualification-age": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "K2",
+   "step": "position qualification at dispatch"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "L5b",
+   "step": "selected start word before ON"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "B1",
+   "step": "second member start word before ON"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-qualification-age": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "L5b",
+   "step": "qualification expiry at ON"
   }
  }
 }

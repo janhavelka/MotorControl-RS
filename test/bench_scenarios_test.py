@@ -2193,6 +2193,419 @@ class InputStartsPlanTest(unittest.TestCase):
 import bench_limits as limits  # noqa: E402
 
 
+INSTALL = 'motion-profile-start-speed-relation'
+POSITION_RELATION = dict(fakes.START_RELATION, address=4, measured_at='synthetic T0')
+
+
+class PositionBench(fakes.FakeBench):
+    """Local qualification clock and a pinned six-word profile on the fake fixture."""
+    def __init__(self, address=4):
+        super().__init__()
+        self.selected = address
+        self.binding, self.configuration, self.serial = 9, 14, 3
+        self.required = True
+        self.qualified = 0
+        self.config_id = 0
+        self.state_faults = {}
+        self.original = list(self.settings[address]['motion-profile'])
+        self.faults = {}
+
+    def _command(self, name, address, host, driver, kwargs):
+        binding = dict(address=self.selected, binding_generation=self.binding,
+                       configuration_generation=self.configuration, serial_generation=self.serial)
+        if name == INSTALL:
+            self.qualified = self.now_us
+            row = dict(binding, ok=True, result='done', bus_traffic=False, qualified_us=self.qualified,
+                       maximum_age_us=0, raw_word=int(host[0]), minimum_rpm=int(host[1]))
+        else:
+            row = super()._command(name, address, host, driver, kwargs)
+        if name == 'io' and driver[0] == 'set':
+            self.configuration += 1
+        if name == 'stop':
+            row.update(execution='acknowledged', outcome='observed')
+        if name == 'motion-profile':
+            row.update(binding, original=list(self.original), id=len(self.calls), closure_qualified=True,
+                       closure_earliest_us=self.now_us - 1500, closure_latest_us=self.now_us - 1000,
+                       deadline_us=self.now_us + 100000, delivered_us=self.now_us, write_execution_unknown=False,
+                       execution_unknown=False, start_speed_relation_required=self.required,
+                       start_speed_relation_valid=bool(self.qualified), relation_qualified_us=self.qualified)
+        if name == 'wiring':
+            row.update(generation=self.binding, configuration_generation=self.configuration)
+        if name in ('read-config', 'read-state', 'read-identity', 'io'):
+            row.update(address=address, target=address, generation=self.binding,
+                       host_serial=dict(known=True, generation=self.serial), serviced_us=self.now_us)
+            if name == 'read-config':
+                self.config_id = row['operation_id']
+            if name == 'read-state':
+                for block in row['state_blocks']:
+                    block['config_operation_id'] = self.config_id
+                    block.update(self.state_faults.get(block['block'], {}))
+            if name == 'io':
+                row.update(configuration_generation=self.configuration)
+        row.update(self.faults.get(name, {}))
+        return row
+
+    def begin(self, name, **kwargs):
+        self.calls.append((name, kwargs))
+        handle = fakes.Pending(123, self.selected)
+        handle.accepted = bool(self.qualified)
+        return handle
+
+    def wait(self, handle):
+        return dict(ok=False, operation_id=0, address=handle.address,
+                    result='unavailable', reason='start_speed_relation')
+
+
+class PositionEvidenceTest(unittest.TestCase):
+    def args(self, relation=None, address=4, *, case='L1', stop=False, extra_args=()):
+        extra = []
+        if relation is not None:
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            path = Path(folder.name) / 'relation.json'
+            path.write_text(json.dumps(relation), encoding='utf-8')
+            extra.extend(['--position-relation', str(path)])
+        if address != 4:
+            extra.append('--polls-only')
+        choices = ['--case', case, '--function', '5'] if stop else ['--cases', case]
+        return scenarios.arguments(['--scenario', 'stop-inputs' if stop else 'limits',
+                                    '--firmware', str(ROOT / 'README.md'), '--plan-only',
+                                    '--image-level', '20', '--address', str(address), *choices, *extra_args, *extra])
+
+    def test_l1_plan_requires_independent_evidence_before_setup(self):
+        for change in (None, dict(evidence=' '), dict(address=1), dict(raw_word=29), dict(config={}),
+                       dict(input_functions=[1, 2, 3, 5]), dict(minimum_rpm=True), dict(qualified_us=123),
+                       dict(measured_at=' ')):
+            args = self.args(None if change is None else dict(POSITION_RELATION, **change))
+            plan = scenarios.folder_plan(args, fakes.BASELINE)
+            self.assertFalse(plan['restoration_plan']['admissible'], change)
+            refusal = plan['restoration_plan']['refused'][-1]
+            self.assertEqual(refusal['drive'], 4)
+            self.assertIn('start_speed_relation', refusal['reason'])
+        args = self.args(POSITION_RELATION)
+        with redirect_stdout(io.StringIO()), patch.object(scenarios.records, 'check_board') as board:
+            self.assertEqual(scenarios.run_folder(args), 0)
+            board.assert_not_called()
+        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        self.assertTrue(plan['restoration_plan']['admissible'])
+        self.assertEqual(plan['facts']['4']['position_relation'], POSITION_RELATION)
+        self.assertIn('motion-profile start-speed relation 30 47', ' '.join(plan['commands']))
+
+    def test_bad_evidence_does_not_open_a_port_or_assign_outputs(self):
+        args = self.args(dict(POSITION_RELATION, minimum_rpm=61))
+        args.plan_only = False
+        with redirect_stdout(io.StringIO()), patch.object(scenarios.records, 'check_board') as board, \
+                self.assertRaisesRegex(probe.BenchError, 'start_speed_above_request'):
+            scenarios.run_folder(args)
+        board.assert_not_called()
+        for args in (self.args(case='L3'), self.args(case='S1', stop=True)):
+            plan = scenarios.folder_plan(args, fakes.BASELINE)
+            self.assertTrue(plan['restoration_plan']['admissible'])  # untouched startup policy
+            console, run = PositionBench(), Mock(scenario=plan, deviations=[])
+            run_scenario = scenarios._limits if args.scenario == 'limits' else scenarios._stop_inputs
+            with patch.object(scenarios, '_preflight'), self.assertRaisesRegex(probe.BenchError, 'start_speed_relation'):
+                run_scenario(console, args, {}, run, fakes.BASELINE)
+            self.assertTrue(all(kw.get('driver_args', ()) in (None, ('read',), ('filters', 'read'))
+                                for _, kw in console.calls))
+            self.assertFalse(any(n in ('move-relative', INSTALL, 'stop') for n, _ in console.calls))
+
+    def test_l1_alone_mode_zero_and_only_selected_position_cases(self):
+        soft = dict(POSITION_RELATION, config=dict(POSITION_RELATION['config'], soft_limit_enable=1))
+        self.assertTrue(scenarios.folder_plan(self.args(soft, case='S6'), fakes.BASELINE)['restoration_plan']['admissible'])
+        for args in (self.args(POSITION_RELATION, extra_args=('S4',)),
+                     self.args(soft, case='S2', extra_args=('S6',)),
+                     self.args(dict(POSITION_RELATION, config=dict(POSITION_RELATION['config'], over_limit_stop=1)),
+                               extra_args=('--over-limit', '1'))):
+            self.assertFalse(scenarios.folder_plan(args, fakes.BASELINE)['restoration_plan']['admissible'])
+        for case in ('L9', 'S4', 'L7'):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.args(POSITION_RELATION, case=case)
+
+    def test_drive_four_mode_one_cannot_use_an_unproven_l1(self):
+        for choices in (('--over-limit', '1'), ('L1', '--over-limit', '1')):
+            args = self.args(case='S4', extra_args=choices)
+            plan = scenarios.folder_plan(args, fakes.BASELINE)
+            self.assertFalse(plan['restoration_plan']['admissible'])
+            args.plan_only = False
+            with redirect_stdout(io.StringIO()), patch.object(scenarios.records, 'check_board') as board, \
+                    self.assertRaisesRegex(probe.BenchError, 'mode 1'):
+                scenarios.run_folder(args)
+            board.assert_not_called()
+        args = self.args(case='S4', extra_args=('--over-limit', '0'))
+        self.assertTrue(scenarios.folder_plan(args, fakes.BASELINE)['restoration_plan']['admissible'])
+
+    def test_identity_and_configuration_drift_refuse_before_layout(self):
+        for stop in (False, True):
+            relation = dict(POSITION_RELATION, input_functions=[1, 2, 3, 5]) if stop else POSITION_RELATION
+            args = self.args(relation, case='S1' if stop else 'L1', stop=stop)
+            for kind, field in (('identity', 'raw_version'), ('config', 'encoder_resolution')):
+                console = PositionBench()
+                console.settings[4][kind][field] += 1
+                run = Mock(scenario=scenarios.folder_plan(args, fakes.BASELINE), deviations=[])
+                with self.subTest(stop=stop, kind=kind), patch.object(scenarios, '_preflight'), \
+                        self.assertRaises(probe.BenchError):
+                    (scenarios._stop_inputs if stop else scenarios._limits)(console, args, {}, run, fakes.BASELINE)
+                self.assertFalse(any(n in ('move-relative', INSTALL, 'stop') for n, _ in console.calls))
+                self.assertFalse(any(n == 'io' and kw['driver_args'][0] == 'set' for n, kw in console.calls))
+
+    def test_stop_input_loss_after_admission_keeps_restoration_unverified(self):
+        args = self.args(dict(POSITION_RELATION, input_functions=[1, 2, 3, 5]), case='S1', stop=True)
+        console = PositionBench()
+        run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+
+        def disconnected(*_):
+            console.synchronized = False
+            raise probe.BenchError('lost console after admission')
+
+        with patch.object(scenarios, '_preflight'), patch.object(stop_inputs, 'wait_running', disconnected):
+            scenarios._stop_inputs(console, args, {}, run, fakes.BASELINE)
+        detail = run.folder.write_json.call_args.args[1]
+        self.assertIn('lost console', detail['error'])
+        self.assertTrue(run.hold_selection)
+        self.assertNotIn('restoration', detail)
+        self.assertNotIn('action_readback', detail['snapshots'])
+        self.assertEqual(detail['snapshots']['action_profile']['original'], console.original)
+        self.assertEqual([name for name, _ in console.calls if name in (INSTALL, 'move-relative', 'stop')],
+                         [INSTALL, 'move-relative'])
+        self.assertFalse(any(o['ons'] for o in console.outputs.values()))
+
+    def test_selected_restore_records_each_field_against_the_original(self):
+        class RefusingBench(PositionBench):
+            def begin(self, name, **kwargs):
+                self.qualified = 0
+                return super().begin(name, **kwargs)
+
+        args = self.args(POSITION_RELATION)
+        console = RefusingBench()
+        run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), Mock())
+        with patch.object(scenarios, '_preflight'):
+            scenarios._limits(console, args, {}, run, fakes.BASELINE)
+        snapshots = run.folder.write_json.call_args.args[1]['snapshots']
+        for key in scenarios.PROFILE_KEYS:
+            row = run.fields[(4, key, None)]
+            self.assertTrue(row['restored'] and not row['uncertain'])
+            self.assertEqual(row['ending'], row['baseline'])
+            self.assertEqual(row['profile_ids'], [snapshots['action_profile']['id'], snapshots['action_readback']['id']])
+        self.assertEqual(run.fields[(4, 'profile.target', None)]['ending'], console.original[4:6])
+
+    def test_refused_after_setup_stops_and_restores_without_retry(self):
+        class RevokedBeforeAdmission(PositionBench):
+            def begin(self, name, **kwargs):
+                self.qualified = 0
+                return super().begin(name, **kwargs)
+
+        for case in ('L1', 'L6', 'S1', 'S6'):
+            stop = case.startswith('S')
+            relation = dict(POSITION_RELATION, input_functions=[1, 2, 3, 5]) if stop else POSITION_RELATION
+            args = self.args(relation, case=case, stop=stop)
+            console = RevokedBeforeAdmission()
+            run = Mock(scenario=scenarios.folder_plan(args, fakes.BASELINE), deviations=[])
+            with patch.object(scenarios, '_preflight'), patch.object(stop_inputs, 'observe') as observe:
+                (scenarios._stop_inputs if stop else scenarios._limits)(console, args, {}, run, fakes.BASELINE)
+            observe.assert_not_called()
+            self.assertTrue(run.verdict.called)
+            self.assertFalse(any(c.args[2] == 'PASS' for c in run.verdict.call_args_list))
+            label, detail = run.folder.write_json.call_args.args
+            self.assertEqual(label, 'stop_inputs.json' if stop else 'limits.json')
+            trial, = detail['trials'] if stop else detail['cases'][case]['trials']
+            self.assertEqual(trial['refused'], dict(ok=False, address=4, operation_id=0,
+                                                    result='unavailable', reason='start_speed_relation'))
+            steps = [(n, kw['address']) for n, kw in console.calls if n in (INSTALL, 'move-relative', 'stop')]
+            self.assertEqual(steps, [(INSTALL, None), ('move-relative', 4), ('stop', 1), ('stop', 2), ('stop', 4)])
+            writes = [kw['driver_args'] for n, kw in console.calls if n == 'io' and kw['driver_args'][0] == 'set']
+            x3 = [('set', 'x3', '5'), ('set', 'x3', '0')] if stop else []
+            self.assertEqual(writes, [('set', 'y0', '2'), *x3, ('set', 'y0', '0')])
+            self.assertEqual(console.io(4), fakes.POWER_UP)
+            if case == 'S6':
+                # This deliberate race asserts X3 before requesting a move.
+                self.assertEqual(console.outputs['mosfet2']['ons'], 1)
+                self.assertFalse(console.outputs['mosfet2']['active'])
+                self.assertNotIn('outcome_class', trial)
+            else:
+                self.assertFalse(any(o['ons'] for o in console.outputs.values()))
+            self.assertTrue(all(r['restored'] and not r['uncertain'] for r in detail['restoration']))
+            snaps = detail['snapshots']
+            pin = snaps['action_profile']
+            self.assertEqual(snaps['action_readback']['current'], pin['original'])
+            self.assertEqual(snaps.get('layout_release'), pin['id'] if stop else None)
+            profile_ids = [i for i, (n, kw) in enumerate(console.calls, 1)
+                           if n == 'motion-profile' and kw['host_args'] == ('read',)]
+            self.assertEqual([pin['id'], snaps['profile']['id']], profile_ids[:2])
+            record = snaps['position_relation']
+            self.assertEqual(record['evidence'], relation)
+            self.assertEqual(record['checks'][0]['profile_id'], profile_ids[1])
+            self.assertEqual(record['receipt']['configuration_generation'], 16 if stop else 15)
+
+    def live(self, address=4, *, required=True):
+        relation = dict(POSITION_RELATION, address=address)
+        args = self.args(relation if required else None, address)
+        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        console = PositionBench(address)
+        console.required = required
+        live = limits.Live(console, Mock(), fakes.BASELINE, args, plan['facts'], 3, 'L1')
+        scenarios._pin_action_profile(live, plan['restoration_plan'], address)
+        console.configuration += 1  # Y0 setup
+        console.calls.clear()
+        return live
+
+    def test_l1_installs_once_on_current_binding_and_retains_original(self):
+        for address in (4, 1):
+            live = self.live(address)
+            pin = copy.deepcopy(live.snapshots['action_profile'])
+            with patch.object(limits.stop, 'wait_running', return_value=False):
+                with self.assertRaisesRegex(probe.BenchError, 'no RUNNING'):
+                    limits.move_trial(live, 'positive', 4000, 100, .1)
+            self.assertEqual([name for name, _ in live.console.calls],
+                             ['wiring', 'read-identity', 'read-config', 'io', 'read-state', 'read-state',
+                              'motion-profile', 'wiring', 'bench', INSTALL, 'io', 'read-config', 'read-state',
+                              'move-relative'])
+            self.assertEqual(live.console.calls[-1][1]['move_args'], ('4000', 'steps', 'native', '60', 'configured'))
+            self.assertEqual(live.console.calls[9][1]['host_args'], ('30', '47', str(address), '9', '15', '3'))
+            proof = live.snapshots['position_relation']
+            self.assertEqual(proof['evidence'], dict(POSITION_RELATION, address=address))
+            self.assertEqual(proof['receipt']['qualified_us'], live.console.qualified)
+            live.console.settings[address]['motion-profile'][-1] += 20
+            limits.motion_ready(live)
+            self.assertEqual(live.snapshots['action_profile'], pin)
+            self.assertEqual(len([1 for n, _ in live.console.calls if n == INSTALL]), 1)
+            live.console.qualified = 0  # revoked by possible stage, even when word 30 survives
+            with self.assertRaisesRegex(probe.BenchError, 'start_speed_relation'):
+                limits.motion_ready(live)
+            self.assertEqual(len([1 for n, _ in live.console.calls if n == INSTALL]), 1)
+
+    def test_no_forget_or_second_read_on_failed_profile_refresh(self):
+        for address in (4, 1):
+            live = self.live(address)
+            pin = copy.deepcopy(live.snapshots['action_profile'])
+            live.console.faults['motion-profile'] = dict(ok=False, result='unavailable')
+            with self.assertRaises(probe.BenchError):
+                limits.motion_ready(live)
+            self.assertEqual([kw['host_args'] for n, kw in live.console.calls if n == 'motion-profile'], [('read',)])
+            self.assertEqual(live.snapshots['action_profile'], pin)
+
+    def test_held_stop_checks_the_selected_drive_after_group_setup_before_pulse(self):
+        class GroupSetup(PositionBench):
+            def _command(self, name, address, host, driver, kwargs):
+                if name == 'group-set':
+                    self.binding += 1
+                    return dict(ok=True)
+                if name in ('home-qualification-install', 'velocity-qualification-install'):
+                    return dict(ok=True)
+                return super()._command(name, address, host, driver, kwargs)
+
+        args = self.args(dict(POSITION_RELATION, input_functions=[1, 2, 3, 5]), case='S5', stop=True)
+        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        console = GroupSetup()
+        live = stop_inputs.Live(console, Mock(), fakes.BASELINE, args, plan['facts'], 3)
+        scenarios._pin_action_profile(live, plan['restoration_plan'])
+        console.command('io', driver_args=('set', 'x3', '5'), address=4)
+        with patch.object(probe, 'install_input_facts'), patch.object(stop_inputs, 'pulse') as pulse:
+            with self.assertRaisesRegex(probe.BenchError, 'selected binding changed'):
+                stop_inputs.held_trial(live, 5, 3000)
+            pulse.assert_not_called()
+        self.assertFalse(any(name == INSTALL for name, _ in console.calls))
+
+    def test_refuse_drift_or_stale_proof_without_install_move_or_pulse(self):
+        for name, fault in [('read-identity', dict(address=2)), ('read-identity', dict(identity={})),
+                            ('read-config', dict(generation=8)), ('io', dict(configuration_generation=14)),
+                            ('io', dict(observation=dict(raw=[0, 1, 2, 3, 5, 0, 0, 0, 0]))),
+                            ('read-state', dict(host_serial=dict(known=True, generation=4))),
+                            ('motion-profile', dict(closure_qualified=False)), ('motion-profile', dict(delivered_us=1)),
+                            ('motion-profile', dict(configuration_generation=14)),
+                            ('motion-profile', dict(original=[30, 100, 100, 60, 0, 4000])),
+                            ('motion-profile', dict(current=[29, 100, 100, 60, 0, 5000])),
+                            ('motion-profile', dict(current=[30, 100])), ('motion-profile', dict(write_execution_unknown=True))]:
+            with self.subTest(name=name, fault=fault):
+                live = self.live()
+                live.console.faults[name] = fault
+                with self.assertRaises(probe.BenchError):
+                    limits.move_trial(live, 'positive', 4000, 100, .1)
+                self.assertFalse({INSTALL, 'move-relative'} & {n for n, _ in live.console.calls})
+                self.assertFalse(any(o['ons'] for o in live.console.outputs.values()))
+
+    def test_lost_binding_on_unrevoked_drive_cannot_fall_back_to_startup(self):
+        live = self.live()
+        live.console.required = False
+        limits.motion_ready(live)
+        live.console.binding += 2
+        live.console.qualified = 0
+        with self.assertRaisesRegex(probe.BenchError, 'start_speed_relation'):
+            limits.motion_ready(live)
+        self.assertEqual(len([1 for n, _ in live.console.calls if n == INSTALL]), 1)
+
+    def test_require_current_stopped_state_on_the_observed_configuration(self):
+        for index, fault in [(0, dict(positive_soft_limit=True)), (1, dict(unknown_input_bits=32)),
+                             (2, dict(config_operation_id=0))]:
+            live = self.live()
+            live.console.state_faults[index] = fault
+            with self.subTest(fault=fault), self.assertRaises(probe.BenchError):
+                limits.motion_ready(live)
+            self.assertFalse(any(n == INSTALL for n, _ in live.console.calls))
+
+    def test_invalid_or_expired_receipt_is_not_renewed(self):
+        for fault in (dict(ok=False, result='binding_changed'), dict(address=1), dict(serial_generation=9),
+                      dict(qualified_us=99_000_000), dict(maximum_age_us=40_000), dict(maximum_age_us=60_000)):
+            live = self.live()
+            live.console.faults[INSTALL] = fault
+            with self.subTest(fault=fault), self.assertRaises(probe.BenchError):
+                limits.move_trial(live, 'positive', 4000, 100, .1)
+            with self.assertRaises(probe.BenchError):
+                limits.motion_ready(live)
+            self.assertEqual([n for n, _ in live.console.calls if n in (INSTALL, 'move-relative')], [INSTALL])
+            self.assertFalse(any(o['ons'] for o in live.console.outputs.values()))
+        live = self.live()
+        live.console.faults[INSTALL] = dict(maximum_age_us=60_001)
+        limits.motion_ready(live)
+        stop_inputs.pre_start(live)
+        self.assertEqual(live.console.now_us - live.console.qualified, 60_000)
+
+    def test_controller_delay_during_install_or_final_reads_blocks_the_move(self):
+        for delayed in (INSTALL, 'read-config'):
+            live = self.live()
+            original = live.console._command
+
+            def slow(name, *args):
+                if name == delayed and (name == INSTALL or live.console.qualified):
+                    live.console.now_us += 1_100_000
+                return original(name, *args)
+            live.console._command = slow
+            with self.subTest(delayed=delayed), self.assertRaisesRegex(probe.BenchError, 'stale'):
+                limits.move_trial(live, 'positive', 4000, 100, .1)
+            self.assertEqual([n for n, _ in live.console.calls if n in (INSTALL, 'move-relative')], [INSTALL])
+            self.assertFalse(any(o['ons'] for o in live.console.outputs.values()))
+
+    def test_last_io_and_config_can_still_block_admission(self):
+        live = self.live()
+        limits.motion_ready(live)
+        live.console.io(4)[4] = 5
+        with self.assertRaisesRegex(probe.BenchError, 'start_speed_relation'):
+            stop_inputs.pre_start(live)
+        self.assertEqual([n for n, _ in live.console.calls[-3:]], ['io', 'read-config', 'read-state'])
+
+    def test_planned_soft_limit_exit_keeps_the_restore_source(self):
+        args = self.args(case='S2', extra_args=('S7',))
+        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        console = PositionBench()
+        console.required = False
+        live = limits.Live(console, Mock(), fakes.BASELINE, args, plan['facts'], 3, 'S2')
+        scenarios._pin_action_profile(live, plan['restoration_plan'])
+        pin = copy.deepcopy(live.snapshots['action_profile'])
+        console.settings[4]['config']['soft_limit_enable'] = 1
+        console.configuration += 1
+        limits.motion_ready(live)
+        console.settings[4]['motion-profile'][-1] = 400
+        scenarios.position.before_disable(live)
+        console.settings[4]['config']['soft_limit_enable'] = 0
+        console.configuration += 1
+        console.original = list(console.settings[4]['motion-profile'])
+        limits.motion_ready(live)
+        self.assertEqual(live.snapshots['action_profile'], pin)
+        self.assertEqual(live.snapshots['before_disable']['current'], console.original)
+        self.assertEqual([kw['host_args'] for n, kw in console.calls if n == 'motion-profile'],
+                         [('read',), ('forget',), ('read',), ('read',), ('forget',), ('read',)])
+        self.assertFalse(any(n == INSTALL for n, _ in console.calls))
+
+
 class LimitsOtherDrivesTest(unittest.TestCase):
     """Wired bench 11 bench step 1: drives 1 and 2 repeat L1, L3 and S4 with polls only."""
 
@@ -2772,7 +3185,7 @@ class LimitsOtherDrivesTest(unittest.TestCase):
         begins, pulses, observed = [], [], []
         live.console = type('Console', (), {'begin': lambda self, name, **kw: begins.append((name, kw)) or handle})()
         with patch.object(limits.records, 'use_drive') as use, \
-                patch.object(limits.motion, 'profile_snapshot', return_value={'original': [1], 'current': [7]}), \
+                patch.object(scenarios.motion, 'profile_snapshot', return_value={'original': [1], 'current': [7]}), \
                 patch.object(limits.stop, 'pre_start', return_value=pre) as pre_start, \
                 patch.object(limits.stop, 'wait_running') as wait, \
                 patch.object(limits.stop, 'observe', side_effect=lambda live, a, s: observed.append(a)), \

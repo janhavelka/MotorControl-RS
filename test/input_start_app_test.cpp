@@ -98,6 +98,7 @@ struct FakeBench final : BenchIo::Port {
 struct Drive {
     bool present = true;
     uint16_t regs[0x140] = {};
+    uint16_t positionReplyWords = 6; // Allow a valid CRC with the wrong FC03 payload length.
     unsigned runningReads = 0, starts = 0, repeats = 0, restartIn = 0; ///< repeats: further starts while the input stays active.
     int32_t pending = 0;
     bool runForever = false;
@@ -233,7 +234,7 @@ void serveBus() {
     const uint16_t first = word(frame, 2);
     std::vector<uint8_t> reply;
     if (frame[1] == 3) {
-        const uint16_t count = word(frame, 4);
+        const uint16_t count = first == 0x0020 && word(frame, 4) == 6 ? d.positionReplyWords : word(frame, 4);
         reply = {frame[0], 3, static_cast<uint8_t>(count * 2)};
         for (uint16_t i = 0; i < count; ++i) {
             const uint16_t value = readWord(d, static_cast<uint16_t>(first + i));
@@ -256,7 +257,7 @@ template <typename Done> void runUntil(Done done, unsigned limit = 600000) {
     assert(done());
 }
 void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS,
-           const int8_t* terminals = OUTPUT_TERMINAL) {
+           const int8_t* terminals = OUTPUT_TERMINAL, uint32_t observationMaxAgeMs = 0) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false;
@@ -264,7 +265,7 @@ void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWa
     bench.~FakeBench(); new (&bench) FakeBench(); bench.rising = edge; bench.terminals = terminals;
     for (const auto address : present) addDrive(address);
     ApplicationOptions options; options.moveTimeoutMs = 3000; options.benchIo = &bench;
-    options.enableWaitMs = enableWaitMs;
+    options.enableWaitMs = enableWaitMs; options.observationMaxAgeMs = observationMaxAgeMs;
     options.fixtureWiringSupplied = true; options.fixtureWiringCount = 4;
     const FixtureWiringEntry table[4] = {{1, 0xF, 0x0}, {2, 0xF, 0x0}, {4, 0xF, 0x1}, {5, 0xF, 0x0}};
     for (unsigned i = 0; i < 4; ++i) options.fixtureWiring[i] = table[i];
@@ -1078,8 +1079,28 @@ void testAbsoluteAndAbsoluteBy() {
     assert(refusedBy(INT64_MAX - 1699) == "target_out_of_range"); // 1700 + value is INT64_MAX + 1.
     assert(refusedBy(INT64_MAX - 1700) != "target_out_of_range"); // Exactly INT64_MAX: later range checks refuse.
 }
-void testGroupMembers() {
+// Allow an armed sample already in progress. The two interlock passes must
+// follow in full, with no other traffic before the ON decision.
+void positionTriggerReads(std::size_t mark, std::size_t end, bool group = false) {
+    const std::size_t expected = group ? 12 : 10;
+    assert(end >= mark + expected && end <= frames.size());
+    std::size_t i = end - expected;
+    for (std::size_t k = mark; k < i; ++k)
+        assert(frames[k] == crc({1, 3, 0, 6, 0, 7}) || (group && frames[k] == crc({2, 3, 0, 6, 0, 7})));
+    const auto read = [&](uint8_t address, uint8_t reg, uint8_t words) {
+        assert(frames[i++] == crc({address, 3, 0, reg, 0, words}));
+    };
+    read(1, 0x50, 1); read(1, 0x20, 6);
+    if (group) { read(2, 0x50, 1); read(2, 0x20, 6); }
+    const auto participant = [&](uint8_t address) { read(address, 0x40, 5); read(address, 6, 7); };
+    if (!group) participant(2);
+    participant(4); participant(5); participant(1);
+    if (group) participant(2);
+    assert(i == end);
+}
+uint32_t armPositionGroup() {
     fresh();
+    drives[2].regs[0x0020] = 30; // Each member binds its own start word.
     for (const auto address : {1, 2}) { drives[address].regs[0x0044] = 7; drives[address].regs[0x0050] = 0; }
     uint8_t list[2] = {1, 2}; uint32_t set = 0;
     assert(declareGroup(list, 2, set));
@@ -1094,6 +1115,10 @@ void testGroupMembers() {
     const auto id = arm("x3 relative 400 60 group");
     assert(session().count == 2 && session().members[0].staged && session().members[1].staged);
     assert(app->group.members[0].storedKnown && app->group.members[1].storedKnown);
+    return id;
+}
+void testGroupMembers() {
+    const auto id = armPositionGroup();
     std::size_t onFrame = 0;
     bench.rising = [&onFrame](uint8_t output) { onFrame = frames.size(); edge(output); };
     const auto mark = frames.size();
@@ -1104,20 +1129,26 @@ void testGroupMembers() {
     // Wired bench 09 B1 on c31eb41: every member's mode and staged words are
     // read before any io or state read, so only the last row's io and state
     // reads separate drive 1's state read (its pre-edge sample) from the ON.
-    std::size_t firstIo = onFrame, lastStored = mark, lastState1 = mark;
-    for (std::size_t i = mark; i < onFrame; ++i) {
-        const auto& f = frames[i];
-        if (f.size() < 8 || f[1] != 3) continue;
-        const auto first = word(f, 2);
-        if (first == 0x0040 && firstIo == onFrame) firstIo = i;
-        if (first == 0x0050 || first == 0x0021) lastStored = i;
-        if (first == 0x0006 && f[0] == 1) lastState1 = i;
-    }
-    assert(onFrame > mark && lastStored < firstIo && firstIo < onFrame);
-    assert(onFrame - lastState1 == 3 && word(frames[onFrame - 1], 2) == 0x0006 && frames[onFrame - 1][0] == 2);
+    positionTriggerReads(mark, onFrame, true);
     done();
     for (uint8_t i = 0; i < 2; ++i) assert(result(i).outcome == Outcome::ATTRIBUTED && result(i).positionChange == 400);
     assert(!count(isStart) && bench.onCalls == 1);
+
+    for (const bool startWord : {true, false}) {
+        const auto drift = armPositionGroup();
+        const auto before = frames.size();
+        ++drives[2].regs[startWord ? 0x0020 : 0x0025];
+        trigger(drift);
+        const auto& v = session();
+        assert(!v.admitted && !v.triggered && !bench.onCalls && !count(isWrite, before));
+        assert(v.decisionAddress == 2 && !std::strcmp(v.decisionRow, "L4") &&
+               !std::strcmp(v.decisionReason, startWord ? "member start speed changed since arming" :
+                                                         "member staged words changed since arming"));
+        assert(v.members[0].staged && v.members[1].staged && v.rows[2].admit && !v.rows[3].admit);
+        assert(app->group.members[0].profile.view.ok && !app->group.members[0].startSpeedRelationRequired);
+        if (startWord) assert(!app->group.members[1].profile.view.ok && app->group.members[1].startSpeedRelationRequired);
+        positionTriggerReads(before, frames.size(), true);
+    }
 }
 // Wired bench 09: the aux1 edge ring is never drained, so once it holds
 // EDGE_CAPACITY edges its own overwrite counter grows with every new edge. That
@@ -2124,21 +2155,144 @@ void refusedTrigger(uint32_t id, const char* output, const char* row, const char
     assert(!v.admitted && !v.triggered && v.decisionAddress == 1 && !std::strcmp(v.decisionRow, row) && !std::strcmp(v.decisionReason, reason));
     assert(bench.onCalls == ons && count(isWrite) == writes && v.phase == Phase::ARMED && !drives[1].starts);
 }
+uint64_t installStartSpeed(uint64_t ageUs = 0) {
+    MotorControlRSExample::PositionStartSpeedRelation relation;
+    relation.target = app->axis.target; relation.configurationGeneration = app->axis.generation;
+    relation.rawStartSpeed = drives[1].regs[0x0020]; relation.minimumPositionSpeedRpm = 47;
+    assert(hardware.time > ageUs);
+    relation.qualifiedUs = hardware.time - ageUs;
+    const auto before = hardware.writes;
+    assert(installPositionStartSpeedRelation(relation) && hardware.writes == before);
+    return relation.qualifiedUs;
+}
+void testArmStartSpeed() {
+    fresh(); drives[1].regs[0x0020] = 30; selectedFacts(1);
+    revokePositionStartSpeedRelation(*app, 1);
+    refusedBeforeTx("@8 arm position x3 relative 1000 60\n", "start_speed_relation");
+    assert(app->inputStartRefusal.address == 1);
+    installStartSpeed();
+    refusedBeforeTx("@8 arm position x3 relative 1000 46\n", "start_speed_above_request");
+    assert(app->inputStartRefusal.address == 1);
+    const auto id = arm("x3 relative 1000 47");
+    assert(session().members[0].stagedWords[2] == 47 && drives[1].regs[0x0023] == 47);
+    trigger(id);
+    assert(session().admitted && bench.onCalls == 1); done();
+}
+void testTriggerStartSpeedAge() {
+    struct Case { uint32_t ageUs; bool waitForExpiry, admit; };
+    for (const auto c : {Case{430000, false, false}, Case{300000, false, true}, Case{430000, true, false}}) {
+        fresh({1, 2, 4, 5}, ENABLE_WAIT_DEFAULT_MS, OUTPUT_TERMINAL, 500);
+        advanceHardware(hardware.time + 600000);
+        selectedFacts(1);
+        const auto qualified = installStartSpeed(c.ageUs);
+        const auto id = arm("x3 relative 1000 60");
+        const auto& member = session().members[0];
+        const auto stageId = member.stageOperationId;
+        if (c.waitForExpiry) runUntil([&] { return hardware.time > qualified + 500000; });
+        const auto mark = frames.size();
+        Probe::InputStartCommand fire; fire.kind = Probe::InputStartCommandKind::TRIGGER;
+        fire.operationId = id; fire.output = 3; fire.widthMs = 200;
+        Probe::InputStartReply reply;
+        assert(inputStartSession(fire, reply) && reply.operationId == id);
+        const auto triggerAge = hardware.time - qualified;
+        assert(triggerAge > c.ageUs && (triggerAge >= 500000) == c.waitForExpiry);
+        runUntil([] { return session().phase != Phase::TRIGGERING; });
+        const auto& row = session().rows[3];
+        const auto decisionUs = row.stateStartedUs + row.stateAgeUs;
+        const auto decisionAge = decisionUs - qualified;
+        std::printf("input_start_app: qualification age (us) at trigger %u, at ON decision %u\n",
+            static_cast<unsigned>(triggerAge), static_cast<unsigned>(decisionAge));
+        assert(decisionAge > triggerAge && (decisionAge < 500000) == c.admit);
+        assert(evidenceAgeValid(app->motionProfile.view.closureEarliestUs, decisionUs, app->observationAgeUs()));
+        assert(app->positionStartSpeedRelation.qualifiedUs == qualified);
+        assert(member.staged && stageId && member.stageOperationId == stageId);
+        assert(row.storedKnown && !std::memcmp(row.stored, member.stagedWords, sizeof(row.stored)));
+        assert(!count(isWrite, mark));
+        positionTriggerReads(mark, frames.size());
+        if (c.admit) {
+            assert(session().admitted && bench.onCalls == 1); done();
+        } else {
+            assert(!session().admitted && !session().triggered && !bench.onCalls && !drives[1].starts);
+            assert(session().decisionAddress == 1 && !std::strcmp(session().decisionRow, "L4") &&
+                   !std::strcmp(session().decisionReason, "start_speed_relation"));
+            command("@50 stop normal\n"); contains("\"result\":\"accepted\"");
+            runUntil([] { return !std::strcmp(session().members[0].stopResult, "confirmed"); });
+            assert(!bench.onCalls && !count(isStart));
+        }
+    }
+}
+void testDisarmDuringPositionRead() {
+    for (unsigned changed : {0u, 0x0020u, 0x0025u}) {
+        fresh(); selectedFacts(1); installStartSpeed();
+        const auto id = arm("x3 relative 1000 60");
+        if (changed) ++drives[1].regs[changed];
+        const auto before = frames.size();
+        Probe::InputStartCommand cmd;
+        cmd.kind = Probe::InputStartCommandKind::TRIGGER;
+        cmd.operationId = id; cmd.output = 3; cmd.widthMs = 200;
+        Probe::InputStartReply reply;
+        assert(inputStartSession(cmd, reply));
+        runUntil([&] { return frames.size() > before && word(frames.back(), 2) == 0x0020 && word(frames.back(), 4) == 6; });
+        assert(app->owner.txAccepted(app->inputStart.triggerRequest));
+        cmd.kind = Probe::InputStartCommandKind::DISARM;
+        assert(inputStartSession(cmd, reply));
+        runUntil([] { return !app->inputStart.triggerRequest.owner; });
+        assert(!bench.onCalls && !count(isWrite, before) && session().members[0].staged);
+        assert(app->motionProfile.view.saved && app->motionProfile.view.ok == !changed);
+        assert(app->positionStartSpeedRelationRequired);
+        assert(bool(app->startSpeedRelationRevoked[0] & (1u << 1)) == (changed == 0x0020));
+        assert(bool(app->positionStartSpeedRelation.target.id) == (changed != 0x0020));
+        assert(releaseInputStart(*app));
+        command("@10 move relative 1000 steps native 60 configured setup stored 1\n");
+        contains(changed ? "\"result\":\"unavailable\"" : "\"result\":\"accepted\"");
+        if (changed) assert(!count(isWrite, before));
+    }
+}
 void testTriggerRereadsMemberWords() {
-    // Position (7): mode word, staged words, then 0x0040/5 and 0x0006/7, all before the ON.
-    fresh(); selectedFacts(1);
+    // Position (7): only the start word changes. The five staged words still match.
+    fresh(); drives[1].regs[0x0020] = 30; selectedFacts(1); installStartSpeed();
     auto id = arm("x3 relative 1000 60");
+    const auto before = frames.size();
+    drives[1].regs[0x0020] = 31;
+    refusedTrigger(id, "mosfet2", "L4", "member start speed changed since arming");
+    positionTriggerReads(before, frames.size());
+    assert(app->positionStartSpeedRelationRequired && !app->positionStartSpeedRelation.target.id);
+    assert(!app->motionProfile.view.ok && app->motionProfile.view.saved && app->motionProfile.view.original[0] == 30);
+    assert(session().members[0].staged && session().rows[3].storedKnown);
+    assert(!std::memcmp(session().rows[3].stored, session().members[0].stagedWords, sizeof(session().rows[3].stored)));
+    drives[1].regs[0x0020] = 30; // Matching reads cannot renew the contradicted relation.
+    refusedTrigger(id, "mosfet2", "L4", "start_speed_relation");
+
+    // Startup policy binds the same word without an explicit qualification.
+    fresh(); selectedFacts(1);
+    id = arm("x3 relative 1000 60");
+    drives[1].regs[0x0020] = 61;
+    refusedTrigger(id, "mosfet2", "L4", "member start speed changed since arming");
+    assert(!app->motionProfile.view.ok && app->positionStartSpeedRelationRequired);
+
+    for (const auto words : {5u, 7u}) {
+        fresh(); selectedFacts(1);
+        id = arm("x3 relative 1000 60");
+        drives[1].positionReplyWords = words;
+        refusedTrigger(id, "mosfet2", "L1", "unreadable");
+        assert(!session().rows[3].storedKnown && session().members[0].staged);
+    }
+    // The first pass alone expires. The final I/O and state reads are all fresh.
+    fresh(); selectedFacts(1);
+    id = arm("x3 relative 1000 60");
+    replyDelay = [](const std::vector<uint8_t>& f) -> uint32_t {
+        return word(f, 2) == 0x0020 ? 180000u : word(f, 2) == 0x0050 ? 0u : 102000u;
+    };
+    refusedTrigger(id, "mosfet2", "L1", "read older than 1000 ms");
+    assert(session().rows[3].storedAgeUs > 1000000 && session().rows[0].ioAgeUs <= 1000000);
+    fresh(); drives[1].regs[0x0020] = 30; selectedFacts(1); installStartSpeed();
+    id = arm("x3 relative 1000 60");
     std::size_t onFrame = 0;
     bench.rising = [&onFrame](uint8_t output) { onFrame = frames.size(); edge(output); };
     auto mark = frames.size();
     trigger(id);
     assert(session().admitted && onFrame > mark);
-    auto reads = memberReads(1, mark, onFrame); // An armed sample may come first; the trigger's four end the list.
-    assert(reads.size() >= 4);
-    reads.erase(reads.begin(), reads.end() - 4);
-    assert(reads[0].first == 0x0050 && reads[0].count == 1 && reads[1].first == 0x0021 && reads[1].count == 5 &&
-           reads[2].first == 0x0040 && reads[3].first == 0x0006 && reads[3].count == 7);
-    assert(frames[onFrame - 1][0] == 1 && word(frames[onFrame - 1], 2) == 0x0006); // The member's state read is the last.
+    positionTriggerReads(mark, onFrame);
     {
         const auto& row = session().rows[3];
         assert(row.member && row.storedKnown && row.mode == 0 && row.storedAgeUs >= row.stateAgeUs && row.storedAgeUs < 1000000);
@@ -2158,6 +2312,7 @@ void testTriggerRereadsMemberWords() {
         refusedTrigger(id, "mosfet2", variant == 2 ? "L1" : "L4", variant == 0 ? "member staged words changed since arming" :
             variant == 1 ? "member position mode changed since arming" : "silent");
         assert(app->axis.generation == generation && app->bindingGeneration == binding);
+        if (variant == 0) assert(!app->motionProfile.view.ok && app->motionProfile.view.saved);
     }
     // PT (12): the armed record in register order (pulse pair first).
     fresh(); auto& p = drives[1]; ptLayout(p);
@@ -2192,7 +2347,7 @@ void testTriggerRereadsMemberWords() {
     trigger(id, "mosfet1", 300);
     assert(session().admitted && session().rows[3].storedKnown && onFrame > mark);
     assert(session().rows[3].stored[0] == 30 && session().rows[3].stored[1] == 100 && session().rows[3].stored[2] == 100);
-    reads = memberReads(1, mark, onFrame);
+    auto reads = memberReads(1, mark, onFrame);
     assert(reads.size() >= 3);
     reads.erase(reads.begin(), reads.end() - 3);
     assert(reads[0].first == 0x001D && reads[0].count == 3 && reads[1].first == 0x0040 && reads[2].first == 0x0006);
@@ -2243,6 +2398,7 @@ int main() {
     testApiSessionMatchesConsole();
     testAlarmClearWaitHoldsArmAndTrigger(ENABLE_WAIT_DEFAULT_MS); testAlarmClearWaitHoldsArmAndTrigger(ENABLE_WAIT_MAX_MS);
     testArmRefusalsBeforeTx();
+    testArmStartSpeed();
     testArmPreflightRefusals();
     testTriggerRefusals();
     testStartsAwayFromLimits();
@@ -2274,6 +2430,8 @@ int main() {
     testPtStopAndRecordWrites();
     testPtArmTravelBound();
     testTriggerRereadsMemberWords();
+    testDisarmDuringPositionRead();
+    testTriggerStartSpeedAge();
     testPtGroupMembers();
     testSelectorPermutations();
     testVelocityInputArms();

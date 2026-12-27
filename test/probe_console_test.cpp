@@ -675,6 +675,10 @@ void testTrackedAdmissionBusy() {
     for (const auto& form : forms) {
         Fake fake; fake.data.address = 5;
         auto host = fake.host();
+        host.settingsRefusal = [](void*, Probe::SettingsRefusal& previous) {
+            previous.reason = "start_speed_relation"; previous.purpose = "motion";
+            return true;
+        };
         host.startTypedRead = Fake::typedRead; host.startDriver = Fake::startDriver; host.startHome = Fake::startHome;
         host.startVelocity = Fake::startVelocity; host.startMove = Fake::startMove; host.axis = Fake::axis;
         host.stageProfile = [](void*, uint32_t, const Probe::ProfileCandidate&, uint32_t& operation) {
@@ -689,6 +693,7 @@ void testTrackedAdmissionBusy() {
         trackedStarts = 0;
         send(console, std::string("@50 ") + form.line + "\n");
         fake.contains("\"ok\":false,\"result\":\"busy\"");
+        assert(fake.lines.back().find("\"reason\"") == std::string::npos);
         fake.contains(("\"command\":\"" + std::string(form.command) + "\"").c_str());
         fake.contains(("\"address\":" + std::to_string(form.address) + ",\"operation_id\":0").c_str());
         assert(!fake.typedReads && !fake.drivers && !fake.homes && !fake.velocities && !fake.moves && !trackedStarts);

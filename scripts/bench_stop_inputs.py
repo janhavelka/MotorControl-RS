@@ -17,8 +17,8 @@ import random
 import statistics
 import time
 
-import bench_motion as motion
 import bench_outputs as bench_out
+import bench_position as readiness
 import bench_probe as probe
 import bench_records as records
 
@@ -358,6 +358,7 @@ def pre_start(live, address=OWNER):
     io = live.checked("io", driver_args=("read",), address=address)
     config = live.checked("read-config", address=address)
     st = live.checked("read-state", address=address)
+    readiness.check_pre_start(live, address, io, config, st)
     s = sample(st)
     if s:
         live.samples.append(s)
@@ -439,19 +440,8 @@ def recover_released(live, address=OWNER):
     return st
 
 
-def motion_ready(live):
-    """Refresh config and profile on drive 4. Keep the first snapshot."""
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
-    live.checked("read-config", address=OWNER)
-    live.state()
-    try:
-        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    except probe.BenchError:
-        live.checked("motion-profile", host_args=("forget",))
-        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-        live.snapshots["profile_replaced"] = True
-    live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
-    return profile
+def motion_ready(live, address=OWNER):
+    return readiness.motion_ready(live, address)
 
 
 def move_trial(live, function, steps, hold_ms, delay_s, *, absolute_target=None, stimulus="input",
@@ -615,7 +605,9 @@ def refused_before_tx(live, label, name, **kwargs):
 
 def held_trial(live, function, hold_ms):
     """S5: mosfet2 held; read state; every motion kind refused before TX."""
-    motion_ready(live)
+    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
+    live.checked("read-config", address=OWNER)
+    live.state()
     live.checked("velocity-read", address=OWNER)
     live.checked("velocity-qualification-install", host_args=("rpm", "ramp", "inputs"))
     snap = live.checked("home-read", address=OWNER)
@@ -632,8 +624,9 @@ def held_trial(live, function, hold_ms):
         trial["configure_facts"] = bool(probe.install_input_facts(live.console, OWNER, "configure", timeout_s=live.timeout))
     except probe.BenchError as error:
         trial["configure_facts"] = str(error)
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
-    live.checked("read-config", address=OWNER)
+    # Check the selected binding after the group and terminal setup.
+    motion_ready(live)
+    pre_start(live)
     live.checked("debug", host_args=("decoded",))
     on, off = pulse(live, hold_ms, [])
     trial["on_us"] = on
@@ -686,6 +679,7 @@ def race_trial(live, function, steps, hold_ms):
              "accepted": handle.accepted, "y0": live.case.get("y0")}
     if not handle.accepted:
         trial["refused"] = live.console.wait(handle)
+        return trial
     view = live.view()
     observe(live, [OWNER], max(0.0, (on + hold_ms * 1000 - view["now_us"]) / 1e6) + POST_RELEASE_S + 3.5)
     trial["off_us"] = off_us(live, on, hold_ms)
@@ -693,10 +687,9 @@ def race_trial(live, function, steps, hold_ms):
     if last and moving(last):
         trial["continued_motion"] = True
         trial["safety"] = reconcile(live, [OWNER])
-    if handle.accepted:
-        trial["terminal"] = t = live.console.wait(handle, release=True)
-        trial["terminal_summary"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
-                                                           "polls", "stop_inputs")}
+    trial["terminal"] = t = live.console.wait(handle, release=True)
+    trial["terminal_summary"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
+                                                       "polls", "stop_inputs")}
     trial["samples"] = live.samples[first:]
     trial["reconcile"] = reconcile(live, [OWNER])
     ran = [s for s in trial["samples"] if moving(s)]
@@ -952,8 +945,7 @@ def set_deceleration(live, deceleration):
     records.use_drive(live.console, OWNER, timeout_s=live.timeout)
     live.checked("read-config", address=OWNER)
     live.state()
-    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
+    profile = readiness.refresh(live, OWNER)
     current = list(profile["current"])
     if current[2] == deceleration:
         return current
@@ -969,7 +961,7 @@ def set_deceleration(live, deceleration):
     if outcome["uncertain"] or not outcome["written"]:
         raise probe.BenchError("deceleration %d not written: %s" % (deceleration, outcome["result"]))
     live.checked("read-config", address=OWNER)
-    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
+    profile = readiness.refresh(live, OWNER)
     if profile["current"][2] != deceleration:
         raise probe.BenchError("deceleration read back %s" % profile["current"][2])
     return list(profile["current"])
@@ -988,8 +980,14 @@ def brake_setup(live):
 def run_case(live, args):
     """The trials of one case and X3 function; returns the detail record."""
     case, function = live.case, args.function
-    detail = {"case": args.case, "function": function, "trials": [], "stimulus": args.stimulus or "input",
+    detail = {"case": args.case, "function": function, "trials": live.trials, "stimulus": args.stimulus or "input",
               "deceleration_requested": args.deceleration}
+
+    def record_position(trial):
+        detail["trials"].append(trial)
+        if trial.get("refused"):
+            raise probe.BenchError("position trial refused, no replay")
+
     if case.get("y0") is not None:
         write_setting(live, OWNER, "io.y0", case["y0"])
         if case["y0"] == 5:
@@ -1031,7 +1029,7 @@ def run_case(live, args):
                     target = position(s) + steps
                 trial = move_trial(live, function, steps, width, case["delay_s"], absolute_target=target, stimulus=stimulus)
                 trial.update(index=index + 1, width_ms=width if kind == "width" else None)
-                detail["trials"].append(trial)
+                record_position(trial)
                 if trial.get("continued_motion") and kind != "width":
                     raise probe.BenchError("motion continued after the stimulus; prepared stop sent; case ended")
     elif kind == "velocity":
@@ -1046,7 +1044,7 @@ def run_case(live, args):
     elif kind == "held":
         detail["trials"].append(held_trial(live, function, case["hold_ms"]))
     elif kind == "race":
-        detail["trials"].append(race_trial(live, function, case["steps"], case["hold_ms"]))
+        record_position(race_trial(live, function, case["steps"], case["hold_ms"]))
     elif kind == "release":
         for index in range(runs):
             detail["trials"].append(dict(release_trial(live, case["hold_ms"]), index=index + 1))
@@ -1055,7 +1053,7 @@ def run_case(live, args):
     elif kind == "serial":
         detail["deceleration"] = set_deceleration(live, case["deceleration"])
         for sub in (args.sub or "abc"):
-            detail["trials"].append(serial_trial(live, sub, case["steps"], case["hold_ms"], case["delay_s"]))
+            record_position(serial_trial(live, sub, case["steps"], case["hold_ms"], case["delay_s"]))
     elif kind == "group":
         live.checked("group-set", host_args=tuple(str(a) for a in records.FIXTURE["input_drives"]),
                      timeout_s=max(live.timeout, 10))
@@ -1082,6 +1080,10 @@ def case_verdicts(run, cid, case, detail, error):
     if not trials:
         for level in case["levels"]:
             run.verdict(cid, level, "NOT RUN", stopped or "no trial ran", evidence)
+        return
+    if kind in ("move", "absolute", "width", "race", "serial") and any(t.get("refused") for t in trials):
+        for level in case["levels"]:
+            run.verdict(cid, level, "FAIL", "position trial refused before transmission", evidence)
         return
     if kind in ("move", "absolute", "velocity") and detail.get("stimulus") == "input" and cid not in ("S8",):
         verdict, reason = move_verdict(trials)

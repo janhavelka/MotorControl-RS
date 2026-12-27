@@ -394,6 +394,19 @@ void testRevocationStaysWithItsAddressAcrossSelection() {
     uint32_t move = 0;
     assert(moveBy(Rational(10), PositionUnit::STEPS, move, 60) && move);
 }
+void testUnrevokedSelectionLosesWitness() {
+    fresh(); baseline(); readPositionProfile(30);
+    command("@7 motion-profile start-speed relation 30 47\n");
+    const auto installed=app->positionStartSpeedRelation;
+    assert(installed.qualifiedUs && app->positionStartSpeedRelationRequired);
+    assert(!(app->startSpeedRelationRevoked[0] & (1u<<1))); // No possible write on this drive.
+    assert(selectTarget(app,2)==Probe::Action::OK && selectTarget(app,1)==Probe::Action::OK);
+    assert(!app->positionStartSpeedRelationRequired && !app->positionStartSpeedRelation.target.id);
+    assert(!installPositionStartSpeedRelation(installed));
+    Probe::MotionProfileView profile;
+    assert(motionProfileCommand(app,Probe::MotionProfileCommand::INSPECT,profile)==Probe::Action::OK);
+    assert(!profile.startSpeedRelationValid && !profile.relationQualifiedUs);
+}
 
 void testPositionRelationKeepsItsOriginalAge() {
     fresh(1000); baseline(); const auto id = submit(30);
@@ -606,6 +619,7 @@ int main(int argc, char** argv) {
     testAdmissionAndCapacity(); testSuccessEvidenceAndEffects();
     testFailuresAndChangedConfiguration(); testConsoleAndRefreshedMoveRelationship();
     testCompatibleMoveAndHumanTerminal(); testProfileReadsCannotResurrectARevokedRelation();
+    testUnrevokedSelectionLosesWitness();
     testRevocationStaysWithItsAddressAcrossSelection();
     testSimpleConventionStepKeepsTheStatedRelation();
     testPositionRelationKeepsItsOriginalAge();

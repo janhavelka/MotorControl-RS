@@ -13600,6 +13600,30 @@
      "date": "2026-12-26"
     }
    }
+  },
+  "move_relative:move relative#L1-unavailable-d4": {
+   "case": "L1",
+   "trials": {
+    "s13-L1-4-unavailable": {
+     "record": "docs/reports/2026-12-27_ess_13_records.json#s13-L1-4-unavailable",
+     "date": "2026-12-27"
+    }
+   }
+  },
+  "move_relative:move relative#L1-start-speed-d4": {
+   "case": "L1"
+  },
+  "finite_position_staging:move relative#qualification-age": {
+   "case": "K2"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word": {
+   "case": "L5b"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word-d2": {
+   "case": "B1"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#trigger-qualification-age": {
+   "case": "L5b"
   }
  },
  "record_files": {
@@ -13607,6 +13631,7 @@
   "docs/reports/2026-12-20_ess_02_records.json": "508bc1e55bf5d5774957397de04a139464ea13c8eecee21b1e06763954b1150e",
   "docs/reports/2026-12-21_ess_03_records.json": "cbcd3f9e8097b668c19a5b9b1b44a11ccdc82c1c8b3c9d11bc2b028dbbcaa944",
   "docs/reports/2026-12-21_ess_04_records.json": "49eb3cbe86fa9614a6f4f51a7c3e08871e61169ac6a167371076f931030bacb9",
-  "docs/reports/2026-12-26_ess_05_records.json": "f4709328f5f9847e7a4675f7c705545ed13a3c6ecda94b95f43cc3488c8d2aee"
+  "docs/reports/2026-12-26_ess_05_records.json": "f4709328f5f9847e7a4675f7c705545ed13a3c6ecda94b95f43cc3488c8d2aee",
+  "docs/reports/2026-12-27_ess_13_records.json": "ad0e2482467d8fd2fa24289dc7989273276dedff35a86eaaf0addc2e059cfdcb"
  }
 }

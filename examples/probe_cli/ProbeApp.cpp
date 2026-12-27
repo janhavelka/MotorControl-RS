@@ -535,6 +535,7 @@ struct App {
         Probe::InputStartRequest request;
         struct Member {
             uint8_t address = 0;
+            uint16_t startSpeedWord = 0, triggerStartSpeedWord = 0; ///< Function 7, separate from the five staged words.
             ESS::MoveContext prepared; ///< Staged words of a group member (the selected axis uses stagePrepared).
             ESS::InputStartPrerequisites prerequisites;
             ESS::InputStartContext context;
@@ -1620,8 +1621,9 @@ bool enableSettling(const App& a, uint8_t address, uint64_t now) {
     return ESS::isValidAddress(address) && now < a.enableWaits[address].untilUs;
 }
 // Standalone 18 G2: a move, velocity or home refused in that window names it.
-Probe::Action settlingRefusal(App& a) {
+Probe::Action settlingRefusal(App& a, uint8_t address) {
     a.settingsRefusal = Probe::SettingsRefusal();
+    a.settingsRefusal.address = address;
     a.settingsRefusal.reason = "enable_settling"; a.settingsRefusal.purpose = "motion"; a.settingsRefusal.readFirst = "none";
     return Probe::Action::BUSY;
 }
@@ -2001,22 +2003,22 @@ Probe::Action startMove(void* context, uint32_t commandId, uint8_t address,
     App& a = *static_cast<App*>(context);
     a.settingsRefusal = Probe::SettingsRefusal();
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
-    if (!platformReady) return Probe::Action::UNAVAILABLE;
+    if (!platformReady) return refuseSelectedMove(a, "platform_unavailable", address);
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned()) return Probe::Action::RECOVERY_REQUIRED;
     if (!ESS::isValidAddress(address) || !supplied.speedRpm ||
         supplied.ramp != MoveRamp::VERIFIED_CONFIGURED) return Probe::Action::INVALID;
-    if (!(a.knownTargets[address / 8] & (1U << (address % 8)))) return Probe::Action::UNAVAILABLE;
-    if (!a.commandPolarityKnown && supplied.position.frame != CoordinateFrame::NATIVE)
-        return Probe::Action::UNAVAILABLE;
+    if (const char* problem = positionTargetProblem(a, address, supplied.position))
+        return refuseSelectedMove(a, problem, address);
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
     if (a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (axisReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
     // Begin on a quiescent bus so an earlier producer's admitted write cannot
     // remain queued across our staging reservation. Reads may join afterward.
     if (a.owner.active() || a.owner.pending()) return Probe::Action::BUSY;
-    if (enableSettling(a, address, uart.sample())) return settlingRefusal(a); // HW-15: the drive ignores an early start.
-    if (a.axis.target.address != address || !a.configuration.operationId ||
-        !Probe::sameTarget(a.configuration.target, a.axis.target)) return Probe::Action::UNAVAILABLE;
+    if (enableSettling(a, address, uart.sample())) return settlingRefusal(a, address); // HW-15: the drive ignores an early start.
+    if (a.axis.target.address != address) return refuseSelectedMove(a, "not_selected", address);
+    if (!a.configuration.operationId || !Probe::sameTarget(a.configuration.target, a.axis.target))
+        return refuseSelectedMove(a, "configuration_stale");
     App::Record* record = freeRecord(a);
     if (!record) return Probe::Action::RESULTS_FULL;
     const uint64_t now = uart.sample();
@@ -2029,7 +2031,7 @@ Probe::Action startMove(void* context, uint32_t commandId, uint8_t address,
         (a.rememberedMoveGeneration != a.axis.generation || a.rememberedMoveBinding != a.bindingGeneration ||
          a.rememberedMoveSerial != a.serial.generation ||
          std::memcmp(a.rememberedMoveWords, prepared.words, sizeof(prepared.words)))) {
-        clearRecord(*record); return Probe::Action::UNAVAILABLE;
+        clearRecord(*record); return refuseSelectedMove(a, "stored_setup_mismatch");
     }
     ESS::PreparedMove work;
     if (!ESS::nextMove(record->move, now, work)) { clearRecord(*record); return Probe::Action::FAILED; }
@@ -2053,28 +2055,43 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
                                   uint64_t deadline, ESS::MoveContext& prepared, bool installedLimits) {
     using namespace MotorControlRS;
     ESS::MovePrerequisites prerequisites = a.movePrerequisites;
-    const StopInputCheck stops = stopInputs(selectedFacts(a), now);
-    if (stops.result != StopInputs::CLEAR) { noteStopInputRefusal(a, stops); return Probe::Action::UNAVAILABLE; }
+    const auto inputRefusal = [&]() {
+        a.settingsRefusal.address = a.axis.target.address;
+        return Probe::Action::UNAVAILABLE;
+    };
+    const AxisReference reference = axisReference(a);
+    const auto facts = selectedFacts(a, supplied.position.relative ? nullptr : &reference);
+    const StopInputCheck stops = stopInputs(facts, now);
+    if (stops.result != StopInputs::CLEAR) { noteStopInputRefusal(a, stops); return inputRefusal(); }
     // Stale I/O is refused by moveRequirements on the ordinary path.
-    const LimitInputCheck limits = limitInputs(selectedFacts(a), now);
+    const LimitInputCheck limits = limitInputs(facts, now);
     if (limits.result == LimitInputs::ACTIVE || limits.result == LimitInputs::MAPPING_UNKNOWN) {
-        noteLimitInputRefusal(a, limits); return Probe::Action::UNAVAILABLE;
+        noteLimitInputRefusal(a, limits); return inputRefusal();
     }
     // Wired bench 11: unknown soft-limit state refuses every start; a bound
     // state names an endpoint outside the host soft limits (the core enforces them).
     const SoftLimitState soft = softLimitState(a, now);
-    if (soft == SoftLimitState::UNKNOWN) { noteSoftLimitRefusal(a, "soft_limit_state_unknown"); return Probe::Action::UNAVAILABLE; }
+    if (soft == SoftLimitState::UNKNOWN) { noteSoftLimitRefusal(a, "soft_limit_state_unknown"); return inputRefusal(); }
     if (soft == SoftLimitState::BOUND) {
         MotorControlRS::PositionRequest endpoint = supplied.position;
         endpoint.configurationGeneration = a.axis.generation;
-        const AxisReference current = axisReference(a);
         MotorControlRS::PreparedTarget target;
-        const Status bounded = MotorControlRS::preparePosition(endpoint, a.axis, current.nativeKnown ? &current : nullptr, target);
+        const Status bounded = MotorControlRS::preparePosition(endpoint, a.axis, reference.nativeKnown ? &reference : nullptr, target);
         if (!bounded && bounded.detail == static_cast<int32_t>(MotorControlRS::AxisError::LIMIT)) {
-            noteSoftLimitRefusal(a, "soft_limit_endpoint"); return Probe::Action::UNAVAILABLE;
+            noteSoftLimitRefusal(a, "soft_limit_endpoint"); return inputRefusal();
         }
     }
-    if (!prerequisites.commandUnitsVerified && !moveRequirements(a, supplied, now, prerequisites)) return Probe::Action::UNAVAILABLE;
+    if (!prerequisites.commandUnitsVerified) {
+        if (const char* problem = moveReadinessReason(facts, supplied, now, &prerequisites))
+            return refuseSelectedMove(a, problem);
+    } else if (facts.startSpeedRelationRequired) {
+        if (const char* problem = positionProfileProblem(facts, now)) return refuseSelectedMove(a, problem);
+        uint16_t minimumRpm = 0;
+        if (const char* problem = positionSpeedProblem(facts, now, supplied.speedRpm, minimumRpm))
+            return refuseSelectedMove(a, problem);
+        prerequisites.startSpeedKnown = true;
+        prerequisites.startSpeed = minimumRpm;
+    }
     if (installedLimits) applyPositionLimits(a, prerequisites); // Wired bench 16: the named install (D6), else the core defaults.
     prerequisites.stopInputMask = stops.mask; prerequisites.stopInputActiveLow = stops.activeLow;
     prerequisites.limitInputMask = limits.witness; prerequisites.limitInputActiveLow = limits.activeLow;
@@ -2084,13 +2101,10 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
         prerequisites.rawAlarm = motion.value.rawAlarm; prerequisites.rawMotion = motion.value.rawMotion;
         prerequisites.observedUs = motion.observedEarliestUs;
     }
-    capMoveIoAge(selectedFacts(a), prerequisites);
-    if (a.positionStartSpeedRelationRequired) {
-        uint16_t minimumRpm = 0;
-        if (!positionStartingSpeed(a, now, minimumRpm)) return Probe::Action::UNAVAILABLE;
-        prerequisites.startSpeedKnown = true; prerequisites.startSpeed = minimumRpm;
-        prerequisites.observedUs = std::min(prerequisites.observedUs, a.positionStartSpeedRelation.qualifiedUs);
-        const auto relationAge = a.observationAgeUs();
+    capMoveIoAge(facts, prerequisites);
+    if (facts.startSpeedRelationRequired) {
+        prerequisites.observedUs = std::min(prerequisites.observedUs, facts.startSpeedRelation.qualifiedUs);
+        const auto relationAge = facts.maximumAgeUs;
         if (relationAge && (!prerequisites.maximumAgeUs || relationAge < prerequisites.maximumAgeUs))
             prerequisites.maximumAgeUs = relationAge;
     }
@@ -2102,7 +2116,6 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
         if (a.simple.view.decelerationKnown) prerequisites.decelerationTime = a.simple.view.deceleration;
     }
     const MoveRequest& request = supplied;
-    AxisReference reference = axisReference(a);
     // Reuse the standalone session's explicit feedback-coordinate convention.
     // The core never assumes that an arbitrary encoder pair is command position.
     prerequisites.positionFeedbackMatchesCommand = a.simple.admitting && a.bootCoordinates &&
@@ -2159,7 +2172,7 @@ Probe::Action startVelocityIn(App& a, uint8_t address,
     if (a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (axisReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
     if (a.owner.active() || a.owner.pending()) return Probe::Action::BUSY;
-    if (enableSettling(a, address, uart.sample())) return settlingRefusal(a); // HW-15: the drive ignores an early start.
+    if (enableSettling(a, address, uart.sample())) return settlingRefusal(a, address); // HW-15: the drive ignores an early start.
     if (!velocityQualificationPresent(a) ||
         (supplied.ramp == VelocityRamp::ACCELERATION && !a.velocityPrerequisites.rampTimeVerified))
         return Probe::Action::QUALIFICATION_REQUIRED;
@@ -2387,7 +2400,7 @@ Probe::Action startHome(void* context, uint32_t commandId, uint8_t address,
     if (a.owner.needsRecovery() || uart.needsRecovery()) return Probe::Action::RECOVERY_REQUIRED;
     if (axisReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
     if (a.owner.active() || a.owner.pending()) return Probe::Action::BUSY;
-    if (enableSettling(a, address, uart.sample())) return settlingRefusal(a); // HW-15: the drive ignores an early start.
+    if (enableSettling(a, address, uart.sample())) return settlingRefusal(a, address); // HW-15: the drive ignores an early start.
     if (!homeQualificationPresent(a)) return Probe::Action::QUALIFICATION_REQUIRED;
     if (a.axis.target.address != address || !a.configuration.operationId ||
         !Probe::sameTarget(a.configuration.target, a.axis.target)) return Probe::Action::UNAVAILABLE;
@@ -2748,9 +2761,7 @@ void reconcileSingleSettingPrior(App& a, const App::Record& record) {
         if (raw > 3000 ||
             (motionProfileBound(a) && raw != a.motionProfile.view.current[0]) ||
             (a.positionStartSpeedRelation.target.id && raw != a.positionStartSpeedRelation.rawStartSpeed)) {
-            revokePositionStartSpeedRelation(a, record.address);
-            a.motionProfile.view.ok = false;
-            a.rememberedMoveGeneration = 0;
+            contradictPositionStartSpeed(a, record.address);
         }
     } else if (a.homePrerequisites.auxiliaryQualified && raw != static_cast<uint16_t>(a.homePrerequisites.auxiliary)) {
         a.homePrerequisites.auxiliaryQualified = false;
@@ -5503,7 +5514,8 @@ MotorControlRS::Status submitMove(const MotorControlRS::PositionRequest& positio
     const auto admitted = startMove(app, 0, app->axis.target.address, request, operationId);
     if (admitted != Probe::Action::OK)
         return Status(admitted == Probe::Action::UNSUPPORTED ? Err::UNSUPPORTED : Err::INVALID_CONFIG,
-            static_cast<int32_t>(admitted), admitted == Probe::Action::REFERENCE_NOT_READY ?
+            static_cast<int32_t>(admitted), app->settingsRefusal.reason ? app->settingsRefusal.reason :
+            admitted == Probe::Action::REFERENCE_NOT_READY ?
                 "move reference not ready; settle monitoring and refresh stationary reference" :
                 "move not admitted; inspect readiness, units, limits or owner capacity");
     findRecord(*app, operationId)->programmaticMove = true;
@@ -5757,9 +5769,7 @@ MotorControlRS::Status installPositionStartSpeedRelation(const PositionStartSpee
     if (!relation.target.id || !Probe::sameTarget(relation.target, a.axis.target) ||
         !a.axis.generation || relation.configurationGeneration != a.axis.generation ||
         relation.rawStartSpeed > 3000 || !relation.minimumPositionSpeedRpm || relation.minimumPositionSpeedRpm > 3000 ||
-        relation.qualifiedUs > now || !evidenceAgeValid(relation.qualifiedUs, now, a.observationAgeUs()) ||
-        !motionProfileBound(a) || !profile.ok || profile.pending || !profile.closureQualified ||
-        !evidenceAgeValid(profile.closureEarliestUs, now, a.observationAgeUs()) ||
+        !evidenceAgeValid(relation.qualifiedUs, now, a.observationAgeUs()) || positionProfileProblem(selectedFacts(a), now) ||
         relation.rawStartSpeed != profile.current[0])
         return Status(Err::INVALID_CONFIG, 0, "start-speed relation requires exact current binding, raw word and qualification age");
     a.positionStartSpeedRelation = relation;
@@ -6104,7 +6114,8 @@ MotorControlRS::Status stagePositionMove(const MotorControlRS::PositionRequest& 
     const auto admitted = startSelectedStage(*app, request, operationId, true);
     if (admitted != Probe::Action::OK)
         return Status(admitted == Probe::Action::UNSUPPORTED ? Err::UNSUPPORTED : Err::INVALID_CONFIG,
-            static_cast<int32_t>(admitted), "stage not admitted; inspect readiness, units, limits or owner capacity");
+            static_cast<int32_t>(admitted), app->settingsRefusal.reason ? app->settingsRefusal.reason :
+                "stage not admitted; inspect readiness, units, limits or owner capacity");
     return Ok();
 }
 bool copyPositionStage(uint32_t operationId, Probe::PositionStageView& output) {

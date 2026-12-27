@@ -128,11 +128,21 @@ SETTLING_REFUSAL_COMMANDS = ("move-relative", "move-absolute", "move-angle", "ve
 # Wired bench 07: motion refusals the shared stop/release rule decided (purpose motion).
 # Wired bench 11 adds the limit-input and soft-limit-state reasons.
 # Wired bench 19: the member check that refused a group move (GroupApp noteGroupRefusal).
+POSITION_READ_FIRST = {
+    "profile_unbound": "motion-profile read", "profile_stale": "motion-profile read",
+    "start_speed_relation": "motion-profile read", "ramp_out_of_range": "motion-profile read",
+    "start_speed_above_request": "none", "request_basis": "none",
+    "motion_not_stationary": "read state", "io_stale": "read state", "released": "read state",
+    "stop_input": "read state", "limit_input": "read state", "absolute_not_ready": "read state",
+    "soft_limit_unbound": "read config", "word_order_unknown": "read config", "input_policy": "io qualification install",
+}
 GROUP_REFUSAL_REASONS = ("member_binding", "member_identity", "member_configuration", "member_profile",
-                         "member_reference_stale", "profile_unbound", "profile_stale", "request_basis",
-                         "motion_not_stationary", "io_stale", "soft_limit_unbound", "word_order_unknown", "released",
-                         "start_speed_relation", "start_speed_above_request", "ramp_out_of_range", "stop_input",
-                         "limit_input", "input_policy", "absolute_not_ready")
+                         "member_reference_stale", *POSITION_READ_FIRST)
+SELECTED_READ_FIRST = {
+    **POSITION_READ_FIRST, "target_unknown": "read identity", "not_selected": "useaddr",
+    "configuration_stale": "read config", "platform_unavailable": "none",
+    "command_polarity_unknown": "axis config", "stored_setup_mismatch": "motion-profile read",
+}
 MOTION_REFUSAL_REASONS = ("stop_input_active", "release_input_active", "input_state_stale", "input_mapping_unknown",
                           "limit_input_active", "soft_limit_state_unknown", "soft_limit_endpoint", "soft_limits_enabled",
                           "triggers_inhibited_required", "input_active")
@@ -163,9 +173,12 @@ def qualification_arguments(command: str, tokens: tuple[str, ...]) -> None:
             raise ValueError("qualification revoke takes no arguments")
         return
     if command == "motion-profile-start-speed-relation":
-        if (len(tokens) != 2 or any(not re.fullmatch(r"[0-9]+", token) for token in tokens) or
+        if (len(tokens) not in (2, 6) or any(not re.fullmatch(r"[0-9]+", token) for token in tokens) or
                 int(tokens[0]) > 3000 or not 1 <= int(tokens[1]) <= 3000):
             raise ValueError("start-speed relation requires a raw word 0..3000 and a minimum rpm 1..3000")
+        if len(tokens) == 6 and (not 1 <= int(tokens[2]) <= 247 or
+                                 any(not 1 <= int(value) <= 0xFFFFFFFF for value in tokens[3:])):
+            raise ValueError("invalid address, binding, configuration or serial generation")
         return
     if command == "home-qualification-install":
         home_arguments((*tokens[:4], "zero"))
@@ -3234,6 +3247,19 @@ class Console:
                     "write_closure_qualified", "write_execution_unknown", "restore_unsettled"):
             require(type(item.get(key)) is bool, "invalid " + key)
         require(integer(item.get("phase"), 0, 3) and integer(item.get("address"), 0, 247), "invalid phase/target")
+        # Older images have no selected relation telemetry. Keep their saved records readable.
+        fields = ("binding_generation", "start_speed_relation_required", "start_speed_relation_valid", "relation_qualified_us")
+        if any(key in item for key in fields):
+            require(integer(item.get("binding_generation"), 0, 0xFFFFFFFF) and
+                    bool(item["binding_generation"]) == bool(item["address"]) and
+                    type(item.get("start_speed_relation_required")) is bool and
+                    type(item.get("start_speed_relation_valid")) is bool and integer(item.get("relation_qualified_us")),
+                    "invalid selected relation binding")
+            if item["start_speed_relation_valid"]:
+                require(item["start_speed_relation_required"] and item["session_ok"] and item["saved"] and
+                        item["closure_qualified"] and not item["pending"], "relation without current checked profile")
+            else:
+                require(not item["relation_qualified_us"], "unusable relation claims qualification")
         for key in ("configuration_generation", "serial_generation", "write_configuration_generation",
                     "write_serial_generation", "write_binding_generation"):
             require(integer(item.get(key), 0, 0xFFFFFFFF), "invalid " + key)
@@ -3339,7 +3365,8 @@ class Console:
                         item["current"][1:] == item["original"][1:], "stationary refusal lacks matching readback/interlock")
         if old and old["saved"] and not forgotten:
             require(item["saved"] and item["original"] == old["original"] and item["address"] == old["address"] and
-                    (item["serial_generation"] == old["serial_generation"] or
+                    ((item["serial_generation"] == old["serial_generation"] and
+                      item.get("binding_generation") == old.get("binding_generation")) or
                      (old["restore_unsettled"] and item["ok"] and action == "read" and phase == 3)),
                     "retained original/binding changed")
         if old and old["restore_unsettled"]:
@@ -3489,12 +3516,14 @@ class Console:
             raise BenchError("position-clear qualification inspection is inconsistent")
 
     @staticmethod
-    def _check_qualification(item: dict) -> None:
+    def _check_qualification(item: dict, *, bound_relation=False) -> None:
         """A local statement: accepted, or refused naming the fact or read it lacks."""
         result, fact, read = item.get("result"), item.get("fact"), item.get("read_first")
         terminal = item.get("terminal")
         if item["ok"]:
             valid = result == "done" and fact is None and read is None  # I/O inspection names its terminal
+        elif bound_relation and result == "binding_changed":
+            valid = fact is None and read is None and terminal is None
         else:
             valid = (result in QUALIFICATION_REFUSALS and (result in QUALIFICATION_FACT_REFUSALS) == (fact is not None) and
                      (fact is None or (type(fact) is str and bool(fact))) and
@@ -3503,6 +3532,29 @@ class Console:
                      (terminal is None or terminal in INPUT_TERMINALS))
         if not valid or item.get("operation_id") is not None:
             raise BenchError("qualification reply is not an exact local disposition")
+
+    @staticmethod
+    def _check_start_speed_install(handle: Command, item: dict) -> None:
+        tokens = handle.host_args
+        Console._check_qualification(item, bound_relation=len(tokens) == 6)
+        fields = ("raw_word", "minimum_rpm", "address", "binding_generation", "configuration_generation", "serial_generation")
+        if (any(k in item for k in ("terminal", "operation_id", "command_id", "tx_hex", "rx_hex", "tx_bytes",
+                                     "rx_bytes", "tx_accepted")) or item.get("bus_traffic", False) is not False):
+            raise BenchError("start-speed qualification claims a drive operation")
+        receipt = any(k in item for k in (*fields, "qualified_us", "maximum_age_us"))
+        if not item["ok"]:
+            if receipt:
+                raise BenchError("invalid start-speed qualification refusal")
+            return
+        if len(tokens) == 2 and not receipt:  # Legacy local statement, no evidence of binding.
+            return
+        if (item.get("bus_traffic") is not False or
+                any(type(item.get(k)) is not int or not 0 <= item[k] <= 0xFFFFFFFF for k in fields) or
+                not 1 <= item["address"] <= 247 or not all(item[k] for k in fields[3:]) or
+                any(type(item.get(k)) is not int or not 0 <= item[k] <= 0xFFFFFFFFFFFFFFFF
+                    for k in ("qualified_us", "maximum_age_us")) or
+                any(item[k] != int(value) for k, value in zip(fields, tokens))):
+            raise BenchError("start-speed qualification receipt differs from request")
 
     @staticmethod
     def _check_io_qualification(handle: Command, item: dict) -> None:
@@ -3946,7 +3998,11 @@ class Console:
             group_check = (handle.command in ("group-move", "group-plan-submit") and item["result"] == "unavailable" and
                            item.get("reason") in GROUP_REFUSAL_REASONS and item.get("read_first") == "group read state" and
                            "terminal" not in item)
-            if group_check:
+            if handle.command in MOVE_COMMANDS and isinstance(item.get("reason"), str) and item["reason"] in SELECTED_READ_FIRST:
+                if (item["result"] != "unavailable" or item.get("read_first") != SELECTED_READ_FIRST[item["reason"]]
+                        or "terminal" in item or "address" not in item or "operation_id" not in item):
+                    raise BenchError("invalid selected move readiness refusal")
+            elif group_check:
                 pass
             elif (handle.command not in MOTION_REFUSAL_COMMANDS or
                     item["result"] != ("qualification_required" if velocity_input and item.get("reason") ==
@@ -4285,7 +4341,9 @@ class Console:
             self.group_plan = None
             self.group_addresses = None
             self.group_context = None
-        if handle.command in QUALIFICATION_ROUTES:
+        if handle.command == "motion-profile-start-speed-relation":
+            self._check_start_speed_install(handle, item)
+        elif handle.command in QUALIFICATION_ROUTES:
             self._check_qualification(item)
         if handle.command in IO_QUALIFICATION_ROUTES:
             self._check_io_qualification(handle, item)
@@ -4599,6 +4657,8 @@ class Console:
                     return
                 if item.get("result") != "accepted":
                     raise BenchError(f"{handle.command} acceptance is not explicit")
+                if handle.command in MOVE_COMMANDS and any(k in item for k in ("reason", "purpose", "read_first", "terminal")):
+                    raise BenchError("move admission carries stale refusal detail")
                 if handle.command in (*READ_COMMANDS, *ACTION_COMMANDS, *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "motion-profile-stage", "motion-profile-start-speed", "home-auxiliary", "position-interrupt"):
                     address = item.get("address")
                     if (type(address) is not int or not 1 <= address <= 247

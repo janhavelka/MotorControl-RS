@@ -108,7 +108,16 @@ Probe::Action motionProfileOperation(App& a, App::MotionProfileState& session, P
 }
 Probe::Action motionProfileCommand(void* context, Probe::MotionProfileCommand command, Probe::MotionProfileView& out) {
     App& a = *static_cast<App*>(context);
-    return motionProfileOperation(a, a.motionProfile, command, out);
+    const auto result = motionProfileOperation(a, a.motionProfile, command, out);
+    out.bindingGeneration = a.motionProfile.bindingGeneration;
+    // A saved snapshot can outlive selection. Never attach a different drive's facts.
+    if (out.address == a.axis.target.address && out.bindingGeneration == a.bindingGeneration) {
+        out.startSpeedRelationRequired = a.positionStartSpeedRelationRequired;
+        uint16_t minimum = 0;
+        out.startSpeedRelationValid = out.startSpeedRelationRequired && positionStartingSpeed(a, uart.sample(), minimum);
+        if (out.startSpeedRelationValid) out.relationQualifiedUs = a.positionStartSpeedRelation.qualifiedUs;
+    }
+    return result;
 }
 // The word order belongs to the configuration of the session's own target: the
 // selected axis or one drive-group member. Only the selected axis restores.
@@ -190,11 +199,13 @@ void serviceMotionProfile(App& a, App::MotionProfileState& session, uint64_t now
         view.error = "word_order";
         return;
     }
-    if (&session == &a.motionProfile &&
-        ((view.saved && view.current[0] != words[0]) ||
-         (a.positionStartSpeedRelation.target.id && a.positionStartSpeedRelation.rawStartSpeed != words[0]))) {
-        revokePositionStartSpeedRelation(a, view.address);
-    }
+    // A settings read owns a separate snapshot, but its checked word can
+    // contradict the selected profile or qualification on this endpoint.
+    const auto& relation = a.positionStartSpeedRelation;
+    if (view.address == a.axis.target.address &&
+        ((motionProfileEndpoint(a, a.motionProfile) && a.motionProfile.view.current[0] != words[0]) ||
+         (relation.target.id && Probe::sameTarget(relation.target, a.axis.target) && relation.rawStartSpeed != words[0])))
+        contradictPositionStartSpeed(a, view.address);
     std::memcpy(view.current, words, sizeof(words));
     if (&session == &a.motionProfile) {
         std::memcpy(a.rememberedMoveWords, words + 1, sizeof(a.rememberedMoveWords));

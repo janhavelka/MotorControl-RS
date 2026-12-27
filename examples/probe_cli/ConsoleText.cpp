@@ -463,6 +463,8 @@ bool reviewReleaseHint(Writer& writer, const Value& report) {
         writer.text(" after review; this frees result storage only.\n");
 }
 const char* motionReason(const Value& reason) {
+    if (equal(reason, "start_speed_relation")) return "a current independent start-speed qualification is required";
+    if (equal(reason, "start_speed_above_request")) return "the requested speed is below the minimum for the stored start speed";
     if (equal(reason, "busy")) return "the application is still finishing an operation or delivering its result";
     if (equal(reason, "axis_conflict")) return "the motor has active or unresolved work; a confirmed stop is required before a new move";
     if (equal(reason, "queue_full")) return "the request queue is full";
@@ -524,7 +526,11 @@ bool motionReport(Writer& writer, const Value& report, const char* subject) {
             !writer.text("Final position differs from the requested endpoint; the drive still reported arrival.\n")) return false;
     } else {
         const Value message = member(report, "message");
-        Value reason = member(report, "error");
+        Value reason = member(report, "reason");
+        const Value address = member(report, "address");
+        if (reason.begin && address.kind == Kind::NUMBER &&
+            (!writer.text("Drive ") || !writer.scalar(address) || !writer.text(". "))) return false;
+        if (!reason.begin) reason = member(report, "error");
         if (!reason.begin) reason = terminal ? outcome : result;
         if (message.kind == Kind::STRING && message.begin != message.end) {
             if (!writer.string(message) || !writer.character('\n')) return false;

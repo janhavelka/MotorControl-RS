@@ -9768,5 +9768,20 @@
   "firmware": "0x0029",
   "reason": "The chosen ID was evicted. Three home words differed from baseline.",
   "record": "docs/reports/2026-12-26_ess_05_records.json#s05-restore"
+ },
+ "s13-L1-4-unavailable": {
+  "keys": [
+   "move_relative:move relative#L1-unavailable-d4"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "REFUSED",
+  "case": "L1",
+  "step": "initial drive 4 move admission before qualification",
+  "drive": 4,
+  "level": "local",
+  "firmware": "0x0029",
+  "reason": "Admission refused without a named cause on the release image. No motion credit.",
+  "record": "docs/reports/2026-12-27_ess_13_records.json#s13-L1-4-unavailable"
  }
 }
