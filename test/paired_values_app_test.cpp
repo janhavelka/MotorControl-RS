@@ -25,7 +25,7 @@ using namespace MotorControlRS;
 struct Drive {
     uint16_t regs[0x140] = {};
     int homePolls = -1;
-    bool dropNextWrite = false, alterNextWrite = false;
+    bool dropNextWrite = false, loseNextAck = false, alterNextWrite = false;
 };
 std::map<uint8_t, Drive> drives;
 std::vector<std::vector<uint8_t>> frames;
@@ -99,6 +99,7 @@ void serveBus() {
         const uint16_t count = word(frame, 4);
         for (uint16_t i = 0; i < count; ++i) d.regs[first + i] = static_cast<uint16_t>(word(frame, 7 + 2 * i) ^ (d.alterNextWrite && i == 1 ? 1u : 0u));
         d.alterNextWrite = false;
+        if (d.loseNextAck) { d.loseNextAck = false; return; }
         reply = crc(std::vector<uint8_t>(frame.begin(), frame.begin() + 6));
     } else return;
     scheduleReply(std::max(hardware.writeStarted + frame.size() * 87 + 1000, hardware.time + 1000), reply);
@@ -252,6 +253,70 @@ void testSoftLimitSetter() {
     assert(drives[4].regs[0x38] == 0 && drives[4].regs[0x3A] == 0 && fc10Frames(before) == 2);
 }
 
+// A pair inverse goes through the same typed setter as the initial change.
+// Both a lost request and a lost acknowledgement leave execution unknown,
+// even when the simulated registers happen to match the saved value.
+void testPairRestore() {
+    enum class Fault { NONE, LOST_REQUEST, LOST_ACK, MISMATCH };
+    for (bool pt : {false, true}) for (auto fault :
+            {Fault::NONE, Fault::LOST_REQUEST, Fault::LOST_ACK, Fault::MISMATCH}) {
+        boardStartup();
+        auto& drive = drives[4];
+        const uint8_t reg = pt ? 0x60 : 0x37;
+        const unsigned field = pt ? 3 : 7;
+        drive.regs[reg] = 1;
+        drive.regs[reg + 1] = 2;
+        auto ready = [&] {
+            if (pt) ptReady(1);
+            else { selectAndRead(4); installConfigure(4); driverRead(); }
+        };
+        auto set = [&](uint32_t value) {
+            const std::string commandName = pt ? "segment position 1 set target " : "driver set positive-limit ";
+            command("@146 " + commandName + std::to_string(value) + "\n");
+            contains("\"ok\":true");
+            const auto operation = replyOperation();
+            settle();
+            Probe::ResultView result;
+            assert(operation && host(app).result(app, operation, result));
+            assert(!result.pending && result.driverContext && result.driverContext->target.address == 4);
+            return result.driverContext;
+        };
+        ready();
+        const auto* change = set(300);
+        assert(change->outcome == ESS::DriverOutcome::SUCCESS && !change->uncertain);
+        const auto saved = change->progress[field];
+        assert(saved.pair && saved.previousWords[0] == 1 && saved.previousWords[1] == 2);
+        assert(saved.readbackKnown && !saved.readbackWords[0] && saved.readbackWords[1] == 300);
+        ready();
+        drive.dropNextWrite = fault == Fault::LOST_REQUEST;
+        drive.loseNextAck = fault == Fault::LOST_ACK;
+        drive.alterNextWrite = fault == Fault::MISMATCH;
+        const auto from = frames.size();
+        const auto* restored = set((uint32_t(saved.previousWords[0]) << 16) | saved.previousWords[1]);
+        const auto& progress = restored->progress[field];
+        assert(progress.pair && progress.previousWords[0] == 0 && progress.previousWords[1] == 300);
+        assert(progress.requestedWords[0] == 1 && progress.requestedWords[1] == 2);
+        const bool acknowledged = fault == Fault::NONE || fault == Fault::MISMATCH;
+        assert(progress.acknowledged == acknowledged && progress.readbackKnown == acknowledged);
+        assert(restored->uncertain == (fault != Fault::NONE));
+        if (acknowledged) {
+            assert(progress.execution == ActionExecution::ACKNOWLEDGED);
+            assert(progress.readbackWords[0] == 1 && progress.readbackWords[1] == (fault == Fault::NONE ? 2 : 3));
+            assert(restored->outcome == (fault == Fault::NONE ?
+                ESS::DriverOutcome::SUCCESS : ESS::DriverOutcome::READBACK_MISMATCH));
+        } else {
+            assert(progress.execution == ActionExecution::UNKNOWN && app->owner.needsRecovery());
+            assert(restored->outcome == ESS::DriverOutcome::TRANSPORT_ERROR);
+            assert(drive.regs[reg] == (fault == Fault::LOST_ACK ? 1 : 0));
+            assert(drive.regs[reg + 1] == (fault == Fault::LOST_ACK ? 2 : 300));
+        }
+        pump(2000);
+        assert(frames.size() == from + (acknowledged ? 2 : 1));
+        assert(frames[from] == crc({4, 16, 0, reg, 0, 2, 4, 0, 1, 0, 2}));
+        if (acknowledged) assert(frames.back() == crc({4, 3, 0, reg, 0, 2}));
+    }
+}
+
 void qualifyHome(const char* facts) {
     consoleRead("@107 home read\n");
     command(std::string("@108 home qualification install 35 60 30 100 mechanics rates ramp zero-offset auxiliary inputs reference ") + facts + "\n");
@@ -319,6 +384,7 @@ void testMovingAuxiliaryChoices() {
 } // namespace
 
 int main() {
+    testPairRestore();
     testPtTargetSetter();
     testSoftLimitSetter();
     testHomeOffset();

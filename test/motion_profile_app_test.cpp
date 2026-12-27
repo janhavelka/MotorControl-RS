@@ -507,6 +507,49 @@ void candidatePreservesSnapshotEvidence(bool restored) {
         !std::memcmp(inspected.writeReply,historical.writeReply,historical.writeReplyLength));
     assert(releaseProfileCandidate(id)); candidateNoMotion();
 }
+// Only the target differs. Both no-start writes still use 0x0021/5,
+// never a raw 0x0024/2 shortcut or a move that could issue a trigger.
+void testTargetPairInProfileRestore() {
+    using Command = Probe::MotionProfileCommand;
+    enum class Fault { NONE, HIGH_WORD, LOW_WORD, LOST_ACK };
+    for (auto fault : {Fault::NONE, Fault::HIGH_WORD, Fault::LOW_WORD, Fault::LOST_ACK}) {
+        candidateFresh(ESS::WordOrder::HIGH_WORD_FIRST, 1, 2);
+        auto change = candidate();
+        change.words[1] = 100;
+        change.words[2] = 30;
+        const auto id = candidateSubmit(change);
+        candidateComplete(id, change, 1, 2);
+        assert(releaseProfileCandidate(id));
+        candidateReadiness();
+        const auto from = candidateFrames.size();
+        Probe::MotionProfileView view;
+        assert(motionProfileCommand(app, Command::RESTORE, view) == Probe::Action::OK);
+        if (fault == Fault::LOST_ACK) {
+            for (unsigned i=0; i<50000 && app->motionProfile.view.pending; ++i) step();
+        } else {
+            fixtureReply(crc({1,16,0,0x21,0,5}));
+            const uint16_t high = fault == Fault::HIGH_WORD ? 0 : 1;
+            const uint16_t low = fault == Fault::LOW_WORD ? 100 : 2;
+            fixtureReply(words({10,100,100,30,high,low}));
+        }
+        assert(motionProfileCommand(app, Command::INSPECT, view) == Probe::Action::OK);
+        assert(!view.pending && view.saved && view.original[4] == 1 && view.original[5] == 2);
+        assert(view.writeTxAccepted == 19 && view.writeExecutionUnknown == (fault == Fault::LOST_ACK));
+        assert(view.restored == (fault == Fault::NONE) && view.ok == view.restored);
+        if (fault != Fault::NONE) {
+            assert(view.restoreUnsettled && axisReserved(*app,1));
+            if (fault != Fault::LOST_ACK) assert(!std::strcmp(view.error, "readback_mismatch"));
+            assert(motionProfileCommand(app, Command::FORGET, view) == Probe::Action::BUSY);
+            assert(motionProfileCommand(app, Command::RESTORE, view) != Probe::Action::OK);
+            assert(selectTarget(app,2) == Probe::Action::BUSY);
+        } else assert(!view.restoreUnsettled);
+        candidatePump(2000);
+        assert(candidateFrames.size() == from + (fault == Fault::LOST_ACK ? 1 : 2));
+        assert(candidateFrames[from] == crc({1,16,0,0x21,0,5,10,0,100,0,100,0,30,0,1,0,2}));
+        if (fault != Fault::LOST_ACK) assert(candidateFrames.back() == crc({1,3,0,0x20,0,6}));
+        candidateNoMotion();
+    }
+}
 void testCandidateUnknownObservedWordOrder() {
     candidateFresh(static_cast<ESS::WordOrder>(2));
     assert(!app->configuration.wordOrderKnown && app->motionProfile.view.saved);
@@ -598,6 +641,7 @@ int main(int argc,char** argv) {
     testCandidateNeedsNewRelationAndKeepsMotionLimits();
     candidatePreservesSnapshotEvidence(false);
     candidatePreservesSnapshotEvidence(true);
+    testTargetPairInProfileRestore();
     testCandidateUnknownObservedWordOrder();
     captureCandidateFrames=false;
     if(app) { app->~App(); std::free(app); app=nullptr; }

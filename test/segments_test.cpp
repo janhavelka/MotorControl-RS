@@ -393,7 +393,8 @@ void ptTargetReplyFailures() {
                out.readbackWords[1] == 0x5A5A && out.readback == 0xA5A5);
         assert(out.execution == (rejected ? ActionExecution::REJECTED : ActionExecution::UNKNOWN));
         assert(c.uncertain == !rejected && c.effects == field(E::DriverField::SEGMENT_PULSE_TARGET));
-        assert(work(c).kind == E::ActionWork::DONE); // Nothing is resent.
+        const auto done = work(c);
+        assert(done.kind == E::ActionWork::DONE && done.length == 0);
     }
 }
 void readFailuresAndLifetime() {

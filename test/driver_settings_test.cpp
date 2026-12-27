@@ -320,14 +320,16 @@ void testSoftLimitPairReplyFailures() {
         assert(prefilled(c.progress[7]));
         assert(c.progress[8].execution == ActionExecution::NOT_TRANSMITTED && c.effects == 128u);
         assert(c.uncertain == (expected == ActionExecution::UNKNOWN));
-        assert(work(c).kind == Ess::ActionWork::DONE);
+        const auto done = work(c);
+        assert(done.kind == Ess::ActionWork::DONE && done.length == 0);
     }
     Ess::DriverContext c; assert(Ess::prepareDriverSettings(c, target(), 12, r, p, 200, 9000));
     prefill(c.progress[7]);
     supplyPair(c, pairAck(0x37)); supplyPair(c, reply({1}));
     assert(c.outcome == Ess::DriverOutcome::REPLY_ERROR && c.progress[7].acknowledged && !c.progress[7].readbackKnown &&
            prefilled(c.progress[7]) && c.uncertain && c.effects == 128u);
-    assert(c.progress[8].execution == ActionExecution::NOT_TRANSMITTED && work(c).kind == Ess::ActionWork::DONE);
+    const auto done = work(c);
+    assert(c.progress[8].execution == ActionExecution::NOT_TRANSMITTED && done.kind == Ess::ActionWork::DONE && !done.length);
 }
 void testProgressNoRollbackAndCopiedStorage() {
     auto p = prerequisites(); auto r = request(127); r.wordOrder = Ess::WordOrder::LOW_WORD_FIRST;

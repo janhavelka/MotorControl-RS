@@ -620,7 +620,11 @@ void ownedStopRecoveryFailureAndCancellation() {
 // configured deceleration. Before the fix a direct stop expired unsent and a
 // normal stop lost its observation.
 void lateFailedPollStopAfterFullRecovery() {
-    for (bool normal : {false, true}) {
+    // Keep the continuous-noise case. Also delay the next owner service
+    // on a quiet bus to the last eligible microsecond, expiry and beyond.
+    enum class Service { NOISY, BEFORE, AT, AFTER };
+    for (bool normal : {false, true}) for (auto service :
+            {Service::NOISY, Service::BEFORE, Service::AT, Service::AFTER}) {
         fresh(); qualify();
         if (normal) app->velocityPrerequisites.decelerationTime = 2000;
         auto r = request(); if (!normal) r.stop.behavior = StopBehavior::DIRECT;
@@ -637,13 +641,41 @@ void lateFailedPollStopAfterFullRecovery() {
         }
         const uint64_t txEnd = hardware.writeStarted + 8 * 87;
         assert(txEnd < due && view(id).velocityContext->phase == ESS::VelocityPhase::OBSERVING);
-        // No reply; continuous noise from just after the response timeout for 1.83 s.
-        scheduleReply(txEnd + 205000, std::vector<uint8_t>(21000, 0x55), 87, 0);
         const auto writes = hardware.writes;
+        if (service == Service::NOISY) {
+            // Continuous noise from just after the response timeout for 1.83 s.
+            scheduleReply(txEnd + 205000, std::vector<uint8_t>(21000, 0x55), 87, 0);
+        } else {
+            for (unsigned i = 0; i < 5000 && !app->owner.recovering(); ++i) step(100);
+            assert(app->owner.recovering() && hardware.writes == writes);
+            const auto operation = findRecord(*app, id)->stopRecoveryOperationId;
+            const auto end = app->recovery.deadlineUs;
+            const auto at = service == Service::BEFORE ? end - 1 : service == Service::AT ? end : end + 1;
+            assert(operation && hardware.time < at);
+            // Every timer read in this turn must observe the chosen instant.
+            const auto tick = hardware.clockStep;
+            hardware.clockStep = 0;
+            advanceHardware(at);
+            serviceApplication();
+            hardware.clockStep = tick;
+            const auto result = view(operation).recoveryResult;
+            assert(result.deadlineUs == end && result.finishedUs == at);
+            assert(result.deadlineUs - result.requestedUs == RECOVERY_BUDGET_US);
+            if (service != Service::BEFORE) {
+                assert(result.outcome == Rtu::RecoveryOutcome::EXPIRED && result.reason == Rtu::Reason::REQUEST_DEADLINE);
+                pump(2000);
+                const auto& c = *view(id).velocityContext;
+                assert(!view(id).pending && c.outcome == ActionOutcome::TRANSPORT_ERROR && c.needsStop);
+                assert(c.stop.execution == ActionExecution::NOT_TRANSMITTED && !c.stop.writeEvidence.txAccepted);
+                assert(axisReserved(*app, 1) && app->owner.needsRecovery() && hardware.writes == writes);
+                continue;
+            }
+            assert(result.outcome == Rtu::RecoveryOutcome::RECOVERED);
+        }
         while (hardware.writes == writes && view(id).pending) step(100);
         // Before the fix the run ended here at its deadline: stop not transmitted.
         assert(view(id).pending && hardware.tx == crc({1, 6, 0, 0x27, static_cast<uint8_t>(normal ? 1 : 2), 0}));
-        assert(hardware.writeStarted > txEnd + 205000 + 21000 * 87 && findRecord(*app, id)->stopRecoveryOperationId);
+        assert(hardware.writes == writes + 1 && hardware.writeStarted > txEnd + 205000 + 21000 * 87);
         const auto recovery = findRecord(*app, id)->stopRecoveryOperationId;
         assert(view(recovery).recoveryResult.outcome == Rtu::RecoveryOutcome::RECOVERED);
         velocityStep(id); // The stop write acknowledged.
