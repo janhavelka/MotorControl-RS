@@ -1,7 +1,9 @@
 # MotorControl-RS documentation
 
 The [three-drive bench](reports/2026-12-27_offline_followup.md#bench-recovery)
-matched all 573 fields after recovery. L1 still needs speed evidence.
+matched all 573 fields after recovery. [Selected position readiness](reports/2026-12-27_ess_13.md)
+and the [L1 plan](bench_scenarios.md#selected-position-evidence) were
+checked offline. L1 still needs independent speed evidence.
 The [software corrections](reports/2026-12-27_audit_integration.md)
 and [tuning review](reports/2026-12-27_ess_08.md) leave physical checks open.
 

@@ -5,16 +5,18 @@ records all seven software and test items and the three-drive regression.
 L1 still needs independent start-speed evidence.
 
 The [implementation handoff](reports/2026-12-27_ess_prompt_review.md)
-assigns the remaining gaps. Stages 13–18 are pending software work.
+assigns the remaining gaps. [Stage 13](reports/2026-12-27_ess_13.md) passed offline.
+Stages 14–18 are pending software work.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
 under 07. Keep the affected live trials excluded until their owners
 verify the corrections.
-The preparation review also reproduced three gaps. [Function 7](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
-can pulse after the start word changes. [Nested SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
+Both simulated frontends now refuse [function 7](reports/2026-12-27_ess_13.md)
+on start-word drift or expiry. Group installation remains with 14.
+[Nested SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
 can admit early parent reads. [D2/D3](reports/2026-12-27_ess_prompt_review.md#discovery-identity)
-can credit contradictory identities. Stages 13–14, 18 and 10 own these
+can credit contradictory identities. Stages 18 and 10 own these
 corrections respectively. The reproductions used simulated inputs.
 
 | Where to start | What remains |
@@ -45,9 +47,10 @@ three stops and S4 mode 0 passed. The final check matched all 573 fields.
 
 **Open · L1 refused before transmission.** The earlier five-word
 profile stage revoked drive 4's start-speed qualification. Obtain
-independent evidence for the minimum rpm and a checked route to supply
-it on the current binding. Do not copy the raw word or reset to clear
-the restriction. Repeat L1 before mode 1. See the [regression](reports/2026-12-27_offline_followup.md#bench-regression).
+independent evidence for the minimum rpm. Use the
+[checked install](bench_scenarios.md#selected-position-evidence) on the
+current binding with the exact layout. Repeat L1 before mode 1. See the
+[regression](reports/2026-12-27_offline_followup.md#bench-regression).
 Keep S3 and S6 traffic and standstill checks open on hardware.
 Stage 04 still needs the drive 1
 [H0/H7/H8/H9 regression](reports/2026-12-25_ess_04.md). Hands-on work
@@ -490,17 +493,17 @@ Neither method establishes shaft-to-shaft timing.
 
 ## Coverage by release image
 
-The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,700 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 08. The software
-classifications are 1,480 implemented, 70 partial, 119 unsupported and
+The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,706 distinct keys**
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 13. The software
+classifications are 1,486 implemented, 70 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the
 expected result of a check.
 
 | Matrix | Rows | PASS | NOT_RUN | FAIL | REFUSED | INDETERMINATE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,517 | 1,639 | 828 | 21 | 17 | 12 |
-| [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,700 | 695 | 1,005 | 0 | 0 | 0 |
+| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,523 | 1,639 | 833 | 21 | 18 | 12 |
+| [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,706 | 695 | 1,011 | 0 | 0 | 0 |
 
 The [stage 01 plans and extracts](reports/2026-12-20_ess_01.md#files-and-counts)
 are updated in place. Counts in earlier dated records describe their

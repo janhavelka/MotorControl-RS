@@ -229,6 +229,12 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+[Stage 13](reports/2026-12-27_ess_13.md) brings both plans to 1,706 keys.
+The historical Arduino drive 4 L1 refusal establishes only that local
+decision. The binding-checked move, qualification deadline, two function 7
+word checks and ON deadline have simulated coverage. Those five steps
+remain unexecuted on the release images.
+
 [Stage 05](reports/2026-12-26_ess_05.md) brings both plans to 1,700 keys.
 The five additions separate X1 and X2 away travel, held-limit refusals
 and each soft-limit flag. Arduino drive 4 has separate records for the

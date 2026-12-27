@@ -8,12 +8,12 @@ A documented refusal is a valid result for a disputed operation.
 
 ## Where to start
 
-The six new implementation assignments run offline in the existing set.
+Stages 13–18 run offline in the existing set.
 Stage IDs stay attached to their reports. **Follow manifest order** in
 the table below. The numbers in the runner's list can differ from these IDs.
 
-- For the next fresh run start at [13](13_position_readiness.md).
-  Select 13 through 18 for the offline work. Keep live qualification
+- For the next fresh run start at [14](14_group_readiness.md).
+  Select 14 through 18 for the remaining offline work. Keep live qualification
   separate. The [preparation prompt](../prepare_ess_driver.md) is for the
   lead outside the queue when updating this plan.
 - [13](13_position_readiness.md) supplies selected-drive evidence to
@@ -43,16 +43,16 @@ the table below. The numbers in the runner's list can differ from these IDs.
    and any open live record.
 3. For an authorized run load `docs/prompts/ess_driver` afresh with pushes
    enabled. In **Choose prompts…** clear the preselected entries.
-   For the first batch choose exactly the six files from
-   `13_position_readiness.md` through `18_persistence_evidence.md`.
+   Choose the five remaining offline files from
+   `14_group_readiness.md` through `18_persistence_evidence.md`.
    Check the filenames and count. **All remaining prompts** includes
    live stages. Never reuse a previous selection by list position.
 4. After a blocker wait for the checkout to be released. Reconcile
    the local blocker commit with upstream before a new synchronized
    run. Check review checkpoints by filename. Select only unfinished
    eligible files. The picker can rerun completed entries and does
-   not add missing prerequisites. If 13 is incomplete, 15 can proceed
-   from the reviewed 01 and 02 outcomes. Stage 18 needs only 01.
+   not add missing prerequisites. Stage 15 can proceed from
+   the reviewed 01 and 02 outcomes. Stage 18 needs only 01.
    AgentCore can start at review when an implementation commit already
    exists. The status table and actual prerequisites still govern scope.
    Recheck assignments modified since their earlier checkpoint.
@@ -104,7 +104,7 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. The count is for stage 01. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
-| 13 | Pending | Require independent evidence for a revoked relation. Explain move refusals before TX. |
+| 13 | Complete | [27 December selected readiness](../../reports/2026-12-27_ess_13.md) · G0 firmware, host and function 7 checks passed. Live L1 still needs independent minimum-rpm evidence for drive 4. |
 | 14 | Pending | Qualify each affected member on the current group binding. No evidence transfer between drives. |
 | 15 | Pending | Check the order-0 parameter-only path both ways, including lost replies. Hand the gated case to 12. |
 | 16 | Pending | Pin each original profile and table. Prove restoration before leaving the drive. |

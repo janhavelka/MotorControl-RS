@@ -10,9 +10,9 @@ next batch. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The
 [individual findings](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 identify the existing controls to preserve.
-Before the corresponding live cases require checks for contradictory
-profile reads and function 7 trigger readiness in 13–14, the nested
-SAVE quiet period in 18 and the discovery
+[Selected readiness and function 7](reports/2026-12-27_ess_13.md) passed
+offline. Next verify group qualification in 14. Before the corresponding
+live cases require the nested SAVE quiet period in 18 and discovery
 identity checks in 10. Keep L9 plan-only under 05.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.
@@ -27,7 +27,7 @@ that the hardware permits.
 | Milestone | Deliverable |
 | --- | --- |
 | 01–03 | [Image inventory](backlog.md#coverage-by-release-image), position and stop behavior, actions and enable timing |
-| 13–18 | Offline implementation and independent review of selected and group readiness, active target pairs, PT returns, endurance cleanup and persistence evidence |
+| 14–18 | Offline implementation and independent review of group readiness, active target pairs, PT returns, endurance cleanup and persistence evidence |
 | 04–05 | Resume homing and terminal qualification under their own gates. [L1 must pass](reports/2026-12-27_offline_followup.md#bench-regression) before S4 mode 1. |
 | 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and group readiness. [08](reports/2026-12-27_ess_08.md) remains blocked on bounded returns and independent start-speed evidence. |
 | 09–11 | [Persistence, transport](backlog.md#transport-endurance-and-platform-qualification), discovery and [multi-drive behavior](backlog.md#multi-drive-broadcast-and-input-triggered-motion) |

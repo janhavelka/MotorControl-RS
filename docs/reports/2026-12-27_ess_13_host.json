@@ -1,0 +1,169 @@
+{
+ "scope": "G0 simulation only. No measured relation or physical result.",
+ "case": "limits L1",
+ "fixture": "PositionBench, revoke just before admission",
+ "original_id": 41,
+ "original": [
+  30,
+  100,
+  100,
+  60,
+  0,
+  5000
+ ],
+ "preflight": {
+  "address": 4,
+  "binding_generation": 9,
+  "configuration_generation": 14,
+  "serial_generation": 3,
+  "profile_id": 41,
+  "current": [
+   30,
+   100,
+   100,
+   60,
+   0,
+   5000
+  ],
+  "now_us": 5860000,
+  "started_us": 5705000,
+  "operation_ids": [
+   122,
+   123,
+   124,
+   125,
+   126
+  ]
+ },
+ "position_relation": {
+  "evidence": {
+   "address": 4,
+   "config": {
+    "direction": 0,
+    "subdivision": 1000,
+    "custom_node": 0,
+    "baud": 0,
+    "format": 0,
+    "over_limit_stop": 0,
+    "soft_limit_enable": 0,
+    "word_order": 0,
+    "input_polarity": 0,
+    "algorithm": 3,
+    "encoder_resolution": 4000
+   },
+   "input_functions": [
+    1,
+    2,
+    3,
+    0
+   ],
+   "raw_word": 30,
+   "minimum_rpm": 47,
+   "evidence": "synthetic fixture A",
+   "measured_at": "synthetic T0"
+  },
+  "checks": [
+   {
+    "address": 4,
+    "binding_generation": 9,
+    "configuration_generation": 15,
+    "serial_generation": 3,
+    "profile_id": 70,
+    "current": [
+     30,
+     100,
+     100,
+     60,
+     0,
+     5000
+    ],
+    "now_us": 6440000,
+    "started_us": 6285000,
+    "operation_ids": [
+     140,
+     141,
+     142,
+     143,
+     144
+    ]
+   }
+  ],
+  "attempt": [
+   "30",
+   "47",
+   "4",
+   "9",
+   "15",
+   "3"
+  ],
+  "receipt": {
+   "address": 4,
+   "binding_generation": 9,
+   "configuration_generation": 15,
+   "serial_generation": 3,
+   "ok": true,
+   "result": "done",
+   "bus_traffic": false,
+   "qualified_us": 6460000,
+   "maximum_age_us": 0,
+   "raw_word": 30,
+   "minimum_rpm": 47,
+   "command": "motion-profile-start-speed-relation"
+  }
+ },
+ "refusal": {
+  "ok": false,
+  "operation_id": 0,
+  "address": 4,
+  "result": "unavailable",
+  "reason": "start_speed_relation"
+ },
+ "stops": [
+  1,
+  2,
+  4
+ ],
+ "io_writes": [
+  [
+   "set",
+   "y0",
+   "2"
+  ],
+  [
+   "set",
+   "y0",
+   "0"
+  ]
+ ],
+ "pulses": 0,
+ "final_id": 106,
+ "final": [
+  30,
+  100,
+  100,
+  60,
+  0,
+  5000
+ ],
+ "target": {
+  "drive": 4,
+  "key": "profile.target",
+  "index": null,
+  "baseline": [
+   0,
+   5000
+  ],
+  "ending": [
+   0,
+   5000
+  ],
+  "restored": true,
+  "uncertain": false,
+  "storage": "RAM",
+  "reason": "verified against original profile",
+  "profile_ids": [
+   41,
+   106
+  ]
+ }
+}

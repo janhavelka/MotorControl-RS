@@ -376,11 +376,13 @@ configuration/state/I/O/profile transfer must rebuild live evidence after a
 possible write. Fresh stored reads alone cannot qualify the changed start-speed
 relationship. Firmware must also supply independent qualification through
 `installPositionStartSpeedRelation(const PositionStartSpeedRelation&)` or the console's
-`motion-profile start-speed relation RAW_WORD MIN_RPM`. The requirement belongs to the
-drive address whose start word may have changed: `useaddr` to another drive neither
-carries it over nor transfers an installed relation, and selecting the drive again
-restores it. It lives in RAM: a controller restart forgets it and uses the stored word
-under the startup policy.
+[start-speed relation command](cli_contract.md#qualification-routes).
+The controller retains a revocation bit per address in RAM. Leaving a drive
+discards its installed relation. Reselecting a revoked drive requires a new
+install. An explicit install on a previously untouched drive sets the
+requirement for that selection only. It leaves the revocation bit clear.
+Callers requiring independent evidence must fail on a changed binding,
+including selection away and back. Never reset to clear a refusal.
 No physical RPM conversion is inferred by the library.
 The relation retains exact `target`, `configurationGeneration`, `rawStartSpeed`
 (0..3000), `minimumPositionSpeedRpm` (1..3000 in the existing move-request units)
@@ -391,14 +393,23 @@ by independent evidence, not computed from the raw word. A requested speed below
 that minimum rejects; the selected speed is never adjusted. This applies to both
 advanced/programmatic and simple console moves, including cached prerequisites.
 
-`ApplicationOptions::observationMaxAgeMs` also bounds the original qualification
-age; new reads cannot renew it. The admitted move's write budget includes that
-original timestamp. Possible start-speed writes and contradictory prior/full
-profile observations revoke the relation. Matching reads, recovery, rebinding or
-restoring the five-word profile never recreate it. Explicit reinstallation is
-required. A contradicted prior invalidates stale profile/readiness even when
-its following write is cancelled before TX; no write effect or generation bump
-is fabricated for the observation itself.
+`ApplicationOptions::observationMaxAgeMs` bounds the original qualification.
+Zero disables timed expiry. A future timestamp is invalid. With a nonzero
+limit the deadline must still be ahead at dispatch, including cached moves
+and selected staging. The simple scale and origin step can carry a valid
+relation across its own generation change without retiming it. The same
+check applies at position input arm and again before ON.
+
+Possible writes through the start-speed setter or five-word profile
+candidate revoke the relation, even if the candidate leaves `0x0020`
+unchanged. A conflicting checked prior has the same effect even after
+cancellation during FC03 and before any FC10. Simple `settings` and
+[function 7](ess_input_start.md) also invalidate a contradicted witness.
+Retain the original restore words and checked results. A matching read,
+recovery, rebinding or five-word restoration cannot renew or recreate
+evidence. The [bench procedure](bench_scenarios.md#selected-position-evidence)
+keeps the original and the current profile separate. PT/PV settings at
+`0x0130–0x013F` do not establish this relation.
 
 The standalone's existing startup native-word policy is retained before a start
 word has been changed or contradicted in that application session. That policy

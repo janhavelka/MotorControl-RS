@@ -434,11 +434,11 @@ this fixture unlocks.
    (function 11) was not run: the armed `arm home` staging is not built.
 6. **Limits.** With the power-up X1/X2 limits, move towards a limit and assert
    it; check the over-limit stop setting's effect. Then a limit-based homing method.
-   Run it as `bench_scenarios.py --scenario limits --cases L1 ... --image-level 11
-   --address 4` (`--polls-only` without the Y0 write, `--over-limit 0|1`,
-   soft-limit cases `--cases S1 S2 S3 S6 S7` and `S4`). Restore profiles
-   every run. L9 is plan-only. [L1 needs independent start-speed evidence](reports/2026-12-27_offline_followup.md#bench-regression)
-   before mode 1. On 19 November ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)) relay2 (X1)
+   For drive 4 use the [selected evidence plan](bench_scenarios.md#selected-position-evidence).
+   Run L1 separately in mode 0 with Y0 and controller capture. Restore
+   the profile after every run. L9 is plan-only. Mode 1 stays deferred
+   until L1 passes with both evidence levels and verified cleanup.
+   On 19 November ([wired bench 11](reports/2026-11-19_wired_bench_11_limits.md)) relay2 (X1)
    stops moves and velocity toward positive, relay1 (X2) toward negative, motion
    away runs on, no flag, alarm or recovery; `0x0017` = 0 decelerates, 1 stops
    directly. Limit-based homing (methods 1, 2, 17 and the limit-assisted

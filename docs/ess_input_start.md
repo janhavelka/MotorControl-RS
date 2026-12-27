@@ -119,12 +119,13 @@ after the last write, in this order:
 4. `read state A`
 5. `io qualification install A x3 7 0 finite-move MAPPING triggers-inhibited`
 
-Step 3's session must stay open until the arm: a `motion-profile forget` after
-the read unbinds the move readiness and the arm refuses `move_readiness`
-(measured in wired bench 09, where the harness's baseline read helper forgot
-the session after reading). If the selected axis needs a new
+Keep step 3's session open until the arm. Forgetting the profile loses
+readiness. Wired bench 09 recorded the older generic `move_readiness`
+refusal. If the selected axis needs a new
 [start-speed relation](ess_position.md#native-position-start-speed-setting),
-obtain the minimum rpm independently for that drive and configuration.
+install the independently measured minimum for that drive and configuration
+after step 3. Missing evidence gives `start_speed_relation`. A requested
+speed below the minimum gives `start_speed_above_request`.
 The harness cannot derive it from a profile read. An arm refusal leaves
 the interlock in effect.
 
@@ -136,9 +137,8 @@ it is refused `reads_required` (measured, wired bench 09). An installed `group
 reference` that went stale refuses the member (`member_reference_stale`):
 revoke it or install it again with the current read IDs. `absolute-by`
 computes each target from the fresh feedback of step 4 (members: `group read
-state`). A group member's start-speed relation cannot be restated: after a
-profile stage of that drive in the same controller session it refuses group
-arms until the controller restarts (wired bench 07 G2).
+state`). A revoked group member still lacks a member install route.
+Leave that arm excluded until [14](prompts/ess_driver/14_group_readiness.md).
 An admitted trigger expires the members' cached state (the input may move the
 drive outside any host record), so the next arm needs a fresh `read state`.
 
@@ -241,7 +241,7 @@ ON run in two passes, as in `InputStartApp.h` function `triggerRead`.
 
 1. For each member, read its mode (`0x0050/1` for position and PT,
    `0x0051/1` for PV, none for velocity), then the words its input runs
-   (`0x0021/5`, the PT record `0x0060+6(n-1)/5`, `0x001D/3` or the PV record
+   (`0x0020/6`, the PT record `0x0060+6(n-1)/5`, `0x001D/3` or the PV record
    `0x00C0+3(n-1)/3`). Finish all members before the second pass.
 2. For every connected drive, non-members first and members last, each
    in address order, read `0x0040/5` (input polarity and X0..X3 functions)
@@ -259,12 +259,20 @@ the armed values (the staged words, the record or JOG read the arm used, the
 mode and PV trigger mode of the arm), otherwise L4. They add one or two FC03
 round trips per member, all before the ON.
 
-For function 7 the five staged words exclude the ordinary start speed
-at `0x0020`. Changing only that word after arming still allowed ON in
-[both simulated frontends](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks).
-Keep affected triggers offline until [13](prompts/ess_driver/13_position_readiness.md)
-and, for groups, [14](prompts/ess_driver/14_group_readiness.md) verify
-the word and the qualification through the pulse decision.
+For function 7 the stage and console `stored` array remain five words.
+The first pass requires exactly six words. Compare the first to the bound
+`0x0020` separately and copy only `0x0021–0x0025` into the row. A short
+or long reply fails L1. Drift fails L4 with the member and cause. A start
+word contradiction revokes the relation. A changed target invalidates
+the stored profile. Even a checked reply drained after disarm can
+invalidate readiness. Keep the original snapshot and staged effects.
+
+The first pass, I/O and final state each retain the 1000 ms interlock
+bound. At the ON decision recheck the original qualification for every
+member under the application's observation limit. Fresh trigger reads
+cannot extend it. Drift, lost evidence or expiry means no pulse.
+[Stage 13](reports/2026-12-27_ess_13.md) checked both simulated frontends.
+Group qualification and physical checks remain separate.
 
 Non-members follow the shared truth table rows L1-L7 of
 [`test/line_isolation_cases.json`](../test/line_isolation_cases.json), the same

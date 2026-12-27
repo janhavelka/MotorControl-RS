@@ -3,6 +3,9 @@
 Check the [bench state](hardware_bench.md#latest-recorded-image-and-settings)
 and [live gates](prompts/ess_driver/COMMON.md#gates-and-live-work).
 Drive 4 needs independent start-speed evidence before positioning.
+Use the [selected-drive plan](bench_scenarios.md#selected-position-evidence)
+for L1. The direct comparison and repeat tools do not install a relation.
+Keep the refusal if a required qualification is missing.
 
 For the [stage 02 fixture](reports/2026-12-20_ess_02.md), use
 `scripts/bench_motion.py --address 1 --phase forward --comparison relative-positive`

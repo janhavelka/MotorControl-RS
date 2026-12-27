@@ -1,7 +1,8 @@
 # Finite Python bench scenarios
 
 Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-settings).
-Drive 4 still needs independent start-speed evidence before positioning.
+Drive 4 still needs [independent start-speed evidence](#selected-position-evidence)
+before positioning.
 Keep PT trials, PV6 and USB saturation offline pending the
 [cleanup regressions](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions).
 Never use deferred profile restoration or a controller reset to recover
@@ -627,17 +628,88 @@ campaign, physical stop behavior or USB driver timing. See the
 [November investigation](reports/2026-11-02_standalone_promptset_audit.md) and
 [rate-ceiling report](reports/2026-11-04_stop_normal_rate_ceiling.md) for actual runs.
 
+## Selected position evidence
+
+Drive 4 L1 requires an independent minimum for its ordinary start word.
+Use `--position-relation PATH` for one selected position case in `limits`
+or `stop-inputs`. Use firmware with the [binding-checked install](cli_contract.md#qualification-routes).
+The file is one JSON object. The following **synthetic fixture is for planning
+and tests only**. Save it as `build/synthetic-l1.json` for this offline check.
+
+```json
+{
+  "address": 4,
+  "raw_word": 30,
+  "minimum_rpm": 47,
+  "evidence": "SYNTHETIC ONLY - no calibration",
+  "measured_at": "synthetic",
+  "config": {
+    "direction": 0, "subdivision": 1000, "custom_node": 0,
+    "baud": 0, "format": 0, "over_limit_stop": 0,
+    "soft_limit_enable": 0, "word_order": 0, "input_polarity": 0,
+    "algorithm": 3, "encoder_resolution": 4000
+  },
+  "input_functions": [1, 2, 3, 0]
+}
+```
+
+With the timer firmware built locally, inspect the plan without a port.
+
+```text
+python scripts/bench_scenarios.py --scenario limits --address 4 --image-level 20 --cases L1 --over-limit 0 --position-relation build/synthetic-l1.json --firmware .pio/build/bench_s3_load_timer/firmware.bin --plan-only
+```
+
+Inspect `restoration_plan.admissible` and `refused` even on a successful
+plan-only exit. Omit the relation for a negative control. A real record
+must identify the independent source in `evidence`. The caller verifies
+it and supplies the exact post-setup raw configuration, X0–X3 functions,
+address, raw word (0..3000) and minimum rpm (1..3000). Only `measured_at`
+is optional. It records source time as text. Never supply controller
+timestamps in this file. No conversion from word 30 has been established.
+A minimum above 60 refuses the planned request. Never increase the request.
+
+The runner checks known missing evidence before setup. A changed
+deceleration candidate also requires evidence. Other untouched drives
+retain startup policy. A revoked drive needs an independent relation.
+Before changing the layout, pin the selected original six words against
+the restore plan and verify the baseline. A planned configuration change
+can release the unchanged firmware session. The host keeps that original
+and checks its replacement. A failed refresh never triggers a forget and
+retry. Later move targets may differ from the original.
+
+After setup, check fresh model, version, node, DIP, selected binding,
+configuration and serial generations, I/O, enabled standstill with stable
+feedback, and all six profile words. Allow at most 1000 ms from the first
+read through the checked install and final pre-start reads. Keep state
+last. Each later trial checks the same installation. A changed binding,
+missing receipt, stale evidence or failed admission ends the trial without
+a replay. Keep the stop and verified restoration, including any earlier
+staging or pulse. Inspect `snapshots.action_profile`, `position_preflight`,
+`position_relation` (source, checks, attempt and receipt), and
+`action_readback` in `limits.json` or `stop_inputs.json`. Profile IDs
+identify completed snapshot replies. The firmware applies its separate
+observation deadline through dispatch. Zero disables only timed expiry
+of that application evidence.
+
+This option excludes group, input-start, output, stress and stored PT
+campaigns. Their reads cannot qualify a revoked drive. V1 retains its
+separate `--v1-restore-relation` and exact original-word restoration.
+See the [stage 13 caller inventory](reports/2026-12-27_ess_13.md#callers).
+
 ## Limit inputs and soft limits (wired bench 11)
 
 `--scenario limits --cases ID... --image-level 11 --address 4`
 (`scripts/bench_limits.py`). The position soft-limit flow runs first,
 then S4, then physical cases in the order requested.
 The [27 December regression](reports/2026-12-27_offline_followup.md#bench-regression)
-passed S4 mode 0. Drive 4 needs independent start-speed evidence and
+passed S4 mode 0. Drive 4 needs [independent start-speed evidence](#selected-position-evidence) and
 a separate L1 run at `--over-limit 0` before S4 mode 1. Require three
 completed trials with both evidence levels and verified cleanup.
+The runner defers drive 4 mode 1 before opening a port. Stage 05 owns
+the prior-run check before enabling that case.
 The [mixed selection](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
-runs S4 first. A single PASS or a polls-only run cannot qualify mode 1.
+would run S4 first. The evidence option requires a single case. A single
+PASS or a polls-only run cannot qualify mode 1.
 L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
 (X2) during a move or velocity run. D14 checks the named running member
 with effect `limit`. Only its reserved pre-start I/O words may be up to

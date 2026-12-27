@@ -774,7 +774,7 @@ guides define complete arguments and prerequisites.
 | `velocity limits [qualify ...\|raise\|reset]`, `velocity jog set SPEED ACCEL DECEL\|inspect` | Velocity limits of the selected axis and the JOG setter (wired bench 14), [below](#velocity-limits-jog-setter-and-input-velocity-wired-bench-14) |
 | `home qualification install METHOD SEARCH RETURN RAMP FACT...`, `home qualification revoke`, `velocity qualification install FACT...`, `velocity qualification revoke`, `position-clear qualification install clear-semantics`, `position-clear qualification revoke` | [Named commissioning facts](#qualification-routes), local and on the ordinary image |
 | `io qualification install|inspect|revoke ...` | [Exact terminal facts](#terminal-qualification), local; assignment, drive configuration, finite move and segment purposes stay separate |
-| `motion-profile start-speed relation RAW_WORD MIN_RPM` | State the minimum speed for the stored start-speed word |
+| `motion-profile start-speed relation RAW_WORD MIN_RPM [ADDRESS BINDING CONFIG SERIAL]` | Install independent minimum-rpm evidence on the selected binding. See [qualification routes](#qualification-routes). |
 | `enable`, `motor-release`, `alarm-clear`, `position-clear`, `stop normal\|fast` | Explicit [drive actions](ess_actions.md) |
 | `home read [address]` | One checked seven-word native parameter read; canonical `home-read`, no writes or qualification |
 | `home auxiliary CHOICE` | Explicit stored auxiliary choice0..11; canonical `home-auxiliary`, prior/echo/readback and independent active qualification |
@@ -1233,13 +1233,34 @@ reference. Home reports `operating_limit` if either
 50,000 increments/s ceiling.
 Both are admission refusals with unchanged output IDs and no traffic.
 
-`motion-profile start-speed relation RAW_WORD MIN_RPM` lifts the move lock that
-`motion-profile start-speed` sets. It requires a fresh `motion-profile read` showing
-that exact word, under the existing `installPositionStartSpeedRelation` rules. The
-lock belongs to the address whose start word may have changed; `useaddr` to another
-drive does not carry it over, and selecting that drive again restores it. It lives in
-RAM: a controller restart forgets it and uses the stored word under the startup
-policy, without checking the relation again.
+`motion-profile start-speed relation RAW_WORD MIN_RPM [ADDRESS BINDING CONFIG SERIAL]`
+calls `installPositionStartSpeedRelation` after a fresh six-word profile read.
+Supply the ordinary `0x0020` word (0..3000) and an independently established
+minimum (1..3000 rpm). The short form uses the current selection. The
+[selected-drive runner](bench_scenarios.md#selected-position-evidence)
+supplies all four optional values together. They are the address and the
+nonzero `binding_generation`, `configuration_generation` and
+`serial_generation` from the checked profile. A mismatch refuses with
+`binding_changed` before installation. No bus frame is sent.
+
+The successful `motion-profile-start-speed-relation` reply includes
+`bus_traffic: false`, those four binding fields, `raw_word`, `minimum_rpm`,
+`qualified_us` and `maximum_age_us`. The controller timestamps installation.
+Keep the measurement source and time in the host record. Profile views expose
+`start_speed_relation_required` and `start_speed_relation_valid` separately.
+`relation_qualified_us` reports the usable install time, otherwise zero.
+An untouched drive may use startup policy with both flags false. Reselecting
+loses the install. A caller requiring evidence must check that same receipt
+even if the drive has never been revoked.
+
+A selected move refused at admission identifies the requested `address`,
+`operation_id: 0` and the failed check. For a missing or expired relation,
+`result` is `unavailable`, `purpose` is `motion`, `reason` is
+`start_speed_relation` and `read_first` is `motion-profile read`.
+Reading alone cannot qualify the word. A lower requested rpm gives
+`start_speed_above_request` and `read_first: none`. Stop, limit, reference,
+busy and stale-read checks retain their own refusals. An accepted move
+carries no prior reason. See [revocation and deadlines](ess_position.md#native-position-start-speed-setting).
 
 Home qualification keeps its [documented lifecycle](ess_homing.md#planned-auxiliary-setting-and-switch-method-integration-not-implemented).
 Extend `home methods` and retained result presentation only alongside actual method
