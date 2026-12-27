@@ -286,8 +286,27 @@ ordinary owner, from ARMED until its context ends after the post-release window
 (default 2 s and at least four samples after the falling edge, or after a later
 stop) or the armed window closes. Sampling pauses during the trigger reads.
 
-A change is RUNNING, a nonzero speed word or a position different from the
-baseline. A drive is at standstill only when it reports RUNNING clear and speed
+The count and duration both apply from OFF or the later stop. A stop
+before ON starts its own window. After ON, a stop cannot substitute for
+a confirmed OFF, even if the drive already reports standstill. A qualified
+stopped sample must be requested at or after the end of that interval.
+A read spanning the end may still describe earlier motion. Until the
+window is covered, keep asking `nextInputStart` for work. If the armed
+deadline arrives first, a time event ends the observation with `deadline`.
+Cancellation keeps its own outcome and any valid initial observation.
+Neither early termination nor a gap in coverage can rule out a further start.
+
+The owner settles an outstanding read before asking for the next one.
+`nextInputStart` schedules no new read at or after the armed deadline.
+`advanceInputStart` checks the request and qualified reply times too.
+A request must start before the deadline and its latest closure must be
+at or before it. Late delivery of an on-time reply is allowed. A sample
+requested too late or closing too late cannot supply start, completion or
+post-release evidence.
+
+A change is normally RUNNING, a nonzero speed word or a position different
+from the baseline. At a repeated absolute target a speed word alone cannot
+establish execution. A drive is at standstill only when it reports RUNNING clear and speed
 word 0: after a serial, group or input stop the drive clears RUNNING while its
 speed word still decays and the position settles by up to about 30 increments
 (measured in wired bench 09, A6d), so completion, "stopped after the stop" and
@@ -309,7 +328,8 @@ holds:
   (stopped, same position, input inactive, speed 0);
 - the first changed sample was requested after the edge;
 - the line isolation was decided and held at the ON;
-- no lost sample, no sample spacing above twice `poll-ms`, no debug-copy
+- no lost sample, no gap between sample requests or request-to-reply
+  interval above twice `poll-ms` through the final sample, no debug-copy
   overwrite since the pre-edge sample, and no `aux1` edge recorded since
   arming that the 32-edge ring no longer retains (more than 32 edges since
   arming, or `bench clear`). The ring is never drained, so its own
@@ -366,9 +386,13 @@ and an armed window that closes inside the tail ends `deadline` with `start`
 kept and no completion. `further` says whether a further start
 is excluded: `none_seen`, `seen`, or `not_excluded` for an endpoint already
 reached, where a repeated start shows no position change, and for a position
-change at standstill after the completion. A repeated absolute
-target the drive already holds therefore reports `indeterminate`
-(`running_not_sampled`) unless RUNNING was sampled. A velocity run is never
+change at standstill after the completion. Without a complete observation,
+`further` stays `not_evaluated` unless a second start or ambiguous settling
+was observed or the endpoint itself prevents exclusion. A repeated absolute
+target the drive already holds reports `indeterminate`
+(`running_not_sampled`) unless RUNNING was sampled. With speed alone at
+that position, `start` is `unconfirmed`, and both `execution` and
+`completion` are `not_observed`. A velocity run is never
 reported finite. A missing sample, a timeout or a transport error never yields
 another trigger or write.
 

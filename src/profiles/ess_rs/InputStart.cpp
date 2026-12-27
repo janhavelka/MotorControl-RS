@@ -36,18 +36,25 @@ uint64_t releaseReference(const InputStartContext& c) {
     return reference;
 }
 bool released(const InputStartContext& c) {
-    return (c.sourceOns && !c.sourceActive) || c.stopRequested;
+    // A stop before ON has its own observation window. Once ON, require OFF.
+    return c.sourceOns ? !c.sourceActive : c.stopRequested;
 }
 // Standstill as the drive reports it: RUNNING clear and speed word 0. After a
 // serial, group or input stop the drive clears RUNNING while the speed word still
 // decays and the position still settles (wired bench 09, A6d); a sample without
 // RUNNING alone is neither a completion nor a stopped state.
 bool moving(const uint16_t* words) { return (words[1] & RUNNING) != 0 || words[6] != 0; }
+bool repeatedEndpoint(const InputStartContext& c) {
+    return c.effect == InputStartEffect::ENDPOINT && c.baselinePosition == c.prerequisites.expectedEndpoint;
+}
 bool concludable(const InputStartContext& c, uint64_t nowUs) {
     if (!c.lastKnown || moving(c.last.words) || !released(c)) return false;
     if (c.stopRequested && !c.stoppedAfterStop) return false;
+    // A reply spanning the end might describe an earlier state. Require a
+    // checked sample requested at or after the end, even on delayed service.
     const uint64_t reference = releaseReference(c);
-    return nowUs >= reference + c.options.postReleaseUs && c.samplesAfterRelease >= c.options.postReleaseSamples;
+    return c.samplesAfterRelease >= c.options.postReleaseSamples && nowUs >= c.last.replyEndUs &&
+        c.last.requestUs >= reference && c.last.requestUs - reference >= c.options.postReleaseUs;
 }
 uint16_t attributionMissing(const InputStartContext& c) {
     uint16_t missing = c.missing;
@@ -55,8 +62,7 @@ uint16_t attributionMissing(const InputStartContext& c) {
     if (!c.isolationKnown || !c.isolationHeld) missing |= INPUT_START_MISSING_ISOLATION;
     if (c.sourceOns != 1 || c.sourceOutsideWindow) missing |= INPUT_START_MISSING_SOURCE_EDGE;
     if (c.changeObserved && !c.changeAfterEdge) missing |= INPUT_START_MISSING_CHANGE_AFTER_EDGE;
-    if (!c.changeObserved && !c.stopRequested && c.effect == InputStartEffect::ENDPOINT &&
-        c.baselinePosition == c.prerequisites.expectedEndpoint) missing |= INPUT_START_MISSING_RUNNING;
+    if (c.sourceOns && repeatedEndpoint(c) && !c.runningObserved) missing |= INPUT_START_MISSING_RUNNING;
     return missing;
 }
 void conclude(InputStartContext& c, uint64_t nowUs) {
@@ -65,34 +71,57 @@ void conclude(InputStartContext& c, uint64_t nowUs) {
     if (c.missing) { finish(c, InputStartOutcome::INDETERMINATE, nowUs, "a witness is missing"); return; }
     finish(c, c.changeObserved ? InputStartOutcome::ATTRIBUTED : InputStartOutcome::NO_START, nowUs, "concluded");
 }
-void recordSpacing(InputStartContext& c, uint64_t requestUs) {
-    if (c.spacingFromUs && requestUs >= c.spacingFromUs) {
-        const uint64_t gap = requestUs - c.spacingFromUs;
+void deadline(InputStartContext& c, uint64_t nowUs) {
+    c.missing = attributionMissing(c);
+    finish(c, InputStartOutcome::DEADLINE, nowUs, "armed window closed");
+}
+void recordSpacing(InputStartContext& c, const InputStartSample& s) {
+    const uint64_t limit = 2ull * c.options.pollIntervalUs;
+    // The final sample has no following request to expose an overlong read.
+    bool late = s.replyEndUs - s.requestUs > limit;
+    if ((c.spacingFromUs || c.preEdgeKnown) && s.requestUs >= c.spacingFromUs) {
+        const uint64_t gap = s.requestUs - c.spacingFromUs;
         const uint32_t spacing = gap > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(gap);
         c.spacingUs[c.spacingCount % INPUT_START_SPACING_RING] = spacing;
         if (!c.spacingCount || spacing < c.spacingMinUs) c.spacingMinUs = spacing;
         if (spacing > c.spacingMaxUs) c.spacingMaxUs = spacing;
         if (c.spacingCount != UINT32_MAX) ++c.spacingCount;
-        if (gap > 2ull * c.options.pollIntervalUs) { ++c.lateSamples; c.missing |= INPUT_START_MISSING_SPACING; }
+        late = late || gap > limit;
     }
-    c.spacingFromUs = requestUs;
+    if (late) { ++c.lateSamples; c.missing |= INPUT_START_MISSING_SPACING; }
+    c.spacingFromUs = s.requestUs;
 }
 bool tracksSpacing(const InputStartContext& c, bool preEdge) { return preEdge || c.preEdgeKnown || c.sourceOns; }
+uint64_t nextPoll(const InputStartContext& c, uint64_t requestUs) {
+    // Both checked and lost reads wait at most until the armed deadline.
+    if (requestUs >= c.windowEndUs || c.windowEndUs - requestUs <= c.options.pollIntervalUs)
+        return c.windowEndUs;
+    return requestUs + c.options.pollIntervalUs;
+}
 bool stopInputActive(const InputStartPrerequisites& p, uint16_t rawInputs) {
     return ((rawInputs ^ p.stopInputActiveLow) & p.stopInputMask & 15u) != 0;
 }
 void consume(InputStartContext& c, const InputStartSample& s, int32_t position, uint64_t nowUs) {
     const auto& p = c.prerequisites;
     const uint16_t alarm = s.words[0], motion = s.words[1], speed = s.words[6];
-    if (tracksSpacing(c, s.preEdge)) recordSpacing(c, s.requestUs);
-    if (c.samples != UINT32_MAX) ++c.samples;
-    c.last = s; c.lastKnown = true; c.lastPosition = position;
-    if (!s.preEdge) ++c.nextSequence;
-    c.nextSampleUs = s.requestUs + c.options.pollIntervalUs;
-    if (alarm || (motion & FAULTS)) { finish(c, InputStartOutcome::DRIVE_FAULT, nowUs, "drive reported alarm, release or soft limit"); return; }
     const bool running = (motion & RUNNING) != 0, inMotion = moving(s.words);
     const int32_t reference = c.completed ? c.completedPosition : c.baselinePosition;
     const bool changed = inMotion || position != reference;
+    const bool late = s.requestUs >= c.windowEndUs || s.replyEndUs > c.windowEndUs;
+    if (!late) {
+        if (tracksSpacing(c, s.preEdge)) recordSpacing(c, s);
+        if (c.samples != UINT32_MAX) ++c.samples;
+        c.last = s; c.lastKnown = true; c.lastPosition = position;
+        if (!s.preEdge) ++c.nextSequence;
+        c.nextSampleUs = nextPoll(c, s.requestUs);
+    }
+    // Keep fault and outside-edge warnings even when the reply is too late
+    // to supply any evidence of execution, completion or standstill.
+    if (alarm || (motion & FAULTS)) { finish(c, InputStartOutcome::DRIVE_FAULT, nowUs, "drive reported alarm, release or soft limit"); return; }
+    if (changed && c.sourceOutsideWindow) {
+        finish(c, InputStartOutcome::UNATTRIBUTED_MOTION, nowUs, "change with the source edge outside the armed window"); return;
+    }
+    if (late) { deadline(c, nowUs); return; }
     bool inputActive = false;
     inputStartLevel(s.words[2], p.terminal, p.polarity, p.statusMapping, inputActive);
     // A stop recorded before the ON concludes STOPPED like any other stop (start NOT_EVALUATED).
@@ -117,11 +146,11 @@ void consume(InputStartContext& c, const InputStartSample& s, int32_t position, 
         if (!c.stopInputObserved && stopInputActive(p, s.words[2])) { c.stopInputObserved = true; c.stopInputUs = s.requestUs; }
     }
     if (inputActive && !c.inputObserved) { c.inputObserved = true; c.inputObservedUs = s.requestUs; }
-    if (changed && c.sourceOutsideWindow) {
-        finish(c, InputStartOutcome::UNATTRIBUTED_MOTION, nowUs, "change with the source edge outside the armed window"); return;
-    }
     if (!c.changeObserved) {
         if (!changed) { c.unchangedRequestUs = s.requestUs; return; }
+        // Speed alone at a held endpoint prevents standstill, but cannot
+        // witness execution or make the next zero-speed sample a completion.
+        if (repeatedEndpoint(c) && !running && position == reference) return;
         c.changeObserved = true;
         c.changeStartUs = c.unchangedRequestUs; c.changeEndUs = s.replyEndUs;
         c.changeAfterEdge = s.requestUs >= c.onUs;
@@ -203,12 +232,14 @@ Status prepareInputStart(InputStartContext& output, const InputStartPrerequisite
     if (!decodeInt32(w + 4, 2, p.wordOrder, position)) return invalid(E::BASELINE_REQUIRED, "baseline position undecodable");
     if (nowUs > UINT64_MAX - o.windowUs) return invalid(E::CLOCK_ERROR, "window overflows the clock");
     // Every check passed: build in place, so no context copy sits on the caller's stack.
-    const InputStartPrerequisites facts = p; // p may alias output.prerequisites.
+    // Both arguments may refer to the previous contents of output.
+    const InputStartPrerequisites facts = p;
+    const InputStartOptions options = o;
     output.~InputStartContext();
     InputStartContext& c = *new (&output) InputStartContext();
     c.target = facts.target; c.operationId = operationId; c.configurationGeneration = facts.configurationGeneration;
-    c.prerequisites = facts; c.options = o; c.effect = effect; c.state = ActionState::ACTIVE;
-    c.armedUs = c.nextSampleUs = nowUs; c.windowEndUs = nowUs + o.windowUs;
+    c.prerequisites = facts; c.options = options; c.effect = effect; c.state = ActionState::ACTIVE;
+    c.armedUs = c.nextSampleUs = nowUs; c.windowEndUs = nowUs + options.windowUs;
     c.unchangedRequestUs = facts.baselineUs;
     c.baselinePosition = c.lastPosition = c.completedPosition = position;
     return Ok();
@@ -239,7 +270,7 @@ Status nextInputStart(const InputStartContext& c, uint64_t nowUs, PreparedInputS
         w.kind = InputStartWork::CONCLUDE; w.eligibleUs = nowUs; output = w; return Ok();
     }
     if (nowUs < c.nextSampleUs) {
-        w.kind = InputStartWork::WAIT; w.eligibleUs = c.nextSampleUs < c.windowEndUs ? c.nextSampleUs : c.windowEndUs;
+        w.kind = InputStartWork::WAIT; w.eligibleUs = c.nextSampleUs;
         output = w; return Ok();
     }
     w.length = buildReadRegisters(c.target.address, Registers::ERROR_CODE, INPUT_START_SAMPLE_WORDS, w.bytes, sizeof(w.bytes));
@@ -278,7 +309,7 @@ Status advanceInputStart(InputStartContext& c, const InputStartEvent& e, uint64_
             if (c.lostSamples != UINT32_MAX) ++c.lostSamples;
             if (e.preEdge || c.preEdgeKnown || c.sourceOns) c.missing |= INPUT_START_MISSING_SAMPLE;
             if (!e.preEdge) ++c.nextSequence;
-            c.nextSampleUs = e.requestUs + c.options.pollIntervalUs;
+            c.nextSampleUs = nextPoll(c, e.requestUs);
             return Ok();
         }
         InputStartSample s;
@@ -307,10 +338,7 @@ Status advanceInputStart(InputStartContext& c, const InputStartEvent& e, uint64_
         return Ok();
     case InputStartEventKind::TIME:
         if (concludable(c, nowUs)) conclude(c, nowUs);
-        else if (nowUs >= c.windowEndUs) {
-            c.missing = attributionMissing(c);
-            finish(c, InputStartOutcome::DEADLINE, nowUs, "armed window closed");
-        }
+        else if (nowUs >= c.windowEndUs) deadline(c, nowUs);
         return Ok();
     }
     return invalid(E::INVALID_EVENT, "unknown event");
@@ -331,12 +359,14 @@ Status getInputStart(const InputStartContext& c, InputStartResult& out) noexcept
             c.effect == InputStartEffect::HOME_COMPLETION && c.homedObserved ? InputStartCompletion::HOMED :
             InputStartCompletion::FINITE_STOPPED;
     if (c.furtherStart) r.further = InputStartFurther::SEEN;
-    else if (c.completed && c.state != ActionState::ACTIVE)
-        // NONE_SEEN needs the post-release samples; a context that ended before them
-        // (cancelled, for example) did not evaluate the window (review A2-F8).
-        r.further = c.effect == InputStartEffect::ENDPOINT || c.settledAfterCompletion ? InputStartFurther::NOT_EXCLUDED :
-            c.samplesAfterRelease != UINT32_MAX && c.samplesAfterRelease >= c.options.postReleaseSamples ?
-            InputStartFurther::NONE_SEEN : InputStartFurther::NOT_EVALUATED;
+    else if (c.completed && c.state != ActionState::ACTIVE) {
+        if (c.effect == InputStartEffect::ENDPOINT || c.settledAfterCompletion)
+            r.further = InputStartFurther::NOT_EXCLUDED;
+        // A stop can succeed with incomplete attribution. Only a clean
+        // conclusion establishes absence through the post-release window.
+        else if (c.state == ActionState::SUCCEEDED && !r.missing)
+            r.further = InputStartFurther::NONE_SEEN;
+    }
     r.sourceCommanded = c.sourceOns != 0; r.sourceActive = c.sourceActive; r.inputObserved = c.inputObserved;
     r.stopInputObserved = c.stopInputObserved; r.stopInputUs = c.stopInputUs;
     r.onUs = c.onUs; r.offUs = c.offUs; r.changeObserved = c.changeObserved; r.runningObserved = c.runningObserved;

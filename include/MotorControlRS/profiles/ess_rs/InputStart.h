@@ -53,7 +53,9 @@ enum class InputStartOutcome : uint8_t {
     DEADLINE,            ///< The armed window closed before the context could conclude.
     CANCELLED            ///< Invalidated by the application (settings write, rebinding, recovery).
 };
-/// Start of motion seen in a sample after the source edge (RUNNING or a position change).
+/** Change seen after the source edge (RUNNING, displacement or speed).
+ * Speed alone at an unchanged, repeated absolute target cannot show
+ * execution. At that target attribution requires a RUNNING sample. */
 enum class InputStartExecution : uint8_t { NOT_OBSERVED, OBSERVED };
 /** Start evidence, kept apart from the outcome so a STOPPED (or DEADLINE)
  * conclusion cannot hide it. NOT_EVALUATED: no source ON was noted, or no checked
@@ -68,8 +70,9 @@ enum class InputStartEvidence : uint8_t { NOT_EVALUATED, OBSERVED, UNCONFIRMED, 
  * changed position (or RUNNING seen, then stopped). HOMED: stopped with the homed
  * bit. VELOCITY_STOPPED: a velocity run reported stopped; never a finite completion. */
 enum class InputStartCompletion : uint8_t { NOT_OBSERVED, FINITE_STOPPED, HOMED, VELOCITY_STOPPED };
-/** Whether a further start after the first completion is excluded. SEEN: RUNNING
- * was reported again. NOT_EXCLUDED: an endpoint already reached cannot show a
+/** Whether a further start after the first completion is excluded. NONE_SEEN
+ * needs a complete post-release window and all attribution witnesses.
+ * SEEN: RUNNING was reported again. NOT_EXCLUDED: an endpoint already reached cannot show a
  * repeated start by position, or the position (or speed word) changed after the
  * completion without RUNNING; that is either the drive settling (measured after
  * stops, wired bench 09) or a start that completed between samples. */
@@ -78,7 +81,7 @@ enum class InputStartFurther : uint8_t { NOT_EVALUATED, NONE_SEEN, SEEN, NOT_EXC
 enum InputStartMissing : uint16_t {
     INPUT_START_MISSING_PRE_EDGE = 1u << 0,      ///< No pre-edge sample, or it did not match the baseline.
     INPUT_START_MISSING_SAMPLE = 1u << 1,        ///< A sample was lost after the pre-edge sample.
-    INPUT_START_MISSING_SPACING = 1u << 2,       ///< Sample spacing above twice the poll interval.
+    INPUT_START_MISSING_SPACING = 1u << 2,       ///< Request spacing or a sample bracket exceeded twice the poll interval.
     INPUT_START_MISSING_OVERWRITE = 1u << 3,     ///< Application ring overwrite (debug copy, input edges).
     INPUT_START_MISSING_SERIAL_START = 1u << 4,  ///< A serial start may have reached the drive.
     INPUT_START_MISSING_ISOLATION = 1u << 5,     ///< Line isolation was not shown at the ON.
@@ -146,6 +149,8 @@ struct InputStartPrerequisites {
 struct InputStartOptions {
     uint32_t pollIntervalUs = 50000; ///< 20..500 ms.
     uint32_t windowUs = 10000000;    ///< Armed window from preparation, 100 ms..30 s.
+    /** A checked stopped sample must be requested at or beyond this duration
+     * from the falling edge or a later stop. A stop before ON uses its own time. */
     uint32_t postReleaseUs = INPUT_START_POST_RELEASE_US;
     uint8_t postReleaseSamples = INPUT_START_POST_RELEASE_SAMPLES; ///< At least 4.
 };
@@ -287,9 +292,13 @@ Status prepareInputStart(InputStartContext& output, const InputStartPrerequisite
  * the context unchanged; an ON outside the armed window is kept and makes any
  * later change unattributed. */
 Status noteInputStartSource(InputStartContext&, uint64_t atUs, bool active) noexcept;
-/** Next work; repeated calls yield the same sample until it is consumed. Never a write. */
+/** Next work. Settle each outstanding sample before requesting more work.
+ * No new sample is due at or after the armed deadline. Never a write. */
 Status nextInputStart(const InputStartContext&, uint64_t nowUs, PreparedInputStart& output) noexcept;
-/** Consume one correlated event. Malformed or wrong-sequence events leave the
+/** Consume one correlated event. A checked sample needs a request before the
+ * armed deadline and qualified reply closure no later than that deadline.
+ * Delivery may follow it. A late sample cannot supply motion or coverage.
+ * Malformed or wrong-sequence events leave the
  * context unchanged. A lost sample, a timeout or a transport error never yields
  * another trigger or write. */
 Status advanceInputStart(InputStartContext&, const InputStartEvent&, uint64_t nowUs) noexcept;

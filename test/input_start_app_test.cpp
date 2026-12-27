@@ -953,6 +953,74 @@ void testDeadlineWithoutTrigger() {
     done();
     assert(result().outcome == Outcome::DEADLINE && !bench.onCalls && !count(isStart));
 }
+void testSampleClosingAfterDeadline() {
+    fresh(); selectedFacts(1);
+    bench.rising = nullptr; // No response to the edge until the final read.
+    const auto id = arm("x3 relative 1000 60 window-ms 500");
+    trigger(id);
+    const auto& member = app->inputStart.members[0];
+    const auto& c = member.context;
+    runUntil([&] { return c.sampledAfterEdge && !member.sample.owner; });
+    const auto before = frames.size();
+    const auto last = c.last.requestUs;
+    // The owner admits the sample in time. Its RTU reply cannot close in 1 ms.
+    drives[1].runForever = true;
+    assert(c.windowEndUs > hardware.time + c.options.pollIntervalUs + 1000);
+    step(static_cast<uint32_t>(c.windowEndUs - hardware.time - 1000));
+    assert(member.sample.owner && member.sampleRequestUs < c.windowEndUs);
+    done();
+    assert(frames.size() == before + 1 && frames.back()[1] == 3 && word(frames.back(), 2) == 6);
+    assert(result().outcome == Outcome::DEADLINE && result().lastRequestUs == last);
+    assert(result().execution == ESS::InputStartExecution::NOT_OBSERVED && !result().runningObserved);
+    assert(result().start == ESS::InputStartEvidence::UNCONFIRMED && !member.sample.owner);
+}
+void testIncompletePostReleaseWindow() {
+    for (bool cancel : {true, false}) {
+        fresh(); selectedFacts(1);
+        const auto id = arm("x3 relative 1000 60");
+        trigger(id);
+        const auto& c = app->inputStart.members[0].context;
+        runUntil([&] { return c.samplesAfterRelease == 4; });
+        assert(c.completed && c.last.replyEndUs < c.offUs + c.options.postReleaseUs);
+        if (cancel) {
+            command("@60 disarm " + std::to_string(id) + "\n"); contains("\"ok\":true");
+        } else {
+            step(c.options.postReleaseUs); // Leave the end unobserved, then let sampling resume.
+        }
+        done();
+        const auto& x = result();
+        assert(x.outcome == (cancel ? Outcome::CANCELLED : Outcome::INDETERMINATE));
+        assert(x.start == (cancel ? ESS::InputStartEvidence::OBSERVED : ESS::InputStartEvidence::UNCONFIRMED));
+        assert(x.execution == ESS::InputStartExecution::OBSERVED && x.completion == ESS::InputStartCompletion::FINITE_STOPPED);
+        assert(x.further == ESS::InputStartFurther::NOT_EVALUATED && bench.onCalls == 1 && !count(isStart));
+        command("@61 arm inspect " + std::to_string(id) + "\n");
+        contains("\"further\":\"not_evaluated\"");
+        contains(cancel ? "\"outcome\":\"cancelled\"" : "\"outcome\":\"indeterminate\"");
+        contains(cancel ? "\"start\":\"observed\"" : "\"missing\":[\"spacing\"]");
+    }
+}
+void testRepeatedAbsoluteEndpoint() {
+    fresh(); selectedFacts(1, 1);
+    const auto id = arm("x3 absolute 500 60");
+    trigger(id);
+    auto& d = drives[1];
+    assert(d.starts == 1 && d.pending == position(d) && d.runningReads == 2);
+    d.runningReads = 0; d.regs[0x000C] = 1; // One speed-only sample at the held endpoint.
+    const auto& c = app->inputStart.members[0].context;
+    runUntil([&] { return c.sampledAfterEdge; });
+    assert(c.last.words[6] == 1 && !c.completed);
+    d.regs[0x000C] = 0;
+    done();
+    const auto& x = result();
+    assert(x.outcome == Outcome::INDETERMINATE && x.missing == ESS::INPUT_START_MISSING_RUNNING);
+    assert(x.start == ESS::InputStartEvidence::UNCONFIRMED && !x.runningObserved);
+    assert(x.execution == ESS::InputStartExecution::NOT_OBSERVED && x.completion == ESS::InputStartCompletion::NOT_OBSERVED);
+    assert(x.positionChange == 0 && !x.positionMatches && bench.onCalls == 1 && !count(isStart));
+    command("@62 arm inspect " + std::to_string(id) + "\n");
+    contains("\"outcome\":\"indeterminate\""); contains("\"missing\":[\"running_not_sampled\"]");
+    contains("\"start\":\"unconfirmed\""); contains("\"running_observed\":false");
+    contains("\"execution\":\"not_observed\""); contains("\"completion\":\"not_observed\"");
+}
 void testAbsoluteAndAbsoluteBy() {
     fresh(); selectedFacts(1, 1);
     auto id = arm("x3 absolute 1500 60");
@@ -2107,6 +2175,9 @@ int main() {
     testStagingEdgeFailsArm();
     testSecondStartAndUnattributedMotion();
     testDeadlineWithoutTrigger();
+    testSampleClosingAfterDeadline();
+    testIncompletePostReleaseWindow();
+    testRepeatedAbsoluteEndpoint();
     testAbsoluteAndAbsoluteBy();
     testGroupMembers();
     testAux1RingWrapIsNotLostEvidence();

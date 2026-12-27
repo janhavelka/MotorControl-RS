@@ -47,8 +47,8 @@ struct Run {
         InputStartEvent e; e.kind = kind; e.operationId = OP; return e;
     }
     // One sample requested at now and answered 10 ms later.
-    void sample(uint16_t motion, int32_t position, uint16_t inputs = 0, bool preEdge = false, uint16_t alarm = 0,
-                uint64_t requestUs = 0, uint16_t speed = 0) {
+    InputStartEvent reply(uint16_t motion, int32_t position, uint16_t inputs = 0, bool preEdge = false, uint16_t alarm = 0,
+                          uint64_t requestUs = 0, uint16_t speed = 0) {
         words(motion, position, inputs, alarm, speed);
         InputStartEvent e = event(InputStartEventKind::SAMPLE);
         e.sequence = preEdge ? 0 : c.nextSequence; e.preEdge = preEdge;
@@ -56,7 +56,17 @@ struct Run {
         e.transport.kind = ReadEventKind::FRAME; e.transport.target = target();
         e.transport.frame = frame; e.transport.length = sizeof(frame);
         e.transport.qualified = true; e.transport.earliestUs = now - 1000; e.transport.latestUs = now;
+        return e;
+    }
+    void sample(uint16_t motion, int32_t position, uint16_t inputs = 0, bool preEdge = false, uint16_t alarm = 0,
+                uint64_t requestUs = 0, uint16_t speed = 0) {
+        const auto e = reply(motion, position, inputs, preEdge, alarm, requestUs, speed);
         assert(advanceInputStart(c, e, now));
+    }
+    InputStartWork next() const {
+        PreparedInputStart w;
+        assert(nextInputStart(c, now, w));
+        return w.kind;
     }
     void wait(uint64_t us) { now += us; }
     void lost() {
@@ -68,7 +78,10 @@ struct Run {
     void off() { assert(noteInputStartSource(c, now, false)); now += 1000; }
     void time() { assert(advanceInputStart(c, event(InputStartEventKind::TIME), now)); }
     // Post-release: stopped samples every 50 ms for 2.25 s.
-    void settle(int32_t position) { for (unsigned i = 0; i < 45; ++i) { wait(40000); sample(STOPPED_WORD, position); } time(); }
+    void stopped(int32_t position, unsigned count) {
+        for (unsigned i = 0; i < count; ++i) { wait(40000); sample(STOPPED_WORD, position); }
+    }
+    void settle(int32_t position) { stopped(position, 45); time(); }
     InputStartResult result() { InputStartResult r; assert(getInputStart(c, r)); return r; }
 };
 // The clean relative start used by most cases: baseline 500, staged +1000.
@@ -193,6 +206,170 @@ void testCancelBeforePostReleaseWindowIsNotNoneSeen() {
     const auto x = r.result();
     assert(x.outcome == InputStartOutcome::CANCELLED && x.further != InputStartFurther::NONE_SEEN);
 }
+void testIncompletePostReleaseWindow() {
+    for (bool moved : {false, true}) {
+        Run r; armToEdge(r);
+        if (moved) moveAndRelease(r);
+        else { r.stopped(500, 1); r.off(); }
+        r.stopped(moved ? 1500 : 500, 4);
+        assert(r.c.samplesAfterRelease == 4 && r.c.last.replyEndUs == r.c.offUs + 201000);
+
+        Run cancelled = r;
+        assert(advanceInputStart(cancelled.c, cancelled.event(InputStartEventKind::CANCEL), cancelled.now));
+        const auto x = cancelled.result();
+        assert(x.outcome == InputStartOutcome::CANCELLED && x.further == InputStartFurther::NOT_EVALUATED);
+        assert(x.start == (moved ? InputStartEvidence::OBSERVED : InputStartEvidence::UNCONFIRMED));
+
+        Run stalled = r;
+        stalled.wait(2000000);
+        assert(stalled.now == stalled.c.offUs + 2201000 && stalled.next() == InputStartWork::SAMPLE);
+        stalled.time();
+        assert(stalled.result().state == ActionState::ACTIVE && stalled.result().start != InputStartEvidence::NONE_SEEN);
+        stalled.sample(STOPPED_WORD, moved ? 1500 : 500);
+        assert(stalled.next() == InputStartWork::CONCLUDE);
+        stalled.time();
+        const auto y = stalled.result();
+        assert(y.outcome == InputStartOutcome::INDETERMINATE && (y.missing & INPUT_START_MISSING_SPACING));
+        assert(y.start != InputStartEvidence::NONE_SEEN && y.further != InputStartFurther::NONE_SEEN);
+
+        r.now = r.c.windowEndUs + 1;
+        assert(r.next() == InputStartWork::CONCLUDE);
+        r.time();
+        const auto z = r.result();
+        assert(z.outcome == InputStartOutcome::DEADLINE && z.start != InputStartEvidence::NONE_SEEN);
+        assert(z.further == InputStartFurther::NOT_EVALUATED);
+    }
+}
+void testPostReleaseEndCoverage() {
+    Run r; armToEdge(r); moveAndRelease(r);
+    r.stopped(1500, 39);
+    Run spanning = r;
+    spanning.stopped(1500, 1); // Request at +1991000, reply at +2001000.
+    assert(spanning.next() == InputStartWork::WAIT);
+    spanning.time();
+    assert(spanning.c.state == ActionState::ACTIVE);
+    spanning.stopped(1500, 1);
+    assert(spanning.next() == InputStartWork::CONCLUDE);
+    spanning.now = spanning.c.windowEndUs + 1; // Service lag after a complete observation.
+    spanning.time();
+    assert(spanning.result().outcome == InputStartOutcome::ATTRIBUTED && spanning.result().further == InputStartFurther::NONE_SEEN);
+
+    for (uint32_t gap : {100000u, 100001u}) {
+        Run end = r; end.now = end.c.last.requestUs + gap;
+        end.sample(STOPPED_WORD, 1500);
+        assert(end.next() == InputStartWork::CONCLUDE);
+        end.time();
+        const auto x = end.result();
+        assert(x.spacingMaxUs == gap);
+        if (gap == 100000) assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.further == InputStartFurther::NONE_SEEN);
+        else {
+            assert(x.outcome == InputStartOutcome::INDETERMINATE && (x.missing & INPUT_START_MISSING_SPACING));
+            assert(x.further == InputStartFurther::NOT_EVALUATED);
+        }
+    }
+    Run slow = r; slow.wait(50000);
+    auto wide = slow.reply(STOPPED_WORD, 1500);
+    slow.wait(90001); wide.transport.latestUs = slow.now;
+    assert(advanceInputStart(slow.c, wide, slow.now));
+    slow.time();
+    assert(slow.result().outcome == InputStartOutcome::INDETERMINATE && (slow.result().missing & INPUT_START_MISSING_SPACING));
+    assert(slow.result().further != InputStartFurther::NONE_SEEN);
+
+    for (bool lost : {false, true}) {
+        Run degraded = r;
+        if (lost) { degraded.wait(40000); degraded.lost(); }
+        else {
+            auto e = degraded.event(InputStartEventKind::DEGRADED); e.missing = INPUT_START_MISSING_OVERWRITE;
+            assert(advanceInputStart(degraded.c, e, degraded.now));
+        }
+        degraded.stopped(1500, 2); degraded.time();
+        const auto x = degraded.result();
+        assert(x.outcome == InputStartOutcome::INDETERMINATE && x.further == InputStartFurther::NOT_EVALUATED);
+        assert(x.missing == (lost ? INPUT_START_MISSING_SAMPLE : INPUT_START_MISSING_OVERWRITE));
+    }
+    // A later stop restarts both the count and duration.
+    auto stop = r.event(InputStartEventKind::STOP); stop.stopId = 78;
+    assert(advanceInputStart(r.c, stop, r.now) && !r.c.samplesAfterRelease);
+    r.stopped(1500, 4); r.time();
+    assert(r.c.state == ActionState::ACTIVE && r.c.stoppedAfterStop);
+    r.stopped(1500, 37); r.time();
+    const auto x = r.result();
+    assert(x.outcome == InputStartOutcome::STOPPED && x.start == InputStartEvidence::OBSERVED);
+    assert(x.further == InputStartFurther::NONE_SEEN && x.stopId == 78);
+}
+void testSampleDeadline() {
+    Run r; r.wait(9920000); armToEdge(r);
+    assert(r.c.onUs < r.c.windowEndUs);
+    r.wait(40000);
+    assert(r.now > r.c.windowEndUs && r.next() == InputStartWork::CONCLUDE);
+    Run scheduled = r; scheduled.time();
+    assert(scheduled.result().outcome == InputStartOutcome::DEADLINE);
+    Run fault = r; fault.sample(RUNNING_WORD, 900, 0, false, 5);
+    assert(fault.result().outcome == InputStartOutcome::DRIVE_FAULT && !fault.result().changeObserved);
+    // Bypass nextInputStart deliberately. This is not a request from the owner.
+    r.sample(RUNNING_WORD, 900);
+    assert(r.result().outcome == InputStartOutcome::DEADLINE && !r.result().changeObserved);
+    assert(r.result().execution == InputStartExecution::NOT_OBSERVED && r.next() == InputStartWork::DONE);
+    const auto forced = r.reply(STOPPED_WORD, 1500);
+    assert(!advanceInputStart(r.c, forced, r.now) && r.result().completion == InputStartCompletion::NOT_OBSERVED);
+
+    // A request due in time can close late. Only the qualified interval counts.
+    for (bool late : {false, true}) {
+        auto o = options(); o.windowUs = 2212000;
+        Run edge(facts(), o); armToEdge(edge); moveAndRelease(edge); edge.stopped(1500, 40);
+        edge.wait(40000);
+        assert(edge.next() == InputStartWork::SAMPLE);
+        auto e = edge.reply(STOPPED_WORD, 1500);
+        assert(e.transport.latestUs == edge.c.windowEndUs);
+        if (late) ++e.transport.latestUs;
+        edge.wait(2000000);
+        assert(advanceInputStart(edge.c, e, edge.now));
+        if (!late) { assert(edge.next() == InputStartWork::CONCLUDE); edge.time(); }
+        const auto x = edge.result();
+        assert(x.outcome == (late ? InputStartOutcome::DEADLINE : InputStartOutcome::ATTRIBUTED));
+        assert(x.further == (late ? InputStartFurther::NOT_EVALUATED : InputStartFurther::NONE_SEEN));
+        assert(x.lastReplyEndUs <= edge.c.windowEndUs && x.start == InputStartEvidence::OBSERVED);
+    }
+}
+void testSampleAtClockLimit() {
+    auto o = options();
+    o.windowUs = 5000000;
+    o.postReleaseUs = 4000000;
+    o.postReleaseSamples = 8;
+    Run reused(facts(), o);
+    auto& c = reused.c;
+    assert(advanceInputStart(c, reused.event(InputStartEventKind::CANCEL), reused.now));
+    const uint64_t latest = UINT64_MAX - o.windowUs;
+    assert(!prepareInputStart(c, c.prerequisites, OP + 1, c.options, latest + 1));
+    assert(c.outcome == InputStartOutcome::CANCELLED && c.operationId == OP);
+    assert(prepareInputStart(c, c.prerequisites, OP + 1, c.options, latest));
+    assert(c.windowEndUs == UINT64_MAX && c.options.windowUs == o.windowUs);
+    assert(c.options.postReleaseUs == o.postReleaseUs && c.options.postReleaseSamples == o.postReleaseSamples);
+
+    o = options();
+    o.windowUs = 440000;
+    for (bool lost : {false, true}) {
+        Run r;
+        r.now = UINT64_MAX - o.windowUs;
+        assert(prepareInputStart(r.c, facts(), OP, o, r.now));
+        armToEdge(r);
+        moveAndRelease(r);
+        r.stopped(1500, 4);
+        assert(r.c.samplesAfterRelease == 4 && r.now == r.c.offUs + 201000);
+        r.time();
+        assert(r.c.state == ActionState::ACTIVE);
+        r.now = UINT64_MAX - 30000;
+        // The next regular poll falls beyond the armed window.
+        assert(r.next() == InputStartWork::SAMPLE);
+        if (lost) r.lost();
+        else r.sample(STOPPED_WORD, 1500);
+        PreparedInputStart w;
+        assert(nextInputStart(r.c, r.now, w) && w.kind == InputStartWork::WAIT && w.eligibleUs == UINT64_MAX);
+        r.now = UINT64_MAX;
+        r.time();
+        assert(r.result().outcome == InputStartOutcome::DEADLINE && r.result().further != InputStartFurther::NONE_SEEN);
+    }
+}
 void testFewerThanFourPostReleaseSamplesKeepObserving() {
     auto o = options(); o.postReleaseUs = 100000; // The time passes before four samples do.
     Run r(facts(), o); armToEdge(r); moveAndRelease(r);
@@ -278,12 +455,30 @@ void testNoStartAndRepeatedEndpoint() {
       assert(x.outcome == InputStartOutcome::NO_START && x.execution == InputStartExecution::NOT_OBSERVED); }
     { auto p = facts(7, 1); p.expectedEndpoint = 500; // Absolute target already reached.
       Run r(p); armToEdge(r); r.wait(40000); r.sample(STOPPED_WORD, 500); r.off(); r.settle(500);
-      assert(r.c.outcome == InputStartOutcome::INDETERMINATE && (r.c.missing & INPUT_START_MISSING_RUNNING)); }
+      assert(r.c.outcome == InputStartOutcome::INDETERMINATE && (r.c.missing & INPUT_START_MISSING_RUNNING));
+      assert(r.result().start == InputStartEvidence::UNCONFIRMED && !r.result().runningObserved); }
+    { auto p = facts(7, 1); p.expectedEndpoint = 500;
+      Run r(p); armToEdge(r); r.wait(40000); r.sample(STOPPED_WORD, 500, 0, false, 0, 0, 1);
+      r.stopped(500, 1); r.off(); r.settle(500);
+      const auto x = r.result();
+      assert(x.outcome == InputStartOutcome::INDETERMINATE && x.missing == INPUT_START_MISSING_RUNNING);
+      assert(x.start == InputStartEvidence::UNCONFIRMED);
+      assert(x.execution == InputStartExecution::NOT_OBSERVED);
+      assert(!x.runningObserved && !x.changeObserved);
+      assert(x.completion == InputStartCompletion::NOT_OBSERVED && !x.positionMatches); }
+    { // Movement remains evidence, but a repeated target requires RUNNING for attribution.
+      auto p = facts(7, 1); p.expectedEndpoint = 500;
+      Run r(p); armToEdge(r); r.stopped(501, 1); r.off(); r.settle(501);
+      const auto x = r.result();
+      assert(x.outcome == InputStartOutcome::INDETERMINATE && x.missing == INPUT_START_MISSING_RUNNING);
+      assert(x.start == InputStartEvidence::UNCONFIRMED && x.execution == InputStartExecution::OBSERVED);
+      assert(x.positionChange == 1 && x.further == InputStartFurther::NOT_EXCLUDED); }
     { auto p = facts(7, 1); p.expectedEndpoint = 500;
       Run r(p); armToEdge(r); r.wait(40000); r.sample(RUNNING_WORD, 500); r.wait(40000); r.sample(STOPPED_WORD, 500);
       r.off(); r.settle(500);
       const auto x = r.result();
-      assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.further == InputStartFurther::NOT_EXCLUDED); }
+      assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.further == InputStartFurther::NOT_EXCLUDED);
+      assert(x.runningObserved && x.start == InputStartEvidence::OBSERVED && x.completion == InputStartCompletion::FINITE_STOPPED); }
     { Run r(facts(7, 1)); armToEdge(r); moveAndRelease(r); r.settle(1500);
       const auto x = r.result();
       assert(x.outcome == InputStartOutcome::ATTRIBUTED && x.expectedChange == 1000 && x.positionMatches);
@@ -372,6 +567,23 @@ void testStoppedKeepsStartEvidence() {
         assert(x.outcome == InputStartOutcome::STOPPED && !x.missing && x.execution == InputStartExecution::NOT_OBSERVED);
         assert(x.start == InputStartEvidence::UNCONFIRMED && x.start != InputStartEvidence::NONE_SEEN);
     }
+    { // A stop while the line is still ON does not establish a falling edge.
+        Run r; armToEdge(r); r.wait(40000); r.sample(RUNNING_WORD, 900, 8); stop(r, 81);
+        for (unsigned i = 0; i < 41; ++i) {
+            r.wait(40000); assert(r.next() == InputStartWork::SAMPLE);
+            r.sample(STOPPED_WORD, 1500, 8);
+        }
+        r.time();
+        assert(r.c.state == ActionState::ACTIVE && r.c.sourceActive && r.c.stoppedAfterStop);
+        assert(!r.c.samplesAfterRelease && r.result().further == InputStartFurther::NOT_EVALUATED);
+        Run held = r; held.now = held.c.windowEndUs; held.time();
+        assert(held.result().outcome == InputStartOutcome::DEADLINE && held.result().sourceActive);
+        assert(held.result().further == InputStartFurther::NOT_EVALUATED);
+        r.off(); r.stopped(1500, 4); r.time(); assert(r.c.state == ActionState::ACTIVE);
+        r.stopped(1500, 37); r.time();
+        assert(r.result().outcome == InputStartOutcome::STOPPED && r.result().stopId == 81);
+        assert(r.result().further == InputStartFurther::NONE_SEEN);
+    }
     { // Stop during an incomplete observation: a lost sample before the change.
         Run r; armToEdge(r); r.lost(); r.wait(40000); r.sample(RUNNING_WORD, 800); stop(r, 33); r.off();
         r.wait(40000); r.sample(STOPPED_WORD, 1000); r.settle(1000);
@@ -405,7 +617,9 @@ void testRunningClearsBeforeSpeedZero() {
     { auto o = options(); o.windowUs = 400000; Run r(facts(), o); armToEdge(r);
       r.wait(40000); r.sample(RUNNING_WORD, 900, 0, false, 0, 0, 60); r.off();
       uint16_t speed = 40;
-      while (r.now < r.c.windowEndUs) { r.wait(40000); r.sample(0, 1400 + speed, 0, false, 0, 0, speed); if (speed > 1) speed -= 1; }
+      while (r.now + 50000 <= r.c.windowEndUs) { r.wait(40000); r.sample(0, 1400 + speed, 0, false, 0, 0, speed); if (speed > 1) speed -= 1; }
+      assert(r.c.last.words[6] && r.c.nextSampleUs == r.c.windowEndUs && r.next() == InputStartWork::WAIT);
+      r.now = r.c.windowEndUs; // The next request would already be late.
       PreparedInputStart w; assert(nextInputStart(r.c, r.now, w) && w.kind == InputStartWork::CONCLUDE);
       r.time();
       const auto x = r.result();
@@ -511,6 +725,10 @@ void testCompletionArrivedAndSettling() {
       assert(x.outcome == InputStartOutcome::NO_START && !x.completedUs && !x.completedChange && !x.arrived && !x.settled); }
 }
 int main() {
+    testIncompletePostReleaseWindow();
+    testPostReleaseEndCoverage();
+    testSampleDeadline();
+    testSampleAtClockLimit();
     testCompletionArrivedAndSettling();
     testStopInputObserved();
     testStopTailIsNotASecondStart();
