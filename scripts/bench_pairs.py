@@ -610,7 +610,7 @@ def run_e2(live, result, baseline):
             break
     out["homes"] = homes
     out["y0_restore"] = live.setting(address, "io.y0", 0, baseline, facts)
-    after = home_restore(live, address, out["snapshot"])
+    home_restore(live, address, out["snapshot"])
     out["auxiliary_restore"] = live.setting(address, "homing.auxiliary", out["snapshot"]["auxiliary"], baseline, facts)
     ending = home_snapshot(live, address)
     out["ending"] = ending

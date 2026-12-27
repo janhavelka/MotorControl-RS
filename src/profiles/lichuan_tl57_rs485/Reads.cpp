@@ -13,7 +13,6 @@ struct Window { uint16_t first, count; };
 struct Plan { const Window* windows; uint8_t count; };
 constexpr Window VERSIONS[] = {{0x0001, 2}};
 constexpr Window STATE[] = {{Detail::STATE_FIRST, Detail::STATE_WORDS}};
-enum ConfigStep : uint8_t { DI, DO, CONTROL, BAUD, POSITION, HOME, FACTORY_MODE, FACTORY_TUNING };
 constexpr Window CONFIG[] = {
     {0x0010, 6}, {0x001A, 4}, {0x001F, 8}, {0x0028, 1},
     {Detail::MOTION_FIRST, Detail::MOTION_WORDS}, {0x0040, 11}, {0x0100, 8}, {0x0109, 17},

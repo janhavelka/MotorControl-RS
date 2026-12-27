@@ -45,7 +45,10 @@ from _bench_evidence import (
 MAX_LINE = 49152
 MAX_INPUT = 98304
 MAX_TRAFFIC_INPUT = 1048576  # Independent finite diagnostic budget per command/drain.
-COMMANDS = frozenset({"version", "config", "probe", lc57.COMMAND, "capture-read", "experiment-read", "read-exception", "status", "health", "memory", "stats", "load",
+TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state": "state",
+               "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
+READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", "read-exception", *TYPED_READS)
+COMMANDS = frozenset({"version", "config", *READ_COMMANDS, "status", "health", "memory", "stats", "load",
                       "drv", "result", "release", "cancel", "recover", "caps", "host", "useaddr", "wiring", "bench", "communication", "persistence", "motion-profile", "motion-profile-stage", "motion-profile-start-speed", "motion-profile-start-speed-relation", "home-auxiliary", "debug",
                       "home-restore", "velocity-restore", "velocity-jog", "velocity-limits", "position-limits", "tuning-candidates", "driver-experiment",
                       "home-qualification-install", "home-qualification-revoke", "velocity-qualification-install", "velocity-qualification-revoke",
@@ -54,7 +57,7 @@ COMMANDS = frozenset({"version", "config", "probe", lc57.COMMAND, "capture-read"
                       "communication-qualification-install", "communication-qualification-inspect", "communication-qualification-revoke",
                       "persistence-qualification-install", "persistence-qualification-inspect", "persistence-qualification-revoke",
                       "persistence-node",
-                      "read-identity", "read-config", "read-state", "velocity-read", "home-read", "monitor", "axis", "prepare", "enable", "motor-release", "alarm-clear", "stop", "position-clear", "position-interrupt", "move-relative", "move-absolute", "move-angle", "velocity", "driver", "io", "segment", "control", "tuning", "home", "discover", "profile-list",
+                      "monitor", "axis", "prepare", "enable", "motor-release", "alarm-clear", "stop", "position-clear", "position-interrupt", "move-relative", "move-absolute", "move-angle", "velocity", "driver", "io", "segment", "control", "tuning", "home", "discover", "profile-list",
                       "group-show", "group-status", "group-clear", "group-wiring", "group-set", "group-move", "group-stop", "group-read-state",
                       "group-axis", "group-reference", "group-plan-begin", "group-plan-add", "group-plan-show", "group-plan-clear", "group-plan-submit",
                       "arm-position", "arm-home", "arm-segment", "arm-velocity", "arm-pv", "arm-trigger", "arm-inspect", "disarm"})
@@ -82,9 +85,6 @@ MOTOR_OUTCOMES = ("none", "observed", "reply_error", "transport_error", "cancell
                   "timing_unqualified", "unconfirmed_response", "acknowledged", "observation_limit")
 HOME_TERMINAL_S = 32.0  # Firmware's largest home deadline (moveTimeoutMs) plus settlement.
 MAX_PROBES = 8
-TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state": "state",
-               "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
-READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", "read-exception", *TYPED_READS)
 HOST_FORMATS = ("8N1", "8N2", "8E1", "8O1")
 ADMISSION_FAILURES = frozenset({"busy", "recovery_required", "unavailable", "failed", "queue_full", "results_full",
     "ids_exhausted", "invalid", "already_terminal", "timing_unqualified", "unsupported", "axis_conflict",

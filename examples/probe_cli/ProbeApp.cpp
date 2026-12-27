@@ -1304,7 +1304,7 @@ Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint
     request.wire.replyLength = exceptionRead ? ESS::expectedExceptionReadLen(example) :
         MotorControlRS::ESS_RS::expectedReadRegistersLen(count);
     request.wire.responseTimeoutUs = a.serial.timing.responseTimeoutUs;
-    request.wire.replyGapUs = a.serial.timing.replyGapUs; // Only the default bench tuple has a reviewed first-reply override.
+    request.wire.replyGapUs = a.serial.timing.replyGapUs;
     request.wire.deadlineUs = sampled + REQUEST_US;
     request.expected.address = address; request.expected.function = 3; request.expected.first = first; request.expected.count = count;
     request.expected.target = address; request.expected.targetGeneration = a.bindingGeneration;

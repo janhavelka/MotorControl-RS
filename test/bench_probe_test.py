@@ -4532,11 +4532,36 @@ class Framing(unittest.TestCase):
                     with self.assertRaisesRegex(bench.BenchError, "wrong checked word"):
                         bench.lc57.check_probe(dict(result, raw_subdivision=0), 17, False)
 
-    def test_foreign_profile_is_rejected_for_both_probe_routes(self):
-        for expected, foreign in (("probe", bench.lc57.PROFILE), ("lc57-probe", "ess_rs")):
+    def test_tl57_probe_command_and_release(self):
+        def handler(request_id, command, args):
+            if command == "tl57":
+                self.assertEqual(args, ["probe", "2"])
+                accepted = reply(request_id, "tl57-probe", profile=bench.tl57.PROFILE,
+                                 result="accepted", operation_id=102, address=2)
+                terminal = dict(accepted, command_id=request_id, type="tl57_probe",
+                    host_serial=dict(known=True, baud=115200, format="8N1", generation=1),
+                    pending=False, stale=False, first=1, count=1, tx_accepted=8,
+                    reason="FRAME", timing_qualified=True, owner_outcome="success", cancellation="none",
+                    manufacturer_confirmed=False, exact_model_confirmed=False, confidence="responder_only",
+                    rx_hex="0203024EEA486B", received_length=7, raw_version=0x4EEA,
+                    outcome="responder", status="OK", detail=0, frame_error=0, execution="acknowledged")
+                del terminal["result"]
+                return encoded(accepted) + encoded(terminal)
+            if command == "release":
+                return encoded(reply(request_id, command, profile=bench.tl57.PROFILE, result="done", operation_id=102))
+            return Serial.normal(request_id, command, args)
+
+        parsed = bench.arguments(["--port", "FAKE", "--log", "unused", "--address", "2", "tl57-probe"])
+        result = self.session(handler).command(parsed.mode, address=parsed.address, timeout_s=0.1)
+        self.assertEqual(result["raw_version"], 0x4EEA)
+        self.assertEqual(self.port.writes[-2:], [b"@2 tl57 probe 2\n", b"@3 release 102\n"])
+
+    def test_foreign_profile_is_rejected_for_each_probe_route(self):
+        for expected, foreign in (("probe", bench.lc57.PROFILE), ("lc57-probe", "ess_rs"),
+                                  ("tl57-probe", bench.lc57.PROFILE)):
             with self.subTest(expected=expected):
                 def handler(request_id, command, args):
-                    if command in ("probe", "lc57"):
+                    if command in ("probe", "lc57", "tl57"):
                         return encoded(reply(request_id, expected, profile=foreign, result="accepted", operation_id=102, address=1))
                     return Serial.normal(request_id, command, args)
                 console = self.session(handler)
