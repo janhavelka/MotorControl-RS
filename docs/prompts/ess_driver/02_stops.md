@@ -64,6 +64,11 @@ if the specific missing observation can be captured with the present setup.
 Keep the 50,000 increments/s default. Record stop readiness and actual exposure
 before any separately admitted boundary case.
 
+The [02 record](../../reports/2026-12-20_ess_02.md) retains the missing
+pair-only route. [15](15_target_pair.md) owns the software and tests.
+[12](12_qualification.md) owns the gated trial below after that handoff.
+Keep 02's recorded result separate from later implementation credit.
+
 For the order-0 pair check, require a stopped drive, inhibited triggers
 and an admitted parameter-only route both ways. Pin both original words,
 write one qualified asymmetric target, read both words back, then restore
@@ -75,8 +80,9 @@ record the gap. A raw round trip alone cannot prove target interpretation.
 Exercise stale arrival, lost stop reply, stopped original, busy bus, partial
 staging and contradictory speed. A late reply cannot satisfy a new move.
 A drive that remains RUNNING cannot supply a new trusted reference.
-Inject a pair restore mismatch and lost reply offline through an admitted
-owner route. Require failed cleanup on mismatch and unknown execution
+Repeat the [existing restore controls](../../reports/2026-12-27_offline_followup.md#pair-restoration)
+for soft limits, stored PT and the five-word profile. Apply mismatch and
+lost reply cases to the active pair in 15. Require failed cleanup on mismatch and unknown execution
 without replay on lost ACK. A five-word profile restore cannot prove a
 pair-only route. Keep [missing pair checks](../../backlog.md#pair-restore)
 open if that route is unavailable. Keep D22 order-1 typed writes refused

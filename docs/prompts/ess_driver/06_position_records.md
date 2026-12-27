@@ -1,6 +1,6 @@
 # 06 Stored position records and selection
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [05](05_terminals.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [05](05_terminals.md), [13](13_position_readiness.md), [14](14_group_readiness.md), [16](16_pt_restoration.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -45,19 +45,36 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
    checks. Require `record_unreachable` where appropriate. Separate the
    observer's endpoint interpretation of `0x0050 = 1` for functions 7
    and 12 from arm admission. Keep absolute PT refused before TX or ON.
-3. Design missing P4 late selection, P6 retrigger during motion and P7
-   start-speed effect cases. Respect [selector timing](05_terminals.md),
-   firmware interlocks and an independent stop. Bound travel for every
-   reachable record, including unintended selection.
+3. Implement plans, preflight, execution for admitted controls and
+   grading for the [P4, P6 and P7 designs](../../reports/2026-12-26_ess_06.md#missing-trials).
+   Register the cases in the existing runner, CLI and evidence checks.
+   Bound every reachable record including unintended selections, stop
+   margin and cumulative travel. Require an independent stop and respect
+   [selector timing](05_terminals.md).
+   - P4 compares stable selection with the latest safe change before
+     arm. Simulate transitions that violate setup or hold.
+   - P6 compares a single start with a simulated second edge. One arm
+     admits one pulse. Keep a live retrigger refused until there is an
+     admitted procedure with independent stop ownership.
+   - P7 uses slot 1 as a read-only control. On 2–8 compare matched
+     trials with checked START words and restoration per slot. Missing
+     edges or overlapping timing bounds cannot prove a speed effect.
+4. Consume [16](16_pt_restoration.md) for all changes and serial returns.
+   Prove the original profile, table, START and I/O words remain recoverable
+   across each trial. Check the return endpoint independently. Restore
+   and verify each member before leaving it. Refresh the necessary
+   references and readiness before the next trigger. Do not apply a
+   serial positioning relation to the PT record's own START field.
 
 ## Bench procedure
 
-Use `pt-segments` P1 and P2r as controls. P11 needs drive 1 and image
-level 21 or later. P9s uses all three members. Before repeating P9s, check
-the [serial returns](../../../scripts/bench_pt.py#L978-L996) against COMMON.
-They change profiles and select the next drive before session cleanup.
-Use historical evidence until same-drive restoration and later group
-readiness are proven. P3s checks P11 or P9s in the same session.
+First verify the [return and cleanup gates](../../reports/2026-12-26_ess_06.md#return-and-cleanup-gates)
+for each case, including single-drive trials. Keep unproven paths
+plan-only. Use `pt-segments` P1 and P3 as controls. Run P2r alone to
+check refusal without any setting writes. P11 needs drive 1
+and image level 21 or later. Keep P9s on all three members excluded
+until same-drive restoration, later group readiness and its runner
+interlock are addressed and tested. P3s checks P11 or P9s in the same session.
 Compare the selected record, mode and state reread just before ON,
 observed movement, first completion, arrival and later settling. Use drive
 4 Y0 timing for P7 where the speed effect is distinguishable. Present any
@@ -77,9 +94,10 @@ the [start-speed tests](../../../test/segments_test.cpp#L117-L129) for
 
 **Acceptance.** Separate storage coverage from physical selection. Record
 start-speed and absolute-mode failures alongside successful relative cases.
-P2r earns refusal credit only. P4, P6 and P7 are absent from
-[`bench_pt.py`](../../../scripts/bench_pt.py#L71-L117). Record each design
-and its remaining constraints. Credit execution only after an admitted run.
+P2r earns refusal credit only. For each of P4, P6 and P7 require a tested
+plan, control, negative test and evidence verdict. Check an unsupported
+variant refuses without TX or ON before setup. A design alone leaves the
+implementation open. Credit live execution only after an admitted run.
 
 **Blockers.** Absolute PT after restart is deferred to 09. Maintain its
 refusal. Four inputs cannot select records 9–16 with the documented trigger.

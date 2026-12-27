@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 27 December
 
+- [ESS prompt review, cleanup reproductions and execution order](2026-12-27_ess_prompt_review.md)
 - [Audit follow-up, drive 4 recovery and L1 refusal](2026-12-27_offline_followup.md)
 - [Audit integration and independent review](2026-12-27_audit_integration.md)
 - [ESS driver 08](2026-12-27_ess_08.md)

@@ -1,6 +1,6 @@
 # 09 Communication settings, save and restart
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G1**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [18](18_persistence_evidence.md). Gate: **G1**.
 
 ## Objective and boundaries
 
@@ -26,8 +26,10 @@ with [S1/S2 and the first saves](../../reports/2026-12-04_owner_session.md),
 A controller reset does not witness a drive restart. Distinguish the old
 D1 run from the later software correction to the wiring view. The
 [host restart witness](../../../scripts/bench_persistence.py#L199-L205)
-uses a JOG marker after the session. The [in-app witness](../../backlog.md#restart-witness)
-would need that operation inside the session and remains deferred.
+uses a JOG marker after the session. Reconcile this history with the
+[in-app witness](../../backlog.md#restart-witness) and the results of
+[18](18_persistence_evidence.md). Keep the external and in-lease
+evidence separate.
 
 ## Files and interfaces
 
@@ -51,6 +53,11 @@ Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
    known endpoint, restricted recommissioning and independent confirmation.
    The core primitive and partial configuration snapshot cannot satisfy all
    prerequisites. Test application refusal until the full route is proven.
+4. Repeat the 18 simulation through both owners. Verify the marker,
+   independent drive power-cycle observation, lease, post-restart
+   comparison and exact field masks. Test a controller reset, a missing
+   witness and a marker restored without a cycle. Require no false
+   persistence credit. Keep unresolved integration explicit.
 
 ## Bench procedure
 
@@ -78,6 +85,8 @@ suites. Verify pending save quiet time in the owner.
 
 **Acceptance.** Every setting has distinct RAM, saved and active evidence
 or an explicit unknown. Baseline route and retained settings are accounted for.
+Only correlated restart evidence can support verified field claims.
+The host history, native simulations and G1 controls earn separate results.
 
 **Blockers.** Mark restart and factory cases deferred with the precise missing
 precondition. Do not promote the application route from native tests alone.

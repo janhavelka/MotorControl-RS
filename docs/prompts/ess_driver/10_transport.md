@@ -70,6 +70,14 @@ performed L4 result. L1/L3 cannot isolate RS485 on this fixture.
 
 ## Error cases and negative tests
 
+Run the [corrected transmit-only cases](../../reports/2026-12-27_audit_integration.md#what-the-evidence-supports)
+and independent [CRC controls](../../reports/2026-12-27_offline_followup.md#independent-crcs).
+Check captured cancellation, earlier expiry and equality at closure.
+Preserve the distinction between an incomplete diagnostic copy and a
+failed transaction. Test observer pressure and service gaps offline
+before any live load. Use the separate USB saturation findings from
+[17](17_endurance_cleanup.md) where applicable. Keep this stage G1.
+
 Cover delayed replies after silence, wrong source/count, five-byte exception,
 bad CRC, FIFO uncertainty, identical write echo, overrun and interrupted save.
 Require unchanged payloads, cleared counts and no automatic write replay.

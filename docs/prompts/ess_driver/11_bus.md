@@ -1,6 +1,6 @@
 # 11 Independent drives on a shared bus
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [10](10_transport.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [10](10_transport.md), [13](13_position_readiness.md), [14](14_group_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -43,11 +43,28 @@ reconciliation, `InputStartApp.h`, `group_app_test.cpp`,
 3. Review the unresolved first-byte loss and broadcast evidence offline.
    Keep the production refusal and negative tests. Do not add a broadcast
    trial command, synthetic ACK or unverified group stop.
+4. Consume the [selected-drive](13_position_readiness.md) and
+   [per-member](14_group_readiness.md) results on the tested image.
+   Replay the [one revoked member](../../reports/2026-12-27_offline_followup.md#why-l1-refused)
+   control offline. Verify one missing fact prevents the first group
+   write or pulse. Qualify the actual declaration for a positive control.
+   Test expiry, reordering and replacement between setup and start.
+   Do not infer eligibility from matching profiles or a selected-axis
+   install. Never reset a controller or leave changed words to allow reuse.
 
 ## Bench procedure
 
+Repeat the [per-member restoration controls](../../reports/2026-12-27_offline_followup.md#multiple-drives)
+on the current host. Establish evidence for every required minimum
+rpm before the affected cases. If it is absent, keep those cases
+excluded and verify refusals offline.
+
 Use `bench_multi.py --group MOTION` for G1–G4 and `--group MOTION --cases R1`
-separately. Verify the group's original profiles before R1. Its selected
+separately. G1–G4 here are wired 19 case names. The assignment gate
+is G2. Wired 19 G2 expects a no-frame refusal with member 1 already at
+its target. G3 tests interrupted motion. An unexpected refusal in a
+motion trial must prevent the next move.
+Verify the group's original profiles before R1. Its selected
 snapshot follows its own one-member group move. Check that snapshot and
 the original baseline separately. Check start-speed readiness again before
 the next group or B1.
@@ -66,7 +83,7 @@ a silent member, stale mode, partial staging, input already active, late
 state, stop during setup and one failed stop. Never infer every member
 stopped from a group response.
 
-Test [settling](../../../scripts/bench_multi.py#L575-L645) offline before
+Test [settling](../../../scripts/bench_multi.py#L615-L685) offline before
 wired 19 G3 or the [K1 soak](12_qualification.md). After a stop or completed
 plan, require two consecutive samples per member with RUNNING clear, zero speed
 and position stable within one count. Reproduce drift from 900 to 902
@@ -83,7 +100,8 @@ the failed evidence and the independent stop path. Keep K-01 unchanged.
 **Checks.** Run group, input-start, discovery and multi-drive harness tests.
 Verify independent results, restoration and no unsafe retry.
 
-**Acceptance.** Give each member an outcome and evidence interval. Prove
+**Acceptance.** Give each member an outcome, qualification source,
+evidence interval and verified final words or explicit uncertainty. Prove
 that a refused initial plan, uncertain stop or failed settling prevents
 a resume or return move. Compare sampled and camera spread separately.
 No synchronized-start claim.

@@ -5,6 +5,9 @@
 The [findings and qualification backlog](backlog.md) records the current
 bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
+Use [manifest order](prompts/ess_driver/README.md#assignments) for the
+next batch. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
+maps open software work to later hardware checks.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.
 The [drive 4 recovery](reports/2026-12-27_offline_followup.md#bench-recovery)
@@ -18,6 +21,7 @@ that the hardware permits.
 | Milestone | Deliverable |
 | --- | --- |
 | 01–03 | [Image inventory](backlog.md#coverage-by-release-image), position and stop behavior, actions and enable timing |
+| 13–18 | Offline implementation and independent review of selected and group readiness, active target pairs, PT returns, endurance cleanup and persistence evidence |
 | 04–05 | Resume homing and terminal qualification under their own gates. [L1 must pass](reports/2026-12-27_offline_followup.md#bench-regression) before S4 mode 1. |
 | 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and group readiness. [08](reports/2026-12-27_ess_08.md) remains blocked on bounded returns and independent start-speed evidence. |
 | 09–11 | [Persistence, transport](backlog.md#transport-endurance-and-platform-qualification), discovery and [multi-drive behavior](backlog.md#multi-drive-broadcast-and-input-triggered-motion) |

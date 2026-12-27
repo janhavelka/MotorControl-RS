@@ -1,6 +1,6 @@
 # 05 Terminal functions and limits
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [03](03_actions.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [03](03_actions.md), [13](13_position_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -56,6 +56,24 @@ Trace `DriverSettings.cpp`, `IoQualificationApp.h`, `SoftLimitApp.h`,
 
 ## Bench procedure
 
+Use the [27 December record](../../reports/2026-12-27_offline_followup.md#bench-regression)
+as the starting evidence. The failed S4 restore was reconciled. The
+repeat of mode 0 passed. Never repeat the original inverse. Drive 4
+still refused L1 before the move or pulse. Inspect the current state
+and test the [13](13_position_readiness.md) refusal and positive
+control offline first. A refused start earns no limit-response credit.
+
+Drive 4 L1 requires an independent minimum rpm and activation evidence
+for the actual word, drive and configuration even if a controller reset
+or flash cleared the RAM guard. Missing evidence blocks this case.
+Record the 05 outcome so unrelated work can proceed under COMMON.
+With evidence, repeat the baseline and
+three stop checks and verify the approved L1 setup, first move, X1
+pulse, stop and cleanup. Require all three L1 trials on drive 4 to
+pass before its S4 mode 1. Recheck mode 0 on a changed image before
+relying on its result. Record the
+six-count shift after enabling separately from the observed limit stop.
+
 Use `limits` controls and a fresh reference before soft limits. Compare
 toward versus away motion already in progress, then distinguish a held input
 at start. Preserve the refusal if the host prevents the experiment. Record
@@ -72,15 +90,18 @@ Do not infer standstill from OFF alone.
 ## Verify and exit
 
 **Checks.** Run I/O, terminal qualification, input-start and limit harness
-tests. Reuse the [19/20 ms trigger checks](../../../test/input_start_app_test.cpp#L604-L637)
-and [limit refusals](../../../test/input_start_app_test.cpp#L530-L534).
+tests. Reuse the [19/20 ms trigger checks](../../../test/input_start_app_test.cpp#L621-L651)
+and [limit refusals](../../../test/input_start_app_test.cpp#L534-L538).
 The enabled setting alone does not reproduce S5. Test each overtravel
 flag (motion bit 5 or 6) on a stationary, homed baseline and separately
 after arming in [the observer](../../../test/input_start_test.cpp).
 Distinguish baseline rejection from a later drive fault. Verify no start
 TX or ON on denied paths.
 
-**Acceptance.** Give each terminal interaction an effect, refusal or
+**Acceptance.** Verify that a lost binding or missing first home or
+velocity read prevents an unsafe restore. Verify the pinned sources,
+the independent readbacks and repeated standstill before reselection.
+Give each terminal interaction an effect, refusal or
 unresolved result. Report timing bounds separately from fixture margins.
 Keep L5b and S5 drive responses unobserved while the host refuses the
 start. Preserve the difference between serial readback and Y0.

@@ -68,6 +68,39 @@ class PromptsetCheck(unittest.TestCase):
     def test_repository_set_passes(self):
         self.assertEqual(checker.check(ESS), [])
 
+    def test_dependency_order_follows_the_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.build(folder)
+            sequence = folder / "SEQUENCE.json"
+            plan = json.loads(sequence.read_text(encoding="utf-8"))
+            first, second = plan["prompts"]
+            plan["prompts"].reverse()
+            sequence.write_text(json.dumps(plan), encoding="utf-8")
+            errors = checker.check(folder)
+            self.assertIn("02_second.md: depends_on must name distinct earlier prompts", errors)
+            self.assertIn("README.md: assignment order differs from SEQUENCE.json", errors)
+
+            # Give stage 01 an earlier prerequisite with a higher stable ID.
+            second["depends_on"] = []
+            first["depends_on"] = [2]
+            sequence.write_text(json.dumps(plan), encoding="utf-8")
+            for name, changes in {
+                "README.md": [("| First | None |", "| First | 02 |"), ("| Second | 01 |", "| Second | None |")],
+                "01_first.md": [("Prerequisites: none.", "Prerequisites: [02](02_second.md).")],
+                "02_second.md": [("Prerequisites: [01](01_first.md).", "Prerequisites: none.")],
+            }.items():
+                path = folder / name
+                text = path.read_text(encoding="utf-8")
+                for old, new in changes:
+                    text = text.replace(old, new)
+                if name == "README.md":
+                    lines = text.splitlines(keepends=True)
+                    lines[0], lines[1] = lines[1], lines[0]
+                    text = "".join(lines)
+                path.write_text(text, encoding="utf-8")
+            self.assertEqual(checker.check(folder), [])
+
     def test_agentcore_handoff_requires_a_reported_homing_outcome(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "docs/prompts/ess_driver"
@@ -111,11 +144,25 @@ class PromptsetCheck(unittest.TestCase):
     def test_ess_gates_and_final_prerequisites(self):
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
         stages = {p["id"]: p for p in sequence["prompts"]}
-        self.assertEqual(set(stages), set(range(1, 13)))
-        self.assertEqual(stages[1]["gate"], "G0")
-        for stage in range(2, 13):
-            self.assertEqual(stages[stage]["gate"], "G1" if stage in (9, 10) else "G2")
-        self.assertCountEqual(stages[12]["depends_on"], range(1, 12))
+        self.assertEqual(set(stages), set(range(1, 19)))
+        self.assertEqual(list(stages)[:9], [1, 2, 3, 13, 14, 15, 16, 17, 18])
+        self.assertEqual(sequence["prompts"][-1]["id"], 12)
+        for gate, ids in (("G0", [1, 13, 14, 15, 16, 17, 18]), ("G1", [9, 10]),
+                          ("G2", [2, 3, 4, 5, 6, 7, 8, 11, 12])):
+            self.assertEqual({i for i, stage in stages.items() if stage["gate"] == gate}, set(ids))
+        self.assertCountEqual(stages[12]["depends_on"], set(stages) - {12})
+
+    def test_ess_software_handoffs(self):
+        sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
+        deps = {p["id"]: set(p["depends_on"]) for p in sequence["prompts"]}
+        for stage, required in {
+            13: {1, 2}, 14: {1, 13}, 15: {1, 2}, 16: {1, 13, 14}, 17: {1, 13, 14, 16}, 18: {1},
+            5: {1, 3, 13}, 6: {1, 5, 13, 14, 16}, 7: {1, 5, 13}, 8: {1, 13},
+            9: {1, 18}, 11: {1, 10, 13, 14},
+        }.items():
+            self.assertTrue(required <= deps[stage], (stage, required - deps[stage]))
+        for stage in range(13, 19):
+            self.assertTrue(deps[stage] <= {1, 2, 3, 13, 14, 15, 16, 17, 18})
 
     def test_historical_gap_owners_and_current_links(self):
         ledger = json.loads((ROOT / "docs/reference/ess_rs_operations.json").read_text(encoding="utf-8"))
@@ -149,6 +196,9 @@ class PromptsetCheck(unittest.TestCase):
             ("02_second.md", "[01](01_first.md)", "[01](01_first.md), [01](01_first.md)"),
             ("SEQUENCE.json", '"contract": "COMMON.md"', '"contract": "old.md"'),
             ("SEQUENCE.json", '"depends_on": [1]', '"depends_on": [1, 1]'),
+            ("SEQUENCE.json", '"depends_on": [1]', '"depends_on": [2]'),
+            ("SEQUENCE.json", '"depends_on": [1]', '"depends_on": [3]'),
+            ("SEQUENCE.json", '"depends_on": [1]', '"depends_on": [true]'),
             ("SEQUENCE.json", '"depends_on": [1]', '"depends_on": null'),
         ]
         for name, old, new in changes:

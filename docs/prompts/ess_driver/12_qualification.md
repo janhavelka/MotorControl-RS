@@ -1,6 +1,6 @@
 # 12 Regression, soak and firmware handoff
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md), [03](03_actions.md), [04](04_homing.md), [05](05_terminals.md), [06](06_position_records.md), [07](07_velocity.md), [08](08_tuning.md), [09](09_persistence.md), [10](10_transport.md), [11](11_bus.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md), [03](03_actions.md), [04](04_homing.md), [05](05_terminals.md), [06](06_position_records.md), [07](07_velocity.md), [08](08_tuning.md), [09](09_persistence.md), [10](10_transport.md), [11](11_bus.md), [13](13_position_readiness.md), [14](14_group_readiness.md), [15](15_target_pair.md), [16](16_pt_restoration.md), [17](17_endurance_cleanup.md), [18](18_persistence_evidence.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -11,7 +11,8 @@ application as part of this assignment.
 
 ## Read and audit
 
-Use the stage 01 expected keys, case map, companion and matrix, reports for 02–11,
+Use the stage 01 expected keys, case map, companion and matrix, the
+reports for 02–11 and 13–18, including the archived 04 outcome,
 [verification](../../verification.md), [hardware bench](../../hardware_bench.md),
 [handoff](../../fieldcore_handoff.md) and [1.2.0 scope](../../releases/1.2.0.md).
 Recheck the FieldCore pin and calls and MachineCore's design references
@@ -42,30 +43,24 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
    [settling checks](11_bus.md). Reserve run storage, relay budget, retained
    IDs and trace headroom for restoration. Quantify observer drops and
    resource limits.
-3. Before the wired smoke or either workload, prove cleanup offline for
-   each selected mix on success, abort and target change. Pin fresh
-   before-values per drive. Restore and verify home, velocity, JOG and
-   profile words before switching drives, resetting or flashing. Check
-   every changed field by segment end. For confirmed defects add a failing
-   test and fix the existing runner. Exclude any mix that still cannot
-   meet COMMON.
+3. Use [17](17_endurance_cleanup.md) to admit only proved mixes. Rerun
+   its success, abort and target-change regressions on the frozen host
+   before smoke. The [earlier corrections](../../reports/2026-12-27_offline_followup.md#multiple-drives)
+   cover K1 serial plans and K2 position profiles. Check the additional
+   paths separately. Missing cleanup excludes the affected case. A
+   reduced mix cannot pass the full workload. If a fix changes the
+   frozen inputs, restart qualification for the affected evidence.
 
-   - K1 checks I/O and state and restores velocity and PT per case. It
-     defers `0x0021/5` restoration to session end. Verify exact profile
-     readback for every affected member before switching targets. An accepted
-     candidate write or start-speed drift can revoke the start-speed relation.
-     An unchanged candidate alone does not. Group members cannot supply a
-     replacement. Verify requalification after any revocation before reuse.
-     Exercise `run_group` with a refused first plan, missing stop evidence,
-     a failed member and a valid interrupted plan. Requesting a stop
-     cannot prove it happened. In a stop trial, require a checked stop
-     and settling on every member before the return move.
-   - K2 selection forgets saved profiles. Verify restoration of each changed
-     profile, home parameter, auxiliary word and subdivision. Home preparation
-     can set auxiliary 7. The subdivision option restores only on clean exit.
-     Check `mcu_reset` and `simple_boot` before they discard snapshots.
-     Check the [stress guide](../../bench_scenarios.md#stress-tool) and
-     verify all three drives pass the interlock before controller resets.
+   - K1 requires all affected profiles, layouts and records restored
+     on the original members before switching. Recheck the return
+     gates in 16, confirmed stops and settling on every drive. Verify
+     actual member readiness after any stage that revokes it.
+   - For `simple_boot` and `mcu_reset`, restore and verify all changes
+     before reset. Run the three-drive interlock. Discard old bindings
+     and pin fresh checked sources before any post-reset change.
+     Require no unresolved change on exit. Check home, auxiliary, subdivision
+     and USB saturation separately from the comparison mixes. See the
+     [stress guide](../../bench_scenarios.md#stress-tool).
 4. Run the [offline workload checks](../../bench_scenarios.md#wired-soak-and-stress-results).
    Verify a nonempty mix and finite positive duration before opening the
    port. Record measured workload time with a monotonic clock. Keep
@@ -75,11 +70,24 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
 
 ## Bench procedure
 
-Run baseline and quick checks first. Exercise affected families including
+Start with baseline, three stop checks and quick regression. Review [15](15_target_pair.md)
+against the [02 pair procedure](02_stops.md#bench-procedure). Only
+if both directions are admitted and all external starts inhibited,
+run its isolated order-0 change and inverse with zero starts, exact
+two-word readbacks and verified closure. Exclude the trial if the
+route or a prerequisite is missing. Keep fault injection offline.
+Do not substitute a five-word stage or claim atomicity.
+
+Exercise affected families including
 stops, partial failures and restoration through the normal API. Check the
 staged B08 where supported or name its exclusion. Run representative probe,
-read, finite move and stop paths on both frameworks. Run a short
-`bench_soak_wired.py --case-id smoke` before K1 and K2. Exclude smoke
+read, finite move and stop paths on both frameworks. Before K1 and K2
+use `bench_soak_wired.py` with `--case-id smoke --cases 1`, one
+eligible case named with `--only`, a short explicit `--duration` in
+seconds and the case's own stop bounds. Supply the verified port, new
+run directory, firmware, commit, image level and cumulative relay totals.
+The smoke label alone retains the default 3600 seconds and full mix.
+Omit `--recover`. Verify one completed case and cleanup. Exclude smoke
 and recovery cases from both workloads.
 
 For comparison with [wired 20](../../archive/prompts/ess_wired_bench/20_soak_regression_closeout.md#L184-L194)
@@ -136,7 +144,9 @@ variant, case and step, evidence
 level, date, drive, firmware, image and record. Preserve earlier results,
 refusals and indeterminate outcomes separately.
 
-**Acceptance.** Each workload must match the planned mix, duration and
+**Acceptance.** Reconcile each G0 delivery against the actual consuming
+image and retain the G3 exclusions. A software pass cannot close a
+physical check. Each workload must match the planned mix, duration and
 frozen image, with verified restoration, no anomalies and no USB stalls.
 Every supported procedure has named software and physical
 evidence or a visible qualification gap. Record unresolved causes, excluded

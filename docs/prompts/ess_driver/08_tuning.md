@@ -1,6 +1,6 @@
 # 08 Drive configuration and tuning
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -57,10 +57,18 @@ Trace `ControlSettings.cpp`, `DriverSettings.cpp`, `Tuning.cpp`,
    through its own setter. Profile restoration covers only `0x0021/5`.
    Before moving again require a fresh profile read and an independently
    qualified `RAW_WORD MIN_RPM` relation for this drive and configuration.
-   The harness passing the raw word twice proves no conversion. Selected-axis
-   qualification cannot supply the relation to a group.
+   [The corrected tools](../../reports/2026-12-27_offline_followup.md#start-speed)
+   removed guessed minima. Reuse 13's checked input and distinguish
+   synthetic tests from independent measurements. Verify requalification
+   for each selected-drive return. A selected-axis installation cannot
+   supply a relation to a group.
 
 ## Bench procedure
+
+The [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery)
+supersedes the earlier 05 hold. Keep the separate tuning exclusions.
+Prove bounded returns and abort cleanup on the original drive offline
+before live motion. Missing speed evidence excludes dependent returns.
 
 Use `control-tuning` for already admitted candidates. It has no `0x0020`
 case. Check the ordinary setter separately and retain the effect gap if
@@ -81,7 +89,12 @@ reply invalidates reuse until explicit recovery and fresh evidence.
 **Checks.** Run control, driver, tuning, console parity and tuning harness
 suites. Verify the catalogue generator if the source ledger changes.
 
-**Acceptance.** Distinguish every accepted write, restored value and observed
+**Acceptance.** Apply the [stage 08 return and tuning exclusions](../../reports/2026-12-27_ess_08.md)
+on the current image. Check the bounded return and same-drive cleanup on
+abort. Hand an independently supported relation and its activation
+conditions to 05 when available. Otherwise identify the exact missing
+measurement. Do not infer it from L1 or make 13 depend on a live run.
+Distinguish every accepted write, restored value and observed
 physical effect. For `0x0020` give evidence or a specific gap for scaling,
 activation and persistence. Matching readback establishes the stored word
 only. Unknown algorithm and collision values stay raw.

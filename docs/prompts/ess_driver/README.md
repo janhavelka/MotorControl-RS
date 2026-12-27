@@ -6,6 +6,26 @@ ESS driver and reproducible procedures for firmware authors. The deliverable
 is a supported subset with explicit limits on each tested model and revision.
 A documented refusal is a valid result for a disputed operation.
 
+## Where to start
+
+The six new implementation assignments run offline in the existing set.
+Stage IDs stay attached to their reports. **Follow manifest order** in
+the table below. The numbers in the runner's list can differ from these IDs.
+
+- For the next fresh run start at [13](13_position_readiness.md).
+  Select 13 through 18 for the offline work. Keep live qualification
+  separate. The [preparation prompt](../prepare_ess_driver.md) is for the
+  lead outside the queue when updating this plan.
+- [13](13_position_readiness.md) supplies selected-drive evidence to
+  05, 07 and 08. [14](14_group_readiness.md) handles group members.
+  [16](16_pt_restoration.md) and [17](17_endurance_cleanup.md) use those
+  interfaces before 06, 11 and 12 exercise the affected cases.
+- [15](15_target_pair.md) and [18](18_persistence_evidence.md) can
+  proceed independently of 13–14. They hand off to 12 and 09 respectively.
+  Running 18 early keeps its offline checks independent of the bench.
+- The [implementation and evidence map](../../reports/2026-12-27_ess_prompt_review.md)
+  records which changes are already in the code and which are assignments.
+
 ## AgentCore handoff
 
 1. Reconcile the [status table](#status), Git checkpoints and dated reports.
@@ -13,12 +33,23 @@ A documented refusal is a valid result for a disputed operation.
    [blocked](../../reports/2026-12-26_ess_04.md). Its archive flag in
    [SEQUENCE.json](SEQUENCE.json) skips the interrupted review and keeps
    the stage 12 prerequisite. Remove the flag before reopening 04.
-2. Keep the old scheduled runner stopped. Confirm exclusive ownership of
+2. Keep the old scheduled runner stopped. A run waiting for usage to
+   reset can retain its original selection. Confirm it has ended before
+   starting a new run. Confirm exclusive ownership of
    clean, synchronized `main` and account for any unfinished work or push.
    Inspect the last handoff, [current bench state](../../hardware_bench.md#latest-recorded-image-and-settings)
    and any open live record.
-3. For an authorized run select `docs/prompts/ess_driver` with pushes
-   enabled. Respect each stage's live prerequisites.
+3. For an authorized run load `docs/prompts/ess_driver` afresh with pushes
+   enabled. In **Choose prompts…** clear the preselected entries.
+   For the first batch choose exactly the six files from
+   `13_position_readiness.md` through `18_persistence_evidence.md`.
+   Check the filenames and count. **All remaining prompts** includes
+   live stages. Never reuse a previous selection by list position.
+4. Before a later batch check the Git review checkpoints by filename.
+   AgentCore can start at review when an implementation commit already
+   exists. The status table and actual prerequisites still govern scope.
+   Recheck assignments modified since their earlier checkpoint.
+   Respect each stage's live prerequisites.
    Keep blocked rows and their exclusions visible. See the
    [work and review instructions](COMMON.md#agentcore-work-and-review).
 
@@ -29,15 +60,21 @@ A documented refusal is a valid result for a disputed operation.
 | [01](01_coverage.md) | Reconcile the driver inventory and physical evidence | None | 01–04, 20, 21 | G0 |
 | [02](02_stops.md) | Stop failures, position evidence and interruption | 01 | 09, 16, 18, standalone 04 | G2 |
 | [03](03_actions.md) | Enable, release, brake, alarms and position clear | 01 | 06, 07, 16, 19, standalone 18 | G2 |
+| [13](13_position_readiness.md) | Position readiness and refusal diagnostics | 01, 02 | L1, V1 and position callers | G0 |
+| [14](14_group_readiness.md) | Per-drive start-speed qualification for groups | 01, 13 | G1–G4, R1, shared starts | G0 |
+| [15](15_target_pair.md) | Verify and restore the active target pair without a start | 01, 02 | Standalone 04, active target | G0 |
+| [16](16_pt_restoration.md) | Restore stored position trials on the original drive | 01, 13, 14 | PT returns and aborts | G0 |
+| [17](17_endurance_cleanup.md) | Verify cleanup for endurance workloads | 01, 13, 14, 16 | K1 and K2 | G0 |
+| [18](18_persistence_evidence.md) | Restart evidence and verified persistence fields | 01 | Wired 17 | G0 |
 | [04](04_homing.md) | Homing and reference evidence | 01, 03 | 07, 10, 12, standalone 05 | G2 |
-| [05](05_terminals.md) | Terminal functions and limits | 01, 03 | 02–07, 11 | G2 |
-| [06](06_position_records.md) | Stored position records and selection | 01, 05 | 09, 10, 13, 21 | G2 |
-| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05 | 09, 14, 18 F2, 21 | G2 |
-| [08](08_tuning.md) | Drive configuration and tuning | 01 | 10, 15, 16 | G2 |
-| [09](09_persistence.md) | Communication settings, save and restart | 01 | 17 | G1 |
+| [05](05_terminals.md) | Terminal functions and limits | 01, 03, 13 | 02–07, 11 | G2 |
+| [06](06_position_records.md) | Stored position records and selection | 01, 05, 13, 14, 16 | 09, 10, 13, 21 | G2 |
+| [07](07_velocity.md) | Velocity, JOG and stored speed records | 01, 05, 13 | 09, 14, 18 F2, 21 | G2 |
+| [08](08_tuning.md) | Drive configuration and tuning | 01, 13 | 10, 15, 16 | G2 |
+| [09](09_persistence.md) | Communication settings, save and restart | 01, 18 | 17 | G1 |
 | [10](10_transport.md) | RTU framing, failures and discovery | 01 | 17–19, standalone 09 | G1 |
-| [11](11_bus.md) | Independent drives on a shared bus | 01, 10 | 09, 19, multi-drive 03/07 | G2 |
-| [12](12_qualification.md) | Regression, soak and firmware handoff | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11 | 20, standalone 08/12/13/19 | G2 |
+| [11](11_bus.md) | Independent drives on a shared bus | 01, 10, 13, 14 | 09, 19, multi-drive 03/07 | G2 |
+| [12](12_qualification.md) | Regression, soak and firmware handoff | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14, 15, 16, 17, 18 | 20, standalone 08/12/13/19 | G2 |
 
 [SEQUENCE.json](SEQUENCE.json) records the dependency graph. G0 is offline,
 G1 excludes motion and G2 includes bounded motion. G3 cases need external
@@ -48,15 +85,24 @@ live work until resolved.
 
 ## Status
 
-These states track the new assignments. Existing evidence stays credited
-to the images on which it was obtained. Replace the last cell with a
-dated report link and remaining limits as each stage runs.
+Existing evidence stays credited to the images on which it was obtained.
+Retain previous report links and add each dated result and remaining limit.
+Revisit Blocked rows only when the recorded blocker changes. In particular,
+05 must reach a reviewed Complete or Blocked outcome before 06 or 07.
+If only the independent speed measurement is missing after local work,
+record that blocker. Continue independent cases with explicit exclusions.
 
 | Stage | State | Expected result |
 | --- | --- | --- |
 | 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. The count is for stage 01. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
+| 13 | Pending | Require independent evidence for a revoked relation. Explain move refusals before TX. |
+| 14 | Pending | Qualify each affected member on the current group binding. No evidence transfer between drives. |
+| 15 | Pending | Check the order-0 parameter-only path both ways, including lost replies. Hand the gated case to 12. |
+| 16 | Pending | Pin each original profile and table. Prove restoration before leaving the drive. |
+| 17 | Pending | Complete and test per-case cleanup, including interrupted runs. Hand eligible mixes to 12. |
+| 18 | Pending | Test restart evidence under one owner and lease. Hand supported checks and exclusions to 09. |
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Fresh baseline, stop checks and H0/H7/H8/H9 still needed for 04. H10 refused. |
 | 05 | Partial | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. L1 refused before transmission. Require independent speed evidence and successful L1 before mode 1. |
 | 06 | Blocked | [PT records reviewed 27 December](../../reports/2026-12-26_ess_06.md) · Offline checks passed. Prove same-drive return restoration, abort cleanup and group readiness before live trials. |

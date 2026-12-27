@@ -1,5 +1,9 @@
 # Driver qualification prompts
 
+Use the [standalone preparation prompt](prepare_ess_driver.md) in a
+fresh lead chat to audit or revise the queue and prepare its handoff.
+Keep that prompt out of the scheduled selection.
+
 For AgentCore, use only `docs/prompts/ess_driver`. Follow the
 [handoff](ess_driver/README.md#agentcore-handoff) and
 [execution contract](ess_driver/COMMON.md#agentcore-work-and-review).
@@ -9,7 +13,7 @@ procedures outside this queue.
 
 | Drive | Start here | Scope |
 | --- | --- | --- |
-| ESS23-RS20 | [12 assignments](ess_driver/README.md) · [execution contract](ess_driver/COMMON.md) | Verify the driver on the existing three-drive bench, close evidenced defects and document remaining limits. |
+| ESS23-RS20 | [18 assignments](ess_driver/README.md) · [execution contract](ess_driver/COMMON.md) | Start with the six pending offline assignments 13–18. Then qualify eligible cases on the existing bench. Stage 12 remains last. |
 | Lichuan LC57BK-R / RC | [Set](lichuan_lc57bk_rs485/README.md) · [12A first contact](lichuan_lc57bk_rs485/12a_first_contact.md) · [12B qualification](lichuan_lc57bk_rs485/12_qualification_and_release.md) | Software closeout recorded. Physical work awaits a matching fixture. |
 | Lichuan TLO57R / TLC57R | [Set](lichuan_tl57_rs485/README.md) · [12 qualification](lichuan_tl57_rs485/12_qualification_and_release.md) | Software closeout recorded. Physical work awaits a matching fixture. |
 

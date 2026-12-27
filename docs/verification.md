@@ -134,7 +134,10 @@ compilation and consumers but does not render API documentation.
 
 Run `python scripts/check_promptset.py` for the active ESS sequence and
 `python test/promptset_check_test.py` for validator regressions and both
-the current and archived wired sets. The tests check the stage gates,
+the current and archived wired sets. The ESS list in `SEQUENCE.json`
+determines run order. IDs remain stable across reordering. Prerequisites
+must appear earlier in the list and the assignment index must match it.
+The tests check the offline block (13–18), stage gates, handoffs,
 final prerequisites and assignments of the four ledger gaps against
 their historical owners and current stage links. For the
 [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff),

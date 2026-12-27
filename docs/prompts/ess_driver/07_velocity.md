@@ -1,6 +1,6 @@
 # 07 Velocity, JOG and stored speed records
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [05](05_terminals.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [05](05_terminals.md), [13](13_position_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -54,15 +54,32 @@ Inspect `Velocity.cpp`, `Segments.cpp`, `ParameterWriteApp.h`, `InputStartApp.h`
    Add a typed operation only for a demonstrated gap. Keep snapshots,
    peer isolation and trigger control in the owner.
 5. Serial duration starts at admission and includes setup. The caller must
-   service the stop. Extend [the late-poll test](../../../test/velocity_app_test.cpp#L616-L658)
-   for [wb18 F2](../../backlog.md#wb18-recovery) offline. For normal and direct
+   service the stop. Rerun the [F2 regression](../../reports/2026-12-27_offline_followup.md#recovery-deadline)
+   in [the velocity owner tests](../../../test/velocity_app_test.cpp). For normal and direct
    stops, make recovery ready 1 µs before, exactly at and 1 µs after its
    deadline. Supply a quiet, fully drained bus at each exact service time.
    Check [the owner's expiry comparison](../../../examples/common/RtuBusOwner.cpp#L356-L373).
    Distinguish the recovery deadline from `stopDueUs` and the overall
    operation deadline.
+6. Fix [PV6 exception cleanup](../../reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
+   before any live PV6 trial. Start with a failing offline regression.
+   Trace `pv_group_trial`, `settle_stopped`, `case_pv6` and the outer
+   `_stop_restore`. Inject a lost stop reply and one member still moving
+   or unreadable. Exercise the actual nested handlers. Preserve the
+   original failure, per-address stop attempts and verified outcomes.
+   Check for an attempted layout write when a baseline input differs.
+   Prevent automatic repeat and premature inverse. Keep independent
+   emergency stops available. Require stable standstill and same-drive
+   restoration before another trial.
 
 ## Bench procedure
+
+Retain the [selector and signed input controls](../../reports/2026-12-27_offline_followup.md#input-assignments)
+and the V1 restore evidence checks. Test the missing or incompatible
+`--v1-restore-relation` refusal offline before considering V1. Require
+independent evidence for the original word on the selected drive. Keep
+PT/PV and JOG controls independent of ordinary position calibration
+unless a separate position command actually needs that evidence.
 
 Use `velocity-jog-pv` J1/J2/J3n and PV1/PV4 as controls. Retain
 [PV3n](../../reports/2026-12-10_wired_bench_21_signed_records.md#phase-d-image-p)
@@ -80,7 +97,7 @@ Exercise sign inversion, stale arm data, ambiguous first edge, failed trigger
 after possible ON, no start, missed stop and late speed samples.
 Mixed PT/PV needs edge mode (function pp. 29, 75). The edge route requires
 a different dead-man layout. Keep PV5 refused before TX or ON in both
-modes. Reuse the [existing tests](../../../test/input_start_app_test.cpp#L1729-L1742).
+modes. Reuse the [existing tests](../../../test/input_start_app_test.cpp#L1883-L1896).
 For JOG setup and restore, check wrong binding, readback mismatch and lost
 reply. Require a fresh checked read after unknown execution before reuse.
 
@@ -89,7 +106,11 @@ reply. Require a fresh checked read after unknown execution before reuse.
 **Checks.** Run velocity, input-start, group and harness tests. Verify both
 effective ramp words, end reason and restored state.
 
-**Acceptance.** Show setup and restoration without a start. In F2 expect
+**Acceptance.** Show setup and restoration without a start. For PV6
+require tracked stop attempts per drive. On unknown execution, no
+repeat stop for the same attempt, layout inverse or reselection by
+any automatic handler. Preserve the independent stop route.
+In F2 expect
 `RECOVERED` at −1 µs and one stop write. At equality and at +1 µs expect
 `EXPIRED`, no stop TX and retained `needsStop`. Preserve the poll failure,
 stop execution and observation separately. No replay. Each transition has

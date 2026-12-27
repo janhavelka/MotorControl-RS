@@ -5,7 +5,7 @@ Apply [COMMON.md](COMMON.md). Prerequisites: none. Gate: **G0**.
 ## Objective and boundaries
 
 Build a dated inventory of ESS procedures, variants and evidence gaps for
-stages 02–12. Include terminal-only procedures, disputed choices and
+stages 02–18. Include terminal-only procedures, disputed choices and
 explicit refusals. Use the [profile contract](../../profile_contract.md#coverage-ledger)
 to separate applicable behavior from the supported subset. Preserve original
 reports, images, manifests, baselines, failed trials and archive numbering.
@@ -133,7 +133,9 @@ unmapped field, choice, route or required variant. Each open case has a
 current owner and a reproducible procedure or exclusion. Reconcile counts
 and keys against the November snapshot and the reviewed inventory.
 Stage 12 can repeat the check on its own images without inheriting
-historical credit.
+historical credit. Keep the four gap owners above. When 13–18 supply a
+new route or regression, update its corresponding variant and downstream
+case. A G0 test cannot populate a physical pass.
 
 **Blockers.** Record inaccessible logs or ambiguous evidence without guessing.
 

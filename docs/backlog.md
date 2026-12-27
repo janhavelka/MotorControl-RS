@@ -4,6 +4,13 @@
 records all seven software and test items and the three-drive regression.
 L1 still needs independent start-speed evidence.
 
+The [implementation handoff](reports/2026-12-27_ess_prompt_review.md)
+assigns the remaining gaps. Stages 13–18 are pending software work.
+The [offline cleanup cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
+expose premature PT returns and repeated stop attempts in the PT, PV6
+and USB saturation paths. Keep the affected live trials excluded until
+their owners verify the corrections.
+
 | Where to start | What remains |
 | --- | --- |
 | [Drive 4 and the bench](#drive-4-and-the-bench) | Resolve the L1 refusal before mode 1. |
@@ -15,7 +22,7 @@ L1 still needs independent start-speed evidence.
 | [Release evidence](#coverage-by-release-image) and [ZIP hashes](#release-archive-checks) | Keep image results separate. Two earlier ZIP hashes could not be reproduced. |
 | [Lichuan](#release-and-future-profiles) and [integration](#maintenance-and-fieldcore-integration) | Qualify each fixture and consumer separately. |
 
-Maintain each current finding here. The [ESS plan](prompts/ess_driver/README.md#status)
+Maintain each current finding here. The [ESS plan](prompts/ess_driver/README.md#assignments)
 sets execution order. The [reports](reports/README.md) and [archive](archive/README.md)
 retain the trial records, including failed attempts. The
 [previous checklist](https://github.com/janhavelka/MotorControl-RS/blob/1372b7f1d6654319d2588e76391b79705b19badd/docs/backlog.md)

@@ -19,7 +19,8 @@ require `CI_PENDING`. At prompt set completion, restore the normal verification
 policy and verify the final revision.
 
 Follow the [handoff](README.md#agentcore-handoff). Work only on the
-selected assignment in this [sequence](SEQUENCE.json). Check the
+selected assignment in this [sequence](SEQUENCE.json). Use the filename
+and stable manifest ID. The runner displays a separate list position. Check the
 [status table](README.md#status) and read each prerequisite's dated
 report, including archived 04 for stage 12. Require a Complete or Blocked
 outcome and carry every exclusion forward. Skip dependent cases with
@@ -52,6 +53,24 @@ checks. Link the dated report from the row. End the review with one line.
 After a blocker the lead can select a later independent assignment
 with documented exclusions. A blocked prerequisite earns no success
 credit.
+
+### Offline implementation and later qualification
+
+Stages 13–18 are G0. They require working software and negative tests
+through the ordinary interfaces. Use simulated inputs labelled as such
+and recheck earlier fixes before changing them. Do not open a port or
+run a command that defaults to live execution. A passing software stage
+does not close a physical case. Record the first consuming stage, tested
+revision, eligible cases, required evidence and remaining exclusions.
+Read the [audit follow-up](../../reports/2026-12-27_offline_followup.md)
+for the separation between restored words and renewed readiness.
+
+When a required local implementation is still missing, keep it Partial.
+Where a prompt permits a blocked route, show the refusal with a failing
+or negative case and identify the specific external fact needed. A
+missing measurement alone must not block unrelated software work.
+Keep the independent review separate from the author. Resolve disputed
+claims against source and retained evidence before assigning credit.
 
 ## Scope and evidence
 
@@ -179,7 +198,7 @@ the exact-commit CI rules in AGENTS. No tag or release by default.
 
 Write a dated report under `docs/reports/` for each assignment. Update the
 [status table](README.md#status), guides, coverage, backlog and roadmap.
-From stage 02 onward, update the [stage 01 map and companion](01_coverage.md)
+For every follow-up stage, update the [stage 01 map and companion](01_coverage.md)
 for affected variants and repeat joint validation against the expected
 keys. If those checks are still blocked, preserve individual records for
 reconciliation and withhold aggregate credit. Record new evidence

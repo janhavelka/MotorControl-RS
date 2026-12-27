@@ -89,8 +89,10 @@ def check(folder: Path) -> list[str]:
             errors.append(f"SEQUENCE.json: missing title for {entry['file']}")
             continue
         by_id[pid] = entry
-    ids = sorted(by_id)
-    if ids != list(range(1, len(ids) + 1)):
+    # Stage numbers are stable references in reports and the register ledger.
+    # AgentCore runs the manifest in list order, even across a numbering change.
+    ids = list(by_id)
+    if sorted(ids) != list(range(1, len(ids) + 1)):
         errors.append("SEQUENCE.json: ids must be 1..N without gaps")
     listed = {entry["file"] for entry in by_id.values()}
     readme = folder / "README.md"
@@ -101,7 +103,12 @@ def check(folder: Path) -> list[str]:
     labels.update(re.findall(r"^\| (\d+) \|", status, re.M))
     for label in sorted(labels - {f"{pid:02d}" for pid in ids}):
         errors.append(f"README.md: stage {label} not in SEQUENCE.json")
+    if sequence.get("set") == "ess_driver":
+        rows = re.findall(r"^\| \[(\d+)\]\(", index, re.M)
+        if rows != [f"{pid:02d}" for pid in ids]:
+            errors.append("README.md: assignment order differs from SEQUENCE.json")
     wired = sequence.get("set") == "ess_wired_bench"
+    earlier = set()
     for pid in ids:
         entry = by_id[pid]
         name = entry["file"]
@@ -117,8 +124,10 @@ def check(folder: Path) -> list[str]:
         if entry.get("gate") not in GATES:
             errors.append(f"{name}: gate must be one of {GATES}")
         deps = entry.get("depends_on")
-        if (not isinstance(deps, list) or any(type(d) is not int or d not in by_id or d >= pid for d in deps)
-                or len(set(deps)) != len(deps)):
+        valid = (isinstance(deps, list) and all(type(d) is int and d in earlier for d in deps)
+                 and len(set(deps)) == len(deps))
+        earlier.add(pid)
+        if not valid:
             errors.append(f"{name}: depends_on must name distinct earlier prompts")
             continue
         errors.extend(check_index(index, status, entry, deps, wired=wired))

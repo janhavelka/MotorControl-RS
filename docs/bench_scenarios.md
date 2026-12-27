@@ -2,6 +2,10 @@
 
 Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-settings).
 Drive 4 still needs independent start-speed evidence before positioning.
+Keep PT trials, PV6 and USB saturation offline pending the
+[cleanup regressions](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions).
+Never use deferred profile restoration or a controller reset to recover
+move eligibility.
 
 Follow the [current ESS gates](prompts/ess_driver/COMMON.md#gates-and-live-work)
 before a live run. Defer hands-on work, including cable pulls and power
@@ -362,10 +366,11 @@ restoration. Never repeat an uncertain enable or clear in cleanup.
 `--case S1`..`S9`, `R1`, `R1s`, `R2a`, `R2b`, `R2d`, `R3`, `G1`, `G2` with `--function 4|5|6`
 (the case table lists the admitted ones) and `--repetitions`. S8 adds
 `--deceleration 100|1000` and `--stimulus input|stop normal|stop fast`; S7
-`--sub a|b|c|abc`; S9 `--widths`; group runs of one controller session take
-`--leave-profile` except the last (a profile stage revokes the members'
-start-speed relation for the session, so the last group run restores the
-words; the others list them as left changed in RAM).
+`--sub a|b|c|abc`. S9 takes `--widths`. Older group runs used
+`--leave-profile` between cases. Exclude live series that depend on
+leaving changed RAM. Verify same-drive restoration and the
+[readiness of every member](prompts/ess_driver/14_group_readiness.md)
+before reuse.
 
 | Kind | Cases | Per trial |
 | --- | --- | --- |
@@ -419,10 +424,10 @@ or an undecodable TX leave a lower bound. An observed excess still
 fails. A refusal needs complete coverage to establish zero starts.
 Keep this verdict separate from acknowledgement and motion. See
 [stage 02](reports/2026-12-20_ess_02.md) for run commands and limits.
-`--repetitions` overrides the case runs (pilots). For other cases,
-`--leave-profile` keeps the `0x0021/5` words changed in RAM for a later run of
-the same controller session (a profile stage revokes group members' start-speed
-relation until the controller restarts). Pass `--evidence-mib 64`: three-member
+`--repetitions` overrides the case runs (pilots). The historical
+`--leave-profile` option defers restoration of `0x0021/5`. Keep it out
+of live runs. A profile stage can revoke start-speed readiness. Check
+it again after restoration. Pass `--evidence-mib 64`: three-member
 session views are about 5 kB each. Each armed trial or unarmed pulse starts only with 3 MiB
 and 5000 records of evidence left; long series also need `--evidence-records 200000`.
 
@@ -506,6 +511,12 @@ compares two different workloads. K1 uses `scripts/bench_soak_wired.py`.
 K2 uses the standard and extended mixes in `scripts/bench_stress.py`.
 The wired tool rejects `--case-id K2`. Older versions used that label for
 the K1 case list.
+
+The `smoke` label alone retains the default 3600 seconds and full mix.
+For an eligible smoke check specify `--case-id smoke --cases 1`, one
+case with `--only`, a short explicit `--duration` and the cumulative
+relay totals. Apply the [qualification gates](prompts/ess_driver/12_qualification.md#bench-procedure)
+and verify the actual case count and cleanup.
 
 Both runners require a finite positive `--duration` in seconds. Without
 `--cases`, at least one case and the requested active time must complete.
