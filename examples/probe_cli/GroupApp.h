@@ -670,7 +670,7 @@ Probe::Action startGroupRead(App& a, uint32_t commandId, Probe::GroupReply& repl
     const auto ready = groupAdmissionReady(a);
     if (ready != Probe::Action::OK) return ready;
     auto& op = a.group.read;
-    if (groupSequencing(a) || a.group.set.result.pending) return Probe::Action::BUSY;
+    if (groupSequencing(a) || a.targetPair.view.pending) return Probe::Action::BUSY;
     if (op.result.operationId && !op.delivered) return Probe::Action::RESULTS_FULL;
     for (uint8_t i = 0; i < a.group.count; ++i) {
         const auto& member = a.group.members[i];

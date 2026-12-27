@@ -148,6 +148,11 @@ uint32_t verified(uint32_t source=0) {
     const auto id=submit(request(source));
     const auto before=inverse?words({3,4}):words({1,2});
     const auto after=inverse?words({1,2}):words({3,4});
+    if(app->group.declared && memberCurrent(*app,app->group.members[0])) {
+        uint32_t other=999;
+        const auto status=submitGroupStateRead(other);
+        assert(!status && status.detail==static_cast<int32_t>(Probe::Action::BUSY) && other==999);
+    }
     respond(before);
     pinned();
     assert(!releaseOperation(id) && !releaseTargetPair(id));
@@ -191,6 +196,11 @@ void cycle() {
     revokePositionStartSpeedRelation(*app,1);
     auto& member=app->group.members[0];
     app->group.count=1; app->group.declared=true; member.address=1;
+    member.axis=app->axis;
+    member.identity=app->identity;
+    member.configuration=app->configuration;
+    member.profile=app->motionProfile;
+    assert(memberCurrent(*app,member));
     member.storedKnown=member.profile.view.ok=true;
     member.startSpeedRelation.relation.qualifiedUs=hardware.time;
     app->records[0].address=1; app->records[0].storedPosition.qualified=true;
@@ -398,6 +408,31 @@ void faultCase(bool inverse,Fault fault) {
     }
 }
 void drift() {
+    for(bool inverse:{false,true}) for(uint16_t model:{0x4EEA,0x1111}) {
+        fresh();
+        const auto source=inverse?verified():0;
+        if(inverse) candidateReadiness();
+        uint32_t other=0;
+        assert(probe(app,123,1,other)==Probe::Action::OK);
+        reply(findRecord(*app,other)->requestId,words({model}));
+        for(unsigned i=0;i<2000 && app->modelOperationId!=other;++i) step();
+        assert(app->modelOperationId==other && app->model==model);
+        if(model==0x4EEA) { verified(source); continue; }
+        refused(request(source));
+        if(inverse) pinned();
+    }
+    fresh();
+    const auto changed=verified();
+    candidateReadiness();
+    unchangedNeighbours(7,8);
+    pinned();
+    refused(request(changed));
+    const auto settle=submit(request(changed,Kind::SETTLE));
+    wait(settle); // No new FC03 reply. Preserve the checked profile observation.
+    const auto missing=result(settle);
+    assert(!missing.priorKnown && missing.state==State::UNRESOLVED && missing.sourceId==changed);
+    assert(missing.original[0]==1 && missing.original[1]==2 && missing.last[0]==7 && missing.last[1]==8);
+    assert(releaseTargetPair(settle));
     for(bool memberOnly:{false,true}) {
         fresh();
         Probe::MotionProfileView profile;

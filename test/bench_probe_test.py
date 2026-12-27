@@ -8054,6 +8054,36 @@ def check_target_pair_fixtures(executables):
             replay(list(records), states, scenario == "unchanged")
         assert frontends[0] == frontends[1], "Arduino/IDF target pair evidence differs"
         if scenario == "settle":
+            # A new host has no local submission handle. Identical inspections
+            # are valid, stale or changed results cannot clear uncertainty.
+            update, inverse, settled = records[2], records[6], records[10]
+            changed = dict(settled, operation_id=inverse["operation_id"])
+            pending = dict(settled, pending=True, result="pending", finished_us=0,
+                           pair_state="unresolved", execution="not_transmitted", error="write")
+            for stale in (update, changed, pending):
+                replies = [update, inverse, inverse, stale]
+                def inspect(i, command, args):
+                    if command == "version":
+                        return Serial.normal(i, command, args)
+                    return encoded(dict(replies.pop(0), id=i))
+                clock = Clock()
+                console = bench.Console(Serial(inspect), clock=clock, sleeper=clock.sleep)
+                console.identify()
+                for row in replies[:3]:
+                    console.command("result", operation_id=row["operation_id"])
+                try:
+                    console.command("result", operation_id=stale["operation_id"])
+                except bench.BenchError:
+                    assert console.target_pair_pin["state"] == "unresolved"
+                else:
+                    raise AssertionError("target pair accepted a stale or changed result")
+            profile = motion_profile_reply(1)
+            profile["delivered_us"] = inverse["finished_us"] + 1
+            handle = bench.Command(console, 1, "motion-profile", 0, 1, 1, None, 0)
+            handle.host_args = ("inspect",)
+            console._check_motion_profile(handle, profile)
+            assert console.target_pair_pin["last"] == (0, 5000)
+            assert console.target_pair_pin["state"] == "unresolved"
             # Reacquired generations after recovery permit an observation only.
             recovered = copy.deepcopy(records)
             for record in recovered[9:11]:

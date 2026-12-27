@@ -14,6 +14,7 @@ begin/wait permit bounded interleaving and caller-controlled result retention.
 from __future__ import annotations
 
 import argparse
+import copy
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -1586,6 +1587,7 @@ class Console:
         self.communication_candidate = None
         self.motion_profile = None
         self.target_pair_pin = None  # The source survives release of the terminal result.
+        self.target_pair_terminal = None
         self.group_plan = None
         self.group_addresses = None
         self.group_context = None
@@ -3483,6 +3485,14 @@ class Console:
         """Check the position-parameter snapshot and its explicit checked restoration."""
         action = motion_profile_arguments(handle.host_args)
         self.motion_profile = self.checked_motion_profile(action, item, self.motion_profile)
+        pair = self.target_pair_pin
+        terminal = self.target_pair_terminal
+        if (pair and item.get("session_ok") and item["address"] == terminal["address"]
+                and item["serial_generation"] == terminal["serial_generation"]
+                and item["delivered_us"] > terminal["finished_us"]):
+            pair["last"] = tuple(item["current"][4:])
+            if item["current"][4:] != terminal["candidate"]:
+                pair["state"] = "unresolved"
 
     @staticmethod
     def checked_motion_profile(action: str, item: dict, old: dict | None = None) -> dict | None:
@@ -3732,6 +3742,15 @@ class Console:
         if original is not None:
             supplied = target_pair_arguments(original.host_args)
             require(all(item[key] == value for key, value in supplied.items()), "request differs from admission")
+        # The owner retains one pair result. An inspection without a local
+        # command handle must not roll back or rewrite its settlement either.
+        terminal = {k: v for k, v in item.items() if k not in ("type", "id", "command")}
+        previous = self.target_pair_terminal
+        if previous is not None:
+            require(item["operation_id"] >= previous["operation_id"], "stale result")
+            if item["operation_id"] == previous["operation_id"]:
+                require(terminal == previous, "retained result changed")
+                return
         evidence = self._profile_frames(item, pending, require, integer, first=0x24, prior_count=2, count=2)
         prior, _ = evidence["prior_evidence"]
         write, _ = evidence["write_evidence"]
@@ -3760,7 +3779,7 @@ class Console:
         if update:
             require(candidate == words(item["requested"]), "candidate differs from request")
             require(item["last_known"] == item["prior_known"], "update lacks a checked observation")
-            require(old is None or pin == old["pin"], "update replaced outstanding source")
+            require(old is None, "update replaced outstanding source")
             if source:
                 require(source == item["operation_id"] and item["prior_known"] and saved == item["before"] == words(item["expected"]),
                         "wrong original or source")
@@ -3772,7 +3791,7 @@ class Console:
             require(item["last_known"] and (old is None or pin == old["pin"]), "retained pin changed")
             # A read-only settlement can observe a new generation after transport recovery.
             if old and kind == "restore":
-                require(binding == old["binding"] and (old["state"] == "restore_due" or old["id"] == item["operation_id"]),
+                require(binding == old["binding"] and old["state"] == "restore_due",
                         "inverse used stale binding or unresolved source")
             if old and not item["prior_known"]:
                 require(tuple(item["last"]) == old["last"], "lost last observation")
@@ -3788,7 +3807,9 @@ class Console:
         if readback["delivered_us"]:
             require(self._profile_frame_ok(item, write), "readback lacks checked FC10 acknowledgement")
         if pending:
-            require(not item["unchanged"] and state != "restored", "pending operation claims completion")
+            require(not item["unchanged"] and state != "restored" and not readback["delivered_us"]
+                    and error in ("none", "binding_changed", "deadline", "prerequisites_expired"),
+                    "pending operation claims completion")
             return
         if item["unchanged"]:
             require(update and item["ok"] and source and matched and expected == desired and execution == "not_transmitted"
@@ -3816,10 +3837,11 @@ class Console:
                 require(item["readback_known"] and item["readback"] != desired, "false readback mismatch")
         if state in ("restore_due", "unresolved"):
             require(source, "missing source")
-            self.target_pair_pin = dict(pin=pin, state=state, id=item["operation_id"], last=tuple(item["last"]),
+            self.target_pair_pin = dict(pin=pin, state=state, last=tuple(item["last"]),
                                         binding=old["binding"] if old else binding)
         elif state == "restored":
             self.target_pair_pin = None
+        self.target_pair_terminal = copy.deepcopy(terminal)
 
     def _check_profile_stage(self, item: dict, original: Command | None, *, pending: bool = False) -> None:
         """Validate candidate results from their copied prior/write/readback frames."""

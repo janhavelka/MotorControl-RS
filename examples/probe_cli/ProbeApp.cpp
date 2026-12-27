@@ -3353,6 +3353,11 @@ uint32_t changedDriverWindow(const ESS::DriverObservation& previous, uint16_t fi
     }
     return changed;
 }
+void invalidateSelectedIdentity(App& a, const App::Record& record, uint64_t now) {
+    a.identity.operationId = 0;
+    a.positionStartSpeedRelation = PositionStartSpeedRelation();
+    invalidateDriverAssumptions(a, record.address, 0, now, &record);
+}
 // A checked window can disprove the other binding even if a later read fails.
 void reconcileReadBindings(App& a, const App::Record& record, uint64_t now) {
     const auto& read = record.read;
@@ -3367,11 +3372,8 @@ void reconcileReadBindings(App& a, const App::Record& record, uint64_t now) {
     };
     if (Probe::sameTarget(read.target, a.axis.target)) {
         if (identity) {
-            if (a.selectedIdentity.length && differs(a.selectedIdentity)) {
-                if (Probe::sameTarget(a.identity.target, read.target)) a.identity.operationId = 0;
-                a.positionStartSpeedRelation = PositionStartSpeedRelation();
-                invalidateDriverAssumptions(a, record.address, 0, now, &record);
-            }
+            if (a.selectedIdentity.length && differs(a.selectedIdentity))
+                invalidateSelectedIdentity(a, record, now);
             a.selectedIdentity = observed;
         } else if (!identity && record.groupChild && a.configuration.operationId &&
                    read.operationId > a.configuration.operationId && differs(a.configuration.provenance[step])) {
@@ -5188,6 +5190,11 @@ void absorbTypedRead(App& a, App::Record& record) {
 // Absorbs the first current probe completion into the cached probe and model facts.
 void absorbProbe(App& a, App::Record& record, const Probe::ResultView& view) {
     record.observed = true;
+    // A one-word probe can contradict the selected identity, never renew it.
+    if (view.probe.outcome == Rtu::Outcome::SUCCESS && record.address == a.axis.target.address &&
+        a.identity.operationId && record.operationId > a.identity.operationId &&
+        Probe::sameTarget(a.identity.target, a.axis.target) && view.probe.rawModel != a.identity.rawModel)
+        invalidateSelectedIdentity(a, record, nowUs());
     if (view.probe.transport.txAccepted && record.operationId > a.cacheOperationId) {
         a.cacheOperationId = record.operationId; a.known = true; a.address = record.address;
         a.codecChecked = view.probe.codecChecked; a.codec = view.probe.codec; a.frameError = view.probe.frameError;

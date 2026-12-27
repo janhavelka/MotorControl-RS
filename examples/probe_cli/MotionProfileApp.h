@@ -202,6 +202,13 @@ void serviceMotionProfile(App& a, App::MotionProfileState& session, uint64_t now
     }
     // Selected, settings and member reads publish only to their own session.
     // Revoke contradicted facts before recording this checked observation.
+    auto& pin = a.pairPin;
+    if (pin.state != Probe::TargetPairState::NONE && pin.target.address == view.address) {
+        // A profile read can contradict an inverse, never settle it.
+        std::memcpy(pin.last, words + 4, sizeof(pin.last));
+        if (std::memcmp(pin.last, pin.candidate, sizeof(pin.last)))
+            pin.state = Probe::TargetPairState::UNRESOLVED;
+    }
     if (contradictsStartSpeed(a, view.address, words[0])) contradictPositionStartSpeed(a, view.address);
     else if (storedMoveDiffers(a, view.address, words + 1)) storedWordsChanged(a, view.address);
     session.startSpeedSuperseded = false;
