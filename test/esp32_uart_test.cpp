@@ -236,6 +236,41 @@ void testPendingCapacity() {
     assert(read(port, hardware.time, byte, through) == Rtu::ReadState::ERROR);
     assert(uart.captureFaults() == 1);
 }
+void testFirstRxErrorEvidence() {
+    resetHardware();
+    Esp32S3Uart uart;
+    assert(uart.begin(PINS));
+    Rtu::Port port = uart.port();
+    hardware.rx.push_back(0x01);
+    sample(uart, 1200);
+    hardware.rx.push_back(0xe5);
+    fakeUart.int_raw.val = (1U << 2) | (1U << 3);
+    sample(uart, 1300);
+    auto error = uart.stats().firstRxError;
+    assert(error.bits == 0x0c && error.atUs == 1300 && error.gapUs == 100);
+    assert(error.fifoBytes == 1 && error.pendingBytes == 1 && error.discardedByte == 0xe5);
+    assert(!error.transmitting && hardware.rx.empty());
+    Rtu::RxByte byte;
+    byte.value = 0xff;
+    uint64_t through = 0;
+    assert(read(port, 1300, byte, through) == Rtu::ReadState::ERROR && byte.value == 0xff);
+    assert(uart.clear());
+    assert(uart.stats().firstRxError.atUs == 1300);
+    uart.resetStats();
+    assert(!uart.stats().firstRxError.bits);
+
+    assert(port.setTransmit(port.context, true));
+    hardware.rx.push_back(0x12);
+    hardware.rx.push_back(0x34);
+    fakeUart.int_raw.val = 1U << 4;
+    sample(uart, 1400);
+    error = uart.stats().firstRxError;
+    assert(error.bits == 0x10 && error.transmitting && error.fifoBytes == 2 && !error.pendingBytes);
+    assert(hardware.rx.size() == 2); // The diagnostic never drains an uncertain FIFO batch.
+    fakeUart.int_raw.val |= 1U << 7;
+    sample(uart, 1500);
+    assert(uart.stats().firstRxError.bits == 0x10 && uart.stats().firstRxError.atUs == 1400);
+}
 void testCaptureTimerLifecycle() {
     resetHardware();
     unsigned startupCalls = 0;
@@ -838,7 +873,7 @@ int main() {
     testInitialization(); testPhysicalTx(); testReceiveCapture();
     testPinValidation(); testAlternatePinsAndPolarity();
     testIdleSnapshotRace(); testSlowSnapshotFails();
-    testCaptureFaultsAndRecovery(); testPendingCapacity();
+    testCaptureFaultsAndRecovery(); testPendingCapacity(); testFirstRxErrorEvidence();
     testCaptureTimerLifecycle(); testCaptureTimerStopsOnlyWhenIdle();
     testTimerStarvationStillSettlesPhysicalTx();
     testTimerIdleStarvationIsSticky(); testPollIdleHasNoTimerGapRestriction();

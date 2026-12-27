@@ -343,6 +343,11 @@ struct Snapshot {
     Rtu::Stats stats;
     uint64_t maxPollGapUs = 0;
     uint32_t captureFaults = 0, rxErrors = 0;
+    uint64_t rxErrorAtUs = 0;
+    uint32_t rxErrorBits = 0, rxErrorGapUs = 0;
+    unsigned rxErrorFifoBytes = 0, rxErrorPendingBytes = 0;
+    uint8_t rxErrorDiscardedByte = 0;
+    bool rxErrorTransmitting = false;
     bool memoryValid = false;
     uint32_t internalFree = 0, internalMin = 0, internalLargest = 0;
     uint32_t psramFree = 0, psramMin = 0, psramLargest = 0, stackFreeBytes = 0;

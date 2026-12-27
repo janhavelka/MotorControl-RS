@@ -1264,6 +1264,13 @@ void snapshot(void* context, Probe::Snapshot& s) {
     s.sampleGapLimitUs = capture.timer ? capture.sampleGapLimitUs : 0;
     s.sampleGapExceeded = capture.sampleGapExceeded;
     s.cacheInterrupted = capture.cacheInterrupted;
+    s.rxErrorAtUs = capture.firstRxError.atUs;
+    s.rxErrorBits = capture.firstRxError.bits;
+    s.rxErrorGapUs = capture.firstRxError.gapUs;
+    s.rxErrorFifoBytes = capture.firstRxError.fifoBytes;
+    s.rxErrorPendingBytes = capture.firstRxError.pendingBytes;
+    s.rxErrorDiscardedByte = capture.firstRxError.discardedByte;
+    s.rxErrorTransmitting = capture.firstRxError.transmitting;
     s.memoryValid = true;
     RuntimeWitness::mark(RuntimeWitness::HEAP_STATS);
     s.internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

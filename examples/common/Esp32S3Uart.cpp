@@ -263,6 +263,7 @@ uint64_t Esp32S3Uart::captureSample(bool timerCallback) noexcept {
     uint8_t value = 0;
     const uint64_t before = now();
     if (timerCallback) ++timerCallbacks_;
+    // ESP32-S3 UART_INT_RAW: parity, frame, RX FIFO overflow and break.
     const uint32_t errors = hw->int_raw.val & ((1U << 2) | (1U << 3) | (1U << 4) | (1U << 7));
     const bool idleRxBefore = hw->fsm_status.st_urx_out == 0 && hw->status.rxd;
     const unsigned available = uart_ll_get_rxfifo_len(hw);
@@ -275,7 +276,18 @@ uint64_t Esp32S3Uart::captureSample(bool timerCallback) noexcept {
     const uint64_t gap = before - sampled_;
     maxPollGap_ = maximum(maxPollGap_, bounded(gap));
     sampled_ = before;
-    if (errors) fault(true);
+    if (errors) {
+        if (!firstRxError_.bits) {
+            firstRxError_.atUs = before;
+            firstRxError_.bits = errors;
+            firstRxError_.gapUs = bounded(gap);
+            firstRxError_.fifoBytes = available;
+            firstRxError_.pendingBytes = count_;
+            firstRxError_.discardedByte = value;
+            firstRxError_.transmitting = transmitting_;
+        }
+        fault(true);
+    }
     if (timerRunning_ && gap >= charMin_) {
         // A masked interrupt or cache-off interval is outside the operating
         // envelope even if the FIFO happens to be empty when capture resumes.
@@ -444,6 +456,7 @@ bool Esp32S3Uart::clear() noexcept {
 void Esp32S3Uart::resetStats() noexcept {
     Guard guard;
     captureFaults_ = rxErrors_ = maxPollGap_ = maxRxWidth_ = 0;
+    firstRxError_ = {};
     samples_ = timerCallbacks_ = busyUs_ = 0;
     highWater_ = count_;
 }
@@ -455,6 +468,7 @@ Esp32S3Uart::CaptureStats Esp32S3Uart::stats() const noexcept {
     s.txWidthUs = txWidth_; s.maxRxWidthUs = maxRxWidth_; s.highWater = highWater_;
     s.ready = ready_ && !configurationBlocked_; s.failed = failed_ || configurationBlocked_; s.timer = timerRunning_;
     s.actualBaud = actualBaud_;
+    s.firstRxError = firstRxError_;
     s.sampleGapLimitUs = charMin_; s.sampleGapExceeded = sampleGapExceeded_;
     s.cacheInterrupted = cacheInterrupted_;
     return s;

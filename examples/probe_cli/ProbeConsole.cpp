@@ -3891,14 +3891,26 @@ void Console::snapshotRoute(uint32_t id, char** tokens, std::size_t first, const
             static_cast<unsigned long>(id), communication, probeAddress, modelAddress, age, static_cast<unsigned long>(data.staleAfterMs), alarms, motionFresh ? "observed" : "unknown", data.probeKnown && data.probeOk ? "responder_only" : "unknown");
         break;
     }
-    case Command::STATS:
+    case Command::STATS: {
+        char rxError[192] = "null";
+        if (data.rxErrorBits) {
+            char discarded[5] = "null";
+            if (data.rxErrorFifoBytes == 1)
+                std::snprintf(discarded, sizeof(discarded), "%u", static_cast<unsigned>(data.rxErrorDiscardedByte));
+            std::snprintf(rxError, sizeof(rxError),
+                "{\"at_us\":%llu,\"bits\":%lu,\"gap_us\":%lu,\"fifo_bytes\":%u,\"pending_bytes\":%u,\"discarded_byte\":%s,\"transmitting\":%s}",
+                static_cast<unsigned long long>(data.rxErrorAtUs), static_cast<unsigned long>(data.rxErrorBits),
+                static_cast<unsigned long>(data.rxErrorGapUs), data.rxErrorFifoBytes, data.rxErrorPendingBytes,
+                discarded, boolean(data.rxErrorTransmitting));
+        }
         std::snprintf(output_, sizeof(output_),
-            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"stats\",\"ok\":true,\"started\":%lu,\"frames\":%lu,\"failed\":%lu,\"timeouts\":%lu,\"cancelled\":%lu,\"rx_bytes\":%lu,\"discarded\":%lu,\"echo_bytes\":%lu,\"trace_overwritten\":%lu,\"max_poll_gap_us\":%llu,\"capture_faults\":%lu,\"rx_errors\":%lu,\"sample_gap_exceeded\":%s,\"cache_interrupted\":%s}",
+            "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"stats\",\"ok\":true,\"started\":%lu,\"frames\":%lu,\"failed\":%lu,\"timeouts\":%lu,\"cancelled\":%lu,\"rx_bytes\":%lu,\"discarded\":%lu,\"echo_bytes\":%lu,\"trace_overwritten\":%lu,\"max_poll_gap_us\":%llu,\"capture_faults\":%lu,\"rx_errors\":%lu,\"sample_gap_exceeded\":%s,\"cache_interrupted\":%s,\"first_rx_error\":%s}",
             static_cast<unsigned long>(id), static_cast<unsigned long>(data.stats.started), static_cast<unsigned long>(data.stats.frames),
             static_cast<unsigned long>(data.stats.failed), static_cast<unsigned long>(data.stats.timeouts), static_cast<unsigned long>(data.stats.cancelled),
             static_cast<unsigned long>(data.stats.rxBytes), static_cast<unsigned long>(data.stats.discarded), static_cast<unsigned long>(data.stats.echoBytes), static_cast<unsigned long>(data.stats.traceOverwritten),
-            static_cast<unsigned long long>(data.maxPollGapUs), static_cast<unsigned long>(data.captureFaults), static_cast<unsigned long>(data.rxErrors), boolean(data.sampleGapExceeded), boolean(data.cacheInterrupted));
+            static_cast<unsigned long long>(data.maxPollGapUs), static_cast<unsigned long>(data.captureFaults), static_cast<unsigned long>(data.rxErrors), boolean(data.sampleGapExceeded), boolean(data.cacheInterrupted), rxError);
         break;
+    }
     case Command::MEMORY:
         std::snprintf(output_, sizeof(output_),
             "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"memory\",\"ok\":true,\"valid\":%s,\"internal_free\":%lu,\"internal_min\":%lu,\"internal_largest\":%lu,\"psram_free\":%lu,\"psram_min\":%lu,\"psram_largest\":%lu,\"stack_free_bytes\":%lu}",

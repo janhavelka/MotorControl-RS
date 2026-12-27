@@ -461,7 +461,14 @@ void testHelpConfigMemoryAndStats() {
     fake.contains("\"internal_largest\":32000"); fake.contains("\"psram_largest\":6000000");
     fake.data.stats.started = 100; fake.data.maxPollGapUs = 999; fake.data.captureFaults = 2;
     send(console, "stats\n"); fake.contains("\"started\":100"); fake.contains("\"max_poll_gap_us\":999");
-    fake.contains("\"capture_faults\":2"); fake.untouched();
+    fake.contains("\"capture_faults\":2"); fake.contains("\"first_rx_error\":null"); fake.untouched();
+    fake.data.rxErrorBits = 0x0c; fake.data.rxErrorAtUs = 1300; fake.data.rxErrorGapUs = 100;
+    fake.data.rxErrorFifoBytes = 1; fake.data.rxErrorPendingBytes = 1;
+    fake.data.rxErrorDiscardedByte = 0xe5;
+    send(console, "stats\n");
+    fake.contains("\"first_rx_error\":{\"at_us\":1300,\"bits\":12,\"gap_us\":100,\"fifo_bytes\":1,\"pending_bytes\":1,\"discarded_byte\":229,\"transmitting\":false}");
+    fake.data.rxErrorBits = 0x10; fake.data.rxErrorFifoBytes = 2; fake.data.rxErrorTransmitting = true;
+    send(console, "stats\n"); fake.contains("\"discarded_byte\":null,\"transmitting\":true");
     send(console, "stats reset\n"); assert(fake.resets == 1 && fake.recoveries == 0 && fake.probes == 0);
     fake.contains("\"result\":\"done\"");
     fake.recoverAction = Probe::Action::BUSY;
@@ -515,6 +522,8 @@ void testMaximumOutputAndRawBounds() {
     fake.data.stats.timeouts = fake.data.stats.cancelled = fake.data.stats.rxBytes = max;
     fake.data.stats.discarded = fake.data.stats.echoBytes = fake.data.stats.traceOverwritten = max;
     fake.data.captureFaults = fake.data.rxErrors = max;
+    fake.data.rxErrorAtUs = max64; fake.data.rxErrorBits = 0x9c; fake.data.rxErrorGapUs = max;
+    fake.data.rxErrorFifoBytes = 128; fake.data.rxErrorPendingBytes = 64;
     send(console, "@4294967295 status\n@4294967295 stats\n");
     Probe::ProbeResult result;
     result.transport.reason = Rtu::Reason::FRAME; result.codecChecked = true;

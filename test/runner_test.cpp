@@ -847,8 +847,12 @@ void testAdmissionAndFaults() {
     }
 }
 
-void testRepeatedTransactions() {
+void testRepeatedTransactions(bool observe) {
     Rig rig(makeTiming(), 64, 8);
+    MotorControlRS::TrafficRecord copies[2];
+    MotorControlRS::TrafficCapture observer(copies, 2);
+    observer.setEnabled(observe);
+    assert(rig.runner.setTrafficCapture(&observer));
     const unsigned transactions = 1000;
     const uint64_t origin = static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()) - 2000;
     uint32_t received = 0;
@@ -926,6 +930,12 @@ void testRepeatedTransactions() {
         assert(rig.fake.writes == iteration + 1); // Idle polling never repeats the request.
     }
     assert(rig.runner.stats().timeouts == 0 && rig.runner.stats().cancelled == 0);
+    assert(observer.dropped() == 0);
+    if (observe) {
+        assert(observer.size() == 2 && observer.overwritten() >= transactions);
+    } else {
+        assert(observer.size() == 0 && observer.overwritten() == 0);
+    }
 }
 
 void testTimingIntervals() {
@@ -1524,7 +1534,8 @@ int main() {
     testBusyWireAdmission();
     testRejectedByteEvidence();
     testAdmissionAndFaults();
-    testRepeatedTransactions();
+    testRepeatedTransactions(false);
+    testRepeatedTransactions(true);
     testTimingIntervals();
     testPendingCapture();
     testReplyGapPolicy();

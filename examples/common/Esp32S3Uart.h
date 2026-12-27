@@ -57,12 +57,20 @@ public:
     /** Owner only. Bound FIFO enqueue in this service pass. Zero clears the bound. */
     void setWriteDeadline(uint64_t deadlineUs) noexcept { writeDeadlineUs_ = deadlineUs; }
     bool clear() noexcept; ///< Explicit idle-only host RX/error reset; never transmits.
+    struct RxErrorSample {
+        uint64_t atUs = 0;
+        uint32_t bits = 0, gapUs = 0;
+        unsigned fifoBytes = 0, pendingBytes = 0;
+        uint8_t discardedByte = 0; ///< Available only when fifoBytes is one.
+        bool transmitting = false; ///< Local DE state at the sample.
+    };
     struct CaptureStats {
         uint64_t samples = 0, timerCallbacks = 0, busyUs = 0, txEndUs = 0;
         uint32_t maxGapUs = 0, faults = 0, rxErrors = 0;
         uint32_t txWidthUs = 0, maxRxWidthUs = 0, highWater = 0;
         uint32_t sampleGapLimitUs = 0; ///< Timer gaps must be strictly below this limit.
         uint32_t actualBaud = 0; ///< SDK readback of the programmed divider.
+        RxErrorSample firstRxError; ///< First raw error sample since statistics reset.
         bool ready = false, failed = false, timer = false;
         bool sampleGapExceeded = false; ///< Sticky cause; statistics reset preserves it.
         bool cacheInterrupted = false; ///< Sticky cache-off callback skip; never establishes valid capture.
@@ -104,6 +112,7 @@ private:
     uint32_t charMin_ = 0, charMax_ = 0, stopGuard_ = 0;
     uint32_t txWidth_ = 0, maxRxWidth_ = 0, maxPollGap_ = 0;
     uint32_t captureFaults_ = 0, rxErrors_ = 0;
+    RxErrorSample firstRxError_;
     bool ready_ = false, failed_ = false, transmitting_ = false;
     bool txPending_ = false, txIdle_ = true, rxIdle_ = false;
     bool timerEnabled_ = false, timerRunning_ = false;

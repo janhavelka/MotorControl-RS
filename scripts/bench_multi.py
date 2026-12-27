@@ -9,8 +9,8 @@ console session, ordinary console routes only (``bench_probe.Console``):
   reply per request; the runner's received bytes grow by exactly the expected
   reply lengths and nothing is discarded (no foreign bytes).
 - D2 ``discover addresses 1 8 past-silent identity requests 32``: responders
-  1, 2, 4 with identity, silent 3 and 5-8, one settle per silence except the
-  last, no late byte; the scan ends in INTERLOCK with the boundary required;
+  1, 2, 4 with identity, silent 3 and 5-8, five settles with no late bytes;
+  the scan ends in INTERLOCK with the boundary required;
   ordinary traffic and ``discover restore`` are refused until the operator's
   ``recover``; then restore and finish.
 - D3 the same scan without ``past-silent``: today's interlock at address 3.
@@ -121,16 +121,31 @@ def d1_verdict(delta: dict, replies: list) -> tuple[str, str]:
 def scan_summary(scan: dict) -> dict:
     return {"phase": scan["phase"], "outcome": scan["outcome"], "requests": scan["requests"],
             "findings": [{"address": f["target"][1], "outcome": f["outcome"], "raw_model": f["raw_model"],
-                          "identity_known": f["identity_known"], "identity": f["identity"]} for f in scan["findings"]],
+                          "identity_known": f["identity_known"], "identity_ambiguous": f["identity_ambiguous"],
+                          "identity": f["identity"]} for f in scan["findings"]],
             "silent": scan.get("silent"), "settles": scan.get("settles"), "settle": scan.get("settle"),
             "late_bytes": scan.get("late_bytes"), "boundary_required": scan.get("boundary_required"),
             "boundary_crossed": scan.get("boundary_crossed"), "restored": scan["restored"]}
 
 
-def d2_problems(ended: dict, refusals: dict, restored: dict) -> list:
+def identity_problems(findings: list, responders: tuple) -> list:
     problems = []
-    found = [(f["address"], f["outcome"], f["identity_known"], f["identity"][2]) for f in ended["findings"]]
-    if found != [(a, 1, True, a) for a in DRIVES]:
+    for finding in findings:
+        address = finding["address"]
+        if address not in responders or finding["outcome"] != 1:
+            continue
+        if finding["identity_known"] is not True:
+            problems.append("address %d identity missing" % address)
+        elif (finding["identity_ambiguous"] is not False or finding["identity"][0] != finding["raw_model"]
+              or finding["identity"][2] != address):
+            problems.append("address %d identity contradicts probe or target" % address)
+    return problems
+
+
+def d2_problems(ended: dict, refusals: dict, restored: dict) -> list:
+    problems = identity_problems(ended["findings"], DRIVES)
+    found = [(f["address"], f["outcome"]) for f in ended["findings"]]
+    if found != [(a, 1) for a in DRIVES]:
         problems.append("findings %s" % found)
     if ended["silent"] != EXPECTED_SILENT:
         problems.append("silent %s" % ended["silent"])
@@ -152,7 +167,7 @@ def d2_problems(ended: dict, refusals: dict, restored: dict) -> list:
 
 
 def d3_problems(ended: dict, refusals: dict, restored: dict) -> list:
-    problems = []
+    problems = identity_problems(ended["findings"], (1, 2))
     found = [(f["address"], f["outcome"]) for f in ended["findings"]]
     if found != [(1, 1), (2, 1), (3, 5)]:
         problems.append("findings %s" % found)
@@ -344,6 +359,8 @@ def session(folder, live, work, *, debug=None):
     def run(console, record):
         live.console = console
         work(console)
+        if live.args.group in ("D2", "D3"):
+            record["scan"] = live.detail[live.args.group]["scan_restored"]
         record["workload_verified"] = True
 
     return run_recorded(port=live.args.port, scenario="multi-drive", inputs={"group": live.args.group}, run=run,
@@ -426,6 +443,10 @@ def boundary(live, scan_tokens, cid):
               "probe_after": after_probe.get("outcome"), "scan_end": ended, "scan_restored": restored}
     live.detail[cid] = detail
     problems = (d2_problems if cid == "D2" else d3_problems)(detail["ended"], refusals, detail["restored"])
+    if not recovered.get("ok") or recovered.get("outcome") != "recovered":
+        problems.append("recover %s" % (recovered.get("outcome") or recovered.get("result")))
+    if not restore.get("ok"):
+        problems.append("restore %s" % restore.get("result"))
     if not finished.get("ok") or after_probe.get("outcome") != "success":
         problems.append("finish %s, probe after %s" % (finished.get("result"), after_probe.get("outcome")))
     live.run.verdict(cid, "drive-reported", "PASS" if not problems else "FAIL",

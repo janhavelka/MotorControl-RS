@@ -20,7 +20,7 @@ def group_stop():
 
 def finding(address, outcome=1, known=True):
     return {"address": address, "outcome": outcome, "raw_model": 20202, "identity_known": known,
-            "identity": [20202, 41, address, address] if known else [0, 0, 0, 0]}
+            "identity_ambiguous": False, "identity": [20202, 41, address, address] if known else [0, 0, 0, 0]}
 
 
 def ended(**changes):
@@ -33,6 +33,67 @@ def ended(**changes):
 
 RESTORED = dict(ended(), phase=5, boundary_crossed=True, restored=True)
 REFUSED = {"probe": "busy", "frames": 0, "restore": "recovery_required"}
+
+
+class DiscoveryBoundaryTests(unittest.TestCase):
+    def run_boundary(self, case, address=None, change=None):
+        if case == "D2":
+            end = ended()
+            tokens = multi.PAST_SILENT
+        else:
+            end = ended(outcome=6, requests=5, silent=[], settles=0, settle="none", boundary_required=False,
+                        findings=[finding(1), finding(2), finding(3, outcome=5, known=False)])
+            tokens = multi.SCAN
+        for item in end["findings"]:
+            item["target"] = [0, item.pop("address")]
+            if item["target"][1] == address:
+                item.update(change)
+        restored = dict(end, phase=5, boundary_crossed=case == "D2", restored=True)
+        replies = {"probe": [{"result": "busy"}, {"outcome": "success"}] if case == "D2" else [{"outcome": "success"}],
+                   "discover": [{"result": "recovery_required"}, {"ok": True, "result": "accepted"},
+                                {"ok": True, "result": "accepted"}],
+                   "recover": [{"ok": True, "outcome": "recovered"}]}
+        live = mock.Mock(detail={})
+        live.stats.return_value = {"started": 21}
+        live.inspect.side_effect = [end, restored]
+        live.checked.return_value = {"result": "accepted"}
+        live.call.side_effect = lambda name, **_: replies[name].pop(0)
+        multi.boundary(live, tokens, case)
+        live.checked.assert_called_once_with("discover", host_args=tokens)
+        self.assertEqual(live.inspect.call_count, 2)
+        self.assertTrue(all(not pending for pending in replies.values()))
+        detail = live.detail[case]
+        self.assertEqual(detail["recover"]["outcome"], "recovered")
+        self.assertEqual(detail["restore"], "accepted")
+        self.assertEqual(detail["finish"], "accepted")
+        self.assertEqual(detail["probe_after"], "success")
+        self.assertEqual(detail["ended"]["settles"], 5 if case == "D2" else 0)
+        self.assertEqual(detail["ended"]["silent"], multi.EXPECTED_SILENT if case == "D2" else [])
+        if case == "D3":
+            self.assertEqual([(f["address"], f["outcome"]) for f in detail["ended"]["findings"]][-1], (3, 5))
+        grade = live.run.verdict.call_args.args
+        self.assertEqual(grade[:3], (case, "drive-reported", "FAIL" if change else "PASS"))
+        for saved in (detail["ended"], detail["restored"]):
+            for item, original in zip(saved["findings"], end["findings"], strict=True):
+                self.assertEqual(item["identity_ambiguous"], original["identity_ambiguous"])
+                self.assertEqual(item["identity_known"], original["identity_known"])
+                self.assertEqual(item["identity"], original["identity"])
+
+    def test_clean_controls(self):
+        for case in ("D2", "D3"):
+            with self.subTest(case=case):
+                self.run_boundary(case)
+
+    def test_all_expected_responders_require_consistent_identity(self):
+        for case, addresses in (("D2", multi.DRIVES), ("D3", (1, 2))):
+            for address in addresses:
+                for change in (
+                    {"identity": [0x1234, 41, address, address], "identity_ambiguous": True},
+                    {"identity": [0x4EEA, 41, 8, address], "identity_ambiguous": True},
+                    {"identity_known": False, "identity": [0, 0, 0, 0]},
+                ):
+                    with self.subTest(case=case, address=address, change=change):
+                        self.run_boundary(case, address, change)
 
 
 class MultiTests(unittest.TestCase):
