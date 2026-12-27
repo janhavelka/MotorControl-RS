@@ -22,7 +22,7 @@ with mock.patch.dict(sys.modules, {"serial": serial, "serial.tools": serial.tool
     spec.loader.exec_module(bench)
 
 
-from stress_cleanup import StressCleanupTests, addressed, checked_read
+from stress_cleanup import StressCleanupTests, addressed, checked_read, timed_profile
 from stress_home import HomeTests
 
 
@@ -204,6 +204,7 @@ class ScriptedConsole:
         self.profile = {}
         self.inverse = {}
         self.binding = 9
+        self.profile_generation = 3
         self.next_id = 1
         self.selected, self.boards, self.fixture, self.legacy = 1, {}, "absent", False
 
@@ -220,12 +221,15 @@ class ScriptedConsole:
         if command == "drv":
             return dict(capacity(), _id=ident)
         if command == "motion-profile inspect":
-            return profile_view(saved=self.saved, _id=ident) | self.profile
+            return dict(timed_profile(ident, self.profile_generation), saved=self.saved, _id=ident,
+                        binding_generation=self.binding, start_speed_relation_required=False,
+                        start_speed_relation_valid=False, relation_qualified_us=0) | self.profile
         if command == "motion-profile read":
             self.saved = True
             return dict(ok=True, pending=True, _id=ident)
         if command == "motion-profile restore":
-            self.profile = motion_profile_reply(ident, restored=True) | self.inverse
+            self.profile_generation += 1
+            self.profile = timed_profile(ident, self.profile_generation, restored=True) | self.inverse
             return dict(ok=True, pending=True, _id=ident)
         if command == "motion-profile forget":
             self.saved = False
@@ -480,6 +484,14 @@ class MultiDriveTests(unittest.TestCase):
                 run.finish_profile()
             self.assertNotIn("motion-profile restore", run.console.sent)
 
+    def test_stale_baseline_cannot_clear_a_pending_profile(self):
+        run = self.profile_case()
+        run.console.profile = dict(closure_earliest_us=1, closure_latest_us=2, delivered_us=3)
+        with self.assertRaises(bench.Anomaly):
+            run.finish_profile()
+        self.assertTrue(run.profile_due)
+        self.assertNotIn("motion-profile restore", run.console.sent)
+
     def test_inverse_needs_checked_config_and_state_for_its_drive(self):
         for kind in ("config", "state"):
             for mismatch in ("target", "address", "operation_id", "command_id", "rx"):
@@ -682,10 +694,14 @@ class UsbModeTests(unittest.TestCase):
         def read_terminal(self, command, ident):
             if self.phase == "move" and command == "read state":
                 self.after_samples += 1
-            running = self.fault == "unexpected" or (self.fault == "running" and self.phase == "move")
+            if self.fault == "unexpected_timeout" and self.sent.count("read state") == 2:
+                raise bench.Unresponsive(command)
+            running = (self.fault in ("unexpected", "unexpected_timeout", "unexpected_alarm") or
+                       (self.fault == "running" and self.phase == "move"))
             current = self.after_samples if self.fault == "drift" else 0
             item = checked_read(ident, command.split()[1], 1, position=current,
-                                motion=bench.RUNNING if running else 0)
+                                motion=bench.RUNNING if running else 0,
+                                alarm=int(self.fault == "unexpected_alarm"))
             item["host_serial"]["generation"] = 1
             return item
 
@@ -772,6 +788,8 @@ class UsbModeTests(unittest.TestCase):
                 else:
                     self.replies[ident] = dict(id=ident, command="stop", ok=True,
                                               address=1, result="accepted", operation_id=ident + 100)
+                    if self.fault == "old_stop":
+                        item["operation_id"] = self.replies[ident]["operation_id"] = 1
             return len(data)
 
     def saturation(self, fault=None, counters=(0, 0, 0, 0)):
@@ -883,7 +901,8 @@ class UsbModeTests(unittest.TestCase):
             self.assertEqual(c.sent.count("stop fast 1"), 1)
 
     def test_unverified_stop_blocks_replay_and_inverse(self):
-        for fault in ("lost", "running", "reply", "missing", "stale", "binding", "serial", "before", "after", "short"):
+        for fault in ("lost", "running", "reply", "missing", "stale", "old_stop", "binding", "serial",
+                      "before", "after", "short"):
             with self.subTest(fault=fault):
                 c, data = self.saturation(fault)
                 self.assertNotEqual(data["final"], 0)
@@ -906,15 +925,17 @@ class UsbModeTests(unittest.TestCase):
                     self.assertEqual(move["stop_terminal"]["command_id"], move["stop_id"])
 
     def test_safety_stop_remains_available_before_embedded_stop(self):
-        for fault in ("admission", "interrupt", "unexpected"):
+        for fault in ("admission", "interrupt", "unexpected", "unexpected_timeout", "unexpected_alarm"):
             with self.subTest(fault=fault):
                 c, data = self.saturation(fault)
                 self.assertNotEqual(data["final"], 0)
                 self.assertEqual(c.sent.count("stop fast 1"), 1)
-                self.assertEqual(c.drives.count("start"), int(fault != "unexpected"))
+                unexpected = fault.startswith("unexpected")
+                self.assertEqual(c.drives.count("start"), int(not unexpected))
                 self.assertEqual(c.drives.count("stop"), 1)
                 self.assertTrue(data["stops"]["1"]["confirmed"])
-                if fault == "unexpected":
+                if unexpected:
+                    self.assertEqual(c.sent[:c.sent.index("stop fast 1")].count("read state"), 1)
                     self.assertTrue(data["cleanup_errors"])
                     self.assertFalse(data["safety_confirmed"])
                 else:

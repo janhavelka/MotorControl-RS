@@ -164,12 +164,7 @@ def _restore(live, address, pin, route, row, binding):
         reply = motion.restore_profile(live.console, timeout_s=live.timeout,
                                        on_command=lambda _, args, r: row.update(inverse=r))
         after = _check_profile(live, address, pin, reply, original)
-        ack = bytes.fromhex(reply.get("write_reply_hex", ""))
-        if (reply.get("phase") != 3 or reply.get("write_tx_complete") is not True
-                or reply.get("write_closure_qualified") is not True or reply.get("write_tx_accepted") != 19
-                or len(ack) != 8 or ack[:6] != bytes((address, 16, 0, 0x21, 0, 5)) or probe.wire_crc(ack)
-                or any(reply.get("write_" + k) != binding[k] for k in
-                       ("binding_generation", "configuration_generation", "serial_generation"))
+        if (not motion.profile_inverse_confirmed(reply, address, binding)
                 or after["configuration_generation"] != binding["configuration_generation"] + 1):
             raise probe.BenchError("missing PT profile restoration acknowledgement or binding")
         profile, _, row["final"] = position.checked_profile(live, address, input_functions=route["inputs"])

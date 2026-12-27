@@ -13,25 +13,28 @@ DRIVES = starts.DRIVES
 OWNER = starts.OWNER
 
 
-def standstill(live):
+def standstill(live, *, after=0, serial=None):
     """Two immediate zero-speed samples at the same raw position on every drive."""
     samples = live.detail["standstill"] = {}
     wiring = live.checked("wiring")
+    binding = {"binding": wiring["generation"]}
+    if serial:
+        binding["serial"] = serial
     for address in DRIVES:
         rows = samples[address] = []
 
         def capture(row):
+            nonlocal after
             sample = starts.stops.sample(row)
-            serial = (row.get("host_serial") or {}).get("generation")
-            operation = row.get("operation_id")
-            previous = rows[-1] if rows else {}
-            rows.append(dict(sample or {}, operation_id=operation, serial=serial, binding=row.get("generation")))
-            if (not operation or operation <= previous.get("operation_id", 0) or not serial
-                    or serial != previous.get("serial", serial) or row.get("generation") != wiring["generation"]
+            rows.append(dict(sample or {}, operation_id=row.get("operation_id"), binding=row.get("generation"),
+                             serial=(row.get("host_serial") or {}).get("generation")))
+            operation = settings.checked_id(binding, address, row, selected=False)
+            if (operation <= after
                     or not sample or sample.get("address") != address or row.get("target") != address
                     or not probe.drive_reported_stopped(row) or not records._blocks(row)[0].get("enabled")
                     or records._blocks(row)[0].get("released") is not False):
                 raise probe.BenchError("drive %d not enabled and stationary" % address)
+            after = operation
 
         probe.observe_stopped(live.console, address=address, timeout_s=live.timeout,
                               stable=True, attempts=2, on_sample=capture)
@@ -55,15 +58,21 @@ def check_layout(live, case, address, dest):
             raise probe.BenchError("drive %d %s differs from baseline" % (address, key))
 
 
-def current_group_stop(live, reply, policy):
+def current_group(live, reply):
     # A failed readiness refresh invalidates motion admission. The last declaration
     # still identifies which binding the independent cleanup stop must cover.
     receipts = (live.detail.get("group_declarations") or [{}])[-1]
-    return (stops.stop_confirmed(reply, DRIVES) and reply.get("stop_policy") == policy
-            and all(m["operation_id"] > reply["operation_id"] for m in reply["members"])
-            and set(receipts) == set(DRIVES)
+    serial = (reply.get("host_serial") or {}).get("generation")
+    return (serial and set(receipts) == set(DRIVES)
+            and all(serial == r["serial_generation"] for r in receipts.values())
             and all(reply.get(key) and reply[key] == receipt[key] for receipt in receipts.values()
                     for key in ("declaration", "binding_generation")))
+
+
+def current_group_stop(live, reply, policy, after):
+    return (stops.stop_confirmed(reply, DRIVES) and reply.get("stop_policy") == policy
+            and reply["operation_id"] > after and current_group(live, reply)
+            and all(m["operation_id"] > reply["operation_id"] for m in reply["members"]))
 
 
 def stop_results(trial, grouped):
@@ -203,8 +212,10 @@ class StartCase:
                     or member.get("expected_endpoint") != (0 if relative else target)
                     or member.get("expected_displacement") != (target if relative else 0)):
                 raise probe.BenchError("armed words differ from request on %d" % address)
+            # Group staging shares the session ID. A selected stage immediately precedes it.
+            stage_id = session if self.state["group"] else session - 1
             if (member.get("stage_execution") != "acknowledged" or not member.get("staged")
-                    or not member.get("stage_operation_id") or not position._words(words)
+                    or not stage_id or member.get("stage_operation_id") != stage_id or not position._words(words)
                     or member.get("position_mode") != self.state["mode"][address]):
                 raise probe.BenchError("unverified arm stage on %d" % address)
             pin["staged"] = words
@@ -217,7 +228,7 @@ class StartCase:
         """Short travel is inconclusive. The arm observer must name each actual unicast."""
         reply = trial["stop_terminal"]
         self.case["arms"][-1]["results"] = trial["session"]["members"]
-        if not current_group_stop(self.live, reply, trial["policy"]) or not stop_results(trial, True):
+        if not current_group_stop(self.live, reply, trial["policy"], trial["session_id"]) or not stop_results(trial, True):
             self.live.stop_unconfirmed = True
             raise probe.BenchError("group terminal differs from the armed members' stop IDs")
 
@@ -229,9 +240,11 @@ class StartCase:
             if live.stop_unconfirmed:
                 raise probe.BenchError("prior stop unconfirmed, no replay")
             return trial["stop"]
+        interrupt = self.case.get("interrupt") or {}
+        after = self.case["arms"][-1]["id"] if self.case["arms"] else interrupt.get("original_id", 0)
         if self.state["group"] and live.group:
             reply = group.fast_stop(live)
-            if not current_group_stop(live, reply, "fast"):
+            if not current_group_stop(live, reply, "fast", after):
                 live.stop_unconfirmed = True
                 raise probe.BenchError("unconfirmed group cleanup stop")
             return reply
@@ -239,7 +252,7 @@ class StartCase:
         live.stop_unconfirmed = True
         reply = trial["stop"] = live.call("stop", stop_policy="fast", address=OWNER)
         if (not stops.stop_confirmed(reply, [OWNER]) or reply.get("stop_policy") != "fast"
-                or reply.get("generation") != self.case["binding"] or reply.get("target") != OWNER):
+                or reply.get("target") != OWNER or settings.checked_id(self.case, OWNER, reply) <= after):
             raise probe.BenchError("unconfirmed drive 4 stop")
         live.stop_unconfirmed = False
         return reply
@@ -257,10 +270,7 @@ class StartCase:
             result = motion.restore_profile(live.console, timeout_s=live.timeout,
                                             on_command=lambda _, args, r: pin.update(inverse=r))
             after = position._binding(OWNER, result)
-            if (result.get("phase") != 3 or result.get("write_tx_complete") is not True
-                    or result.get("write_closure_qualified") is not True or result.get("write_tx_accepted") != 19
-                    or any(result.get("write_" + key) != binding[key] for key in
-                           ("binding_generation", "configuration_generation", "serial_generation"))
+            if (not motion.profile_inverse_confirmed(result, OWNER, binding)
                     or after != dict(binding, configuration_generation=binding["configuration_generation"] + 1)):
                 raise probe.BenchError("unconfirmed drive 4 inverse")
             final, check, pin["final"] = position.checked_profile(live, OWNER, input_functions=inputs)
@@ -279,11 +289,13 @@ class StartCase:
             if case.get("idle_before_setup") and not case.get("started"):
                 live.detail["cleanup_started"] = True
                 return
+            after = 0
             if case.get("arms") or case.get("pending") in ("arm-position", "arm-trigger") or case.get("interrupt"):
-                self.stop()
+                stop = self.stop()
+                after = max(row["operation_id"] for row in stop.get("members", [stop]))
             if live.pending_write or case.get("pending") or live.stop_unconfirmed or not case.get("started"):
                 raise probe.BenchError("unresolved start or setting, no replay or selection")
-            standstill(live)
+            standstill(live, after=after, serial=case["serial"])
             if live.group:
                 live.checked("group-clear")
                 live.group = False

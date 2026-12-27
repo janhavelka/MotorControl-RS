@@ -16,6 +16,18 @@ def frame(raw):
     return (raw + bench.probe.wire_crc(raw).to_bytes(2, "little")).hex()
 
 
+def timed_profile(ident, generation, restored=False):
+    """Keep simulated reads and writes in order across profile inverses."""
+    view = motion_profile_reply(ident, restored=restored)
+    view["configuration_generation"] = generation
+    if restored:
+        view["write_configuration_generation"] = generation - 1
+    for key in view:
+        if key.endswith("_us") and view[key]:
+            view[key] += 10000 * ident
+    return view
+
+
 def checked_read(ident, kind, address, *, subdivision=1000, functions=(1, 2, 3, 0),
                  motion=1, alarm=0, position=0, speed=0):
     """Build matching typed results, including the addressed FC03 bytes."""
@@ -94,7 +106,10 @@ class WorkloadConsole:
                         bench_output_map="applied", bench_outputs=bench.records.expected_bench_outputs())
         if command == "motion-profile inspect":
             return dict(motion_profile_reply(ident), saved=self.saved, _id=ident)
-        if words[0] in ("read", "subdivision", "stop"):
+        if words[0] == "subdivision":
+            # The child setting gets the next operation ID before the independent config read.
+            return dict(reply, result="accepted", operation_id=ident + 99, command=command)
+        if words[0] in ("read", "stop"):
             return dict(reply, result="accepted", operation_id=ident + 100, command=command)
         return reply
 
@@ -115,7 +130,7 @@ class WorkloadConsole:
         if words[0] == "subdivision":
             self.subdivision = int(words[1])
             item = dict(ok=True, type="subdivision", command="subdivision", id=ident, command_id=ident,
-                        operation_id=ident + 100, driver_operation_id=ident + 200, pending=False,
+                        operation_id=reply["operation_id"], driver_operation_id=ident + 100, pending=False,
                         status="OK", uncertain=False, requested=self.subdivision, readback=self.subdivision)
             return self.subdivision_fault(item) if self.subdivision_fault else item
         raise AssertionError(command)
@@ -147,6 +162,7 @@ class ComparisonConsole(WorkloadConsole):
         self.home = {a: [0, 33, 60, 30, 100, 0, 0] for a in bench.DRIVES}
         self.results = {}
         self.restored = self.revoked = False
+        self.profile_generation = 3
         self.lost = None
         self.ramps = {}
 
@@ -159,7 +175,7 @@ class ComparisonConsole(WorkloadConsole):
 
     def profile_view(self, ident):
         a = self.selected
-        view = motion_profile_reply(ident, restored=self.restored)
+        view = timed_profile(ident, self.profile_generation, self.restored)
         view.update(address=a, serial_generation=3, current=self.profile[a], saved=self.saved,
                     start_speed_relation_required=self.revoked == a, start_speed_relation_valid=False,
                     relation_qualified_us=0, binding_generation=9)
@@ -185,6 +201,7 @@ class ComparisonConsole(WorkloadConsole):
             self.saved = words[1] != "forget"
             self.restored = words[1] == "restore"
             if self.restored:
+                self.profile_generation += 1
                 self.profile[a] = self.original[:]
             return dict(reply, saved=self.saved, pending=self.saved)
         if words[:2] == ["move", "relative"]:
@@ -430,7 +447,7 @@ class StressCleanupTests(unittest.TestCase):
         self.assertFalse(data["safety_confirmed"])
 
     def test_subdivision_checks_setup_and_each_readback(self):
-        for fault in ("inputs", "ceiling", "serial", "stale", "readback", "inverse"):
+        for fault in ("inputs", "ceiling", "serial", "stale", "stale_driver", "readback", "inverse"):
             with self.subTest(fault=fault):
                 console = self.console = ComparisonConsole()
                 send, terminal, simple = console.send, console.terminal, console.simple
@@ -454,6 +471,8 @@ class StressCleanupTests(unittest.TestCase):
 
                 def settings(command, wait):
                     result = simple(command, wait)
+                    if fault == "stale_driver" and command.startswith("subdivision "):
+                        result["driver_operation_id"] = 1
                     if fault == "ceiling" and command == "settings" and console.subdivision == 1600:
                         result["maximum_position_rpm"] += 1
                     return result
@@ -496,6 +515,67 @@ class StressCleanupTests(unittest.TestCase):
         self.assertTrue(data["profile_due"])
         self.assertNotIn("motion-profile restore", console.sent)
         self.assertNotIn("simulated reset", console.sent)
+
+    def test_motion_needs_fresh_state_and_stop_receipts(self):
+        for fault in ("binding", "serial", "no_serial", "stale_state", "move_format", "stale_stop"):
+            with self.subTest(fault=fault):
+                console = self.console = ComparisonConsole()
+                terminal = console.terminal
+
+                def corrupt(reply, wait):
+                    item = terminal(reply, wait)
+                    if reply["command"] == "read state" and "read config" in console.sent and not console.saved:
+                        if fault == "binding":
+                            item["generation"] += 1
+                        elif fault == "serial":
+                            item["host_serial"]["generation"] += 1
+                        elif fault == "no_serial":
+                            del item["host_serial"]
+                        elif fault == "stale_state":
+                            item["operation_id"] = reply["operation_id"] = 1
+                    if reply["command"] == "stop" and fault == "stale_stop":
+                        item["operation_id"] = reply["operation_id"] = console.move_id + 100
+                    if reply["command"] == "move-relative" and fault == "move_format":
+                        item["host_serial"]["format"] = "8E1"
+                    return item
+
+                console.terminal = corrupt
+                data = self.invoke("--only", "stop_moving", "--cases", "1")
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(data["completed"], 0)
+                self.assertEqual(hasattr(console, "move_id"), fault in ("move_format", "stale_stop"))
+                self.assertNotIn("motion-profile restore", console.sent)
+                self.assertEqual(sum(cmd.startswith("stop ") for cmd in console.sent), 1)
+
+    def test_inverse_needs_fresh_readback_and_standstill(self):
+        for fault in ("stale_write", "stale_read", "wrong_generation", "running", "drift"):
+            with self.subTest(fault=fault):
+                console = self.console = ComparisonConsole()
+                profile = console.profile_view
+
+                def inspect(ident):
+                    view = profile(ident)
+                    if view["restored"]:
+                        if fault == "stale_write":
+                            view.update(write_closure_earliest_us=1, write_closure_latest_us=2, write_delivered_us=3)
+                        elif fault == "wrong_generation":
+                            view["write_configuration_generation"] += 1
+                        elif fault == "running":
+                            console.motion[1] = bench.RUNNING
+                        elif fault == "drift":
+                            console.position[1] += 5
+                    elif fault == "stale_read" and "motion-profile restore" in console.sent:
+                        view.update(closure_earliest_us=1, closure_latest_us=2, delivered_us=3)
+                    return view
+
+                console.profile_view = inspect
+                data = self.invoke("--only", "plain", "--cases", "1")
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(data["completed"], 0)
+                self.assertTrue(data["profile_due"])
+                self.assertFalse(data["latest_profile_checks"]["1"]["verified"])
+                self.assertEqual(console.sent.count("motion-profile restore"), 1)
+                self.assertNotIn("motion-profile forget", console.sent)
 
     def test_reset_cannot_erase_revocation_on_any_participant(self):
         for name, revoked in (("simple_boot", 1), ("mcu_reset", 4)):

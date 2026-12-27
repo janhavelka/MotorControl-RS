@@ -17,7 +17,7 @@ def _accepted(run, reply, command, kind):
     if (reply.get("ok") is not True or reply.get("result") != "accepted" or
             reply.get("command") != command or reply.get("id") != reply.get("_id") or
             not probe.Console._operation_id(reply.get("_id")) or
-            not probe.Console._operation_id(reply.get("operation_id")) or reply.get("address") != run.address):
+            not run.new_operation(reply) or reply.get("address") != run.address):
         raise run.home_error(kind, reply)
 
 
@@ -74,10 +74,9 @@ def pin_selected(run):
 
 
 def _verify(run, pin, words, auxiliary):
-    previous = pin.get("last_read", pin)["operation_id"]
     actual = _read(run, pin)
     pin["last_read"] = actual
-    if actual["operation_id"] <= previous or actual["words"] != words or actual["auxiliary"] != auxiliary:
+    if actual["words"] != words or actual["auxiliary"] != auxiliary:
         raise run.home_error("HOME_CHANGED", actual)
     return actual["operation_id"]
 
@@ -188,6 +187,8 @@ def _restore_words(run, pin):
     _ready(run, pin)
     token = str(pin["operation_id"])
     view = _dispatch(run, pin, "home restore " + token)
+    if not run.new_operation(view):
+        raise run.home_error("HOME_RESTORE", view)
     deadline = time.monotonic() + 5.0
     while True:
         handle = SimpleNamespace(command="home-restore", host_args=(token,))

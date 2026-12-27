@@ -1780,13 +1780,23 @@ def settle_interrupt(live, plan, trial, handles=()):
         if (trial.get("interrupt_pending") or original.get("operation_id") != trial.get("original_id")
                 or not original.get("operation_id")
                 or original.get("setup_execution") != "acknowledged" or original.get("execution") != "acknowledged"
-                or interrupt_execution(trial) == "unknown"):
+                or not original.get("staging_applied") or interrupt_execution(trial) == "unknown"):
             raise probe.BenchError("unconfirmed interrupt execution")
         pin = live.detail["profiles"][OWNER]
-        if (original.get("address") != OWNER or original.get("generation") != pin["selected_binding"]
-                or not original.get("staging_applied") or len(original.get("staging_words") or []) != 5):
-            raise probe.BenchError("wrong interrupt binding or staged words")
-        pin["staged"] = [pin["words"][0], *original["staging_words"]]
+        target = trial.get("target", trial["steps"])
+        words = [*pin["words"][1:3], FINITE_RPM, target >> 16 & 65535, target & 65535]
+        terminals = [original]
+        if trial.get("interrupt_accepted"):
+            if not original["operation_id"] < trial["interrupt"]["operation_id"] < stop["operation_id"]:
+                raise probe.BenchError("stale interrupt or stop terminal")
+            terminals.append(trial["interrupt"])
+        for result in terminals:
+            if (result.get("address") != OWNER or result.get("target") != OWNER
+                    or result.get("generation") != pin["selected_binding"]
+                    or (result.get("host_serial") or {}).get("generation") != pin["serial"]
+                    or result.get("staging_words") != words):
+                raise probe.BenchError("different drive, binding or words during interrupt")
+        pin["staged"] = [pin["words"][0], *words]
         guard.case["pending"] = None
         live.snapshots["interrupt"]["pending"] = False
     else:
@@ -1877,10 +1887,11 @@ def run_retrigger(live, trial, read_before, handles):
     trial["original"] = {k: v for k, v in live.console.wait(handle, release=False).items()
                          if k in ("ok", "state", "outcome", "status", "detail", "completion", "execution", "relation",
                                   "uncertain", "polls", "setup_execution", "staging_words", "staging_applied",
-                                  "address", "generation", "trigger_evidence", "operation_id")}
+                                  "target", "address", "generation", "host_serial", "trigger_evidence", "operation_id")}
     trial["interrupt"] = {k: v for k, v in (live.console.wait(interrupt, release=False) if interrupt.accepted
                                             else trial.get("interrupt_refusal") or {}).items()
                           if k in ("ok", "result", "state", "outcome", "status", "detail", "completion", "execution",
+                                   "target", "address", "generation", "host_serial", "staging_words",
                                    "relation", "uncertain", "operation_id", "trigger_evidence")}
     trial["samples"] = live.samples[first:]
     found, _ = live.edges()

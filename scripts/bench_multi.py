@@ -928,14 +928,17 @@ def motion_session(live):
     finish_profiles(live, restored=r1)
 
 
-def finish_profiles(live, *, restored=False):
+def finish_profiles(live, *, restored=False, check_stops=None):
     """A single final cleanup. Leave selection unchanged if a stop or inverse fails."""
     live.run.hold_selection = True
     if _policy_stops(live.detail.get("last_trial", {})):
         raise probe.BenchError("prior stop on an aborted plan, no replay or restoration writes")
     group.cleanup_stops(live)
-    for address in DRIVES:
-        probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
+    if check_stops:
+        check_stops(live)
+    else:
+        for address in DRIVES:
+            probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
     if not restored:
         for address in DRIVES:
             restore_original(live, address)

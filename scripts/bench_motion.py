@@ -10,7 +10,7 @@ from pathlib import Path
 import time
 
 from bench_probe import (BenchError, board_declares_connected, debug_session,
-                         drive_reported_stopped, observe_stopped, stop_observed)
+                         drive_reported_stopped, observe_stopped, stop_observed, wire_crc)
 from bench_session import run_recorded
 
 PHASES = ('inspect', 'actions', 'forward', 'absolute', 'return', 'stop-normal', 'stop-fast', 'restore', 'status')
@@ -55,6 +55,16 @@ def restore_profile(console, timeout_s=5, on_command=None):
     if not result['restored'] or result['original'] != result['current']:
         raise BenchError('exact motion profile restoration not established')
     return result
+
+
+def profile_inverse_confirmed(reply, address, binding):
+    """Match the FC10 echo and write generations to the pre-restore profile."""
+    ack = bytes.fromhex(reply.get("write_reply_hex", ""))
+    return (reply.get("phase") == 3 and reply.get("write_tx_complete") is True
+            and reply.get("write_closure_qualified") is True and reply.get("write_tx_accepted") == 19
+            and len(ack) == 8 and ack[:6] == bytes((address, 16, 0, 0x21, 0, 5)) and wire_crc(ack) == 0
+            and all(reply.get("write_" + k) == binding[k] for k in
+                    ("binding_generation", "configuration_generation", "serial_generation")))
 
 
 def check_fixture_identities(console, timeout_s, first=None):

@@ -321,7 +321,7 @@ class HomeTests(unittest.TestCase):
             self.assertFalse(run.home_due)
 
     def test_uncertain_transmission_or_unverified_inverse_holds_source(self):
-        for fault in ("aux lost", "home lost", "stale stop", "wrong trigger", "lost inverse",
+        for fault in ("aux lost", "home lost", "stale stop", "old stop", "wrong trigger", "lost inverse",
                       "word reply", "word readback", "aux reply", "aux readback", "stale session", "binding",
                       "serial", "crc", "uncertain", "source"):
             with self.subTest(fault=fault):
@@ -338,6 +338,8 @@ class HomeTests(unittest.TestCase):
                             item["trigger_evidence"][2] = "00"
                     if command == "stop fast 1" and fault == "stale stop":
                         item["operation_id"] -= 1
+                    if command == "stop fast 1" and fault == "old stop":
+                        item["operation_id"] = reply["operation_id"] = run.home_pending["operation_id"]
                     if command == f"home restore {source}" and fault == "lost inverse":
                         raise bench.Unresponsive(command)
                     if command == "home restore inspect":
@@ -376,7 +378,7 @@ class HomeTests(unittest.TestCase):
                 self.assertEqual(run.selected, 1)
                 self.assertLessEqual(run.console.writes.count(f"home restore {source}"), 1)
                 self.assertLessEqual(run.console.writes.count("home auxiliary 0"), 1)
-                if fault in ("aux lost", "home lost", "wrong trigger", "stale stop"):
+                if fault in ("aux lost", "home lost", "wrong trigger", "stale stop", "old stop"):
                     self.assertNotIn(f"home restore {source}", sent)
                 if fault not in ("aux reply", "aux readback"):
                     self.assertNotIn("home auxiliary 0", sent)

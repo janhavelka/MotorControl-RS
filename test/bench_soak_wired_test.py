@@ -192,24 +192,31 @@ class LoopTests(unittest.TestCase):
         origins = {a: 0 for a in soak.DRIVES}
         moved = {a: a for a in soak.DRIVES}
         live = types.SimpleNamespace(read_state=lambda a: {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, a]})
-        stop = dict(ok=True, state="succeeded", operation_id=10, declaration=4, binding_generation=5,
+        binding = dict(declaration=4, binding_generation=5, host_serial={"generation": 1})
+        stop = dict(binding, ok=True, state="succeeded", operation_id=10,
                     group_kind="stop", stop_policy="fast", members=[
                         dict(address=a, operation_id=10+a, admission="admitted", completion="observed",
                              outcome="observed", execution="acknowledged", uncertain=False, state="succeeded")
                         for a in soak.DRIVES])
-        terminal = dict(members=[dict(address=a, start="started", execution="acknowledged", outcome="cancelled", interrupted_by_stop=True)
+        terminal = dict(binding, operation_id=2,
+                        members=[dict(address=a, operation_id=2+a, start="started", execution="acknowledged",
+                                      outcome="cancelled", interrupted_by_stop=True,
+                                      effective_native=soak.multi.LONG[a], stage_execution="acknowledged", stage_readback="match")
                                  for a in soak.DRIVES])
-        first = dict(label="first", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
+        first = dict(label="first", mode="staged", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
                      stop=stop, stop_id=10, settling=soak.multi.stopped_states(live), stop_problems=[])
-        back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)
+        back = dict(label="return", mode="staged", accepted=True, ok=True, start=moved, end=origins,
+                    terminal=dict(binding, operation_id=20,
+                                  members=[dict(m, operation_id=20+m["address"], effective_native=0) for m in terminal["members"]]))
         order = []
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(soak.multi, "pin_original", side_effect=lambda live, a, **kw: order.append(("pin", a))), \
-                mock.patch.object(soak.multi, "finish_profiles", side_effect=lambda live: order.append(("restore", live.group))), \
+                mock.patch.object(soak.multi, "finish_profiles", side_effect=lambda live, **kw: order.append(("restore", live.group))), \
                 mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
                 mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
             s = self.fixture(folder)
-            s.live.detail["group_declarations"] = [{a: dict(declaration=4, binding_generation=5) for a in soak.DRIVES}]
+            s.live.detail["group_declarations"] = [{a: dict(declaration=4, binding_generation=5, serial_generation=1) for a in soak.DRIVES}]
+            s.live.detail["profiles"] = {a: dict(words=[30, 100, 100, 60, 0, 0]) for a in soak.DRIVES}
             self.assertEqual(s.run_group("group_stop_fast", ("absolute", "staged", "fast"))[1], [])
             self.assertEqual(submit.call_count, 2)
             self.assertEqual(order, [("pin", a) for a in soak.DRIVES] + [("restore", False)])

@@ -604,7 +604,7 @@ def velocity_run(live, rpm, duration_ms, stop="normal", cell=None, sample=True, 
                 time.sleep(pause_s or 0.05)
         t = live.console.wait(handle, release=True)
         trial["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion",
-                                                     "operation_id", "address", "target", "generation", "setup_execution",
+                                                     "operation_id", "address", "target", "generation", "host_serial", "setup_execution",
                                                      "execution", "staging_applied", "staging_words", "stop_execution",
                                                      "stop_completion", "stop_due_us", "uncertain")}
         trial["start_us"] = (t.get("trigger_evidence") or {}).get("latest_us")
