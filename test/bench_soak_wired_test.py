@@ -177,6 +177,7 @@ class LoopTests(unittest.TestCase):
         back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)
         for first in (refused, incomplete, dict(incomplete, stop_problems=["member 2 moving"])):
             with self.subTest(first=first), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(soak.multi, "pin_original"), mock.patch.object(soak.multi, "finish_profiles") as cleanup, \
                     mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
                     mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
                 s = self.fixture(folder)
@@ -184,23 +185,29 @@ class LoopTests(unittest.TestCase):
                 self.assertEqual(submit.call_count, 1)
                 self.assertTrue(problems)
                 self.assertEqual(detail["trials"], [first])
+                cleanup.assert_not_called()
 
     def test_return_after_observed_interruption(self):
         origins = {a: 0 for a in soak.DRIVES}
         moved = {a: a for a in soak.DRIVES}
-        live = types.SimpleNamespace(read_state=lambda a: {"motion": 0, "speed": 0, "position_words": [0, a]})
-        stop = dict(ok=True, members=[dict(address=a, completion="observed") for a in soak.DRIVES])
-        terminal = dict(members=[dict(address=a, start="started", outcome="cancelled", interrupted_by_stop=True)
+        live = types.SimpleNamespace(read_state=lambda a: {"address": a, "alarm": 0, "motion": 0, "speed": 0, "position_words": [0, a]})
+        stop = dict(ok=True, members=[dict(address=a, completion="observed", outcome="observed", execution="acknowledged",
+                                           uncertain=False, state="succeeded") for a in soak.DRIVES])
+        terminal = dict(members=[dict(address=a, start="started", execution="acknowledged", outcome="cancelled", interrupted_by_stop=True)
                                  for a in soak.DRIVES])
         first = dict(label="first", accepted=True, ok=False, start=origins, end=moved, state="failed", terminal=terminal,
                      stop=stop, settling=soak.multi.stopped_states(live), stop_problems=[])
         back = dict(label="return", accepted=True, ok=True, start=moved, end=origins)
+        order = []
         with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(soak.multi, "pin_original", side_effect=lambda live, a: order.append(("pin", a))), \
+                mock.patch.object(soak.multi, "finish_profiles", side_effect=lambda live: order.append(("restore", live.group))), \
                 mock.patch.object(soak.multi, "install_coordinates", return_value=origins), \
                 mock.patch.object(soak.multi, "submit", side_effect=[first, back]) as submit:
             s = self.fixture(folder)
             self.assertEqual(s.run_group("group_stop_fast", ("absolute", "staged", "fast"))[1], [])
             self.assertEqual(submit.call_count, 2)
+            self.assertEqual(order, [("pin", a) for a in soak.DRIVES] + [("restore", False)])
 
     def test_interrupted_group_preserves_the_failed_stop_without_sending_it_twice(self):
         with tempfile.TemporaryDirectory() as folder, \
@@ -314,6 +321,32 @@ class RelationTests(unittest.TestCase):
 
 
 class ScenarioTests(unittest.TestCase):
+    def test_budget_exit_allows_checked_cleanup_but_an_anomaly_holds_selection(self):
+        for reason in ("relay budget", "evidence headroom: limited", "anomaly", "interrupted"):
+            def finish(soak_run):
+                if reason == "interrupted":
+                    raise KeyboardInterrupt
+                if reason == "anomaly":
+                    soak_run.anomalies.append({})
+                soak_run.ended = reason
+                return 3
+
+            def record(**kwargs):
+                kwargs["run"](mock.Mock(synchronized=True, evidence_budget=None), {})
+
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(soak, "run_recorded", record), mock.patch.object(soak.records, "check_board"), \
+                    mock.patch.object(soak.multi, "baseline_before"), mock.patch.object(soak.starts, "enter_state"), \
+                    mock.patch.object(soak.records, "check_declarations", return_value={"verdict": "PASS"}), \
+                    mock.patch.object(soak.Soak, "loop", finish), mock.patch.object(soak, "finish_soak") as cleanup, \
+                    mock.patch.object(soak.records, "check_run", return_value={"integrity": {"verdict": "FAIL"}}), \
+                    mock.patch("builtins.print"):
+                path = Path(tmp) / "2026-12-19_wb20_budget"
+                code = soak.main(["--run-dir", str(path), "--firmware", __file__, "--commit", "offline",
+                                  "--relay-used", "relay1=0,relay2=0", "--case-id", "smoke", "--only", "velocity"])
+                self.assertNotEqual(code, 0)
+                self.assertEqual(cleanup.call_args.args[1], reason not in ("anomaly", "interrupted"))
+
     def test_command_propagates_record_check_after_successful_work(self):
         def finish(soak_run):
             soak_run.completed, soak_run.ended = 1, "case limit"
@@ -546,6 +579,33 @@ class StartToleranceTests(unittest.TestCase):
 
 
 class PreparedStopTests(unittest.TestCase):
+    def test_finalization_holds_after_an_interrupted_or_partial_restore(self):
+        for completed, started, restored in ((False, True, False), (False, False, False),
+                                            (True, False, False), (True, False, True)):
+            live = FakeLive()
+            live.run = types.SimpleNamespace(scenario={"restoration_plan": {"steps": []}})
+            live.console = types.SimpleNamespace(synchronized=True)
+            live.detail["cleanup_started"] = started
+            rows = [dict(restored=restored, uncertain=not restored)]
+            with self.subTest(completed=completed, started=started, restored=restored), \
+                    mock.patch.object(soak, "_stop_restore", return_value=rows) as restore, \
+                    mock.patch.object(soak, "_finish") as finish:
+                soak.finish_soak(live, completed)
+                self.assertEqual(restore.called, completed)
+                self.assertEqual(live.run.hold_selection, not restored)
+                finish.assert_called_once()
+                soak.multi.prepared_stops(live)  # Outer session's exception handler.
+                self.assertEqual(live.events, ["group-clear"] if completed else [] if started else ["group-stop"])
+
+    def test_lost_member_cleanup_is_not_replayed_from_the_outer_soak(self):
+        live = FakeLive()
+        with mock.patch.object(soak, "_stop_restore", side_effect=soak.probe.BenchError("lost")) as restore:
+            with self.assertRaises(soak.probe.BenchError):
+                soak.Soak.restore_member(types.SimpleNamespace(live=live), live, 2, {})
+            soak.multi.prepared_stops(live)
+        restore.assert_called_once()
+        self.assertEqual(live.events, [])
+
     def test_an_unavailable_drive_is_bound_by_one_read_then_stopped(self):
         """Wired bench 20 b4: a stop to a drive with no checked reply since the last selection is refused."""
         live = FakeLive()
@@ -554,13 +614,15 @@ class PreparedStopTests(unittest.TestCase):
 
         def call(name, **kwargs):
             sent.append((name, kwargs.get("address")))
+            if name == "group-stop":
+                return {"ok": False, "result": "unavailable"}
             if name == "stop" and kwargs["address"] == 4 and sent.count(("stop", 4)) == 1:
                 return {"ok": False, "result": "unavailable"}
             return {"ok": True, "result": "accepted"}
         live.call = call
         soak.multi.prepared_stops(live)
         self.assertEqual(sent, [("group-stop", None), ("stop", 1), ("stop", 2), ("stop", 4), ("read-state", 4), ("stop", 4)])
-        self.assertEqual(live.detail, {})
+        self.assertTrue(live.detail["cleanup_started"])
 
 
 class LiveConstructionTests(unittest.TestCase):

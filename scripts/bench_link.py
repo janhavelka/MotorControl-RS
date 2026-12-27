@@ -583,7 +583,7 @@ def state(live, address=OWNER):
 
 
 def start_move(live, steps, rpm):
-    """Selected drive 4: config, profile snapshot, start-speed relation, pre-start reads, one move."""
+    """Selected drive 4: config, profile snapshot, pre-start reads, one move."""
     stops.motion_ready(live)
     stops.pre_start(live)
     before = live.samples[-1] if live.samples else None
@@ -918,7 +918,7 @@ def group_begin(live, steps, rpm):
 
 def group_summary(t: dict) -> dict:
     keys = ("address", "operation_id", "start", "state", "outcome", "status", "detail", "execution", "completion",
-            "stage", "start_tx_end_us", "failure_evidence")
+            "stage", "start_tx_end_us", "failure_evidence", "stop_operation_id", "stop_execution", "stop_completion")
     out = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "start_tx_spread_us",
                                  "running_bound_spread_us")}
     out["members"] = [{k: m.get(k) for k in keys} for m in t.get("members") or [] if isinstance(m, dict)]
@@ -1421,6 +1421,7 @@ def case_l4(folder, live):
         seen = watch_loss(live, handle, rows, DRIVES)
         t = live.console.wait(handle, release=True)
         d["group"] = group_summary(t)
+        d["last_trial"] = {"terminal": d["group"]}
         d["missed"] = seen != "lost"
         if d["missed"]:
             announce(live, "PULL MISSED: the group move ended before any loss; keep every cable connected")
@@ -1436,13 +1437,17 @@ def case_l4(folder, live):
             d["late_stop"] = multi.stopped_states(live)
 
     def work(console):
+        live.run.hold_selection = True
+        multi.require_closed_profile(live)
         baseline_before(live, console)
         velocity.headroom(live)
+        for address in DRIVES:
+            multi.pin_original(live, address)
         handle = group_begin(live, steps, rpm)
         if handle is not None:
             move(handle)
-        live.call("group-clear")  # After a raise the prepared stops come first; the group stays declared.
-        _stop_restore(console, live, live.run, live.plan, live.timeout, owner=OWNER)
+        live.checked("group-clear")
+        multi.finish_profiles(live)
         _finish(console, live.run, live.timeout)
 
     error = None
@@ -1574,7 +1579,7 @@ def owner_commands(cid, subdivision) -> list:
     jog = ("JOG words back: velocity read; if not %d %d %d: velocity limits qualify %d %d %d %s %d normal; velocity %d "
            "rpm native %d configured normal; read state until stopped; velocity read" % (
                *JOG, *JOG, subdivision, JOG_RESTORE_MS, JOG[0], JOG_RESTORE_MS))
-    move = ("debug raw; baseline reads; useaddr 4; read config; motion-profile read; start-speed relation; pre-start "
+    move = ("debug raw; baseline reads; useaddr 4; read config; motion-profile read; pre-start "
             "reads; move relative %d steps native %d configured; read state until RUNNING" % MOVES.get(cid, (0, 0)))
     return {
         "L1": [velocity_, line + watch, "stop fast 4 (F4, record kept for step 5); " + back,
@@ -1608,7 +1613,7 @@ def scenario_record(args, image, commit, baseline):
     subdivision = (records.baseline_field(baseline, OWNER, "drive.subdivision") or {}).get("value")
     linked = LINKED.get(cid, {})
     levels = list(dict.fromkeys(level for c in (case, *linked.values()) for level in c["levels"]))
-    commands = {"R0": ["baseline_before; motion-profile read; start-speed relation; io read, read config, read state; "
+    commands = {"R0": ["baseline_before; motion-profile read; io read, read config, read state; "
                        "move relative 2000 steps native 60 configured; read state",
                        "stats; persistence marker read; stats; persistence begin factory-restore; stats; velocity limits"],
                 "RV": ["velocity read; velocity qualification install rpm ramp inputs; pre-start reads; "
@@ -1672,8 +1677,7 @@ def _facts():
     both = ["triggers-inhibited", "protection-removal"]
     return {str(a): {"assign": {t: list(both) for t in records.TERMINALS} | {"y0": ["indicator", "either"]},
                      "configure": {t: ["triggers-inhibited"] for t in records.TERMINALS},
-                     "segment": {t: ["triggers-inhibited"] for t in records.TERMINALS},
-                     "start_speed_min_rpm": 30} for a in DRIVES}
+                     "segment": {t: ["triggers-inhibited"] for t in records.TERMINALS}} for a in DRIVES}
 
 
 def arguments(argv=None):

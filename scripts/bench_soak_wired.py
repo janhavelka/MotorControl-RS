@@ -29,14 +29,14 @@ Before the soak the plan check (``bench_stress.plan_check``) validates every
 edge's role against the planned assignments of all three drives. After every
 case: group clear, the baseline I/O state through the ordinary setters with
 readback (``enter_state BASE``), a per-field diff of the I/O words of 1, 2
-and 4 against the 01 baseline and fresh stopped, alarm-free reads. The
-profile words 0x0021/5 are restored once at the end through the stage route.
+and 4 against the 01 baseline and fresh stopped, alarm-free reads. Serial
+group plans pin and restore each drive's profile in the same case. Other
+profile-changing cases still require same-drive proof before selection.
 A profile write or start-speed drift can revoke the relation and block group
 moves until a controller restart. A run with group cases first reads the
 relation of 1, 2 and 4 (``revoked_relation``) and stops before any write when
-one is revoked, for example by an earlier run's final restore. Any exception or failed case sends
-the prepared ``group stop fast`` and ``stop fast`` to every drive at once,
-writes its incident file and ends the soak; nothing is retried or replayed.
+one is revoked. Failed cases end the soak and retain the selection. Only
+members without a prior stop transmission receive an addressed fallback.
 Relay operations are counted from ``bench`` views; only the PT case
 switches a relay. NOT RUN for K1, not in the soak driver: the limit-switch
 pulse (prompt 11) and prompt 07's own stop-input procedure (A7 is the stop
@@ -363,6 +363,8 @@ class Soak:
         live = self.live
         if live.current != "BASE":
             starts.enter_state(live, "BASE")
+        for address in DRIVES:
+            multi.pin_original(live, address)
         origins = multi.install_coordinates(live)
         live.group = True
         if form == "relative":
@@ -382,6 +384,10 @@ class Soak:
             problems = group_problems(name, [t])
             if problems:
                 return {"trials": trials}, problems
+        live.checked("group-clear")
+        live.group = False
+        multi.finish_profiles(live)
+        live.detail.pop("cleanup_started", None)
         return {"trials": trials}, []
 
     def run_velocity(self, name, _argument):
@@ -399,11 +405,21 @@ class Soak:
             detail["run"] = run
         finally:
             # Restore the snapshot on the same drive before another selection.
+            if getattr(v, "stop_unconfirmed", False):
+                self.live.detail["last_trial"] = {"stop_attempted": True, "address": v.address}
+            velocity.require_settled(v)
             detail["restored"] = [{k: r.get(k) for k in ("key", "restored", "uncertain", "reason")} for r in
-                                  _stop_restore(v.console, v, v.run, self.velocity_plans[v.address], v.timeout,
-                                                owner=v.address)]
+                                  self.restore_member(v, v.address, self.velocity_plans[v.address])]
             v.snapshots.pop("velocity", None)
         return detail, velocity_problems(name, detail)
+
+    def restore_member(self, member, address, plan):
+        """A lost per-case cleanup must not start another cleanup on the shared bus."""
+        self.live.detail["cleanup_started"] = True
+        rows = _stop_restore(member.console, member, member.run, plan, member.timeout, owner=address)
+        if all(r.get("restored") and not r.get("uncertain") for r in rows):
+            del self.live.detail["cleanup_started"]
+        return rows
 
     def run_pt(self, name, _argument):
         """One prompt 13 G1 regression; layout, records and mode restored on the same drive."""
@@ -424,8 +440,7 @@ class Soak:
                 pt.restore_layout(p, address)  # The trigger function first.
             finally:
                 detail["restored"] = [{k: r.get(k) for k in ("key", "index", "restored", "uncertain", "reason")}
-                                      for r in _stop_restore(p.console, p, p.run, self.pt_plans[address], p.timeout,
-                                                             owner=address)]
+                                      for r in self.restore_member(p, address, self.pt_plans[address])]
                 self.relays.observe(p.call("bench", host_args=()).get("outputs"))
                 self.relays.last_on[PT_RELAY] = time.monotonic()  # Upper bound of the last ON.
         detail["relay_operations"] = self.relays.total(PT_RELAY) - before
@@ -518,6 +533,7 @@ class Soak:
                 break
             detail, problems, error = None, [], None
             self.live.detail.pop("last_trial", None)
+            self.live.detail.pop("profiles", None)
             began = time.monotonic()
             try:
                 detail, problems = self.runners[family](name, argument)
@@ -552,6 +568,8 @@ class Soak:
         entry = {"when": time.strftime("%H:%M:%S"), "case": name, "seconds": round(time.monotonic() - began, 1),
                  "problems": problems, "error": error, "verdicts": (detail or {}).get("verdicts"),
                  "evidence_bytes": getattr(budget, "bytes", None), "evidence_records": getattr(budget, "records", None)}
+        if self.live.detail.get("profiles"):
+            entry["profiles"] = self.live.detail["profiles"]
         with open(self.folder / "cases.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, default=str) + "\n")
 
@@ -601,6 +619,21 @@ def final_plan(plan):
     return dict(plan, steps=[s for s in plan["steps"] if not s.get("snapshot")])
 
 
+def finish_soak(live, between_cases):
+    """Keep the current selection on an interrupted case or incomplete restoration."""
+    run, console = live.run, live.console
+    run.hold_selection = True
+    if console.synchronized:
+        if not between_cases or live.detail.get("cleanup_started"):
+            multi.prepared_stops(live)
+        else:
+            live.checked("group-clear")
+            live.detail["cleanup_started"] = True
+            rows = _stop_restore(console, live, run, final_plan(run.scenario["restoration_plan"]), live.timeout)
+            run.hold_selection = any(not r["restored"] or r["uncertain"] for r in rows)
+    _finish(console, run, live.timeout)
+
+
 def merge_facts(*sources):
     """Union of scenario facts ({drive: {purpose: {terminal: [facts]}}}), lists in first-seen order."""
     out = {}
@@ -626,7 +659,8 @@ def scenario_record(args, image, baseline):
     return dict(image=image, commit=args.commit, port=args.port,
                 drives=[{"address": a, "required_enabled": True} for a in DRIVES], terminals=["x0", "x1", "x2", "x3", "y0"],
                 commands=["per case: bench_input_starts.run_case (enter state, arm position/trigger/inspect, disarm), "
-                          "bench_multi.submit (group plans, group stop), bench_velocity.velocity_run (velocity cell, "
+                          "bench_multi.submit (pin profiles, group plans, group stop, restore each profile), "
+                          "bench_velocity.velocity_run (velocity cell, "
                           "velocity restore on the same drive), bench_pt.setup_table + run_regression (records 1-8, "
                           "sentinels 9-16, layout, PIN0 on relay2, arm segment, arm trigger, restore_layout and "
                           "records/mode plan on the same drive), then group clear, enter state BASE, io diff, read state 1 2 4",
@@ -641,7 +675,7 @@ def scenario_record(args, image, baseline):
                         "exposure": "finite moves end themselves; velocity ends by the controller's stop after 2 s; if "
                                     "the controller or harness dies during velocity, rotation continues until a "
                                     "restarted controller stops it (D11)"},
-                prepared_stop=["group stop fast; stop fast 1, 2, 4 (every bench output drops first)"],
+                prepared_stop=["group stop fast; addressed fast only on members with no prior stop TX"],
                 restoration_plan=records.restoration_plan(baseline, entries, args.image_level, soak_facts(),
                                                          context=SNAPSHOTS),
                 left_changed=[], expected_evidence={cid: "soak.json, health.jsonl, incident files, session logs"},
@@ -737,6 +771,8 @@ def main(argv=None):
         nonlocal code
         live.console = vlive.console = ptlive.console = console
         live.detail["motion"] = True
+        if GROUP_CASES.intersection(soak.names):
+            multi.require_closed_profile(live)
         multi.baseline_before(live, recovery=args.recover)
         revoked = revoked_relation(console, soak.names, live.timeout)
         if revoked:
@@ -750,14 +786,15 @@ def main(argv=None):
             args.image_level, starts.facts(), context=SNAPSHOTS) for a in VELOCITY_DRIVES}
         soak.pt_plans = {a: pt_plan(baseline, a, args.image_level) for a in PT_DRIVES}
         soak.host.start()
+        between_cases = False
         try:
             code = soak.loop()
+            # A relay or evidence budget ends a segment between cases. It
+            # still needs checked cleanup even though it cannot pass.
+            between_cases = not soak.anomalies
         finally:
             soak.host.stop()
-            if console.synchronized:
-                console.command("group-clear", timeout_s=live.timeout)
-                _stop_restore(console, live, run, final_plan(scenario["restoration_plan"]), live.timeout)
-            _finish(console, run, live.timeout)
+            finish_soak(live, between_cases)
         return code
 
     try:

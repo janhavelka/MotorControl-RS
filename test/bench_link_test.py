@@ -279,6 +279,54 @@ class LinkVerdictTests(unittest.TestCase):
         self.assertFalse(link.ending_ok(good, [dict(field, uncertain=True)])[0])
 
 
+class L4CleanupTests(unittest.TestCase):
+    def test_group_cleanup_pins_every_member_and_holds_on_a_lost_stop(self):
+        def session(folder, label, live, work, *, stop, **kwargs):
+            try:
+                work(live.console)
+            except BaseException:
+                stop(live)
+                raise
+
+        for lost in (False, True):
+            live = mock.Mock(detail={}, timeout=1.0)
+            live.console.synchronized = True
+            log = []
+
+            def call(name, *, address, **kwargs):
+                log.append((name, address))
+                if lost and address == 2:
+                    raise link.probe.BenchError("lost")
+                return dict(ok=True, outcome="observed", execution="acknowledged")
+
+            live.call.side_effect = call
+            with self.subTest(lost=lost), mock.patch.object(link, "session", session), \
+                    mock.patch.object(link, "baseline_before"), mock.patch.object(link.velocity, "headroom"), \
+                    mock.patch.object(link.multi, "require_closed_profile"), mock.patch.object(link, "_finish") as finish, \
+                    mock.patch.object(link.multi, "pin_original", side_effect=lambda live, a: log.append(("pin", a))), \
+                    mock.patch.object(link, "group_begin", side_effect=lambda *args: log.append(("group",))), \
+                    mock.patch.object(link.probe, "observe_stopped"), \
+                    mock.patch.object(link.multi, "restore_original", side_effect=lambda live, a: log.append(("restore", a))):
+                if lost:
+                    with self.assertRaises(link.probe.BenchError):
+                        link.case_l4(None, live)
+                else:
+                    link.case_l4(None, live)
+                expected = [("pin", a) for a in link.DRIVES] + [("group",)] + [("stop", a) for a in link.DRIVES]
+                self.assertEqual(log, expected + ([] if lost else [("restore", a) for a in link.DRIVES]))
+                self.assertEqual(finish.called, not lost)
+                self.assertEqual(live.run.hold_selection, lost)
+
+    def test_lost_failure_policy_stop_survives_summary(self):
+        terminal = link.group_summary(dict(members=[dict(address=4, stop_operation_id=8, stop_execution="unknown")]))
+        live = mock.Mock(detail=dict(last_trial=dict(terminal=terminal)), timeout=1.0)
+        with self.assertRaises(link.probe.BenchError):
+            link.multi.finish_profiles(live)
+        self.assertTrue(live.run.hold_selection)
+        link.multi.prepared_stops(live)
+        self.assertEqual([c.kwargs["address"] for c in live.call.call_args_list], [1, 2])
+
+
 class U1Tests(unittest.TestCase):
     before = {"now_us": 50_000_000, "host_s": 1000.0}
     completed = {"class": "completed"}
