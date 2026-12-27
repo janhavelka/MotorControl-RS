@@ -203,7 +203,9 @@ a pause is acceptable, stop, confirm standstill and issue a new move.
   and [stage 02](reports/2026-12-20_ess_02.md) left the isolated
   `0x0024/2` inverse open. [Stage 15](reports/2026-12-27_ess_15.md)
   adds the update, explicit inverse, read-only settlement and fault
-  checks on both simulated frontends. Earlier [inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
+  checks on both simulated frontends. The [15 and 16 audit](reports/2026-12-27_ess_15_16_audit.md)
+  covers exclusive dispatch, contradictory reads and stale terminals.
+  Earlier [inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
   cover soft limits, stored PT and the five-word profile. The physical
   [asymmetric trial](ess_pair_writes.md#stage-12-offline-plan-for-g2)
   remains NOT RUN for stage 12 on both release images.
@@ -324,7 +326,9 @@ is proven.
   checked 24 P1 trials from 15–16 December. Six changed by a count after first
   completion. P11 and P9s lack the later pre-edge stored reads.
   [Stage 16](reports/2026-12-27_ess_16.md) verifies serial returns, stops,
-  and restoration on simulated drives 1, 2 and 4. In all eight P11
+  and restoration on simulated drives 1, 2 and 4. The [15 and 16 audit](reports/2026-12-27_ess_15_16_audit.md)
+  checks arm sources, ordered pre-edge reads, stop timing, fresh
+  standstill and the exact profile inverse echo. In all eight P11
   returns the first feedback was one increment above the requested
   endpoint. Preserve the successful terminals. Stage 06 needs synchronized
   feedback, shaft observation and timing to distinguish causes. P2,

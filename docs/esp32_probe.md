@@ -435,7 +435,9 @@ inhibited throughout. Each read must finish successfully before proceeding.
    evidence, require `restore_due` and `0003 0004` read back,
    retain `source_id`, then `release ID`. An unchanged result needs no inverse.
 3. Recheck the six words, identity, configuration, state and inhibition.
-   Only the target may have changed. Separately issue
+   Only the target may have changed. If the pair differs from
+   `0003 0004`, keep the latest observation and go to step 4.
+   Otherwise separately issue
    `target-pair restore 1 SOURCE_ID triggers-inhibited` using the saved
    number. Copy the new terminal result before release. Require
    `restored`, the exact original pair and a matching six-word snapshot.

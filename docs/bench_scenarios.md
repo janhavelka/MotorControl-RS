@@ -908,8 +908,8 @@ require an exact match to the [end rule](ess_homing.md#auxiliary-choices-and-off
 
 ## PT segments (wired bench 13)
 
-[Stage 16](reports/2026-12-27_ess_16.md) is offline only. Use this plan
-with a local image, substituting the desired cases.
+[Stage 16](reports/2026-12-27_ess_16.md) and its [15 and 16 audit](reports/2026-12-27_ess_15_16_audit.md)
+are offline only. Use this plan with a local image and the desired cases.
 
 ```text
 python scripts/bench_scenarios.py --scenario pt-segments --plan-only --cases P1 P3 --address 1 --image-level 21 --firmware .pio/build/bench_s3_load_timer/firmware.bin --evidence-mib 64 --evidence-records 200000
@@ -963,8 +963,15 @@ the verified table and check all sixteen endpoints against ±0x0FFFFFFF
 and the case bounds (ordinary relative tables ±4000, historical absolute
 targets ±8000, separate W0 bounds). Check any narrower axis and soft
 limits for every possible selection. The owner checks the intended slot.
-Fresh reads and FINITE_MOVE records precede `arm segment` and the firmware's
-`arm trigger ID mosfet1 50`. The PINs normally stay on until every armed
+Fresh reads and FINITE_MOVE records precede `arm segment`. Before
+`arm trigger ID mosfet1 50`, match each member, relative mode, selector
+layout, record read ID, five words, measured start and endpoint to the
+armed session. This includes the G1 short hold. P2r and P12 instead
+require refusal with unchanged operation and all four output ON counts.
+For P12 check all five slot 1 words again at 2500 rpm before the arm.
+Check the pre-edge reads in order, with all stored records before the
+idle peers and then the participating drives.
+The PINs normally stay on until every armed
 drive has stopped. A stop request drops the outputs. In W0a
 the path guard compares each sample's `position_change` with the band
 min(D, v·t) + 400 above and min(D, v·(t - 0.4 s)) - 400 below, at the sample's
@@ -975,7 +982,13 @@ fast` for a group) is sent; every stop turns all bench outputs off first.
 Before a serial return require a valid trial on **every** member,
 two matching stationary reads and the exact bounded reference. P8 and
 P10 also require the expected interruption and a matching confirmed
-stop ID per drive. On a guarded drive supply independent
+stop ID per drive. The request must precede first standstill. Check
+that the selected PINs dropped with `motor_stop` and both the first
+and settled displacements fell short of the completion band. Check
+increasing read and stop IDs, the current binding and serial generation,
+and the group declaration where applicable. Require idle inputs and
+enabled, unreleased peers before the return.
+On a guarded drive supply independent
 [session evidence](#selected-position-evidence) before setup. Match the
 return layout, [12, 14, 15, 16] for the ordinary table or the original
 [1, 2, 3, 0] after the dead-man layout is released. The minimum must
@@ -987,7 +1000,8 @@ Keep the measured displacement, requested start, return terminal, first
 feedback and two later stationary reads. A one-count return difference
 ends the sequence. Never correct it with another move. Verify the entire
 profile on the selected drive before releasing it. Only five words can
-be restored. Any change at `0x0020` blocks the inverse.
+be restored. Require the exact FC10 echo for `0x0021/5` including the
+address and CRC. Any change at `0x0020` blocks the inverse.
 
 The case owns cleanup through interruptions. Stop each outstanding drive
 once. A group terminal can identify untransmitted members for independent

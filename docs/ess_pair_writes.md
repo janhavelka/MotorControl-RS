@@ -248,6 +248,7 @@ The [stage 02 record](reports/2026-12-20_ess_02.md) identified the
 missing inverse. The earlier [inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
 used a soft limit, stored PT and the five-word profile. [Stage 15](reports/2026-12-27_ess_15.md)
 exercises the active pair separately on both simulated frontends.
+The [15 and 16 audit](reports/2026-12-27_ess_15_16_audit.md) covers conflicting observations and stale results.
 
 Use [ProbeApp.h](../examples/probe_cli/ProbeApp.h) from the service task.
 Submit a [TargetPairRequest](../examples/probe_cli/TargetPair.h) with
@@ -280,6 +281,13 @@ original words before the first write. Each change issues exactly one
 FC10 at that pair, checks the echo, then issues one FC03 of the same
 two words. Retain the prior, write and verification separately.
 No start, save, pulse, FC06 half or five-word substitute is scheduled.
+
+A pending pair excludes group reads. A later probe with a different
+model invalidates the selected identity. A matching probe cannot renew
+it. A checked six-word profile read updates the last observed target.
+If it differs from the verified candidate, only read-only settlement
+remains available. Even a matching original in that profile read cannot
+settle the pair.
 
 Zero accepted write bytes leave the prior obligation unchanged.
 After possible execution, a bad or missing echo, device exception,

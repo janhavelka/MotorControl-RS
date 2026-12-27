@@ -33591,7 +33591,7 @@
    "variant": "io_settings_write:InputFunction.PT_TRIGGER#P1",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Drive 1, +400*N slots 1-8. Match trigger rereads, completion and settled feedback. Verify each exact return and all six profile words before reuse",
+   "step": "Drive 1, +400*N slots 1-8. Match armed read IDs and endpoints, ordered trigger reads, completion and rest. Verify exact returns, inverse echoes and all six words",
    "software": "IMPLEMENTED",
    "owner": "06"
   },
@@ -33614,7 +33614,7 @@
    "variant": "io_settings_write:InputFunction.PT_TRIGGER#P2r",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Absolute arm refusal only. No TX, operation, trigger ON or setting writes. Abort on unexpected admission",
+   "step": "Absolute arm refusal only. No TX, new operation, change to any output ON count or setting writes. Abort on unexpected admission",
    "software": "UNSUPPORTED",
    "owner": "06"
   },
@@ -39433,7 +39433,7 @@
    "variant": "io_settings_write:InputFunction.PT_TRIGGER#P8",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Require normal and fast stop IDs, observed terminals and independent rest. Verify each return and original",
+   "step": "Check normal and fast stop IDs before first standstill, PIN drop by motor stop and both endpoints short of completion. Verify terminals, rest and exact returns",
    "software": "IMPLEMENTED",
    "owner": "06"
   },
@@ -39502,7 +39502,7 @@
    "variant": "io_settings_write:InputFunction.PT_TRIGGER#P12",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Reject the 2500 rpm record above the position speed limit before TX or ON",
+   "step": "Refuse the 2500 rpm record above the position speed limit before TX or any output ON",
    "software": "UNSUPPORTED",
    "owner": "06"
   },

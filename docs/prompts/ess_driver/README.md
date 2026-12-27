@@ -106,8 +106,8 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
 | 13 | Complete | [Selected readiness](../../reports/2026-12-27_ess_13.md) · [G0 audit](../../reports/2026-12-27_ess_13_14_audit.md) passed after fixes to profile deadlines and stale bindings. L1 still needs a measured minimum for drive 4. |
 | 14 | Complete | [Group readiness](../../reports/2026-12-27_ess_14.md) · [G0 audit](../../reports/2026-12-27_ess_13_14_audit.md) passed after fixes to queued starts, shared input refusal and independent stops. Physical group checks remain open. |
-| 15 | Complete | [27 December active pair](../../reports/2026-12-27_ess_15.md) · G0 update, explicit inverse and read-only settlement passed on both frontends. Physical trial remains NOT RUN for 12. |
-| 16 | Complete | [27 December PT restoration](../../reports/2026-12-27_ess_16.md) · G0 setup, returns and abort cleanup passed on simulated 1, 2 and 4. Stage 06 retains physical checks and group exclusions. |
+| 15 | Complete | [Active pair](../../reports/2026-12-27_ess_15.md) · [G0 audit](../../reports/2026-12-27_ess_15_16_audit.md) passed after fixes to ownership, identity and retained results. Physical trial remains NOT RUN for 12. |
+| 16 | Complete | [PT restoration](../../reports/2026-12-27_ess_16.md) · [G0 audit](../../reports/2026-12-27_ess_15_16_audit.md) passed after fixes to arm, stop and inverse checks. Stage 06 retains physical checks and group exclusions. |
 | 17 | Complete | [Endurance cleanup](../../reports/2026-12-27_ess_17.md) passed offline. Stage 12 owns the smoke, physical runs and remaining speed evidence. |
 | 18 | Complete | [Restart evidence](../../reports/2026-12-27_ess_18.md) passed on both simulated frontends. Stage 09 owns G1 controls. Physical restart remains deferred under G3. |
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Fresh baseline, stop checks and H0/H7/H8/H9 still needed for 04. H10 refused. |

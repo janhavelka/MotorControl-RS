@@ -10591,7 +10591,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments P1",
-   "step": "Drive 1, +400*N slots 1-8. Match trigger rereads, completion and settled feedback. Verify each exact return and all six profile words before reuse"
+   "step": "Drive 1, +400*N slots 1-8. Match armed read IDs and endpoints, ordered trigger reads, completion and rest. Verify exact returns, inverse echoes and all six words"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P2r": {
    "drive": 1,
@@ -10599,7 +10599,7 @@
    "level": "local",
    "gate": "G2",
    "case": "pt-segments P2r",
-   "step": "Absolute arm refusal only. No TX, operation, trigger ON or setting writes. Abort on unexpected admission"
+   "step": "Absolute arm refusal only. No TX, new operation, change to any output ON count or setting writes. Abort on unexpected admission"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P7": {
    "drive": 4,
@@ -12509,7 +12509,7 @@
    "gate": "G2",
    "level": "drive-reported",
    "case": "pt-segments P8",
-   "step": "Require normal and fast stop IDs, observed terminals and independent rest. Verify each return and original"
+   "step": "Check normal and fast stop IDs before first standstill, PIN drop by motor stop and both endpoints short of completion. Verify terminals, rest and exact returns"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9": {
    "drive": 1,
@@ -12531,7 +12531,7 @@
    "gate": "G0",
    "level": "local",
    "case": "input_start_app_test.cpp",
-   "step": "Reject the 2500 rpm record above the position speed limit before TX or ON"
+   "step": "Refuse the 2500 rpm record above the position speed limit before TX or any output ON"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#pin3-edge": {
    "drive": 1,

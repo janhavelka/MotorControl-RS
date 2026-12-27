@@ -17,7 +17,9 @@ for L1 and each eligible group trial. Keep mode 1 deferred until L1 passes.
 [Active target update and inverse](reports/2026-12-27_ess_15.md)
 passed offline. Carry the [isolated G2 trial](ess_pair_writes.md#stage-12-offline-plan-for-g2)
 into 12. [PT restoration](reports/2026-12-27_ess_16.md) passed in the
-simulator. [Endurance cleanup](reports/2026-12-27_ess_17.md) covers the K1
+simulator. Keep the [15 and 16 audit](reports/2026-12-27_ess_15_16_audit.md) checks on
+arm sources, stops and exact restoration for 06 and K1.
+[Endurance cleanup](reports/2026-12-27_ess_17.md) covers the K1
 and K2 host paths offline. Stage 12 needs the [segmented K1 plan](bench_scenarios.md#k1-segments-and-case-evidence)
 and both non-home K2 runs on each eligible image. Stage 06 retains physical
 endpoint and selection checks. [Stage 18](reports/2026-12-27_ess_18.md)

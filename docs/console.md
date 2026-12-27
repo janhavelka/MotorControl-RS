@@ -227,7 +227,9 @@ drive. Copy the terminal result, keep its `source_id` and release the result.
 With fresh checks, `target-pair restore ADDRESS SOURCE_ID triggers-inhibited`
 requests the inverse of a verified change. `target-pair settle ADDRESS SOURCE_ID triggers-inhibited`
 checks for the original by read alone. Neither release nor cancel clears
-an outstanding change. Follow the [shared example](esp32_probe.md#active-pair-example)
+an outstanding change. Group reads return `busy` during the operation.
+The Python client rejects an older operation or a changed copy of a
+terminal result. Follow the [shared example](esp32_probe.md#active-pair-example)
 and [qualification limits](ess_pair_writes.md#active-target-without-a-start).
 
 `motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]`
