@@ -1203,24 +1203,29 @@ uses `scripts/bench_persistence.py`. Only S0 runs. It reads the live baseline
 and produces a field table, SHA-256, `backup TOKEN` (first 32 bits),
 uncovered readable words and differences from the committed baseline for
 each drive (for example, `s0_drive4.json`). Stored values require a
-separate post-restart snapshot.
+separate post-restart snapshot. Keep each table with its original
+token. The hash includes the restoration instructions, which changed
+in the [stage 09 review](reports/2026-12-27_ess_09.md#findings-and-corrections).
 
 With S0, additional requested cases record NOT RUN. Without S0, the runner
 rejects the request before board access. Use `--plan-only` to see the
 deferred cases. Helpers for separate console procedures include
 `differences` (live minus stored), `save_gate` (RAM must equal the stored image plus only the named changes),
-`factory_gate` (fields without a route), `address_problem` (0, 3, 6, 16, 131,
+`factory_gate` (missing routes), `address_problem` (0, 3, 6, 16, 131,
 134, 144 and addresses in use refused), `witness_plan`/`witness_verdict` (the
 host-side restart witness through prompt 14's JOG setter after `persistence
 finish`) and `factory_guard` (a second factory command in one run log is refused).
+Both table gates require each baseline field once for a single drive.
+The host cannot infer a missing word or qualify factory restore from
+the route inventory.
 
 The [standalone SAVE witness](ess_persistence.md#standalone-save-witness)
 is an explicit owner procedure on compatible builds. Use
 `bench_persistence.witness_step` for one action at a time and preserve
 the [correlated replies](cli_contract.md#persistence-witness) and
 external observations.
-The scenario runner still schedules only S0. Hand off non-motion
-controls to 09. Actual restart work stays deferred under G3.
+The [stage 09 controls](reports/2026-12-27_ess_09.md#verification)
+are simulated. Actual restart work stays deferred under G3.
 
 Earlier sessions used the console `persistence` and `communication` routes
 with the save gate and a host-side restart witness. Keep the results

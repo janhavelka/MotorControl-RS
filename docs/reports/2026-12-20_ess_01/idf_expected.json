@@ -10805,7 +10805,7 @@
   "communication_setting:CUSTOM_NODE#D2": {
    "drive": 2,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Historical DIP 2 and saved node 0 restored on image T. Require owner switch and power access and a pinned original node on this image"
   },
@@ -10814,7 +10814,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Historical C2 covers baud and format, with checked return after a shared cycle. No custom-node change in C2"
+   "exclusion": "Shared 8N1 rate changes and 115200 format changes passed after saves and cycles. The original eight-tuple chain remains unverified. Keep one format and speed across the bus"
   },
   "communication_setting:CUSTOM_NODE#P0": {
    "drive": 2,
@@ -11590,11 +11590,11 @@
    "exclusion": "Need recovery-ready sample after deadline (1 us boundary), observe fast stop without replay"
   },
   "save_parameters:AUXILIARY_COMMAND#C1": {
-   "drive": 1,
+   "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for C1"
+   "exclusion": "Drive 2 lost unsaved 38400 at restart. Require owner power access and a verified return before another unsaved trial"
   },
   "save_parameters:persistence begin save#S0": {
    "drive": 1,
@@ -11607,77 +11607,77 @@
   "save_parameters:AUXILIARY_COMMAND#S1": {
    "drive": 1,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Require an independent stored baseline per drive. The host-only image cannot supply in-lease restart evidence"
   },
   "save_parameters:AUXILIARY_COMMAND#S2": {
    "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Require verified backup, unchanged JOG triplet, correlated restart, fresh matching fields and verified rollback for S2"
   },
   "save_parameters:AUXILIARY_COMMAND#P2": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Historical unsaved writes reverted to S1. Require independent stored original, witnessed drive cycle and fresh comparison on this image"
   },
   "save_parameters:AUXILIARY_COMMAND#P3": {
    "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P4b": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4b"
+   "exclusion": "Host refused motion with X3 held by mosfet2. Need witnessed power-up, input readback, independent drive response and checked rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#P4c": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4c"
+   "exclusion": "Host refused motion with X1 held by relay2. Need witnessed power-up, input readback, independent drive response and checked rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#0018-durability": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0018-durability"
+   "exclusion": "Drive 4 RAM returned to 0. Require home 35, checked soft-limit pairs, saved baseline, witnessed restart and verified rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#0050-absolute": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0050-absolute"
+   "exclusion": "Absolute PT contradicted by relative travel. Keep refused pending a qualified origin, witnessed restart, bounded execution and verified return"
   },
   "save_parameters:AUXILIARY_COMMAND#address-wiring": {
-   "drive": 1,
+   "drive": 2,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
    "exclusion": "Image T failed the D1 wiring view. Native rebind passed. Require owner DIP and power access and checked saved rollback to repeat D1 on a corrected image"
   },
   "restore_factory:AUXILIARY_COMMAND#F1": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Need complete retained backup including a checked start-record 1 return, known post-restore endpoint, tested restricted route and owner power access"
   },
   "restore_factory:AUXILIARY_COMMAND#F2": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
-   "level": "drive-reported",
+   "level": "read back",
    "gate": "G3",
    "exclusion": "Need F1 defaults and endpoint evidence, a restricted single-lease inverse, one quiet SAVE, independent drive restart and full S1 comparison"
   },
@@ -12182,14 +12182,14 @@
    "step": "PV6 alone. Level mode, record 2, one 2000 ms trigger. Verify 40 rpm within 5%, stopped feedback and restore"
   },
   "save_parameters:AUXILIARY_COMMAND#P4a": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "gate": "G3",
    "level": "read back",
-   "exclusion": "Observe saved stop function at startup. Need a restart and verified rollback"
+   "exclusion": "Drive 4 stopped on a pulse after restart. Require the saved X3 assignment, witnessed restart, checked input and bounded move with verified rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#P5": {
-   "drive": 1,
+   "drive": 4,
    "firmware": "0x0029",
    "gate": "G3",
    "level": "read back",

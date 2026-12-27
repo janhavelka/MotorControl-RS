@@ -128,6 +128,12 @@ Future integration needs to retain the selected physical drive, active
 tuple, checked before and requested routes, write evidence, deadline and
 confirmation budget through host reconfiguration or recovery.
 
+| Word | Evidence to keep for each physical drive |
+| --- | --- |
+| Custom node `0x0013` | Keep the serving address, raw DIP, saved original, requested node and echo address separate. Check the active node after the owner restart with SW2–SW5 OFF. D2 required the original DIP address and a pinned node inverse. Refresh the wiring view after rebinding. |
+| Baud `0x0014` | The unsaved 38400 change reverted on restart. The saved rate changed after a shared drive power cycle. Keep one bus speed and verify every responder on return. |
+| Format `0x0015` | Saved formats took effect after a drive cycle. Unsaved activation is unknown. Retain the active tuple until a checked response establishes the new one. |
+
 This is drive-specific behavior of the ESS-RS profile (ESS23-RS20, firmware
 `0x0029`), not a bus or common-API rule. The save (`FC06 0x002D = 0x0042`)
 reply is the echo only, sent before the drive's internal write ends. The
@@ -167,6 +173,11 @@ The consumer owns those observations, storage and route back. Retain the
 lease on unresolved endpoint or write outcomes. A controller reset or
 UART repair earns zero field survival credit. Factory restore needs a
 complete independent backup and a verified recommissioning path.
+Check every expected field on one drive and keep unknowns explicit.
+The fifteen-word comparison cannot prove full-image durability.
+Even the 191-field S0 table lacks a verified start-record 1 inverse.
+Keep factory restore disabled until the endpoint, restricted restoration,
+restart and full comparison are proven.
 
 ## Verification and continued integration
 

@@ -84,6 +84,15 @@ recommissioning sequence (below) is specified but not implemented, so no
 factory command reaches the wire. API: `installPersistenceFacts`,
 `inspectPersistenceFacts`, `revokePersistenceFacts`.
 
+The [host checks](../scripts/bench_persistence.py) require each of
+the 191 baseline fields exactly once for one drive. `save_gate` rejects
+unknown values and differences outside the named changes. A truncated
+pair leaves the field unknown. `factory_gate` checks route coverage.
+It cannot establish stored values, endpoint identity or recommissioning.
+The table hash includes the route text. Retain the original table with
+its token and compute a fresh token for a new backup. An S0 token alone
+cannot establish a saved baseline.
+
 ### Standalone SAVE witness
 
 See the [command and evidence format](cli_contract.md#persistence-witness) and
@@ -147,6 +156,9 @@ the witness `endpoint_changed`, holds the lease and refuses further
 verification and finish. Reconcile the endpoint independently. A field
 difference such as direction alone leaves the remaining VERIFY attempt
 available after a failed capture. Each attempt starts from identity.
+A failed second capture preserves the first comparison and its masks
+for inspection. Check the latest attempt, witness phase and ownership
+before interpreting retained fields. An endpoint change blocks finish.
 
 Each marker or explicit inverse has its own identity, five configuration
 windows, stationary state and JOG read with a three-second deadline.

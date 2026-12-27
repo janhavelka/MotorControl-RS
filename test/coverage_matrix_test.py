@@ -394,15 +394,18 @@ class ReviewedImages(unittest.TestCase):
                 actions.update("stop-inputs " + c for c in ("pulse", "held", "R1s", "R2a", "R2b", "R2d"))
                 actions.update(f"{action} / {start}" for action in ("enable after release", "Err5 clear")
                                for start in ("home", "velocity"))
-                history = {"release": set(), "s02": set(), "s03": set(), "s04": set(), "s05": set(), "s13": set(), "s14": set()}
+                history = {stage: set() for stage in ("release", "s02", "s03", "s04", "s05", "ess09", "s13", "s14")}
                 for name, item in self.companion.items():
                     stage = name.partition("-")[0]
                     history[stage if stage in history else "release"].add(item["case"])
                 self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions,
-                                           "s13": {"L1"}, "s14": {"guard_check"},
+                                           "ess09": {"comm-persistence S0"}, "s13": {"L1"}, "s14": {"guard_check"},
                                            "s04": {"home 33 30 30 100 zero", "home restore SNAPSHOT_ID"},
                                            "s05": {"limits L1 L4", "limits L2", "limits L3", "limits L3 L4",
                                                    "limits L1 L2 L3 L4", "limits L5a", "limits S4", "home restore SNAPSHOT_ID"}})
+                s0 = self.companion["ess09-s0-drive1"]
+                self.assertEqual((s0["drive"], s0["level"], s0["verdict"]), (1, "read back", "PASS"))
+                self.assertEqual(s0["keys"], ["save_parameters:persistence begin save#S0"])
                 l1 = self.companion["s13-L1-4-unavailable"]
                 self.assertEqual((l1["level"], l1["drive"], l1["verdict"]), ("local", 4, "REFUSED"))
                 for address in (1, 2, 4):
@@ -446,6 +449,7 @@ class ReviewedImages(unittest.TestCase):
                 self.assertEqual((row["software"], row["owner"], row["gate"], row["verdict"]),
                                  ("IMPLEMENTED", "12", "G2", "NOT_RUN"))
             summary = matrix.operations(rows)
+            self.assertEqual(summary["save_parameters"], "PARTIAL" if image == "arduino" else "NOT_RUN")
             self.assertEqual(summary["position_target_pair"], "NOT_RUN")
             self.assertEqual(summary["position_target_pair_settle"], "NOT_RUN")
             saved = matrix.load(self.root / (image + "_matrix.json"))

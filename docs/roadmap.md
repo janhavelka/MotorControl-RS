@@ -27,8 +27,9 @@ and both non-home K2 runs on each eligible image. Stage 06 retains physical
 endpoint and selection checks. [Stage 18](reports/2026-12-27_ess_18.md)
 tested both parent confirmations and the optional JOG witness offline.
 Carry the [17 and 18 audit](reports/2026-12-27_ess_17_18_audit.md)
-checks for per-case restoration into 12. Stage 09 rechecks endpoint
-changes during failed captures. Actual restart work stays deferred. Keep the
+checks for per-case restoration into 12. Stage 09 verified endpoint
+changes during failed captures offline and checked baseline RAM on
+the retained Arduino image. Physical restart work stays deferred. Keep the
 discovery identity checks in 10 and L9 plan-only under 05.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.

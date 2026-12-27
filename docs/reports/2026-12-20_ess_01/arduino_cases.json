@@ -12027,7 +12027,7 @@
    "exclusion": "Historical DIP 2 and saved node 0 restored on image T. Require owner switch and power access and a pinned original node on this image"
   },
   "communication_setting:CUSTOM_NODE#C2": {
-   "exclusion": "Historical C2 covers baud and format, with checked return after a shared cycle. No custom-node change in C2"
+   "exclusion": "Shared 8N1 rate changes and 115200 format changes passed after saves and cycles. The original eight-tuple chain remains unverified. Keep one format and speed across the bus"
   },
   "communication_setting:CUSTOM_NODE#P0": {
    "exclusion": "Historical plug pull witnessed drive 2 restart and return to S1. No custom-node change. Plug pulls are deferred"
@@ -12627,7 +12627,7 @@
    "exclusion": "Need recovery-ready sample after deadline (1 us boundary), observe fast stop without replay"
   },
   "save_parameters:AUXILIARY_COMMAND#C1": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for C1"
+   "exclusion": "Drive 2 lost unsaved 38400 at restart. Require owner power access and a verified return before another unsaved trial"
   },
   "save_parameters:persistence begin save#S0": {
    "case": "comm-persistence S0",
@@ -12651,16 +12651,16 @@
    "exclusion": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P4b": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4b"
+   "exclusion": "Host refused motion with X3 held by mosfet2. Need witnessed power-up, input readback, independent drive response and checked rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#P4c": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4c"
+   "exclusion": "Host refused motion with X1 held by relay2. Need witnessed power-up, input readback, independent drive response and checked rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#0018-durability": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0018-durability"
+   "exclusion": "Drive 4 RAM returned to 0. Require home 35, checked soft-limit pairs, saved baseline, witnessed restart and verified rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#0050-absolute": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0050-absolute"
+   "exclusion": "Absolute PT contradicted by relative travel. Keep refused pending a qualified origin, witnessed restart, bounded execution and verified return"
   },
   "save_parameters:AUXILIARY_COMMAND#address-wiring": {
    "exclusion": "Image T failed the D1 wiring view. Native rebind passed. Require owner DIP and power access and checked saved rollback to repeat D1 on a corrected image"
@@ -12870,7 +12870,7 @@
    "case": "velocity-jog-pv PV6"
   },
   "save_parameters:AUXILIARY_COMMAND#P4a": {
-   "exclusion": "Observe saved stop function at startup. Need a restart and verified rollback"
+   "exclusion": "Drive 4 stopped on a pulse after restart. Require the saved X3 assignment, witnessed restart, checked input and bounded move with verified rollback"
   },
   "save_parameters:AUXILIARY_COMMAND#P5": {
    "exclusion": "Restore P2 fields, compare against S1 after an independent restart and verify the full rollback separately from any field mask"

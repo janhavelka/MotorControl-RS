@@ -57,12 +57,15 @@ WITNESS_KEY = "jog.speed"
 FACTORY_COMMAND = re.compile(r"\bpersistence begin factory-restore\b")
 # 0x0013-0x0015 have no plain setter: prompt 17 routes them through sessions.
 SESSION_ROUTES = {
-    "config.custom-node": "communication session for a change; route back: `persistence node restore WORD SOURCE` "
-                          "(item 8, D7) while the DIP switches set the address, then a save",
-    "config.baud": "communication session (`communication begin baud VALUE`, host, confirm), save if C1 needs it, "
-                   "owner power cycle",
-    "config.format": "communication session (`communication begin format VALUE`, host, confirm), save if C1 needs "
-                     "it, owner power cycle",
+    "config.custom-node": "DIP address restored and confirmed, pinned S1 record, fresh snapshot, "
+                          "`persistence node restore WORD SOURCE dip-observed`, new snapshot, save, "
+                          "quiet interval, verify and finish save, owner power cycle and checked return",
+    "config.baud": "communication session (`communication begin baud VALUE`), confirm before, save required, "
+                   "quiet interval, verify and finish save, confirm before again, finish session, "
+                   "shared owner power cycle and checked return",
+    "config.format": "communication session (`communication begin format VALUE`), confirm before, save "
+                     "(unsaved activation unknown), quiet interval, verify and finish save, confirm before again, "
+                     "finish session, shared owner power cycle and checked return",
 }
 
 
@@ -103,6 +106,16 @@ def route_of(field: dict, image_level: str = IMAGE_LEVEL) -> dict:
     return {"kind": "none", "command": None, "readback": field["read"], "reason": field.get("none_reason")}
 
 
+def _raw_value(key: str, value):
+    """Keep unknown or partial raw values out of both sides of the comparison."""
+    pair = key in records.PAIR_ROUTES or key in ("records.position.target", "homing.offset", "profile.target")
+    if pair:
+        if not isinstance(value, list) or len(value) != 2:
+            return None
+        return value if all(type(w) is int and 0 <= w <= 0xFFFF for w in value) else None
+    return value if type(value) is int and 0 <= value <= 0xFFFF else None
+
+
 def field_table(address: int, live_raws: dict, stored_raws: dict | None = None, *, ledger=None) -> list:
     """One row per baseline field: register, storage class (ledger), live and
     stored values, restore route and readback. ``stored`` stays None until S1
@@ -114,10 +127,10 @@ def field_table(address: int, live_raws: dict, stored_raws: dict | None = None, 
     for i, field in enumerate(live):
         register = int(field["register"], 16)
         route = route_of(field)
+        saved = _raw_value(field["key"], stored[i]["value"]) if stored is not None else None
         rows.append({"drive": address, "key": field["key"], "index": field["index"], "register": field["register"],
-                     "storage": ledger.get(register, ("gap", None))[0], "live": field["value"],
-                     "stored": stored[i]["value"] if stored is not None else None,
-                     "stored_known": stored is not None and stored[i]["value"] is not None,
+                     "storage": ledger.get(register, ("gap", None))[0], "live": _raw_value(field["key"], field["value"]),
+                     "stored": saved, "stored_known": saved is not None,
                      "route": route["kind"], "command": route["command"], "readback": route["readback"],
                      "reason": route.get("reason")})
     return rows
@@ -152,10 +165,12 @@ def differences(rows: list) -> list:
     """Live minus stored, per field; unknown when either side was not read."""
     out = []
     for row in rows:
-        if not row["stored_known"] or row["live"] is None:
-            out.append({**_ident(row), "status": "unknown", "live": row["live"], "stored": row["stored"]})
-        elif row["live"] != row["stored"]:
-            out.append({**_ident(row), "status": "ram_only", "live": row["live"], "stored": row["stored"],
+        live = _raw_value(row["key"], row["live"])
+        stored = _raw_value(row["key"], row["stored"]) if row["stored_known"] is True else None
+        if live is None or stored is None:
+            out.append({**_ident(row), "status": "unknown", "live": live, "stored": stored})
+        elif live != stored:
+            out.append({**_ident(row), "status": "ram_only", "live": live, "stored": stored,
                         "route": row["route"], "command": row["command"]})
     return out
 
@@ -164,20 +179,47 @@ def _ident(row):
     return {"drive": row["drive"], "key": row["key"], "index": row["index"], "register": row["register"]}
 
 
+def _complete_table(rows: list) -> bool:
+    """Require each baseline register and indexed field once on one drive."""
+    if not rows or not isinstance(rows[0], dict):
+        return False
+    drive = rows[0].get("drive")
+    if type(drive) is not int or not 1 <= drive <= 247:
+        return False
+    columns = {"drive", "key", "index", "register", "live", "stored", "stored_known", "route", "command", "reason"}
+    expected = {(f["key"], f["index"], f["register"]) for f in records.baseline_fields(drive, {})}
+    for row in rows:
+        if (not isinstance(row, dict) or not columns.issubset(row) or
+                type(row["drive"]) is not int or row["drive"] != drive or
+                type(row["key"]) is not str or type(row["register"]) is not str or
+                (row["index"] is not None and type(row["index"]) is not int)):
+            return False
+        field = (row["key"], row["index"], row["register"])
+        if field not in expected:
+            return False
+        expected.remove(field)
+    return not expected
+
+
 def save_gate(rows: list, named: tuple = ()) -> list:
     """Reasons that stop a save: the saveable RAM image must equal the stored
     image plus only the case's named changes ((key, index) pairs)."""
+    if not _complete_table(rows):
+        return ["incomplete baseline field table for one drive"]
     blockers = []
     for diff in differences(rows):
         if diff["status"] == "unknown":
-            blockers.append("%s%s: stored value unknown" % (diff["key"], _index(diff)))
+            missing = " and ".join(k for k in ("live", "stored") if diff[k] is None)
+            blockers.append("%s%s: %s value unknown" % (diff["key"], _index(diff), missing))
         elif (diff["key"], diff["index"]) not in named:
             blockers.append("%s%s: RAM %s differs from stored %s" % (diff["key"], _index(diff), diff["live"], diff["stored"]))
     return blockers
 
 
 def factory_gate(rows: list) -> list:
-    """Fields without a restore route: each blocks a factory restore of the drive."""
+    """Check route coverage only. This cannot qualify factory restore."""
+    if not _complete_table(rows):
+        return ["incomplete baseline field table for one drive"]
     return ["%s%s: %s" % (r["key"], _index(r), r["reason"] or "no route") for r in rows if r["route"] == "none"]
 
 

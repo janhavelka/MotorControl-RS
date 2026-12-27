@@ -48,6 +48,47 @@ class FieldTable(unittest.TestCase):
         with self.assertRaises(ValueError):
             bp.backup_token("0" * 64)
 
+    def test_partial_or_mixed_backup_blocks_both_gates(self):
+        raws = baseline_raws(1)
+        rows = bp.field_table(1, raws, raws)
+        without_start = [r for r in rows if r["register"] != "0x0130"]
+        for label, partial in (
+                ("empty", []), ("subset", rows[:15]), ("missing inverse", without_start),
+                ("duplicate", without_start + [rows[0]]),
+                ("wrong register", [dict(rows[0], register="0x0011")] + rows[1:]),
+                ("missing column", [{k: v for k, v in rows[0].items() if k != "index"}] + rows[1:]),
+                ("invalid index", [dict(r, index=True) if r["index"] == 1 else r for r in rows]),
+                ("invalid drive", rows[:1] + [dict(rows[1], drive=True)] + rows[2:]),
+                ("mixed drives", [dict(rows[0], drive=2)] + rows[1:])):
+            for gate in (bp.save_gate, bp.factory_gate):
+                with self.subTest(case=label, gate=gate.__name__):
+                    self.assertIn("incomplete", " ".join(gate(partial)))
+        self.assertEqual(bp.save_gate(list(reversed(rows))), [])
+
+    def test_truncated_pair_is_not_a_known_word(self):
+        raws = baseline_raws(4)
+        key = "segment.position.1"
+        truncated = {**raws, key: raws[key][:4]}
+        for live, saved, reason in ((truncated, raws, "live"), (raws, truncated, "stored"),
+                                    (truncated, truncated, "live and stored")):
+            rows = bp.field_table(4, live, saved)
+            self.assertEqual(bp.save_gate(rows), [f"records.position.target[1]: {reason} value unknown"])
+        rows = bp.field_table(4, truncated, truncated)
+        target = next(r for r in rows if r["key"] == "records.position.target")
+        self.assertIsNone(target["live"])
+        self.assertFalse(target["stored_known"])
+        self.assertTrue(bp.save_gate(rows))
+        # A retained table can predate validation at capture.
+        for bad in ([0], [0, None], [0, False], [0, 65536], 0):
+            target.update(live=bad, stored=bad, stored_known=True)
+            self.assertTrue(bp.save_gate(rows))
+
+    def test_session_routes_distinguish_measured_and_unknown_save_rules(self):
+        commands = {r["key"]: r["command"] for r in self.rows if r["route"] == "session"}
+        self.assertIn("restore WORD SOURCE dip-observed", commands["config.custom-node"])
+        self.assertIn("save required", commands["config.baud"])
+        self.assertIn("unsaved activation unknown", commands["config.format"])
+
     def test_save_gate_needs_stored_image_and_named_changes(self):
         raws = baseline_raws(4)
         self.assertTrue(all("stored value unknown" in b for b in bp.save_gate(self.rows)))

@@ -453,6 +453,9 @@ traffic, exhaustion, duplicate physical responders and D2/D3 against
   non-motion controls. A real drive restart remains G3 and deferred.
   The [example](ess_persistence.md#standalone-save-witness)
   refuses factory restore pending complete backup and verified recommissioning.
+  The [host table checks](reports/2026-12-27_ess_09.md#findings-and-corrections)
+  reject incomplete or mixed-drive backups. S0 leaves stored values
+  unknown and the start-record 1 inverse unresolved.
   F1/F2 remain blocked. Hand off unresolved routes when confirmation
   slots run out.
 - **Activation.** [Owner session 2](reports/2026-12-05_owner_session_2.md)

@@ -34297,7 +34297,7 @@
     2
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Historical DIP 2 and saved node 0 restored on image T. Require owner switch and power access and a pinned original node on this image",
    "reason": "Historical DIP 2 and saved node 0 restored on image T. Require owner switch and power access and a pinned original node on this image",
@@ -34322,8 +34322,8 @@
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
    "verdict": "NOT_RUN",
-   "exclusion": "Historical C2 covers baud and format, with checked return after a shared cycle. No custom-node change in C2",
-   "reason": "Historical C2 covers baud and format, with checked return after a shared cycle. No custom-node change in C2",
+   "exclusion": "Shared 8N1 rate changes and 115200 format changes passed after saves and cycles. The original eight-tuple chain remains unverified. Keep one format and speed across the bus",
+   "reason": "Shared 8N1 rate changes and 115200 format changes passed after saves and cycles. The original eight-tuple chain remains unverified. Keep one format and speed across the bus",
    "variant": "communication_setting:CUSTOM_NODE#C2",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
@@ -36709,13 +36709,13 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    2
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
    "verdict": "NOT_RUN",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for C1",
-   "reason": "Need verified backup, restart, observed route and independent rollback comparison for C1",
+   "exclusion": "Drive 2 lost unsaved 38400 at restart. Require owner power access and a verified return before another unsaved trial",
+   "reason": "Drive 2 lost unsaved 38400 at restart. Require owner power access and a verified return before another unsaved trial",
    "variant": "save_parameters:AUXILIARY_COMMAND#C1",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
@@ -36758,7 +36758,7 @@
     1
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Require an independent stored baseline per drive. The host-only image cannot supply in-lease restart evidence",
    "reason": "Require an independent stored baseline per drive. The host-only image cannot supply in-lease restart evidence",
@@ -36781,7 +36781,7 @@
     4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Require verified backup, unchanged JOG triplet, correlated restart, fresh matching fields and verified rollback for S2",
    "reason": "Require verified backup, unchanged JOG triplet, correlated restart, fresh matching fields and verified rollback for S2",
@@ -36801,10 +36801,10 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Historical unsaved writes reverted to S1. Require independent stored original, witnessed drive cycle and fresh comparison on this image",
    "reason": "Historical unsaved writes reverted to S1. Require independent stored original, witnessed drive cycle and fresh comparison on this image",
@@ -36827,7 +36827,7 @@
     4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial",
    "reason": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial",
@@ -36847,13 +36847,13 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
    "verdict": "NOT_RUN",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4b",
-   "reason": "Need verified backup, restart, observed route and independent rollback comparison for P4b",
+   "exclusion": "Host refused motion with X3 held by mosfet2. Need witnessed power-up, input readback, independent drive response and checked rollback",
+   "reason": "Host refused motion with X3 held by mosfet2. Need witnessed power-up, input readback, independent drive response and checked rollback",
    "variant": "save_parameters:AUXILIARY_COMMAND#P4b",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
@@ -36870,13 +36870,13 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
    "verdict": "NOT_RUN",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4c",
-   "reason": "Need verified backup, restart, observed route and independent rollback comparison for P4c",
+   "exclusion": "Host refused motion with X1 held by relay2. Need witnessed power-up, input readback, independent drive response and checked rollback",
+   "reason": "Host refused motion with X1 held by relay2. Need witnessed power-up, input readback, independent drive response and checked rollback",
    "variant": "save_parameters:AUXILIARY_COMMAND#P4c",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
@@ -36893,13 +36893,13 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
    "verdict": "NOT_RUN",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0018-durability",
-   "reason": "Need verified backup, restart, observed route and independent rollback comparison for 0018-durability",
+   "exclusion": "Drive 4 RAM returned to 0. Require home 35, checked soft-limit pairs, saved baseline, witnessed restart and verified rollback",
+   "reason": "Drive 4 RAM returned to 0. Require home 35, checked soft-limit pairs, saved baseline, witnessed restart and verified rollback",
    "variant": "save_parameters:AUXILIARY_COMMAND#0018-durability",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
@@ -36921,13 +36921,13 @@
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
    "verdict": "NOT_RUN",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0050-absolute",
-   "reason": "Need verified backup, restart, observed route and independent rollback comparison for 0050-absolute",
+   "exclusion": "Absolute PT contradicted by relative travel. Keep refused pending a qualified origin, witnessed restart, bounded execution and verified return",
+   "reason": "Absolute PT contradicted by relative travel. Keep refused pending a qualified origin, witnessed restart, bounded execution and verified return",
    "variant": "save_parameters:AUXILIARY_COMMAND#0050-absolute",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
    "step": null,
-   "software": "IMPLEMENTED",
+   "software": "UNSUPPORTED",
    "owner": "09"
   },
   {
@@ -36939,7 +36939,7 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    2
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "drive-reported",
@@ -36962,10 +36962,10 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Need complete retained backup including a checked start-record 1 return, known post-restore endpoint, tested restricted route and owner power access",
    "reason": "Need complete retained backup including a checked start-record 1 return, known post-restore endpoint, tested restricted route and owner power access",
@@ -36985,10 +36985,10 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
-   "level": "drive-reported",
+   "level": "read back",
    "verdict": "NOT_RUN",
    "exclusion": "Need F1 defaults and endpoint evidence, a restricted single-lease inverse, one quiet SAVE, independent drive restart and full S1 comparison",
    "reason": "Need F1 defaults and endpoint evidence, a restricted single-lease inverse, one quiet SAVE, independent drive restart and full S1 comparison",
@@ -38526,13 +38526,13 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "read back",
    "verdict": "NOT_RUN",
-   "exclusion": "Observe saved stop function at startup. Need a restart and verified rollback",
-   "reason": "Observe saved stop function at startup. Need a restart and verified rollback",
+   "exclusion": "Drive 4 stopped on a pulse after restart. Require the saved X3 assignment, witnessed restart, checked input and bounded move with verified rollback",
+   "reason": "Drive 4 stopped on a pulse after restart. Require the saved X3 assignment, witnessed restart, checked input and bounded move with verified rollback",
    "variant": "save_parameters:AUXILIARY_COMMAND#P4a",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
@@ -38549,7 +38549,7 @@
    "case": null,
    "gate": "G3",
    "drives": [
-    1
+    4
    ],
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "read back",

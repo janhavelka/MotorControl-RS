@@ -14,7 +14,7 @@ stopped-state save-all command, implemented separately by the
 
 | Field | Register and source values | Pending effect / qualification |
 | --- | --- | --- |
-| Custom address | `0x0013`, source 0–255; this API accepts usable unicast 1–247 | Address switches SW2–SW5 must be OFF. Hardware instructions require setting and saving. Measured on `0x4EEA`/`0x0029` (wired bench 17 D1/D2, 10 December 2026): the write is echoed at the old address, the drive keeps answering there, and a saved address takes effect at the next power-on with all address switches OFF. With any address switch ON the DIP address is used. The unsaved case was not tried. |
+| Custom address | `0x0013`, source 0–255, usable unicast 1–247 | Hardware p. 11 requires setting and saving the custom node. On `0x4EEA`/`0x0029` (D1/D2) the drive echoed and kept answering at the old address. The saved node took effect at the next power-on with SW2–SW5 OFF. Patterns 1–14 select a DIP address. All ON requests factory reset. Unsaved activation remains unknown. |
 | Baud | `0x0014`: 0=115200, 1=38400, 2=19200, 3=9600 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029`: a save is also needed. An unsaved 38400 was lost at the power cycle (wired bench 17 C1, 5 December 2026); saved values took effect at the next power cycle. |
 | Format | `0x0015`: 0=8N1, 1=8N2, 2=8E1, 3=8O1 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029` (C2, 9-10 December 2026): saved 8E1, 8O1, 8N2 and 8N1 took effect at the next power cycle and not before. Whether a save is required is unresolved: the unsaved case was not tried. |
 
@@ -34,6 +34,8 @@ separates the before and echo routes, RAM, saved values, observed
 restarts and rollback. D1 proved address activation on image T.
 Its subsequent wiring snapshot failed. The later declaration fix
 has native coverage and still needs an address-change trial on hardware.
+Keep the original binding and checked responses across host changes.
+The new address needs a fresh wiring check before use.
 
 **DIP fact (wired bench 17).** `addressDipOffQualified` states that the
 operator will set SW2–SW5 OFF before the activation restart. `0x0013` is
@@ -204,7 +206,9 @@ after save or recovery. Both confirmation routes refuse until
 An early refusal leaves the confirmation count unchanged. A scheduled
 VERIFY also holds the parent until its capture settles. The JOG witness
 requires a separate standalone SAVE at an unchanged responding endpoint.
-After loss, explicit host recovery can restore the UART. It preserves
+Use `writeEvidence.deliveredUs + SAVE_QUIET_US` (2 s) after a SAVE
+that may have executed. This deadline permits traffic only. Safe
+power-removal timing is unknown. Explicit host recovery preserves
 SAVE uncertainty and the original quiet deadline. With one confirmation
 left, use it only at a known candidate after the hold. If neither
 explicit confirmation proves a serving endpoint, retain the lease and
