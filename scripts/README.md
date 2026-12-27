@@ -25,6 +25,35 @@ Missing checks fail. Verification opens no serial port and changes no drive.
 | `prepare_lichuan_tl57_references.py` | Separate TL57 research bundle checks using the same private source/frame validation helpers |
 | `pio.cmd` | Windows wrapper for the installed PlatformIO toolchain |
 
+## Active target pair
+
+The Python `bench_probe.Console` client accepts `target-pair` on an
+identified connection. Follow the [shared example](../docs/esp32_probe.md#active-pair-example)
+and [G2 prerequisites](../docs/ess_pair_writes.md#stage-12-offline-plan-for-g2).
+The following fragments use simulated native pulses. Never run both
+directions as one automatic sequence.
+
+```python
+update = console.begin("target-pair", host_args=("update", "1", "65538", "196612", "triggers-inhibited"))
+changed = console.wait(update)
+```
+
+Record the terminal line and inspect `result` by operation ID before
+release. Keep the update's `source_id` separately. After a confirmed
+`restore_due`, check the adjacent words, renew the gates and request
+the inverse separately on the same connection.
+
+```python
+inverse = console.begin("target-pair", host_args=("restore", "1", str(changed["source_id"]), "triggers-inhibited"))
+restored = console.wait(inverse)
+```
+
+Copy and release that result too. Require `restored` and the actual
+original words. For an unresolved write, stop the sequence. Only
+`settle` with the same source can check for the original by read alone.
+The host validates the request, reply frames and terminal state. It
+never issues cleanup or recovery by itself.
+
 ## Position-profile archives
 
 The host exports the current checked six-word profile and owns the file.

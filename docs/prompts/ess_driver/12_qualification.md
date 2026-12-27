@@ -73,7 +73,10 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
 ## Bench procedure
 
 Start with baseline, three stop checks and quick regression. Review [15](15_target_pair.md)
-against the [02 pair procedure](02_stops.md#bench-procedure). Only
+against the [02 pair procedure](02_stops.md#bench-procedure) and the
+[offline G2 plan](../../ess_pair_writes.md#stage-12-offline-plan-for-g2).
+Use the [stage 15 evidence](../../reports/2026-12-27_ess_15.md) to check
+the image and result contract. Only
 if both directions are admitted and all external starts inhibited,
 run its isolated order-0 change and inverse with zero starts, exact
 two-word readbacks and verified closure. Exclude the trial if the

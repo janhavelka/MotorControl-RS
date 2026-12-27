@@ -221,6 +221,15 @@ may still be moving: send `stop fast`. Nothing escalates automatically. On firmw
 `0x0029` this happened only above about 60,000 increments/s, which the default
 position ceiling refuses ([report](reports/2026-11-04_stop_normal_rate_ceiling.md)).
 
+`target-pair update ADDRESS EXPECTED TARGET triggers-inhibited` compares signed
+native pulses and stages just the two target words on the selected order-0
+drive. Copy the terminal result, keep its `source_id` and release the result.
+With fresh checks, `target-pair restore ADDRESS SOURCE_ID triggers-inhibited`
+requests the inverse of a verified change. `target-pair settle ADDRESS SOURCE_ID triggers-inhibited`
+checks for the original by read alone. Neither release nor cancel clears
+an outstanding change. Follow the [shared example](esp32_probe.md#active-pair-example)
+and [qualification limits](ess_pair_writes.md#active-target-without-a-start).
+
 `motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]`
 stages five raw words without starting motion. It requires live readiness and a
 profile read; files supply candidate values only. Inspect `result ID`, then
@@ -749,7 +758,7 @@ io qualification inspect 1 x0 assign
 ```
 
 With connected terminals (the wired bench boots that way) settings writes need
-four records first: `configure` for `motion-profile start-speed`, `home
+four records first: `configure` for `target-pair`, `motion-profile start-speed`, `home
 auxiliary`, `motion-profile stage`, `driver set` and `tuning ... set` (one field
 per request, within its candidate row or the exact restore of the pinned read;
 wired bench 15), `segment` for `segment ... set`. After `read config` and `read state`, state each

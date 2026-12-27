@@ -242,21 +242,60 @@ so its earlier eight-byte capacity blocker is resolved. The
 from remaining backend/physical qualification. No FieldCore edit or physical
 motor-compatibility claim accompanies this review.
 
+## Active target without a start
+
+The [stage 02 record](reports/2026-12-20_ess_02.md) identified the
+missing inverse. The earlier [inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
+used a soft limit, stored PT and the five-word profile. [Stage 15](reports/2026-12-27_ess_15.md)
+exercises the active pair separately on both simulated frontends.
+
+Use [ProbeApp.h](../examples/probe_cli/ProbeApp.h) from the service task.
+Submit a [TargetPairRequest](../examples/probe_cli/TargetPair.h) with
+`submitTargetPair`, inspect `copyTargetPair` until terminal, keep that
+copy and call `releaseTargetPair` before the next request.
+The pinned source lives independently of that result slot and of the
+six-word profile snapshot. Keep the terminal evidence outside the application
+before reset. This is a RAM obligation. Losing it cannot establish restoration.
+
+| Request | Fresh comparison | Successful result |
+| --- | --- | --- |
+| `UPDATE` with expected and target pulses | Both prior words must encode the expected value | Identical target gives `unchanged` after the read. A verified change gives `restore_due` and the update operation ID as source. |
+| `RESTORE` with that source ID | Both prior words must equal the verified candidate on the original binding | Only a verified original gives `restored`. |
+| `SETTLE` with that source ID | Read only. Compare against both pinned original words. | Exact original gives `restored`. No write, retry or credit for a missing echo. |
+
+Require an idle exclusive owner, no motion or arm, and caller-confirmed
+external trigger inhibition on every request. Read identity, configuration
+and state on the selected drive. Require active node, model `0x4EEA`,
+firmware `0x0029`, known order 0, RUNNING clear, zero reported speed,
+no alarm or active limit and checked inputs. Keep the normal
+[configure I/O requirements](console.md) and all bench outputs off.
+The owner rechecks the binding, raw configuration, DIP, serial generation
+and evidence before dispatch. The maximum observation age is one second
+or the shorter configured limit. Each operation has a three-second deadline.
+
+Values are signed native pulses within ±`0x0FFFFFFF` in high-word-first
+order, subject to the [active-target sign evidence](ess_position.md#isolated-target-pair).
+A checked FC03 at `0x0024/2` precedes each requested change. Pin its
+original words before the first write. Each change issues exactly one
+FC10 at that pair, checks the echo, then issues one FC03 of the same
+two words. Retain the prior, write and verification separately.
+No start, save, pulse, FC06 half or five-word substitute is scheduled.
+
+Zero accepted write bytes leave the prior obligation unchanged.
+After possible execution, a bad or missing echo, device exception,
+cancellation or failed comparison leaves the pair unresolved. An
+unexpected inverse prior also prevents writing. Preserve the source
+and last checked words. Block new writes to the pair, starts, selection
+changes and profile forget. A stop cancels unsent work and lets any
+in-flight frame settle. Release only frees copied evidence.
+After explicit transport recovery, a fresh matching address, identity,
+DIP, serial generation and raw configuration allow read-only settlement
+across a changed binding. They never authorize writing through an old
+binding. If the original is absent, keep the case unresolved for the
+owner. Never recreate stored-move, interruption, group or revoked
+start-speed evidence from restored words.
+
 ## Qualification and further experiments
-
-[Stage 02](reports/2026-12-20_ess_02.md) found no admitted parameter-only
-owner route for the active pair in both directions. Selective move setup
-leads to a start. The no-start profile stage and restore use five words.
-Keep pair-only readback, restoration, mismatch and lost restore ACK tests
-open. For the latter, require unknown execution and no automatic replay.
-Order 1 candidate staging returns `unsupported` on the console and
-`INVALID_CONFIG` with `UNSUPPORTED` detail through submitProfileCandidate.
-
-The [offline inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
-cover a positive soft limit, a stored PT target and a target-only change
-through the full five-word profile. They check readback failures and lost
-acknowledgements. There is still no way to restore just the active pair
-without a start through the ordinary application.
 
 The [repeat-motion comparison](archive/reports/2026-10-05_repeat_motion_timing.md)
 records a successful `0x0024/2` selective-update case. That does not qualify the
@@ -269,34 +308,42 @@ offsets +500 and -500 to the offset, and saw `driver experiment` refused
 `unsupported` before TX. Wired bench 11 admitted soft-limit enable, wired
 bench 12 the auxiliary choices of the moving methods and wired bench 13 W0a
 the stored-target word order. Order-1 write interpretation after restart
-remains open. Negative stored targets were measured in wired bench 21. An analyzer is not an admission
-requirement. A separate parameter-only experiment may examine the already
-reviewed `0x0024/2` parameter on the
-identified firmware, with exclusive bus ownership, checked software TX/RX/DE timing
-and the configured response provenance, fresh stopped/alarm-free observations, understood
-active inputs and independently prevented external triggers. No assignment or
-polarity is silently rewritten to obtain those conditions.
+remains open. Negative stored targets were measured in wired bench 21. An analyzer is optional.
 
-Read and retain both original target words and active `0x0019` order. Choose
-one understood positive asymmetric value within established bounds, for example
-`0x00010002` only if that value is qualified for the actual configuration.
-First require an admitted no-start owner route for both the update and
-its inverse. Until then, defer this experiment. Through that route,
-send one checked `0x0024/2` update, retain the acknowledgement and raw
-traffic, then read back exactly two words. Issue no motion trigger,
-save, homing command or word-order change. While the same stopped/input
-conditions hold, explicitly restore the saved raw words with that same window
-and verify them by readback. Retain timing, errors, before/after words and
-ending stopped state. If execution becomes uncertain, stop the sequence and
-reconcile state through bounded reads before deciding on any separate restore;
-do not automatically replay the experiment or restore attempt.
+### Stage 12 offline plan for G2
 
-This requires an established communication recovery route and a means to keep
-external triggering prevented until restoration is confirmed. A failed restore
-leaves an unresolved configuration change, not successful cleanup. The result
-would qualify only that firmware/window/value case: no negative encoding,
-atomicity, home-offset interpretation or other window is proved. No sweep of
-unknown addresses/counts is justified.
+The isolated trial is **NOT RUN**. Use the [stage 12 gate](prompts/ess_driver/12_qualification.md#bench-procedure)
+and [COMMON](prompts/ess_driver/COMMON.md#gates-and-live-work) before live work.
+
+1. Record the image, drive, traffic capture, time and exposure bounds,
+   before-values and independent `stop fast` route. Check the baseline,
+   stops and quick regression on all three drives. Inhibit every external
+   start, keep shared outputs off, check assignments, polarity and levels
+   on members and non-members. Preserve stops and limits throughout.
+2. With one owner, record repeated stopped, zero-speed, alarm-free
+   samples and stable position feedback. Read the selected identity,
+   configuration including `0x0019=0`, state and `motion-profile read`
+   (`0x0020/6`). Retain all six words independently. Use only a positive
+   asymmetric candidate within the actual qualified bound. For example,
+   `0x00010002` (65,538 pulses) is eligible only if qualified and different
+   from the original. Establish eligibility of the exact inverse too.
+3. Refresh the gates and follow the [example](esp32_probe.md#active-pair-example).
+   Compare the checked prior with the saved pair, retain the FC10 echo and
+   both FC03 words. Verify the four adjacent profile words still match.
+   Recheck standstill and inhibition, then separately request the exact
+   inverse with the saved source ID. Require the candidate prior, echo and
+   both original words. Count zero starts and pulses across both directions.
+4. Abort on drift, missing evidence, unexpected outputs, motion, alarm,
+   stale facts or transport error. Use the independent stop immediately
+   for unexpected motion and verify all affected drives. Preserve raw TX/RX,
+   DE and timing bounds, gaps, errors, observations, source and last words.
+   Do not inject faults live or replay an uncertain write. Keep inhibition
+   in force until the original is verified. Record unresolved cleanup.
+5. Compare all six words and the full 573-field baseline. Confirm outputs
+   off, original enable and serial settings, no alarm and repeated
+   standstill. Record physical uncertainties separately. Pair readback
+   cannot qualify motion, word interpretation or FC10 atomicity.
+   Keep every address and count inside the reviewed windows.
 
 Owner decision D4 of the standalone set authorized one fixture-only experiment under
 [standalone stage 04](archive/prompts/standalone/04_paired_values.md): FC10 start

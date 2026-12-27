@@ -7,7 +7,8 @@ L1 still needs independent start-speed evidence.
 The [implementation handoff](reports/2026-12-27_ess_prompt_review.md)
 assigns the remaining gaps. [Selected](reports/2026-12-27_ess_13.md) and
 [group](reports/2026-12-27_ess_14.md) position checks have offline
-coverage. Stages 15–18 are pending software work.
+coverage. [Active target restoration](reports/2026-12-27_ess_15.md)
+passed on both simulated frontends. Stages 16–18 remain open.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
@@ -190,11 +191,13 @@ a pause is acceptable, stop, confirm standstill and issue a new move.
 ### Paired writes and homing
 
 - <a id="pair-restore"></a>**Pair restoration.** [Standalone 04](reports/2026-11-30_standalone_04_paired_values.md#open-items)
-  lacks a deliberate asymmetric order witness and a no-start inverse
-  for `0x0024/2`. The [application tests](reports/2026-12-27_offline_followup.md#pair-restoration)
-  cover failed restores for soft limits, stored PT and the five-word
-  profile. The isolated active pair still needs the same no-start
-  window in both directions before fault injection.
+  and [stage 02](reports/2026-12-20_ess_02.md) left the isolated
+  `0x0024/2` inverse open. [Stage 15](reports/2026-12-27_ess_15.md)
+  adds the update, explicit inverse, read-only settlement and fault
+  checks on both simulated frontends. Earlier [inverse tests](reports/2026-12-27_offline_followup.md#pair-restoration)
+  cover soft limits, stored PT and the five-word profile. The physical
+  [asymmetric trial](ess_pair_writes.md#stage-12-offline-plan-for-g2)
+  remains NOT RUN for stage 12 on both release images.
   FC10 atomicity and partial failure remain unknown. Never replay an
   unconfirmed pair write. [Stage 02](reports/2026-12-20_ess_02.md)
   tightened endpoint, retrigger, stop and snapshot checks offline.
@@ -497,19 +500,20 @@ Neither method establishes shaft-to-shaft timing.
 
 ## Coverage by release image
 
-The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,715 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 14. The software
-classifications are 1,495 implemented, 70 partial, 119 unsupported and
+The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,720 distinct keys**
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 15. The software
+classifications are 1,502 implemented, 68 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the
 expected result of a check.
 
 | Matrix | Rows | PASS | NOT_RUN | FAIL | REFUSED | INDETERMINATE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,532 | 1,642 | 839 | 21 | 18 | 12 |
-| [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,715 | 695 | 1,020 | 0 | 0 | 0 |
+| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,537 | 1,642 | 844 | 21 | 18 | 12 |
+| [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,720 | 695 | 1,025 | 0 | 0 | 0 |
 
-The three new Arduino passes record only the address guard flags
+The five new pair cases per image remain NOT_RUN. Two existing pair
+keys gained software implementations. The three stage 14 Arduino passes record only the address guard flags
 in [one historical inspection](reports/2026-12-27_ess_14_records.json).
 No live member installs, group starts or workload runs were added.
 

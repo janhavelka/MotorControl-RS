@@ -418,6 +418,33 @@ physical TX/DE settlement and the guard, clears the adapter and establishes
 new idle evidence. It sends no motor command, does not establish standstill and
 never replays a failed write. A failed recovery keeps the interlock.
 
+### Active pair example
+
+Use the [G2 plan](ess_pair_writes.md#stage-12-offline-plan-for-g2)
+for prerequisites and closure. The sequence below describes a simulation
+on the shared Arduino and ESP-IDF console. Values and IDs must come from
+actual checked observations in any future live case. Keep external triggers
+inhibited throughout. Each read must finish successfully before proceeding.
+
+1. With the drive selected and stopped, obtain `read identity`,
+   `read config`, `read state` and `motion-profile read`. Keep the original
+   six words. In the example the pair is `0001 0002` (65,538).
+   Renew any required `configure` I/O records and refresh expired reads.
+2. Submit `target-pair update 1 65538 196612 triggers-inhibited`.
+   Inspect `result ID` for the accepted operation. Copy its terminal
+   evidence, require `restore_due` and `0003 0004` read back,
+   retain `source_id`, then `release ID`. An unchanged result needs no inverse.
+3. Recheck the six words, identity, configuration, state and inhibition.
+   Only the target may have changed. Separately issue
+   `target-pair restore 1 SOURCE_ID triggers-inhibited` using the saved
+   number. Copy the new terminal result before release. Require
+   `restored`, the exact original pair and a matching six-word snapshot.
+4. On uncertainty keep the source and end writes. After any required
+   transport recovery and fresh checks, `target-pair settle 1 SOURCE_ID triggers-inhibited`
+   can verify the original by read alone. A differing pair remains open.
+   [Settlement rules](ess_pair_writes.md#active-target-without-a-start)
+   also apply to programmatic callers.
+
 ## Python campaigns
 
 Python 3.10 or later is required; a real serial port also needs `pyserial`:

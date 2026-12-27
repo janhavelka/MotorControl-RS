@@ -31,8 +31,8 @@ metadata and known leaf grammar; it cannot establish callback admission or
 physical effects. Native console/application tests verify runtime parity.
 Device rows use producing `cli_commands`; helper rows use local `cli_topics`
 to identify related command families without claiming additional device access.
-For the delivered parameter reads, single-field settings, interruption and
-homing operations, the checker also requires the exact owning API and lifecycle
+For the delivered parameter reads, single-field settings, active target pair,
+interruption and homing operations, the checker also requires the exact owning API and lifecycle
 symbols, with definitions in their reviewed source files. Getters, raw codecs,
 declarations and commented-out bodies cannot replace those producers. This
 bounded source check supplements the actual native/package link tests.
@@ -45,8 +45,8 @@ ledger keeps the decoder checks separate. Raw DIP interpretation remains
 unresolved. Reading a writable setting still creates no setter credit. The documented auxiliary INVALID value
 is explicitly no-operation metadata, not a missing command to implement.
 
-The checked inventory retains 221 records/242 words, 135 choices, 57 operation
-rows (55 implemented; `home_zero_offset` in progress; `io_custom2_unresolved`
+The checked inventory retains 221 records/242 words, 135 choices, 59 operation
+rows (57 implemented, `home_zero_offset` in progress, `io_custom2_unresolved`
 unsupported) and four named gaps. It accounts for 201 implemented reads and
 zero missing readable-record implementations; 190 implemented writes, zero missing writes, three partial
 write registers and no guarded pair write (wired bench 10 promoted the two soft-limit pairs and
@@ -113,6 +113,7 @@ the installed core performs no UART, clock, retry, queue, heap or logging work.
 | Drive group | `group set|show|status|clear|wiring`, `group read state`, `group move relative ... [start staged|sequential] on-failure ...`, `group stop normal|fast` | `declareGroup`, `clearGroup`, `declareGroupWiring`, `inspectGroup`, `submitGroupStateRead`, `submitGroupMove`, `submitGroupStop`, `copyGroupResult`, `releaseOperation`; up to 15 members; per-member typed reads, the shared move-readiness rules, staging without a start and the ESS position sequence, and urgent stops; physical claims beyond the bench's three drives NOT RUN |
 | Prepared-move staging | application API only | `stagePositionMove`, `copyPositionStage`: shared move preparation, one FC10 0x0021/5 write and one checked FC03 readback; the remembered words let `submitMove(..., MoveSetup::USE_STORED)` send only the start |
 | Profile candidates | `motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]` | `submitProfileCandidate`, `copyProfileCandidate`, `releaseProfileCandidate`: fresh prior read, shared staging owner and retained result; no start or prepared-move witness |
+| [Active target pair](ess_pair_writes.md#active-target-without-a-start) | `target-pair update ADDRESS EXPECTED TARGET triggers-inhibited`, `target-pair restore ADDRESS SOURCE_ID triggers-inhibited`, `target-pair settle ADDRESS SOURCE_ID triggers-inhibited` | `submitTargetPair`, `copyTargetPair`, `releaseTargetPair` use the shared owner. Only order 0. No start, save or prepared-move witness. |
 | Host session and wiring | `useaddr ADDRESS`, `host ...`, `wiring [x0..x3|y0..y1 unknown|unconnected|connected]` | Idle local target selection, explicit wiring declarations and settled UART tuple callback; no drive setting change |
 | Local lifecycle | `result [ID]`, `release ID`, `cancel [ID]`, `monitor ...`, `stats reset`, `recover` | Non-consuming retained inspection, explicit release/cancel, finite polling, host recovery |
 | Diagnostics/profile snapshot | `debug off|raw|decoded`, `motion-profile read|inspect|restore|forget`, `load ...`, `capture-read`, `experiment-read` | Installed traffic capture/decoder, typed position-profile codecs, D8 `buildExperimentRead`, bounded application adapters |
@@ -166,7 +167,7 @@ validated archives with fresh live reads, one immutable deadline and one retaine
 result slot. It never replaces the original snapshot with imported data. See
 [candidate staging](ess_position.md#candidate-profile-staging).
 
-An accepted restore reserves the axis until matching readback settles it.
+An accepted five-word profile restore reserves the axis until matching readback settles it.
 `restore_unsettled` remains visible after failed/uncertain transport and blocks
 forget, rebinding and replay. After explicit transport repair, fresh configuration
 and stationary reads, `motion-profile read` performs read-only reconciliation.
@@ -175,8 +176,19 @@ frame, UNKNOWN outcome, original deadline and configuration/tuple/binding
 generations remain immutable while the new read has its own deadline/context.
 Successful stored reconciliation does not manufacture an acknowledgement.
 
-The snapshot is volatile application storage. A controller restart loses it
-while the motor can retain its staged parameters; the
+The active target pair has a separate retained source. Supply the expected
+prior and target in signed decimal native pulses. Confirm external trigger
+inhibition on every request. The update pins both checked prior words under
+its operation ID. A change uses one FC10 at `0x0024/2` and an exact FC03
+readback. An equal target needs no write. Use the update ID for a separate
+restore after checking the candidate. Keep the write and readback results
+when copying each outcome. Releasing a result cannot clear a pending return.
+`target-pair settle` checks the pair by read only. It cannot prove a lost
+acknowledgement or start a restore.
+
+The five-word snapshot and active pair source reside in volatile application
+storage. A controller restart loses them while the motor can retain its staged
+parameters. The
 [console integration report](archive/reports/ess_release_23_2026-10-05.md) records such
 a bench case. Host files preserve exported words separately; importing a
 [candidate](ess_position.md#candidate-profile-staging) still requires fresh
@@ -230,7 +242,12 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
-[Stage 14](reports/2026-12-27_ess_14.md) brings both plans to 1,715 keys.
+[Stage 15](reports/2026-12-27_ess_15.md) brings both plans to 1,720 keys.
+The two stage 02 pair checks now have a software route. Five new keys cover
+the field and commands for update, restore and read-only settlement. All
+seven remain NOT_RUN on both release images. Stage 12 owns the G2 check.
+
+[Stage 14](reports/2026-12-27_ess_14.md) had 1,715 keys per image.
 Three retained Arduino member observations establish only the local
 guard flags. The two new host routes, queued expiry, shared ON expiry,
 R1 return and K1 preflight have simulation coverage. They remain

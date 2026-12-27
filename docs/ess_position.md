@@ -247,6 +247,16 @@ ordinary start. The [signed endpoint and interruption checks](reports/2026-12-20
 show why to record observed error separately. A one-count miss remains
 a miss even when the drive reports arrival.
 
+## Isolated target pair
+
+For a parameter change with no start, use the [active pair procedure](ess_pair_writes.md#active-target-without-a-start).
+The example owner admits signed native pulses only on the identified
+order-0 drive. The [November HW-13 evidence](reports/2026-11-02_standalone_promptset_audit.md)
+covers two's complement for active targets on firmware `0x0029`.
+Both directions use `0x0024/2`. A successful inverse restores the two
+parameter words only. Obtain fresh move evidence before another start.
+Selective move setup still continues to its trigger after acknowledgement.
+
 ## Candidate profile staging
 
 `submitProfileCandidate`, `copyProfileCandidate` and `releaseProfileCandidate`

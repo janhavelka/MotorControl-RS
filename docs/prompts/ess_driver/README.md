@@ -12,17 +12,17 @@ Stages 13–18 run offline in the existing set.
 Stage IDs stay attached to their reports. **Follow manifest order** in
 the table below. The numbers in the runner's list can differ from these IDs.
 
-- For the next fresh run start at [15](15_target_pair.md).
-  Select 15 through 18 for the remaining offline work. Keep live qualification
+- For the next fresh run start at [16](16_pt_restoration.md).
+  Select 16 through 18 for the remaining offline work. Keep live qualification
   separate. The [preparation prompt](../prepare_ess_driver.md) is for the
   lead outside the queue when updating this plan.
 - [13](13_position_readiness.md) supplies selected-drive evidence to
   05, 07 and 08. [14](14_group_readiness.md) handles group members.
   [16](16_pt_restoration.md) and [17](17_endurance_cleanup.md) use those
   interfaces before 06, 11 and 12 exercise the affected cases.
-- [15](15_target_pair.md) and [18](18_persistence_evidence.md) can
-  proceed independently of 13–14. They hand off to 12 and 09 respectively.
-  Running 18 early keeps its offline checks independent of the bench.
+- [15](15_target_pair.md) supplies the [active pair procedure](../../ess_pair_writes.md#stage-12-offline-plan-for-g2)
+  for 12. [18](18_persistence_evidence.md) can proceed independently
+  and hands off to 09.
 - The [implementation and evidence map](../../reports/2026-12-27_ess_prompt_review.md)
   records which changes are already in the code and which are assignments.
   Use the [individual findings for 13–18](../../reports/2026-12-27_ess_prompt_review.md#individual-findings)
@@ -43,8 +43,8 @@ the table below. The numbers in the runner's list can differ from these IDs.
    and any open live record.
 3. For an authorized run load `docs/prompts/ess_driver` afresh with pushes
    enabled. In **Choose prompts…** clear the preselected entries.
-   Choose the four remaining offline files from
-   `15_target_pair.md` through `18_persistence_evidence.md`.
+   Choose the three remaining offline files from
+   `16_pt_restoration.md` through `18_persistence_evidence.md`.
    Check the filenames and count. **All remaining prompts** includes
    live stages. Never reuse a previous selection by list position.
 4. After a blocker wait for the checkout to be released. Reconcile
@@ -102,11 +102,11 @@ record that blocker. Continue independent cases with explicit exclusions.
 | Stage | State | Expected result |
 | --- | --- | --- |
 | 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. The count is for stage 01. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
-| 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and missing pair-only restore. |
+| 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and the original pair-only NOT RUN. See 15 for the offline inverse. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
 | 13 | Complete | [27 December selected readiness](../../reports/2026-12-27_ess_13.md) · G0 firmware, host and function 7 checks passed. Live L1 still needs independent minimum-rpm evidence for drive 4. |
 | 14 | Complete | [27 December group readiness](../../reports/2026-12-27_ess_14.md) · G0 per-member checks, shared position starts and cleanup passed. Drive 4 still needs a measured minimum. |
-| 15 | Pending | Check the order-0 parameter-only path both ways, including lost replies. Hand the gated case to 12. |
+| 15 | Complete | [27 December active pair](../../reports/2026-12-27_ess_15.md) · G0 update, explicit inverse and read-only settlement passed on both frontends. Physical trial remains NOT RUN for 12. |
 | 16 | Pending | Pin each original profile and table. Prove restoration before leaving the drive. |
 | 17 | Pending | Complete and test per-case cleanup, including interrupted runs. Hand eligible mixes to 12. |
 | 18 | Pending | Test restart evidence under one owner and lease. Hand supported checks and exclusions to 09. |

@@ -784,6 +784,9 @@ guides define complete arguments and prerequisites.
 | `driver set positive-limit VALUE [negative-limit VALUE] [address]` | Soft-limit pairs, set alone: one FC10 `0x0037/2` or `0x0039/2` and a two-word FC03 readback each, at `0x0019` and `0x0018` known 0 ([paired values](#paired-values-wired-bench-10)) |
 | `driver experiment ...` | Removed with the wired bench 13 promotion of the stored targets (`segment position N set target`); every form is refused `unsupported` before TX ([paired values](#paired-values-wired-bench-10)) |
 | `motion-profile read\|inspect\|restore\|forget` / `motion-profile start-speed NATIVE` | Retained position-parameter snapshot and explicit restoration |
+| `target-pair update ADDRESS EXPECTED TARGET triggers-inhibited` | [Isolated active target](ess_pair_writes.md#active-target-without-a-start) in native pulses. One retained result. Keep the update source ID after release. |
+| `target-pair restore ADDRESS SOURCE_ID triggers-inhibited` | Explicit inverse on the same binding after a verified change |
+| `target-pair settle ADDRESS SOURCE_ID triggers-inhibited` | Read-only original comparison after fresh checks. Never retries a write. |
 | `motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]` | [Candidate staging](ess_position.md#candidate-profile-staging), five words only, no start/save; one retained result slot |
 | `communication ...`, `persistence ...` | Explicit [drive communication](ess_communication.md) and [save/restore](ess_persistence.md) workflows |
 | `discover ...` | Bounded non-changing [scan](ess_discovery.md); `past-silent` continues past zero-RX addresses on one tuple and ends needing `recover`, `discover restore`, `discover finish` |
