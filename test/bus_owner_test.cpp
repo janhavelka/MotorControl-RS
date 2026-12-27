@@ -573,6 +573,38 @@ void testTransmitOnlyBroadcastAndUrgentStop() {
     fake.bytes(std::vector<uint8_t>(stop, stop + 8), first);
     service(first + 800 + 350);
     assert(owner.result(urgent) && owner.result(urgent)->outcome == Outcome::SUCCESS && owner.result(urgent)->urgent);
+
+    // Late service must preserve the earliest cutoff and the uncertainty of an accepted write.
+    for (Reason expected : {Reason::REQUEST_DEADLINE, Reason::CANCELLED, Reason::SILENT}) {
+        Rig rig;
+        BusRequest bounded = b;
+        bounded.wire.deadlineUs = expected == Reason::REQUEST_DEADLINE ? 100000 : 202160;
+        const RequestId broadcast = admit(rig, bounded);
+        rig.send(); rig.service(2180);
+        uint8_t bytes[32];
+        const RequestId next = admit(rig, request(bytes, 400000), 3000);
+        if (expected == Reason::CANCELLED) {
+            rig.fake.through = 99999; // cancel() polls before recording the RECEIVE cutoff.
+            rig.fake.now = 100000;
+            assert(rig.owner.cancel(broadcast, 100000) == Cancel::CANCELLED);
+            assert(!rig.owner.result(broadcast));
+            rig.fake.through = std::numeric_limits<uint64_t>::max();
+        }
+        rig.service(301000);
+        const Completion& result = done(rig, broadcast);
+        assert(result.transport.reason == expected && result.executionUnknown);
+        assert(result.transport.txComplete && result.transport.txAccepted == sizeof(frame));
+        if (expected == Reason::SILENT) {
+            assert(result.outcome == Outcome::SENT && !rig.owner.needsRecovery());
+            assert(rig.owner.active() && !rig.owner.pending());
+        } else {
+            assert(result.outcome == (expected == Reason::CANCELLED ? Outcome::CANCELLED : Outcome::TRANSPORT));
+            assert(rig.owner.needsRecovery() && !rig.owner.active() && rig.owner.pending() == 1);
+            recover(rig, 301001);
+            assert(done(rig, next).cancellation == Cancellation::RECOVERY && !done(rig, next).executionUnknown);
+            assert(done(rig, broadcast).transport.reason == expected && rig.fake.writes == 1);
+        }
+    }
 }
 int main() {
     testCapacitiesAndIds(); testTransientAndReadShapes(); testWriteShapes();

@@ -1367,19 +1367,141 @@ void testTransmitOnlyWindow() {
         assert(rig.runner.result().reason == Reason::CLOCK_ERROR && rig.runner.needsRecovery());
     }
     {
-        Rig rig; // Cancellation and a request deadline leave the window unproven.
+        Rig rig; // Cancellation at an already observed instant settles immediately.
         rig.start(broadcast());
         rig.send(); rig.receive();
         rig.poll(10000);
         rig.runner.cancelCaptured(10000);
+        assert(!rig.runner.busy());
         rig.poll(10001);
         assert(rig.runner.result().reason == Reason::CANCELLED && rig.runner.needsRecovery());
-        Rig late;
-        Request bounded = broadcast(); bounded.deadlineUs = 100000;
-        late.start(bounded);
-        late.send(); late.receive();
-        late.poll(100000);
-        assert(late.runner.result().reason == Reason::REQUEST_DEADLINE && late.runner.needsRecovery());
+    }
+    {
+        Rig rig; // Cancellation during drain still waits for the physical hold.
+        rig.start(broadcast()); rig.send();
+        rig.runner.cancelCaptured(1500);
+        rig.poll(2179);
+        assert(rig.runner.busy() && rig.runner.transmitEnabled());
+        rig.poll(2180);
+        assert(rig.runner.result().reason == Reason::CANCELLED && rig.runner.needsRecovery());
+        assert(rig.runner.result().txComplete && !rig.runner.transmitEnabled() && rig.fake.writes == 1);
+    }
+
+    // Each case first services RECEIVE at pollUs after normal DE release.
+    const auto check = [](uint64_t deadline, uint64_t cancel, uint64_t pollUs, Reason expected) {
+        Rig rig;
+        Request req = broadcast(); req.deadlineUs = deadline;
+        rig.start(req); rig.send(); rig.receive();
+        if (cancel) rig.runner.cancelCaptured(cancel);
+        rig.poll(pollUs);
+        const Result& result = rig.runner.result();
+        const bool fault = expected != Reason::SILENT;
+        assert(result.reason == expected && rig.runner.needsRecovery() == fault);
+        assert(!rig.runner.busy() && !rig.runner.transmitEnabled() && rig.fake.writes == 1);
+        assert(result.txComplete && result.txEndUs == 2160 && result.rxLength == 0);
+        assert(rig.runner.stats().failed == (fault ? 1u : 0u));
+        assert(rig.runner.stats().timeouts == (expected == Reason::REQUEST_DEADLINE ? 1u : 0u));
+        assert(rig.runner.stats().cancelled == (expected == Reason::CANCELLED ? 1u : 0u));
+        const Trace* last = rig.runner.traceAt(rig.runner.traceSize() - 1);
+        assert(last && last->event == Event::END && last->atUs == pollUs);
+        assert(last->reason == expected && last->phase == (fault ? Phase::FAULT : Phase::DONE));
+        if (fault) assert(rig.runner.start(request(), pollUs) == Admission::RECOVERY_REQUIRED);
+    };
+    for (uint64_t poll : {100000, 202160, 301000}) {
+        check(100000, 0, poll, Reason::REQUEST_DEADLINE);
+        check(300000, 100000, poll, Reason::CANCELLED);
+    }
+    check(202159, 0, 301000, Reason::REQUEST_DEADLINE);
+    for (uint64_t deadline : {202160, 202161, 300000, 0})
+        check(deadline, 0, 301000, Reason::SILENT);
+    check(310000, 202159, 301000, Reason::CANCELLED);
+    check(310000, 202160, 301000, Reason::SILENT);
+    check(310000, 202161, 301000, Reason::SILENT);
+    check(202160, 202160, 301000, Reason::SILENT);
+    for (uint64_t poll : {110000, 301000}) {
+        check(90000, 100000, poll, Reason::REQUEST_DEADLINE);
+        check(100000, 90000, poll, Reason::CANCELLED);
+        check(100000, 100000, poll, Reason::REQUEST_DEADLINE);
+    }
+    {
+        Rig rig; // Repeated cancellation cannot move the first cutoff past expiry.
+        Request req = broadcast(); req.deadlineUs = 100000;
+        rig.start(req); rig.send(); rig.receive();
+        rig.runner.cancelCaptured(90000);
+        rig.runner.cancelCaptured(202161);
+        rig.poll(301000);
+        assert(rig.runner.result().reason == Reason::CANCELLED && rig.runner.needsRecovery());
+    }
+    {
+        Rig rig; // A transmit-only unicast uses the same window and cutoff.
+        Request unread = request(PROBE, sizeof(PROBE), 0);
+        unread.responseTimeoutUs = 0; unread.silenceUs = 200000; unread.deadlineUs = 202159;
+        rig.start(unread); rig.send(); rig.receive();
+        rig.poll(301000);
+        assert(rig.runner.result().reason == Reason::REQUEST_DEADLINE && rig.runner.needsRecovery());
+    }
+    for (Reason expected : {Reason::REQUEST_DEADLINE, Reason::CANCELLED, Reason::SILENT}) {
+        Rig rig; // Task time alone proves neither expiry nor window closure.
+        Request req = broadcast();
+        const uint64_t cutoff = expected == Reason::SILENT ? 202160 : 202159;
+        if (expected != Reason::CANCELLED) req.deadlineUs = cutoff;
+        rig.start(req); rig.send(); rig.receive();
+        if (expected == Reason::CANCELLED) rig.runner.cancelCaptured(cutoff);
+        rig.fake.captureThrough = cutoff - 1;
+        rig.poll(210000);
+        assert(rig.runner.busy() && rig.runner.result().reason == Reason::NONE);
+        rig.fake.captureThrough = cutoff;
+        rig.poll(210001);
+        assert(rig.runner.result().reason == expected && rig.runner.needsRecovery() == (expected != Reason::SILENT));
+    }
+    for (bool cancel : {false, true}) {
+        Rig rig; // An idle gap after unwanted RX cannot close a transmit-only window.
+        Request req = broadcast(); req.deadlineUs = 100000;
+        rig.start(req); rig.send(); rig.receive();
+        const uint8_t noise[] = {0xA5};
+        rig.fake.bytes(noise, sizeof(noise), 2190);
+        rig.fake.captureThrough = 10000;
+        rig.poll(10000);
+        if (cancel) rig.runner.cancelCaptured(11000);
+        rig.poll(25000);
+        assert(rig.runner.busy());
+        rig.poll(25001);
+        assert(!rig.runner.busy() && rig.runner.needsRecovery());
+        assert(rig.runner.result().reason == Reason::CAPTURE_TIMEOUT && rig.runner.stats().timeouts == 1);
+        assert(rig.runner.result().rxLength == 1 && rig.rx[0] == 0xA5 && rig.fake.writes == 1);
+    }
+    for (uint64_t remaining : {199999, 200000}) {
+        Rig rig; // The window ends just beyond or exactly at the clock limit.
+        Request req = broadcast(); req.deadlineUs = std::numeric_limits<uint64_t>::max();
+        const uint64_t end = req.deadlineUs - remaining;
+        rig.start(req, end - 1160);
+        rig.poll(end - 810); rig.poll(end - 800); rig.poll(end + 20);
+        assert(rig.runner.phase() == Phase::RECEIVE && rig.runner.result().txEndUs == end);
+        rig.poll(req.deadlineUs);
+        const bool expired = remaining < req.silenceUs;
+        assert(rig.runner.result().reason == (expired ? Reason::REQUEST_DEADLINE : Reason::SILENT));
+        assert(rig.runner.needsRecovery() == expired);
+    }
+    {
+        Rig rig; // A byte before DE release remains an early reply, even on a late poll.
+        const uint8_t noise[] = {0xA5};
+        rig.fake.bytes(noise, sizeof(noise), 2179);
+        rig.start(broadcast()); rig.send(); rig.receive();
+        rig.poll(301000);
+        assert(rig.runner.result().reason == Reason::EARLY_REPLY && rig.runner.needsRecovery());
+        assert(hasRxTrace(rig.runner, noise[0], 2179, 2279));
+    }
+    {
+        Rig rig; // Keep heard bytes across the read budget. Only EMPTY resolves the cutoff.
+        const uint8_t noise[64] = {0xA5};
+        rig.start(broadcast()); rig.send(); rig.receive();
+        rig.fake.bytes(noise, sizeof(noise), 2200);
+        rig.runner.cancelCaptured(100000);
+        rig.poll(301000);
+        assert(rig.runner.busy() && rig.runner.result().rxLength == sizeof(noise));
+        rig.poll(301000);
+        assert(rig.runner.result().reason == Reason::CANCELLED && rig.runner.needsRecovery());
+        assert(std::memcmp(rig.rx, noise, sizeof(noise)) == 0);
     }
 }
 

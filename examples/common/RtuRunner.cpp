@@ -483,9 +483,10 @@ bool Runner::receive(uint64_t nowUs) noexcept {
             }
             observed_ = true;
             observedUs_ = through;
-            // Qualified historical closure is useful even when task service is late.
+            // Only a reply can close on t3.5. Noise in a transmit-only
+            // window cannot excuse a stalled capture watermark.
             if (nowUs - through > timing_.captureTimeoutUs &&
-                !(phase_ == Phase::RECEIVE && result_.rxLength &&
+                !(phase_ == Phase::RECEIVE && !silenceUs_ && result_.rxLength &&
                   elapsed(through, lastRxEndUs_, timing_.gap35Us))) {
                 finish(Reason::CAPTURE_TIMEOUT, nowUs, true);
                 return false;
@@ -652,17 +653,20 @@ void Runner::poll(uint64_t nowUs) noexcept {
         const bool empty = receive(nowUs);
         if (!busy() || !empty) return;
         if (silenceUs_) {
-            // The watermark must cover the whole window measured from the latest
-            // possible TX end. A cancellation or deadline first leaves it open.
-            const bool closed = elapsed(observedUs_, txEndUs_, silenceUs_);
-            if (cancellationUs_ && observedUs_ >= cancellationUs_ && !closed)
-                finish(Reason::CANCELLED, nowUs, true);
-            else if (deadlineUs_ && observedUs_ >= deadlineUs_ && !closed)
-                finish(Reason::REQUEST_DEADLINE, nowUs, true);
-            else if (closed && echo_ == Echo::REQUIRED && result_.echoBytes != txLength_) {
+            // A late watermark can cover both the cutoff and the window end.
+            // Closure wins equality. For an earlier tie, expiry wins.
+            const bool cancelFirst = cancellationUs_ && (!deadlineUs_ || cancellationUs_ < deadlineUs_);
+            const uint64_t cutoff = cancelFirst ? cancellationUs_ : deadlineUs_;
+            if (cutoff && !elapsed(cutoff, txEndUs_, silenceUs_)) {
+                if (observedUs_ >= cutoff)
+                    finish(cancelFirst ? Reason::CANCELLED : Reason::REQUEST_DEADLINE, nowUs, true);
+                return;
+            }
+            if (!elapsed(observedUs_, txEndUs_, silenceUs_)) return;
+            if (echo_ == Echo::REQUIRED && result_.echoBytes != txLength_) {
                 increment(stats_.timeouts);
                 finish(Reason::ECHO_ERROR, nowUs, true);
-            } else if (closed) {
+            } else {
                 const bool heard = result_.rxLength || result_.rxTruncated;
                 finish(heard ? Reason::UNEXPECTED_RX : Reason::SILENT, nowUs, heard);
             }

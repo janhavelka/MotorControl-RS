@@ -111,8 +111,10 @@ struct Request {
     /** Nonzero selects a transmit-only frame: replyLength must be zero. Address 0
      * is a broadcast; a unicast address sends a frame whose reply is not read
      * (bench route back when a drive's replies are unreadable at the tuple).
-     * After physical TX end (and any required local copy) the runner listens this
-     * long. Every byte in the window is retained as a finding, never a reply.
+     * The receive watermark must cover this interval from the latest possible
+     * TX end. An earlier deadline or captured cancellation requires recovery
+     * even if polled late. Closure at the cutoff wins. After any required
+     * local copy, bytes in the window are evidence only, never a reply.
      * SILENT is not an acknowledgement, and neither are heard bytes. */
     uint32_t silenceUs = 0;
     /** True: any byte while waiting for bus idle ends the request before TX
