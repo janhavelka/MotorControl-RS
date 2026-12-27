@@ -794,6 +794,7 @@ guides define complete arguments and prerequisites.
 | `read exception 3\|5\|6 [address]` | One documented FC03 exception example from function manual p11, sent once to the given or selected address: `3` reads `0x001C/1` (empty address), `5` reads `0x0020/32` (count above 16), `6` reads `0x0027/1` (write-only). Canonical `read-exception`. The `exception_read` line keeps `operation_id`, `address`, `request`, `documented_code`, `reply` (`exception`, `normal_reply` or `none`), `exception_code`, `documented`, `byte_count`, raw TX/RX and the timing fields. `ok` is true for a classified exception, documented or not, and for a normal reply of the requested size (69 bytes for `0x0020/32`); its register values are not kept. Any other reply, a timeout or an overflow ends `ok` false and needs `recover`. No write, retry or model refresh; the ordinary read policy still refuses these windows |
 | `group show\|status\|clear`, `group set ADDR...`, `group wiring ADDR TERMINAL STATE`, `group read state`, `group move relative VALUE UNIT FRAME RPM configured [setup write\|verify] [start staged\|sequential] on-failure leave\|stop normal\|stop fast`, `group stop normal\|fast` | [Drive group](console.md#drive-group) of up to 15 unicast members. Every member is prepared before any write. Staged mode checks every profile before any start; sequential mode stages and starts each member in order. Failure policy is explicit, with independent results and no replay. New members start from the board wiring table; `group wiring` overrides one member's session declaration. One group line is at most 49,152 bytes. |
 | `group plan begin [start staged\|sequential] on-failure leave\|stop normal\|stop fast`, `group plan add ADDR relative\|absolute VALUE UNIT FRAME RPM configured [setup write\|verify]`, `group plan show\|clear\|submit` | [Member requests](console.md#different-member-targets). Assembly is inert. Submit requires exactly one current intent per declared member, then uses the same public move API. It consumes the plan only on accepted submission. |
+| `group start-speed inspect ADDRESS`, `group start-speed install ADDRESS DECLARATION BINDING CONFIG SERIAL RAW_WORD MIN_RPM` | [Member receipts](#group-start-speed-receipts) for a single current declaration. Both commands are local. |
 | `group axis ADDR ...`, `group reference ADDR DECL BIND CFG CFG_READ STATE_READ NATIVE MAX_AGE_US command-coordinate-qualified`, `group reference ADDR revoke` | Host-only member scale, origin and reference operations. Reference installation requires exact current read IDs and stationary observations; it never infers command coordinates from raw feedback. Commands retain the 128-byte/22-token limits. |
 | `bench`, `bench on relay1\|relay2\|mosfet1\|mosfet2 HOLD_MS`, `bench off [OUTPUT]`, `bench clear` | Standalone [bench fixture](bench_io.md) only: board outputs wired to drive inputs and one sensed drive output. Local GPIO, no motor traffic, usable during motion. Every on lasts 1..60000 ms; every stop request turns all outputs off first. |
 | `broadcast accel 300\|301`, `broadcast start relative`, `broadcast stop normal\|fast` | Bench fixture build only (multi-drive 01). One of five fixed address-0 FC06 frames, then a 200 ms silent window. The `broadcast` result reports `outcome` `sent` and `confirmed` false; any byte in the window is `UNEXPECTED_RX` and needs `recover`. A write or start needs an idle host; a stop passes a move's axis reservation but uses ordinary capacity, so the urgent unicast stop stays available. Each broadcast invalidates every cached drive observation and prepared move. Never resent. |
@@ -1271,6 +1272,33 @@ inputs and copied revocation; a settled final-zero reply cannot override a
 revoked admission. Methods1–14/17–30/33–35 are the implemented subset. Switch methods require the
 method-specific checked input binding and caller qualification;1–14 require Z,
 17–30 do not. `caps` and `home methods` advertise the same thirty-one choices.
+
+### Group start-speed receipts
+
+The Python client accepts `group-start-speed-inspect` and
+`group-start-speed-install` with decimal `host_args` in console order.
+For example, `console.command("group-start-speed-inspect", host_args=("4",))`
+returns the facts for drive 4. Both replies carry `address` and
+`bus_traffic: false`. There is no operation ID or drive transaction.
+Refusals include `result` and `reason` without a receipt. A stale
+declaration gives `declaration_changed`. A changed target, configuration
+or serial generation gives `binding_changed`.
+
+| Receipt fields | Check |
+| --- | --- |
+| `target`, `declaration`, `binding_generation`, `configuration_generation`, `serial_generation` | Exact current member. Target ID equals its address. Never copy to another selection or declaration |
+| `current`, `identity_known`, `raw_model`, `raw_version`, `raw_active_node`, `raw_dip` | Compare checked identity to the expected drive |
+| `config_known`, `config`, `input_functions` | Eleven raw configuration fields and X0–X3 in order |
+| `profile_known`, `profile_fresh`, `profile_observed_us`, `profile_words`, `raw_word` | Compare all six words. The first is the raw start-speed word |
+| `start_speed_relation_required`, `start_speed_relation_valid` | Also in `group show`. An older record without the valid flag cannot prove installation |
+| `minimum_rpm`, `qualified_us`, `now_us`, `maximum_age_us` | No install gives zero minimum. Expiry keeps the original values for diagnosis. Revocation clears them |
+
+An install requires a raw word of 0–3000 and a minimum of 1–3000 rpm.
+The [owner](console.md#group-start-speed-evidence) checks both again
+against member evidence. Every finite age limit is exclusive. A zero
+limit disables time expiry only. An admitted move can subsequently fail
+with `failed_address` and `failed_check`. Retain each member's stage,
+start and stop results. Older records can omit `failed_check`.
 
 ## Terminal qualification
 

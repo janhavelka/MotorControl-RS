@@ -381,6 +381,9 @@ The controller retains a revocation bit per address in RAM. Leaving a drive
 discards its installed relation. Reselecting a revoked drive requires a new
 install. An explicit install on a previously untouched drive sets the
 requirement for that selection only. It leaves the revocation bit clear.
+[Group members](console.md#group-start-speed-evidence) take separate
+evidence for the lifetime of a single declaration. A contradictory checked
+word in either view invalidates the other view on that drive.
 Callers requiring independent evidence must fail on a changed binding,
 including selection away and back. Never reset to clear a refusal.
 No physical RPM conversion is inferred by the library.

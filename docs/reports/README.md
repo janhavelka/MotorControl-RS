@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 27 December
 
+- [ESS driver 14, group readiness and shared position starts](2026-12-27_ess_14.md)
 - [ESS driver 13, selected position readiness and function 7](2026-12-27_ess_13.md)
 - [ESS prompt review, cleanup reproductions and execution order](2026-12-27_ess_prompt_review.md)
 - [Audit follow-up, drive 4 recovery and L1 refusal](2026-12-27_offline_followup.md)

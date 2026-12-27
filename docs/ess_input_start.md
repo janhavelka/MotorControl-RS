@@ -137,8 +137,18 @@ it is refused `reads_required` (measured, wired bench 09). An installed `group
 reference` that went stale refuses the member (`member_reference_stale`):
 revoke it or install it again with the current read IDs. `absolute-by`
 computes each target from the fresh feedback of step 4 (members: `group read
-state`). A revoked group member still lacks a member install route.
-Leave that arm excluded until [14](prompts/ess_driver/14_group_readiness.md).
+state`). For function 7, inspect and [qualify each affected
+member](console.md#group-start-speed-evidence) on this declaration
+after configuring the axes and before arming. Recheck the declaration
+after a return. A selected-axis statement cannot cover a group arm.
+The owner's last check before ON includes every original qualification.
+The trigger compares all four input functions and polarities on each
+member. A changed assignment ends the arm at the I/O read. The final
+state must still pass the finite-move input policy. A stale or changed
+member suppresses the entire pulse and names the drive and check.
+Inspect retained staging before a same-drive inverse. The two-member
+simulation uses 12 interlock reads and sends no extra traffic
+between final state and ON. Stored PT and PV retain their own record rules.
 An admitted trigger expires the members' cached state (the input may move the
 drive outside any host record), so the next arm needs a fresh `read state`.
 

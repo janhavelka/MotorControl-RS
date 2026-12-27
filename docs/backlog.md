@@ -5,15 +5,19 @@ records all seven software and test items and the three-drive regression.
 L1 still needs independent start-speed evidence.
 
 The [implementation handoff](reports/2026-12-27_ess_prompt_review.md)
-assigns the remaining gaps. [Stage 13](reports/2026-12-27_ess_13.md) passed offline.
-Stages 14–18 are pending software work.
+assigns the remaining gaps. [Selected](reports/2026-12-27_ess_13.md) and
+[group](reports/2026-12-27_ess_14.md) position checks have offline
+coverage. Stages 15–18 are pending software work.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
 under 07. Keep the affected live trials excluded until their owners
 verify the corrections.
 Both simulated frontends now refuse [function 7](reports/2026-12-27_ess_13.md)
-on start-word drift or expiry. Group installation remains with 14.
+on start-word drift or expiry. Group installations bind to one
+declaration. Stages 11 and 12 need a compatible firmware image,
+[measured minima](bench_scenarios.md#group-position-evidence) for
+affected members, verified inverses and separate stop evidence.
 [Nested SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
 can admit early parent reads. [D2/D3](reports/2026-12-27_ess_prompt_review.md#discovery-identity)
 can credit contradictory identities. Stages 18 and 10 own these
@@ -493,17 +497,21 @@ Neither method establishes shaft-to-shaft timing.
 
 ## Coverage by release image
 
-The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,706 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 13. The software
-classifications are 1,486 implemented, 70 partial, 119 unsupported and
+The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,715 distinct keys**
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 14. The software
+classifications are 1,495 implemented, 70 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the
 expected result of a check.
 
 | Matrix | Rows | PASS | NOT_RUN | FAIL | REFUSED | INDETERMINATE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,523 | 1,639 | 833 | 21 | 18 | 12 |
-| [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,706 | 695 | 1,011 | 0 | 0 | 0 |
+| [Arduino](reports/2026-12-20_ess_01/arduino_matrix.md) | 2,532 | 1,642 | 839 | 21 | 18 | 12 |
+| [ESP-IDF](reports/2026-12-20_ess_01/idf_matrix.md) | 1,715 | 695 | 1,020 | 0 | 0 | 0 |
+
+The three new Arduino passes record only the address guard flags
+in [one historical inspection](reports/2026-12-27_ess_14_records.json).
+No live member installs, group starts or workload runs were added.
 
 The [stage 01 plans and extracts](reports/2026-12-20_ess_01.md#files-and-counts)
 are updated in place. Counts in earlier dated records describe their

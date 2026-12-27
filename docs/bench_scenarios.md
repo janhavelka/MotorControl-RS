@@ -368,10 +368,9 @@ restoration. Never repeat an uncertain enable or clear in cleanup.
 (the case table lists the admitted ones) and `--repetitions`. S8 adds
 `--deceleration 100|1000` and `--stimulus input|stop normal|stop fast`; S7
 `--sub a|b|c|abc`. S9 takes `--widths`. Older group runs used
-`--leave-profile` between cases. Exclude live series that depend on
-leaving changed RAM. Verify same-drive restoration and the
-[readiness of every member](prompts/ess_driver/14_group_readiness.md)
-before reuse.
+`--leave-profile` between cases. Live use now refuses before opening a
+port. For group G1/G2 supply [member evidence](#group-position-evidence)
+for the planned X3 function and keep each original profile through cleanup.
 
 | Kind | Cases | Per trial |
 | --- | --- | --- |
@@ -425,10 +424,10 @@ or an undecodable TX leave a lower bound. An observed excess still
 fails. A refusal needs complete coverage to establish zero starts.
 Keep this verdict separate from acknowledgement and motion. See
 [stage 02](reports/2026-12-20_ess_02.md) for run commands and limits.
-`--repetitions` overrides the case runs (pilots). The historical
-`--leave-profile` option defers restoration of `0x0021/5`. Keep it out
-of live runs. A profile stage can revoke start-speed readiness. Check
-it again after restoration. Pass `--evidence-mib 64`: three-member
+`--repetitions` overrides the case runs (pilots). Live input-start series reject
+`--leave-profile`. The flag is for historical plan comparisons only.
+Limits and interrupt plans still reject it. For shared starts use one
+[qualified layout](#group-position-evidence) per run. Pass `--evidence-mib 64`: three-member
 session views are about 5 kB each. Each armed trial or unarmed pulse starts only with 3 MiB
 and 5000 records of evidence left; long series also need `--evidence-records 200000`.
 
@@ -547,6 +546,48 @@ The [multi-drive follow-up](reports/2026-12-27_offline_followup.md#multiple-driv
 also covers wired 19 G1–G4 and the separate R1 run. R1 checks both the
 post-group snapshot and the original profile before selecting another
 drive. A verified profile does not renew revoked start-speed evidence.
+
+## Group position evidence
+
+Drive 4 lacks a measured minimum. Exclude its position trials under
+[11](prompts/ess_driver/11_bus.md) and [12](prompts/ess_driver/12_qualification.md)
+until that input and a compatible firmware image are available. The
+older 1.2.0 image cannot install member evidence. This procedure
+describes the [offline implementation](reports/2026-12-27_ess_14.md).
+
+`--group-relations PATH` takes one JSON array of one to three independent
+[selected-position records](#selected-position-evidence), at most one
+per fixture address. Match the configuration and the planned input
+layout on that drive. Retain the source of each measured minimum.
+A request below any one minimum excludes the case. Never reuse a
+measurement because two raw words match.
+
+| Caller | Required checks |
+| --- | --- |
+| `bench_multi.py --group MOTION`, wired 19 G1–G4 | Pin the six original words for each member. Finish coordinate setup, qualify the actual declaration and inspect it again before each plan, including returns. G2 keeps the invalid-member control. |
+| Separate `--cases R1` | Check all addresses without installing during preflight. Qualify each one-member group. After clear, check the selected binding separately. Restore the post-group snapshot and the original on that drive. |
+| `input-start-shared` B1/B1p/B2 and B3 | Use X0–X3 functions `[7,2,3,0]` for NB or `[7,2,3,5]` for NB-X3. Pin originals and reject missing requirements before layout writes. Recheck the declaration after preparation and before each arm. Shared R and mixed layouts stay plan-only. |
+| `stop-inputs` G1/G2 | Use `[1,2,3,F]` with the exact planned X3 function F. Verify every changed profile on its own drive. |
+| `bench_soak_wired.py` K1 | A temporary set/show/clear detects missing evidence before setup. It installs nothing. Use one layout, serial group cases or `start_group`. Supply all three records for repeated group workloads. Keep mixed starts and `group_stop_armed` excluded pending [17](prompts/ess_driver/17_endurance_cleanup.md). |
+
+The host retains receipts per address and declaration. A fresh
+`group set` requires new checks. A failed refresh or expired qualification
+ends the attempt. Compare each stop result and stationary observation
+before using the planned inverse. A partial group stop permits an
+addressed fallback only for an explicitly unsent member. A lost cleanup
+reply blocks restoration. Keep the other drives' independent results
+while the console remains synchronized. A changed profile requires a same-drive
+readback of all six words. Never retry an uncertain stop or restore.
+A verified inverse can leave a requirement on the next declaration.
+[PT returns](prompts/ess_driver/16_pt_restoration.md) need their own
+record and displacement checks before using this route.
+
+To inspect the B1 write list without opening a port, use a local build
+and keep `--plan-only`. The plan cannot prove current readiness.
+
+```text
+python scripts/bench_scenarios.py --scenario input-start-shared --address 4 --image-level 20 --cases B1 --firmware .pio/build/bench_s3_load_timer/firmware.bin --plan-only
+```
 
 ## Stress tool
 

@@ -364,10 +364,9 @@ frame expire every member's facts: run `group set` again. A write to a member dr
 Moves and enables expire the member's state: run `group read state` again. Each
 address has its own post-enable wait, even after removal from the group.
 `group status` reports the retained deadline for each current member.
-A member whose start-speed relation was revoked stays unready for group moves
-until the controller restarts; use the selected-axis route and its relation
-instead. This includes possible start-speed/candidate writes and a changed
-observed start word. Clearing or redeclaring the group does not clear the guard.
+Each address keeps its own start-speed requirement in RAM. Inspect and
+qualify the affected member on the declaration that will move. Never
+restart to clear a refusal.
 
 `result ID` inspects a group result. `release ID` of a group move also frees each
 member's move result, which `result CHILD_ID` shows until then. A delivered group
@@ -376,6 +375,49 @@ human group moves are recycled like other human results. A group operation
 has no local `cancel` (it answers `invalid`); use `group stop`. During the start
 sequence, cancelling one member's move ID is a member failure and the failure
 policy applies.
+
+### Group start-speed evidence
+
+After `group set`, complete any member scale or origin changes. Use
+`group start-speed inspect ADDRESS` for each drive. Check the target,
+identity, configuration, input functions and all six profile words.
+Use the declaration and generations returned for that address.
+
+```text
+group start-speed install ADDRESS DECLARATION BINDING CONFIG SERIAL RAW_WORD MIN_RPM
+group start-speed inspect ADDRESS
+```
+
+Installation is an idle, local statement of an independently qualified
+minimum for the exact stored word. It sends no drive request. In C++,
+read `inspectGroup`, fill `Probe::GroupStartSpeedRelation` with that
+declaration, serial generation and a `PositionStartSpeedRelation` for
+the member target and configuration. Supply the original monotonic
+`qualifiedUs` to `installGroupStartSpeedRelation`. The console takes
+the controller time at installation. See the [receipt fields](cli_contract.md#group-start-speed-receipts).
+
+| Required | Valid | Decision |
+| --- | --- | --- |
+| false | false | Existing startup policy for this member only |
+| true | false | Refuse before setup. Obtain fresh independent evidence |
+| true | true | Apply this member’s minimum even if it exceeds the raw word |
+
+An explicit installation on an untouched member also requires its
+minimum for this declaration. A rejected replacement preserves the
+prior evidence. A new declaration discards installations even with the
+same addresses in the same order. Only the underlying address guard
+survives. A possible setting or profile candidate write or a contradictory
+start word revokes that drive. Matching reads, verified restoration and
+recovery cannot renew it. Selected and member qualifications are separate.
+A conflicting identity, configuration or overlapping driver read invalidates
+that member. Redeclare and check the new binding before qualification.
+
+Run `group read state` before motion. Every member must pass before
+the first write. The oldest applicable observation or qualification
+bounds staged and sequential setup and starts. Refusal names the address
+and reason. A later failure retains `failed_address`, `failed_check` and
+the individual outcomes. Acknowledge uncertainty, follow the declared
+stop policy and inspect each drive before cleanup. Never replay a start.
 
 ### Different member targets
 

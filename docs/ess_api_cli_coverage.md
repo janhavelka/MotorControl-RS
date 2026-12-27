@@ -56,9 +56,10 @@ unspecified-access records remain visible. Choice totals are 122 implemented
 one no-operation value. These counts are implementation accounting, not full
 device or physical qualification.
 
-Fifteen checked host-only routes install, inspect or revoke facts: home,
-velocity, position-clear, communication and persistence install/revoke, I/O
-install/inspect/revoke, the start-speed relation and position limits. They call the public application API and create no register coverage.
+Seventeen checked host-only routes cover home, velocity, position-clear,
+communication and persistence install/revoke, I/O install/inspect/revoke,
+selected start-speed evidence, group inspection and installation, and
+position limits. They create no register coverage.
 Input functions 0-17 and output functions 0-5/9-10 use exact terminal facts,
 intermediate-write validation and the ordinary `io set` route. DRIVE fields
 consume separately installed configuration facts. The legacy passive subdivision
@@ -69,7 +70,7 @@ route remains. See [I/O](ess_io.md) and [driver settings](ess_driver_settings.md
 | Typed device operations | ESS read/action/move/velocity/home/settings/communication/persistence preparations; common wrappers reuse ESS preparations | Producing common/profile routes call these functions through one application owner |
 | Typed position profile | `buildReadPositionProfile`, `parsePositionProfile`, `buildWritePositionProfile`; application `submitProfileCandidate` / `copyProfileCandidate` / `releaseProfileCandidate` | `motion-profile read/inspect/restore/forget`, `stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]` and `start-speed NATIVE`; candidate/restore write only `0x0021/5`, start speed is separate; forget is local snapshot release |
 | Sequencers | `next*`, `advance*`, `serviceVelocity`, settings write deadline and persistence verification | Cooperatively executed by the owner; inspecting a context is not a second device operation |
-| Group members | Application `submitGroupMoves`, plan begin/add/submit, `configureGroupAxis`, `installGroupReference`, `copyGroupResult` | `group plan` keeps assembly inert until submit. Each relative/absolute intent uses the same core producer with its member's units and evidence. Group axis/reference commands change host facts only; wrapped group moves remain unsupported. |
+| Group members | Application `submitGroupMoves`, plan begin/add/submit, `configureGroupAxis`, `installGroupReference`, `inspectGroup`, `installGroupStartSpeedRelation`, `copyGroupResult` | `group plan` keeps assembly inert until submit. Each relative/absolute intent uses the same core producer with its member's units and evidence. `group start-speed inspect` and `group start-speed install` check one member on the motion declaration. Group axis/reference commands change host facts only. Wrapped group moves remain unsupported. |
 | Observations | Checked `getIdentity/getConfig/getStateBlock/getVelocityParameters/getHomingParameters`, settings observations, `checkProbe`, `getHomeReference` | Terminal/result/status formatting uses retained evidence; reads and cached inspection remain separate |
 | Host configuration | `validateAxisConfig/configureAxis/setAxisOrigin/invalidateAxisReference`; explicitly assumed bench units | Axis commands change host interpretation, with idle/reference/generation rules; no implicit device write |
 | Conversion | Exact position/velocity preparation, numeric parsing and unit conversions | `prepare`, axis configuration and motion unit arguments; helpers need no separate device command |
@@ -228,6 +229,12 @@ unmeasured. Historical I/O/segment write uncertainty and the shared-start
 readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
+
+[Stage 14](reports/2026-12-27_ess_14.md) brings both plans to 1,715 keys.
+Three retained Arduino member observations establish only the local
+guard flags. The two new host routes, queued expiry, shared ON expiry,
+R1 return and K1 preflight have simulation coverage. They remain
+unexecuted on the release images.
 
 [Stage 13](reports/2026-12-27_ess_13.md) brings both plans to 1,706 keys.
 The historical Arduino drive 4 L1 refusal establishes only that local

@@ -64,6 +64,10 @@ stopped and alarm-free at 176468, 260231 and −558. Outputs off,
 COM13 closed, live records archived. No reset, flash, save or cycle.
 An earlier five-word stage revoked drive 4's start-speed qualification.
 Do not install an inferred minimum rpm or reset to clear that restriction.
+The [group preflight](bench_scenarios.md#group-position-evidence) needs
+a compatible build and independent evidence for each revoked member.
+The recorded image predates that route. Earlier session notes about
+restarting describe the image used at the time.
 The two [stage 04 denials](reports/2026-12-26_ess_04.md) remain recorded.
 
 On 21 December 2026 [ESS driver 03](reports/2026-12-21_ess_03.md)
