@@ -248,6 +248,10 @@ Reference move M: +2000 native steps at 120 rpm, ramps 100 ms, subdivision
 1000, then the return; five moves per candidate against five baseline moves of
 the same run. Times are Y0 intervals on the controller clock (`aux1`, inverted):
 function 2 from on to off, function 4 from off (left the position) to on.
+Completion here refers to the motion terminal. The
+[stage 08 review](reports/2026-12-27_ess_08.md#historical-corrections-and-limits)
+found endpoint offsets, lost-edge warnings and initial stop failures.
+These results do not qualify physical effects or the revised return procedure.
 
 | Field | Values | Result |
 | --- | --- | --- |
@@ -257,7 +261,7 @@ function 2 from on to off, function 4 from off (left the position) to on.
 | Pulse mean `0x010D` | 1, 256 (stored 512) | No change on serial moves (1102.3 ms). A written 0 reads back 1 (twice): the row starts at 1 |
 | Current loop `0x010E`-`0x0111` | 75 % then 125 % of `6553, 1024, 102, 409` | Every M completed with no alarm; function 2 interval 1102.0-1102.2 ms, inside the run's baseline spread for all eight candidates. Bandwidth needs an instrument |
 | LA `0x0112`-`0x0119` | 75 % then 125 % of `2560, 256, 20, 2560, 128, 100, 10, 2` (position Ki 2 then 3: 75 % of 2 rounds to 2) | Every M completed with no alarm; function 2 interval 1101.9-1102.2 ms, within 0.2 ms of the run's baseline for all sixteen candidates. LA gain effects short of a gross failure need an instrument |
-| Deviation threshold `0x010A` | bisection, 12 steps per speed; 8000 and 65535 after the D6 call (stored 4000) | For M (2000 steps, subdivision 1000): drive 4 no alarm 5 at 16 and alarm at 12 (120 rpm), none at 35 and alarm at 32 (600 rpm); drive 2 none at 12, alarm at 8 (120 rpm), none at 28, alarm at 24 (600 rpm). The tolerance needed grows with speed; no count unit is inferred. 8000 and 65535 raised no alarm; above 4000 refused with no frame without the call and after `reset`. Every alarm was cleared by `alarm-clear` (drives 2 and 4 only, D15) |
+| Deviation threshold `0x010A` | 12 steps per speed, 8000 and 65535 after the D6 call (stored 4000) | Highest alarm / lowest passing at 120 and 600 rpm on drive 4 was 12/16 and 32/35. On drive 2 it was 8/12 and 24/28. No unit inferred. Neither high word raised an alarm. Above 4000 refused before TX without the call and after `reset`. The later clears on drives 2 and 4 do not erase the first stop's `observation_limit` on 3 of 5 alarm trials in each reviewed series |
 | Collision `0x0122`, `0x0123` | 200, 50 (stored 0, 0) | Each written and read back, then the D7 exact restore of 0 from the pinned read (T13); the effect needs a mechanical stop |
 
 Not observable on this bench: filter time constants on a pulse input (no

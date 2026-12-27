@@ -346,9 +346,13 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
     command, kwargs, text = records.write_call({"key": key, "index": index}, value, address)
     step["write"] = {"command": command, "kwargs": kwargs, "text": text}
     records.use_drive(live.console, address, timeout_s=live.timeout)
+
     def check_prior(reads):
-        group = reads.get("group") or {}
-        raw = (group.get("observation") or {}).get("raw")
+        group = reads.get("io" if step["read"] == "io" else "group") or {}
+        try:
+            raw = records.raw_of(step["read"], group)
+        except (KeyError, TypeError):
+            raw = None
         if group.get("address") != address or records.field_value(step, raw) != expected_prior:
             raise probe.BenchError("fresh prior differs for %s on drive %d" % (key, address))
 

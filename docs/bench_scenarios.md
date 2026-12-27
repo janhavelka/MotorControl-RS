@@ -1,5 +1,8 @@
 # Finite Python bench scenarios
 
+**Live work is suspended.** The [drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate)
+applies before any scenario on this fixture.
+
 Follow the [current ESS gates](prompts/ess_driver/COMMON.md#gates-and-live-work)
 before a live run. Defer hands-on work, including cable pulls and power
 cycles. The `--owner-present` checks below belong to specific runners.
@@ -404,7 +407,17 @@ Score the endpoint from two separate, stationary ARRIVED samples after
 the marker. A retrigger needs a full checked FC06 acknowledgement. It
 does not establish completion. I3N needs a transmitted request. For I4
 score both forms and the inverted Y0 arrival edge on aux1 separately.
-Treat a partial passive frame count as a lower bound. See
+The retained `interrupt_tx_us` is the controller clock sample before
+requesting the interrupt. A refusal also has this marker. For the sent
+count, bracket the window with consecutive traffic records and require
+at least one record inside it. Each TX inside must be complete, with
+matching length, valid hex, CRC and ESS request shape. Tagged TX records
+must identify both the ESS profile and raw mode. Compact controls without
+either tag still need the same wire and coverage checks. Count FC06
+writes to the selected drive's `0x0027` with bit 0 set. Lost records
+or an undecodable TX leave a lower bound. An observed excess still
+fails. A refusal needs complete coverage to establish zero starts.
+Keep this verdict separate from acknowledgement and motion. See
 [stage 02](reports/2026-12-20_ess_02.md) for run commands and limits.
 `--repetitions` overrides the case runs (pilots). For other cases,
 `--leave-profile` keeps the `0x0021/5` words changed in RAM for a later run of
@@ -792,27 +805,39 @@ subdivision). Results: [wired bench 14](reports/2026-11-19_wired_bench_14_veloci
 See the [stage 08 review](reports/2026-12-27_ess_08.md) for exclusions.
 `--scenario control-tuning --cases ID... --address A --image-level 15`
 uses `scripts/bench_tuning.py`. T3 and T9 require `--address 2` or `4`.
-`--fields` resumes T5/T6 with named gain fields. Use
+`--fields` selects T5/T6 gain fields. A gain case without a matching
+field or away from drive 4 records NOT RUN and plans no changes. Use
 `--evidence-records 200000 --evidence-mib 64`. The run reads every control and
 tuning group of drive A first. The session pins may be older than those
 reads. Each candidate requires
 `tuning candidates check` of the baseline word after the setter's fresh reads
 and facts (the restore proof, no frame), the setter, reference move M five
 times (+2000 steps at 120 rpm, or 600 rpm for T9, configured ramps, then the
-return), the setter back to the baseline word with readback, M twice. Y0
-intervals come from drive 4's `aux1` edges; alarm 5 (T3, T9) is recovered
-after 1 s of silence, then `stop fast`, `alarm-clear` and a reconciling stop.
+return), the setter back to the baseline word with readback, M twice.
+Y0 intervals come from drive 4's `aux1` edges. Time the brake watch from
+the controller view after the move through the read lock delay plus
+1.5 s. Lost edges leave timing indeterminate.
+
+M requires acknowledged setup and start, an observed finish and an
+exact +2000 displacement confirmed again before the −2000 return at
+120 rpm. Check the original position after return. Only a planned Err5
+in T3 or T9 allows a partial return. Require an observed fast stop and
+two fresh, stopped Err5 reads at one position before clearing. Check
+the clear, stop again and verify standstill before enabling if released.
+After a confirmed start and reconciliation, retrace at most the measured
+0–2000 steps. Never issue a return on reversed or excess travel.
+
 The harness checks the fresh prior before the setter, the changed word
 before restoring and the terminal source against the admission check.
 Final settings checks are read-only. A mismatch needs separate resolution.
+An unconfirmed stop blocks replay and further restoration writes.
 Motion cases require the planned original profile. No automatic relation
-is supplied. A return uses the observed displacement and needs its own
-travel bound. Preserve partial trials and inspect the JSONL on an abort.
+is supplied. Preserve partial trials and inspect the JSONL on an abort.
 The separate `0x0020` setter has no case here.
 
 | Case | Work |
 | --- | --- |
-| B | M x10 with Y0 = 2 and x10 with Y0 = 4; Y0 = 5 around release/enable and two stops |
+| B | M x10 with Y0 = 2 and x10 with Y0 = 4. With Y0 = 5, prime by release/enable, measure a second pair and watch two stops |
 | T1, T2, T4 | Arrival window 1/50/256, arrival time 0/50/200, pulse low-pass 1/1024 and pulse mean 1/256 with Y0 = 4 or 2 |
 | T3 | Deviation-threshold bisection (12 steps) at 120 and 600 rpm, the threshold back before each return; 8000 and 65535 after the D6 call; refusals without it |
 | T5, T6 | Each current-loop and LA word at 75 % then 125 % of the pinned word |

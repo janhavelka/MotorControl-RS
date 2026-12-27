@@ -339,25 +339,7 @@ class Live(tuning.Live):
         self.correction_s = -0.02  # Stop request minus requested delay, after the start frame (measured per trial).
         self.reproductions = 0
         self.power_cycle_required = False  # An R1/R3 reproduction: no further motion in this invocation.
-
-        self.stop_unconfirmed = False
-        self.action_unconfirmed = None
-        self.last_stop = None
-
-    def call(self, name, **kwargs):
-        # A lost fast stop must also block the outer cleanup handlers.
-        if self.stop_unconfirmed and name not in ("read-state", "release", "position-limits"):
-            raise probe.BenchError("fast stop unconfirmed; no further writes")
-        if name != "stop":
-            return records.trial_command(self, super().call, name, **kwargs)
-        self.stop_unconfirmed = True
-        self.last_stop = None
-        reply = super().call(name, **kwargs)
-        self.last_stop = slim_terminal(reply)
-        if not probe.stop_observed(reply):
-            raise probe.BenchError("fast stop unconfirmed; no replay")
-        self.stop_unconfirmed = False
-        return reply
+        self.verified_settings = {}
 
     def offset_us(self):
         """Controller minus host clock (us), from one bench view."""
@@ -385,7 +367,18 @@ def pick(reply: dict, keys) -> dict:
 
 
 def write(live, key, value):
-    return tuning.write(live, key, value)
+    tuning.check_setter(live)
+    # An inverse must see the preceding verified change, not the pre-run word.
+    prior = live.verified_settings.get(key, tuning.baseline_value(live, key))
+    result = velocity.write_field(live, key, value, expected_prior=prior)
+    live.verified_settings[key] = result
+    return result
+
+
+def restore_changed(live, key):
+    base = tuning.baseline_value(live, key)
+    if live.verified_settings.get(key, base) != base:
+        write(live, key, base)
 
 
 def recover(live):
@@ -601,13 +594,12 @@ def case_alarm(live, cid, out):
     if not case.get("owner") and live.address == OWNER and cid == "A2":
         out["not_run"] = "A2 runs on drive 2 or on drive 1 with --owner-present"
         return out
-    base = tuning.baseline_value(live, THRESHOLD_KEY)
     polarity = case.get("polarity", 0)
+    if live.address == OWNER:
+        tuning.set_y0(live, 1)
     try:
-        if live.address == OWNER:
-            tuning.set_y0(live, 1)
-            if polarity:
-                write(live, "io.output-polarity", polarity)
+        if live.address == OWNER and polarity:
+            write(live, "io.output-polarity", polarity)
         write(live, THRESHOLD_KEY, ALARM_THRESHOLD)
         out["trials"] = []
         trials = live.args.repetitions or (3 if cid == "A1" else 2 if cid == "A2" else 1)
@@ -619,10 +611,10 @@ def case_alarm(live, cid, out):
             out["a3"] = clear_start_series(live)
     finally:
         if not live.stop_unconfirmed:
-            write(live, THRESHOLD_KEY, base)
+            restore_changed(live, THRESHOLD_KEY)
             if live.address == OWNER:
                 if polarity:
-                    write(live, "io.output-polarity", tuning.baseline_value(live, "io.output-polarity"))
+                    restore_changed(live, "io.output-polarity")
                 tuning.set_y0(live, tuning.baseline_value(live, "io.y0"))
     out["check_move"] = check_move(live)
     return out
@@ -740,7 +732,6 @@ def case_velocity_alarm(live, out):
     if live.address != OWNER:
         out["not_run"] = "A5 runs on drive 4"
         return out
-    base = tuning.baseline_value(live, THRESHOLD_KEY)
     # The run uses the baseline JOG words (0x001D/3): a serial velocity start stages
     # them, and the alarm's recoveries end the binding of the velocity restore
     # snapshot, so running at the baseline words is what leaves them unchanged.
@@ -773,7 +764,7 @@ def case_velocity_alarm(live, out):
         raise
     finally:
         if not live.stop_unconfirmed:
-            write(live, THRESHOLD_KEY, base)
+            restore_changed(live, THRESHOLD_KEY)
     return out
 
 
@@ -1207,7 +1198,7 @@ def hw01_attempt(live, out) -> dict:
     spec = HW01
     tuning.headroom(live)
     live.call("motion-profile", host_args=("forget",))
-    tuning.motion_ready(live)  # Config, state, a fresh profile read and the start-speed relation.
+    tuning.motion_ready(live)  # Config, state and a fresh profile read.
     before = read_raw(live)[1]
     out["position_before"] = before and stops.position(before)
     v0 = live.view()
@@ -1523,12 +1514,13 @@ def plan(args, baseline, facts_):
     # A5's velocity run writes the JOG words; its first velocity read is the restore snapshot.
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts_,
                                            context={"snapshots": {"velocity": True}} if "A5" in args.cases else None)
+    tuning.verify_trial_settings(restoration)
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
     commands = ["position limits default (host, local)",
                 "per case the setters of its fields (tuning filters set deviation-threshold, io set y0|output-polarity|x3, "
                 "driver set subdivision, motion-profile stage) with their fresh reads and stated facts, each read back",
-                "alarm trial: read config, read state, motion-profile read, start-speed relation, bench, move relative 2000 "
+                "alarm trial: read config, read state, motion-profile read, owner-qualified relation if required, bench, move relative 2000 "
                 "steps native 60 configured; recover and read state at 1.4, 1.7, 2.0 s after the start ACK (at most three "
                 "recoveries); stop fast; read state x2; alarm-clear; read state; enable if released",
                 "A3: alarm-clear, read state, move relative 2000 at 0.2/0.5/1.0 s after the clear ACK",
@@ -1545,7 +1537,7 @@ def plan(args, baseline, facts_):
                 "read state every 50 ms for 3 s; stop fast on persistent RUNNING",
                 "R1 (owner present, drive 4): driver set subdivision 1000 if different, io set y0 2, motion-profile stage "
                 "100 100 60 0 0 0 4; per try: motion-profile forget, read config, read state, motion-profile read, "
-                "start-speed relation, move relative 3000 steps native 60 configured, read state to RUNNING, position "
+                "owner-qualified relation if required, move relative 3000 steps native 60 configured, read state to RUNNING, position "
                 "interrupt ID at about 1.75 s, read state every 50 ms for 6 s (bench at each RUNNING read), stop normal 4, "
                 "read state x3; reproduced: stop fast 4 once, read state x3, no release or enable, owner power cycle; "
                 "else stop fast and a stopped read; at most 20 tries",
@@ -1556,7 +1548,7 @@ def plan(args, baseline, facts_):
                 "motion-profile read; at most 3 tries; control: motion-profile stage 500 500 60 0 0 0 4 and the same move "
                 "once; position limits default, io set custom 0, io set y0 0, driver set subdivision 1000",
                 "restoration: position limits default, stop fast, verify stable position and no alarm, "
-                "enable if released and verify again, the plan"]
+                "enable if released and verify again, verify case settings without replay, restore the planned profile and snapshot"]
     bounds = {"address": address, "alarm_drives": list(alarm_drives(args)), "alarm_move": [ALARM_STEPS, ALARM_RPM],
               "silence_reads_s": list(SILENCE_READS_S), "hw14": dict(HW14), "f3": dict(F3), "q05": dict(Q05),
               "hw01": dict(HW01),

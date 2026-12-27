@@ -12,11 +12,10 @@ restore of the pinned read, whose admission is first checked without a frame
 by ``tuning candidates check``), reads it back and runs M again.
 
 Alarm 5 (deviation) is a stop condition except in T3 and T9, and only on drives
-2 and 4. The move ends without a reply, the drive is read after 2 s, an
-explicit recovery runs only when needed, then ``stop fast`` and ``alarm-clear``;
-an alarm that ``alarm-clear`` does not clear ends the run. Every trial loop
-sends the prepared ``stop fast`` when it raises. Pure analysis functions are
-unit-tested (``test/bench_tuning_test.py``).
+2 and 4. After silence, recheck after 2 s and recover only when needed.
+Before clearing Err5 require an observed fast stop and two equal stopped
+positions. Reconcile with another checked stop before enabling. An
+unconfirmed stop ends the series without replay.
 
 T12 requires ``--owner-present``. The current encoder admission guard refuses
 the change before a write. The original trial needs the live algorithm word equal to the baseline word and not 1
@@ -326,6 +325,23 @@ class Live(starts.Live):
         self.inverted = False
         self.relay_operations = 0
         self.alarms = []
+        self.stop_unconfirmed = False
+        self.action_unconfirmed = None
+        self.last_stop = None
+
+    def call(self, name, **kwargs):
+        if self.stop_unconfirmed and name not in ("read-state", "release", "position-limits"):
+            raise probe.BenchError("fast stop unconfirmed; no further writes")
+        return records.trial_command(self, self._send, name, **kwargs)
+
+    def _send(self, name, **kwargs):
+        # Retain the stop reply even when trial_command rejects it.
+        if name == "stop":
+            self.last_stop = None
+        reply = super().call(name, **kwargs)
+        if name == "stop":
+            self.last_stop = reply
+        return reply
 
 
 headroom = bench_switch.require_headroom
@@ -339,8 +355,14 @@ def baseline_value(live, key):
     return records.baseline_field(live.baseline, live.address, key)["value"]
 
 
+def check_setter(live):
+    if live.stop_unconfirmed or live.action_unconfirmed:
+        raise probe.BenchError("unconfirmed action; no setting writes")
+
+
 def write(live, key, value):
     """One ordinary write with its planned facts, read back (bench_velocity.write_field)."""
+    check_setter(live)
     if key in ("io.y0", T12_KEY):
         return velocity.write_field(live, key, value)
     return velocity.write_field(live, key, value, expected_prior=baseline_value(live, key))
@@ -382,6 +404,7 @@ def restored_source(proof, receipt):
 
 def restore_field(live, key, base, proof, row):
     """Keep the setter's actual source independent of the earlier admission check."""
+    check_setter(live)
     receipt = row.setdefault("restore", {})
     receipt["readback"] = velocity.write_field(live, key, base, receipt=receipt, expected_prior=row["value"])
     if not restored_source(proof, receipt):
@@ -398,10 +421,8 @@ def motion_ready(live):
     live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
 
 
-def recover_alarm(live) -> dict:
-    """After a move: read; if silent, wait 2 s, one explicit recovery only when
-    needed, read; an alarm: stop fast, alarm-clear (drives 2 and 4 only), and
-    enable when released. An alarm that alarm-clear does not clear raises."""
+def recover_alarm(live, allow_err5=False) -> dict:
+    """Only clear a planned Err5 with two fresh stopped samples after the stop."""
     out = {}
     reply = live.call("read-state", address=live.address)
     if not reply.get("ok"):
@@ -413,28 +434,29 @@ def recover_alarm(live) -> dict:
             out["recover"] = live.console.wait(handle, release=True).get("ok") if handle.accepted else "refused"
             reply = live.call("read-state", address=live.address)
     s = stops.sample(reply)
-    if s:
-        live.samples.append(s)
-    out["alarm"] = 0 if s is not None else None
-    if s and (s["alarm"] or s["motion"] & ALARM):
+    if not s or s["address"] != live.address:
+        raise probe.BenchError("missing alarm read for drive %d" % live.address)
+    live.samples.append(s)
+    out["alarm"] = 0
+    if alarmed(s):
         out["alarm"] = s["alarm"] or "flag"
-        if live.address not in ALARM_DRIVES:
-            prepared_stop(live)
-            raise probe.BenchError("alarm %s on drive %d, outside the tuning alarm targets" % (out["alarm"], live.address))
         out["stop"] = prepared_stop(live).get("outcome")
+        if not allow_err5 or live.address not in ALARM_DRIVES or out["alarm"] != 5:
+            raise probe.BenchError("unexpected alarm %s on drive %d" % (out["alarm"], live.address))
         time.sleep(0.5)
-        # alarm-clear against a held conflict needs two fresh reads after it began:
-        # the alarm with RELEASED at speed 0, the same position in both.
-        live.read_state(live.address)
-        live.read_state(live.address)
-        out["alarm_clear"] = live.call("alarm-clear", address=live.address).get("outcome")
+        records.require_stopped_err5([live.read_state(live.address) for _ in range(2)], live.address)
+        out["alarm_clear"] = live.checked("alarm-clear", address=live.address).get("outcome")
         time.sleep(1.1)  # Wired bench 16: accepted alarm-clear bytes start the 1 s enable wait (HW-15).
         s = stops.sample(live.call("read-state", address=live.address))
-        if s is None or s["alarm"] or s["motion"] & ALARM:
+        if not s or s["address"] != live.address or alarmed(s) or stops.moving(s):
             prepared_stop(live)
             raise probe.BenchError("alarm on drive %d not cleared by alarm-clear; tuning stops" % live.address)
+        # Clearing an alarm need not release a held motion conflict.
+        out["reconcile"] = reconcile(live)
+        if not out["reconcile"]["stopped"]:
+            raise probe.BenchError("drive not stopped after alarm-clear")
         if s["motion"] & RELEASED:
-            out["enable"] = live.call("enable", address=live.address).get("outcome")
+            out["enable"] = live.checked("enable", address=live.address).get("outcome")
             time.sleep(1.1)
         live.alarms.append(dict(out, at_us=live.view()["now_us"]))
     return out
@@ -483,17 +505,42 @@ def reconcile(live) -> dict:
     return out
 
 
-def move_m(live, rpm=M_RPM, steps=M_STEPS, watch_brake_s=None, before_return=None):
-    """M: +steps at ``rpm``, then the return to the position read before it.
+def stopped_position(live):
+    s = live.read_state(live.address)
+    if (not s or s["address"] != live.address or alarmed(s) or stops.moving(s)
+            or s["motion"] & RELEASED or stops.position(s) is None):
+        raise probe.BenchError("no stopped position for drive %d" % live.address)
+    return stops.position(s)
+
+
+def move_result(terminal):
+    keys = (*TERMINAL_KEYS, "setup_execution", "execution", "uncertain")
+    return {k: terminal[k] for k in keys if k in terminal}
+
+
+def observed_move(terminal):
+    return (probe.action_observed(terminal) and terminal.get("setup_execution") == "acknowledged"
+            and terminal.get("completion") == "observed" and terminal.get("uncertain") is False
+            and not terminal.get("refused"))
+
+
+def alarm_move(terminal):
+    return (terminal.get("ok") is False and not terminal.get("refused")
+            and terminal.get("setup_execution") == terminal.get("execution") == "acknowledged"
+            and terminal.get("outcome") in ("transport_error", "cancelled", "observation_limit"))
+
+
+def move_m(live, rpm=M_RPM, *, watch_brake_s=None, before_return=None, allow_err5=False):
+    """M: +2000 at ``rpm``, then the return to the position read before it.
     ``before_return(live)`` runs between them (T3 restores the threshold, so
     the return never runs at a tested word). A forward or return move that did
     not end checked is reconciled by the prepared stop. Returns the forward
     trial (edges, interval bounds, terminal summary, final position, first
     IN_POSITION sample) and the return summary."""
+    steps = M_STEPS
     headroom(live)
     motion_ready(live)
-    before = live.read_state(live.address)
-    start = stops.position(before) if before else None
+    start = stopped_position(live)
     v0 = live.view()
     terminal, samples = relative(live, steps, rpm)
     for _ in range(3):
@@ -510,8 +557,7 @@ def move_m(live, rpm=M_RPM, steps=M_STEPS, watch_brake_s=None, before_return=Non
         trial["stop_view_us"] = stop_us
     v1 = live.view()
     trial["t1_us"] = v1["now_us"]
-    trial["terminal"] = {k: terminal.get(k) for k in ("ok", "outcome", "status", "detail", "completion", "polls",
-                                                      "started_us", "refused", "recovered_while_silent") if k in terminal}
+    trial["terminal"] = move_result(terminal)
     found, lost = live.edges()
     trial["edges"] = [e for e in found if trial["t0_us"] <= e["at_us"] <= trial["t1_us"]]
     trial["lost_edges"] = [w for w in lost if w["to_us"] and w["to_us"] >= trial["t0_us"]]
@@ -520,41 +566,58 @@ def move_m(live, rpm=M_RPM, steps=M_STEPS, watch_brake_s=None, before_return=Non
     started = (terminal.get("started_us") or trial["t0_us"])
     trial["in_position_us"] = first_in_position(good, started)
     trial["in_position_ms"] = None if trial["in_position_us"] is None else round((trial["in_position_us"] - started) / 1000.0, 1)
-    trial["alarm"] = recover_alarm(live)
-    if not terminal.get("ok"):
+    trial["alarm"] = recover_alarm(live, allow_err5)
+    if trial["alarm"]["alarm"]:
+        trial["reconcile"] = trial["alarm"]["reconcile"]
+        if not alarm_move(terminal):
+            raise probe.BenchError("unexpected alarm move result; no return")
+    elif not observed_move(terminal):
         trial["reconcile"] = reconcile(live)
+        raise probe.BenchError("unconfirmed forward move; no return")
     if before_return is not None:
         trial["before_return"] = before_return(live)
-    # The return: to the position read before the move, whatever the forward move did.
-    now = live.read_state(live.address)
-    here = stops.position(now) if now else None
+    # A partial alarm move may only retrace the measured outbound travel.
+    motion_ready(live)
+    here = trial["return_start"] = stopped_position(live)
+    if not 0 <= here - start <= steps or (not trial["alarm"]["alarm"] and
+                                         (here != start + steps or trial["final_position"] != here)):
+        raise probe.BenchError("unexpected displacement %d for +%d; no return" % (here - start, steps))
     trial["return"] = None
-    if start is not None and here is not None and here != start:
-        motion_ready(live)
+    if here != start:
         back, _ = relative(live, start - here, M_RPM)
-        trial["return"] = {"steps": start - here, "ok": back.get("ok"), "outcome": back.get("outcome")}
+        trial["return"] = dict(move_result(back), steps=start - here)
         trial["return_alarm"] = recover_alarm(live)
-        if not back.get("ok"):
+        if not observed_move(back):
             trial["return_reconcile"] = reconcile(live)
-        end = live.read_state(live.address)
-        trial["returned_to"] = stops.position(end) if end else None
+            raise probe.BenchError("unconfirmed return; end tuning series")
+        trial["returned_to"] = stopped_position(live)
+        if trial["returned_to"] != start:
+            raise probe.BenchError("return position differs; end tuning series")
     return trial
 
 
-def moves(live, count, y0, rpm=M_RPM, brake=False):
+def moves(live, count, y0, rpm=M_RPM, brake=False, *, allow_err5=False):
     out = []
     for _ in range(count):
-        t = move_m(live, rpm, watch_brake_s=(lock_delay_s(live) + BRAKE_WATCH_S) if brake else None)
+        delay = lock_delay_ms(live) if brake else None
+        watch = delay / 1000.0 + BRAKE_WATCH_S if brake else None
+        t = move_m(live, rpm, watch_brake_s=watch, allow_err5=allow_err5)
         t["interval_ms"] = y0_interval(t, y0)
-        if brake and t.get("stop_view_us"):
-            t["brake_edges"] = brake_edges(t["edges"], t["stop_view_us"] - 1000000, t["t1_us"])
+        if brake:
+            t["lock_delay_ms"] = delay
+            t["brake_edges"] = brake_edges(t["edges"], t["stop_view_us"], t["t1_us"])
         out.append(t)
+        if allow_err5 and t["alarm"]["alarm"]:
+            break
     return out
 
 
-def lock_delay_s(live):
+def lock_delay_ms(live):
     reply = live.checked("control", driver_args=("read",), address=live.address)
-    return (reply.get("observation") or {}).get("raw", [0] * 8)[7] / 1000.0
+    words = (reply.get("observation") or {}).get("raw") or []
+    if reply.get("address") != live.address or len(words) != 8 or type(words[7]) is not int or not 0 <= words[7] <= 20000:
+        raise probe.BenchError("invalid lock delay read")
+    return words[7]
 
 
 def set_y0(live, function):
@@ -593,8 +656,9 @@ def case_baseline(live, out):
                 live.read_state(live.address)
             time.sleep(1.1 if label == "enable" else 0.3)
             v1 = live.view()["now_us"]
-            found, _ = live.edges()
+            found, lost = live.edges()
             rows.append({"command": label, "started_us": reply.get("started_us"),
+                         "lost_edges": [w for w in lost if w["to_us"] and w["to_us"] >= v0],
                          "edges": [e for e in found if v0 <= e["at_us"] <= v1]})
         out["brake_commands"] = rows
         out["brake_stop"] = [slim(t) for t in moves(live, 2, 5, brake=True)]
@@ -665,9 +729,17 @@ def case_candidates(live, cid, out):
     return out
 
 
+def gain_fields(case, args):
+    fields = getattr(args, "fields", None)
+    return [name for _, name in case["keys"] if not fields or name in fields]
+
+
 def case_gains(live, cid, out):
     case = CASES[cid]
-    out["fields"] = [name for _, name in case["keys"] if not live.args.fields or name in live.args.fields]
+    out["fields"] = gain_fields(case, live.args)
+    if live.address != OWNER or not out["fields"]:
+        out["not_run"] = "gain timing needs drive 4 and a selected field"
+        return out
     set_y0(live, case["y0"])
     out["baseline"] = [slim(t) for t in moves(live, MOVES, case["y0"])]
     try:
@@ -690,7 +762,7 @@ def threshold_move(live, value, rpm, base, proof):
     """M at ``rpm`` with the threshold ``value``; the baseline word is back before the return."""
     key = "filters.deviation-threshold"
     row = {"value": value, "rpm": rpm, "baseline": base, "readback": write(live, key, value), "restore": {}}
-    t = move_m(live, rpm, before_return=lambda l: restore_field(l, key, base, proof, row))
+    t = move_m(live, rpm, before_return=lambda l: restore_field(l, key, base, proof, row), allow_err5=True)
     row.update(alarm=(t.get("alarm") or {}).get("alarm"), trial=slim(t))
     return row
 
@@ -780,7 +852,7 @@ def case_closed_loop(live, out):
                 break
             row["readback"] = write(live, key, value)
             try:
-                row["changed"] = [slim(t) for t in moves(live, MOVES, y0, M_FAST_RPM)]
+                row["changed"] = [slim(t) for t in moves(live, MOVES, y0, M_FAST_RPM, allow_err5=True)]
             finally:
                 restore_field(live, key, base, proof, row)
             row["summary"] = summary(row["changed"])
@@ -1112,7 +1184,8 @@ def run_cases(live, args, cases):
             elif kind == "collision":
                 case_collision(live, detail["cases"].setdefault(cid, {}))
         except BaseException:
-            prepared_stop(live)
+            if not live.stop_unconfirmed:
+                prepared_stop(live)
             raise
     detail["alarms"] = live.alarms
     detail["relay_operations"] = live.relay_operations
@@ -1122,18 +1195,34 @@ def run_cases(live, args, cases):
 # --------------------------------------------------------------------------
 # Plan and verdicts
 
+def verify_trial_settings(restoration):
+    """Cases own their setter and inverse. Leave profile and snapshot routes intact."""
+    for step in restoration["steps"]:
+        if step["route"] == "ordinary" and not records.stage_step(step):
+            step["verify_only"] = True
+
+
 def plan(args, baseline, facts_):
     """Scenario-record fields of one control-tuning run, before any port access."""
     address = args.address
     keys = set()
+    motion = False
     for cid in args.cases:
         case = CASES[cid]
+        if case.get("y0") and address != OWNER:
+            continue
+        if case["kind"] == "gains":
+            fields = gain_fields(case, args)
+            if not fields:
+                continue
+            keys.update("%s.%s" % k for k in case["keys"] if k[1] in fields)
+        if case["kind"] in ("baseline", "candidates", "gains", "threshold", "closed-loop") or (
+                cid == "T12" and owner_present(args)):
+            motion = True
         if case.get("key"):
             keys.add(case["key"])
         for key, _ in case.get("keys", ()) if case["kind"] == "candidates" else ():
             keys.add(key)
-        if case["kind"] == "gains":
-            keys.update("%s.%s" % k for k in case["keys"] if not getattr(args, "fields", None) or k[1] in args.fields)
         if case["kind"] == "threshold":
             keys.add("filters.deviation-threshold")
         if case["kind"] == "closed-loop":
@@ -1145,16 +1234,11 @@ def plan(args, baseline, facts_):
         if address == OWNER and (case.get("y0") or case["kind"] in ("baseline", "closed-loop")):
             keys.add("io.y0")
     write_list = [{"drive": address, "key": k, "index": None, "candidate": None} for k in sorted(keys)]
-    if any(CASES[c]["kind"] in ("baseline", "candidates", "gains", "threshold", "closed-loop")
-           or (c == "T12" and owner_present(args)) for c in args.cases):
+    if motion:
         write_list += [{"drive": address, "key": k, "index": None, "candidate": None}
                        for k in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target")]
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts_)
-    # Each case owns its setter and restore. Cleanup checks the ending value
-    # without replaying an uncertain restore or writing an untouched setting.
-    for step in restoration["steps"]:
-        if not records.stage_step(step):
-            step["verify_only"] = True
+    verify_trial_settings(restoration)
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
     commands = ["control read A; tuning filters|current-loop|la|collision read A (session pins can predate these reads)",
@@ -1164,7 +1248,8 @@ def plan(args, baseline, facts_):
                 "baseline word; read back; M x2",
                 "M only: read config, read state, motion-profile read, owner-qualified relation if required, bench, move relative 2000 "
                 "steps native RPM configured, read state to the end, bench; the return move to the start position",
-                "alarm 5 (T3, T9; drives 2, 4): 2 s, recover only if needed, stop fast, alarm-clear, enable if released",
+                "alarm 5 (T3, T9; drives 2, 4): recover only if needed, stop fast, two equal stopped Err5 reads, "
+                "alarm-clear, checked stop and fresh state, enable if released",
                 "T3: deviation threshold bisection at 120 and 600 rpm; tuning candidates threshold 8000|65535; reset",
                 "cleanup: stop fast, check Y0 and settings without replay, check the pinned profile for motion cases"]
     if "T12" in args.cases:
@@ -1182,7 +1267,7 @@ def plan(args, baseline, facts_):
             if owner_present(args) else "T12: NOT RUN without --owner-present (no frame)"))
     bounds = {"address": address, "move_steps": M_STEPS, "rpm": [M_RPM, M_FAST_RPM], "moves_per_candidate": MOVES,
               "returns": RETURNS, "threshold_steps": THRESHOLD_STEPS, "alarm_drives": list(ALARM_DRIVES),
-              "exposure": "M commands +2000. Return uses start minus observed position. Qualify its bounds before live use"}
+              "exposure": "M commands +2000. Return -2000 at 120 rpm. After Err5 retrace only 0..2000 observed steps"}
     if "T12" in args.cases:
         bounds["t12"] = {"owner_present": owner_present(args), "value": T12_VALUE, "steps": T12_STEPS, "rpm": T12_RPM,
                          "poll_ms": int(T12_POLL_S * 1000), "watch_s": T12_WATCH_S,
@@ -1217,9 +1302,10 @@ def complete_move(t, rpm):
     start = t.get("start_position")
     forward, back = t.get("terminal") or {}, t.get("return") or {}
     return (t.get("rpm") == rpm and t.get("steps") == M_STEPS and type(start) is int
-            and forward.get("ok") is True and forward.get("outcome") == "observed" and not forward.get("refused")
+            and observed_move(forward)
             and (t.get("alarm") or {}).get("alarm") == 0 and t.get("final_position") == start + M_STEPS
-            and back.get("ok") is True and back.get("outcome") == "observed" and back.get("steps") == -M_STEPS
+            and t.get("return_start") == start + M_STEPS
+            and observed_move(back) and back.get("steps") == -M_STEPS
             and (t.get("return_alarm") or {}).get("alarm") == 0 and t.get("returned_to") == start)
 
 
@@ -1231,14 +1317,15 @@ def threshold_trial(row, proof, rpm):
         return False
     if row["alarm"] == 0:
         return complete_move(trial, rpm)
-    start, back = trial.get("start_position"), trial.get("return")
+    start, here, back = trial.get("start_position"), trial.get("return_start"), trial.get("return")
+    if type(start) is not int or type(here) is not int or not 0 <= here - start <= M_STEPS:
+        return False
     terminal, reconcile = trial.get("terminal") or {}, trial.get("reconcile") or {}
-    returned = (trial.get("final_position") == start if back is None else
-                back.get("ok") is True and back.get("outcome") == "observed"
+    returned = (here == start if back is None else
+                here != start and back.get("steps") == start - here and observed_move(back)
                 and trial.get("returned_to") == start and (trial.get("return_alarm") or {}).get("alarm") == 0)
-    return (row["alarm"] == 5 and alarm.get("alarm_clear") == "observed" and returned
-            and trial.get("steps") == M_STEPS and type(start) is int and not terminal.get("refused")
-            and terminal.get("ok") is False and terminal.get("outcome") in ("transport_error", "cancelled", "observation_limit")
+    return (row["alarm"] == 5 and alarm.get("stop") == alarm.get("alarm_clear") == "observed" and returned
+            and trial.get("steps") == M_STEPS and alarm_move(terminal)
             and reconcile.get("stopped") is True and reconcile.get("stop") == "observed")
 
 
@@ -1259,9 +1346,22 @@ def expected_candidates(cid, out, rows):
 
 
 def valid_watch(trial, delay):
-    stop, end = trial.get("stop_view_us"), trial.get("t1_us")
-    return (type(stop) is int and type(end) is int and end - stop >= (delay + 1500) * 1000
-            and isinstance(trial.get("brake_edges"), list))
+    start, stop, end = trial.get("t0_us"), trial.get("stop_view_us"), trial.get("t1_us")
+    return (trial.get("lock_delay_ms") == delay and type(start) is int and type(stop) is int and type(end) is int and start <= stop
+            and end - stop >= (delay + BRAKE_WATCH_S * 1000) * 1000 and isinstance(trial.get("edges"), list)
+            and trial.get("brake_edges") == brake_edges(trial["edges"], stop, end))
+
+
+def brake_timing(commands, trials):
+    # First enable primes the output. Time the following release and enable.
+    for row in commands[2:]:
+        start = row.get("started_us")
+        if type(start) is not int or row.get("lost_edges") != []:
+            return False
+        if not any(edge["at_us"] >= start and edge["active"] == (row["command"] == "motor-release")
+                   for edge in row.get("edges", [])):
+            return False
+    return all(valid_watch(t, 200) and measured_interval(t, 5) for t in trials)
 
 
 def threshold_bracket(b, proof, rpm):
@@ -1343,6 +1443,12 @@ def case_verdicts(run, cid, detail, error):
         ok = (wired or polls) and all(complete_move(t, M_RPM) for t in trials)
         notes = ["%s: %s" % (k, summary(v)) for k, v in sets.items()]
         measured = wired and all(measured_interval(t, y0) for y0 in (2, 4) for t in sets["y0_%d" % y0])
+        if wired:
+            commands, brake = out.get("brake_commands", []), out.get("brake_stop", [])
+            ok = (ok and [r.get("command") for r in commands] == ["motor-release", "enable"] * 2
+                  and len(brake) == 2 and all(complete_move(t, M_RPM) for t in brake))
+            measured = measured and ok and brake_timing(commands, brake)
+            notes.append("brake commands %d, stop watches %d" % (len(commands), len(brake)))
         for level in case["levels"]:
             verdict = "PASS" if ok and (measured or level != "controller-timestamped") else "FAIL" if not ok else "indeterminate"
             run.verdict(cid, level, verdict, "; ".join(notes), ev)

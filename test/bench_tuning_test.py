@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_records as records  # noqa: E402
+import bench_scenarios as scenarios  # noqa: E402
 import bench_tuning as tun  # noqa: E402
 
 
@@ -73,6 +74,17 @@ class AnalysisTest(unittest.TestCase):
         edges = [{"at_us": 900, "active": True}, {"at_us": 1500, "active": False}, {"at_us": 9000, "active": True}]
         self.assertEqual(tun.brake_edges(edges, 1000, 5000), [{"after_ms": 0.5, "active": False}])
 
+    def test_watch_uses_the_actual_stop_view(self):
+        trial = dict(t0_us=0, stop_view_us=1000000, t1_us=2700000, lost_edges=[],
+                     edges=[dict(at_us=900000, active=True), dict(at_us=1100000, active=False)])
+        with mock.patch.object(tun, "lock_delay_ms", return_value=200), mock.patch.object(tun, "move_m", return_value=trial):
+            watched, = tun.moves(None, 1, 5, brake=True)
+        self.assertEqual(watched["brake_edges"], [dict(after_ms=100.0, active=False)])
+        self.assertTrue(tun.valid_watch(watched, 200))
+        self.assertFalse(tun.valid_watch(dict(watched, brake_edges=[]), 200))
+        self.assertFalse(tun.valid_watch(dict(watched, lock_delay_ms=100), 200))
+        self.assertFalse(tun.valid_watch(dict(watched, t1_us=2699999), 200))
+
 
 class PlanAndVerdictTest(unittest.TestCase):
     def test_every_case_has_levels_and_kind(self):
@@ -127,6 +139,11 @@ class Run:
         self.out[(cid, level)] = (verdict, reason)
 
 
+def observed_move(**extra):
+    return dict(ok=True, setup_execution="acknowledged", execution="acknowledged", outcome="observed",
+                completion="observed", uncertain=False, **extra)
+
+
 class TuningEvidenceTest(unittest.TestCase):
     def verdict(self, cid, case):
         run = Run()
@@ -134,13 +151,32 @@ class TuningEvidenceTest(unittest.TestCase):
         return next(iter(run.out.values()))[0]
 
     def test_baseline_polls_cannot_measure_y0(self):
-        trial = dict(rpm=120, steps=2000, start_position=0, final_position=2000, returned_to=0,
-                     alarm={"alarm": 0}, terminal=dict(ok=True, outcome="observed"), return_alarm={"alarm": 0})
-        trial["return"] = dict(steps=-2000, ok=True, outcome="observed")
+        trial = dict(rpm=120, steps=2000, start_position=0, final_position=2000, return_start=2000, returned_to=0,
+                     alarm={"alarm": 0}, terminal=observed_move(), return_alarm={"alarm": 0})
+        trial["return"] = observed_move(steps=-2000)
         run = Run()
         tun.case_verdicts(run, "B", {"cases": {"B": {"polls": [trial] * 3}}}, None)
         self.assertEqual(run.out[("B", "drive-reported")][0], "PASS")
         self.assertEqual(run.out[("B", "controller-timestamped")][0], "indeterminate")
+
+    def test_wired_baseline_needs_the_brake_series(self):
+        trial = dict(rpm=120, steps=2000, start_position=0, final_position=2000, return_start=2000, returned_to=0,
+                     alarm={"alarm": 0}, terminal=observed_move(), return_alarm={"alarm": 0},
+                     t0_us=0, t1_us=2000000, interval_ms=1000, lost_edges=[])
+        trial["return"] = observed_move(steps=-2000)
+        case = {"y0_%d" % y0: [dict(trial, edges=[dict(at_us=1000, active=y0 == 4),
+                                                 dict(at_us=1001000, active=y0 == 2)])] * tun.BASELINE_MOVES
+                for y0 in (2, 4)}
+        self.assertNotEqual(self.verdict("B", case), "PASS")
+        case["brake_commands"] = [dict(command=name, started_us=10, lost_edges=[],
+                                       edges=[dict(at_us=50, active=name == "motor-release")])
+                                  for name in ("motor-release", "enable") * 2]
+        case["brake_stop"] = [dict(trial, edges=[], stop_view_us=100000, lock_delay_ms=200, brake_edges=[])] * 2
+        self.assertEqual(self.verdict("B", case), "PASS")
+        case["brake_commands"][-1]["lost_edges"].append(dict(to_us=100))
+        self.assertEqual(self.verdict("B", case), "indeterminate")
+        case["brake_stop"][0]["returned_to"] = 1
+        self.assertEqual(self.verdict("B", case), "FAIL")
 
     def test_incomplete_or_wrong_restore_is_not_a_pass(self):
         self.assertNotEqual(self.verdict("T8", {"baseline": []}), "PASS")
@@ -168,10 +204,10 @@ class TuningEvidenceTest(unittest.TestCase):
         self.assertEqual(self.verdict("T13", case), "FAIL")
 
     def test_t9_needs_all_values_and_successful_returns(self):
-        trial = dict(rpm=600, steps=2000, start_position=10, final_position=2010, returned_to=10,
-                     alarm={"alarm": 0}, terminal=dict(ok=True, outcome="observed"),
+        trial = dict(rpm=600, steps=2000, start_position=10, final_position=2010, return_start=2010, returned_to=10,
+                     alarm={"alarm": 0}, terminal=observed_move(),
                      return_alarm={"alarm": 0})
-        trial["return"] = dict(steps=-2000, ok=True, outcome="observed")
+        trial["return"] = observed_move(steps=-2000)
         proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=100, pin_operation_id=8)
         rows = [dict(key="control.closed-maximum-current", value=v, percent=v, restore_proof=proof, readback=v,
                      baseline=100, restore=dict(readback=100, exact_restore_source=8),
@@ -179,7 +215,10 @@ class TuningEvidenceTest(unittest.TestCase):
         case = dict(baseline=[trial] * 5, rows=rows)
         self.assertEqual(self.verdict("T9", case), "PASS")
         self.assertEqual(self.verdict("T9", dict(case, rows=rows[:1])), "FAIL")
-        for bad in (dict(terminal={"ok": False}), {"return": {"ok": False}}, dict(returned_to=9)):
+        for bad in (dict(terminal={"ok": False}), {"return": {"ok": False}}, dict(returned_to=9),
+                    dict(return_start=None), dict(return_start=1000000),
+                    dict(terminal=dict(observed_move(), execution="unknown")),
+                    {"return": dict(observed_move(steps=-2000), uncertain=True)}):
             rows[0]["changed"][0] = dict(trial, **bad)
             self.assertEqual(self.verdict("T9", case), "FAIL")
 
@@ -189,6 +228,19 @@ class TuningEvidenceTest(unittest.TestCase):
         self.assertEqual({w["key"] for w in writes}, set(tun.COLLISION))
         self.assertTrue(all(s["verify_only"] for s in plan["steps"]))
 
+    def test_gains_need_the_y0_owner_and_a_selected_field(self):
+        for address, cid, fields in ((2, "T5", []), (1, "T6", []), (4, "T5", ["kp1"])):
+            args = SimpleNamespace(address=address, image_level="21", cases=[cid], fields=fields)
+            live = SimpleNamespace(address=address, args=args)
+            with mock.patch.object(tun, "set_y0") as y0, mock.patch.object(tun, "moves") as moves, \
+                    mock.patch.object(tun, "candidate_series"), mock.patch.object(tun, "baseline_value", return_value=100):
+                result = tun.case_gains(live, cid, {})
+                y0.assert_not_called()
+                moves.assert_not_called()
+                self.assertIn("not_run", result)
+            writes, plan, *_ = tun.plan(args, records.load_baseline(), tun.velocity.facts())
+            self.assertEqual((writes, plan["steps"]), ([], []))
+
     def test_alarm_needs_the_actual_move_and_reconciliation(self):
         proof = dict(ok=True, admitted=True, rule="row", pin_known=True, pin_word=4000, pin_operation_id=8)
         trial = dict(rpm=120, before_return=4000, alarm=dict(alarm=5, alarm_clear="observed"),
@@ -196,13 +248,25 @@ class TuningEvidenceTest(unittest.TestCase):
         row = dict(value=1, rpm=120, baseline=4000, readback=1, alarm=5, trial=trial,
                    restore=dict(readback=4000, exact_restore_source=0))
         self.assertFalse(tun.threshold_trial(row, proof, 120))
-        trial.update(steps=2000, start_position=4, final_position=4,
-                     terminal=dict(ok=False, outcome="transport_error"), reconcile=dict(stopped=True, stop="observed"))
+        trial["alarm"]["stop"] = "observed"
+        trial.update(steps=2000, start_position=4, final_position=4, return_start=4,
+                     terminal=dict(ok=False, outcome="transport_error", execution="unknown", setup_execution="acknowledged"),
+                     reconcile=dict(stopped=True, stop="observed"))
+        self.assertFalse(tun.threshold_trial(row, proof, 120))
+        trial["terminal"]["execution"] = "acknowledged"
         self.assertTrue(tun.threshold_trial(row, proof, 120))
+        trial["return_start"] = 9
+        self.assertFalse(tun.threshold_trial(row, proof, 120))
+        trial.update(returned_to=4, return_alarm=dict(alarm=0))
+        trial["return"] = observed_move(steps=-5)
+        self.assertTrue(tun.threshold_trial(row, proof, 120))
+        trial["return"]["steps"] = -6
+        self.assertFalse(tun.threshold_trial(row, proof, 120))
         self.assertFalse(tun.threshold_bracket(dict(steps=[row], lowest_passing=4000, highest_alarming=1), proof, 120))
 
     def test_change_and_restore_check_fresh_values_and_terminal_source(self):
         live = SimpleNamespace(address=4, baseline=records.load_baseline(), timeout=1, console=mock.Mock(),
+                               stop_unconfirmed=False, action_unconfirmed=None,
                                run=mock.Mock(), events=[], args=SimpleNamespace(image_level="21"),
                                facts=tun.velocity.facts(), inverted=False)
         prior = dict(address=4, observation={"raw": [0, 0]})
@@ -247,6 +311,158 @@ class TuningEvidenceTest(unittest.TestCase):
             self.assertEqual(snapshot.call_count, 2)
             live.call.assert_not_called()
             self.assertNotIn(mock.call("motion-profile", host_args=("forget",)), live.checked.call_args_list)
+
+
+class TuningGuardTest(unittest.TestCase):
+    def setUp(self):
+        self.console = mock.Mock(synchronized=True)
+        self.args = SimpleNamespace(address=4, cases=["T11"], timeout=5)
+        self.live = tun.Live(self.console, mock.Mock(), {}, self.args, 5)
+
+    def test_trial_and_cleanup_do_not_replay_a_lost_stop(self):
+        for loss in (tun.probe.BenchError("lost"), dict(ok=False, execution="unknown"),
+                     dict(ok=True, execution="unknown", outcome="observed")):
+            console = mock.Mock(synchronized=True)
+            run = scenarios._Run(dict(cases=[dict(id="T11")], restoration_plan=dict(admissible=True, steps=[])),
+                                 mock.Mock())
+
+            def command(name, **kwargs):
+                if name == "stop":
+                    if isinstance(loss, Exception):
+                        raise loss
+                    return loss
+                return dict(ok=True)
+
+            console.command.side_effect = command
+            with mock.patch.object(scenarios, "_preflight"), mock.patch.object(records, "read_drive", return_value={}), \
+                    mock.patch.object(records, "check_declarations", return_value=dict(verdict="PASS")), \
+                    mock.patch.object(records, "diff_fields", return_value=[]), \
+                    mock.patch.object(tun, "run_cases", side_effect=lambda live, *args: tun.prepared_stop(live)):
+                scenarios._tuning(console, self.args, {}, run, {})
+            self.assertEqual([c.args[0] for c in console.command.call_args_list].count("stop"), 1)
+            self.assertTrue(run.hold_selection)
+
+    def test_alarm_scenario_restores_the_changed_prior(self):
+        alarms = scenarios.bench_alarms
+        self.args.image_level = "21"
+        baseline = records.load_baseline()
+        live = alarms.Live(self.console, mock.Mock(), baseline, self.args, 5)
+        written = []
+
+        def apply(console, step, timeout_s, check):
+            read = step["read"]
+            original = baseline["drives"]["4"]["reads"][read]["raw"]
+            raw = list(original["raw"] if read == "driver" else original)
+            observation = dict(raw=raw, positive_words=[0, 0], negative_words=[0, 0])
+            index = {"driver": 1, "io": 5, "tuning.filters": 2}[read]
+            raw[index] = prior
+            check({"io" if read == "io" else "group": dict(address=4, observation=observation)})
+            written.append(step["target"])
+            return dict(written=True, uncertain=False)
+
+        with mock.patch.object(records, "use_drive"), mock.patch.object(records, "apply_write", side_effect=apply), \
+                mock.patch.object(records, "readback", side_effect=lambda *a, **k: (written[-1], {})):
+            for key, value in ((alarms.THRESHOLD_KEY, 8), ("drive.subdivision", 1600), ("io.output-polarity", 1)):
+                prior = base = tun.baseline_value(live, key)
+                self.assertEqual(alarms.write(live, key, value), value)
+                prior = value + 1
+                with self.assertRaisesRegex(tun.probe.BenchError, "fresh prior"):
+                    alarms.write(live, key, base)
+                prior = value
+                self.assertEqual(alarms.write(live, key, base), base)
+            self.assertEqual(len(written), 6)
+
+    def test_alarm_cleanup_cannot_replay_an_uncertain_threshold_restore(self):
+        alarms = scenarios.bench_alarms
+        self.args.image_level, self.args.cases = "21", ["A1", "A5"]
+        baseline = records.load_baseline()
+        _, plan, *_ = alarms.plan(self.args, baseline, tun.velocity.facts())
+        self.assertEqual({s["key"] for s in plan["steps"] if not s.get("verify_only")},
+                         {"profile.acceleration", "jog.speed"})
+        step = next(s for s in plan["steps"] if s["key"] == alarms.THRESHOLD_KEY)
+        live = alarms.Live(self.console, mock.Mock(), baseline, self.args, 5)
+        with mock.patch.object(records, "use_drive"), mock.patch.object(records, "apply_write", side_effect=[
+                dict(written=True, uncertain=False), dict(written=False, uncertain=True)]) as apply, \
+                mock.patch.object(records, "readback", return_value=(8, {})):
+            alarms.write(live, alarms.THRESHOLD_KEY, 8)
+            with self.assertRaisesRegex(tun.probe.BenchError, "uncertain True"):
+                alarms.write(live, alarms.THRESHOLD_KEY, 4000)
+            result, = records.restore(self.console, dict(plan, steps=[step]))
+        self.assertTrue(result["uncertain"])
+        self.assertEqual([call.args[1]["target"] for call in apply.call_args_list], [8, 4000])
+
+    def test_failed_alarm_setup_does_not_restore_untouched_fields(self):
+        alarms = scenarios.bench_alarms
+        self.args.image_level, self.args.cases = "21", ["A1"]
+        live = alarms.Live(self.console, mock.Mock(), records.load_baseline(), self.args, 5)
+        with mock.patch.object(tun.velocity, "io_words", return_value=[0] * 8), \
+                mock.patch.object(tun.velocity, "write_field", side_effect=tun.probe.BenchError("lost")) as setter:
+            with self.assertRaisesRegex(tun.probe.BenchError, "lost"):
+                alarms.case_alarm(live, "A1", {})
+        self.assertEqual([call.args[1:] for call in setter.call_args_list], [("io.y0", 1)])
+
+    def test_cleanup_keeps_all_three_stops_but_cannot_repeat_an_unknown_clear(self):
+        self.console.command.side_effect = [dict(ok=False, execution="unknown")] + [
+            dict(ok=True, execution="acknowledged", outcome="observed")] * 3
+        with self.assertRaises(tun.probe.BenchError):
+            self.live.call("alarm-clear", address=4)
+        with self.assertRaisesRegex(tun.probe.BenchError, "unconfirmed"):
+            scenarios._stop_restore(self.console, self.live, self.live.run, dict(steps=[]), 5, owner=4)
+        self.assertEqual([c.args[0] for c in self.console.command.call_args_list], ["alarm-clear"] + ["stop"] * 3)
+        self.assertTrue(self.live.run.hold_selection)
+
+    def test_unconfirmed_stop_blocks_candidate_restore(self):
+        self.console.command.return_value = dict(ok=False, execution="unknown")
+        proof = dict(ok=True, admitted=True, rule="row", pin_known=True, pin_word=5, pin_operation_id=8)
+        with mock.patch.object(tun, "baseline_value", return_value=5), mock.patch.object(
+                tun, "restore_check", return_value=proof), mock.patch.object(tun, "write", return_value=1), \
+                mock.patch.object(tun, "moves", side_effect=lambda live, *a: tun.prepared_stop(live)), \
+                mock.patch.object(tun.velocity, "write_field") as write:
+            with self.assertRaises(tun.probe.BenchError):
+                tun.candidate_series(self.live, "filters.arrival-window", [1], 4, [])
+            write.assert_not_called()
+
+    def test_only_planned_err5_can_clear_and_reconcile_before_enable(self):
+        stopped = dict(st(10, motion=tun.ALARM | tun.RELEASED, alarm=5), address=4)
+        clear = dict(st(10, motion=tun.RELEASED), address=4)
+        action = dict(ok=True, execution="acknowledged", outcome="observed")
+        for allowed, alarm, drift, expected in ((False, 5, False, False), (True, 1, False, False),
+                                                (True, 5, True, False), (True, 5, False, True)):
+            self.console.command.reset_mock()
+            self.console.command.return_value = dict(action, now_us=0)
+            samples = [dict(stopped, alarm=alarm), stopped, dict(stopped, position_words=[0, 10 + drift]), clear]
+            with mock.patch.object(tun.stops, "sample", side_effect=samples), mock.patch.object(tun.time, "sleep"), \
+                    mock.patch.object(tun.probe, "observe_stopped"), mock.patch.object(tun.probe, "drive_reported_stopped",
+                                                                                      return_value=True):
+                if expected:
+                    self.assertEqual(tun.recover_alarm(self.live, allowed)["alarm"], 5)
+                else:
+                    with self.assertRaises(tun.probe.BenchError):
+                        tun.recover_alarm(self.live, allowed)
+            writes = [c.args[0] for c in self.console.command.call_args_list if c.args[0] not in ("read-state", "bench")]
+            self.assertEqual(writes, ["stop", "alarm-clear", "stop", "enable"] if expected else ["stop"])
+
+    def test_return_needs_a_bounded_stopped_position_and_confirmed_forward_result(self):
+        ok = observed_move()
+        for here, terminal, allowed in ((2000, ok, True), (2001, ok, False), (-1, ok, False),
+                                        (2000, dict(ok, execution="unknown"), False),
+                                        (10, dict(ok=False, outcome="observation_limit"), False)):
+            live = mock.Mock(address=4, samples=[])
+            live.edges.return_value = ([], [])
+            live.view.return_value = {"now_us": 100}
+            live.read_state.side_effect = [dict(st(position), address=4, windows={"motion": [110, 120]})
+                                           for position in (0, here, here, here, here, 0)]
+            with mock.patch.object(tun, "headroom"), mock.patch.object(tun, "motion_ready"), \
+                    mock.patch.object(tun, "recover_alarm", return_value={"alarm": 0}), \
+                    mock.patch.object(tun, "reconcile", return_value=dict(stop="observation_limit", stopped=True)), \
+                    mock.patch.object(tun, "relative", return_value=(terminal, [])) as move:
+                if allowed:
+                    self.assertEqual(tun.move_m(live)["returned_to"], 0)
+                    self.assertEqual(move.call_args_list[-1].args[1], -2000)
+                else:
+                    with self.assertRaises(tun.probe.BenchError):
+                        tun.move_m(live)
+                    move.assert_called_once()
 
 
 class T12AnalysisTest(unittest.TestCase):

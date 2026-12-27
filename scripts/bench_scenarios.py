@@ -2707,7 +2707,8 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
     addresses = list(records.FIXTURE['input_drives'])
     # Keep the current selection on a transport exception as well as a lost reply.
     run.hold_selection = True
-    action_trial = isinstance(live, (bench_stop.Live, bench_alarms.Live))
+    # Alarm trials inherit the tuning stop and action guards.
+    action_trial = isinstance(live, (bench_stop.Live, bench_tuning.Live))
     if action_trial and live.stop_unconfirmed:
         raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
     failed = []
@@ -3298,11 +3299,14 @@ def _tuning(console, args, record, run, baseline):
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
     finally:
-        if console.synchronized:
+        if live.stop_unconfirmed:
+            run.hold_selection = True
+            detail['unconfirmed_stop'] = live.last_stop
+            run.deviations.append('fast stop unconfirmed; no replay or restoration writes')
+        elif console.synchronized:
             try:
-                console.command('stop', stop_policy='fast', address=args.address, timeout_s=timeout)
-                console.command('tuning-candidates', host_args=('reset',), timeout_s=timeout)
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address)
+                console.command('tuning-candidates', host_args=('reset',), timeout_s=timeout)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views), samples=live.samples)
@@ -3350,7 +3354,7 @@ def _alarms(console, args, record, run, baseline):
     finally:
         if live.stop_unconfirmed:
             run.hold_selection = True
-            detail['unconfirmed_stop'] = live.last_stop
+            detail['unconfirmed_stop'] = bench_alarms.slim_terminal(live.last_stop) if live.last_stop else None
             run.deviations.append('fast stop unconfirmed; no replay or restoration writes')
         elif console.synchronized:
             try:
