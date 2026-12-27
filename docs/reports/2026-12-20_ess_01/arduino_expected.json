@@ -11615,7 +11615,7 @@
    "level": "read back",
    "gate": "G1",
    "case": "comm-persistence S0",
-   "step": "Read fresh per-drive identity, configuration and stationary evidence. Keep the controller boot ID and snapshot token without writing"
+   "step": "Keep one ordered identity, configuration and stationary capture per drive with the boot ID and snapshot token. No write"
   },
   "save_parameters:AUXILIARY_COMMAND#S1": {
    "drive": 1,
@@ -11636,14 +11636,14 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Require the P2 saved image, independent drive restart, checked endpoint and rollback against S1. Keep the fifteen-word mask partial"
+   "exclusion": "Require the P2 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P3": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Require the P3 saved image, independent drive restart, checked endpoint and rollback against S1. Keep the fifteen-word mask partial"
+   "exclusion": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P4b": {
    "drive": 1,
@@ -11839,14 +11839,14 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Verify each drive before credit, including B2 stop IDs, layout, mode, profile, velocity, G1 return and relay totals. Physical proof pending"
+   "exclusion": "Check each arm, B2 stop IDs and fresh rest before returns. Verify layout, mode, profile, velocity, G1 return and relays per case. Physical proof pending"
   },
   "move_relative:group move relative#K2-peer-reads": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require addressed state receipts for every peer and all three before reset, plus zero speed and repeated position in the live comparison"
+   "exclusion": "Check addressed peer receipts and all three before reset. Require zero speed and the same settled position through profile restoration in the live comparison"
   },
   "move_relative:group move relative#debug-pressure": {
    "drive": 1,

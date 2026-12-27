@@ -141,6 +141,13 @@ witness. Ordinary nested SAVE and its confirmation rules remain separate.
    automatically retries a write. Recovery that changes the binding or
    a controller restart invalidates this procedure.
 
+If VERIFY fails partway through, keep any checked contradiction of
+the pinned identity or custom node, baud and format. The owner marks
+the witness `endpoint_changed`, holds the lease and refuses further
+verification and finish. Reconcile the endpoint independently. A field
+difference such as direction alone leaves the remaining VERIFY attempt
+available after a failed capture. Each attempt starts from identity.
+
 Each marker or explicit inverse has its own identity, five configuration
 windows, stationary state and JOG read with a three-second deadline.
 The configuration must still match. Require default input polarity,

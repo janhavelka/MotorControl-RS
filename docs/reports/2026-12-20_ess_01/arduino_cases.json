@@ -12639,10 +12639,10 @@
    "exclusion": "Require verified backup, unchanged JOG triplet, correlated restart, fresh matching fields and verified rollback for S2"
   },
   "save_parameters:AUXILIARY_COMMAND#P2": {
-   "exclusion": "Require the P2 saved image, independent drive restart, checked endpoint and rollback against S1. Keep the fifteen-word mask partial"
+   "exclusion": "Require the P2 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P3": {
-   "exclusion": "Require the P3 saved image, independent drive restart, checked endpoint and rollback against S1. Keep the fifteen-word mask partial"
+   "exclusion": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P4b": {
    "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P4b"
@@ -12720,10 +12720,10 @@
    "exclusion": "Require per-drive cleanup, resource and timing record for smoke-recovery"
   },
   "move_relative:group move relative#K1-restoration": {
-   "exclusion": "Verify each drive before credit, including B2 stop IDs, layout, mode, profile, velocity, G1 return and relay totals. Physical proof pending"
+   "exclusion": "Check each arm, B2 stop IDs and fresh rest before returns. Verify layout, mode, profile, velocity, G1 return and relays per case. Physical proof pending"
   },
   "move_relative:group move relative#K2-peer-reads": {
-   "exclusion": "Require addressed state receipts for every peer and all three before reset, plus zero speed and repeated position in the live comparison"
+   "exclusion": "Check addressed peer receipts and all three before reset. Require zero speed and the same settled position through profile restoration in the live comparison"
   },
   "move_relative:group move relative#debug-pressure": {
    "exclusion": "Require per-drive cleanup, resource and timing record for debug-pressure"

@@ -549,6 +549,15 @@ the next case, its stops and cleanup.
 | `velocity` | Drive 2 or 4. Check the three-word snapshot, timed stop and independent readback. |
 | `pt_trigger` G1 | Use the [PT procedure](#pt-segments-wired-bench-13), including the exact return, 16 records, profile, mode, PIN layout and relay2 budget. |
 
+For A1, A2 and B1, match the completed session and each member's
+stage ID, words and expected travel to the arm. Require a known
+position and finite stop. A member without an established stage may
+only be checked against its original profile. For serial groups,
+check fresh settling reads on the same binding and serial generation
+after each plan or stop. Cleanup stops must follow the return's last
+settling read. An interrupted addressed stop still leaves the other
+members eligible for their first stop while the console is synchronized.
+
 Velocity and PT can also accompany a compatible position segment.
 Use [group position evidence](#group-position-evidence) for positioning.
 For repeated PT cases supply `--pt-relations PATH` separately, in the
@@ -562,9 +571,12 @@ Check `cases.jsonl` for `credited`, errors, case-specific sources and
 receipts (`start_case`, `profiles`, `group_trials`, `group_stops`,
 `velocity_case` or `pt_case`), final `layout`, `standstill` and
 `outputs_off`. Keep `plan_check.json`, `health.jsonl`, incident files,
-the session traffic and `soak.json` together. The final comparison
-verifies the baseline. Unresolved work holds the selection and fails
-the segment. Reconcile from retained evidence before a new session.
+the session traffic and `soak.json` together. In `result.json` check
+`restoration.fields` for the latest profile and velocity changes.
+An earlier case's readback cannot clear a later uncertain change.
+The final comparison verifies the baseline. Unresolved work holds the
+selection and fails the segment. Reconcile from retained evidence
+before a new session.
 
 The [multi-drive follow-up](reports/2026-12-27_offline_followup.md#multiple-drives)
 also covers wired 19 G1–G4 and the separate R1 run. R1 checks both the
@@ -655,14 +667,19 @@ mix is refused before opening the port.
 
 `--addresses 1,2,4` selects drives at random, except that `simple_boot`
 uses drive 1. A successful position case checks the original six profile
-words. Changes at `0x0021/5` must match the acknowledged stage. Require
-stable standstill, one explicit restore and a separate matching read
-before crediting a changed profile.
+words. Before a move, check that the original can be restored at word
+order 0 within the setter's ramp, speed and target limits. Changes at
+`0x0021/5` must match the acknowledged stage. Require the same settled
+position before and after the inverse and a separate matching read.
+Also check for drift across release and enable.
 A changed start-speed word, lost binding, uncertain restore or mismatch
 holds the snapshot. Before releasing a snapshot for `useaddr` or reset,
 the tool requires a fresh match. The summary retains the current pin,
-pending status and `latest_profile_checks` per drive.
-It reselects after an MCU reset. `--declare-unconnected`
+pending status and `latest_profile_checks` per drive. Each new preparation
+records `pin`, `source_id`, `configuration_id` and `verified=false`.
+Check `standstill`, `readback` and, for an inverse, `write`, `echo`
+and `after_restore` before accepting `verified=true`.
+The tool reselects after an MCU reset. `--declare-unconnected`
 states that no terminal of any drive is wired and declares this again after
 each `useaddr`. Use it only when that matches the fixture. The tool reads
 `wiring` first and refuses the declaration with `SELECT` if the table shows
@@ -684,7 +701,8 @@ For a subdivision trial use one drive and exclude both reset cases.
 A mismatch refuses the trial before the setter. The tool installs fresh
 CONFIGURE facts on wired inputs for each direction, uses the verified
 RAM setter and checks another configuration read and the position
-speed ceiling. It restores the actual original before each case counts.
+speed ceiling. Wait for the setter terminal before releasing its result.
+The tool restores the actual original before each case counts.
 The same route covers a confirmed change before the first case.
 Select a speed range valid at the trial subdivision. This operation
 changes the host scale and session zero. No save is issued.
@@ -707,7 +725,10 @@ without inferring minimum rpm from the stored word.
 A possible change to the start-speed word can lock moves on that drive.
 See the [start-speed rules](ess_position.md) for when the relation must be
 renewed. After a failed or interrupted run the harness attempts a prepared
-stop on each eligible drive. A stop with an unknown outcome is never replayed. Inspect
+stop on each eligible drive. A moving peer found by the reset interlock
+gets priority even outside the selected mix. Only an addressed
+`unavailable` refusal with the matching request ID, operation ID zero
+and no uncertainty permits a fresh attempt. Inspect
 the recorded stop outcomes and verify standstill independently.
 
 Use a new `--out` directory. It holds case results, health samples, a summary

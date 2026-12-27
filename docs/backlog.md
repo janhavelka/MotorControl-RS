@@ -445,6 +445,9 @@ traffic, exhaustion, duplicate physical responders and D2/D3 against
   witness used a host-side JOG marker. [Stage 18](reports/2026-12-27_ess_18.md)
   now binds a checked marker, external power observation and verification
   to one standalone invocation. Tested offline on Arduino and ESP-IDF.
+  The [17 and 18 audit](reports/2026-12-27_ess_17_18_audit.md) confirmed
+  that an endpoint change during a failed capture blocks further credit
+  and finish. Keep the lease and reconcile the endpoint independently.
   Require a known stored JOG baseline and a continuous controller clock.
   Stage 09 owns the non-motion controls. A real drive restart remains G3
   and deferred. The [example](ess_persistence.md#standalone-save-witness)
@@ -515,6 +518,9 @@ Neither method establishes shaft-to-shaft timing.
   two K2 mixes offline. For [12](prompts/ess_driver/12_qualification.md)
   retain actual member stop IDs, per-drive readbacks, relay totals,
   timing distributions and measured readiness. Use separate K1 layouts.
+  Apply the [audited abort checks](reports/2026-12-27_ess_17_18_audit.md)
+  to interrupted stops and drift during restoration. A prior case's
+  readback cannot settle the current change.
   Keep home, single-drive subdivision and wired 18 USB saturation outside
   the two K2 comparison totals. Neither the old image H counts nor these
   simulations qualify a new campaign.

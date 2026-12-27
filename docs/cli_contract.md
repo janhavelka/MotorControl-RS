@@ -967,8 +967,15 @@ target, operation and snapshot IDs, FC10 and FC03 evidence. Compare
 counts started captures including failures. The second counts
 accepted comparisons. The parser checks the read windows, timestamps,
 echoes, generation changes, marker, inverse, matching and verified
-masks. Only a fresh post-cycle comparison can set `verified_fields`.
-Historical host-only marker observations stay outside this record.
+masks. For a witness baseline and each VERIFY, require one operation ID
+across identity, five configuration windows and final state, in that
+time order. The provenance array lists configuration first. A second
+comparison needs a higher ID and cannot start before the first ends.
+Only a fresh post-cycle comparison can set `verified_fields`.
+An `endpoint_changed` failure retains the lease and any earlier
+comparison. It blocks finish. Copy the completed witness before a new
+session. An ordinary SAVE after finish can use separate cached source
+IDs. Historical host-only marker observations stay outside this record.
 
 ### Terminal wiring declarations
 

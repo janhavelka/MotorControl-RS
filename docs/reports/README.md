@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 27 December
 
+- [ESS drivers 17 and 18, endurance cleanup and restart evidence audit](2026-12-27_ess_17_18_audit.md)
 - [ESS drivers 15 and 16, active pair and PT restoration audit](2026-12-27_ess_15_16_audit.md)
 - [ESS drivers 13 and 14, selected and group readiness audit](2026-12-27_ess_13_14_audit.md)
 - [ESS driver 18, restart evidence and verified SAVE fields](2026-12-27_ess_18.md)
