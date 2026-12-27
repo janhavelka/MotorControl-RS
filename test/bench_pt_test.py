@@ -70,22 +70,27 @@ class EvidenceTest(unittest.TestCase):
                      for a, v in changes.items()}
             rows = [dict(address=a, admit=True, member=True, mode=0, stored_known=True, io=[0, 12, 14, 15, 16],
                          io_known=True, state_known=True,
-                         stored_started_us=100, io_started_us=200, state_started_us=300, state_reply_us=400,
-                         stored_age_us=99900, io_age_us=99800, state_age_us=99700,
+                         stored_started_us=41000+a*1000, io_started_us=50000+a*8000,
+                         state_started_us=53000+a*8000, state_reply_us=56000+a*8000,
+                         stored_age_us=59000-a*1000, io_age_us=50000-a*8000, state_age_us=47000-a*8000,
                          stored=w[3:]+w[:3], state=[0, 1, (n-1)*2, 0, 0, 0, 0]) for a, w in words.items()]
             armed = [dict(address=a, record=n, record_words=words[a], record_target=v, baseline_position=0,
-                          expected_displacement=v, expected_endpoint=v)
+                          expected_displacement=v, expected_endpoint=v, selector_terminals=[1, 2, 3])
                      for a, v in changes.items()]
             results = {a: dict(state="succeeded", position_change=v, outcome="attributed", completion="finite_stopped",
-                               position_known=True, expected_change=v, completed_change=v, completed_us=500000,
+                               known=True, effect="displacement", change_observed=True, stop_requested=False,
+                               position_known=True, expected_known=True, expected_change=v, completed_change=v, completed_us=500000,
                                arrived=True, arrived_us=490000, settled=False, settled_us=0, further="none_seen",
                                on_us=100000, off_us=150050, last_reply_us=1600000) for a, v in changes.items()}
             session = dict(operation_id=n, phase="done", mode="relative", isolation=dict(admitted=True, rows=rows),
+                           kind="segment", terminal="x0", armed_us=40000, group=True,
                            source=dict(triggered=True, state="hold_elapsed", output="mosfet1", width_ms=50,
                                        on_us=100000, off_us=150050),
-                           members=[dict(m, result=results[m["address"]]) for m in armed])
-            selection = dict(record=n, last_change_us=1000 if n > 1 else None,
-                             changed=[dict(output=k, on=True, at_us=1000) for k, v in pt.pin_levels(n).items() if v],
+                           members=[dict(m, function=12, position_mode=0, layout="pin3",
+                                         result=results[m["address"]]) for m in armed])
+            pins = [k for k, v in pt.pin_levels(n).items() if v]
+            selection = dict(record=n, last_change_us=len(pins)*1000 if pins else None,
+                             changed=[dict(output=k, on=True, at_us=i*1000) for i, k in enumerate(pins, 1)],
                              levels={a: dict(inputs=(n-1)*2, record=n) for a in changes})
             return dict(record=n, mode=0, members=[1, 2, 4], trigger={"ok": True}, on_us=100000,
                         session=session, session_id=n, selection=selection, record_words=words, armed=armed,
@@ -121,7 +126,8 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
         for change in (dict(off_us=0), dict(further="seen"), dict(completed_change=900),
                        dict(arrived_us=0), dict(settled=True), dict(position_known=False),
-                       dict(completed_us=90000), dict(expected_change=401)):
+                       dict(completed_us=90000), dict(expected_change=401), dict(stop_requested=True),
+                       dict(change_observed=False), dict(expected_known=False), dict(effect="endpoint")):
             bad = trial(1)
             bad["results"][1].update(change)
             self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL", change)
@@ -136,18 +142,30 @@ class EvidenceTest(unittest.TestCase):
             bad = trial(2)
             bad["selection"]["last_change_us"] = bad["selection"]["changed"][0]["at_us"] = at
             self.assertEqual(self.verdict("P9s", [rows[0], bad, *rows[2:]]), "PASS" if at == 40000 else "FAIL")
+        for change in (dict(output="mosfet1"), dict(on=False), dict(at_us=50000)):
+            bad = trial(4)
+            bad["selection"]["changed"][0].update(change)
+            self.assertEqual(self.verdict("P9s", [*rows[:3], bad, *rows[4:]]), "FAIL", change)
+        for change in (dict(terminal="x3"), dict(kind="position"), dict(group=False), dict(armed_us=45000)):
+            bad = trial(1)
+            bad["session"].update(change)
+            self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL", change)
+        bad = trial(1)
+        bad["session"]["isolation"]["rows"][0]["state_reply_us"] = 67000
+        self.assertEqual(self.verdict("P9s", [bad, *rows[1:]]), "FAIL")
         single = trial(1)
-        single["members"] = [1]
-        single["armed"] = single["armed"][:1]
-        single["session"]["members"] = single["session"]["members"][:1]
-        peers = single["session"]["isolation"]["rows"][1:]
+        single["members"] = [4]
+        single["session"]["group"] = False
+        single["armed"] = single["armed"][-1:]
+        single["session"]["members"] = single["session"]["members"][-1:]
+        peers = single["session"]["isolation"]["rows"][:2]
         for peer in peers:
             peer.update(member=False, io=[0, 1, 2, 3, 0])
-        self.assertIsNone(pt.table_trial_problem("P1", single, 1, 0))
+        self.assertIsNone(pt.table_trial_problem("P1", single, 4, 0))
         for change in (dict(io=[0, 12, 14, 15, 16]), dict(state=[1, 1, 0, 0, 0, 0, 0]),
                        dict(state=[0, 1, 0, 0, 0, 0, 10])):
             with patch.dict(peers[0], change):
-                self.assertIsNotNone(pt.table_trial_problem("P1", single, 1, 0))
+                self.assertIsNotNone(pt.table_trial_problem("P1", single, 4, 0))
         settled = trial(1)
         settled["results"][1].update(completed_change=402, settled=True, settled_us=541000, further="not_excluded")
         self.assertEqual(self.verdict("P9s", [settled, *rows[1:]]), "PASS")

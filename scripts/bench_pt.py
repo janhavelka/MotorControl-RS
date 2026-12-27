@@ -1173,14 +1173,26 @@ def table_source_matches(t, session):
     selection = t.get("selection") or {}
     on = t["on_us"]
     change = selection.get("last_change_us")
-    changes = selection.get("changed") or []
-    if changes:
-        if not change or changes[-1].get("at_us") != change or not 0 < change <= on - SETTLE_S * 1e6:
+    changes = selection.get("changed")
+    armed = session.get("armed_us") or 0
+    # Each table trial starts with all selectors off.
+    pins = [pin for pin, active in pin_levels(t["record"]).items() if active]
+    if not isinstance(changes, list) or [c.get("output") for c in changes] != pins:
+        return False
+    previous = 0
+    for event in changes:
+        at = event.get("at_us") or 0
+        if event.get("on") is not True or not previous < at <= armed:
             return False
-    elif change is not None or t["record"] != 1:
-        # Each preceding trial drops all PINs. Slot 1 alone needs no new ON.
+        previous = at
+    if changes:
+        if change != previous or change > on - SETTLE_S * 1e6:
+            return False
+    elif change is not None:
         return False
     return (bool(t.get("session_id")) and session.get("operation_id") == t["session_id"]
+            and session.get("kind") == "segment" and session.get("terminal") == TRIGGER_TERMINAL
+            and session.get("group") == (len(t["members"]) > 1) and 0 < armed < on
             and session.get("phase") == "done" and session.get("mode") == "relative"
             and selection.get("record") == t["record"]
             and source.get("triggered") and source.get("state") == "hold_elapsed"
@@ -1194,6 +1206,8 @@ def table_result_matches(r, source, expected):
     completed = r.get("completed_us") or 0
     first, final = r.get("completed_change"), r.get("position_change")
     if (r.get("on_us") != on or r.get("off_us") != source["off_us"] or source["off_us"] > end
+            or not r.get("known") or not r.get("expected_known") or r.get("effect") != "displacement"
+            or not r.get("change_observed") or r.get("stop_requested") is not False
             or r.get("state") != "succeeded" or not r.get("position_known") or r.get("expected_change") != expected
             or r.get("completion") != "finite_stopped" or not on < completed <= end
             or first is None or abs(first - expected) > ENDPOINT_TOLERANCE
@@ -1228,15 +1242,19 @@ def table_trial_problem(cid, t, address, index):
         if any(len(group) != len(members) or {x.get("address") for x in group} != set(members)
                for group in (armed, observed)):
             return "%s record %d missing armed member" % (cid, n)
+        previous = session["armed_us"]
         for m in rows:
             member = m["address"] in members
             state = m.get("state") or []
             # Shared X0..3. Only IN_POSITION and HOMING_COMPLETE may be set at rest.
             if (m.get("member") != member or not fresh_trigger_row(m, member, t["on_us"])
+                    or m["io_started_us"] < previous
+                    or (member and m["stored_started_us"] < session["armed_us"])
                     or len(state) != 7 or state[0] or state[1] & 0x7C or state[6]
                     or (state[2] & 15) != (n - 1) * 2
                     or (not member and m.get("io") != [0, 1, 2, 3, 0])):
                 return "%s record %d drive %d invalid trigger row" % (cid, n, m["address"])
+            previous = m["state_reply_us"]
     for a in members:
         r = (t.get("results") or {}).get(a) or {}
         expected = (t.get("expected") or {}).get(a)
@@ -1254,6 +1272,8 @@ def table_trial_problem(cid, t, address, index):
             start = (t.get("start") or {}).get(a)
             after = (t.get("after") or {}).get(a)
             if (level.get("record") != n or level.get("inputs") != state[2]
+                    or arm.get("selector_terminals") != [1, 2, 3] or final.get("layout") != "pin3"
+                    or final.get("function") != 12 or final.get("position_mode") != 0
                     or any(final.get(k) != v for k, v in arm.items())
                     or arm.get("record") != n or arm.get("record_words") != words or arm.get("record_target") != expected
                     or start is None or arm.get("expected_displacement") != expected
