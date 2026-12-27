@@ -1,6 +1,6 @@
 # 15 Verify and restore the active target pair without a start
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md). Gate: **G0**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md). Gate: **G0**.
 
 ## Objective and boundaries
 
@@ -13,19 +13,19 @@ move setup and the five-word profile route compatible.
 ## Read and audit
 
 Check the ESS function manual, physical pages 8, 16, 30 and 70, against
-[paired writes](../../ess_pair_writes.md#qualification-and-further-experiments)
-and [positioning](../../ess_position.md). Verify the limits, encoding,
+[paired writes](../../../ess_pair_writes.md#qualification-and-further-experiments)
+and [positioning](../../../ess_position.md). Verify the limits, encoding,
 word order, read policy and the reviewed FC10 window in the catalogue.
 Keep order 1 refused. Do not add a new window or a raw register command.
 
 ### Primary evidence to recheck
 
-[Stage 02](../../reports/2026-12-20_ess_02.md) found that selective
+[Stage 02](../../../reports/2026-12-20_ess_02.md) found that selective
 move setup can use `0x0024/2` and then advance to a start. The
-[inverse tests](../../reports/2026-12-27_offline_followup.md#pair-restoration)
+[inverse tests](../../../reports/2026-12-27_offline_followup.md#pair-restoration)
 exercise other pairs and a target change through `0x0021/5`. Trace
 both claims. Neither establishes an isolated active-pair inverse.
-Keep the [existing controls](../../reports/2026-12-27_ess_prompt_review.md#15-active-target-pair).
+Keep the [existing controls](../../../reports/2026-12-27_ess_prompt_review.md#15-active-target-pair).
 `codec_test.cpp` already checks the pair frame and echo.
 `position_command_test.cpp` covers uncertain setup and the transition
 to start after acknowledgement. The missing step is an ordinary
@@ -75,7 +75,7 @@ RodTester move path read-only. Its motion command is a separate caller.
 ## Bench procedure
 
 None: gate G0. Supply an offline plan for the G2 check in
-[12](12_qualification.md) using the stage 02 criteria.
+[12](../../../prompts/ess_driver/12_qualification.md) using the stage 02 criteria.
 Include a bounded positive asymmetric candidate,
 the exact inverse, trigger inhibition, standstill checks, independent stop,
 abort evidence and final comparison. Use actual qualified values only
@@ -115,6 +115,6 @@ target interpretation, physical motion or FC10 atomicity.
 ## Documentation
 
 Update the pair guide, API and CLI coverage, example procedure and
-[backlog](../../backlog.md#pair-restore). Link the new evidence beside
+[backlog](../../../backlog.md#pair-restore). Link the new evidence beside
 the stage 02 result and carry outstanding physical checks into
-[12](12_qualification.md). Preserve earlier NOT RUN entries.
+[12](../../../prompts/ess_driver/12_qualification.md). Preserve earlier NOT RUN entries.

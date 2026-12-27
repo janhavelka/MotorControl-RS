@@ -1,6 +1,6 @@
 # 14 Per-drive start-speed qualification for groups
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md). Gate: **G0**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md). Gate: **G0**.
 
 ## Objective and boundaries
 
@@ -11,19 +11,19 @@ requests unicast and machine coordination in the consumer.
 
 ## Read and audit
 
-Review [group moves](../../console.md#different-member-targets),
-[shared inputs](../../ess_input_start.md), the [bus owner](../../bus_owner.md)
-and [11](11_bus.md). Compare RodTester's selected-axis prerequisites
+Review [group moves](../../../console.md#different-member-targets),
+[shared inputs](../../../ess_input_start.md), the [bus owner](../../../bus_owner.md)
+and [11](../../../prompts/ess_driver/11_bus.md). Compare RodTester's selected-axis prerequisites
 read-only. Keep group membership and fixture sequencing out of the codec.
 
 ### Primary evidence to recheck
 
-The [27 December group inspection](../../reports/2026-12-27_offline_followup.md#why-l1-refused)
+The [27 December group inspection](../../../reports/2026-12-27_offline_followup.md#why-l1-refused)
 showed identical six-word profiles on 1, 2 and 4. Only 4 required a
 relation. Reproduce this state offline. Verify what the per-address
 revocation bits survive and what a new group declaration discards.
 Separate candidate writes, unchanged candidates and contradictory reads.
-The [group checks](../../reports/2026-12-27_ess_prompt_review.md#14-group-members)
+The [group checks](../../../reports/2026-12-27_ess_prompt_review.md#14-group-members)
 already refuse a revoked member before writes. The missing capability
 is requalification on the current declaration.
 
@@ -82,7 +82,7 @@ through `bench_probe.py`, `bench_multi.py`, `bench_input_starts.py` and
 
 ## Bench procedure
 
-None: gate G0. Give [11](11_bus.md) and [12](12_qualification.md) the
+None: gate G0. Give [11](../../../prompts/ess_driver/11_bus.md) and [12](../../../prompts/ess_driver/12_qualification.md) the
 preflight and explicit exclusions for members lacking measured evidence.
 
 ## Error cases and negative tests

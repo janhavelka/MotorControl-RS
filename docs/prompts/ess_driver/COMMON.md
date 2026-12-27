@@ -22,7 +22,8 @@ Follow the [handoff](README.md#agentcore-handoff). Work only on the
 selected assignment in this [sequence](SEQUENCE.json). Use the filename
 and stable manifest ID. The runner displays a separate list position. Check the
 [status table](README.md#status) and read each prerequisite's dated
-report, including archived 04 for stage 12. Require a Complete or Blocked
+report. Follow the [assignment links](README.md#assignments) to archived
+prerequisites, including blocked 04 for stage 12. Require a Complete or Blocked
 outcome and carry every exclusion forward. Skip dependent cases with
 missing evidence. Finish independent work within this assignment.
 
@@ -56,11 +57,11 @@ independent work. A blocked prerequisite earns no success credit.
 
 ### Offline implementation and later qualification
 
-Stages 13–18 are G0. They require working software and negative tests
-through the ordinary interfaces. Use simulated inputs labelled as such
-and recheck earlier fixes before changing them. Do not open a port or
-run a command that defaults to live execution. A passing software stage
-does not close a physical case. Record the first consuming stage, tested
+Stages 13–18 completed at G0. Recheck their software and negative
+tests on the consuming revision. During offline checks use labelled
+simulated inputs. Do not open a port or run a command that defaults
+to live execution. A passing software stage does not close a physical
+case. Record the first consuming stage, tested
 revision, eligible cases, required evidence and remaining exclusions.
 Use the [preparation findings](../../reports/2026-12-27_ess_prompt_review.md)
 for the simulated failures and positive controls. Reproduce each on the
@@ -201,7 +202,7 @@ the exact-commit CI rules in AGENTS. No tag or release by default.
 
 Write a dated report under `docs/reports/` for each assignment. Update the
 [status table](README.md#status), guides, coverage, backlog and roadmap.
-For every follow-up stage, update the [stage 01 map and companion](01_coverage.md)
+For every follow-up stage, update the [stage 01 map and companion](../../archive/prompts/ess_driver/01_coverage.md)
 for affected variants and repeat joint validation against the expected
 keys. If those checks are still blocked, preserve individual records for
 reconciliation and withhold aggregate credit. Record new evidence

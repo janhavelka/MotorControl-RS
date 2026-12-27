@@ -1,6 +1,6 @@
 # 06 Stored position records and selection
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [05](05_terminals.md), [13](13_position_readiness.md), [14](14_group_readiness.md), [16](16_pt_restoration.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [05](05_terminals.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md), [14](../../archive/prompts/ess_driver/14_group_readiness.md), [16](../../archive/prompts/ess_driver/16_pt_restoration.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -59,7 +59,7 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
    - P7 uses slot 1 as a read-only control. On 2–8 compare matched
      trials with checked START words and restoration per slot. Missing
      edges or overlapping timing bounds cannot prove a speed effect.
-4. Consume [16](16_pt_restoration.md) for all changes and serial returns.
+4. Consume [16](../../archive/prompts/ess_driver/16_pt_restoration.md) for all changes and serial returns.
    Prove the original profile, table, START and I/O words remain recoverable
    across each trial. Check the return endpoint independently. Restore
    and verify each member before leaving it. Refresh the necessary
@@ -68,7 +68,10 @@ and `scripts/bench_pt.py`. Keep the actual arm and trigger APIs shared.
 
 ## Bench procedure
 
-First verify the [return and cleanup gates](../../reports/2026-12-26_ess_06.md#return-and-cleanup-gates)
+Check the reviewed 05 outcome. The [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery)
+closed the earlier S4 incident. Keep the L1 restriction. Recheck
+the [audited PT path](../../reports/2026-12-27_ess_15_16_audit.md)
+and verify the [return and cleanup gates](../../reports/2026-12-26_ess_06.md#return-and-cleanup-gates)
 for each case, including single-drive trials. Keep unproven paths
 plan-only. Use `pt-segments` P1 and P3 as controls. Run P2r alone to
 check refusal without any setting writes. P11 needs drive 1

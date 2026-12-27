@@ -1,6 +1,6 @@
 # 04 Homing and reference evidence
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [03](03_actions.md). Gate: **G2**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md), [03](03_actions.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -10,18 +10,18 @@ and axis coordination belong to the consumer.
 
 ## Read and audit
 
-Check the [method table](../../ess_homing_methods.md), [homing guide](../../ess_homing.md),
-[pair rules](../../ess_pair_writes.md), function pp. 19–20, 27, 30,
+Check the [method table](../../../ess_homing_methods.md), [homing guide](../../../ess_homing.md),
+[pair rules](../../../ess_pair_writes.md), function pp. 19–20, 27, 30,
 32–68 and 72–73.
 Inspect the specific method drawing before changing any trajectory claim.
 
 ### Primary evidence to recheck
 
-[Wired 12](../../reports/2026-11-19_wired_bench_12_switch_homing.md)
+[Wired 12](../../../reports/2026-11-19_wired_bench_12_switch_homing.md)
 used simulated switches. H8/H9 measured method 20 and auxiliary choices on
-drive 1. [Method 18](../../reports/2026-12-01_standalone_05_homing.md)
+drive 1. [Method 18](../../../reports/2026-12-01_standalone_05_homing.md)
 used the positive limit despite the conflicting drawing label.
-[O7h](../../reports/2026-12-15_existing_bench_leftovers.md) observed a
+[O7h](../../../reports/2026-12-15_existing_bench_leftovers.md) observed a
 roughly 12.7 ms Y0 pulse on drive 4 for method 35 from homed. Serial
 polling reached its observation limit. The duration of the HOMED
 register transition remains unknown.
@@ -68,7 +68,7 @@ Inspect `Homing.cpp`, `InputStart.cpp`, `InputStartApp.h`, `ProbeApp.h`,
 
 Use `switch` with the measured speed and travel budget from wired 12.
 Choose H0, H8/H9 offset examples and `outputs` O7h as relevant. Compare
-H7 (serial stop, method 24) with [wired 07 S4](../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md#deviations-and-dispositions)
+H7 (serial stop, method 24) with [wired 07 S4](../../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md#deviations-and-dispositions)
 (`stop-inputs`, function 5, methods 33/34). In S4 the harness read saw
 the pulse and revoked qualification. It did not test a missed pulse.
 For any admitted input start record all peers, the actual edge and renewed
@@ -100,14 +100,14 @@ Real switches, mechanical reference and hard-stop tests stay deferred.
 
 ## Documentation
 
-Reconcile the method table, [raw reads](../../ess_reads.md), homing guide
-and [CLI facts](../../cli_contract.md#qualification-routes) with the
-[parser](../../../examples/probe_cli/QualificationConsole.h) and help.
+Reconcile the method table, [raw reads](../../../ess_reads.md), homing guide
+and [CLI facts](../../../cli_contract.md#qualification-routes) with the
+[parser](../../../../examples/probe_cli/QualificationConsole.h) and help.
 Check the required `zero-offset` fact even when `offset` is supplied.
-`soft-limits` requires `reference`. The [owner](../../../examples/probe_cli/SoftLimitApp.h#L122-L135)
+`soft-limits` requires `reference`. The [owner](../../../../examples/probe_cli/SoftLimitApp.h#L122-L135)
 retains it after a published reference from method 35 or a moving method
 with auxiliary 7.
-Check the [ledger](../../reference/ess_rs_operations.json) coverage notes,
+Check the [ledger](../../../reference/ess_rs_operations.json) coverage notes,
 `home_start` and `home qualification install`. Verify the generated
 catalogue against `HOMING_OFFSET`. Keep the O7h Y0 timing separate from
 any serial renewal evidence.

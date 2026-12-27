@@ -1,46 +1,46 @@
 # 16 Restore stored position trials on the original drive
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md), [14](14_group_readiness.md). Gate: **G0**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md), [14](14_group_readiness.md). Gate: **G0**.
 
 ## Objective and boundaries
 
-Fix setup, serial returns and cleanup for the [PT runner](../../../scripts/bench_pt.py).
+Fix setup, serial returns and cleanup for the [PT runner](../../../../scripts/bench_pt.py).
 Prove each restoration before losing its source or starting another trial.
 Keep fixture policy in Python. Use the ordinary owner for typed requests,
-stop priority, snapshot retention and checked results. [06](06_position_records.md)
+stop priority, snapshot retention and checked results. [06](../../../prompts/ess_driver/06_position_records.md)
 owns selection experiments, P4/P6/P7 and physical qualification.
 
 ## Read and audit
 
-Read [PT scenarios](../../bench_scenarios.md#pt-segments-wired-bench-13),
-[input starts](../../ess_input_start.md), [position](../../ess_position.md)
-and [paired values](../../ess_pair_writes.md). Trace the actual calls that
+Read [PT scenarios](../../../bench_scenarios.md#pt-segments-wired-bench-13),
+[input starts](../../../ess_input_start.md), [position](../../../ess_position.md)
+and [paired values](../../../ess_pair_writes.md). Trace the actual calls that
 select, clear a group, read a profile, forget it or release a result.
 Check the installed API and RodTester move and stop paths read-only.
 Keep the stronger repeated standstill checks required by this fixture.
 
 ### Primary evidence to recheck
 
-Turn the [individual PT findings](../../reports/2026-12-27_ess_prompt_review.md#16-pt-returns-and-cleanup)
+Turn the [individual PT findings](../../../reports/2026-12-27_ess_prompt_review.md#16-pt-returns-and-cleanup)
 into regression tests against the current runner before changing it.
 For P9 slot 1 use +400, +200 and +300 on 1, 2 and 4. Inject +500
 on 4. The earlier synthetic +200 expectation on 4 used the wrong table.
 
-Reproduce the [return and cleanup gaps](../../reports/2026-12-26_ess_06.md#return-and-cleanup-gates).
+Reproduce the [return and cleanup gaps](../../../reports/2026-12-26_ess_06.md#return-and-cleanup-gates).
 Each of the eight P11 return reads was one increment above its own
 target. Preserve both the successful terminal and the feedback. They
 do not establish the physical endpoint or the cause of the difference.
-The [L1 refusal](../../reports/2026-12-27_offline_followup.md#why-l1-refused)
+The [L1 refusal](../../../reports/2026-12-27_offline_followup.md#why-l1-refused)
 shows why restoring profile words cannot certify the next start.
 
 ## Files and interfaces
 
 Trace `_pt`, `_stop_restore` and `_finish` in
-[`bench_scenarios.py`](../../../scripts/bench_scenarios.py), `read_group`
+[`bench_scenarios.py`](../../../../scripts/bench_scenarios.py), `read_group`
 and the restoration plan in `bench_records.py`, and the PT calls from
 `bench_soak_wired.py`. Check `MotionProfileApp.h`, `ProfileCandidateApp.h`,
 `InputStartApp.h`, `GroupApp.h` and their tests. Compare the per-member
-pins in [wired 19](../../reports/2026-12-27_offline_followup.md#multiple-drives).
+pins in [wired 19](../../../reports/2026-12-27_offline_followup.md#multiple-drives).
 
 ## Implement
 

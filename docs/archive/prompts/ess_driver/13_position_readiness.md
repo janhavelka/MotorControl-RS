@@ -1,6 +1,6 @@
 # 13 Position readiness and refusal diagnostics
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md). Gate: **G0**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md). Gate: **G0**.
 
 ## Objective and boundaries
 
@@ -8,26 +8,26 @@ Let a caller supply independent minimum-rpm evidence for the selected
 drive before positioning. Make an unavailable move explain which check
 failed. Deliver the ordinary firmware and host paths, with wired 11 L1
 as the first caller. Leave physical scaling and activation to
-[08](08_tuning.md) and group admission to [14](14_group_readiness.md).
+[08](../../../prompts/ess_driver/08_tuning.md) and group admission to [14](14_group_readiness.md).
 
 ## Read and audit
 
-Check the [position contract](../../ess_position.md#native-position-start-speed-setting),
-[CLI](../../cli_contract.md#qualification-routes), [V1 evidence](../../bench_scenarios.md#velocity-jog-and-pv-wired-bench-14)
+Check the [position contract](../../../ess_position.md#native-position-start-speed-setting),
+[CLI](../../../cli_contract.md#qualification-routes), [V1 evidence](../../../bench_scenarios.md#velocity-jog-and-pv-wired-bench-14)
 and current RodTester move prerequisites. Keep its axis configuration
 and bus policy in the consumer. Separate ordinary `0x0020` from the
 shared PT/PV settings at `0x0130–0x013F`.
 
 ### Primary evidence to recheck
 
-Compare the [L1 refusal](../../reports/2026-12-27_offline_followup.md#why-l1-refused)
+Compare the [L1 refusal](../../../reports/2026-12-27_offline_followup.md#why-l1-refused)
 on drive 4 with `testBaselineStageStillGuardsMoveAfterReselection`
 on simulated drive 1. The earlier candidate write at `0x0021/5`
 revoked drive 4's relation even though its start word stayed 30.
 This is sufficient to explain the refusal. Reply @130 already named
 address 4, `unavailable` and operation ID zero. It omitted the check.
-Keep this guard. See the [individual checks](../../reports/2026-12-27_ess_prompt_review.md#13-selected-drive).
-The [stage 08 review](../../reports/2026-12-27_ess_08.md#ordinary-position-start-speed)
+Keep this guard. See the [individual checks](../../../reports/2026-12-27_ess_prompt_review.md#13-selected-drive).
+The [stage 08 review](../../../reports/2026-12-27_ess_08.md#ordinary-position-start-speed)
 does not establish the minimum rpm for 30.
 
 ## Files and interfaces
@@ -37,7 +37,7 @@ Trace `installPositionStartSpeedRelation`, `prepareSelectedMove`,
 `InputStartApp.h`, `ProbeConsole.cpp` and the Python parser.
 Compare `bench_records.start_speed_matches`, `check_start_speed`,
 `bench_scenarios.py` and both `motion_ready` helpers in `bench_limits.py`
-and `bench_stop_inputs.py`. Check the other [affected clients](../../reports/2026-12-27_offline_followup.md#start-speed).
+and `bench_stop_inputs.py`. Check the other [affected clients](../../../reports/2026-12-27_offline_followup.md#start-speed).
 
 ## Implement
 
@@ -82,10 +82,10 @@ and `bench_stop_inputs.py`. Check the other [affected clients](../../reports/202
    live facts after setup and before admission. On refusal after setup,
    preserve stop and restoration obligations. Inventory the remaining
    clients and test their supported path or explicit exclusion.
-5. Close the [function 7 trigger gap](../../reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks).
+5. Close the [function 7 trigger gap](../../../reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks).
    In `InputStartApp.h`, `triggerRead` and `storedRowProblem` currently
    check mode and five staged words. Check the bound `0x0020` word too
-   in the [first pass](../../ess_input_start.md#L234-L250). Keep the
+   in the [first pass](../../../ess_input_start.md#L234-L250). Keep the
    five-word stage and console projection unchanged. If using a six-word
    read, decode the first word separately. `InputStartRow::stored`
    holds only five words. Check payload length and age on both frontends.
@@ -97,7 +97,7 @@ and `bench_stop_inputs.py`. Check the other [affected clients](../../reports/202
 
 ## Bench procedure
 
-None: gate G0. Supply a reproducible L1 plan to [05](05_terminals.md).
+None: gate G0. Supply a reproducible L1 plan to [05](../../../prompts/ess_driver/05_terminals.md).
 Only independently established values may be used there. Keep mode 1
 deferred until L1 passes.
 

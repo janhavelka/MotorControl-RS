@@ -1,48 +1,48 @@
 # 17 Verify cleanup for endurance workloads
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md), [14](14_group_readiness.md), [16](16_pt_restoration.md). Gate: **G0**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md), [13](13_position_readiness.md), [14](14_group_readiness.md), [16](16_pt_restoration.md). Gate: **G0**.
 
 ## Objective and boundaries
 
 Fix the wired 20 runners so a case cannot count as completed while
 its drive still has unverified changes. Prove what survives an abort,
 selection change, lost reply or controller reset. Keep workload policy
-in the existing host tools. [12](12_qualification.md) owns the smoke
+in the existing host tools. [12](../../../prompts/ess_driver/12_qualification.md) owns the smoke
 run, physical campaigns and final qualification.
 
 ## Read and audit
 
-Read [wired soak and stress](../../bench_scenarios.md#wired-soak-and-stress-results),
-[stress options](../../bench_scenarios.md#stress-tool), [homing](../../ess_homing.md)
-and [bench I/O](../../bench_io.md). Trace the original source for each
+Read [wired soak and stress](../../../bench_scenarios.md#wired-soak-and-stress-results),
+[stress options](../../../bench_scenarios.md#stress-tool), [homing](../../../ess_homing.md)
+and [bench I/O](../../../bench_io.md). Trace the original source for each
 inverse, including setup before the first case. Compare RodTester stop
 evidence read-only. Keep repeated position and zero speed checks in the
 fixture even when RUNNING is clear.
 
 ### Primary evidence to recheck
 
-Repeat the [workload checks](../../reports/2026-12-27_ess_prompt_review.md#17-workload-cleanup)
+Repeat the [workload checks](../../../reports/2026-12-27_ess_prompt_review.md#17-workload-cleanup)
 with the current code. Use 16's corrected PT path for K1.
 USB saturation is wired 18 Q13. Keep it separate from wired 20 K2.
 
-Verify the [multi-drive fixes](../../reports/2026-12-27_offline_followup.md#multiple-drives)
-and [stress changes](../../reports/2026-12-27_offline_followup.md#stress-selection-and-resets)
+Verify the [multi-drive fixes](../../../reports/2026-12-27_offline_followup.md#multiple-drives)
+and [stress changes](../../../reports/2026-12-27_offline_followup.md#stress-selection-and-resets)
 before adding work. At the audit base, serial group plans already
 pin member profiles. R1 checks its later snapshot separately. The
 stress loop checks successful position cases before counting them.
 Keep those regressions. Reproduce remaining failures with simulated
-traffic. The [S4 recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery)
+traffic. The [S4 recovery](../../../reports/2026-12-27_offline_followup.md#bench-recovery)
 shows why the first home read matters.
 
 ## Files and interfaces
 
 Trace `Soak.run_start`, `run_group`, `restore_case`, `loop` and
-`finish_soak` in [bench_soak_wired.py](../../../scripts/bench_soak_wired.py).
+`finish_soak` in [bench_soak_wired.py](../../../../scripts/bench_soak_wired.py).
 Check `bench_input_starts.py`, `bench_multi.py`, `bench_pt.py`,
 `bench_velocity.py`, `bench_records.py` and `bench_scenarios.py` for
 selection and cleanup side effects. Trace `Run.select`,
 `prepare_auxiliary`, `case_home`, `finish_profile`, `saturate`,
-`safety_stop`, `loop` and `main` in [bench_stress.py](../../../scripts/bench_stress.py).
+`safety_stop`, `loop` and `main` in [bench_stress.py](../../../../scripts/bench_stress.py).
 Check `ParameterWriteApp.h`, `MotionProfileApp.h` and the checked
 reply parsers in `bench_probe.py`.
 

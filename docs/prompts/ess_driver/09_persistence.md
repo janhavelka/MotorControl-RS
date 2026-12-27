@@ -1,6 +1,6 @@
 # 09 Communication settings, save and restart
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [18](18_persistence_evidence.md). Gate: **G1**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [18](../../archive/prompts/ess_driver/18_persistence_evidence.md). Gate: **G1**.
 
 ## Objective and boundaries
 
@@ -28,8 +28,10 @@ D1 run from the later software correction to the wiring view. The
 [host restart witness](../../../scripts/bench_persistence.py#L199-L205)
 uses a JOG marker after the session. Reconcile this history with the
 [in-app witness](../../backlog.md#restart-witness) and the results of
-[18](18_persistence_evidence.md). Keep the external and in-lease
-evidence separate.
+[18](../../reports/2026-12-27_ess_18.md#stage-09-handoff). Keep the
+external and in-lease evidence separate. Retest the
+[failed capture and endpoint checks](../../reports/2026-12-27_ess_17_18_audit.md#18--failed-captures-and-field-proof)
+against both compiled frontends.
 
 ## Files and interfaces
 
@@ -65,8 +67,17 @@ Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
 
 ## Bench procedure
 
-Use `comm-persistence` S0 for the existing non-changing control. Exercise
-route transitions and lost replies offline first. For any separately
+Exercise route transitions and lost replies offline first. Inspect the
+non-changing S0 plan from the repository root with the candidate image.
+
+```text
+python scripts/bench_scenarios.py --scenario comm-persistence --cases S0 --drives 1 2 4 --image-level 21 --firmware IMAGE --commit SHA --plan-only
+```
+
+Use the actual image level (at least 17), binary path and source SHA.
+For G1 verify the running image and apply COMMON before replacing
+`--plan-only` with `--run-dir build/bench/YYYY-MM-DD_wb17_slug`.
+Use a unique folder. S0 has no motor writes. For any separately
 admissible save record the saved baseline, quiet interval and evidence of
 readiness. Exclude nested live SAVE until the parent quiet-period
 regressions pass on the candidate implementation. After possible

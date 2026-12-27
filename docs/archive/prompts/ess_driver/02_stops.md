@@ -1,6 +1,6 @@
 # 02 Stop failures, position evidence and interruption
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G2**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -10,22 +10,22 @@ Machine recovery and choosing whether to resume remain consumer decisions.
 
 ## Read and audit
 
-Review [position](../../ess_position.md), [actions](../../ess_actions.md),
-the [rate ceiling](../../reports/2026-11-04_stop_normal_rate_ceiling.md)
-and [wired 16](../../reports/2026-11-19_wired_bench_16_alarms_and_failures.md).
-Check [pair writes](../../ess_pair_writes.md#qualification-and-further-experiments),
+Review [position](../../../ess_position.md), [actions](../../../ess_actions.md),
+the [rate ceiling](../../../reports/2026-11-04_stop_normal_rate_ceiling.md)
+and [wired 16](../../../reports/2026-11-19_wired_bench_16_alarms_and_failures.md).
+Check [pair writes](../../../ess_pair_writes.md#qualification-and-further-experiments),
 function pp. 8, 13–16, 25, 30 and 68–71, and Modbus Application Protocol
 §6.12. The drawings' 200 kHz input rating sets no serial motion ceiling.
 
 ### Primary evidence to recheck
 
-Keep HW-01, Q04, Q05 and HW-14 separate. The [camera](../../reports/2026-12-16_camera_campaign_2.md)
+Keep HW-01, Q04, Q05 and HW-14 separate. The [camera](../../../reports/2026-12-16_camera_campaign_2.md)
 confirmed physical overshoot after normal stop, creep during R2 and a later
 8–10 count absolute offset. Wired 16 left F3 unrun. In the [15 December
-rerun](../../reports/2026-12-15_existing_bench_leftovers.md) X3 function 6
+rerun](../../../reports/2026-12-15_existing_bench_leftovers.md) X3 function 6
 cleared RUNNING and position held before the separate `stop fast`.
-The internal cause remains open. Recheck [N05](../../reports/2026-11-29_standalone_03_n05_evidence.md)
-and [settling](../../reports/2026-12-14_group_stop_settling.md).
+The internal cause remains open. Recheck [N05](../../../reports/2026-11-29_standalone_03_n05_evidence.md)
+and [settling](../../../reports/2026-12-14_group_stop_settling.md).
 
 ## Files and interfaces
 
@@ -64,9 +64,9 @@ if the specific missing observation can be captured with the present setup.
 Keep the 50,000 increments/s default. Record stop readiness and actual exposure
 before any separately admitted boundary case.
 
-The [02 record](../../reports/2026-12-20_ess_02.md) retains the missing
+The [02 record](../../../reports/2026-12-20_ess_02.md) retains the missing
 pair-only route. [15](15_target_pair.md) owns the software and tests.
-[12](12_qualification.md) owns the gated trial below after that handoff.
+[12](../../../prompts/ess_driver/12_qualification.md) owns the gated trial below after that handoff.
 Keep 02's recorded result separate from later implementation credit.
 
 For the order-0 pair check, require a stopped drive, inhibited triggers
@@ -80,14 +80,14 @@ record the gap. A raw round trip alone cannot prove target interpretation.
 Exercise stale arrival, lost stop reply, stopped original, busy bus, partial
 staging and contradictory speed. A late reply cannot satisfy a new move.
 A drive that remains RUNNING cannot supply a new trusted reference.
-Repeat the [existing restore controls](../../reports/2026-12-27_offline_followup.md#pair-restoration)
+Repeat the [existing restore controls](../../../reports/2026-12-27_offline_followup.md#pair-restoration)
 for soft limits, stored PT and the five-word profile. Apply mismatch and
 lost reply cases to the active pair in 15. Require failed cleanup on mismatch and unknown execution
 without replay on lost ACK. A five-word profile restore cannot prove a
-pair-only route. Keep [missing pair checks](../../backlog.md#pair-restore)
+pair-only route. Keep [missing pair checks](../../../backlog.md#pair-restore)
 open if that route is unavailable. Keep D22 order-1 typed writes refused
 before TX. Recheck the reported `invalid` versus `unsupported` discrepancy
-at each public entry point, including [candidate staging](../../../test/motion_profile_app_test.cpp).
+at each public entry point, including [candidate staging](../../../../test/motion_profile_app_test.cpp).
 
 ## Verify and exit
 

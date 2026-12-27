@@ -1,5 +1,46 @@
 # ESS assignments and evidence review
 
+## AgentCore queue after the audits
+
+27 December 2026. Prepared from synchronized `main` at
+`140be71e33b852f21b6f30f2c7bf16abdac2af32`. The
+[13–14](2026-12-27_ess_13_14_audit.md), [15–16](2026-12-27_ess_15_16_audit.md)
+and [17–18](2026-12-27_ess_17_18_audit.md) audits closed the six offline
+assignments. Their commits were outside AgentCore. Its picker still
+offered them as new work. The [archive](../archive/prompts/ess_driver/README.md)
+now retains these six, completed 01–03 and blocked 04. All 18 IDs,
+dependencies, gates and verdicts are preserved. Stage 12 still requires
+all other outcomes.
+
+The installed AgentCore 0.9.0 loader, Git history and work and review
+prompt builders gave this order for `docs/prompts/ess_driver`.
+
+| Selection | Entry point | Condition |
+| --- | --- | --- |
+| 09, 10 | New work | Independent G1 controls first. Start with `09_persistence.md` and S0. Fix the discovery grading before D2 or D3 on the bench. |
+| 05 | Review from `1af0a50`, checkpoint `d7892b5` | Read the later recovery before acting. Recheck the offline controls. Missing drive 4 speed evidence still excludes L1 and S4 mode 1. |
+| 06, 07 | Review from `e8f81b8` for 06, new work for 07 | Require the reviewed 05 disposition. Preserve the blocked 06 checkpoint `3cf9c07` and retest the stage 16 return path before any dependent trial. |
+| 08 | Review from `3cf9c07`, checkpoint `3eefd02` | The interrupted review predates the tuning disposition. Check the recorded exclusions before resuming. |
+| 11, 12 | New work | Require 10 and per-member readiness for 11. Keep 12 last and separate hardware credit by image. |
+
+Use the [handoff](../prompts/ess_driver/README.md#agentcore-handoff)
+and select one eligible filename. The prior session was cancelled,
+the checkout lock was absent, the old scheduled tasks were disabled
+and no open live record was present at inspection. Recheck at launch.
+Provider availability, device access and present drive state remain
+unverified. No provider session, port access, upload or live test here.
+
+The S0 plan and the D2 and D3 record builders produced empty write
+lists on both unflashed [audit images](2026-12-27_ess_17_18_audit.md#verification).
+The prompt checker validates both source locations and dated reports.
+Reproduced 38 false errors with a relative folder from inside the queue
+and fixed its resolution. All 13 prompt tests, repository links, local
+anchor checks and whitespace checks passed. Windows quick verification
+passed 180 tests, three staged-source and three installed consumers and
+the codec checks. Remote CI remains disabled and deferred under COMMON.
+
+## Earlier preparation
+
 27 December 2026. Preparation started at `ceece1cf0a52934980c3f6a8b66512b786b50af0`
 on synchronized `main`. This is the handoff for the [active ESS set](../prompts/ess_driver/README.md).
 The [standalone lead prompt](../prompts/prepare_ess_driver.md) describes how
@@ -29,12 +70,12 @@ only independent work under [COMMON](../prompts/ess_driver/COMMON.md).
 
 | Offline file | Evidence at the preparation base | Required delivery and consumer |
 | --- | --- | --- |
-| [13_position_readiness.md](../prompts/ess_driver/13_position_readiness.md) | The selected-drive API already accepts a relation. V1 accepts an evidence file. L1 does not. Its reply omitted the failed check. | Check supplied evidence in selected-drive clients and explain refusals. Hand off L1 to 05, V1 controls to 07 and calibration questions to 08. |
-| [14_group_readiness.md](../prompts/ess_driver/14_group_readiness.md) | Group moves can name a missing relation. The owner supplies no member witness. A selected-axis install cannot satisfy a group. | Implement declaration-bound evidence on each affected member. Exercise moves, shared position starts and revocation. Feed 16, 17 and 11. |
-| [15_target_pair.md](../prompts/ess_driver/15_target_pair.md) | Selective move setup uses the active pair. The existing five-word inverse covers a different window. | Verify an isolated order-0 update and inverse with zero starts, or demonstrate the precise safety blocker. Stage 12 uses the 02 procedure. |
-| [16_pt_restoration.md](../prompts/ess_driver/16_pt_restoration.md) | PT return setup can discard the earlier profile. The simulated failures below expose other return and cleanup gaps. | Verify original settings and same-member cleanup on success and abort before 06 and K1. |
-| [17_endurance_cleanup.md](../prompts/ess_driver/17_endurance_cleanup.md) | K1 serial plans and K2 position cases gained profile checks. Other workload paths still need proof. | Resolve K1 input starts, K2 home, auxiliary and subdivision handling, and separate USB saturation failures before 12. |
-| [18_persistence_evidence.md](../prompts/ess_driver/18_persistence_evidence.md) | The core evaluates supplied restart facts. The owner clears them. The host marker was outside the lease. | Verify the in-lease application procedure and per-field results in simulation. Stage 09 retains the G1 limit. Real power cycles stay deferred. |
+| [13_position_readiness.md](../archive/prompts/ess_driver/13_position_readiness.md) | The selected-drive API already accepts a relation. V1 accepts an evidence file. L1 does not. Its reply omitted the failed check. | Check supplied evidence in selected-drive clients and explain refusals. Hand off L1 to 05, V1 controls to 07 and calibration questions to 08. |
+| [14_group_readiness.md](../archive/prompts/ess_driver/14_group_readiness.md) | Group moves can name a missing relation. The owner supplies no member witness. A selected-axis install cannot satisfy a group. | Implement declaration-bound evidence on each affected member. Exercise moves, shared position starts and revocation. Feed 16, 17 and 11. |
+| [15_target_pair.md](../archive/prompts/ess_driver/15_target_pair.md) | Selective move setup uses the active pair. The existing five-word inverse covers a different window. | Verify an isolated order-0 update and inverse with zero starts, or demonstrate the precise safety blocker. Stage 12 uses the 02 procedure. |
+| [16_pt_restoration.md](../archive/prompts/ess_driver/16_pt_restoration.md) | PT return setup can discard the earlier profile. The simulated failures below expose other return and cleanup gaps. | Verify original settings and same-member cleanup on success and abort before 06 and K1. |
+| [17_endurance_cleanup.md](../archive/prompts/ess_driver/17_endurance_cleanup.md) | K1 serial plans and K2 position cases gained profile checks. Other workload paths still need proof. | Resolve K1 input starts, K2 home, auxiliary and subdivision handling, and separate USB saturation failures before 12. |
+| [18_persistence_evidence.md](../archive/prompts/ess_driver/18_persistence_evidence.md) | The core evaluates supplied restart facts. The owner clears them. The host marker was outside the lease. | Verify the in-lease application procedure and per-field results in simulation. Stage 09 retains the G1 limit. Real power cycles stay deferred. |
 
 These six can run without physical calibration. The dependency list puts
 the independent persistence work before the live stages to avoid waiting
@@ -64,8 +105,8 @@ physical PV6 missed starts. Reproduce the original cases on the current
 code and preserve the first failure if cleanup succeeds.
 
 The recheck at `980fdef` extended the controls in
-[16](../prompts/ess_driver/16_pt_restoration.md) and
-[17](../prompts/ess_driver/17_endurance_cleanup.md).
+[16](../archive/prompts/ess_driver/16_pt_restoration.md) and
+[17](../archive/prompts/ess_driver/17_endurance_cleanup.md).
 
 | Owner | Simulated input and observed result | Required disposition |
 | --- | --- | --- |

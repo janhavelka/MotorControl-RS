@@ -84,9 +84,10 @@ Check at least the following areas, using the current assignment IDs.
   backlog, roadmap and verification guide. Keep the manifest in execution
   order. Dependencies must appear earlier even when IDs are larger.
   Keep 12 last with all other IDs as direct prerequisites. Preserve
-  the 04 archive flag and dated prerequisite until deliberately reopened
-  under the handoff rules. Do not reset progress or mark a stage complete
-  for writing its instructions.
+  [archived sources](../archive/prompts/ess_driver/README.md), flags
+  and dated prerequisites until deliberately reopened under the handoff
+  rules. Keep blocked 04 distinct from completed work. Do not reset
+  progress or mark a stage complete for writing its instructions.
 - Repair validator and test assumptions where the intended graph changes.
   Preserve checks against missing, duplicate, self and later dependencies,
   stale titles, bad gates, archive misuse and missing handoffs.

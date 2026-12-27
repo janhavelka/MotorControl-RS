@@ -13,7 +13,7 @@ procedures outside this queue.
 
 | Drive | Start here | Scope |
 | --- | --- | --- |
-| ESS23-RS20 | [18 assignments](ess_driver/README.md) · [execution contract](ess_driver/COMMON.md) | Start with the six pending offline assignments 13–18. Then qualify eligible cases on the existing bench. Stage 12 remains last. |
+| ESS23-RS20 | [8 active assignments](ess_driver/README.md) · [execution contract](ess_driver/COMMON.md) | Start with [09](ess_driver/09_persistence.md), then [10](ess_driver/10_transport.md). Both are G1. The [archive](../archive/prompts/ess_driver/README.md) retains nine completed stages and blocked 04. Stage 12 remains last. |
 | Lichuan LC57BK-R / RC | [Set](lichuan_lc57bk_rs485/README.md) · [12A first contact](lichuan_lc57bk_rs485/12a_first_contact.md) · [12B qualification](lichuan_lc57bk_rs485/12_qualification_and_release.md) | Software closeout recorded. Physical work awaits a matching fixture. |
 | Lichuan TLO57R / TLC57R | [Set](lichuan_tl57_rs485/README.md) · [12 qualification](lichuan_tl57_rs485/12_qualification_and_release.md) | Software closeout recorded. Physical work awaits a matching fixture. |
 

@@ -1,6 +1,6 @@
 # 12 Regression, soak and firmware handoff
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [02](02_stops.md), [03](03_actions.md), [04](04_homing.md), [05](05_terminals.md), [06](06_position_records.md), [07](07_velocity.md), [08](08_tuning.md), [09](09_persistence.md), [10](10_transport.md), [11](11_bus.md), [13](13_position_readiness.md), [14](14_group_readiness.md), [15](15_target_pair.md), [16](16_pt_restoration.md), [17](17_endurance_cleanup.md), [18](18_persistence_evidence.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [02](../../archive/prompts/ess_driver/02_stops.md), [03](../../archive/prompts/ess_driver/03_actions.md), [04](../../archive/prompts/ess_driver/04_homing.md), [05](05_terminals.md), [06](06_position_records.md), [07](07_velocity.md), [08](08_tuning.md), [09](09_persistence.md), [10](10_transport.md), [11](11_bus.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md), [14](../../archive/prompts/ess_driver/14_group_readiness.md), [15](../../archive/prompts/ess_driver/15_target_pair.md), [16](../../archive/prompts/ess_driver/16_pt_restoration.md), [17](../../archive/prompts/ess_driver/17_endurance_cleanup.md), [18](../../archive/prompts/ess_driver/18_persistence_evidence.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -45,7 +45,7 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
    member. Reserve run storage, relay budget, retained
    IDs and trace headroom for restoration. Quantify observer drops and
    resource limits.
-3. Use [17](17_endurance_cleanup.md) to admit only proved mixes. Rerun
+3. Use [17](../../archive/prompts/ess_driver/17_endurance_cleanup.md) to admit only proved mixes. Rerun
    its success, abort and target-change regressions on the frozen host
    before smoke. The [earlier corrections](../../reports/2026-12-27_offline_followup.md#multiple-drives)
    cover K1 serial plans and K2 position profiles. Check the additional
@@ -72,8 +72,8 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
 
 ## Bench procedure
 
-Start with baseline, three stop checks and quick regression. Review [15](15_target_pair.md)
-against the [02 pair procedure](02_stops.md#bench-procedure) and the
+Start with baseline, three stop checks and quick regression. Review [15](../../archive/prompts/ess_driver/15_target_pair.md)
+against the [02 pair procedure](../../archive/prompts/ess_driver/02_stops.md#bench-procedure) and the
 [offline G2 plan](../../ess_pair_writes.md#stage-12-offline-plan-for-g2).
 Use the [stage 15 evidence](../../reports/2026-12-27_ess_15.md) to check
 the image and result contract. Only

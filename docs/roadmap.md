@@ -5,8 +5,9 @@
 The [findings and qualification backlog](backlog.md) records the current
 bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
-Use [manifest order](prompts/ess_driver/README.md#assignments) for the
-next batch. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
+Use the [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff).
+Run 09 and 10 first under G1. Both can proceed independently of drive 4
+L1. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The
 [individual findings](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 identify the existing controls to preserve.

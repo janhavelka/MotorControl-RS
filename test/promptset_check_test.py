@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ESS = ROOT / "docs/prompts/ess_driver"
+ARCHIVE = ROOT / "docs/archive/prompts/ess_driver"
 spec = importlib.util.spec_from_file_location("check_promptset", ROOT / "scripts/check_promptset.py")
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
@@ -68,6 +71,11 @@ class PromptsetCheck(unittest.TestCase):
     def test_repository_set_passes(self):
         self.assertEqual(checker.check(ESS), [])
 
+    def test_relative_queue_resolves_archived_siblings(self):
+        run = subprocess.run([sys.executable, checker.__file__, "."], cwd=ESS, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("ess_driver: PASS", run.stdout)
+
     def test_dependency_order_follows_the_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -101,19 +109,22 @@ class PromptsetCheck(unittest.TestCase):
                 path.write_text(text, encoding="utf-8")
             self.assertEqual(checker.check(folder), [])
 
+    def copy_queue(self, root):
+        folder = root / "docs/prompts/ess_driver"
+        shutil.copytree(ESS, folder)
+        shutil.copytree(ARCHIVE, root / "docs/archive/prompts/ess_driver")
+        reports = root / "docs/reports"
+        reports.mkdir()
+        for path in (ROOT / "docs/reports").glob("*_ess_??.md"):
+            shutil.copyfile(path, reports / path.name)
+        return folder
+
     def test_agentcore_handoff_requires_a_reported_homing_outcome(self):
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp) / "docs/prompts/ess_driver"
-            shutil.copytree(ESS, folder)
-            sequence = folder / "SEQUENCE.json"
-            plan = json.loads(sequence.read_text(encoding="utf-8"))
-            homing = next(p for p in plan["prompts"] if p["id"] == 4)
-            homing["archived"] = True
-            sequence.write_text(json.dumps(plan), encoding="utf-8")
+            folder = self.copy_queue(Path(tmp))
             index = folder / "README.md"
             original = index.read_text(encoding="utf-8")
             reports = Path(tmp) / "docs/reports"
-            reports.mkdir()
             report = reports / "2026-12-25_ess_04.md"
             report.write_text("Homing evidence", encoding="utf-8")
             for state in ("Pending", "Partial", "Complete", "Blocked"):
@@ -129,7 +140,7 @@ class PromptsetCheck(unittest.TestCase):
             index.write_text(index.read_text(encoding="utf-8").replace(report.name, other.name), encoding="utf-8")
             self.assertIn(missing, checker.check(folder))
 
-    def test_other_stages_cannot_be_hidden(self):
+    def test_invalid_archive_flags_and_unreported_stages_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             self.build(folder)
@@ -141,11 +152,32 @@ class PromptsetCheck(unittest.TestCase):
                     sequence.write_text(json.dumps(plan), encoding="utf-8")
                     self.assertTrue(checker.check(folder))
 
+    def test_archived_work_keeps_its_own_report_and_one_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = self.copy_queue(root)
+            index = folder / "README.md"
+            original = index.read_text(encoding="utf-8")
+            for state in ("Pending", "Partial", "Blocked"):
+                index.write_text(original.replace("| 18 | Complete |", f"| 18 | {state} |"), encoding="utf-8")
+                self.assertIn("README.md: archived 18 must be Complete", checker.check(folder))
+            index.write_text(original, encoding="utf-8")
+            (root / "docs/reports/2026-12-27_ess_18.md").write_text("", encoding="utf-8")
+            self.assertIn("README.md: archived 18 needs a dated ESS 18 report", checker.check(folder))
+            name = "18_persistence_evidence.md"
+            source = root / "docs/archive/prompts/ess_driver" / name
+            shutil.copyfile(source, folder / name)
+            self.assertTrue(any("not in SEQUENCE.json" in e for e in checker.check(folder)))
+            source.unlink()
+            self.assertIn(f"{name}: missing prompt file", checker.check(folder))
+
     def test_ess_gates_and_final_prerequisites(self):
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
         stages = {p["id"]: p for p in sequence["prompts"]}
         self.assertEqual(set(stages), set(range(1, 19)))
         self.assertEqual(list(stages)[:9], [1, 2, 3, 13, 14, 15, 16, 17, 18])
+        self.assertEqual([i for i, stage in stages.items() if not stage.get("archived")],
+                         [9, 10, 5, 6, 7, 8, 11, 12])
         self.assertEqual(sequence["prompts"][-1]["id"], 12)
         for gate, ids in (("G0", [1, 13, 14, 15, 16, 17, 18]), ("G1", [9, 10]),
                           ("G2", [2, 3, 4, 5, 6, 7, 8, 11, 12])):
@@ -168,17 +200,19 @@ class PromptsetCheck(unittest.TestCase):
     def test_historical_gap_owners_and_current_links(self):
         ledger = json.loads((ROOT / "docs/reference/ess_rs_operations.json").read_text(encoding="utf-8"))
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
-        files = {f"{p['id']:02}": p["file"] for p in sequence["prompts"]}
+        files = {f"{p['id']:02}": (ARCHIVE if p.get("archived") else ESS) / p["file"]
+                 for p in sequence["prompts"]}
 
         current = {"homing_methods_remaining": "04", "homing_nonzero_offset": "04",
                    "earlier_collision_access": "08", "position_interrupt": "02"}
-        assignment = (ESS / files["01"]).read_text(encoding="utf-8")
+        assignment = files["01"].read_text(encoding="utf-8")
         rows = re.findall(r"^\| `(\w+)` \| (\d\d) \| \[(\d\d)\]\(([^)]+)\)", assignment, re.M)
         previous = {"homing_methods_remaining": "14", "homing_nonzero_offset": "12",
                     "earlier_collision_access": "18", "position_interrupt": "09"}
         self.assertEqual({gap["id"]: gap["owner"] for gap in ledger["gaps"]}, current)
-        self.assertCountEqual(rows, [(gap, previous[gap], stage, files[stage])
-                                     for gap, stage in current.items()])
+        owners = [(gap, old, stage, (ARCHIVE / path).resolve()) for gap, old, stage, path in rows]
+        self.assertCountEqual(owners, [(gap, previous[gap], stage, files[stage])
+                                       for gap, stage in current.items()])
 
     def test_archived_wired_set_passes(self):
         self.assertEqual(checker.check(ROOT / "docs/archive/prompts/ess_wired_bench"), [])

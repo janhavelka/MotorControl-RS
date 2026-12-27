@@ -1,6 +1,6 @@
 # 03 Enable, release, brake, alarms and position clear
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G2**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -11,25 +11,25 @@ Do not implement automatic alarm recovery or machine restart.
 ## Read and audit
 
 Check function pp. 25–28, 68–69, 71 and 73–74, hardware pp. 8 and 12,
-[actions](../../ess_actions.md), [outputs](../../reports/2026-11-19_wired_bench_06_outputs.md)
-and [stop inputs](../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md).
+[actions](../../../ess_actions.md), [outputs](../../../reports/2026-11-19_wired_bench_06_outputs.md)
+and [stop inputs](../../../reports/2026-11-19_wired_bench_07_stop_release_inputs.md).
 
 ### Primary evidence to recheck
 
-[Wired 16](../../reports/2026-11-19_wired_bench_16_alarms_and_failures.md)
+[Wired 16](../../../reports/2026-11-19_wired_bench_16_alarms_and_failures.md)
 measured alarm 5 silence and the first effective start after alarm clear.
 Hardware p. 12 calls for a power cycle for Err5. Preserve the observed serial
-clear on drives 2 and 4 and [later on drive 1](../../reports/2026-12-04_owner_session.md#a2-drive-1).
+clear on drives 2 and 4 and [later on drive 1](../../../reports/2026-12-04_owner_session.md#a2-drive-1).
 Keep this result specific to the tested fault and revision.
-[E1S](../../reports/2026-12-15_existing_bench_leftovers.md) measured
+[E1S](../../../reports/2026-12-15_existing_bench_leftovers.md) measured
 the delay from enable ACK to the position input trigger on drives 2 and 4.
 A redundant enable differed from enable after release. These measurements
 do not cover home or velocity.
 The brake signal and RELEASED indication can differ by about 1.3 seconds.
 
-The [November regression](../../reports/2026-11-16_hil_regression.md)
+The [November regression](../../../reports/2026-11-16_hil_regression.md)
 recorded nonzero counters clearing on drives 1, 2 and 4. In
-[standalone 18](../../reports/2026-12-09_standalone_18_application_api.md)
+[standalone 18](../../../reports/2026-12-09_standalone_18_application_api.md)
 on image U, `g2` at zero showed no change. The wrong selection was refused.
 With drive 4 selected, `g2p_b` recorded 3961 to 0 and qualification revoked.
 Keep each trial and image separate.
@@ -77,8 +77,8 @@ Require explicit completion evidence after any stop, even before first contact.
 Reuse position-clear tests for both words, lost ACK and revocation. Check
 that accepted TX invalidates the reference and dependent host limits,
 advances the axis generation without wrap and prevents an old stage from
-authorizing a start. Invalidation still applies at [generation exhaustion](../../axis_contract.md#homing-and-coordinate-changes).
-Refresh unrelated prerequisites and test [stored-move admission](../../../examples/probe_cli/ProbeApp.cpp#L2025-L2034)
+authorizing a start. Invalidation still applies at [generation exhaustion](../../../axis_contract.md#homing-and-coordinate-changes).
+Refresh unrelated prerequisites and test [stored-move admission](../../../../examples/probe_cli/ProbeApp.cpp#L2025-L2034)
 before a profile reread can replace the stale evidence. Add a focused
 owner regression if this sequence lacks coverage.
 

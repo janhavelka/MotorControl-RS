@@ -1,6 +1,6 @@
 # 10 RTU framing, failures and discovery
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G1**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md). Gate: **G1**.
 
 ## Objective and boundaries
 
@@ -65,8 +65,12 @@ and the runner, bus owner, UART, capture and discovery app tests.
 
 ## Bench procedure
 
-With every drive stopped, run `bench_multi.py --group D2` and `--group D3`
-separately on the verified active tuple. D2 should settle all five silent
+The `scripts/bench_multi.py` entry point runs live. Test the grading
+offline first. Under COMMON with every drive stopped, run `--group D2`
+and `--group D3` separately on the verified active tuple. For each,
+pass `--firmware IMAGE --commit SHA --image-level LEVEL` for the
+running image and a distinct `--run-dir build/bench/YYYY-MM-DD_wb19_slug`.
+D2 should settle all five silent
 addresses including the last one. [Image A settled only four](../../reports/2026-11-23_wired_bench_19_multi_drive_remaining.md#after-the-audit).
 D3 should stop at address 3. Check interlock, recovery and restoration
 on both paths. Only investigate foreign settings with passive
@@ -83,7 +87,7 @@ Check captured cancellation, earlier expiry and equality at closure.
 Preserve the distinction between an incomplete diagnostic copy and a
 failed transaction. Test observer pressure and service gaps offline
 before any live load. Use the separate USB saturation findings from
-[17](17_endurance_cleanup.md) where applicable. Keep this stage G1.
+[17](../../archive/prompts/ess_driver/17_endurance_cleanup.md) where applicable. Keep this stage G1.
 
 Cover delayed replies after silence, wrong source/count, five-byte exception,
 bad CRC, FIFO uncertainty, identical write echo, overrun and interrupted save.

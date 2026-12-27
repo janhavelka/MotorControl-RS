@@ -1,6 +1,6 @@
 # 05 Terminal functions and limits
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [03](03_actions.md), [13](13_position_readiness.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [03](../../archive/prompts/ess_driver/03_actions.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -66,7 +66,7 @@ Keep wired 11 L9 plan-only. Verify the live refusal in
 `scripts/bench_scenarios.py` before port access. Exercise the group path
 in `scripts/bench_limits.py` offline with a moving member and an uncertain
 group stop. Require no automatic repeat or inverse. Record the missing
-per-member readiness and original-profile checks for [14](14_group_readiness.md)
+per-member readiness and original-profile checks for [14](../../archive/prompts/ess_driver/14_group_readiness.md)
 and [11](11_bus.md). A wired 19 result cannot clear L9 by itself.
 Report the exclusion now. The later checks do not block the rest of 05.
 
@@ -76,7 +76,7 @@ Use the [27 December record](../../reports/2026-12-27_offline_followup.md#bench-
 as the starting evidence. The failed S4 restore was reconciled. The
 repeat of mode 0 passed. Never repeat the original inverse. Drive 4
 still refused L1 before the move or pulse. Inspect the current state
-and test the [13](13_position_readiness.md) refusal and positive
+and test the [13](../../archive/prompts/ess_driver/13_position_readiness.md) refusal and positive
 control offline first. A refused start earns no limit-response credit.
 
 Drive 4 L1 requires an independent minimum rpm and activation evidence

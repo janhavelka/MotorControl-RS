@@ -9,6 +9,7 @@ problem; nothing is modified.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -22,12 +23,12 @@ PLACEHOLDERS = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b")
 MIN_BYTES, MAX_BYTES = 2500, 24000
 
 
-def check_index(index, status, entry, deps, *, wired):
+def check_index(index, status, entry, deps, link, *, wired):
     errors = []
     label = f"{entry['id']:02d}"
     rows = re.findall(rf"^\| \[{label}\]\(([^)]+)\) \|(.*)\|$", index, re.M)
-    if len(rows) != 1 or rows[0][0] != entry["file"]:
-        errors.append(f"README.md: expected one index row for {label} linking {entry['file']}")
+    if len(rows) != 1 or rows[0][0] != link:
+        errors.append(f"README.md: expected one index row for {label} linking {link}")
     else:
         cells = [c.strip() for c in rows[0][1].split("|")]
         if cells[-1] != entry.get("gate"):
@@ -46,26 +47,32 @@ def check_index(index, status, entry, deps, *, wired):
     return errors
 
 
-def prerequisite_link(entry):
+def relative_link(folder, path):
+    return Path(os.path.relpath(path, folder)).as_posix()
+
+
+def prerequisite_link(entry, link):
     """Match the stage number with or without its full title."""
     title = re.escape(entry["title"])
-    name = re.escape(entry["file"])
+    name = re.escape(link)
     return rf"\[{entry['id']:02d}(?: {title})?\]\({name}\)"
 
 
-def check_archived_homing(folder, status, errors):
-    """Keep the outcome and report available to stage 12 when AgentCore skips 04."""
-    row = re.search(r"^\| 04 \| (?:Complete|Blocked) \| (.+) \|$", status, re.M)
-    if not row:
-        errors.append("README.md: archived 04 must be Complete or Blocked")
+def check_archive(folder, status, label, errors):
+    """Keep the evidence for skipped prerequisites. Only 04 is parked while blocked."""
+    row = re.search(rf"^\| {label} \| (\w+) \| (.+) \|$", status, re.M)
+    allowed = ("Complete", "Blocked") if label == "04" else ("Complete",)
+    if not row or row[1] not in allowed:
+        errors.append(f"README.md: archived {label} must be {' or '.join(allowed)}")
         return
-    names = re.findall(r"\]\(\.\./\.\./reports/(\d{4}-\d{2}-\d{2}_ess_04\.md)\)", row[1])
+    names = re.findall(r"\]\(\.\./\.\./reports/(\d{4}-\d{2}-\d{2}_ess_" + label + r"\.md)\)", row[2])
     reports = folder.parent.parent / "reports"
     if not any((reports / name).is_file() and (reports / name).stat().st_size for name in names):
-        errors.append("README.md: archived 04 needs a dated ESS 04 report")
+        errors.append(f"README.md: archived {label} needs a dated ESS {label} report")
 
 
 def check(folder: Path) -> list[str]:
+    folder = folder.resolve()
     errors = []
     try:
         sequence = json.loads((folder / "SEQUENCE.json").read_text(encoding="utf-8"))
@@ -94,7 +101,10 @@ def check(folder: Path) -> list[str]:
     ids = list(by_id)
     if sorted(ids) != list(range(1, len(ids) + 1)):
         errors.append("SEQUENCE.json: ids must be 1..N without gaps")
-    listed = {entry["file"] for entry in by_id.values()}
+    ess = sequence.get("set") == "ess_driver"
+    archive = folder.parent.parent / "archive/prompts/ess_driver"
+    paths = {pid: (archive if ess and p.get("archived") is True else folder) / p["file"]
+             for pid, p in by_id.items()}
     readme = folder / "README.md"
     text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
     index, _, status = text.partition("## Status\n")
@@ -103,7 +113,7 @@ def check(folder: Path) -> list[str]:
     labels.update(re.findall(r"^\| (\d+) \|", status, re.M))
     for label in sorted(labels - {f"{pid:02d}" for pid in ids}):
         errors.append(f"README.md: stage {label} not in SEQUENCE.json")
-    if sequence.get("set") == "ess_driver":
+    if ess:
         rows = re.findall(r"^\| \[(\d+)\]\(", index, re.M)
         if rows != [f"{pid:02d}" for pid in ids]:
             errors.append("README.md: assignment order differs from SEQUENCE.json")
@@ -117,10 +127,10 @@ def check(folder: Path) -> list[str]:
         if type(archived) is not bool:
             errors.append(f"{name}: archived must be a boolean")
         elif archived:
-            if sequence.get("set") != "ess_driver" or name != "04_homing.md":
-                errors.append(f"{name}: only ESS 04 can be archived for the AgentCore handoff")
+            if not ess:
+                errors.append(f"{name}: archival is only supported for the ESS driver set")
             else:
-                check_archived_homing(folder, status, errors)
+                check_archive(folder, status, label, errors)
         if entry.get("gate") not in GATES:
             errors.append(f"{name}: gate must be one of {GATES}")
         deps = entry.get("depends_on")
@@ -130,8 +140,8 @@ def check(folder: Path) -> list[str]:
         if not valid:
             errors.append(f"{name}: depends_on must name distinct earlier prompts")
             continue
-        errors.extend(check_index(index, status, entry, deps, wired=wired))
-        path = folder / name
+        path = paths[pid]
+        errors.extend(check_index(index, status, entry, deps, relative_link(folder, path), wired=wired))
         if not path.is_file():
             errors.append(f"{name}: missing prompt file")
             continue
@@ -143,9 +153,10 @@ def check(folder: Path) -> list[str]:
         if not lines or lines[0] != f"# {label} {entry.get('title', '')}":
             errors.append(f"{name}: first line must be '# {label} {entry.get('title', '')}'")
         preamble = lines[1] if len(lines) > 1 else ""
-        prefix = "Apply [COMMON.md](COMMON.md). Prerequisites: "
+        common = relative_link(path.parent, folder / "COMMON.md")
+        prefix = f"Apply [COMMON.md]({common}). Prerequisites: "
         suffix = f". Gate: **{entry.get('gate')}**."
-        required = ", ".join(prerequisite_link(by_id[d]) for d in deps) or "none"
+        required = ", ".join(prerequisite_link(by_id[d], relative_link(path.parent, paths[d])) for d in deps) or "none"
         if not re.fullmatch(re.escape(prefix) + required + re.escape(suffix), preamble):
             errors.append(f"{name}: expected COMMON.md, prerequisite links for {deps} and gate {entry.get('gate')}")
         positions = []
@@ -166,9 +177,10 @@ def check(folder: Path) -> list[str]:
             errors.append(f"{name}: a G0 prompt states 'None: gate G0.' under Bench procedure")
         if PLACEHOLDERS.search(text):
             errors.append(f"{name}: contains a placeholder word")
-    for path in folder.glob("[0-9][0-9]_*.md"):
-        if path.name not in listed:
-            errors.append(f"{path.name}: prompt file not in SEQUENCE.json")
+    for location in ([folder, archive] if ess else [folder]):
+        for path in location.glob("[0-9][0-9]_*.md"):
+            if path not in paths.values():
+                errors.append(f"{relative_link(folder, path)}: prompt file not in SEQUENCE.json at this location")
     return errors
 
 
@@ -179,7 +191,7 @@ def main(argv=None) -> int:
     errors = check(args.folder)
     for error in errors:
         print(error)
-    print(f"{args.folder.name}: {'FAIL' if errors else 'PASS'} ({len(errors)} problems)")
+    print(f"{args.folder.resolve().name}: {'FAIL' if errors else 'PASS'} ({len(errors)} problems)")
     return 1 if errors else 0
 
 

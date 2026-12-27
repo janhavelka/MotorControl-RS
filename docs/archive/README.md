@@ -11,6 +11,7 @@ index the other retained trials.
 
 | Record | Disposition |
 | --- | --- |
+| [ESS driver stages 01–04 and 13–18](prompts/ess_driver/README.md) | 01–03 and 13–18 complete. Homing 04 remains blocked. [AgentCore handoff](../prompts/ess_driver/README.md#agentcore-handoff) |
 | [Standalone audit corrections](prompts/audit_corrections.md) | [Seven corrections](../reports/2026-12-26_audit_corrections.md) integrated in the [27 December review](../reports/2026-12-27_audit_integration.md). Keep this assignment outside the ESS sequence. |
 | [Wired bench 01–21](prompts/ess_wired_bench/README.md), [standalone](prompts/standalone/README.md), [unattended queue](prompts/unattended_queue.md) | Superseded by [ESS driver completion](../prompts/ess_driver/README.md). Preserve original numbering, decisions and case procedures. |
 | [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded by the wired bench set. Broadcast [03 and 07](prompts/ess_multi_drive/broadcast_status.md) remain disabled or deferred. |

@@ -1,36 +1,36 @@
 # 18 Restart evidence and verified persistence fields
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G0**.
+Apply [COMMON.md](../../../prompts/ess_driver/COMMON.md). Prerequisites: [01](01_coverage.md). Gate: **G0**.
 
 ## Objective and boundaries
 
 Implement the missing application path from a checked drive restart
 observation to field-level SAVE verification. The caller is the
-[persistence procedure](09_persistence.md) on the shared standalone
+[persistence procedure](../../../prompts/ess_driver/09_persistence.md) on the shared standalone
 owner. Keep host-only observations separate. Never infer a restart
 from an ACK, elapsed time, silence, UART recovery or controller boot.
 Leave factory restore and automatic recommissioning refused.
 
 ## Read and audit
 
-Read [persistence](../../ess_persistence.md), [communication](../../ess_communication.md),
+Read [persistence](../../../ess_persistence.md), [communication](../../../ess_communication.md),
 the ESS function manual, physical page 26, and the
-[restart gap](../../backlog.md#restart-witness). Check the policy for
+[restart gap](../../../backlog.md#restart-witness). Check the policy for
 the JOG setter at `0x001D/3` and the application commissioning lease.
 Compare RodTester's ownership and retained results read-only. Product
 storage and restart decisions stay with the consumer.
 
 ### Primary evidence to recheck
 
-The [4 December session](../../reports/2026-12-04_owner_session.md)
+The [4 December session](../../../reports/2026-12-04_owner_session.md)
 recorded an unsaved JOG marker followed by the stored word after a
 witnessed power cycle. Controller uptime continued. Trace the host
 `witness_plan` after `persistence finish`. It describes a host procedure
 outside the SAVE invocation. Preserve that evidence and the recorded
 refusal of the later marker restore. Check the
-[post-save silence](../../reports/2026-12-05_post_save_silence.md)
+[post-save silence](../../../reports/2026-12-05_post_save_silence.md)
 before scheduling any new read or marker.
-Reproduce the [early parent confirms and controls](../../reports/2026-12-27_ess_prompt_review.md#18-persistence)
+Reproduce the [early parent confirms and controls](../../../reports/2026-12-27_ess_prompt_review.md#18-persistence)
 in `test/persistence_app_test.cpp` before extending the lease.
 
 ## Files and interfaces
@@ -104,7 +104,7 @@ and restart requests. The core already evaluates supplied evidence.
 ## Bench procedure
 
 None: gate G0. Supply simulated events and retained traces only.
-Hand off the non-motion controls to [09](09_persistence.md) under G1.
+Hand off the non-motion controls to [09](../../../prompts/ess_driver/09_persistence.md) under G1.
 Actual restart cases remain G3 under the hands-on deferral. No marker,
 save, power change or factory command on the bench in this assignment.
 

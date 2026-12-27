@@ -1,6 +1,6 @@
 # 07 Velocity, JOG and stored speed records
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [05](05_terminals.md), [13](13_position_readiness.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [05](05_terminals.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 

@@ -1,6 +1,6 @@
 # 11 Independent drives on a shared bus
 
-Apply [COMMON.md](COMMON.md). Prerequisites: [01](01_coverage.md), [10](10_transport.md), [13](13_position_readiness.md), [14](14_group_readiness.md). Gate: **G2**.
+Apply [COMMON.md](COMMON.md). Prerequisites: [01](../../archive/prompts/ess_driver/01_coverage.md), [10](10_transport.md), [13](../../archive/prompts/ess_driver/13_position_readiness.md), [14](../../archive/prompts/ess_driver/14_group_readiness.md). Gate: **G2**.
 
 ## Objective and boundaries
 
@@ -43,8 +43,8 @@ reconciliation, `InputStartApp.h`, `group_app_test.cpp`,
 3. Review the unresolved first-byte loss and broadcast evidence offline.
    Keep the production refusal and negative tests. Do not add a broadcast
    trial command, synthetic ACK or unverified group stop.
-4. Consume the [selected-drive](13_position_readiness.md) and
-   [per-member](14_group_readiness.md) results on the tested image.
+4. Consume the [selected-drive](../../archive/prompts/ess_driver/13_position_readiness.md) and
+   [per-member](../../archive/prompts/ess_driver/14_group_readiness.md) results on the tested image.
    Replay the [one revoked member](../../reports/2026-12-27_offline_followup.md#why-l1-refused)
    control offline. Verify one missing fact prevents the first group
    write or pulse. Qualify the actual declaration for a positive control.

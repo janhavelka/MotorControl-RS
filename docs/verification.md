@@ -141,8 +141,10 @@ The tests check the offline block (13–18), stage gates, exact
 prerequisites and assignments of the four ledger gaps against
 their historical owners and current stage links. For the
 [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff),
-only 04 can be archived. The checker requires a Complete or Blocked row
-and a linked, dated ESS 04 report. Keep 15 independent of group
+the checker resolves archived filenames under
+[`docs/archive/prompts/ess_driver`](archive/prompts/ess_driver/README.md).
+Each requires its own dated report and a Complete row. Only 04 may
+remain archived while Blocked. Keep 15 independent of group
 readiness and 18 independent of endurance cleanup. The lead verifies
 the actual evidence, CI and synchronization separately. CTest runs both
 checks.
