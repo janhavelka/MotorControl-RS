@@ -170,9 +170,14 @@ def checked_profile(live, address, relation=None):
     return profile, binding, check
 
 
-def _qualify(live, address, proof):
+def qualify(live, address, proof, *, expected_binding=None):
+    """Issue one local install and keep the original receipt through later checks."""
+    if "attempt" in proof and "receipt" not in proof:
+        _refuse(address, "install unconfirmed, no replay")
     relation = proof["evidence"]
     profile, binding, check = checked_profile(live, address, relation)
+    if any(binding[k] != v for k, v in (expected_binding or {}).items()):
+        _refuse(address, "selected binding changed")
     now = check["now_us"]
     if "receipt" in proof:
         receipt = proof["receipt"]
@@ -215,9 +220,7 @@ def motion_ready(live, address):
     else:
         records.use_drive(live.console, address, timeout_s=live.timeout)
     if proof:
-        if "attempt" in proof and "receipt" not in proof:
-            _refuse(address, "install unconfirmed, no replay")
-        return _qualify(live, address, proof)
+        return qualify(live, address, proof)
     live.checked("read-config", address=address)
     live.state(address)
     profile = refresh(live, address)

@@ -2135,6 +2135,18 @@ class InputStartsPlanTest(unittest.TestCase):
         return scenarios.arguments(['--scenario', scenario, '--firmware', str(ROOT / 'README.md'), '--plan-only',
                                     '--image-level', '08', *extra])
 
+    def test_leave_profile_cannot_skip_cleanup_in_a_live_run(self):
+        for scenario, extra in [('stop-inputs', ['--case', 'G1', '--address', '4', '--function', '5']),
+                                ('input-start-single', ['--cases', 'A1']),
+                                ('input-start-shared', ['--cases', 'B1']),
+                                ('position-interrupt', ['--cases', 'E1'])]:
+            error = io.StringIO()
+            with self.subTest(scenario=scenario), redirect_stderr(error), self.assertRaises(SystemExit):
+                scenarios.arguments(['--scenario', scenario, '--firmware', str(ROOT / 'README.md'),
+                                     '--run-dir', 'build/bench/2026-12-27_wb09_test', '--image-level', '08',
+                                     '--leave-profile', *extra])
+            self.assertIn('profile restoration', error.getvalue())
+
     def test_shared_plan_writes_x0_mode_and_y0_and_restores_them(self):
         args = self.args('input-start-shared', '--cases', 'B1', 'B3', '--leave-profile')
         plan = scenarios.folder_plan(args, scenarios.records.load_baseline(args.baseline))
@@ -2254,6 +2266,160 @@ class PositionBench(fakes.FakeBench):
     def wait(self, handle):
         return dict(ok=False, operation_id=0, address=handle.address,
                     result='unavailable', reason='start_speed_relation')
+
+
+class GroupLayoutBench(PositionBench):
+    """Synthetic selected reads and inverses on three independent drives."""
+    def _command(self, name, address, host, driver, kwargs):
+        if name == 'motion-profile':
+            self.original = list(self.settings[self.selected]['motion-profile'])
+            self.required = self.selected == 4
+        if name == 'motion-profile-stage':
+            current = self.settings[self.selected]['motion-profile']
+            before = list(current)
+            current[1:] = list(map(int, host[:5]))
+            return dict(ok=True, address=self.selected, before=before, readback=current[1:],
+                        serial_generation=self.serial, target_generation=self.binding)
+        row = super()._command(name, address, host, driver, kwargs)
+        if name == 'useaddr':
+            self.binding += 1
+        return row
+
+
+class GroupLayoutTest(unittest.TestCase):
+    def test_stop_input_partial_group_stop_retains_the_trial_latch(self):
+        console = Mock(synchronized=True)
+        live = scenarios.bench_stop.Live(console, None, fakes.BASELINE, Mock(case='G1'), {}, 5)
+        reply = dict(ok=False, count=3, members=[
+            dict(address=1, execution="unknown", uncertain=True),
+            dict(address=2, execution="not_transmitted", uncertain=False),
+            dict(address=4, execution="acknowledged", outcome="observed", completion="observed", uncertain=False)])
+        console.command.side_effect = [reply, dict(ok=True, address=2)]
+        with self.assertRaisesRegex(probe.BenchError, "group stop unconfirmed"):
+            scenarios.bench_group.fast_stop(live)
+        self.assertTrue(live.stop_unconfirmed)
+        with self.assertRaisesRegex(probe.BenchError, "no replay"):
+            scenarios.bench_group.fast_stop(live)
+        self.assertEqual([(c.args[0], c.kwargs.get("address")) for c in console.command.call_args_list],
+                         [("group-stop", None), ("stop", 2)])
+        self.assertEqual(live.detail["last_trial"]["addressed_stops"][2]["address"], 2)
+
+    def test_cleanup_stop_exception_preserves_the_other_members(self):
+        for synchronized in (True, False):
+            live = self.fixture()
+            live.snapshots["original_profiles"] = {a: {} for a in (1, 2, 4)}
+            live.console.synchronized = True
+
+            def stop(name, **kwargs):
+                self.assertEqual(name, "stop")
+                if kwargs["address"] == 1:
+                    live.console.synchronized = synchronized
+                    raise probe.BenchError("lost")
+                return dict(ok=True, address=kwargs["address"])
+
+            live.console.command = Mock(side_effect=stop)
+            for _ in range(2):
+                with self.assertRaisesRegex(probe.BenchError, "no replay"):
+                    scenarios._stop_restore(live.console, live, live.run, live.run.scenario["restoration_plan"], 5)
+            self.assertTrue(live.run.hold_selection)
+            self.assertEqual([c.kwargs["address"] for c in live.console.command.call_args_list],
+                             [1, 2, 4] if synchronized else [1])
+            self.assertIsNone(live.snapshots["cleanup_stops"][1])
+            if synchronized:
+                self.assertEqual(live.snapshots["cleanup_stops"][4]["address"], 4)
+
+    def test_partial_group_stop_only_dispatches_explicitly_unsent_drive(self):
+        for synchronized in (True, False):
+            live = self.fixture()
+            live.console.synchronized = synchronized
+            live.snapshots["original_profiles"] = {2: {}}
+            live.console.command = Mock(return_value=dict(ok=True, address=2))
+            scenarios.bench_group.begin_stop(live)
+            reply = dict(ok=False, count=3, members=[
+                dict(address=1, execution="unknown", uncertain=True),
+                dict(address=2, execution="not_transmitted", uncertain=False),
+                dict(address=4, execution="acknowledged", outcome="observed", completion="observed", uncertain=False)])
+            with self.assertRaisesRegex(probe.BenchError, "group stop unconfirmed"):
+                scenarios.bench_group.end_stop(live, reply)
+            with self.assertRaisesRegex(probe.BenchError, "no replay"):
+                scenarios._stop_restore(live.console, live, live.run, live.run.scenario["restoration_plan"], 5)
+            self.assertTrue(live.stop_unconfirmed and live.run.hold_selection)
+            self.assertIs(live.snapshots["group_stops"][-1]["stop"], reply)
+            if synchronized:
+                live.console.command.assert_called_once_with("stop", stop_policy="fast", address=2, timeout_s=5)
+            else:
+                live.console.command.assert_not_called()
+
+    def fixture(self, sources=None):
+        extra = []
+        if sources is not None:
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            path = Path(folder.name) / 'members.json'
+            path.write_text(json.dumps(sources), encoding='utf-8')
+            extra = ['--group-relations', str(path)]
+        args = scenarios.arguments(['--scenario', 'input-start-shared', '--cases', 'B1', '--image-level', '20',
+                                    '--plan-only', '--firmware', __file__, *extra])
+        run = scenarios._Run(scenarios.folder_plan(args, fakes.BASELINE), None)
+        return starts.Live(GroupLayoutBench(), run, fakes.BASELINE, args, 5)
+
+    def test_group_source_matches_the_planned_layout_before_setup(self):
+        relation = dict(POSITION_RELATION, input_functions=[7, 2, 3, 0])
+        for sources in ([relation, relation], [dict(relation, address=3)], [], relation):
+            with self.subTest(sources=sources), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.fixture(sources)
+        for functions in ([1, 2, 3, 0], [7, 2, 3, 5]):
+            with self.assertRaisesRegex(probe.BenchError, 'drive 4.*start_speed_relation'):
+                self.fixture([dict(relation, input_functions=functions)])
+        live = self.fixture()
+        with self.assertRaisesRegex(probe.BenchError, 'drive 4.*start_speed_relation'):
+            scenarios.bench_group.pin_setup(live, [1, 2, 4])
+        self.assertFalse(any(name in ('group-start-speed-install', 'arm-position', 'stop', 'motion-profile-stage')
+                             or 'set' in (kw.get('driver_args') or ()) for name, kw in live.console.calls))
+
+    def test_shared_inverse_and_uncertain_stop(self):
+        for fail in (False, True):
+            live = self.fixture([dict(POSITION_RELATION, input_functions=[7, 2, 3, 0])])
+            scenarios.bench_group.pin_setup(live, [1, 2, 4])
+            live.console.settings[2]['motion-profile'][5] = 1234
+            pins = live.snapshots['original_profiles']
+            self.assertEqual(pins[2]['words'][5], 5000)
+            self.assertEqual(len({p['source_id'] for p in pins.values()}), 3)
+            plan = live.run.scenario['restoration_plan']
+            if fail:
+                scenarios.bench_group.begin_stop(live)
+                with self.assertRaisesRegex(probe.BenchError, 'drive 1'):
+                    scenarios.bench_group.end_stop(live, dict(ok=False, members=[dict(address=1, execution='unknown')]))
+                with self.assertRaisesRegex(probe.BenchError, 'no replay'):
+                    scenarios._stop_restore(live.console, live, live.run, plan, 5)
+                self.assertTrue(live.run.hold_selection)
+                self.assertFalse(any(n in ('stop', 'motion-profile-stage') for n, _ in live.console.calls))
+                continue
+            with patch.object(probe, 'install_input_facts', return_value=[]):
+                scenarios._stop_restore(live.console, live, live.run, plan, 5)
+            self.assertFalse(live.run.hold_selection)
+            self.assertEqual([kw['host_args'][-1] for n, kw in live.console.calls if n == 'motion-profile-stage'], ['2'])
+            for address in (1, 2, 4):
+                self.assertTrue(pins[address]['verified'])
+                self.assertEqual(pins[address]['words'], pins[address]['readback'])
+                self.assertTrue(live.run.fields[(address, 'profile.target', None)]['restored'])
+
+    def test_r1_selected_axis_requires_a_separate_install_with_the_pinned_binding(self):
+        import bench_multi
+        live = self.fixture()
+        live.run.scenario['facts']['4']['group_relation'] = POSITION_RELATION
+        live.detail['profiles'] = {4: dict(binding=live.console.binding, serial=live.console.serial,
+                                            words=list(live.console.original))}
+        live.console.settings[4]['motion-profile'][5] = 500
+        bench_multi.selected_ready(live, 4, moving=True)
+        bench_multi.selected_ready(live, 4, moving=True)
+        self.assertEqual([kw['host_args'] for n, kw in live.console.calls if n == INSTALL],
+                         [('30', '47', '4', '9', '14', '3')])
+        self.assertEqual(live.detail['profiles'][4]['selected'][5], 500)
+        live.console.qualified = 0
+        with self.assertRaisesRegex(probe.BenchError, 'installed evidence lost'):
+            bench_multi.selected_ready(live, 4, moving=True)
+        self.assertEqual(sum(n == INSTALL for n, _ in live.console.calls), 1)
 
 
 class PositionEvidenceTest(unittest.TestCase):

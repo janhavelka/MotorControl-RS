@@ -13624,6 +13624,51 @@
   },
   "io_settings_write:InputFunction.POSITION_MOVE#trigger-qualification-age": {
    "case": "L5b"
+  },
+  "move_relative:group move relative#guard-d1": {
+   "case": "guard_check",
+   "trials": {
+    "s14-guard-1": {
+     "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-1",
+     "date": "2026-12-27"
+    }
+   }
+  },
+  "move_relative:group move relative#guard-d2": {
+   "case": "guard_check",
+   "trials": {
+    "s14-guard-2": {
+     "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-2",
+     "date": "2026-12-27"
+    }
+   }
+  },
+  "move_relative:group move relative#guard-d4": {
+   "case": "guard_check",
+   "trials": {
+    "s14-guard-4": {
+     "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-4",
+     "date": "2026-12-27"
+    }
+   }
+  },
+  "finite_position_staging:group move relative#host-group-start-speed-inspect": {
+   "case": "G1"
+  },
+  "finite_position_staging:group move relative#host-group-start-speed-install": {
+   "case": "G1"
+  },
+  "finite_position_staging:group move relative#member-expiry": {
+   "case": "G3"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#member-expiry": {
+   "case": "B1"
+  },
+  "move_relative:group move relative#R1-return": {
+   "case": "R1"
+  },
+  "move_relative:group move relative#K1-preflight": {
+   "case": "K1"
   }
  },
  "record_files": {
@@ -13632,6 +13677,7 @@
   "docs/reports/2026-12-21_ess_03_records.json": "cbcd3f9e8097b668c19a5b9b1b44a11ccdc82c1c8b3c9d11bc2b028dbbcaa944",
   "docs/reports/2026-12-21_ess_04_records.json": "49eb3cbe86fa9614a6f4f51a7c3e08871e61169ac6a167371076f931030bacb9",
   "docs/reports/2026-12-26_ess_05_records.json": "f4709328f5f9847e7a4675f7c705545ed13a3c6ecda94b95f43cc3488c8d2aee",
-  "docs/reports/2026-12-27_ess_13_records.json": "ad0e2482467d8fd2fa24289dc7989273276dedff35a86eaaf0addc2e059cfdcb"
+  "docs/reports/2026-12-27_ess_13_records.json": "ad0e2482467d8fd2fa24289dc7989273276dedff35a86eaaf0addc2e059cfdcb",
+  "docs/reports/2026-12-27_ess_14_records.json": "dfc9c8bf73990af7c371412b2348cc3bdd4d6cde4920d7003a3dfe7d13f37b7e"
  }
 }

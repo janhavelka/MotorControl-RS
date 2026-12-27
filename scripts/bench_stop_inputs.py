@@ -18,6 +18,7 @@ import statistics
 import time
 
 import bench_outputs as bench_out
+import bench_group
 import bench_position as readiness
 import bench_probe as probe
 import bench_records as records
@@ -258,6 +259,7 @@ class Live:
         self.case = CASES[args.case]
         self.samples, self.views, self.events, self.trials, self.refusals = [], [], [], [], []
         self.snapshots = {}
+        self.detail = {}
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS, "read_last": OWNER}
         self.rng = random.Random(7)
         self.written = set()
@@ -845,6 +847,7 @@ def group_trial(live, function, steps, hold_ms, delay_s, mode):
     pulse on the shared X3, every member named with its pre-start io read."""
     members = list(records.FIXTURE["input_drives"])
     live.checked("group-read-state", timeout_s=max(live.timeout, 10))
+    bench_group.check(live)
     pres = {}
     for address in members:
         io = live.checked("io", driver_args=("read",), address=address)
@@ -892,7 +895,7 @@ def group_trial(live, function, steps, hold_ms, delay_s, mode):
         s["address"] == a and moving(s) for s in live.samples[-6:])]
     if moving_members:
         trial["continued_motion"] = moving_members
-        trial["safety"] = live.call("group-stop", host_args=("fast",)).get("outcome")
+        trial["safety"] = bench_group.fast_stop(live)
     trial["terminal"] = t = live.console.wait(handle, release=True)
     trial["samples"] = live.samples[first:]
     trial["reconcile"] = reconcile(live, members)
@@ -1055,17 +1058,20 @@ def run_case(live, args):
         for sub in (args.sub or "abc"):
             record_position(serial_trial(live, sub, case["steps"], case["hold_ms"], case["delay_s"]))
     elif kind == "group":
-        live.checked("group-set", host_args=tuple(str(a) for a in records.FIXTURE["input_drives"]),
-                     timeout_s=max(live.timeout, 10))
+        joined = live.checked("group-set", host_args=tuple(str(a) for a in records.FIXTURE["input_drives"]),
+                              timeout_s=max(live.timeout, 10))
         try:
+            bench_group.qualify(live, joined, functions=[1, 2, 3, function])
             for index in range(runs):
                 trial = group_trial(live, function, case["steps"] if index % 2 == 0 else -case["steps"], case["hold_ms"],
                                     case["delay_s"], case["mode"])
                 detail["trials"].append(dict(trial, index=index + 1))
+                if trial.get("refused"):
+                    raise probe.BenchError("group move refused, no replay")
                 if trial.get("continued_motion"):
                     raise probe.BenchError("group motion continued; group stop fast sent; case ended")
         finally:
-            live.call("group-clear")
+            live.checked("group-clear")
     detail["summary"] = summarize([t for t in detail["trials"] if "analysis" in t])
     return detail
 

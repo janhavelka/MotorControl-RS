@@ -13127,6 +13127,78 @@
    "gate": "G0",
    "case": "L5b",
    "step": "qualification expiry at ON"
+  },
+  "move_relative:group move relative#guard-d1": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G1",
+   "case": "guard_check",
+   "step": "Inspect the address guard on the common six-word profile"
+  },
+  "move_relative:group move relative#guard-d2": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G1",
+   "case": "guard_check",
+   "step": "Inspect the address guard on the common six-word profile"
+  },
+  "move_relative:group move relative#guard-d4": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G1",
+   "case": "guard_check",
+   "step": "Inspect the address guard on the common six-word profile"
+  },
+  "finite_position_staging:group move relative#host-group-start-speed-inspect": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "G1",
+   "step": "Check required and valid separately on this declaration"
+  },
+  "finite_position_staging:group move relative#host-group-start-speed-install": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "G1",
+   "step": "Bind the independent minimum to this drive and profile before staging"
+  },
+  "finite_position_staging:group move relative#member-expiry": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "G3",
+   "step": "Cancel queued setup and later starts when a required member expires"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#member-expiry": {
+   "drive": 2,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "B1",
+   "step": "Recheck the original member qualification immediately before shared ON"
+  },
+  "move_relative:group move relative#R1-return": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "R1",
+   "step": "Recheck selected evidence after clearing the motion declaration"
+  },
+  "move_relative:group move relative#K1-preflight": {
+   "drive": 4,
+   "firmware": "0x0029",
+   "level": "local",
+   "gate": "G0",
+   "case": "K1",
+   "step": "Exclude missing measurements before changes and check the actual motion declaration"
   }
  }
 }

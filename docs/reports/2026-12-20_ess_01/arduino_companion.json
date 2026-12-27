@@ -9783,5 +9783,47 @@
   "firmware": "0x0029",
   "reason": "Admission refused without a named cause on the release image. No motion credit.",
   "record": "docs/reports/2026-12-27_ess_13_records.json#s13-L1-4-unavailable"
+ },
+ "s14-guard-1": {
+  "keys": [
+   "move_relative:group move relative#guard-d1"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "guard_check",
+  "step": "Inspect the address guard on the common six-word profile",
+  "drive": 1,
+  "level": "local",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-1"
+ },
+ "s14-guard-2": {
+  "keys": [
+   "move_relative:group move relative#guard-d2"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "guard_check",
+  "step": "Inspect the address guard on the common six-word profile",
+  "drive": 2,
+  "level": "local",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-2"
+ },
+ "s14-guard-4": {
+  "keys": [
+   "move_relative:group move relative#guard-d4"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "guard_check",
+  "step": "Inspect the address guard on the common six-word profile",
+  "drive": 4,
+  "level": "local",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-4"
  }
 }

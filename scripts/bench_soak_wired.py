@@ -32,10 +32,10 @@ readback (``enter_state BASE``), a per-field diff of the I/O words of 1, 2
 and 4 against the 01 baseline and fresh stopped, alarm-free reads. Serial
 group plans pin and restore each drive's profile in the same case. Other
 profile-changing cases still require same-drive proof before selection.
-A profile write or start-speed drift can revoke the relation and block group
-moves until a controller restart. A run with group cases first reads the
-relation of 1, 2 and 4 (``revoked_relation``) and stops before any write when
-one is revoked. Failed cases end the soak and retain the selection. Only
+Check every member before setup. A profile inverse can revoke readiness.
+Require independent evidence for every affected member, installed on the
+declaration used for the move or arm. The temporary preflight never installs.
+Failed cases end the soak and retain the selection. Only
 members without a prior stop transmission receive an addressed fallback.
 Relay operations are counted from ``bench`` views; only the PT case
 switches a relay. NOT RUN for K1, not in the soak driver: the limit-switch
@@ -55,6 +55,7 @@ import threading
 import time
 from pathlib import Path
 
+import bench_group
 import bench_input_starts as starts
 import bench_multi as multi
 import bench_probe as probe
@@ -109,9 +110,8 @@ GROUP_CASES = frozenset(n for n, (family, _weight, argument) in CASES.items()
 def revoked_relation(console, names, timeout):
     """Members whose start-speed relation is revoked (or not reported), read before any write.
 
-    An earlier soak's profile restore can revoke it. A group move or arm then
-    refuses before TX until an interlocked controller restart
-    (2026-12-04, B2 after a group_stop_fast run). Reads only: group set, group show, group clear.
+    An earlier profile inverse can revoke it. This temporary declaration
+    reads the requirement only. It cannot provide a subsequent qualification.
     Returns [] when no selected case uses the group."""
     if not GROUP_CASES.intersection(names):
         return []
@@ -120,11 +120,35 @@ def revoked_relation(console, names, timeout):
         if not joined.get("ok"):
             raise probe.BenchError("relation check: group set refused: %s %s" % (joined.get("result"),
                                                                                 joined.get("reason")))
-        members = console.command("group-show", timeout_s=timeout).get("members") or []
+        show = console.command("group-show", timeout_s=timeout)
+        members = show.get("members") or []
+        if (show.get("ok") is not True or [m.get("address") for m in members] != list(DRIVES)
+                or any(type(show.get(k)) is not int or show[k] <= 0 or show[k] != joined.get(k)
+                       for k in ("declaration", "binding_generation"))):
+            raise probe.BenchError("relation check: changed or incomplete group declaration")
     finally:
-        console.command("group-clear", timeout_s=timeout)
+        if not console.command("group-clear", timeout_s=timeout).get("ok"):
+            raise probe.BenchError("relation check: group clear failed")
     seen = {m.get("address"): m.get("start_speed_relation_required") for m in members}
     return [a for a in DRIVES if seen.get(a) is not False]
+
+
+def group_preflight(console, names, timeout, args):
+    """Keep the original refusal before setup, including after a prior inverse."""
+    if not GROUP_CASES.intersection(names):
+        return
+    required = revoked_relation(console, names, timeout)
+    if args.cases != 1:
+        # A previous case can have staged a different target on any member.
+        required = DRIVES
+    missing = [a for a in required if a not in (args.group_relations or {})]
+    if missing:
+        raise probe.BenchError("start_speed_relation: supply independent --group-relations for drives %s "
+                               "or exclude the group cases before setup" % missing)
+    if ("group_stop_armed" in names or any(CASES[n][0] == "starts" and n != "start_group" for n in names)
+            or "start_group" in names and any(CASES[n][0] == "group" for n in names)):
+        raise probe.BenchError("mixed position layouts or unverified per-case stop and inverse, "
+                               "run a single qualified group layout")
 
 
 # --------------------------------------------------------------------------
@@ -353,6 +377,8 @@ class Soak:
                 live.record["declarations"] = declarations
 
     def run_start(self, name, cid):
+        if cid == "B1":
+            bench_group.pin_setup(self.live, DRIVES)
         detail = starts.run_case(self.live, cid)
         detail["verdicts"] = {level: list(v) for level, v in
                               starts.case_verdicts(cid, detail, None, START_TOLERANCE).items()}
@@ -462,10 +488,14 @@ class Soak:
         """Group clear, the baseline I/O state with readback, then the per-field diff and fresh reads."""
         live = self.live
         if live.group:
-            live.call("group-clear")
+            live.checked("group-clear")
             live.group = False
         if live.current != "BASE":
             starts.enter_state(live, "BASE")
+        if live.snapshots.get("original_profiles"):
+            multi.finish_profiles(live)
+            live.snapshots.pop("original_profiles")
+            live.detail.pop("cleanup_started", None)
         reads = {a: records.read_drive(live.console, a, ("io",), select=False, timeout_s=live.timeout) for a in DRIVES}
         diff = records.diff_fields(live.baseline, {a: records.raws_from(r) for a, r in reads.items()}, ("io",))
         states = {a: live.read_state(a) for a in DRIVES}
@@ -534,6 +564,8 @@ class Soak:
             detail, problems, error = None, [], None
             self.live.detail.pop("last_trial", None)
             self.live.detail.pop("profiles", None)
+            self.live.detail.pop("group_declarations", None)
+            self.live.snapshots.pop("cleanup_stops", None)
             began = time.monotonic()
             try:
                 detail, problems = self.runners[family](name, argument)
@@ -570,6 +602,10 @@ class Soak:
                  "evidence_bytes": getattr(budget, "bytes", None), "evidence_records": getattr(budget, "records", None)}
         if self.live.detail.get("profiles"):
             entry["profiles"] = self.live.detail["profiles"]
+        if self.live.detail.get("group_declarations"):
+            entry["group_declarations"] = self.live.detail["group_declarations"]
+        if self.live.snapshots.get("cleanup_stops"):
+            entry["cleanup_stops"] = self.live.snapshots["cleanup_stops"]
         with open(self.folder / "cases.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, default=str) + "\n")
 
@@ -656,9 +692,15 @@ def soak_facts():
 def scenario_record(args, image, baseline):
     entries = write_list()
     cid = args.case_id
+    facts = soak_facts()
+    names = args.only or CASES
+    functions = [7, 2, 3, 0] if "start_group" in names or "group_stop_armed" in names else None
+    bench_group.plan_relations(args, baseline, facts, functions)
     return dict(image=image, commit=args.commit, port=args.port,
                 drives=[{"address": a, "required_enabled": True} for a in DRIVES], terminals=["x0", "x1", "x2", "x3", "y0"],
-                commands=["per case: bench_input_starts.run_case (enter state, arm position/trigger/inspect, disarm), "
+                commands=["check per-member requirements on a temporary declaration before setup, qualify and "
+                          "recheck the actual declaration for every plan and arm. "
+                          "per case: bench_input_starts.run_case (enter state, arm position/trigger/inspect, disarm), "
                           "bench_multi.submit (pin profiles, group plans, group stop, restore each profile), "
                           "bench_velocity.velocity_run (velocity cell, "
                           "velocity restore on the same drive), bench_pt.setup_table + run_regression (records 1-8, "
@@ -683,7 +725,7 @@ def scenario_record(args, image, baseline):
                                   "a case", "a drive not read stopped and alarm-free after a case"],
                 cleanup=["prepared stops", "restoration plan, read back", "group clear", "bench outputs off",
                          "ending reads", "close COM13"],
-                max_age_ms=records.MAX_AGE_MS, facts=soak_facts(), image_level=args.image_level)
+                max_age_ms=records.MAX_AGE_MS, facts=facts, image_level=args.image_level)
 
 
 def session(folder, live, work, evidence_mib):
@@ -695,7 +737,7 @@ def session(folder, live, work, evidence_mib):
         try:
             record["workload_verified"] = work(console) == 0
         except BaseException:
-            if console.synchronized:
+            if console.synchronized and live.detail.get("motion"):
                 multi.prepared_stops(live)
             raise
 
@@ -720,6 +762,8 @@ def arguments(argv=None):
     parser.add_argument("--cases", type=int, help="end after this many completed cases")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--only", nargs="+", choices=tuple(CASES), help="only these cases")
+    parser.add_argument("--group-relations", type=bench_group.relations, metavar="PATH",
+                        help="JSON list of start-speed records for one group layout, all members for repeated cases")
     parser.add_argument("--health-every", type=int, default=25)
     parser.add_argument("--evidence-mib", type=int, default=512,
                         help="session evidence budget; about 2.5 MB per case, so 512 MiB is about 2 h")
@@ -730,6 +774,8 @@ def arguments(argv=None):
                              "as a deviation); the BASE entry and ending restoration return them. Needs "
                              "--case-id smoke --cases 1; check with baseline-compare afterwards")
     args = parser.parse_args(argv)
+    if args.group_relations and not GROUP_CASES.intersection(args.only or CASES):
+        parser.error("--group-relations requires a group case")
     if not math.isfinite(args.duration) or args.duration <= 0:
         parser.error("--duration must be finite and positive")
     if args.port != records.FIXTURE["board"]["port"]:
@@ -770,16 +816,12 @@ def main(argv=None):
     def work(console):
         nonlocal code
         live.console = vlive.console = ptlive.console = console
-        live.detail["motion"] = True
         if GROUP_CASES.intersection(soak.names):
             multi.require_closed_profile(live)
         multi.baseline_before(live, recovery=args.recover)
-        revoked = revoked_relation(console, soak.names, live.timeout)
-        if revoked:
-            raise probe.BenchError("start-speed relation revoked on drives %s: an interlocked controller restart "
-                                   "(baseline-compare, before_flash_check, reset) is required before group cases"
-                                   % revoked)
+        group_preflight(console, soak.names, live.timeout, args)
         soak.share_declarations(records.check_declarations(console, timeout_s=live.timeout))
+        live.detail["motion"] = True
         starts.enter_state(live, "BASE")
         soak.velocity_plans = {a: records.restoration_plan(
             baseline, [e for e in scenario["write_list"] if e["drive"] == a and records.snapshot_route(e["key"])],

@@ -43,6 +43,14 @@ MotionFacts selectedFacts(const App& a, const MotorControlRS::AxisReference* ref
     facts.softLimitBound = softLimitState(a, nowUs()) == SoftLimitState::BOUND;
     return facts;
 }
+MotionFacts memberFacts(const App& a, const App::GroupMember& m, const MotorControlRS::AxisReference* reference = nullptr) {
+    static const PositionStartSpeedRelation empty;
+    const auto& installed = m.startSpeedRelation;
+    const bool bound = a.group.declared && installed.declaration == a.group.declaration &&
+        installed.serialGeneration == a.serial.generation;
+    return MotionFacts(m.axis, m.configuration, m.profile, m.state, m.startSpeedRelationRequired,
+        bound ? installed.relation : empty, a.bindingGeneration, a.serial.generation, a.observationAgeUs(), reference, m.ioQualifications);
+}
 // Wired bench 07 decision: every motion admission (finite, staged, group,
 // velocity, home) refuses before TX when a fresh input status, read through the
 // qualified mapping, shows an assigned release (4), stop (5) or emergency stop (6)
@@ -159,9 +167,9 @@ void noteLimitInputRefusal(App& a, const LimitInputCheck& check) {
     a.settingsRefusal.purpose = "motion";
     a.settingsRefusal.terminal = check.result == LimitInputs::STALE ? -1 : static_cast<int8_t>(check.terminal);
 }
-bool moveInputPolicy(const MotionFacts& f, uint64_t now) {
+bool moveInputPolicy(const MotionFacts& f, uint64_t now, uint16_t inputs) {
     const auto& raw = f.configuration.raw;
-    const auto& io = f.block(ESS::StateBlock::IO);
+    if (inputs & ~0xFu) return false;
     for (uint8_t i = 0; i < 4; ++i) {
         const uint16_t function = raw.inputFunctions[i], polarity = (raw.inputPolarity >> i) & 1;
         if (function > 17 || (function >= 8 && function <= 10) || function == 13) return false;
@@ -170,13 +178,16 @@ bool moveInputPolicy(const MotionFacts& f, uint64_t now) {
             Probe::sameTarget(q->target, f.axis.target) && q->configurationGeneration == f.axis.generation &&
             q->function == function && q->polarity == polarity && ioFactsValid(*q, now);
         bool active = false;
-        if (function && !effectiveInput(io.value.rawInputs, i, polarity, polarity,
+        if (function && !effectiveInput(inputs, i, polarity, polarity,
             qualified ? q->input.statusMapping : ESS::IoStatusMapping::UNKNOWN, active)) return false;
         if (function >= 2 && function <= 12 && active) return false;
         if ((function == 7 || function == 11 || function == 12 || function >= 14) &&
             (!qualified || !q->input.externalTriggersInhibited)) return false;
     }
     return true;
+}
+bool moveInputPolicy(const MotionFacts& f, uint64_t now) {
+    return moveInputPolicy(f, now, f.block(ESS::StateBlock::IO).value.rawInputs);
 }
 // Bound later queued writes by the original supplied fact age as well as the
 // state sample. Fresh reads cannot renew a commissioning statement.
@@ -216,7 +227,10 @@ const char* positionProfileProblem(const MotionFacts& f, uint64_t now) {
 }
 void revokePositionStartSpeedRelation(App& a, uint8_t address) {
     a.startSpeedRelationRevoked[address / 8] |= static_cast<uint8_t>(1U << (address % 8));
-    if (auto* member = groupMember(a, address)) member->startSpeedRelationRequired = true;
+    if (auto* member = groupMember(a, address)) {
+        member->startSpeedRelationRequired = true;
+        member->startSpeedRelation = Probe::GroupStartSpeedRelation();
+    }
     if (address != a.axis.target.address) return;
     a.positionStartSpeedRelationRequired = true;
     a.positionStartSpeedRelation = PositionStartSpeedRelation();
@@ -233,7 +247,21 @@ void invalidatePositionProfile(App& a, uint8_t address) {
     if (auto* member = groupMember(a, address))
         member->profile.view.ok = member->profile.view.restored = false;
 }
+// A checked word can contradict either view of a drive. A superseded
+// snapshot remains a restore source, never evidence against a later install.
+bool contradictsStartSpeed(const MotionFacts& f, uint16_t raw) {
+    const auto& relation = f.startSpeedRelation;
+    return (!f.profile.startSpeedSuperseded && motionProfileEndpoint(f, f.profile) && f.profile.view.current[0] != raw) ||
+        (relation.target.id && Probe::sameTarget(relation.target, f.axis.target) && relation.rawStartSpeed != raw);
+}
+bool contradictsStartSpeed(const App& a, uint8_t address, uint16_t raw) {
+    if (a.axis.target.address == address && contradictsStartSpeed(selectedFacts(a), raw)) return true;
+    const auto* member = groupMember(a, address);
+    return member && contradictsStartSpeed(memberFacts(a, *member), raw);
+}
 void contradictPositionStartSpeed(App& a, uint8_t address) {
+    if (a.motionProfile.view.address == address) a.motionProfile.startSpeedSuperseded = true;
+    if (auto* member = groupMember(a, address)) member->profile.startSpeedSuperseded = true;
     revokePositionStartSpeedRelation(a, address);
     invalidatePositionProfile(a, address);
 }
@@ -251,16 +279,22 @@ void carryStartSpeedRelation(App& a, uint32_t previousGeneration) {
         relation.configurationGeneration != previousGeneration || a.axis.generation == previousGeneration) return;
     relation.configurationGeneration = a.axis.generation;
 }
+const char* startSpeedRelationProblem(const MotionFacts& f, const PositionStartSpeedRelation& relation, uint64_t now) {
+    if (!relation.target.id || !Probe::sameTarget(relation.target, f.axis.target) ||
+        !f.axis.generation || relation.configurationGeneration != f.axis.generation) return "binding_changed";
+    if (relation.rawStartSpeed > 3000 || !relation.minimumPositionSpeedRpm ||
+        relation.minimumPositionSpeedRpm > 3000) return "invalid_relation";
+    if (!MotorControlRS::evidenceAgeValid(relation.qualifiedUs, now, f.maximumAgeUs)) return "qualification_age";
+    if (const char* problem = positionProfileProblem(f, now)) return problem;
+    return relation.rawStartSpeed != f.profile.view.current[0] ? "stored_word_differs" : nullptr;
+}
 bool positionStartingSpeed(const MotionFacts& f, uint64_t now, uint16_t& minimumRpm) {
     const auto& profile = f.profile.view;
     if (!f.startSpeedRelationRequired) {
         minimumRpm = profile.current[0]; return true; // Existing startup native-word policy.
     }
     const auto& relation = f.startSpeedRelation;
-    if (!Probe::sameTarget(relation.target, f.axis.target) ||
-        relation.configurationGeneration != f.axis.generation || !f.axis.generation ||
-        positionProfileProblem(f, now) || relation.rawStartSpeed != profile.current[0] ||
-        !MotorControlRS::evidenceAgeValid(relation.qualifiedUs, now, f.maximumAgeUs)) return false;
+    if (startSpeedRelationProblem(f, relation, now)) return false;
     minimumRpm = relation.minimumPositionSpeedRpm; return true;
 }
 bool positionStartingSpeed(const App& a, uint64_t now, uint16_t& minimumRpm) {

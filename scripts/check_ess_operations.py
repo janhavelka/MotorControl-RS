@@ -182,7 +182,7 @@ def check_host_routes(routes, keys):
     io_grammar, io_handler = (IO_ROUTE_SOURCES[name].read_text(encoding="utf-8") for name in ("grammar", "handler"))
     limits_handler = LIMITS_ROUTE_HANDLER.read_text(encoding="utf-8")
     facts_handlers = {prefix: path.read_text(encoding="utf-8") for prefix, path in FACTS_ROUTE_HANDLERS.items()}
-    produced = set(re.findall(r'"([a-z-]+-qualification-(?:install|revoke)|io-qualification-inspect|motion-profile-start-speed-relation|position-limits)"', console))
+    produced = set(re.findall(r'"([a-z-]+-qualification-(?:install|revoke)|io-qualification-inspect|motion-profile-start-speed-relation|group-start-speed-(?:inspect|install)|position-limits)"', console))
     help_entries = {part.strip() for literal in re.findall(r'"([^"]*)"', console) for part in literal.split("|")}
     listed = set()
     for route in routes:
@@ -200,6 +200,15 @@ def check_host_routes(routes, keys):
         route_handler = (io_handler if name.startswith("io-qualification-") else
                          limits_handler if name == "position-limits" else
                          facts_handlers[facts_prefix] if facts_prefix else handler)
+        if name.startswith("group-start-speed-"):
+            # Both frontends and the C++ API enter the same group owner.
+            route_handler = CONSOLE.with_name("ProbeApp.cpp").read_text(encoding="utf-8")
+            group = CONSOLE.with_name("GroupApp.h").read_text(encoding="utf-8")
+            expected, kind = (("inspectGroup", "START_SPEED_INSPECT") if name.endswith("-inspect") else
+                              ("installGroupStartSpeedRelation", "START_SPEED_RELATION"))
+            if (symbol != expected or "GroupCommandKind::" + kind not in console or
+                    "case Probe::GroupCommandKind::" + kind not in group or "memberStartSpeed(a, command, reply)" not in group):
+                raise ValueError("group qualification route differs from the shared owner: " + name)
         if not re.search(r"\b" + re.escape(symbol) + r"\s*\(", api) or not re.search(r"\b" + re.escape(symbol) + r"\s*\(", route_handler):
             raise ValueError("host route handler does not call its application API: " + str(name))
         for fact in route.get("facts", []):

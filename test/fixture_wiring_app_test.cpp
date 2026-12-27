@@ -262,7 +262,7 @@ void testBoardTableAtBootUseaddrAndGroups() {
     expect(three.inputs, {U, U, U, U}); expectSources(three.inputSources, 4, WiringSource::APPLICATION_DEFAULT);
     assert(!three.board.listed);
     command("@8 group show\n");
-    contains("\"inputs\":[2,2,2,2],\"outputs\":[2,1],\"start_speed_relation_required\":false,\"input_sources\":[\"board\",\"board\",\"board\",\"board\"],\"output_sources\":[\"board\",\"board\"],\"board\":{\"inputs\":[2,2,2,2],\"outputs\":[2,1]}");
+    contains("\"inputs\":[2,2,2,2],\"outputs\":[2,1],\"start_speed_relation_required\":false,\"start_speed_relation_valid\":false,\"input_sources\":[\"board\",\"board\",\"board\",\"board\"],\"output_sources\":[\"board\",\"board\"],\"board\":{\"inputs\":[2,2,2,2],\"outputs\":[2,1]}");
     contains("\"input_sources\":[\"default\",\"default\",\"default\",\"default\"],\"output_sources\":[\"default\",\"default\"],\"board\":null");
     // Kept members keep their session declaration and source; new ones take the board.
     command("@9 group wiring 2 x3 unknown\n"); contains("\"result\":\"done\"");

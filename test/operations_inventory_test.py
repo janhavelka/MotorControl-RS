@@ -40,8 +40,12 @@ class Coverage(unittest.TestCase):
 
     def test_qualification_routes_are_real_producing_routes(self):
         routes = {route["wire_command"]: route for route in INVENTORY["host_routes"]}
-        self.assertEqual(len(routes), 15)
-        self.assertEqual(operations.check(INVENTORY, LEDGER)["summary"]["host_routes"], 15)
+        self.assertEqual(len(routes), 17)
+        self.assertEqual(operations.check(INVENTORY, LEDGER)["summary"]["host_routes"], 17)
+        self.assertEqual(routes["group-start-speed-install"]["api"], "installGroupStartSpeedRelation")
+        self.assertEqual(routes["group-start-speed-inspect"]["api"], "inspectGroup")
+        self.rejected(lambda value: next(row for row in value["host_routes"] if row["wire_command"] ==
+                                         "group-start-speed-install").update(api="installPositionStartSpeedRelation"))
         # Wired bench 17: the stated communication and persistence facts.
         self.assertEqual(routes["communication-qualification-install"]["api"], "installCommunicationFacts")
         self.assertEqual(routes["persistence-qualification-install"]["api"], "installPersistenceFacts")

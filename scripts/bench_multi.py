@@ -34,8 +34,12 @@ import time
 
 from pathlib import Path
 
+import bench_group as group
+from bench_group import (_policy_stops, _refused_before_tx, checked_profile, pin_original, prepared_stops,
+                         require_closed_profile, restore_original)
 import bench_input_starts as starts
 import bench_motion as motion
+import bench_position as position
 import bench_probe as probe
 import bench_records as records
 import bench_stop_inputs as stops
@@ -288,22 +292,9 @@ def g2_verdict(g2: dict, origins: dict) -> tuple[str, str]:
     return ("PASS" if refused == ("refused", "invalid", 1, 0, 0) else "FAIL"), cause
 
 
-def _stop_terminal_problems(stop_terminal: dict) -> list:
-    problems = []
-    members = (stop_terminal or {}).get("members") or []
-    if not stop_terminal or stop_terminal.get("ok") is not True or len(members) != len(DRIVES):
-        problems.append("group stop %s" % ((stop_terminal or {}).get("state") or (stop_terminal or {}).get("result")))
-    for a in DRIVES:
-        outcomes = [(m.get("execution"), m.get("outcome"), m.get("completion"), m.get("uncertain") is False)
-                    for m in members if m.get("address") == a]
-        if outcomes != [("acknowledged", "observed", "observed", True)]:
-            problems.append("drive %d stop %s" % (a, outcomes))
-    return problems
-
-
 def stop_problems(stop_terminal: dict, states: dict, start: dict, end: dict) -> list:
     """Every member must have moved, reported an observed stop and settled."""
-    problems = _stop_terminal_problems(stop_terminal)
+    problems = group.stop_terminal_problems(stop_terminal)
     for a in DRIVES:
         if not _settled(states.get(a), a):
             problems.append("drive %d not settled" % a)
@@ -347,66 +338,6 @@ class Live(starts.Live):
             if scan["phase"] in (4, 5) or time.monotonic() > deadline:
                 return scan
             time.sleep(0.05)
-
-
-def _refused_before_tx(reply):
-    return (reply.get("ok") is False and reply.get("result") in probe.ADMISSION_FAILURES
-            and reply.get("execution") in (None, "not_transmitted") and not records._uncertain(reply))
-
-
-def _unsent_stops(reply):
-    """A group stop consists of unicast stops. Never repeat an unconfirmed one."""
-    if not isinstance(reply, dict):
-        return []
-    if _refused_before_tx(reply) and "members" not in reply:
-        return list(DRIVES)
-    members = reply.get("members") or []
-    if not members or len(members) != reply.get("count"):
-        return []
-    sent = {m["address"] for m in members if m.get("execution") != "not_transmitted"
-            or m.get("uncertain") is not False}
-    return [a for a in DRIVES if a not in sent]
-
-
-def _policy_stops(trial):
-    """The group's on-failure policy may have issued its own stop."""
-    return {m["address"] for m in (trial.get("terminal") or {}).get("members") or []
-            if m.get("stop_operation_id") and m.get("stop_execution") != "not_transmitted"}
-
-
-def prepared_stops(live):
-    """Attempt each prepared stop once, even if a second cleanup handler runs."""
-    if live.detail.get("cleanup_started"):
-        return
-    live.detail["cleanup_started"] = True
-    trial = live.detail.get("last_trial", {})
-    trial["prepared_stops_attempted"] = True
-    sent = _policy_stops(trial)
-    if trial.get("stop_attempted") and "address" not in trial:
-        addresses = _unsent_stops(trial.get("stop"))
-    elif trial.get("stop_attempted") or sent:
-        addresses = [a for a in DRIVES if a != trial.get("address") or trial.get("stop_refused")]
-    else:
-        try:
-            addresses = _unsent_stops(live.call("group-stop", host_args=("fast",)))
-        except Exception as error:  # noqa: BLE001 - any member may have received the stop.
-            live.detail.setdefault("prepared_stop_errors", []).append("group-stop: %s" % error)
-            return
-    for address in addresses:
-        if address in sent:
-            continue
-        try:
-            if address == trial.get("address") and trial.get("stop_refused"):
-                live.call("read-state", address=address)
-                live.call("stop", stop_policy="fast", address=address)
-                continue
-            reply = live.call("stop", stop_policy="fast", address=address)
-            # A pre-TX refusal on older images can need a binding read (WB20 b4).
-            if reply.get("result") == "unavailable" and _refused_before_tx(reply):
-                live.call("read-state", address=address)
-                live.call("stop", stop_policy="fast", address=address)
-        except Exception as error:  # noqa: BLE001 - recorded, not retried.
-            live.detail.setdefault("prepared_stop_errors", []).append("stop %d: %s" % (address, error))
 
 
 def session(folder, live, work, *, debug=None):
@@ -513,15 +444,13 @@ def stale_members(reply: dict) -> list:
 
 
 def group_state(live):
-    """One group read; a read that succeeded on the wire but left a member's
-    state not current (seen after a group stop, G3) is recorded and followed by
-    one more explicit read. Any other failure stops the case."""
+    """Keep the original stale or failed read and end the case without retry."""
     reply = live.call("group-read-state", timeout_s=max(live.timeout, 10))
     if not reply.get("ok") and stale_members(reply):
         live.detail.setdefault("stale_reads", []).append({"after": live.detail.get("last_label"), "members": stale_members(reply),
                                                           "reply": reply})
-        reply = live.call("group-read-state", timeout_s=max(live.timeout, 10))
     if not reply.get("ok"):
+        live.snapshots.pop("member_relations", None)
         raise probe.BenchError("group-read-state failed: %s" % [(m["address"], m.get("read_state"), m.get("state_known"))
                                                                 for m in reply.get("members", [])])
     return reply, {m["address"]: signed_position(m["raw_position"]) for m in reply["members"]}
@@ -534,15 +463,19 @@ def signed_position(raw: int) -> int:
     return raw - (1 << 32) if raw & 0x80000000 else raw
 
 
-def install_coordinates(live):
+def install_coordinates(live, *, preflight=False):
     """Member scale, then a caller-qualified reference at the read position and the origin there."""
-    live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
+    joined = live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
+    if preflight:
+        group.qualify(live, joined, preflight=True)
+        return {}
     group_state(live)
     for a in DRIVES:
         live.checked("group-axis", host_args=(str(a), "config", "set", "command", SCALE))
     origins = reference(live)
     for a in DRIVES:
         live.checked("group-axis", host_args=(str(a), "origin", str(origins[a])))
+    group.qualify(live, joined)
     return origins
 
 
@@ -560,6 +493,7 @@ def reference(live):
 
 
 def plan(live, intents, mode):
+    group.check(live)
     live.checked("group-plan-begin", host_args=("start", mode, "on-failure", "stop", "fast"))
     for a in DRIVES:
         kind, value = intents[a]
@@ -590,7 +524,7 @@ def submit(live, intents, mode, label, *, stop=None):
         trial["stop_attempted"] = True
         stop_handle = live.console.begin("group-stop", host_args=(stop,), timeout_s=max(live.timeout, 10))
         trial["stop"] = live.console.wait(stop_handle, release=True)
-        problems = _stop_terminal_problems(trial["stop"])
+        problems = group.stop_terminal_problems(trial["stop"])
         if problems:
             trial["stop_problems"] = problems
             end_on_uncertain_stop(live, problems, pending=handle)
@@ -764,104 +698,34 @@ def run_g4(live, origins):
     return trials
 
 
-def checked_profile(live, address, *, binding=None, serial=None):
-    """Read all six words on the selected, stationary drive without dropping the snapshot."""
-    wiring = live.checked("wiring")
-    if wiring["address"] != address or (binding is not None and wiring["generation"] != binding):
-        raise probe.BenchError("selected drive or binding changed before profile check")
-    live.checked("read-config", address=address)
-    state = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
-    flags = records._blocks(state)[0]
-    if state["address"] != address or flags.get("enabled") is not True or flags.get("released") is not False:
-        raise probe.BenchError("drive %d not confirmed enabled and idle" % address)
-    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    if (profile["address"] != address or (serial is not None and profile["serial_generation"] != serial)
-            or profile["restore_unsettled"] or profile["write_execution_unknown"] or profile["execution_unknown"]):
-        raise probe.BenchError("drive %d profile changed address, serial generation or is uncertain" % address)
-    return profile, wiring["generation"]
-
-
-def require_closed_profile(live):
-    inspected = live.checked("motion-profile", host_args=("inspect",))
-    if inspected["saved"] or inspected["pending"] or inspected["restore_unsettled"]:
-        raise probe.BenchError("a prior profile session is still open")
-
-
-def pin_original(live, address):
-    """Check the restoration route and the actual profile before any move on this member."""
-    plan = live.run.scenario["restoration_plan"]
-    steps = [s for s in plan["steps"] if s["drive"] == address and records.stage_step(s)]
-    expected = live.baseline["drives"][str(address)]["reads"]["motion-profile"]["raw"]
-    if (not plan["admissible"] or len(steps) != 1 or len(expected) != 6
-            or list(map(int, steps[0]["write"]["kwargs"]["host_args"])) != [*expected[1:], 0, address]):
-        raise probe.BenchError("drive %d has no exact baseline restore plan" % address)
-    require_closed_profile(live)
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    p, binding = checked_profile(live, address)
-    if p["original"] != expected or p["current"] != expected:
-        raise probe.BenchError("drive %d original profile differs from baseline" % address)
-    pin = {"address": address, "binding": binding, "serial": p["serial_generation"],
-           "words": list(p["current"]), "read_us": p["closure_earliest_us"], "verified": False}
-    live.detail.setdefault("profiles", {})[address] = pin
-    live.checked("motion-profile", host_args=("forget",))
-    return pin
-
-
-def restore_original(live, address, *, selected=False):
-    """One same-drive baseline stage, if needed, then a separate six-word verification."""
-    pin = live.detail["profiles"][address]
-    if pin.get("attempted"):
-        raise probe.BenchError("profile cleanup already attempted on drive %d" % address)
-    pin["attempted"] = True
-    if not selected:
-        require_closed_profile(live)
-        records.use_drive(live.console, address, timeout_s=live.timeout)
-    p, binding = checked_profile(live, address, binding=pin["binding"] if selected else None, serial=pin["serial"])
-    before = pin["before_restore"] = p["current"]
-    expected = pin["words"]
-    if before[0] != expected[0] or p["original"] != before or (selected and before != pin["selected"]):
-        raise probe.BenchError("drive %d profile changed before baseline restoration" % address)
-    step, = [s for s in live.run.scenario["restoration_plan"]["steps"]
-             if s["drive"] == address and records.stage_step(s)]
-    if before != expected:
-        def check(prerequisites):
-            profile = prerequisites["profile"]
-            wiring = live.checked("wiring")
-            if (wiring["address"] != address or wiring["generation"] != binding or profile["address"] != address
-                    or profile["serial_generation"] != pin["serial"] or profile["current"] != before
-                    or profile["original"] != before or profile["restore_unsettled"] or profile["write_execution_unknown"]):
-                raise probe.BenchError("drive %d snapshot changed before baseline write" % address)
-
-        result = records.apply_write(live.console, step, timeout_s=live.timeout, check=check)
-        reply = result["reply"]
-        pin["stage"] = result["result"]
-        if (result["uncertain"] or not result["written"] or reply.get("address") != address
-                or reply.get("serial_generation") != pin["serial"] or reply.get("target_generation") != binding
-                or reply.get("before") != before or reply.get("readback") != expected[1:]):
-            raise probe.BenchError("drive %d stage unconfirmed, no replay or reselection" % address)
-        p, _ = checked_profile(live, address, binding=binding, serial=pin["serial"])
-    pin["readback"] = p["current"]
-    if p["current"] != expected:
-        raise probe.BenchError("drive %d original profile not restored" % address)
-    pin["verified"] = True
-    live.run.field(step, ending=step["baseline"], restored=True, restoration=pin)
-    live.checked("motion-profile", host_args=("forget",))
-    return pin
-
-
-def selected_ready(live, address):
+def selected_ready(live, address, *, moving=False):
     """Keep R1's post-group snapshot distinct from the original profile."""
     pin = live.detail["profiles"][address]
-    p, _ = checked_profile(live, address, binding=pin["binding"], serial=pin["serial"])
+    relation = group.evidence(live, address) if moving else None
+    if relation:
+        proof = pin.setdefault("selected_relation", {"evidence": relation, "checks": []})
+        live.snapshots["position_relation"] = proof
+        expected = dict(binding_generation=pin["binding"], serial_generation=pin["serial"])
+        p = position.qualify(live, address, proof, expected_binding=expected)
+    else:
+        p, _ = checked_profile(live, address, binding=pin["binding"], serial=pin["serial"])
+        if moving and p.get("start_speed_relation_required") is not False:
+            position._refuse(address, "independent selected evidence required")
     if (p["current"][0] != pin["words"][0] or
             p["original"] != pin.setdefault("selected", list(p["current"]))):
         raise probe.BenchError("drive %d selected profile snapshot changed" % address)
 
 
 def selected_move(live, address, steps, *, stop_after=None):
-    selected_ready(live, address)
-    live.checked("io", driver_args=("read",), address=address)
-    start = stops.position(live.read_state(address))
+    selected_ready(live, address, moving=True)
+    io = live.checked("io", driver_args=("read",), address=address)
+    if "selected_relation" in live.detail.get("profiles", {}).get(address, {}):
+        config = live.checked("read-config", address=address)
+        state = live.checked("read-state", address=address)
+        position.check_pre_start(live, address, io, config, state)
+        start = stops.position(stops.sample(state))
+    else:
+        start = stops.position(live.read_state(address))
     out = live.detail["last_trial"] = {"address": address, "steps": steps, "start": start}
     handle = live.console.begin("move-relative", move_args=(str(steps), "steps", "native", str(RPM), "configured"),
                                 address=address, timeout_s=max(live.timeout, steps / (RPM * 1000 / 60) + 10))
@@ -886,9 +750,11 @@ def selected_move(live, address, steps, *, stop_after=None):
 
 def r1_group_move(live, address):
     """One-member group move of R1_GROUP on ``address``, then group clear."""
-    live.checked("group-set", host_args=(str(address),), timeout_s=max(live.timeout, 10))
+    joined = live.checked("group-set", host_args=(str(address),), timeout_s=max(live.timeout, 10))
     try:
+        group.qualify(live, joined, (address,))
         _, before = group_state(live)
+        group.check(live, (address,))
         out = live.detail["last_trial"] = {"address": address}
         handle = live.console.begin("group-move", host_args=("relative", str(R1_GROUP), "steps", "native", str(RPM),
                                                              "configured", "start", "staged", "on-failure", "stop", "fast"),
@@ -941,8 +807,7 @@ def _r1_stop_ok(stop):
 
 
 def run_r1(live, rows):
-    """Per drive: reads; the one-member group move first (a profile restore can
-    revoke the drive's start-speed relation for group moves until a restart);
+    """Per drive: reads; the independently qualified one-member group move;
     the selected moves on one snapshot; that snapshot restored, read back and
     compared on the same drive before the next drive is selected. Rows go to
     the caller's list as they start, so an error keeps the evidence."""
@@ -1009,9 +874,15 @@ def group_verdict(live, case, level, verdict, reason):
 
 def case_motion(live):
     selected = selected_cases(live.args)
-    live.detail["motion"] = True
-    origins = install_coordinates(live)
+    live.detail["motion"] = False
+    try:
+        origins = install_coordinates(live, preflight="R1" in selected)
+    except BaseException:
+        if live.console.synchronized:
+            live.checked("group-clear")
+        raise
     live.detail["origins"] = origins
+    live.detail["motion"] = True
     if "G1" in selected:
         g1 = run_g1(live, origins)
         verdict, reason, live.detail["G1_timing"] = g1_verdict(g1, live.args.tolerance)
@@ -1047,7 +918,7 @@ def motion_session(live):
         # A partial plan may have changed a profile. No generic stage or
         # second restore can reconcile a lost write or an interrupted run.
         trial = live.detail.get("last_trial", {})
-        if live.console.synchronized and not trial.get("prepared_stops_attempted"):
+        if live.console.synchronized and live.detail.get("motion", True) and not trial.get("prepared_stops_attempted"):
             trial["prepared_stops_attempted"] = True
             prepared_stops(live)
             for address in DRIVES:
@@ -1059,21 +930,9 @@ def motion_session(live):
 def finish_profiles(live, *, restored=False):
     """A single final cleanup. Leave selection unchanged if a stop or inverse fails."""
     live.run.hold_selection = True
-    if live.detail.get("cleanup_started") or _policy_stops(live.detail.get("last_trial", {})):
+    if _policy_stops(live.detail.get("last_trial", {})):
         raise probe.BenchError("prior stop on an aborted plan, no replay or restoration writes")
-    live.detail["cleanup_started"] = True
-    stops_by_drive = live.detail["cleanup_stops"] = {}
-    for address in DRIVES:
-        try:
-            reply = live.call("stop", stop_policy="fast", address=address)
-            stops_by_drive[address] = probe.stop_observed(reply)
-        except Exception as error:  # noqa: BLE001 - attempt the other members only while synchronized.
-            if not live.console.synchronized:
-                raise
-            live.detail.setdefault("prepared_stop_errors", []).append("stop %d: %s" % (address, error))
-            stops_by_drive[address] = False
-    if not all(stops_by_drive.values()):
-        raise probe.BenchError("cleanup stop unconfirmed, no replay or restoration writes")
+    group.cleanup_stops(live)
     for address in DRIVES:
         probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True)
     if not restored:
@@ -1120,7 +979,9 @@ def scenario_record(args, image, commit, baseline):
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": CASES[c]["levels"]}
              for c in selected_cases(args)]
     entries = write_list(args.group)
-    plan_ = records.restoration_plan(baseline, entries, args.image_level, starts.facts())
+    facts = starts.facts()
+    group.plan_relations(args, baseline, facts)
+    plan_ = records.restoration_plan(baseline, entries, args.image_level, facts)
     group_steps = ("per plan: group read state, group show, group reference per member, group plan begin start MODE "
                    "on-failure stop fast, group plan add N absolute V steps motor 60 configured (or relative V steps "
                    "native), group plan submit, [group stop normal|fast 1.5 s in], check settling, group read state")
@@ -1134,7 +995,10 @@ def scenario_record(args, image, commit, baseline):
                "(refused); recover; discover restore; discover inspect; discover finish; probe 1" % " ".join(PAST_SILENT)],
         "D3": ["stats; discover %s; discover inspect until INTERLOCK; discover restore (refused); recover; discover "
                "restore; discover inspect; discover finish; probe 1" % " ".join(SCAN)],
-        "MOTION": ["before G1-G4 pin six baseline profile words per member; group set 1 2 4; "
+        "MOTION": ["inspect every member after group set and axis changes, install supplied minima on this declaration "
+                   "and recheck before every plan. R1 checks all drives before motion, then binds each single member "
+                   "and the selected axis separately.",
+                   "before G1-G4 pin six baseline profile words per member; group set 1 2 4; "
                    "group read state; group axis N config set command 1000; group read state; group "
                    "show; group reference N ... command-coordinate-qualified; group axis N origin POSITION",
                    r1_steps if "R1" in selected_cases(args) else group_steps,
@@ -1157,13 +1021,15 @@ def scenario_record(args, image, commit, baseline):
                 cleanup=["prepared stops", "on failure hold selection and pins for reconciliation, no replay",
                          "verify every restored profile before reselection", "group clear", "bench outputs off",
                          "ending reads", "close COM13"],
-                max_age_ms=records.MAX_AGE_MS, facts=starts.facts(), image_level=args.image_level)
+                max_age_ms=records.MAX_AGE_MS, facts=facts, image_level=args.image_level)
 
 
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", default="COM13")
     parser.add_argument("--group", choices=tuple(GROUPS), required=True)
+    parser.add_argument("--group-relations", type=group.relations, metavar="PATH",
+                        help="MOTION: JSON list of independent per-drive start-speed records")
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--firmware", type=Path, required=True, help="running image (SHA-256 recorded)")
     parser.add_argument("--commit", required=True)
@@ -1175,6 +1041,8 @@ def arguments(argv=None):
     parser.add_argument("--tolerance", type=int, default=2,
                         help="endpoint tolerance in increments (drive 4's recorded feedback offset is 1-2)")
     args = parser.parse_args(argv)
+    if args.group_relations and args.group != "MOTION":
+        parser.error("--group-relations requires MOTION")
     if args.port != records.FIXTURE["board"]["port"]:
         parser.error("the wired bench is on %s" % records.FIXTURE["board"]["port"])
     if not 2 <= args.g1_runs <= G1_RUNS or args.g1_runs % 2:

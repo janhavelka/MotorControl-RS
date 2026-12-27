@@ -289,7 +289,7 @@ class L4CleanupTests(unittest.TestCase):
                 raise
 
         for lost in (False, True):
-            live = mock.Mock(detail={}, timeout=1.0)
+            live = mock.Mock(detail={}, snapshots={}, timeout=1.0, stop_unconfirmed=False)
             live.console.synchronized = True
             log = []
 
@@ -299,7 +299,7 @@ class L4CleanupTests(unittest.TestCase):
                     raise link.probe.BenchError("lost")
                 return dict(ok=True, outcome="observed", execution="acknowledged")
 
-            live.call.side_effect = call
+            live.console.command.side_effect = call
             with self.subTest(lost=lost), mock.patch.object(link, "session", session), \
                     mock.patch.object(link, "baseline_before"), mock.patch.object(link.velocity, "headroom"), \
                     mock.patch.object(link.multi, "require_closed_profile"), mock.patch.object(link, "_finish") as finish, \
@@ -314,6 +314,8 @@ class L4CleanupTests(unittest.TestCase):
                     link.case_l4(None, live)
                 expected = [("pin", a) for a in link.DRIVES] + [("group",)] + [("stop", a) for a in link.DRIVES]
                 self.assertEqual(log, expected + ([] if lost else [("restore", a) for a in link.DRIVES]))
+                self.assertEqual(live.detail["cleanup_stops"], {1: True, 2: not lost, 4: True})
+                self.assertEqual(live.snapshots["cleanup_stops"][2] is None, lost)
                 self.assertEqual(finish.called, not lost)
                 self.assertEqual(live.run.hold_selection, lost)
 

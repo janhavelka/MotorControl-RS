@@ -9,13 +9,6 @@
 // to back, so the measured spread is the start frames. A SEQUENTIAL group move
 // runs each member's ordinary move (write or verify, then start) in turn.
 
-const PositionStartSpeedRelation NO_START_SPEED_RELATION = PositionStartSpeedRelation();
-MotionFacts memberFacts(const App& a, const App::GroupMember& m, const MotorControlRS::AxisReference* reference = nullptr) {
-    // Members keep no start-speed relation. Once it is revoked, the shared
-    // rule refuses the member (startSpeedRelationRequired).
-    return MotionFacts(m.axis, m.configuration, m.profile, m.state, m.startSpeedRelationRequired,
-        NO_START_SPEED_RELATION, a.bindingGeneration, a.serial.generation, a.observationAgeUs(), reference, m.ioQualifications);
-}
 bool knownTarget(const App& a, uint8_t address) {
     return (a.knownTargets[address / 8] & (1U << (address % 8))) != 0;
 }
@@ -315,6 +308,73 @@ bool memberWitnessValid(const App& a, const App::GroupMember& m, const uint16_t*
         m.axis.target.generation == a.bindingGeneration && m.storedSerial == a.serial.generation &&
         std::memcmp(m.storedWords, words, sizeof(m.storedWords)) == 0;
 }
+// Every setup and trigger depends on the oldest required observation of every
+// member. Keep observation polls after a start on the ordinary move timeout.
+uint64_t memberWriteDeadline(const MotionFacts& facts, bool feedback, ESS::MovePrerequisites& p) {
+    const auto& motion = facts.block(ESS::StateBlock::MOTION);
+    p.rawAlarm = motion.value.rawAlarm; p.rawMotion = motion.value.rawMotion;
+    p.observedUs = std::min(motion.observedEarliestUs, facts.profile.view.closureEarliestUs);
+    if (feedback) p.observedUs = std::min(p.observedUs, facts.block(ESS::StateBlock::FEEDBACK).observedEarliestUs);
+    if (facts.startSpeedRelationRequired) p.observedUs = std::min(p.observedUs, facts.startSpeedRelation.qualifiedUs);
+    capMoveIoAge(facts, p);
+    p.wordOrderKnown = facts.configuration.wordOrderKnown;
+    p.wordOrder = facts.configuration.wordOrder;
+    p.subdivision = facts.configuration.raw.subdivision;
+    return std::min(p.inputEvidenceDeadlineUs, MotorControlRS::evidenceAgeDeadline(p.observedUs, p.maximumAgeUs));
+}
+const char* memberNotCurrentReason(const App&, const App::GroupMember&);
+// Recheck the live binding and witnesses without preparing a new move. A
+// member's own setup or start consumes its stopped state, never its age limit.
+const char* memberDispatchProblem(const App& a, const App::GroupMember& m, const ESS::MoveContext& move,
+                                  uint64_t now, bool feedback, bool consumed) {
+    if (!memberCurrent(a, m)) return memberNotCurrentReason(a, m);
+    if (!Probe::sameTarget(m.axis.target, move.target) ||
+        m.axis.generation != move.prerequisites.configurationGeneration) return "member_binding";
+    const auto facts = memberFacts(a, m);
+    if (const char* problem = positionProfileProblem(facts, now)) return problem;
+    uint16_t minimum = 0;
+    if (const char* problem = positionSpeedProblem(facts, now, move.request.speedRpm, minimum)) return problem;
+    if (minimum != move.prerequisites.startSpeed) return "start_speed_relation";
+    const auto current = [&](ESS::StateBlock kind) {
+        const auto& block = facts.block(kind);
+        return (consumed || Probe::current(block, m.axis.target)) &&
+            MotorControlRS::evidenceAgeValid(block.observedEarliestUs, now, facts.maximumAgeUs);
+    };
+    if (!current(ESS::StateBlock::MOTION) || (feedback && !current(ESS::StateBlock::FEEDBACK))) return "state_stale";
+    if (!current(ESS::StateBlock::IO)) return "input_state_stale";
+    if (!moveInputPolicy(facts, now)) return "input_policy";
+    if (move.reference.nativeKnown && (!MotorControlRS::evidenceAgeValid(move.reference.observedUs, now, move.reference.maximumAgeUs) ||
+        (!consumed && !m.coordinate.reference.nativeKnown))) return "member_reference_stale";
+    return nullptr;
+}
+// A queued setup/start on one address must not outrun revocation on another.
+// Settle an accepted frame before classifying it or applying the stop policy.
+void cancelInvalidGroupStarts(App& a, uint64_t now) {
+    auto& op = a.group.move;
+    auto& r = op.result;
+    if (!r.pending || r.aborted || op.startsDone) return;
+    const bool staged = r.move.start == Probe::GroupStartMode::STAGED;
+    for (uint8_t i = 0; i < r.count; ++i) {
+        const auto& member = r.members[i];
+        const auto& record = a.records[GROUP_MOVE_FIRST + i];
+        const auto& m = a.group.members[i];
+        const char* reason = nullptr;
+        if (record.interruptedByStop || record.cancelContinuation || record.move.stopInputObserved ||
+            (record.groupWaiting && terminal(a, record))) reason = "interrupted";
+        else if (r.declaration != a.group.declaration || op.serialGeneration != a.serial.generation ||
+                 record.operationId != member.operationId || m.address != member.address) reason = "member_binding";
+        else {
+            reason = memberDispatchProblem(a, m, record.move, now, !record.move.request.position.relative,
+                                           record.effectsInvalidated);
+            if (!reason && staged && (op.phase || i < op.next) && !memberWitnessValid(a, m, record.move.words))
+                reason = "staged_words";
+        }
+        if (!reason) continue;
+        r.aborted = true; r.failedAddress = member.address; r.failedCheck = reason;
+        endGroupStarts(a, op, now);
+        return;
+    }
+}
 // Members' observation polls, oldest eligible first, so a shallow shared queue only
 // delays a poll by a few transactions. Queue pressure ends this service turn.
 void admitMemberPolls(App& a, uint64_t now) {
@@ -472,22 +532,15 @@ void serviceGroupMove(App& a, uint64_t now) {
     const bool staged = r.move.start == Probe::GroupStartMode::STAGED;
     for (uint8_t i = 0; i < r.count; ++i)
         if (auto* m = groupMember(a, r.members[i].address)) servicePositionStage(a, m->stage, now);
-    // A stop, cancellation or recovery of any member before every start resolved
-    // ends the sequence at once: no later stage or start is sent. So does a
-    // started member's report of its stop/release input active (wired bench 07):
-    // the inputs are shared, so a later start would meet the same input.
-    for (uint8_t i = 0; !r.aborted && !op.startsDone && i < r.count; ++i) {
-        const auto* record = findRecord(a, r.members[i].operationId);
-        if (record && (record->interruptedByStop || record->cancelContinuation || (record->groupWaiting && terminal(a, *record)) ||
-                       (record->kind == App::OperationKind::MOVE && record->move.stopInputObserved))) {
-            r.aborted = true; r.failedAddress = r.members[i].address;
-        }
-    }
+    if (!a.owner.active() && !a.owner.pending()) cancelInvalidGroupStarts(a, now);
     if (!r.aborted && !op.startsDone) {
         if (staged && op.phase == 0) stageGroupMembers(a, op, now);
         if (!r.aborted && (!staged || op.phase == 1)) startGroupMembers(a, op, now);
     }
-    if (r.aborted && !op.startsEnded) endGroupStarts(a, op, now);
+    if (r.aborted && !op.startsEnded) {
+        r.failedCheck = staged && !op.phase ? "stage_failed" : "start_failed";
+        endGroupStarts(a, op, now);
+    }
     if (r.aborted && !op.policyApplied && groupStartsResolved(a, op)) applyGroupFailurePolicy(a, op);
     // Staged starts hold every member's poll until the last start resolved.
     if (!staged || op.startsDone || op.policyApplied) admitMemberPolls(a, now);
@@ -557,6 +610,7 @@ Probe::Action groupAdmissionReady(const App& a) {
 Probe::Action startGroupSet(App& a, uint32_t commandId, const Probe::GroupCommand& command, Probe::GroupReply& reply) {
     using MotorControlRS::InputWiring;
     if (!command.count || command.count > Probe::GROUP_CAPACITY) return Probe::Action::INVALID;
+    if (a.group.declaration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
     for (std::size_t i = 0; i < command.count; ++i) {
         if (!ESS::isValidAddress(command.addresses[i])) { reply.address = command.addresses[i]; return Probe::Action::INVALID; }
         for (std::size_t j = 0; j < i; ++j)
@@ -712,7 +766,10 @@ Probe::Action startGroupMove(App& a, uint32_t commandId, const Probe::GroupMoveR
     for (uint8_t i = 0; i < count; ++i) {
         const auto& m = a.group.members[i];
         reply.address = m.address;
-        if (!memberCurrent(a, m)) { noteGroupRefusal(a, memberNotCurrentReason(a, m)); return Probe::Action::UNAVAILABLE; }
+        if (!memberCurrent(a, m)) {
+            noteGroupRefusal(a, memberNotCurrentReason(a, m)); a.settingsRefusal.address = m.address;
+            return Probe::Action::UNAVAILABLE;
+        }
         if (axisReserved(a, m.address)) return Probe::Action::AXIS_CONFLICT;
         if (enableSettling(a, m.address, now)) return Probe::Action::BUSY; // HW-15: the drive ignores an early start.
     }
@@ -724,6 +781,30 @@ Probe::Action startGroupMove(App& a, uint32_t commandId, const Probe::GroupMoveR
     options.maxPolls = ESS::ACTION_MAX_POLLS;
     options.pollIntervalUs = ACTION_POLL_US;
     options.runningPollIntervalUs = RUNNING_POLL_US;
+    // Collect the prerequisites in the free records before preparing any
+    // context. A later member can shorten the first member's write budget.
+    uint64_t writeDeadline = UINT64_MAX;
+    for (uint8_t i = 0; i < count; ++i) {
+        const auto& m = a.group.members[i];
+        const auto& request = *groupIntent(supplied, individual, m.address);
+        const auto reference = memberReference(a, m, now);
+        const MotionFacts facts = memberFacts(a, m, &reference);
+        auto& p = a.records[GROUP_MOVE_FIRST + i].move.prerequisites;
+        const char* reason = m.coordinate.reference.nativeKnown && !reference.nativeKnown ?
+            "member_reference_stale" : moveReadinessReason(facts, request, now, &p);
+        if (reason) {
+            for (uint8_t j = 0; j <= i; ++j) clearRecord(a.records[GROUP_MOVE_FIRST + j]);
+            reply.address = m.address;
+            noteStopInputRefusal(a, stopInputs(facts, now));
+            if (!a.settingsRefusal.reason) noteLimitInputRefusal(a, limitInputs(facts, now));
+            if (!a.settingsRefusal.reason && facts.configuration.raw.softLimitEnable != 0)
+                noteSoftLimitRefusal(a, "soft_limit_state_unknown");
+            noteGroupRefusal(a, reason);
+            a.settingsRefusal.address = m.address;
+            return Probe::Action::UNAVAILABLE;
+        }
+        writeDeadline = std::min(writeDeadline, memberWriteDeadline(facts, !request.position.relative, p));
+    }
     for (uint8_t i = 0; i < count; ++i) {
         const auto& m = a.group.members[i];
         auto& record = a.records[GROUP_MOVE_FIRST + i];
@@ -731,40 +812,15 @@ Probe::Action startGroupMove(App& a, uint32_t commandId, const Probe::GroupMoveR
         request.position.configurationGeneration = m.axis.generation;
         if (staged) request.setup = MoveSetup::USE_STORED; // Its own stage writes the words; the move only starts.
         const auto reference = memberReference(a, m, now);
-        const MotionFacts facts = memberFacts(a, m, &reference);
-        ESS::MovePrerequisites prerequisites;
-        const bool staleReference = m.coordinate.reference.nativeKnown && !reference.nativeKnown;
-        const bool readiness = !staleReference && moveRequirements(facts, request, now, prerequisites);
-        Status checked(Err::INVALID_CONFIG, 0, "member move readiness unavailable");
-        if (readiness) {
-            const auto& motion = facts.block(ESS::StateBlock::MOTION);
-            if (!Probe::fresh(motion, m.axis.target, now, prerequisites.maximumAgeUs)) prerequisites.readinessQualified = false;
-            else {
-                prerequisites.rawAlarm = motion.value.rawAlarm; prerequisites.rawMotion = motion.value.rawMotion;
-                prerequisites.observedUs = motion.observedEarliestUs;
-            }
-            capMoveIoAge(facts, prerequisites);
-            prerequisites.wordOrderKnown = m.configuration.wordOrderKnown;
-            prerequisites.wordOrder = m.configuration.wordOrder;
-            prerequisites.subdivision = m.configuration.raw.subdivision;
-            const auto prepare = request.position.relative ? ESS::prepareMoveRelative : ESS::prepareMoveAbsolute;
-            checked = prepare(record.move, m.axis, reference.nativeKnown ? &reference : nullptr, a.nextOperationId + 1 + i,
-                request, prerequisites, now, deadline, options);
-        }
+        auto prerequisites = record.move.prerequisites;
+        prerequisites.inputEvidenceDeadlineUs = writeDeadline;
+        const auto prepare = request.position.relative ? ESS::prepareMoveRelative : ESS::prepareMoveAbsolute;
+        const auto checked = prepare(record.move, m.axis, reference.nativeKnown ? &reference : nullptr, a.nextOperationId + 1 + i,
+            request, prerequisites, now, deadline, options);
         if (!checked) {
-            for (uint8_t j = 0; j <= i; ++j) clearRecord(a.records[GROUP_MOVE_FIRST + j]);
+            for (uint8_t j = 0; j < count; ++j) clearRecord(a.records[GROUP_MOVE_FIRST + j]);
             reply.address = m.address;
-            // A member's active stop/release input (wired bench 07) is named; no member is written.
-            if (!readiness) {
-                noteStopInputRefusal(a, stopInputs(facts, now));
-                // Wired bench 11: an active limit input, or a member whose 0x0018 is not known 0.
-                if (!a.settingsRefusal.reason) noteLimitInputRefusal(a, limitInputs(facts, now));
-                if (!a.settingsRefusal.reason && facts.configuration.raw.softLimitEnable != 0)
-                    noteSoftLimitRefusal(a, "soft_limit_state_unknown");
-                noteGroupRefusal(a, staleReference ? "member_reference_stale" : moveReadinessReason(facts, request, now));
-            }
-            return !readiness ? Probe::Action::UNAVAILABLE :
-                checked.code == Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
+            return checked.code == Err::UNSUPPORTED ? Probe::Action::UNSUPPORTED : Probe::Action::INVALID;
         }
     }
     beginGroupOperation(a, op, Probe::GroupOperationKind::MOVE, commandId, now);
@@ -878,7 +934,8 @@ static_assert(Probe::GROUP_STOP_OPERATIONS == 2, "deliverGroups lists both group
 Probe::Action clearGroupMembers(App& a) {
     if (groupBusy(a)) return Probe::Action::BUSY;
     for (auto& member : a.group.members) { member.~GroupMember(); new (&member) App::GroupMember(); }
-    a.group.count = 0; a.group.declared = false; ++a.group.declaration;
+    a.group.count = 0; a.group.declared = false;
+    if (a.group.declaration != UINT32_MAX) ++a.group.declaration;
     return Probe::Action::OK;
 }
 // Same declaration as `wiring`, for one member. It changes no drive assignment.
@@ -941,6 +998,7 @@ const Probe::GroupView& buildGroupView(App& a) {
     v.~GroupView(); new (&v) Probe::GroupView();
     const uint64_t now = nowUs();
     v.count = a.group.count; v.declaration = a.group.declaration; v.bindingGeneration = a.bindingGeneration;
+    v.serialGeneration = a.serial.generation; v.maximumAgeUs = a.observationAgeUs();
     v.nowUs = now; v.sequencing = groupSequencing(a);
     v.setOperationId = a.group.set.result.operationId; v.readOperationId = a.group.read.result.operationId;
     v.moveOperationId = a.group.move.result.operationId;
@@ -953,8 +1011,13 @@ const Probe::GroupView& buildGroupView(App& a) {
         out.current = memberCurrent(a, m);
         out.identityKnown = m.identity.operationId && Probe::sameTarget(m.identity.target, m.axis.target);
         out.rawModel = m.identity.rawModel; out.rawVersion = m.identity.rawVersion; out.rawActiveNode = m.identity.rawActiveNode;
+        out.rawDip = m.identity.rawDip;
         out.configKnown = m.configuration.operationId && Probe::sameTarget(m.configuration.target, m.axis.target);
-        out.profileKnown = motionProfileBound(memberFacts(a, m)) && m.profile.view.ok;
+        out.rawConfig = m.configuration.raw;
+        const auto facts = memberFacts(a, m);
+        out.profileKnown = motionProfileBound(facts) && m.profile.view.ok;
+        out.profileObservedUs = m.profile.view.closureEarliestUs;
+        out.profileFresh = !positionProfileProblem(facts, now);
         std::memcpy(out.profile, m.profile.view.current, sizeof(out.profile));
         std::memcpy(out.inputs, m.inputWiring, sizeof(out.inputs));
         std::memcpy(out.outputs, m.outputWiring, sizeof(out.outputs));
@@ -974,6 +1037,10 @@ const Probe::GroupView& buildGroupView(App& a) {
         out.settleUntilUs = a.enableWaits[m.address].untilUs; out.settling = enableSettling(a, m.address, now);
         out.reserved = axisReserved(a, m.address);
         out.startSpeedRelationRequired = m.startSpeedRelationRequired;
+        out.startSpeedRelationValid = out.current && m.startSpeedRelationRequired &&
+            !startSpeedRelationProblem(facts, facts.startSpeedRelation, now);
+        out.relationQualifiedUs = m.startSpeedRelation.relation.qualifiedUs;
+        out.minimumPositionSpeedRpm = m.startSpeedRelation.relation.minimumPositionSpeedRpm;
         out.axis = m.axis; out.reference = m.coordinate.reference;
         out.referenceCurrent = memberReference(a, m, now).nativeKnown;
         out.configurationOperationId = m.configuration.operationId;
@@ -981,6 +1048,41 @@ const Probe::GroupView& buildGroupView(App& a) {
         out.feedbackOperationId = feedback.valid ? feedback.value.operationId : 0;
     }
     return v;
+}
+// A synchronous owner operation. Inspection remains available after expiry
+// so the caller can identify which member or binding needs fresh evidence.
+Probe::Action memberStartSpeed(App& a, const Probe::GroupCommand& command, Probe::GroupReply& reply) {
+    using Probe::Action;
+    const auto refuse = [&](Action action, const char* reason) {
+        reply.address = command.address; reply.reason = reason; return action;
+    };
+    const bool install = command.kind == Probe::GroupCommandKind::START_SPEED_RELATION;
+    if (!ESS::isValidAddress(command.address)) return refuse(Action::INVALID, "invalid_member");
+    if (install && (groupBusy(a) || axisReserved(a, 0, false))) return refuse(Action::BUSY, "busy");
+    if (!a.group.declared) return refuse(Action::UNAVAILABLE, "group_not_declared");
+    auto* m = groupMember(a, command.address);
+    if (!m) return refuse(Action::UNAVAILABLE, "not_a_member");
+    if (!install) return Action::OK;
+    if (axisReserved(a, m->address)) return refuse(Action::AXIS_CONFLICT, "axis_conflict");
+    if (!platformReady || a.serial.blocked || !a.serial.activeKnown || a.owner.needsRecovery() || uart.needsRecovery())
+        return refuse(Action::RECOVERY_REQUIRED, "recovery_required");
+    auto supplied = command.startSpeed;
+    if (!supplied.declaration || supplied.declaration != a.group.declaration)
+        return refuse(Action::UNAVAILABLE, "declaration_changed");
+    if (!supplied.serialGeneration || supplied.serialGeneration != a.serial.generation ||
+        m->axis.target.generation != a.bindingGeneration || !knownTarget(a, m->address))
+        return refuse(Action::UNAVAILABLE, "binding_changed");
+    if (!m->identity.operationId || !Probe::sameTarget(m->identity.target, m->axis.target) ||
+        !expectedIdentity(m->identity, m->address)) return refuse(Action::UNAVAILABLE, "identity_unbound");
+    if (!m->configuration.operationId || !Probe::sameTarget(m->configuration.target, m->axis.target))
+        return refuse(Action::UNAVAILABLE, "configuration_stale");
+    const uint64_t now = nowUs();
+    if (command.qualifyNow) supplied.relation.qualifiedUs = now;
+    if (const char* reason = startSpeedRelationProblem(memberFacts(a, *m), supplied.relation, now))
+        return refuse(!std::strcmp(reason, "invalid_relation") ? Action::INVALID : Action::UNAVAILABLE, reason);
+    m->startSpeedRelation = supplied;
+    m->startSpeedRelationRequired = true;
+    return Action::OK;
 }
 // The one application entry for group work; console routes and the public API
 // both call it.
@@ -1010,6 +1112,10 @@ Probe::Action groupCommand(void* context, uint32_t commandId, const Probe::Group
         result = installMemberReference(a, command.reference); reply.view = &buildGroupView(a); return result;
     case Probe::GroupCommandKind::REFERENCE_REVOKE:
         result = revokeMemberReference(a, command.address); reply.view = &buildGroupView(a); return result;
+    case Probe::GroupCommandKind::START_SPEED_RELATION: case Probe::GroupCommandKind::START_SPEED_INSPECT:
+        result = memberStartSpeed(a, command, reply);
+        if (result == Probe::Action::OK) reply.view = &buildGroupView(a);
+        return result;
     case Probe::GroupCommandKind::PLAN_BEGIN:
         result = beginGroupPlanState(a, command.move); reply.view = &buildGroupView(a); return result;
     case Probe::GroupCommandKind::PLAN_ADD:

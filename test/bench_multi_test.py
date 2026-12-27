@@ -282,6 +282,8 @@ class ProfileConsole:
             if action == "read" and fault == "bad restore" and ("restore", a) in self.log:
                 current[-1] += 1
             return dict(ok=True, session_ok=True, pending=False, address=a, closure_earliest_us=12345,
+                        saved=True, id=len(self.log), configuration_generation=5, closure_qualified=True,
+                        binding_generation=self.binding,
                         serial_generation=1, write_serial_generation=2 if fault == "serial" else 1,
                         write_binding_generation=self.binding + int(fault == "binding"), restored=action == "restore",
                         original=list(self.saved), current=current, restore_unsettled=False,
@@ -318,6 +320,170 @@ class ProfileConsole:
                 mock.patch.object(multi.probe, "observe_stopped", self.stable), \
                 mock.patch.object(multi.probe, "install_input_facts", return_value=[]):
             multi.motion_session(self.live)
+
+
+class DeclarationConsole(ProfileConsole):
+    """Three identical synthetic profiles. Only drive 4 starts revoked."""
+    def __init__(self):
+        super().__init__("G1")
+        self.declaration = 0
+        self.members = []
+        self.installs, self.faults, self.views = [], {}, {}
+        self.required = {4}
+        self.functions = [1, 2, 3, 0]
+        self.now = 20000
+
+    def evidence(self, address, rpm=47, functions=None):
+        raw = self.live.baseline["drives"][str(address)]["reads"]["config"]["raw"]
+        return dict(address=address, raw_word=30, minimum_rpm=rpm, evidence="synthetic control",
+                    config=raw, input_functions=functions or self.functions)
+
+    def supply(self, address, rpm=47, functions=None):
+        self.live.run.scenario["facts"][str(address)]["group_relation"] = self.evidence(address, rpm, functions)
+
+    def command(self, name, **kw):
+        tokens = kw.get("host_args", ())
+        if name == "driver":
+            return dict(ok=True, observation={"raw": [0] * 6 + [1]})
+        if name == "io":
+            return dict(ok=True, observation={"raw": [0, *self.functions, 0, 2 if kw["address"] == 4 else 0, 0, 0]})
+        if name == "arm-position":
+            self.log.append((name, tokens))
+            return dict(ok=False, result="unavailable", reason="simulation stopped before arm")
+        if not name.startswith("group-"):
+            return super().command(name, **kw)
+        self.log.append((name, tokens))
+        if name == "group-set":
+            self.members = list(map(int, tokens))
+            self.declaration += 1
+            self.views = {}
+            for a in self.members:
+                drive = self.live.baseline["drives"][str(a)]
+                self.views[a] = dict(ok=True, address=a, target=a, declaration=self.declaration,
+                                     binding_generation=self.binding, configuration_generation=5, serial_generation=1,
+                                     current=True, identity_known=True, config_known=True, profile_known=True,
+                                     config=drive["reads"]["config"]["raw"], input_functions=self.functions,
+                                     profile_fresh=True, profile_observed_us=self.now - 100, profile_words=list(self.words[a]),
+                                     raw_word=30, minimum_rpm=0, qualified_us=0, maximum_age_us=500000,
+                                     start_speed_relation_required=a in self.required, start_speed_relation_valid=False,
+                                     bus_traffic=False, **drive["live"]["identity"]["raw"])
+        if name == "group-clear":
+            self.members = []
+            self.views = {}
+        if name in ("group-axis", "group-reference") and tokens[1] in ("revoke", "config", "origin"):
+            self.views[int(tokens[0])]["configuration_generation"] += 1
+        if name in ("group-start-speed-inspect", "group-start-speed-install"):
+            a = int(tokens[0])
+            row = self.views[a]
+            if name.endswith("install"):
+                self.installs.append(tuple(map(int, tokens)))
+                row.update(qualified_us=self.now, minimum_rpm=int(tokens[-1]), start_speed_relation_valid=True,
+                           start_speed_relation_required=True)
+            return dict(row, now_us=self.now) | self.faults.get(a, {})
+        return dict(ok=True, declaration=self.declaration, binding_generation=self.binding,
+                    members=[dict(address=a, raw_position=100, configuration_generation=5,
+                                  configuration_operation_id=5, motion_operation_id=7) for a in self.members])
+
+
+class GroupEvidenceTests(unittest.TestCase):
+    def test_equal_words_one_missing_relation_no_plan(self):
+        c = DeclarationConsole()
+        with self.assertRaisesRegex(multi.probe.BenchError, "drive 4.*start_speed_relation"):
+            multi.install_coordinates(c.live)
+        self.assertEqual(c.installs, [])
+
+    def test_failed_group_refresh_does_not_repeat_or_reuse_receipts(self):
+        c = DeclarationConsole()
+        c.supply(4)
+        multi.install_coordinates(c.live)
+        failure = dict(ok=False, members=[dict(address=4, read_state="succeeded", status="OK", state_known=False)])
+        with mock.patch.object(c.live, "call", return_value=failure) as call:
+            with self.assertRaisesRegex(multi.probe.BenchError, "group-read-state failed"):
+                multi.group_state(c.live)
+            self.assertEqual(call.call_count, 1)
+        with self.assertRaisesRegex(multi.probe.BenchError, "current group declaration"):
+            multi.plan(c.live, multi.MIXED, "staged")
+
+    def test_qualify_after_origin_verify_every_return_and_replacement(self):
+        c = DeclarationConsole()
+        for a, rpm in ((1, 31), (2, 41), (4, 47)):
+            c.supply(a, rpm)
+        multi.install_coordinates(c.live)
+        self.assertEqual(c.installs, [(1, 1, 21, 7, 1, 30, 31), (2, 1, 21, 7, 1, 30, 41),
+                                      (4, 1, 21, 7, 1, 30, 47)])
+        multi.plan(c.live, multi.MIXED, "staged")
+        c.now += 1
+        multi.plan(c.live, multi.MIXED, "sequential")
+        self.assertEqual(len(c.installs), 3)
+        c.views[4]["start_speed_relation_valid"] = False
+        with self.assertRaisesRegex(multi.probe.BenchError, "drive 4"):
+            multi.plan(c.live, multi.MIXED, "sequential")
+        self.assertEqual(len([e for e in c.log if e[0] == "group-plan-begin"]), 2)
+        c.command("group-clear")
+        multi.install_coordinates(c.live)
+        self.assertEqual([r[1] for r in c.installs], [1, 1, 1, 2, 2, 2])
+
+    def test_changed_facts_and_expiry_cannot_refresh_an_install(self):
+        for field, value in (("current", False), ("target", 2), ("raw_dip", 1), ("raw_word", 61),
+                             ("input_functions", [7, 2, 3, 0]), ("config", {}), ("declaration", 2),
+                             ("serial_generation", 9), ("configuration_generation", 2), ("binding_generation", 2),
+                             ("qualified_us", 20200), ("profile_fresh", False), ("minimum_rpm", 30),
+                             ("now_us", 520000), ("profile_observed_us", 20100)):
+            c = DeclarationConsole()
+            c.supply(4)
+            multi.install_coordinates(c.live)
+            c.faults[4] = {field: value}
+            with self.subTest(field=field), self.assertRaisesRegex(multi.probe.BenchError, "drive 4"):
+                multi.plan(c.live, multi.MIXED, "staged")
+            self.assertEqual(len(c.installs), 1)
+
+    def test_r1_one_member_cannot_use_another_declaration(self):
+        c = DeclarationConsole()
+        c.supply(4)
+        multi.install_coordinates(c.live)
+        c.command("group-clear")
+        c.faults[4] = {"declaration": 1}
+        with self.assertRaisesRegex(multi.probe.BenchError, "drive 4"):
+            multi.r1_group_move(c.live, 4)
+        self.assertEqual(c.members, [])
+
+    def test_r1_preflight_no_install_then_qualifies_the_single_member(self):
+        c = DeclarationConsole()
+        c.supply(4)
+        multi.install_coordinates(c.live, preflight=True)
+        self.assertEqual(c.installs, [])
+        c.command("group-clear")
+        c.begin = mock.Mock(return_value=types.SimpleNamespace(accepted=True))
+        c.wait = mock.Mock(return_value=dict(ok=True, state="succeeded"))
+        with mock.patch.object(multi, "check_settling"):
+            multi.r1_group_move(c.live, 4)
+        self.assertEqual(c.installs, [(4, 2, 21, 5, 1, 30, 47)])
+        self.assertEqual(c.begin.call_args.args[0], "group-move")
+
+    def test_b1_actual_layout_rechecked_before_arm_and_no_retry_on_refusal(self):
+        c = DeclarationConsole()
+        c.functions = [7, 2, 3, 0]
+        c.supply(4)
+        with mock.patch.object(records, "check_input_agreement", return_value={"verdict": "PASS"}):
+            multi.starts.enter_state(c.live, "NB")
+        self.assertEqual(c.installs, [(4, 1, c.binding, 6, 1, 30, 47)])
+        with mock.patch.object(c.live, "read_state", return_value={"position_words": [0, 0]}):
+            first = multi.starts.run_group_start(c.live, dict(multi.starts.CASES["B1"], runs=2))
+            self.assertEqual(len(first["trials"]), 1)
+            self.assertIn("refused", first["trials"][0])
+            c.faults[4] = {"start_speed_relation_valid": False}
+            with self.assertRaisesRegex(multi.probe.BenchError, "drive 4"):
+                multi.starts.run_group_start(c.live, dict(multi.starts.CASES["B1"], runs=1))
+        self.assertEqual([cmd for cmd, *_ in c.log if cmd.startswith("arm-")], ["arm-position"])
+        self.assertEqual(len(c.installs), 1)
+
+    def test_mismatched_layout_or_minimum_blocks_planning(self):
+        c = DeclarationConsole()
+        for changes in (dict(address=2), dict(raw_word=31), dict(minimum_rpm=61), dict(input_functions=[7, 2, 3, 0]),
+                        dict(evidence=""), dict(config={}), dict(measured_at=False)):
+            c.live.args.group_relations = {4: dict(c.evidence(4), **changes)}
+            with self.subTest(changes=changes), self.assertRaisesRegex(multi.probe.BenchError, "drive 4"):
+                multi.scenario_record(c.live.args, {}, "offline", c.live.baseline)
 
 
 class GroupRestorationTests(unittest.TestCase):

@@ -413,6 +413,7 @@ struct App {
         ESS::RawConfig configuration;
         Rtu::RequestId request;
         uint32_t bindingGeneration = 0;
+        bool startSpeedSuperseded = false; ///< Retained restore words predate a checked contradiction.
     } motionProfile;
     struct SimpleMotionSession {
         Probe::SimpleMotionView view;
@@ -587,7 +588,8 @@ struct App {
         MotorControlRS::InputWiring inputWiring[4] = {}, outputWiring[2] = {};
         WiringSource inputSources[4] = {}, outputSources[2] = {};
         IoQualification ioQualifications[4]; // Member inputs never borrow selected-axis facts.
-        bool startSpeedRelationRequired = false; ///< This drive needs a relation that group moves cannot supply.
+        bool startSpeedRelationRequired = false;
+        Probe::GroupStartSpeedRelation startSpeedRelation;
         StageSession stage;
         // Stored-word witness, as rememberedMoveWords for the selected axis: the
         // checked staged words a USE_STORED start may rely on.
@@ -765,6 +767,7 @@ void invalidateMemberConfiguration(App& a, uint8_t address, uint64_t now) {
     if (!member) return;
     member->storedKnown = false;
     member->configuration.operationId = 0;
+    member->startSpeedRelation = Probe::GroupStartSpeedRelation();
     for (auto& q : member->ioQualifications) q = IoQualification();
     invalidateMemberCoordinates(*member);
     for (auto& block : member->state.blocks) block.invalidatedUs = now;
@@ -1717,7 +1720,6 @@ bool positionClearReadiness(const App& a, uint8_t address, uint64_t now) {
     return a.axis.target.address == address && Probe::fresh(motion, a.axis.target, now, a.observationAgeUs()) &&
         !motion.value.running && !motion.value.released && !motion.value.rawAlarm && !motion.value.alarmFlag;
 }
-MotionFacts memberFacts(const App&, const App::GroupMember&, const MotorControlRS::AxisReference*); // GroupApp.h
 void noteActionConflict(App& a, uint8_t address, bool move = false) {
     a.actionConflicts[address / 8] |= static_cast<uint8_t>(1U << (address % 8));
     if (move) a.moveConflicts[address / 8] |= static_cast<uint8_t>(1U << (address % 8));
@@ -2758,9 +2760,7 @@ void reconcileSingleSettingPrior(App& a, const App::Record& record) {
         !ESS::getDriver(c, a.driverObserved)) return;
     const uint16_t raw = a.driverObserved.raw[0];
     if (c.group == ESS::DriverGroup::POSITION_START_SPEED) {
-        if (raw > 3000 ||
-            (motionProfileBound(a) && raw != a.motionProfile.view.current[0]) ||
-            (a.positionStartSpeedRelation.target.id && raw != a.positionStartSpeedRelation.rawStartSpeed)) {
+        if (raw > 3000 || contradictsStartSpeed(a, record.address, raw)) {
             contradictPositionStartSpeed(a, record.address);
         }
     } else if (a.homePrerequisites.auxiliaryQualified && raw != static_cast<uint16_t>(a.homePrerequisites.auxiliary)) {
@@ -3308,6 +3308,25 @@ uint32_t changedDriverWindow(const ESS::DriverObservation& previous, uint16_t fi
     }
     return changed;
 }
+// Compare the same checked FC03 window in a declaration and a later
+// ordinary read. Even a partial refresh can disprove the member's facts.
+void reconcileMemberBinding(App& a, const App::Record& record, uint64_t now) {
+    const auto& read = record.read;
+    const bool identity = read.kind == ESS::ReadKind::IDENTITY;
+    if ((!identity && read.kind != ESS::ReadKind::CONFIG) || !read.completedSteps ||
+        !a.group.declared || record.serialGeneration != a.serial.generation) return;
+    auto* member = groupMember(a, record.address);
+    if (!member || !Probe::sameTarget(read.target, member->axis.target)) return;
+    const auto previous = identity ? member->identity.operationId : member->configuration.operationId;
+    if (!previous || read.operationId <= previous) return;
+    const auto step = read.completedSteps - 1;
+    const auto& observed = read.observations[step];
+    const auto& prior = identity ? member->identity.provenance : member->configuration.provenance[step];
+    if (observed.first == prior.first && observed.count == prior.count && observed.length == prior.length &&
+        !std::memcmp(observed.raw, prior.raw, observed.length)) return;
+    if (identity) member->identity.operationId = 0;
+    invalidateMemberConfiguration(a, record.address, now);
+}
 void reconcileConfigRead(App& a, App::Record& record, uint64_t now) {
     if (record.read.kind != ESS::ReadKind::CONFIG || record.address != a.axis.target.address ||
         record.configurationGeneration != a.axis.generation || record.read.target.generation != a.bindingGeneration ||
@@ -3336,18 +3355,29 @@ void reconcileConfigRead(App& a, App::Record& record, uint64_t now) {
 }
 void reconcileDriverRead(App& a, App::Record& record, uint64_t now) {
     if (record.kind != App::OperationKind::DRIVER || record.driver.kind != ESS::DriverKind::READ ||
-        record.singleSettingSession ||
-        segmentGroup(record.driver.group) || record.address != a.axis.target.address ||
-        record.configurationGeneration != a.axis.generation || record.driver.target.generation != a.bindingGeneration) return;
+        segmentGroup(record.driver.group) || !record.driver.completedSteps) return;
     const bool tuning = ESS::isTuningGroup(record.driver.group);
     const auto& cache = tuning ? tuningCache(a, record.driver.group) : record.driver.group == ESS::DriverGroup::IO ?
         a.ioSettings : record.driver.group == ESS::DriverGroup::CONTROL_SETTINGS ? a.controlSettings : a.driverSettings;
-    if (record.operationId <= cache.operationId || record.operationId <= a.configuration.operationId) return;
+    const bool selected = !record.singleSettingSession && record.address == a.axis.target.address &&
+        record.configurationGeneration == a.axis.generation && record.driver.target.generation == a.bindingGeneration &&
+        record.operationId > cache.operationId && record.operationId > a.configuration.operationId;
+    // A checked window can contradict a different binding even if a later read fails.
+    auto* member = !tuning && a.group.declared && record.serialGeneration == a.serial.generation ?
+        groupMember(a, record.address) : nullptr;
+    if (member && (!member->configuration.operationId || record.operationId <= member->configuration.operationId ||
+                   !Probe::sameTarget(member->axis.target, record.driver.target))) member = nullptr;
+    if (!selected && !member) return;
     uint32_t changed = 0;
     for (uint8_t step = 0; step < record.driver.completedSteps; ++step) {
         const auto& evidence = record.driver.observations[step];
         uint16_t words[5] = {}; std::size_t count = 0;
         if (!ESS::parseRegisters(evidence.raw, evidence.length, record.address, evidence.count, words, 5, count)) continue;
+        if (member && changedConfigWindow(member->configuration.raw, evidence.reg, words, count)) {
+            invalidateMemberConfiguration(a, record.address, now);
+            member = nullptr;
+        }
+        if (!selected) continue;
         if ((cache.operationId || record.effectsInvalidated) && cache.group == record.driver.group &&
             Probe::sameTarget(cache.target, record.driver.target))
             changed |= changedDriverWindow(cache, evidence.reg, words, count);
@@ -3541,6 +3571,7 @@ void advanceReads(App& a, uint64_t sampled) {
             observeCommunication(a, *result);
             if (!record.groupChild) {
                 reconcileConfigRead(a, record, sampled);
+                reconcileMemberBinding(a, record, sampled);
                 reconcileVelocityParameters(a, record);
                 reconcileHomingParameters(a, record);
             }
@@ -5765,12 +5796,7 @@ MotorControlRS::Status installPositionStartSpeedRelation(const PositionStartSpee
         axisReserved(a) || reading(a) || acting(a))
         return routeStatus(Probe::Action::BUSY, "start-speed qualification requires idle application");
     const uint64_t now = uart.sample();
-    const auto& profile = a.motionProfile.view;
-    if (!relation.target.id || !Probe::sameTarget(relation.target, a.axis.target) ||
-        !a.axis.generation || relation.configurationGeneration != a.axis.generation ||
-        relation.rawStartSpeed > 3000 || !relation.minimumPositionSpeedRpm || relation.minimumPositionSpeedRpm > 3000 ||
-        !evidenceAgeValid(relation.qualifiedUs, now, a.observationAgeUs()) || positionProfileProblem(selectedFacts(a), now) ||
-        relation.rawStartSpeed != profile.current[0])
+    if (startSpeedRelationProblem(selectedFacts(a), relation, now))
         return Status(Err::INVALID_CONFIG, 0, "start-speed relation requires exact current binding, raw word and qualification age");
     a.positionStartSpeedRelation = relation;
     a.positionStartSpeedRelationRequired = true;
@@ -6018,7 +6044,8 @@ static MotorControlRS::Status submitGroup(const Probe::GroupCommand* command, ui
     Probe::GroupReply reply;
     const auto result = groupCommand(app, 0, *command, reply);
     if (result != Probe::Action::OK)
-        return Status(result == Probe::Action::UNSUPPORTED ? Err::UNSUPPORTED : Err::INVALID_CONFIG, static_cast<int32_t>(result), message);
+        return Status(result == Probe::Action::UNSUPPORTED ? Err::UNSUPPORTED : Err::INVALID_CONFIG,
+                      static_cast<int32_t>(result), reply.reason ? reply.reason : message);
     if (reply.operationId && operationId) {
         groupOperation(*app, reply.operationId)->programmatic = true; // Delivered without a console line.
         *operationId = reply.operationId;
@@ -6057,6 +6084,14 @@ bool copyWiring(Probe::WiringSnapshot& output) {
 bool inspectGroup(Probe::GroupView& output) {
     if (!app) return false;
     output = buildGroupView(*app); return true;
+}
+MotorControlRS::Status installGroupStartSpeedRelation(const Probe::GroupStartSpeedRelation& supplied) {
+    auto* command = groupRequest(Probe::GroupCommandKind::START_SPEED_RELATION);
+    if (command) {
+        command->address = supplied.relation.target.address;
+        command->startSpeed = supplied;
+    }
+    return submitGroup(command, nullptr, "group start-speed qualification not admitted");
 }
 MotorControlRS::Status submitGroupMove(const Probe::GroupMoveRequest& request, uint32_t& operationId) {
     auto* command = groupRequest(Probe::GroupCommandKind::MOVE);
@@ -6298,6 +6333,10 @@ void serviceApplication() {
         cancelInvalidHomes(a, sampled);
         cancelInvalidReleases(a, sampled);
         cancelInvalidPositionClears(a, sampled);
+        // Check before the first byte. Once a frame has left, collect its
+        // evidence first. The group checks again before issuing more work.
+        if (a.owner.pending() || (a.owner.active() && !a.runner.result().txAccepted))
+            cancelInvalidGroupStarts(a, sampled);
         cancelInvalidPositionStages(a, sampled);
         cancelInvalidProfileCandidate(a, sampled);
         cancelInvalidParameterWrite(a, sampled);

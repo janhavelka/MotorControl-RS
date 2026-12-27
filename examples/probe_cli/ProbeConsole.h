@@ -823,6 +823,8 @@ private:
     void group(uint32_t id, const char* const* tokens, std::size_t count) noexcept;
     bool formatGroup(uint32_t id, uint32_t commandId, uint32_t operationId, const GroupResult&, bool inspection) noexcept;
     bool formatGroupView(uint32_t id, const char* command, Action result, const GroupView*) noexcept;
+    bool formatGroupStartSpeed(uint32_t id, const char* command, Action result, uint8_t address,
+                               const GroupReply&) noexcept;
     bool formatProfileStage(uint32_t id, uint32_t commandId, const ProfileCandidateResult&, bool inspection) noexcept;
     void untrack(uint32_t operationId) noexcept;
     bool formatBroadcast(uint32_t id, uint32_t commandId, uint32_t operationId,

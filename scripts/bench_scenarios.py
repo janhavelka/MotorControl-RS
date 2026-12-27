@@ -17,6 +17,7 @@ import time
 
 import bench_motion as motion
 import bench_outputs as bench_out
+import bench_group
 import bench_position as position
 import bench_probe as probe
 import bench_records as records
@@ -182,9 +183,9 @@ def arguments(argv=None):
     parser.add_argument('--polls-only', action='store_true',
                         help='limits: no Y0 write (drive-reported polls only; the V-01 run before any I/O write)')
     parser.add_argument('--leave-profile', action='store_true',
-                        help='stop-inputs G1/G2: leave the 0x0021-0x0025 words of the members changed (RAM) for a later group '
-                             'run of this controller session; a profile stage would revoke the start-speed relation of the members '
-                             'for the session')
+                        help='plan-only comparison with historical runs that skipped profile restoration')
+    parser.add_argument('--group-relations', type=bench_group.relations, metavar='PATH',
+                        help='JSON list of independent per-member start-speed records for one input layout')
     parser.add_argument('--change', nargs=3, metavar=('ADDRESS', 'KEY', 'VALUE'),
                         help='input-map/restore: one explicit case write through the ordinary setter, restored at the end')
     parser.add_argument('--assign-facts', nargs='+', action='append', metavar='TERMINAL FACT',
@@ -285,6 +286,7 @@ def arguments(argv=None):
                           (args.c1_rows, ('velocity-jog-pv',)),
                           (args.v1_restore_relation, ('velocity-jog-pv',)),
                           (args.position_relation, ('limits', 'stop-inputs')),
+                          (args.group_relations, ('input-start-shared', 'stop-inputs')),
                           (args.fields, ('control-tuning',)),
                           (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures', 'control-tuning')),
                           (args.terminals, ('status-mapping',)), (args.mapping_cases, ('status-mapping',)),
@@ -507,6 +509,8 @@ def run_scenario(console, args, record):
 
 def _folder_arguments(parser, args):
     """Wired-bench scenarios: a run folder, an image and explicit, bounded inputs."""
+    if args.leave_profile and not args.plan_only:
+        parser.error('live trials require profile restoration; --leave-profile is for historical plans only')
     if args.out is not None:
         parser.error('wired-bench scenarios write a run folder: use --run-dir, not --out')
     if not args.plan_only and args.run_dir is None:
@@ -607,6 +611,8 @@ def _folder_arguments(parser, args):
             parser.error('--sub belongs to S7')
         if args.leave_profile and case['kind'] != 'group':
             parser.error('--leave-profile belongs to the group cases')
+        if args.group_relations and case['kind'] != 'group':
+            parser.error('--group-relations requires a group stop-input trial')
         if args.widths is not None and (args.case != 'S9' or any(not 1 <= w <= 200 for w in args.widths)):
             parser.error('--widths belongs to S9 (1..200 ms)')
     if args.scenario == 'limits':
@@ -762,6 +768,12 @@ def _folder_arguments(parser, args):
             parser.error('position interrupt requires profile restoration before the next selection')
         if not args.cases or any(c not in allowed for c in args.cases) or len(set(args.cases)) != len(args.cases):
             parser.error('%s needs --cases from %s' % (args.scenario, ', '.join(allowed)))
+        if family == 'shared':
+            states = {bench_starts.CASES[c]['state'] for c in args.cases}
+            if args.group_relations and (len(states) != 1 or 'BASE' in states):
+                parser.error('--group-relations requires one shared position start layout')
+            if not args.plan_only and (len(states) != 1 or 'R' in args.cases):
+                parser.error('run one shared layout per verified inverse; R lacks a selected-to-group inverse')
         if args.image_level is None or int(args.image_level) < 8:
             parser.error('%s needs --image-level 08 or later (the input-start route)' % args.scenario)
         if args.case is not None:
@@ -940,6 +952,8 @@ def _position_plan(args, baseline, facts, plan):
 
 def folder_plan(args, baseline):
     """Scenario-record fields of one wired-bench scenario, built before any port access."""
+    if args.leave_profile and not args.plan_only:
+        raise probe.BenchError('live trials require profile restoration')
     name, case = args.scenario, args.case or args.scenario
     facts = _facts(args)
     write_list, left = [], []
@@ -961,9 +975,7 @@ def folder_plan(args, baseline):
     if name == 'stop-inputs':
         write_list, plan, cases, commands, bounds, expected = _stop_plan(args, baseline, facts)
         if args.leave_profile:
-            left = _left_profile(write_list, 'group run of a series: a profile stage would revoke the start-speed '
-                                             'relation of the members for this controller session; the last group '
-                                             'run restores these words')
+            left = _left_profile(write_list, 'historical group series without an immediate inverse, plan only')
         forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name == 'limits':
@@ -987,9 +999,7 @@ def folder_plan(args, baseline):
     elif name in bench_starts.FAMILIES:
         write_list, plan, cases, commands, bounds, expected = _starts_plan(args, baseline, facts)
         if args.leave_profile:
-            left = _left_profile(write_list, 'input-start series: a profile stage would revoke the start-speed '
-                                             'relation of group members for this controller session; the last run '
-                                             'of the session restores these words')
+            left = _left_profile(write_list, 'historical input-start series without an immediate inverse, plan only')
         forward.extend(_forward(baseline, write_list, args, facts, _staged))
         write_list_done = True
     elif name == 'outputs':
@@ -2696,6 +2706,8 @@ def _stop_write_list(args):
 def _stop_plan(args, baseline, facts):
     case = bench_stop.CASES[args.case]
     write_list = _stop_write_list(args)
+    if case['kind'] == 'group':
+        bench_group.plan_relations(args, baseline, facts, [1, 2, 3, args.function])
     snapshots = {}
     if case['kind'] == 'velocity':
         snapshots['velocity'] = {}
@@ -2753,6 +2765,8 @@ def _stop_plan(args, baseline, facts):
                 'profile stage, velocity/home restore of the pre-run read)']
     if _position_cases(args):
         commands.insert(1, 'pin original position profile, check relation requirement and release before X3 setup')
+    if case['kind'] == 'group':
+        commands.insert(1, 'pin every profile before X3 setup, qualify the actual group and check before each move')
     if position_command:
         commands.insert(-2, position_command)
     bounds = {'repetitions': args.repetitions, 'moves_max_steps': 3000, 'speed_rpm': 60, 'velocity_rpm': 30,
@@ -2799,20 +2813,30 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
     run.hold_selection = True
     # Alarm trials inherit the tuning stop and action guards.
     action_trial = isinstance(live, (bench_stop.Live, bench_tuning.Live))
-    if (action_trial or velocity_layout) and live.stop_unconfirmed:
+    pins = live.snapshots.get('original_profiles') if isinstance(live, (bench_starts.Live, bench_stop.Live)) else None
+    if (action_trial or velocity_layout or pins) and live.stop_unconfirmed:
         raise probe.BenchError('unconfirmed stop during trial; no replay or restoration writes')
-    failed = []
-    for address in addresses:
-        result = console.command('stop', stop_policy='fast', address=address, timeout_s=timeout)
-        if not probe.stop_observed(result):
-            failed.append(address)
-    if failed:
-        raise probe.BenchError('unconfirmed cleanup stop on %s; no restoration writes' % failed)
+    if pins:
+        bench_group.cleanup_stops(live)
+    else:
+        failed = []
+        for address in addresses:
+            result = console.command('stop', stop_policy='fast', address=address, timeout_s=timeout)
+            if not probe.stop_observed(result):
+                failed.append(address)
+        if failed:
+            raise probe.BenchError('unconfirmed cleanup stop on %s; no restoration writes' % failed)
+    if pins and isinstance(live, bench_starts.Live) and live.group:
+        checked(console, 'group-clear', timeout_s=timeout)
+        live.group = False
     if velocity_layout and (live.start_speed_state == 'uncertain' or live.pending_write):
         raise probe.BenchError('unconfirmed velocity setting; no replay or restoration writes')
     for address in addresses:
         if action_trial or velocity_layout:
             records.enabled_idle(live, address, enable_if_released=action_trial)
+            continue
+        if pins:
+            probe.observe_stopped(console, address=address, timeout_s=timeout, stable=True)
             continue
         state = console.command('read-state', address=address, timeout_s=timeout)
         summary = _state_summary(state)
@@ -2829,11 +2853,15 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
         checked(console, 'velocity-limits', host_args=('reset',), timeout_s=timeout)
         bench_velocity.restore_layout(live)
     pin = live.snapshots.get('action_profile')
-    run.hold_selection = action_trial or velocity_layout or bool(pin)
-    if pin or not isinstance(live, bench_tuning.Live):
+    run.hold_selection = action_trial or velocity_layout or bool(pin) or bool(pins)
+    if pins:
+        checked(console, 'motion-profile', host_args=('forget',), timeout_s=timeout)
+    elif pin or not isinstance(live, bench_tuning.Live):
         console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
+    if pins:
+        plan = dict(plan, steps=[s for s in plan['steps'] if not records.stage_step(s)])
     if isinstance(live, bench_sw.Live) and live.pending_auxiliary is not None:
         plan['steps'] = [dict(s, verify_only=True) if s['key'] == 'homing.auxiliary' and
                          s['drive'] == live.address and s['target'] == live.pending_auxiliary else s
@@ -2861,6 +2889,11 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
                   reason=result['reason'], restoration={k: result.get(k) for k in ('before', 'written', 'write')})
     # Keep individual restore failures even if profile verification cannot run.
     incomplete = any(not entry['restored'] or entry['uncertain'] for entry in results)
+    if pins:
+        if incomplete:
+            raise probe.BenchError('input layout restoration incomplete, profile inverse withheld')
+        for address in pins:
+            bench_group.restore_original(live, address)
     if pin:
         if incomplete:
             raise probe.BenchError('action restoration incomplete')
@@ -2882,7 +2915,7 @@ def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_lay
                           reason='verified against original profile' if matches else 'profile readback differs')
         if not matches:
             raise probe.BenchError('action profile differs from the pinned read')
-    if action_trial or pin or velocity_layout:
+    if action_trial or pin or pins or velocity_layout:
         run.hold_selection = incomplete
     return results
 
@@ -2917,7 +2950,10 @@ def _stop_inputs(console, args, record, run, baseline):
     scenario = run.scenario
     cid = args.case
     case = bench_stop.CASES[cid]
+    live = bench_stop.Live(console, run, baseline, args, scenario['facts'], timeout)
     _preflight(console, run, timeout)
+    if case['kind'] == 'group':
+        bench_group.require_closed_profile(live)
     declarations = records.check_declarations(console, timeout_s=timeout)
     before = {a: records.read_drive(console, a, ('io', 'state', 'config'), select=False, timeout_s=timeout)
               for a in records.FIXTURE['input_drives']}
@@ -2938,7 +2974,9 @@ def _stop_inputs(console, args, record, run, baseline):
         return
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
-    live = bench_stop.Live(console, run, baseline, args, scenario['facts'], timeout)
+    if case['kind'] == 'group':
+        bench_group.pin_setup(live, bench_group.DRIVES)
+        run.hold_selection = True
     if _position_cases(args):
         _pin_action_profile(live, plan)
         # If the console is lost after setup, the pinned fields remain
@@ -2962,7 +3000,7 @@ def _stop_inputs(console, args, record, run, baseline):
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout)
             except (Exception, KeyboardInterrupt) as caught:
                 run.deviations.append('restoration stopped: %s' % caught)
-        detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views))
+        detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views), **live.detail)
         found, lost = records._merge_edges([records._bench_view(v) for v in live.views if v.get('ok')])
         detail.update(edges=found, lost_edge_windows=lost)
         run.folder.write_json('stop_inputs.json', detail)
@@ -3685,6 +3723,9 @@ STARTS_ASSERTIONS = {
 
 def _starts_plan(args, baseline, facts):
     cases = list(args.cases)
+    if args.group_relations:
+        state = bench_starts.STATES[bench_starts.CASES[cases[0]]['state']]
+        bench_group.plan_relations(args, baseline, facts, bench_starts.expected_io(state, 1)[1:5])
     write_list = bench_starts.write_list(cases)
     planned = [e for e in write_list if not (args.leave_profile and e['key'].startswith('profile.'))]
     snapshots = {'velocity': {}} if any(bench_starts.CASES[c]['kind'] == 'fixed-length' for c in cases) else None
@@ -3702,7 +3743,10 @@ def _starts_plan(args, baseline, facts):
                 'interrupt trials: move relative|absolute, read state, position interrupt ORIGINAL at the delay, read '
                 'state to rest and 2 s after, stop fast, two stable zeros, restore pinned 0021/5 before next trial',
                 'restoration: stop fast on 1, 2, 4, group clear, plan steps (X0 7 -> baseline first, X3, Y0, 0x0050, '
-                'velocity restore, profile stage unless left)']
+                'velocity restore, profile stage only if changed, verify each original)']
+    if args.scenario == 'input-start-shared':
+        commands.insert(1, 'pin every original before layout changes, qualify after group set and reference revoke, '
+                        'recheck the same receipts before every arm')
     bounds = {'moves_max_steps': bench_starts.MAX_STEPS, 'speed_rpm': bench_starts.FINITE_RPM, 'velocity_rpm': 30,
               'velocity_ms': 1000, 'hold_ms_max': bench_starts.MAX_HOLD_MS, 'poll_ms': 50, 'cases': cases,
               'poll_ms_by_case': {c: bench_starts.CASES[c]['poll_ms'] for c in cases if 'poll_ms' in bench_starts.CASES[c]},
@@ -3738,6 +3782,10 @@ def _input_starts(console, args, record, run, baseline):
     timeout = args.timeout
     scenario = run.scenario
     _preflight(console, run, timeout)
+    live = bench_starts.Live(console, run, baseline, args, timeout)
+    pin_profiles = not all(bench_starts.CASES[c]['kind'] in ('interrupt', 'restore-only') for c in args.cases)
+    if pin_profiles:
+        bench_group.require_closed_profile(live)
     declarations = records.check_declarations(console, timeout_s=timeout)
     before = {a: records.read_drive(console, a, ('io', 'state', 'config', 'driver'), select=False, timeout_s=timeout)
               for a in records.FIXTURE['input_drives']}
@@ -3766,7 +3814,9 @@ def _input_starts(console, args, record, run, baseline):
             state = reads['state'].get('reply') or {}
             if not probe.drive_reported_stopped(state) or not _state_summary(state)['enabled']:
                 raise probe.BenchError('drive %d not idle and enabled before interrupt preparation' % address)
-    live = bench_starts.Live(console, run, baseline, args, timeout)
+    if pin_profiles:
+        moving = {e['drive'] for e in scenario['write_list'] if e['key'].startswith('profile.')}
+        bench_group.pin_setup(live, sorted(moving))
     live.record['declarations'] = declarations
     detail = {'cases': {}, 'declarations': declarations['verdict'], 'filters': filters, 'debug_mode': debug.get('mode')}
     errors = {}
@@ -3776,6 +3826,8 @@ def _input_starts(console, args, record, run, baseline):
         for cid in args.cases:
             try:
                 detail['cases'][cid] = bench_starts.run_case(live, cid)
+                if live.group and any(t.get('refused') for t in detail['cases'][cid].get('trials', [])):
+                    break
             except (Exception, KeyboardInterrupt) as caught:
                 errors[cid] = caught
                 run.deviations.append('case %s stopped: %s' % (cid, caught))
@@ -3785,17 +3837,20 @@ def _input_starts(console, args, record, run, baseline):
         pin = live.snapshots.get('interrupt')
         if (pin and pin.get('pending')) or all(bench_starts.CASES[c]['kind'] == 'interrupt' for c in args.cases):
             plan = _interrupt_cleanup(run, plan, pin)
+        if pin_profiles and not console.synchronized:
+            run.hold_selection = True
         if console.synchronized:
             try:
                 records.outputs_off(console, timeout_s=timeout)
-                if live.group:
-                    console.command('group-clear', timeout_s=timeout)
+                if live.group and not pin_profiles:
+                    checked(console, 'group-clear', timeout_s=timeout)
                 if run.hold_selection:
                     raise probe.BenchError('interrupt cleanup incomplete; no replay or drive selection')
                 detail['restoration'] = _stop_restore(console, live, run, plan, timeout)
             except (Exception, KeyboardInterrupt) as caught:
+                run.hold_selection = True
                 run.deviations.append('restoration stopped: %s' % caught)
-        detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views))
+        detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views), **live.detail)
         found, lost = live.edges()
         detail.update(edges=found, lost_edge_windows=lost)
         log = run.folder / 'console.log'

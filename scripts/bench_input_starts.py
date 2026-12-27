@@ -24,6 +24,7 @@ import re
 import statistics
 import time
 
+import bench_group
 import bench_motion as motion
 import bench_probe as probe
 import bench_records as records
@@ -585,8 +586,10 @@ class Live:
         self.record = {"running_members": [], "max_age_ms": records.MAX_AGE_MS}
         self.current = None  # Name of the named state the drives are in.
         self.snapshots = {}
+        self.detail = {}
         self.written = set()
         self.group = False
+        self.stop_unconfirmed = False
 
     def call(self, name, **kwargs):
         reply = self.console.command(name, timeout_s=kwargs.pop("timeout_s", self.timeout), **kwargs)
@@ -707,12 +710,14 @@ def enter_state(live, name):
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     live.current = name
     line = line_check(live, name)
+    # A selection change invalidates all member bindings.
+    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
     if state["group"]:
-        live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
+        joined = live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
         live.group = True
         for address in DRIVES:
-            live.call("group-reference", host_args=(str(address), "revoke"))
-    records.use_drive(live.console, OWNER, timeout_s=live.timeout)
+            live.checked("group-reference", host_args=(str(address), "revoke"))
+        bench_group.qualify(live, joined, functions=expected_io(state, OWNER)[1:5])
     entry = {"state": name, "writes": done, "line": line, "modes_before": modes}
     live.events.append({"command": "enter state", **entry})
     return entry
@@ -806,6 +811,7 @@ def group_reference(live):
     for address in DRIVES:
         s = live.read_state(address)
         out["positions"][address] = stops.position(s) if s else None
+    bench_group.check(live)
     return out
 
 
@@ -862,7 +868,9 @@ def settle_stopped(live, members, group=False):
         if s is None or stops.moving(s):
             moving.append(address)
     if moving:
-        if group:
+        if group and live.snapshots.get("member_relations"):
+            bench_group.fast_stop(live)
+        elif group:
             live.call("group-stop", host_args=("fast",), timeout_s=max(live.timeout, 10))
         else:
             for address in moving:
@@ -1196,6 +1204,8 @@ def run_input_stop(live, case, group=False):
         trials.append(trial)
         if trial.get("continued_motion"):
             raise probe.BenchError("motion continued after the X3 stop input; prepared stop sent; case ended")
+        if group and trial.get("refused"):
+            break
     return {"trials": trials}
 
 
@@ -1487,6 +1497,8 @@ def run_group_start(live, case):
         trials.append(trial)
         if trial.get("continued_motion"):
             raise probe.BenchError("group motion continued after an input start; group stop fast sent; case ended")
+        if trial.get("refused"):
+            break
     return {"trials": trials, "summary": summarize_starts(trials), "poll_ms": case.get("poll_ms", 50)}
 
 
@@ -1500,6 +1512,7 @@ def run_group_stop(live, case):
                 w = _moving_witness(s, trial)
                 if not sent and since_on >= case["stop_at_s"]:
                     view = live_.view()
+                    bench_group.begin_stop(live_)
                     if case.get("diagnose_s"):
                         handle = live_.console.begin("group-stop", host_args=(policy,), timeout_s=max(live_.timeout, 10))
                         first = len(live_.samples)
@@ -1512,6 +1525,7 @@ def run_group_stop(live, case):
                         sent["reply"] = live_.console.wait(handle, release=True)
                     else:
                         sent["reply"] = live_.call("group-stop", host_args=(policy,), timeout_s=max(live_.timeout, 10))
+                    bench_group.end_stop(live_, sent["reply"])
                     trial["stop"] = {"policy": policy, "result": sent["reply"].get("result"), "at_us": view.get("now_us"),
                                      "witness_before": dict(w),
                                      "members": [{k: m.get(k) for k in ("address", "state", "outcome", "completion")}
@@ -1524,6 +1538,8 @@ def run_group_stop(live, case):
             trials.append(trial)
             if trial.get("continued_motion"):
                 raise probe.BenchError("group motion continued after the group stop; group stop fast sent; case ended")
+            if trial.get("refused"):
+                return {"trials": trials}
     return {"trials": trials}
 
 

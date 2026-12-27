@@ -194,7 +194,7 @@ Probe::Action checkArmDrive(App& a, const Probe::InputStartRequest& r, const Pro
     if (const char* problem = moveReadinessReason(facts, want.move, now, &prerequisites)) {
         reason = problem; return Probe::Action::UNAVAILABLE;
     }
-    capMoveIoAge(facts, prerequisites);
+    if (!d.member) capMoveIoAge(facts, prerequisites);
     return Probe::Action::OK;
 }
 // Baseline words in 0x0006/7 order from the three cached state blocks.
@@ -219,7 +219,7 @@ Probe::Action armPreflight(App& a, const Probe::InputStartRequest& r, uint8_t& o
         if (!a.group.declared || r.count != a.group.count) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "group_not_declared");
     } else if (r.count != 1 || r.members[0].address != a.axis.target.address)
         return refuseInputStart(a, Probe::Action::INVALID, "not_selected", r.members[0].address);
-    if (inputStartActive(a) || a.inputStart.members[0].sample.owner || a.inputStart.triggerRequest.owner)
+    if (inputStartActive(a) || a.inputStart.stageBegun || a.inputStart.members[0].sample.owner || a.inputStart.triggerRequest.owner)
         return refuseInputStart(a, Probe::Action::BUSY, "session_active");
     if (!platformReady) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "platform");
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned() || a.owner.needsRecovery() || uart.needsRecovery())
@@ -845,10 +845,13 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
     const uint64_t now = uart.sample();
     auto& prerequisites = a.inputStart.prerequisites;
     ArmDrive drives[Probe::INPUT_START_MEMBERS];
+    uint64_t writeDeadline = UINT64_MAX;
     for (uint8_t i = 0; i < r.count; ++i) {
         const char* reason = "none";
         const auto checked = checkArmDrive(a, r, r.members[i], now, drives[i], prerequisites[i], reason);
         if (checked != Probe::Action::OK) return refuseInputStart(a, checked, reason, r.members[i].address);
+        if (r.group) writeDeadline = std::min(writeDeadline,
+            memberWriteDeadline(memberFacts(a, *drives[i].member), true, prerequisites[i]));
     }
     auto& s = a.inputStart;
     const uint64_t deadline = now + static_cast<uint64_t>(a.options.moveTimeoutMs) * 1000;
@@ -861,10 +864,7 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
     if (r.group) for (uint8_t i = 0; i < r.count; ++i) {
         auto& p = prerequisites[i];
         const auto& m = *drives[i].member;
-        const auto& motion = m.state.blocks[static_cast<uint8_t>(ESS::StateBlock::MOTION)];
-        p.rawAlarm = motion.value.rawAlarm; p.rawMotion = motion.value.rawMotion; p.observedUs = motion.observedEarliestUs;
-        p.wordOrderKnown = m.configuration.wordOrderKnown; p.wordOrder = m.configuration.wordOrder;
-        p.subdivision = m.configuration.raw.subdivision;
+        p.inputEvidenceDeadlineUs = writeDeadline;
         const auto reference = memberReference(a, m, now);
         const auto prepare = r.members[i].move.position.relative ? ESS::prepareMoveRelative : ESS::prepareMoveAbsolute;
         const Status prepared = prepare(s.members[i].prepared, m.axis, reference.nativeKnown ? &reference : nullptr,
@@ -918,11 +918,12 @@ Probe::Action armInputStartIn(App& a, const Probe::InputStartRequest& r, uint32_
 }
 
 // ---------------------------------------------------------- session service
-bool inputStartCurrent(const App& a) {
+bool inputStartCurrent(const App& a, uint8_t* failedAddress = nullptr) {
     const auto& s = a.inputStart;
-    if (s.serialGeneration != a.serial.generation || s.bindingGeneration != a.bindingGeneration) return false;
     for (uint8_t i = 0; i < s.view.count; ++i) {
         const auto& mv = s.view.members[i];
+        if (failedAddress) *failedAddress = mv.address;
+        if (s.serialGeneration != a.serial.generation || s.bindingGeneration != a.bindingGeneration) return false;
         if (s.view.group) {
             const auto* m = groupMember(a, mv.address);
             if (!m || !a.group.declared || a.group.declaration != s.declaration || m->axis.generation != mv.configurationGeneration ||
@@ -938,8 +939,27 @@ void cancelSessionRequests(App& a, uint64_t now) {
         if (s.members[i].sample.owner && !a.owner.txAccepted(s.members[i].sample)) a.owner.cancelUnsent(s.members[i].sample, now);
     if (s.triggerRequest.owner && !a.owner.txAccepted(s.triggerRequest)) a.owner.cancelUnsent(s.triggerRequest, now);
 }
-// Call before owner.service so stale queued reads cannot reach TX first.
+// In a shared arm, even the first queued stage depends on the last member.
+// Keep the failed check separate from the actual outcome of the stage in flight.
+void cancelInvalidInputStages(App& a, uint64_t now) {
+    auto& s = a.inputStart;
+    auto& v = s.view;
+    if (!v.group || v.phase != Probe::InputStartPhase::STAGING || v.decisionAddress) return;
+    for (uint8_t i = 0; i < v.count; ++i) {
+        const auto& member = s.members[i];
+        const auto* m = groupMember(a, member.address);
+        const char* reason = !m || s.declaration != a.group.declaration || s.serialGeneration != a.serial.generation ?
+            "member_binding" : memberDispatchProblem(a, *m, member.prepared, now, true, false);
+        if (!reason && i < s.next && !memberWitnessValid(a, *m, member.prepared.words)) reason = "staged_words";
+        if (!reason) continue;
+        v.decisionAddress = member.address; v.decisionReason = reason;
+        if (s.stageBegun) cancelPositionStages(a, s.members[s.next].address, now);
+        return;
+    }
+}
+// Call before owner.service so stale queued reads or stages cannot reach TX first.
 void cancelInvalidInputStart(App& a, uint64_t now) {
+    cancelInvalidInputStages(a, now);
     if (inputStartActive(a) && !inputStartCurrent(a)) cancelSessionRequests(a, now);
 }
 void sendContextEvent(App& a, uint8_t i, const ESS::InputStartEvent& event, uint64_t now) {
@@ -994,10 +1014,33 @@ void finishInputStart(App& a, const char* error, uint64_t now) {
     if (!std::strcmp(v.error, "none")) v.error = error;
     v.phase = Probe::InputStartPhase::DONE; v.finishedUs = now;
 }
+// The session can end during a write. Collect that exact member's completion
+// even after a disarm, before releasing the result or admitting a new arm.
+bool settleInputStage(App& a, uint64_t now) {
+    auto& s = a.inputStart;
+    if (!s.stageBegun) return true;
+    auto& mv = s.view.members[s.next];
+    auto* m = groupMember(a, mv.address);
+    if (m && m->stage.view.operationId == mv.stageOperationId) {
+        servicePositionStage(a, m->stage, now);
+        const auto& stage = m->stage.view;
+        mv.stageExecution = stage.execution;
+        std::memcpy(mv.stagedWords, stage.words, sizeof(mv.stagedWords));
+        if (stage.pending) return false;
+        mv.staged = stage.staged;
+    }
+    s.stageBegun = false;
+    return true;
+}
 // Staged phase: one drive at a time; any failure ends the arm with no start.
 void serviceInputStaging(App& a, uint64_t now) {
     auto& s = a.inputStart;
     auto& v = s.view;
+    cancelInvalidInputStages(a, now);
+    if (v.decisionAddress) {
+        if (settleInputStage(a, now)) finishInputStart(a, v.decisionReason, now);
+        return;
+    }
     const auto& bench = benchView(a);
     // A failed SHOW shows no edge either way: staging waits for a ready view, so
     // ARMED is published only after an edge check on one (audit A2-F6).
@@ -1020,32 +1063,33 @@ void serviceInputStaging(App& a, uint64_t now) {
         auto& member = s.members[s.next];
         auto& mv = v.members[s.next];
         auto* m = groupMember(a, member.address);
-        if (!m) { finishInputStart(a, "member_removed", now); return; }
+        const auto fail = [&](const char* reason) {
+            v.decisionAddress = member.address; v.decisionReason = reason;
+            finishInputStart(a, reason, now);
+        };
+        if (!m) { fail("member_removed"); return; }
         if (!s.stageBegun) {
             ESS::PreparedMove work;
             const auto checked = ESS::nextMove(member.prepared, now, work);
             if (!checked || work.kind != ESS::ActionWork::TRANSACTION || work.deadlineUs <= now) {
-                finishInputStart(a, "stage_readiness_expired", now); return;
+                fail("stage_readiness_expired"); return;
             }
             const auto admitted = beginPositionStage(a, m->stage, m->axis.target, m->axis.generation, member.prepared.words,
                 v.operationId, now, member.prepared.prerequisites.wordOrder,
                 std::min(work.deadlineUs, now > UINT64_MAX - 2 * REQUEST_US ? UINT64_MAX : now + 2 * REQUEST_US));
             if (admitted == Probe::Action::QUEUE_FULL || admitted == Probe::Action::RESULTS_FULL) return;
-            if (admitted != Probe::Action::OK) { finishInputStart(a, "stage_not_admitted", now); return; }
+            if (admitted != Probe::Action::OK) { fail("stage_not_admitted"); return; }
             s.stageBegun = true;
             return;
         }
-        servicePositionStage(a, m->stage, now);
-        if (m->stage.view.pending) return;
-        mv.staged = m->stage.view.staged; mv.stageExecution = m->stage.view.execution;
-        std::memcpy(mv.stagedWords, m->stage.view.words, sizeof(mv.stagedWords));
-        if (!mv.staged) { finishInputStart(a, "stage_failed", now); return; }
+        if (!settleInputStage(a, now)) return;
+        if (!mv.staged) { fail("stage_failed"); return; }
         // The member's stored-word witness, as the group STAGED phase records it.
         m->storedKnown = true;
         std::memcpy(m->storedWords, m->stage.view.words, sizeof(m->storedWords));
         m->storedGeneration = m->stage.view.configurationGeneration;
         m->storedBinding = m->stage.view.target.generation; m->storedSerial = m->stage.view.serialGeneration;
-        ++s.next; s.stageBegun = false;
+        ++s.next;
     }
     // Every drive staged: arm the contexts from the arm-time baseline.
     ESS::InputStartOptions options;
@@ -1317,10 +1361,18 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         // A matching FC03 cannot extend the original qualification through the interlock reads.
         const auto* member = s.view.group ? groupMember(a, mv.address) : nullptr;
         if (s.view.group && !member) { set("L4", false, "not_a_member"); return; }
-        const auto facts = member ? memberFacts(a, *member) : selectedFacts(a);
-        uint16_t minimumRpm = 0;
-        if (const char* problem = positionSpeedProblem(facts, now, mv.stagedWords[2], minimumRpm)) {
-            set("L4", false, problem); return;
+        if (member) {
+            if (!moveInputPolicy(memberFacts(a, *member), now, row.state[2])) {
+                set("L4", false, "member input policy"); return;
+            }
+            if (const char* problem = memberDispatchProblem(a, *member, s.members[memberIndex].prepared, now, true, false)) {
+                set("L4", false, problem); return;
+            }
+        } else {
+            uint16_t minimumRpm = 0;
+            if (const char* problem = positionSpeedProblem(selectedFacts(a), now, mv.stagedWords[2], minimumRpm)) {
+                set("L4", false, problem); return;
+            }
         }
         const bool witness = member ? memberWitnessValid(a, *member, mv.stagedWords) :
             a.rememberedMoveGeneration == a.axis.generation && a.rememberedMoveBinding == a.bindingGeneration &&
@@ -1563,7 +1615,7 @@ bool triggerRead(const App& a, uint8_t step, TriggerRead& r) {
 }
 // A disarm can end the session while this read is on the wire. A checked
 // contradiction still invalidates readiness, even when no pulse is pending.
-bool decodeTriggerRead(App& a, const TriggerRead& read, const Rtu::Completion& result, uint16_t (&words)[7]) {
+bool decodeTriggerRead(App& a, const TriggerRead& read, const Rtu::Completion& result, uint16_t (&words)[7], uint64_t now) {
     const auto& s = a.inputStart;
     const auto address = s.view.rows[read.row].address;
     const auto& t = result.transport;
@@ -1572,6 +1624,12 @@ bool decodeTriggerRead(App& a, const TriggerRead& read, const Rtu::Completion& r
         result.outcome != Rtu::Outcome::SUCCESS || t.reason != Rtu::Reason::FRAME ||
         !ESS::parseRegisters(result.raw, t.rxLength, address, read.count, words, 7, count).isOk() ||
         count != read.count) return false;
+    if (read.kind == TriggerReadKind::IO && read.member >= 0 && s.view.group &&
+        s.view.kind == Probe::InputStartKind::POSITION && inputStartCurrent(a)) {
+        const auto* member = groupMember(a, address);
+        if (member && changedConfigWindow(member->configuration.raw, read.first, words, count))
+            invalidateMemberConfiguration(a, address, now);
+    }
     if (read.kind == TriggerReadKind::STORED && s.view.kind == Probe::InputStartKind::POSITION) {
         if (words[0] != s.members[read.member].startSpeedWord) contradictPositionStartSpeed(a, address);
         else if (std::memcmp(words + 1, s.view.members[read.member].stagedWords, sizeof(s.view.rows[read.row].stored)))
@@ -1592,7 +1650,7 @@ void serviceInputTrigger(App& a, uint64_t now) {
         auto& row = v.rows[read.row];
         uint16_t words[7] = {};
         const auto& t = result->transport;
-        const bool ok = decodeTriggerRead(a, read, *result, words);
+        const bool ok = decodeTriggerRead(a, read, *result, words, now);
         if (ok && read.kind == R::MODE) row.mode = words[0];
         if (ok && read.kind == R::STORED) {
             if (v.kind == Probe::InputStartKind::POSITION) {
@@ -1608,6 +1666,13 @@ void serviceInputTrigger(App& a, uint64_t now) {
         }
         const bool silent = !ok && !t.rxLength;
         a.owner.release(s.triggerRequest); s.triggerRequest = Rtu::RequestId();
+        if (ok && read.kind == R::IO && !inputStartCurrent(a)) {
+            std::memcpy(row.row, "L4", 3);
+            row.reason = "member assignment changed since arming";
+            refuseTrigger(a, row.row, row.address, row.reason);
+            finishInputStart(a, "invalidated", now);
+            return;
+        }
         if (!ok) {
             row.reason = silent ? "silent" : "unreadable";
             decideRow(a, row, v.terminal, now, 0);
@@ -1631,6 +1696,7 @@ void serviceInputStart(App& a, uint64_t now) {
     auto& v = s.view;
     if (v.phase == Probe::InputStartPhase::NONE) return;
     if (v.phase == Probe::InputStartPhase::DONE) {
+        settleInputStage(a, now);
         // Drain results of reads still in flight when the session ended.
         for (uint8_t i = 0; i < Probe::INPUT_START_MEMBERS; ++i)
             if (s.members[i].sample.owner && a.owner.result(s.members[i].sample)) {
@@ -1641,12 +1707,19 @@ void serviceInputStart(App& a, uint64_t now) {
             if (!result) return;
             TriggerRead read;
             uint16_t words[7] = {};
-            if (triggerRead(a, s.step, read)) decodeTriggerRead(a, read, *result, words);
+            if (triggerRead(a, s.step, read)) decodeTriggerRead(a, read, *result, words, now);
             a.owner.release(s.triggerRequest); s.triggerRequest = Rtu::RequestId();
         }
         return;
     }
-    if (!inputStartCurrent(a)) { finishInputStart(a, "invalidated", now); return; }
+    uint8_t failedAddress = 0;
+    if (!inputStartCurrent(a, &failedAddress)) {
+        if (s.stageBegun) cancelPositionStages(a, s.members[s.next].address, now);
+        if (v.group && v.kind == Probe::InputStartKind::POSITION && !v.triggered) {
+            v.decisionAddress = failedAddress; v.decisionReason = "member_binding";
+        }
+        finishInputStart(a, "invalidated", now); return;
+    }
     if (v.phase == Probe::InputStartPhase::STAGING) { serviceInputStaging(a, now); return; }
     serviceInputSource(a, now);
     serviceInputStops(a, now);
@@ -1697,7 +1770,7 @@ Probe::Action disarmInputStartIn(App& a, uint32_t id) {
 }
 bool releaseInputStart(App& a) {
     auto& s = a.inputStart;
-    if (!s.view.operationId || inputStartActive(a) || s.triggerRequest.owner) return false;
+    if (!s.view.operationId || inputStartActive(a) || s.stageBegun || s.triggerRequest.owner) return false;
     for (const auto& member : s.members) if (member.sample.owner) return false;
     s.~InputStartSession(); new (&s) App::InputStartSession();
     return true;

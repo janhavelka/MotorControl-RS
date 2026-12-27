@@ -387,17 +387,20 @@ class ReviewedImages(unittest.TestCase):
                 actions.update("stop-inputs " + c for c in ("pulse", "held", "R1s", "R2a", "R2b", "R2d"))
                 actions.update(f"{action} / {start}" for action in ("enable after release", "Err5 clear")
                                for start in ("home", "velocity"))
-                history = {"release": set(), "s02": set(), "s03": set(), "s04": set(), "s05": set(), "s13": set()}
+                history = {"release": set(), "s02": set(), "s03": set(), "s04": set(), "s05": set(), "s13": set(), "s14": set()}
                 for name, item in self.companion.items():
                     stage = name.partition("-")[0]
                     history[stage if stage in history else "release"].add(item["case"])
                 self.assertEqual(history, {"release": release, "s02": interrupts | comparisons, "s03": actions,
-                                           "s13": {"L1"},
+                                           "s13": {"L1"}, "s14": {"guard_check"},
                                            "s04": {"home 33 30 30 100 zero", "home restore SNAPSHOT_ID"},
                                            "s05": {"limits L1 L4", "limits L2", "limits L3", "limits L3 L4",
                                                    "limits L1 L2 L3 L4", "limits L5a", "limits S4", "home restore SNAPSHOT_ID"}})
                 l1 = self.companion["s13-L1-4-unavailable"]
                 self.assertEqual((l1["level"], l1["drive"], l1["verdict"]), ("local", 4, "REFUSED"))
+                for address in (1, 2, 4):
+                    guard = self.companion[f"s14-guard-{address}"]
+                    self.assertEqual((guard["level"], guard["drive"], guard["verdict"]), ("local", address, "PASS"))
                 for sign in ("positive", "negative"):
                     held = self.companion["s05-held-" + sign]
                     self.assertEqual((held["drive"], held["level"], held["verdict"]), (4, "local", "REFUSED"))

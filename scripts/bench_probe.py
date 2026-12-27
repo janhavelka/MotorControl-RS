@@ -59,7 +59,8 @@ COMMANDS = frozenset({"version", "config", *READ_COMMANDS, "status", "health", "
                       "persistence-node",
                       "monitor", "axis", "prepare", "enable", "motor-release", "alarm-clear", "stop", "position-clear", "position-interrupt", "move-relative", "move-absolute", "move-angle", "velocity", "driver", "io", "segment", "control", "tuning", "home", "discover", "profile-list",
                       "group-show", "group-status", "group-clear", "group-wiring", "group-set", "group-move", "group-stop", "group-read-state",
-                      "group-axis", "group-reference", "group-plan-begin", "group-plan-add", "group-plan-show", "group-plan-clear", "group-plan-submit",
+                      "group-axis", "group-reference", "group-start-speed-inspect", "group-start-speed-install",
+                      "group-plan-begin", "group-plan-add", "group-plan-show", "group-plan-clear", "group-plan-submit",
                       "arm-position", "arm-home", "arm-segment", "arm-velocity", "arm-pv", "arm-trigger", "arm-inspect", "disarm"})
 MAX_COMMANDS = 11  # Eight ordinary operations, recovery, reserved stop and local query.
 MAX_OPERATIONS = 10  # Eight ordinary operations, one recovery and one reserved stop.
@@ -69,6 +70,8 @@ LEGACY_MAX_STOPS = 2  # Protocol-3 images without explicit stop-retention metada
 STOP_TERMINAL_S = 6.0  # Firmware's fixed stop budget, including one bounded recovery.
 # Drive group (multi-drive 02). Group operations report one terminal line each.
 GROUP_CAPACITY = 15
+GROUP_START_SPEED = {"group-start-speed-inspect": "group start-speed inspect",
+                     "group-start-speed-install": "group start-speed install"}
 GROUP_LOCAL = ("group-show", "group-status", "group-clear", "group-wiring", "group-reference",
                "group-plan-begin", "group-plan-add", "group-plan-show", "group-plan-clear")
 GROUP_START_MODES = ("staged", "sequential")
@@ -1110,7 +1113,7 @@ def operation_quota(command):
 
 def group_arguments(command: str, tokens: tuple[str, ...]) -> dict:
     """Exact drive-group grammar, checked before transmission. Never raw frames."""
-    if (command not in GROUP_KINDS and command not in (*GROUP_LOCAL, "group-axis", "group-plan-submit") or
+    if (command not in GROUP_KINDS and command not in (*GROUP_LOCAL, *GROUP_START_SPEED, "group-axis", "group-plan-submit") or
             not isinstance(tokens, tuple) or any(type(token) is not str or not token or
             any(ord(char) < 33 or ord(char) > 126 for char in token) for token in tokens)):
         raise ValueError("group arguments require a tuple of bounded ASCII tokens")
@@ -1118,6 +1121,18 @@ def group_arguments(command: str, tokens: tuple[str, ...]) -> dict:
         if tokens:
             raise ValueError(f"{command} takes no arguments")
         return {}
+    if command in GROUP_START_SPEED:
+        fields = ("address", "declaration", "binding_generation", "configuration_generation",
+                  "serial_generation", "raw_word", "minimum_rpm")
+        if command == "group-start-speed-inspect":
+            fields = fields[:1]
+        if len(tokens) != len(fields) or any(not re.fullmatch(r"[0-9]{1,10}", t) for t in tokens):
+            raise ValueError(f"{command} requires " + " ".join(fields))
+        values = dict(zip(fields, map(int, tokens)))
+        if (not 1 <= values["address"] <= 247 or any(not 1 <= values[k] <= 0xFFFFFFFF for k in fields[1:5])
+                or values.get("raw_word", 0) > 3000 or not 1 <= values.get("minimum_rpm", 1) <= 3000):
+            raise ValueError("invalid group address, declaration, generation, word or minimum rpm")
+        return values
     if command == "group-plan-begin":
         core = tokens
         start = "staged"
@@ -3730,6 +3745,61 @@ class Console:
                         value = ("native", "motor", "load").index(value)
                     require(item.get(key) == value)
 
+    def _check_group_start_speed(self, handle: Command, item: dict) -> None:
+        """One local statement on this declaration. Inspection cannot renew a qualification."""
+        def unsigned(value, maximum=0xFFFF):
+            return type(value) is int and 0 <= value <= maximum
+        def words(values, count):
+            return isinstance(values, list) and len(values) == count and all(unsigned(v) for v in values)
+        requested = group_arguments(handle.command, handle.host_args)
+        common = {"id", "type", "profile", "command", "ok", "result", "address", "bus_traffic"}
+        if (item.get("bus_traffic") is not False or not unsigned(item.get("address"))
+                or item["address"] != requested["address"]):
+            raise BenchError("group start-speed address or traffic differs")
+        if not item["ok"]:
+            reasons = ("invalid_member", "group_not_declared", "not_a_member", "declaration_changed",
+                       "binding_changed", "identity_unbound", "configuration_stale", "profile_unbound",
+                       "profile_stale", "stored_word_differs", "invalid_relation", "qualification_age",
+                       "busy", "recovery_required", "axis_conflict")
+            if (item.keys() != common | {"reason"} or item["result"] not in ADMISSION_FAILURES
+                    or item["reason"] not in reasons):
+                raise BenchError("invalid group start-speed refusal")
+            return
+        flags = {"current", "identity_known", "config_known", "profile_known", "profile_fresh",
+                 "start_speed_relation_required", "start_speed_relation_valid"}
+        times = {"now_us", "maximum_age_us", "profile_observed_us", "qualified_us"}
+        generations = {"declaration", "binding_generation", "configuration_generation", "serial_generation"}
+        raw = {"target", "raw_model", "raw_version", "raw_active_node", "raw_dip", "raw_word", "minimum_rpm"}
+        fields = {"direction", "subdivision", "custom_node", "baud", "format", "over_limit_stop", "soft_limit_enable",
+                  "word_order", "input_polarity", "algorithm", "encoder_resolution"}
+        if (item.keys() != common | flags | times | generations | raw | {"config", "input_functions", "profile_words"}
+                or item["result"] != "done" or any(type(item[k]) is not bool for k in flags)
+                or any(not unsigned(item[k], 2**64 - 1) for k in times)
+                or any(not unsigned(item[k], 0xFFFFFFFF) or not item[k] for k in generations)
+                or any(not unsigned(item[k]) for k in raw) or item["target"] != item["address"]
+                or not isinstance(item["config"], dict) or item["config"].keys() != fields
+                or any(not unsigned(v) for v in item["config"].values())
+                or not words(item["input_functions"], 4) or not words(item["profile_words"], 6)
+                or item["profile_words"][0] != item["raw_word"] or item["minimum_rpm"] > 3000
+                or any(item[k] != v for k, v in requested.items())):
+            raise BenchError("invalid or mismatched group start-speed receipt")
+        if self.group_context and (self.group_context != (item["declaration"], item["binding_generation"])
+                                   or item["address"] not in self.group_addresses):
+            raise BenchError("group start-speed declaration differs from inspected group")
+        def fresh(key):
+            return evidence_age_valid(item[key], item["now_us"], item["maximum_age_us"])
+        if (item["profile_fresh"] and not (item["profile_known"] and fresh("profile_observed_us"))
+                or item["identity_known"] and item["raw_active_node"] != item["address"]
+                or not item["minimum_rpm"] and item["qualified_us"]
+                or item["minimum_rpm"] and not item["start_speed_relation_required"]):
+            raise BenchError("inconsistent group start-speed observations")
+        if item["start_speed_relation_valid"]:
+            if (not all(item[k] for k in flags) or not item["minimum_rpm"] or item["raw_word"] > 3000
+                    or not fresh("qualified_us")):
+                raise BenchError("group start-speed qualification lacks fresh evidence")
+        elif handle.command == "group-start-speed-install":
+            raise BenchError("group start-speed installation did not qualify the member")
+
     def _check_group_view(self, handle: Command, item: dict) -> None:
         """Local group declaration or cached view: no operation and no bus traffic."""
         def require(condition, message):
@@ -3769,6 +3839,11 @@ class Console:
                         all(integer(member.get(k), 0, 0xFFFF) for k in ("raw_model", "raw_version", "raw_active_node")) and
                         isinstance(member.get("profile"), list) and len(member["profile"]) == 6 and
                         all(integer(v, 0, 0xFFFF) for v in member["profile"]), "invalid member facts")
+                if "start_speed_relation_valid" in member:  # Older records expose only the requirement.
+                    require(type(member["start_speed_relation_valid"]) is bool and
+                            (not member["start_speed_relation_valid"] or all(member[k] for k in
+                             ("current", "identity_known", "config_known", "profile_known", "start_speed_relation_required"))),
+                            "invalid member qualification")
                 for key, capacity in (("inputs", 4), ("outputs", 2)):
                     values = member.get(key)
                     require(isinstance(values, list) and len(values) == capacity and all(integer(v, 0, 2) for v in values),
@@ -3883,6 +3958,10 @@ class Console:
         require(isinstance(members, list) and len(members) == item["count"], "member count differs")
         addresses = [m.get("address") if isinstance(m, dict) else None for m in members]
         require(all(integer(a, 1, 247) for a in addresses) and len(set(addresses)) == len(addresses), "invalid member addresses")
+        failed = item.get("failed_check", "none")
+        require(failed == "none" or (not ok and kind == "move" and item["failed_address"] in addresses and
+                failed in (*GROUP_REFUSAL_REASONS, "input_state_stale", "state_stale", "staged_words",
+                           "interrupted", "stage_failed", "start_failed")), "invalid member failure")
         if "addresses" in arguments:
             require(addresses == arguments["addresses"], "members differ from the declaration request")
         admissions = {"admitted", "not_attempted"} | ADMISSION_FAILURES
@@ -4321,6 +4400,8 @@ class Console:
             self._check_wiring(handle, item)
         if handle.command == "bench":
             self._check_bench(handle, item)
+        if handle.command in GROUP_START_SPEED:
+            self._check_group_start_speed(handle, item)
         if handle.command in GROUP_LOCAL:
             self._check_group_view(handle, item)
             if item["ok"]:
@@ -5061,7 +5142,8 @@ class Console:
             if command == tl57.COMMAND: wire_command = "tl57 probe"
             if command == lc57.COMMAND: wire_command = "lc57 probe"
             if command in MOVE_COMMANDS: wire_command = "move " + command[5:]
-            if command.startswith("group-"): wire_command = "group " + ("read state" if command == "group-read-state" else command[6:].replace("-", " "))
+            if command in GROUP_START_SPEED: wire_command = GROUP_START_SPEED[command]
+            elif command.startswith("group-"): wire_command = "group " + ("read state" if command == "group-read-state" else command[6:].replace("-", " "))
             if group_submit: wire_command = "group plan submit"
             payload = f"@{request_id} {wire_command}{suffix}\n".encode("ascii")
             if len(payload) > 128:

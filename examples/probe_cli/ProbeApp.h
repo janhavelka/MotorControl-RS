@@ -699,20 +699,6 @@ bool copyExceptionReadResult(uint32_t operationId, ExceptionReadResult& output);
  * activation. Retained results require releaseOperation, including failures.
  */
 MotorControlRS::Status submitPositionStartSpeed(uint32_t native, uint32_t& operationId);
-/** Independently qualified relation between an exact stored start-speed word
- * and the minimum compatible speed in the existing move request's RPM units.
- * No conversion formula or physical calibration is inferred. qualifiedUs is
- * the original application-monotonic qualification time, never readback time.
- * ApplicationOptions::observationMaxAgeMs also bounds this witness (zero keeps
- * it until invalidation). Target/configuration and raw-word matching always apply.
- */
-struct PositionStartSpeedRelation {
-    MotorControlRS::ReadTarget target;
-    uint32_t configurationGeneration = 0;
-    uint16_t rawStartSpeed = 0; ///< Exact observed native word, 0..3000.
-    uint16_t minimumPositionSpeedRpm = 0; ///< Qualified minimum legal move request, 1..3000; zero is invalid.
-    uint64_t qualifiedUs = 0;
-};
 /** Install caller qualification from the service task while idle, against a
  * fresh matching full position-profile read. Rejection preserves the previous
  * witness; no bus traffic or motion occurs. A possible start-speed write or a
@@ -877,6 +863,13 @@ bool copyWiring(Probe::WiringSnapshot& output);
  * The view holds up to 15 members: keep output in static or PSRAM storage, not on
  * a small task stack. The same applies to copyGroupResult. */
 bool inspectGroup(Probe::GroupView& output);
+/** Supply one member's independent minimum rpm for a matching, fresh profile
+ * while the owner is idle. No drive traffic. Failure preserves an existing
+ * witness. The caller supplies the original qualification time. A replacement
+ * declaration discards this install and retains any per-address revocation.
+ * Selected-axis and group qualifications are separate. See inspectGroup for
+ * the current declaration, generations, raw profile and qualification state. */
+MotorControlRS::Status installGroupStartSpeedRelation(const Probe::GroupStartSpeedRelation& supplied);
 /** One common relative displacement and speed. Every member uses its own facts
  * and the shared move preparation rules before any frame is
  * sent. STAGED (default): every member's five 0x0021 words are written and read

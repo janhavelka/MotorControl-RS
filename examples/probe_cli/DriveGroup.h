@@ -4,13 +4,27 @@
 #include <MotorControlRS/MoveOperation.h>
 #include <MotorControlRS/ReadOperation.h>
 #include <MotorControlRS/Status.h>
+#include <MotorControlRS/profiles/ess_rs/Reads.h>
 #include "PositionStage.h"
 #include "AxisConsole.h"
 #include "../common/FixtureWiring.h"
 #include <cstddef>
 #include <cstdint>
 
-namespace MotorControlRSExample { namespace Probe {
+namespace MotorControlRSExample {
+/** Caller-qualified minimum compatible position speed for one exact stored
+ * word. qualifiedUs is the original application-monotonic qualification time.
+ * ApplicationOptions::observationMaxAgeMs bounds this witness. A read cannot
+ * renew it or establish a conversion from the native word to rpm. */
+struct PositionStartSpeedRelation {
+    MotorControlRS::ReadTarget target;
+    uint32_t configurationGeneration = 0;
+    uint16_t rawStartSpeed = 0; ///< Exact observed native word, 0..3000.
+    uint16_t minimumPositionSpeedRpm = 0; ///< Qualified minimum legal move request, 1..3000.
+    uint64_t qualifiedUs = 0;
+};
+
+namespace Probe {
 enum class Action : uint8_t; // Values are defined in ProbeConsole.h; zero is OK.
 
 /** Drive group of the standalone application: up to the 15
@@ -72,6 +86,12 @@ struct GroupReference {
     uint32_t declaration = 0, configurationOperationId = 0;
     uint32_t motionOperationId = 0, feedbackOperationId = 0;
 };
+/** One member's independent qualification for the current group declaration
+ * and serial session. The target carries the address and binding generation. */
+struct GroupStartSpeedRelation {
+    uint32_t declaration = 0, serialGeneration = 0;
+    PositionStartSpeedRelation relation;
+};
 
 /** Cached member facts; building this view causes no bus traffic. */
 struct GroupMemberView {
@@ -80,8 +100,11 @@ struct GroupMemberView {
     uint32_t configurationGeneration = 0;
     bool current = false; ///< Declared in the current binding and its facts are still bound.
     bool identityKnown = false, configKnown = false, profileKnown = false;
-    uint16_t rawModel = 0, rawVersion = 0, rawActiveNode = 0;
+    uint16_t rawModel = 0, rawVersion = 0, rawActiveNode = 0, rawDip = 0;
+    MotorControlRS::ESS_RS::RawConfig rawConfig; ///< Checked configuration including input functions and polarity.
     uint16_t profile[6] = {}; ///< Last checked 0x0020/6 words.
+    bool profileFresh = false;
+    uint64_t profileObservedUs = 0; ///< Earliest closure of the checked profile.
     MotorControlRS::InputWiring inputs[4] = {}, outputs[2] = {};
     WiringSource inputSources[4] = {}, outputSources[2] = {}; ///< Origin of each effective declaration.
     BoardWiring board; ///< Immutable board declaration of this address; unlisted when absent or invalid.
@@ -93,7 +116,10 @@ struct GroupMemberView {
     bool settling = false; ///< Post-enable wait of this member.
     uint64_t settleUntilUs = 0;
     bool reserved = false; ///< An operation or an uncertain-motion interlock owns this address.
-    bool startSpeedRelationRequired = false; ///< Group moves cannot supply this relation; use the selected-axis route.
+    bool startSpeedRelationRequired = false; ///< This binding requires independent evidence.
+    bool startSpeedRelationValid = false; ///< A bound, fresh explicit qualification is usable.
+    uint16_t minimumPositionSpeedRpm = 0; ///< Last install, retained on expiry for inspection only.
+    uint64_t relationQualifiedUs = 0; ///< Original install time, never advanced by a read.
     MotorControlRS::AxisConfig axis; ///< This member's scales, origin and host limits.
     MotorControlRS::AxisReference reference; ///< Supplied witness, never inferred from raw feedback.
     bool referenceCurrent = false;
@@ -102,8 +128,8 @@ struct GroupMemberView {
 struct GroupView {
     uint8_t count = 0;
     uint32_t declaration = 0; ///< Increments with every group set or clear.
-    uint32_t bindingGeneration = 0;
-    uint64_t nowUs = 0;
+    uint32_t bindingGeneration = 0, serialGeneration = 0;
+    uint64_t nowUs = 0, maximumAgeUs = 0;
     bool sequencing = false; ///< A group set, read or start sequence admits no other ordinary work.
     uint32_t setOperationId = 0, readOperationId = 0, moveOperationId = 0;
     uint32_t stopOperationIds[GROUP_STOP_OPERATIONS] = {};
@@ -160,6 +186,7 @@ struct GroupResult {
     MotorControlRS::StopBehavior stop = MotorControlRS::StopBehavior::UNSPECIFIED; ///< STOP only.
     bool aborted = false; ///< A member failed during declaration or before every start was resolved.
     uint8_t failedAddress = 0;
+    const char* failedCheck = "none"; ///< Failed group move check, independent of each transmitted frame's outcome.
     uint64_t startedUs = 0, finishedUs = 0;
     uint8_t count = 0;
     GroupMemberResult members[GROUP_CAPACITY];
@@ -168,7 +195,8 @@ struct GroupResult {
 enum class GroupCommandKind : uint8_t {
     SHOW, STATUS, SET, CLEAR, WIRING, MOVE, STOP, READ_STATE,
     MEMBER_MOVES, AXIS, REFERENCE, REFERENCE_REVOKE,
-    PLAN_BEGIN, PLAN_ADD, PLAN_SHOW, PLAN_CLEAR, PLAN_SUBMIT
+    PLAN_BEGIN, PLAN_ADD, PLAN_SHOW, PLAN_CLEAR, PLAN_SUBMIT,
+    START_SPEED_INSPECT, START_SPEED_RELATION
 };
 /** One group request; copied by the application before returning. */
 struct GroupCommand {
@@ -181,11 +209,14 @@ struct GroupCommand {
     GroupMemberMoves memberMoves;
     AxisCommand axis;
     GroupReference reference;
+    GroupStartSpeedRelation startSpeed;
+    bool qualifyNow = false; ///< Console statement made on this controller. Typed callers supply the original time.
     MotorControlRS::StopBehavior stop = MotorControlRS::StopBehavior::UNSPECIFIED;
 };
 struct GroupReply {
     uint32_t operationId = 0; ///< SET, MOVE, STOP and READ_STATE admission.
     uint8_t address = 0; ///< Member that caused a refusal; zero otherwise.
+    const char* reason = nullptr; ///< Start-speed inspect or install refusal.
     const GroupView* view = nullptr; ///< Borrowed during the synchronous call only.
     const AxisView* axis = nullptr; ///< AXIS reply, same synchronous lifetime.
 };

@@ -199,13 +199,10 @@ void serviceMotionProfile(App& a, App::MotionProfileState& session, uint64_t now
         view.error = "word_order";
         return;
     }
-    // A settings read owns a separate snapshot, but its checked word can
-    // contradict the selected profile or qualification on this endpoint.
-    const auto& relation = a.positionStartSpeedRelation;
-    if (view.address == a.axis.target.address &&
-        ((motionProfileEndpoint(a, a.motionProfile) && a.motionProfile.view.current[0] != words[0]) ||
-         (relation.target.id && Probe::sameTarget(relation.target, a.axis.target) && relation.rawStartSpeed != words[0])))
-        contradictPositionStartSpeed(a, view.address);
+    // Selected, settings and member reads publish only to their own session.
+    // Revoke contradicted facts before recording this checked observation.
+    if (contradictsStartSpeed(a, view.address, words[0])) contradictPositionStartSpeed(a, view.address);
+    session.startSpeedSuperseded = false;
     std::memcpy(view.current, words, sizeof(words));
     if (&session == &a.motionProfile) {
         std::memcpy(a.rememberedMoveWords, words + 1, sizeof(a.rememberedMoveWords));

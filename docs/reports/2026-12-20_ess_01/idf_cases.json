@@ -9288,6 +9288,33 @@
   },
   "io_settings_write:InputFunction.POSITION_MOVE#trigger-qualification-age": {
    "case": "L5b"
+  },
+  "move_relative:group move relative#guard-d1": {
+   "case": "guard_check"
+  },
+  "move_relative:group move relative#guard-d2": {
+   "case": "guard_check"
+  },
+  "move_relative:group move relative#guard-d4": {
+   "case": "guard_check"
+  },
+  "finite_position_staging:group move relative#host-group-start-speed-inspect": {
+   "case": "G1"
+  },
+  "finite_position_staging:group move relative#host-group-start-speed-install": {
+   "case": "G1"
+  },
+  "finite_position_staging:group move relative#member-expiry": {
+   "case": "G3"
+  },
+  "io_settings_write:InputFunction.POSITION_MOVE#member-expiry": {
+   "case": "B1"
+  },
+  "move_relative:group move relative#R1-return": {
+   "case": "R1"
+  },
+  "move_relative:group move relative#K1-preflight": {
+   "case": "K1"
   }
  },
  "record_files": {

@@ -114,7 +114,7 @@ class FakeLive:
     def __init__(self):
         self.detail = {}
         self.events, self.samples, self.views, self.snapshots = [], [], [], {}
-        self.console, self.timeout, self.run = object(), 5.0, object()
+        self.console, self.timeout, self.run = types.SimpleNamespace(synchronized=True), 5.0, object()
         self.current, self.group, self.address = "BASE", False, 2
 
     def call(self, name, **kwargs):
@@ -290,9 +290,10 @@ class RelationTests(unittest.TestCase):
         def command(self, name, host_args=(), timeout_s=None):
             self.calls.append(name)
             if name == "group-set":
-                return {"ok": self.set_ok, "result": "done" if self.set_ok else "busy"}
+                return {"ok": self.set_ok, "result": "done" if self.set_ok else "busy",
+                        "declaration": 2, "binding_generation": 3}
             if name == "group-show":
-                return {"ok": True, "members": self.members}
+                return {"ok": True, "members": self.members, "declaration": 2, "binding_generation": 3}
             return {"ok": True}
 
     def test_group_cases_read_the_relation_and_clear_the_group(self):
@@ -318,6 +319,30 @@ class RelationTests(unittest.TestCase):
         with self.assertRaises(soak.probe.BenchError):
             soak.revoked_relation(console, ["start_group"], 5)
         self.assertEqual(console.calls, ["group-set", "group-clear"])
+
+    def test_preflight_has_no_install_or_stop_and_requires_an_inverse_for_the_next_case(self):
+        names = ["group_relative_staged"]
+        rows = [{"address": a, "start_speed_relation_required": a == 4} for a in soak.DRIVES]
+        for supplied, count, error in (((), 1, "4"), ((4,), 1, None), ((4,), 2, "1, 2"),
+                                       (soak.DRIVES, 2, None)):
+            args = types.SimpleNamespace(group_relations=dict.fromkeys(supplied), cases=count)
+            console = self.Console(rows)
+            with self.subTest(supplied=supplied, count=count):
+                if error:
+                    with self.assertRaisesRegex(soak.probe.BenchError, error):
+                        soak.group_preflight(console, names, 5, args)
+                else:
+                    soak.group_preflight(console, names, 5, args)
+                self.assertEqual(console.calls, ["group-set", "group-show", "group-clear"])
+
+    def test_incomplete_preflight_or_unverified_mixed_cases_cannot_enter_base(self):
+        names = ["group_relative_staged"]
+        rows = [{"address": a, "start_speed_relation_required": False} for a in soak.DRIVES]
+        for members, selected in ((rows[:-1], names), (rows + rows[:1], names),
+                                  (rows, names + ["start_group"]), (rows, names + ["start_relative"])):
+            with self.subTest(names=selected, members=members), self.assertRaises(soak.probe.BenchError):
+                soak.group_preflight(self.Console(members), selected, 5,
+                                     types.SimpleNamespace(group_relations=None, cases=1))
 
 
 class ScenarioTests(unittest.TestCase):
@@ -537,8 +562,10 @@ class DeclarationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             s = self.soak(folder)
             s.live.console = types.SimpleNamespace(evidence_budget=types.SimpleNamespace(bytes=2500000, records=4000))
+            s.live.snapshots["cleanup_stops"] = {2: {"execution": "unknown"}}
             s.case_record("stop_input", {"verdicts": {"drive-reported": ["PASS", None]}}, [], None, soak.time.monotonic())
             line = json.loads((Path(folder) / "cases.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual(line["cleanup_stops"]["2"]["execution"], "unknown")
             self.assertEqual((line["case"], line["evidence_bytes"], line["verdicts"]["drive-reported"][0]),
                              ("stop_input", 2500000, "PASS"))
 

@@ -4011,6 +4011,22 @@
       "reason": "Binds the stated minimum rpm to the exact word of a fresh profile read. Held in RAM: a controller restart forgets the requirement and uses the stored word under the startup policy."
     },
     {
+      "route": "group start-speed inspect",
+      "wire_command": "group-start-speed-inspect",
+      "syntax": "group start-speed inspect ADDRESS",
+      "api": "inspectGroup",
+      "facts": [],
+      "reason": "Returns the member binding, profile, required and valid flags, minimum and original qualification time without renewing them."
+    },
+    {
+      "route": "group start-speed install",
+      "wire_command": "group-start-speed-install",
+      "syntax": "group start-speed install ADDRESS DECLARATION BINDING CONFIG SERIAL RAW_WORD MIN_RPM",
+      "api": "installGroupStartSpeedRelation",
+      "facts": [],
+      "reason": "Binds one independent minimum to this member, current declaration and fresh profile. Local only."
+    },
+    {
       "route": "io qualification install",
       "wire_command": "io-qualification-install",
       "syntax": "io qualification install [member] ADDRESS xN FUNCTION POLARITY PURPOSE MAPPING [triggers-inhibited] [protection-removal]",

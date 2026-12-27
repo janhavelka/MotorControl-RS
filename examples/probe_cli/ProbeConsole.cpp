@@ -177,7 +177,7 @@ const Entry COMMANDS[] = {
     {"drv", Command::DRV, "drv", "show_owner_queue_and_output", false, "Show the bus owner, queues, retained results and console pressure."},
     {"result", Command::RESULT, "result [operation_id]", "inspect_retained_result_without_consuming", false, "Inspect an operation without consuming its retained result."},
     {"cancel", Command::CANCEL, "cancel [operation_id]", "cancel_local_work_not_motor_stop", false, "Cancel local work; use stop to request a motor stop."},
-    {"group", Command::GROUP, "group show|status|clear | group set ADDR [ADDR ...] (1..15) | group wiring ADDR x0|x1|x2|x3|y0|y1 unknown|unconnected|connected | group read state | group move relative value unit frame native_rpm configured [setup write|verify] [start staged|sequential] on-failure leave|stop normal|stop fast | group stop normal|fast | group plan begin [start staged|sequential] on-failure leave|stop normal|stop fast | group plan add ADDR relative|absolute value unit frame native_rpm configured [setup write|verify] | group plan show|clear|submit | group axis ADDR config|config set field value [maximum]|origin native|prepare request | group reference ADDR declaration binding config config_read state_read native max_age_us command-coordinate-qualified | group reference ADDR revoke", "unicast_drive_group_independent_member_operations", true, "Declare up to 15 drives. A member plan stays inert until complete and explicitly submitted. Each member keeps its own coordinates, request and result."},
+    {"group", Command::GROUP, "group show|status|clear | group set ADDR [ADDR ...] (1..15) | group wiring ADDR x0|x1|x2|x3|y0|y1 unknown|unconnected|connected | group read state | group move relative value unit frame native_rpm configured [setup write|verify] [start staged|sequential] on-failure leave|stop normal|stop fast | group stop normal|fast | group plan begin [start staged|sequential] on-failure leave|stop normal|stop fast | group plan add ADDR relative|absolute value unit frame native_rpm configured [setup write|verify] | group plan show|clear|submit | group axis ADDR config|config set field value [maximum]|origin native|prepare request | group reference ADDR declaration binding config config_read state_read native max_age_us command-coordinate-qualified | group reference ADDR revoke | group start-speed inspect ADDRESS | group start-speed install ADDRESS DECLARATION BINDING CONFIG SERIAL RAW_WORD MIN_RPM", "unicast_drive_group_independent_member_operations", true, "Declare up to 15 drives. A member plan stays inert until complete and explicitly submitted. Each member keeps its own coordinates, request and result."},
     {"arm", Command::ARM, "arm position x0|x1|x2|x3 relative|absolute-by STEPS RPM [group] [poll-ms 20..500] [window-ms 100..30000] | arm position xN absolute TARGET RPM [poll-ms ..] [window-ms ..] | arm trigger ID mosfet1|mosfet2 WIDTH_MS (20..5000) | arm segment xN relative RECORD (1..8; 1..4 with pt2-deadman) [pin3|pt2-deadman] [group] [poll-ms ..] [window-ms ..] (absolute refuses: pt_absolute_unresolved) | arm velocity xN [poll-ms ..] [window-ms ..] | arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group] [poll-ms ..] [window-ms ..] | arm inspect ID | arm home xN (refused)", "input_start_stage_one_owned_pulse_observe_attribute", true, "Input-started motion: stage a function 7 start without a start word, or arm a stored PT record (function 12), the stored JOG speed (functions 8-10) or a stored PV record (function 13) selected by held PIN inputs, pulse one owned bench output once, then attribute the start from fresh drive samples."},
     {"disarm", Command::DISARM, "disarm ID", "close_input_start_observation_no_stop_no_assignment_change", false, "Close an input-start session and turn its owned output off; it does not stop the drive or change the assignment."},
     {"bench", Command::BENCH, "bench | bench on relay1|relay2|mosfet1|mosfet2 HOLD_MS | bench off [relay1|relay2|mosfet1|mosfet2] | bench clear", "bench_fixture_outputs_and_input_no_bus_traffic", false, "Bench fixture only: switch board outputs wired to drive inputs and read the wired drive output. Each on lasts 1..60000 ms, then turns off; any stop turns all off."},
@@ -4812,6 +4812,31 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
         const bool prepare = !std::strcmp(tokens[2], "prepare");
         const std::size_t first = prepare ? 3 : 2;
         if (!axisRequest(tokens + first, count - first, prepare, request.axis)) { error(id, command, "invalid_arguments"); return; }
+    } else if (!std::strcmp(sub, "start-speed")) {
+        const bool install = count > 1 && !std::strcmp(tokens[1], "install");
+        command = install ? "group-start-speed-install" : "group-start-speed-inspect";
+        uint32_t address = 0;
+        if (count != (install ? 9u : 3u) || (!install && std::strcmp(tokens[1], "inspect")) ||
+            !groupAddress(tokens[2], address)) { error(id, command, "invalid_arguments"); return; }
+        request.address = static_cast<uint8_t>(address);
+        request.kind = install ? GroupCommandKind::START_SPEED_RELATION : GroupCommandKind::START_SPEED_INSPECT;
+        if (install) {
+            auto& supplied = request.startSpeed;
+            auto& relation = supplied.relation;
+            auto& target = relation.target;
+            uint32_t raw = 0, rpm = 0;
+            if (!number(tokens[3], supplied.declaration) || !supplied.declaration ||
+                !number(tokens[4], target.generation) || !target.generation ||
+                !number(tokens[5], relation.configurationGeneration) || !relation.configurationGeneration ||
+                !number(tokens[6], supplied.serialGeneration) || !supplied.serialGeneration ||
+                !number(tokens[7], raw) || raw > 3000 || !number(tokens[8], rpm) || !rpm || rpm > 3000) {
+                error(id, command, "invalid_arguments"); return;
+            }
+            target.id = address; target.address = request.address;
+            relation.rawStartSpeed = static_cast<uint16_t>(raw);
+            relation.minimumPositionSpeedRpm = static_cast<uint16_t>(rpm);
+            request.qualifyNow = true;
+        }
     } else if (!std::strcmp(sub, "reference")) {
         command = "group-reference"; request.kind = GroupCommandKind::REFERENCE;
         uint32_t address = 0;
@@ -4915,7 +4940,9 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
             else emit();
             return;
         }
-        if (!formatGroupView(id, command, result, reply.view)) error(id, command, "output_full");
+        if (request.kind == GroupCommandKind::START_SPEED_INSPECT || request.kind == GroupCommandKind::START_SPEED_RELATION) {
+            if (!formatGroupStartSpeed(id, command, result, request.address, reply)) error(id, command, "output_full");
+        } else if (!formatGroupView(id, command, result, reply.view)) error(id, command, "output_full");
         return;
     }
     const bool available = availableSlot(false, stop) != OUTSTANDING_SLOTS;
@@ -4926,6 +4953,51 @@ void Console::group(uint32_t id, const char* const* tokens, std::size_t count) n
     if (stop && outputPending()) {
         retainStopReply(id, command, result, reply.address, operationId);
     } else action(id, command, result, reply.address, operationId);
+}
+
+bool Console::formatGroupStartSpeed(uint32_t id, const char* command, Action result, uint8_t address,
+                                    const GroupReply& reply) noexcept {
+    std::size_t used = 0;
+    if (!append(output_, sizeof(output_), used,
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"bus_traffic\":false,\"address\":%u",
+        static_cast<unsigned long>(id), command, boolean(result == Action::OK),
+        result == Action::OK ? "done" : actionName(result), address)) return false;
+    if (result != Action::OK) {
+        if (!append(output_, sizeof(output_), used, ",\"reason\":\"%s\"}", reply.reason ? reply.reason : actionName(result))) return false;
+    } else {
+        if (!reply.view || reply.view->count > GROUP_CAPACITY) return false;
+        const auto& view = *reply.view;
+        uint8_t i = 0;
+        while (i < view.count && view.members[i].address != address) ++i;
+        if (i == view.count) return false;
+        const auto& m = view.members[i];
+        const auto& c = m.rawConfig;
+        if (!append(output_, sizeof(output_), used,
+            ",\"target\":%lu,\"declaration\":%lu,\"binding_generation\":%lu,\"configuration_generation\":%lu,\"serial_generation\":%lu,"
+            "\"now_us\":%llu,\"maximum_age_us\":%llu,\"current\":%s,\"identity_known\":%s,\"raw_model\":%u,\"raw_version\":%u,"
+            "\"raw_active_node\":%u,\"raw_dip\":%u,\"config_known\":%s",
+            static_cast<unsigned long>(m.target.id), static_cast<unsigned long>(view.declaration),
+            static_cast<unsigned long>(m.target.generation), static_cast<unsigned long>(m.configurationGeneration),
+            static_cast<unsigned long>(view.serialGeneration), static_cast<unsigned long long>(view.nowUs),
+            static_cast<unsigned long long>(view.maximumAgeUs), boolean(m.current), boolean(m.identityKnown),
+            m.rawModel, m.rawVersion, m.rawActiveNode, m.rawDip, boolean(m.configKnown)) ||
+            !append(output_, sizeof(output_), used,
+            ",\"config\":{\"direction\":%u,\"subdivision\":%u,\"custom_node\":%u,\"baud\":%u,\"format\":%u,"
+            "\"over_limit_stop\":%u,\"soft_limit_enable\":%u,\"word_order\":%u,\"input_polarity\":%u,"
+            "\"algorithm\":%u,\"encoder_resolution\":%u},\"input_functions\":[%u,%u,%u,%u]",
+            c.direction, c.subdivision, c.customNode, c.baud, c.format, c.overLimitStop, c.softLimitEnable,
+            c.wordOrder, c.inputPolarity, c.algorithm, c.encoderResolution,
+            c.inputFunctions[0], c.inputFunctions[1], c.inputFunctions[2], c.inputFunctions[3]) ||
+            !append(output_, sizeof(output_), used,
+            ",\"profile_known\":%s,\"profile_fresh\":%s,\"profile_observed_us\":%llu,\"profile_words\":[%u,%u,%u,%u,%u,%u],"
+            "\"raw_word\":%u,\"minimum_rpm\":%u,\"qualified_us\":%llu,\"start_speed_relation_required\":%s,\"start_speed_relation_valid\":%s}",
+            boolean(m.profileKnown), boolean(m.profileFresh), static_cast<unsigned long long>(m.profileObservedUs),
+            m.profile[0], m.profile[1], m.profile[2], m.profile[3], m.profile[4], m.profile[5],
+            m.profile[0], m.minimumPositionSpeedRpm, static_cast<unsigned long long>(m.relationQualifiedUs),
+            boolean(m.startSpeedRelationRequired), boolean(m.startSpeedRelationValid))) return false;
+    }
+    emit();
+    return true;
 }
 
 bool Console::formatGroupView(uint32_t id, const char* command, Action result, const GroupView* view) noexcept {
@@ -4954,14 +5026,14 @@ bool Console::formatGroupView(uint32_t id, const char* command, Action result, c
                     m.rawAlarm, m.rawMotion, m.rawInputs, boolean(m.positionKnown), static_cast<unsigned long>(m.rawPosition), age,
                     boolean(m.settling), static_cast<unsigned long long>(m.settleUntilUs), boolean(m.reserved))) return false;
             } else if (!append(output_, sizeof(output_), used,
-                "{\"address\":%u,\"target\":%lu,\"generation\":%lu,\"configuration_generation\":%lu,\"current\":%s,\"identity_known\":%s,\"raw_model\":%u,\"raw_version\":%u,\"raw_active_node\":%u,\"config_known\":%s,\"profile_known\":%s,\"profile\":[%u,%u,%u,%u,%u,%u],\"inputs\":[%u,%u,%u,%u],\"outputs\":[%u,%u],\"start_speed_relation_required\":%s}",
+                "{\"address\":%u,\"target\":%lu,\"generation\":%lu,\"configuration_generation\":%lu,\"current\":%s,\"identity_known\":%s,\"raw_model\":%u,\"raw_version\":%u,\"raw_active_node\":%u,\"config_known\":%s,\"profile_known\":%s,\"profile\":[%u,%u,%u,%u,%u,%u],\"inputs\":[%u,%u,%u,%u],\"outputs\":[%u,%u],\"start_speed_relation_required\":%s,\"start_speed_relation_valid\":%s}",
                 m.address, static_cast<unsigned long>(m.target.id), static_cast<unsigned long>(m.target.generation),
                 static_cast<unsigned long>(m.configurationGeneration), boolean(m.current), boolean(m.identityKnown),
                 m.rawModel, m.rawVersion, m.rawActiveNode, boolean(m.configKnown), boolean(m.profileKnown),
                 m.profile[0], m.profile[1], m.profile[2], m.profile[3], m.profile[4], m.profile[5],
                 static_cast<unsigned>(m.inputs[0]), static_cast<unsigned>(m.inputs[1]), static_cast<unsigned>(m.inputs[2]),
                 static_cast<unsigned>(m.inputs[3]), static_cast<unsigned>(m.outputs[0]), static_cast<unsigned>(m.outputs[1]),
-                boolean(m.startSpeedRelationRequired))) return false;
+                boolean(m.startSpeedRelationRequired), boolean(m.startSpeedRelationValid))) return false;
             if (!status) {
                 --used; // Extend this member without copying its full configuration to the stack.
                 const auto& reference = m.reference;
@@ -5021,11 +5093,11 @@ bool Console::formatGroup(uint32_t id, uint32_t commandId, uint32_t operationId,
     std::size_t used = 0;
     const bool move = r.kind == GroupOperationKind::MOVE;
     if (!append(output_, sizeof(output_), used,
-        "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"group_kind\":\"%s\",\"ok\":%s,\"state\":\"%s\",\"declaration\":%lu,\"binding_generation\":%lu,\"aborted\":%s,\"failed_address\":%u,\"started_us\":%llu,\"finished_us\":%llu,\"count\":%u",
+        "{\"type\":\"%s\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"command_id\":%lu,\"operation_id\":%lu,\"group_kind\":\"%s\",\"ok\":%s,\"state\":\"%s\",\"declaration\":%lu,\"binding_generation\":%lu,\"aborted\":%s,\"failed_address\":%u,\"failed_check\":\"%s\",\"started_us\":%llu,\"finished_us\":%llu,\"count\":%u",
         inspection ? "reply" : "group", static_cast<unsigned long>(id), inspection ? "result" : groupCommandName(r.kind),
         static_cast<unsigned long>(commandId), static_cast<unsigned long>(operationId), groupKindName(r.kind), boolean(r.ok),
         r.pending ? "active" : r.ok ? "succeeded" : "failed", static_cast<unsigned long>(r.declaration),
-        static_cast<unsigned long>(r.bindingGeneration), boolean(r.aborted), r.failedAddress,
+        static_cast<unsigned long>(r.bindingGeneration), boolean(r.aborted), r.failedAddress, r.failedCheck,
         static_cast<unsigned long long>(r.startedUs), static_cast<unsigned long long>(r.finishedUs), static_cast<unsigned>(r.count))) return false;
     if (r.kind == GroupOperationKind::STOP && !append(output_, sizeof(output_), used, ",\"stop_policy\":\"%s\"",
         r.stop == Core::StopBehavior::DIRECT ? "fast" : "normal")) return false;

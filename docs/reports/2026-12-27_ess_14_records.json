@@ -1,0 +1,53 @@
+{
+ "s14-guard-1": {
+  "source": "2026-12-27_wb11_ess05_guard2/console.log @48 and summary.json, firmware 83204477707fb56f09cee184f50b3ed3a6194dbd",
+  "observed": "Drive 1, binding 42, profile [30, 100, 100, 60, 0, 5000], start_speed_relation_required=false. Local view only.",
+  "result": {
+   "keys": [
+    "move_relative:group move relative#guard-d1"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "guard_check",
+   "step": "Inspect the address guard on the common six-word profile",
+   "drive": 1,
+   "level": "local",
+   "firmware": "0x0029"
+  }
+ },
+ "s14-guard-2": {
+  "source": "2026-12-27_wb11_ess05_guard2/console.log @48 and summary.json, firmware 83204477707fb56f09cee184f50b3ed3a6194dbd",
+  "observed": "Drive 2, binding 42, profile [30, 100, 100, 60, 0, 5000], start_speed_relation_required=false. Local view only.",
+  "result": {
+   "keys": [
+    "move_relative:group move relative#guard-d2"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "guard_check",
+   "step": "Inspect the address guard on the common six-word profile",
+   "drive": 2,
+   "level": "local",
+   "firmware": "0x0029"
+  }
+ },
+ "s14-guard-4": {
+  "source": "2026-12-27_wb11_ess05_guard2/console.log @48 and summary.json, firmware 83204477707fb56f09cee184f50b3ed3a6194dbd",
+  "observed": "Drive 4, binding 42, profile [30, 100, 100, 60, 0, 5000], start_speed_relation_required=true. Local view only.",
+  "result": {
+   "keys": [
+    "move_relative:group move relative#guard-d4"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "guard_check",
+   "step": "Inspect the address guard on the common six-word profile",
+   "drive": 4,
+   "level": "local",
+   "firmware": "0x0029"
+  }
+ }
+}

@@ -7292,6 +7292,7 @@ class DriveGroupRouteTests(unittest.TestCase):
             ("group-move", GROUP_MOVE_ARGS, member(1, stop_operation_id=77, stop_admission="admitted")),
             ("group-move", GROUP_MOVE_ARGS, member(2, completion="not_observed")),
             ("group-move", GROUP_MOVE_ARGS, lambda item: item.update(aborted=True)),
+            ("group-move", GROUP_MOVE_ARGS, lambda item: item.update(failed_check="start_speed_relation")),
             ("group-move", GROUP_MOVE_ARGS, lambda item: item.update(on_failure="stop_fast")),
             ("group-move", GROUP_MOVE_ARGS, member(0, operation_id=0)),
             ("group-stop", ("normal",), None),  # Policy differs.
@@ -7373,7 +7374,7 @@ class DriveGroupRouteTests(unittest.TestCase):
 
     def test_failed_stage_means_no_member_started(self):
         failed = copy.deepcopy(GROUP_MOVE_TERMINAL)
-        failed.update(ok=False, state="failed", aborted=True, failed_address=2)
+        failed.update(ok=False, state="failed", aborted=True, failed_address=2, failed_check="stage_failed")
         for member in failed["members"]:
             member.update(start="not_sent", state="failed", outcome="cancelled", execution="not_transmitted",
                           completion="not_observed", start_tx_complete=False, start_tx_end_us=0, start_tx_uncertainty_us=0,
@@ -7486,6 +7487,12 @@ class GroupMemberPlanTests(unittest.TestCase):
         console = self.session(Serial.normal)
         before = len(self.port.writes)
         bad = (("group-plan-begin", ()), ("group-plan-begin", ("on-failure", "stop")),
+               ("group-start-speed-inspect", ("0",)), ("group-start-speed-inspect", ("248",)),
+               ("group-start-speed-install", ("1", "1", "1", "1", "1", "10")),
+               ("group-start-speed-install", ("1", "1", "1", "1", "0", "10", "47")),
+               ("group-start-speed-install", ("4", "4294967296", "1", "1", "1", "10", "47")),
+               ("group-start-speed-install", ("4", "1", "1", "1", "1", "3001", "47")),
+               ("group-start-speed-install", ("4", "1", "1", "1", "1", "10", "0")),
                ("group-plan-begin", ("start", "broadcast", "on-failure", "leave")),
                ("group-plan-add", ("1", "angle", "50", "steps", "native", "60", "configured")),
                ("group-plan-add", ("1", "relative", "50", "steps", "native", "60", "configured", "setup", "stored")),
@@ -8023,14 +8030,46 @@ def check_profile_stage_fixtures(executables):
     assert by_frontend[0]==by_frontend[1],"Arduino/IDF production candidate evidence differs"
 
 
+def check_member_receipt(original, install):
+    """Malformed receipts cannot qualify a member or cause a second installation."""
+    for change in (dict(address=2), dict(target=1), dict(serial_generation=0), dict(declaration=2),
+                   dict(configuration_generation=2), dict(binding_generation=True), dict(bus_traffic=True),
+                   dict(raw_word=31), dict(profile_words=[30] * 5), dict(minimum_rpm=58),
+                   dict(qualified_us=original["now_us"] + 1), dict(profile_observed_us=original["now_us"] + 1),
+                   dict(maximum_age_us=500, qualified_us=original["now_us"] - 500,
+                        profile_observed_us=original["now_us"]), dict(input_functions=[1, 2, 3, False]),
+                   dict(operation_id=0), dict(config={}), dict(start_speed_relation_required=False),
+                   dict(start_speed_relation_valid=False), dict(raw_active_node=2), dict(profile_fresh=False)):
+        def malformed(request_id, command, args):
+            if command == "group":
+                return encoded(dict(original, id=request_id, **change))
+            return Serial.normal(request_id, command, args)
+        clock = Clock()
+        port = Serial(malformed)
+        client = bench.Console(port, clock=clock, sleeper=clock.sleep)
+        client.identify(timeout_s=.1)
+        try:
+            client.command(install[0], host_args=install[1])
+        except bench.BenchError:
+            assert len(port.writes) == 2
+        else:
+            raise AssertionError(f"accepted malformed installation receipt: {change}")
+
+
 def check_group_member_fixtures(executables):
     """Feed both production console frontends through the real bounded host route."""
     checked = []
-    requests = (("group-show", ()), ("group-plan-begin", ("on-failure", "leave")),
+    inspect = ("group-start-speed-inspect", ("4",))
+    move = ("group-move", ("relative", "50", "steps", "native", "60", "configured", "on-failure", "leave"))
+    def install(address, minimum, declaration="1"):
+        return "group-start-speed-install", (address, declaration, "1", "1", "1", "30", minimum)
+    requests = (("group-show", ()), inspect, move, ("group-start-speed-inspect", ("3",)),
+                install("4", "59", "2"), install("1", "47"), install("2", "51"), install("4", "59"), inspect,
+                ("group-plan-begin", ("start", "staged", "on-failure", "leave")),
                 ("group-plan-add", ("4", "absolute", "100", "steps", "native", "60", "configured")),
                 ("group-plan-add", ("1", "relative", "50", "steps", "native", "60", "configured")),
                 ("group-plan-add", ("2", "relative", "-25", "steps", "native", "60", "configured")),
-                ("group-plan-show", ()), ("group-plan-submit", ()))
+                ("group-plan-show", ()), ("group-plan-submit", ()), inspect, move)
     for executable in executables:
         output = subprocess.check_output([executable, "--emit-member-fixtures"], text=True, timeout=10)
         records = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
@@ -8056,11 +8095,23 @@ def check_group_member_fixtures(executables):
         console = bench.Console(port, clock=clock, sleeper=clock.sleep)
         console.identify(timeout_s=.1)
         outputs = [console.command(command, host_args=args) for command, args in requests]
-        terminal = outputs[-1]
+        assert [m["start_speed_relation_required"] for m in outputs[0]["members"]] == [False, False, True]
+        assert outputs[1]["profile_words"] == [30, 100, 100, 60, 0, 5000]
+        assert outputs[3]["reason"] == "not_a_member" and outputs[4]["reason"] == "declaration_changed"
+        assert [m["minimum_rpm"] for m in outputs[5:8]] == [47, 51, 59]
+        assert outputs[7]["qualified_us"] == outputs[8]["qualified_us"] < outputs[8]["now_us"]
+        for inspection, refusal in (outputs[1:3], outputs[-2:]):
+            assert inspection["start_speed_relation_required"] and not inspection["start_speed_relation_valid"]
+            assert refusal["address"] == 4 and refusal["reason"] == "start_speed_relation" and not refusal["operation_id"]
+        terminal = outputs[-3]
+        assert terminal["failed_check"] == "none"
         assert terminal["individual"] and terminal["ok"] and [m["address"] for m in terminal["members"]] == [1, 2, 4]
         assert [m["request"]["value"] for m in terminal["members"]] == [[50, 1], [-25, 1], [100, 1]]
         assert [m["request"]["relative"] for m in terminal["members"]] == [True, True, False]
-        assert len(port.writes) == len(requests) + 2 and port.writes[-1].split()[1] == b"release"
+        assert len(port.writes) == len(requests) + 2 and port.writes[-3].split()[1] == b"release"
+        assert port.writes[2].endswith(b" group start-speed inspect 4\n")
+        check_member_receipt(packets[7][0], requests[7])
+        assert port.writes[8].endswith(b" group start-speed install 4 1 1 1 1 30 59\n")
         assert all(len(line) <= 128 and len(line.split()) <= 22 for line in port.writes)
         checked.append(outputs)
     assert checked[0] == checked[1], "Arduino/IDF member intent or retained evidence differs"
