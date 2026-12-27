@@ -1064,7 +1064,10 @@ def run_ceiling(live, address, out=None):
     out = {} if out is None else out
     write_field(live, address, "records.position.speed", 2500, index=1)
     out["selection"] = select_record(live, 1, [address])
-    arm_reads(live, address, 1)
+    words, _, source = arm_reads(live, address, 1)
+    out.update(record_words=words, record_source=source)
+    if words != [2500, *live.tables[address][1][1:]]:
+        raise probe.BenchError("drive %d PT ceiling record changed before arm" % address)
     out["debug_mode"] = live.checked("debug", host_args=()).get("mode")
     return probe_refusal(live, "relative", out)
 
@@ -1669,7 +1672,7 @@ def plan(args, baseline, facts):
     if "P2r" in args.cases:
         refusals.append(refusal)
     if "P12" in args.cases:
-        refusals.append("P12: 2500 rpm must refuse the arm without TX, operation or any output ON")
+        refusals.append("P12: match all five words at 2500 rpm, then require arm refusal without TX, operation or any output ON")
     if refusals:
         commands.extend(refusals)
         expected["sent"] = ". ".join(refusals)

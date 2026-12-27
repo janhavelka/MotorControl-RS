@@ -404,7 +404,22 @@ class TrialGateTests(unittest.TestCase):
                     self.assertEqual(grades, ["FAIL"])
                     self.assertEqual(order, [])  # case_scope owns failure cleanup.
 
+    def test_ceiling_requires_the_planned_record_before_arm(self):
+        self.live.view.return_value = {"outputs": []}
+        for address in pt.DRIVES:
+            for word in range(5):
+                with self.subTest(address=address, word=word), patch.object(pt, "write_field"):
+                    self.live.tables = {address: {1: [60, 10, 20, 0, 400]}}
+                    words = [2500, 10, 20, 0, 400]
+                    words[word] += 1
+                    pt.arm_reads.return_value = words, 0, 6
+                    with self.assertRaisesRegex(pt.probe.BenchError, "changed"):
+                        pt.run_ceiling(self.live, address)
+                    self.live.call.assert_not_called()
+
     def test_refusal_probes_disarm_unexpected_success_and_block_next_case(self):
+        self.live.tables = {1: {1: [60, 10, 20, 0, 400]}}
+        pt.arm_reads.return_value = [2500, 10, 20, 0, 400], 0, 6
         for cid, reason in (("P2r", "pt_absolute_unresolved"), ("P12", "record_rate_ceiling")):
             for mode in ("refused", "admitted", "lost_release", "traffic", "wrong_id", "reason", "missing", "pulse"):
                 with self.subTest(case=cid, mode=mode):
