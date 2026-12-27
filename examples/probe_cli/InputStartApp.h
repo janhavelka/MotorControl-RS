@@ -215,6 +215,8 @@ void baselineFromCache(const Probe::StateCache& state, ESS::InputStartPrerequisi
 // snapshot (its ON counters and aux1 base): the arm takes no second SHOW, so a
 // SHOW failing after the preflight cannot publish an unchecked view.
 Probe::Action armPreflight(App& a, const Probe::InputStartRequest& r, uint8_t& owned, BenchIo::View& bench) {
+    // A group pulse also reaches non-members on the shared wiring.
+    if (pairHeld(a)) return refuseInputStart(a, Probe::Action::BUSY, "bus_busy");
     if (r.group) {
         if (!a.group.declared || r.count != a.group.count) return refuseInputStart(a, Probe::Action::UNAVAILABLE, "group_not_declared");
     } else if (r.count != 1 || r.members[0].address != a.axis.target.address)

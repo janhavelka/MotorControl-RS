@@ -16,7 +16,7 @@ void clearIoQualifications(App& a, uint8_t address) {
 bool ioIdle(const App& a) {
     return !a.owner.active() && !a.owner.pending() && !a.owner.recovering() &&
         !a.owner.configurationOwned() && !a.owner.commissioningOwned() && !a.discovery.owned &&
-        !a.serial.configuring && !a.serial.blocked && !axisReserved(a) && !reading(a) && !acting(a) &&
+        !a.serial.configuring && !a.serial.blocked && !reservedExceptPair(a) && !reading(a) && !acting(a) &&
         !groupSequencing(a);
 }
 // The raw status/polarity order is not specified by the manual. Only default

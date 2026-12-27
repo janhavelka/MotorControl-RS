@@ -228,6 +228,13 @@ class StrictCoverageTests(unittest.TestCase):
 
 class ReviewedImages(unittest.TestCase):
     root = ROOT / "docs/reports/2026-12-20_ess_01"
+    pair_keys = {
+        "position_target_pair:POSITION_PULSES",
+        "position_target_pair:target-pair update ADDRESS EXPECTED TARGET triggers-inhibited",
+        "position_target_pair:target-pair restore ADDRESS SOURCE_ID triggers-inhibited",
+        "position_target_pair_settle:POSITION_PULSES",
+        "position_target_pair_settle:target-pair settle ADDRESS SOURCE_ID triggers-inhibited",
+    }
 
     def setUp(self):
         self.ledger = matrix.load(matrix.INVENTORY)
@@ -245,7 +252,7 @@ class ReviewedImages(unittest.TestCase):
         before = identifiers(archived["rows"])
         current = identifiers(matrix.rows(self.ledger))
         self.assertEqual(len(before), 625)
-        self.assertEqual(current, before | {"home_parameters:HomingMethod.METHOD_18"})
+        self.assertEqual(current, before | {"home_parameters:HomingMethod.METHOD_18"} | self.pair_keys)
         reviewed = matrix.crosswalk(self.ledger)
         self.assertTrue(current <= reviewed.keys())
         for host in self.ledger["host_routes"]:
@@ -430,10 +437,17 @@ class ReviewedImages(unittest.TestCase):
                 self.assertEqual(self.companion["s02-I3N-1-sent"]["verdict"], "INDETERMINATE")
                 self.assertEqual(self.companion["s02-I4-7"]["verdict"], "FAIL")
                 self.assertEqual(self.companion["s02-I4-7-edge"]["verdict"], "PASS")
-            for suffix in ("pair-readback", "pair-restore"):
-                key = "finite_position_staging:POSITION_PULSES#" + suffix
+            pair_checks = {"finite_position_staging:POSITION_PULSES#" + suffix
+                           for suffix in ("pair-readback", "pair-restore")}
+            by_variant = {row["variant"]: row for row in rows}
+            for key in pair_checks | self.pair_keys:
                 self.assertIn("exclusion", self.cases["variants"][key])
+                row = by_variant[key]
+                self.assertEqual((row["software"], row["owner"], row["gate"], row["verdict"]),
+                                 ("IMPLEMENTED", "12", "G2", "NOT_RUN"))
             summary = matrix.operations(rows)
+            self.assertEqual(summary["position_target_pair"], "NOT_RUN")
+            self.assertEqual(summary["position_target_pair_settle"], "NOT_RUN")
             saved = matrix.load(self.root / (image + "_matrix.json"))
             self.assertEqual(saved, dict(rows=rows, operations=summary, problems=[]))
             self.assertEqual(matrix.markdown(rows), (self.root / (image + "_matrix.md")).read_text(encoding="utf-8"))

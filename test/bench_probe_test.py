@@ -7925,6 +7925,41 @@ class ProfileArchiveTests(unittest.TestCase):
             self.assertEqual(refused[key],original[key])
 
 
+class TargetPairTests(unittest.TestCase):
+    session = Framing.session
+
+    def test_explicit_native_values_or_source_required_before_tx(self):
+        confirmation = "triggers-inhibited"
+        console = self.session()
+        self.assertEqual(bench.target_pair_arguments(("update", "247", "-268435455", "268435455", confirmation)),
+                         dict(pair_kind="update", address=247, expected=-268435455, requested=268435455))
+        self.assertEqual(bench.target_pair_arguments(("settle", "1", "4294967295", confirmation))["source_id"], 0xFFFFFFFF)
+        for tokens in ((), ("update", "1", "0", "1"), ("update", "1", "0", "1", "inhibited"),
+                       ("update", "1", "-268435456", "0", confirmation), ("update", "1", "0", "268435456", confirmation),
+                       ("update", "1", "0", "1\nstop", confirmation), ("update", "1", "0", True, confirmation),
+                       ("update", "1", "+1", "0", confirmation), ("update", "1", "0x0", "1", confirmation),
+                       ("restore", "0", "1", confirmation), ("settle", "248", "1", confirmation),
+                       ("restore", "1", "0", confirmation), ("settle", "1", "4294967296", confirmation),
+                       ("restore", "1", "123", "0", confirmation), ("retry", "1", "123", confirmation)):
+            with self.subTest(tokens=tokens), self.assertRaises(ValueError):
+                console.begin("target-pair", host_args=tokens)
+        for address in (True, 2):
+            with self.assertRaises(ValueError):
+                console.begin("target-pair", address=address, host_args=("restore", "1", "123", confirmation))
+        self.assertEqual(len(self.port.writes), 1)
+
+    def test_admission_refusal_does_not_send_another_command(self):
+        def handler(i, command, args):
+            if command == "version":
+                return Serial.normal(i, command, args)
+            self.assertEqual((command, args), ("target-pair", ["restore", "1", "12", "triggers-inhibited"]))
+            return encoded(reply(i, command, result="busy", address=1, operation_id=0, ok=False))
+        console = self.session(handler)
+        self.assertFalse(console.command("target-pair", host_args=("restore", "1", "12", "triggers-inhibited"))["ok"])
+        self.assertFalse(console.operations)
+        self.assertEqual(len(self.port.writes), 2)
+
+
 def check_position_readiness(executable):
     output = subprocess.check_output([executable, "--emit-position-readiness"], text=True, timeout=10)
     records = [json.loads(line, object_pairs_hook=bench.unique_object) for line in output.splitlines()]
@@ -7960,6 +7995,115 @@ def check_position_readiness(executable):
     again = console.command(route, host_args=("30","47","4",*binding))
     assert again["qualified_us"] > receipt["qualified_us"]
     assert "reason" not in records[0] and move(60).accepted and not records
+
+
+def check_target_pair_fixtures(executables):
+    """Run each real accepted, terminal, inspection and release line through the host."""
+    assert len(executables) == 2 and Path(executables[0]).resolve() != Path(executables[1]).resolve()
+    scenarios = {
+        "success": ("restore_due", "restored"), "unchanged": ("none",), "drift": ("none",),
+        "lost": ("unresolved",), "mismatch": ("unresolved",), "rejected": ("unresolved",),
+        "rejected-restore": ("restore_due", "unresolved"),
+        "lost-restore": ("restore_due", "unresolved"), "restore-mismatch": ("restore_due", "unresolved"),
+        "settle": ("restore_due", "unresolved", "restored"),
+    }
+
+    def replay(records, states, unchanged):
+        clock = Clock()
+        def handler(i, command, args):
+            if command == "version":
+                return Serial.normal(i, command, args)
+            assert records and (records[0]["id"], records[0]["command"]) == (i, command)
+            data = encoded(records.pop(0))
+            if command == "target-pair":
+                data += encoded(records.pop(0))
+            return data
+        port = Serial(handler, fragment=17)
+        console = bench.Console(port, clock=clock, sleeper=clock.sleep)
+        console.identify()
+        source = None
+        for kind, state in zip(("update", "restore", "settle"), states):
+            values = ("65538", "65538" if unchanged else "196612") if kind == "update" else (str(source),)
+            tokens = (kind, "1", *values, "triggers-inhibited")
+            handle = console.begin("target-pair", host_args=tokens)
+            live = console.wait(handle)
+            assert port.writes[-1].decode().split()[1:] == ["target-pair", *tokens]
+            assert live["pair_state"] == state and live["unchanged"] == unchanged
+            assert live["ok"] == (unchanged or state in ("restored", "restore_due"))
+            if kind == "update":
+                source = handle.operation_id
+            if state != "none":
+                assert live["source_id"] == source and live["original"] == [1, 2] and live["candidate"] == [3, 4]
+            inspected = console.command("result", operation_id=handle.operation_id)
+            assert inspected["source_id"] == live["source_id"]
+            assert console.command("release", operation_id=handle.operation_id)["ok"] and not console.operations
+            assert (console.target_pair_pin is not None) == (state in ("restore_due", "unresolved"))
+        assert not records and len(port.writes) == 1 + 3 * len(states)
+
+    for scenario, states in scenarios.items():
+        frontends = []
+        for executable in executables:
+            output = subprocess.check_output([executable, "--emit-target-pair", scenario], text=True, timeout=10)
+            records = [json.loads(line, object_pairs_hook=bench.unique_object) for line in output.splitlines()]
+            assert len(records) == 4 * len(states)
+            if scenario.startswith("rejected"):
+                assert records[-3]["execution"] == "rejected" and not records[-3]["readback_known"]
+            if scenario.startswith("lost"):
+                assert records[-3]["execution"] == "unknown" and not records[-3]["readback_known"]
+            frontends.append(records)
+            replay(list(records), states, scenario == "unchanged")
+        assert frontends[0] == frontends[1], "Arduino/IDF target pair evidence differs"
+        if scenario == "settle":
+            # Reacquired generations after recovery permit an observation only.
+            recovered = copy.deepcopy(records)
+            for record in recovered[9:11]:
+                record["target_generation"] += 1
+                record["configuration_generation"] += 1
+            replay(recovered, states, False)
+            # A stop can cancel a read-only settlement while its FC03 is still in flight.
+            settle = records[10]
+            pending = dict(settle, pending=True, result="pending", finished_us=0, cancelled=True,
+                           pair_state="unresolved", prior_known=False, before=[0, 0],
+                           prior_evidence=settle["readback_evidence"], last=[1, 4])
+            cancelled = dict(settle, ok=False, error="cancelled", cancelled=True, pair_state="unresolved")
+            replies = [records[6], pending, cancelled]
+            def handler(i, command, args):
+                if command == "version":
+                    return Serial.normal(i, command, args)
+                return encoded(dict(replies.pop(0), id=i))
+            clock = Clock()
+            console = bench.Console(Serial(handler), clock=clock, sleeper=clock.sleep)
+            console.identify()
+            console.command("result", operation_id=records[6]["operation_id"])
+            assert console.command("result", operation_id=settle["operation_id"])["pending"]
+            result = console.command("result", operation_id=settle["operation_id"])
+            assert result["last"] == [1, 2] and result["cancelled"] and console.target_pair_pin is not None
+        if scenario != "success":
+            continue
+        # Reject malformed or contradictory host evidence before accepting the terminal.
+        for index, field, value in (
+                (1, "word_order", 1), (1, "original", [2, 1]), (1, "source_id", 0), (1, "address", 4),
+                (1, "pair_kind", "restore"), (1, "profile_stage", True), (1, "requested", 196613),
+                (1, "prior_known", False), (1, "before", [2, 1]), (1, "triggers_inhibited", False),
+                (1, "execution", "unknown"), (1, "candidate", [4, 3]), (1, "last", [3, 5]),
+                (1, "write_evidence.tx_accepted", 19), (1, "write_evidence.raw_hex", "0110002100055000"),
+                (1, "write_evidence.step", 0), (1, "write_evidence.tx_accepted", 0),
+                (1, "prior_evidence.raw_hex", "010304000200019A33"), (1, "readback_evidence.raw_hex", "010304000100022A32"),
+                (1, "prior_evidence.raw_hex", "010304000100020000"), (1, "readback_evidence.qualified", False),
+                (1, "readback", [4, 3]), (2, "readback_known", False), (5, "original", [2, 1]),
+                (5, "host_serial.baud", 9600), (5, "target_generation", 999), (5, "configuration_generation", 999),
+                (5, "pair_state", "restore_due")):
+            bad = copy.deepcopy(records)
+            node = bad[index]
+            if "." in field:
+                parent, field = field.split(".")
+                node = node[parent]
+            node[field] = value
+            try:
+                replay(bad, states, False)
+            except bench.BenchError:
+                continue
+            raise AssertionError(f"target pair accepted changed record {index} field {field}")
 
 
 def check_profile_stage_fixtures(executables):
@@ -8269,17 +8413,23 @@ class SignedPtTargetReplyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--position-interrupt-fixtures":
-        if (len(sys.argv) not in (4,9,12,15) or (len(sys.argv)>=9 and sys.argv[4]!="--stop-recovery-fixtures") or
+        if (len(sys.argv) not in (4,9,12,15,18) or (len(sys.argv)>=9 and sys.argv[4]!="--stop-recovery-fixtures") or
                 (len(sys.argv)>=12 and sys.argv[9]!="--profile-stage-fixtures") or
-                (len(sys.argv)==15 and sys.argv[12]!="--group-member-fixtures")):
-            raise ValueError("expected interruption, optional recovery, candidate and member fixture executables")
+                (len(sys.argv)==15 and sys.argv[12]!="--group-member-fixtures") or
+                (len(sys.argv)==18 and (sys.argv[12]!="--target-pair-fixtures" or sys.argv[15]!="--group-member-fixtures"))):
+            raise ValueError("expected interruption, optional recovery, candidate, target pair and member fixture executables")
         check_position_interrupt_fixtures(sys.argv[2:4])
         if len(sys.argv)>=9:
             check_stop_recovery_fixtures(sys.argv[5:9])
         if len(sys.argv)>=12:
             check_profile_stage_fixtures(sys.argv[10:12])
-        if len(sys.argv)==15:
-            check_group_member_fixtures(sys.argv[13:15])
+        if len(sys.argv)==18:
+            check_target_pair_fixtures(sys.argv[13:15])
+        if len(sys.argv)>=15:
+            check_group_member_fixtures(sys.argv[-2:])
+        unittest.main(argv=[sys.argv[0]])
+    elif len(sys.argv)==4 and sys.argv[1]=="--target-pair-fixtures":
+        check_target_pair_fixtures(sys.argv[2:4])
         unittest.main(argv=[sys.argv[0]])
     elif len(sys.argv)==4 and sys.argv[1]=="--group-member-fixtures":
         check_group_member_fixtures(sys.argv[2:4])

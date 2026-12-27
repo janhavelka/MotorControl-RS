@@ -40808,14 +40808,14 @@
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "read back",
    "verdict": "NOT_RUN",
-   "exclusion": "Need no-start 0024/2 write and two-word readback",
-   "reason": "Need no-start 0024/2 write and two-word readback",
+   "exclusion": "The 1.2.0 image predates the isolated active target update",
+   "reason": "The 1.2.0 image predates the isolated active target update",
    "variant": "finite_position_staging:POSITION_PULSES#pair-readback",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
    "step": null,
-   "software": "PARTIAL",
-   "owner": "02"
+   "software": "IMPLEMENTED",
+   "owner": "12"
   },
   {
    "id": "finite_position_staging",
@@ -40831,14 +40831,14 @@
    "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
    "level": "read back",
    "verdict": "NOT_RUN",
-   "exclusion": "Need same-window pinned restore and two-word readback",
-   "reason": "Need same-window pinned restore and two-word readback",
+   "exclusion": "The 1.2.0 image predates the pinned active target inverse",
+   "reason": "The 1.2.0 image predates the pinned active target inverse",
    "variant": "finite_position_staging:POSITION_PULSES#pair-restore",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
    "step": null,
-   "software": "PARTIAL",
-   "owner": "02"
+   "software": "IMPLEMENTED",
+   "owner": "12"
   },
   {
    "id": "clear_position",
@@ -41529,6 +41529,121 @@
    "step": "Exclude missing measurements before changes and check the actual motion declaration",
    "software": "IMPLEMENTED",
    "owner": "12"
+  },
+  {
+   "id": "position_target_pair",
+   "key": "field POSITION_PULSES",
+   "implementation": "IMPLEMENTED",
+   "inventory": "NOT_RUN",
+   "historical": null,
+   "case": null,
+   "gate": "G2",
+   "drives": [
+    1
+   ],
+   "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
+   "level": "read back",
+   "verdict": "NOT_RUN",
+   "exclusion": "The 1.2.0 image predates the no-start active pair procedure",
+   "reason": "The 1.2.0 image predates the no-start active pair procedure",
+   "variant": "position_target_pair:POSITION_PULSES",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "firmware": "0x0029",
+   "step": null,
+   "software": "IMPLEMENTED",
+   "owner": "12"
+  },
+  {
+   "id": "position_target_pair",
+   "key": "route target-pair update ADDRESS EXPECTED TARGET triggers-inhibited",
+   "implementation": "IMPLEMENTED",
+   "inventory": "NOT_RUN",
+   "historical": null,
+   "case": null,
+   "gate": "G2",
+   "drives": [
+    1
+   ],
+   "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
+   "level": "read back",
+   "verdict": "NOT_RUN",
+   "exclusion": "The 1.2.0 image predates the target-pair update command",
+   "reason": "The 1.2.0 image predates the target-pair update command",
+   "variant": "position_target_pair:target-pair update ADDRESS EXPECTED TARGET triggers-inhibited",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "firmware": "0x0029",
+   "step": null,
+   "software": "IMPLEMENTED",
+   "owner": "12"
+  },
+  {
+   "id": "position_target_pair",
+   "key": "route target-pair restore ADDRESS SOURCE_ID triggers-inhibited",
+   "implementation": "IMPLEMENTED",
+   "inventory": "NOT_RUN",
+   "historical": null,
+   "case": null,
+   "gate": "G2",
+   "drives": [
+    1
+   ],
+   "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
+   "level": "read back",
+   "verdict": "NOT_RUN",
+   "exclusion": "The 1.2.0 image predates the target-pair restore command",
+   "reason": "The 1.2.0 image predates the target-pair restore command",
+   "variant": "position_target_pair:target-pair restore ADDRESS SOURCE_ID triggers-inhibited",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "firmware": "0x0029",
+   "step": null,
+   "software": "IMPLEMENTED",
+   "owner": "12"
+  },
+  {
+   "id": "position_target_pair_settle",
+   "key": "field POSITION_PULSES",
+   "implementation": "IMPLEMENTED",
+   "inventory": "NOT_RUN",
+   "historical": null,
+   "case": null,
+   "gate": "G2",
+   "drives": [
+    1
+   ],
+   "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
+   "level": "read back",
+   "verdict": "NOT_RUN",
+   "exclusion": "The 1.2.0 image predates the read-only active pair settlement",
+   "reason": "The 1.2.0 image predates the read-only active pair settlement",
+   "variant": "position_target_pair_settle:POSITION_PULSES",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "firmware": "0x0029",
+   "step": null,
+   "software": "IMPLEMENTED",
+   "owner": "12"
+  },
+  {
+   "id": "position_target_pair_settle",
+   "key": "route target-pair settle ADDRESS SOURCE_ID triggers-inhibited",
+   "implementation": "IMPLEMENTED",
+   "inventory": "NOT_RUN",
+   "historical": null,
+   "case": null,
+   "gate": "G2",
+   "drives": [
+    1
+   ],
+   "fixture": "ESP32-S3 idf 1.2.0 / ESS23-RS20 0x4EEA / 115200 8N1 / shared X0-X3 / inverted aux1 on drive 4 Y0",
+   "level": "read back",
+   "verdict": "NOT_RUN",
+   "exclusion": "The 1.2.0 image predates the target-pair settle command",
+   "reason": "The 1.2.0 image predates the target-pair settle command",
+   "variant": "position_target_pair_settle:target-pair settle ADDRESS SOURCE_ID triggers-inhibited",
+   "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
+   "firmware": "0x0029",
+   "step": null,
+   "software": "IMPLEMENTED",
+   "owner": "12"
   }
  ],
  "operations": {
@@ -41588,7 +41703,9 @@
   "position_profile_restore": "NOT_RUN",
   "position_profile_candidate_staging": "NOT_RUN",
   "position_start_speed_write": "NOT_RUN",
-  "homing_auxiliary_write": "NOT_RUN"
+  "homing_auxiliary_write": "NOT_RUN",
+  "position_target_pair": "NOT_RUN",
+  "position_target_pair_settle": "NOT_RUN"
  },
  "problems": []
 }

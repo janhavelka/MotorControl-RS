@@ -247,6 +247,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                   --stop-recovery-fixtures $<TARGET_FILE:stop_path_app_test> $<TARGET_FILE:idf_stop_path_app_test>
                   $<TARGET_FILE:velocity_app_test> $<TARGET_FILE:idf_velocity_app_test>
                   --profile-stage-fixtures $<TARGET_FILE:motion_profile_app_test> $<TARGET_FILE:idf_motion_profile_app_test>
+                  --target-pair-fixtures $<TARGET_FILE:motion_profile_app_test> $<TARGET_FILE:idf_motion_profile_app_test>
                   --group-member-fixtures $<TARGET_FILE:group_app_test> $<TARGET_FILE:idf_group_app_test>)
             add_test(NAME tl57_console_parity COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/test/tl57_console_parity_test.py

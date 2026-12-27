@@ -475,6 +475,25 @@ class Coverage(unittest.TestCase):
         with mock.patch.object(Path, "read_text", commented_definition):
             with self.assertRaises(ValueError): operations.check(INVENTORY, LEDGER)
 
+    def test_active_pair_requires_exact_owner_routes_and_checked_codecs(self):
+        def pair(value, suffix=""):
+            return next(row for row in value["operations"] if row["id"] == "position_target_pair" + suffix)
+        self.rejected(lambda value: pair(value)["records"].append("POSITION_SPEED"))
+        self.rejected(lambda value: pair(value)["cli_commands"].pop())
+        self.rejected(lambda value: pair(value).update(cli_commands=["motion-profile restore"]))
+        self.rejected(lambda value: pair(value)["api"]["symbols"].remove("parseWriteMultipleRegisters"))
+        self.rejected(lambda value: pair(value, "_settle").update(kind="WRITE"))
+        self.rejected(lambda value: pair(value, "_settle")["api"]["symbols"].remove("parseRegisters"))
+        read_text = Path.read_text
+        def missing_owner(path, *args, **kwargs):
+            text = read_text(path, *args, **kwargs)
+            if path.name == "ProbeApp.cpp":
+                text = text.replace("copyTargetPair(", "missingTargetPair(")
+            return text
+        with mock.patch.object(Path, "read_text", missing_owner):
+            with self.assertRaises(ValueError):
+                operations.check(INVENTORY, LEDGER)
+
     def test_auxiliary_choices_close_only_stored_setting_coverage(self):
         result = operations.check(INVENTORY, LEDGER)
         choices = [row for row in result["named_choices"] if row["id"].startswith("HomingAuxiliary.")]

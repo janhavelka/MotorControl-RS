@@ -188,6 +188,7 @@ void servicePositionStage(App& a, App::StageSession& s, uint64_t now) {
 }
 // A stop on this address ends unsent staging; a frame on the wire settles first.
 void cancelPositionStages(App& a, uint8_t address, uint64_t now) {
+    if (a.targetPair.view.pending && a.targetPair.view.target.address == address) cancelTargetPair(a, now);
     const auto cancel = [&](App::StageSession& s) {
         if (!s.view.pending || s.view.target.address != address) return;
         s.view.cancelled = true;

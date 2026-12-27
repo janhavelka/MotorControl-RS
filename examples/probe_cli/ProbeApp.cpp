@@ -508,6 +508,25 @@ struct App {
         const char* error = "none";
     } profileCandidate;
     Probe::ProfileCandidateResult candidateOutput; ///< Reused copy/format scratch, not another retained session.
+    // The pair obligation outlives the copied operation result and any
+    // six-word display snapshot. Only a verified original can discharge it.
+    struct PairPin {
+        Probe::TargetPairState state = Probe::TargetPairState::NONE;
+        uint32_t sourceId = 0, configurationGeneration = 0, serialGeneration = 0;
+        MotorControlRS::ReadTarget target;
+        ESS::RawConfig configuration;
+        uint16_t dip = 0, original[2] = {}, candidate[2] = {}, last[2] = {};
+    } pairPin;
+    struct TargetPairSession {
+        enum class Step : uint8_t { PRIOR, WRITE, READBACK };
+        Step step = Step::PRIOR;
+        Probe::TargetPairResult view;
+        Rtu::RequestId request;
+        HostTuple serialTuple;
+        uint32_t commandId = 0;
+        uint8_t tx[13] = {};
+        bool delivered = false, programmatic = false;
+    } targetPair;
     // Words of recent checked home and velocity reads of the selected axis, by
     // operation ID: the sources of `home restore` and `velocity restore`.
     struct ParameterSnapshot {
@@ -880,7 +899,11 @@ bool reservedBy(const Records& records, uint8_t address) {
 bool lichuanReserved(const App& a, uint8_t address) {
     return reservedBy(a.lc57, address) || reservedBy(a.tl57, address);
 }
-bool axisReserved(const App& a, uint8_t address = 0, bool includeHistory = true, bool includeLc57 = true, bool includeTl57 = true) {
+bool pairHeld(const App& a) {
+    return a.targetPair.view.pending || a.pairPin.state != Probe::TargetPairState::NONE;
+}
+void cancelTargetPair(App& a, uint64_t now);
+bool reservedExceptPair(const App& a, uint8_t address = 0, bool includeHistory = true, bool includeLc57 = true, bool includeTl57 = true) {
     if ((includeTl57 && reservedBy(a.tl57, address)) || (includeLc57 && reservedBy(a.lc57, address))) return true;
     if (a.profileCandidate.view.pending && (!address || a.profileCandidate.view.target.address == address)) return true;
     if (a.simple.view.pending && !a.simple.admitting && (!address || address == a.simple.view.address)) return true;
@@ -907,7 +930,12 @@ bool axisReserved(const App& a, uint8_t address = 0, bool includeHistory = true,
         if (record.axisReserved && (includeHistory || !terminal(a, record)) && (!address || record.address == address)) return true;
     return false;
 }
+bool axisReserved(const App& a, uint8_t address = 0, bool includeHistory = true, bool includeLc57 = true, bool includeTl57 = true) {
+    return a.targetPair.view.pending || (pairHeld(a) && (!address || a.pairPin.target.address == address)) ||
+        reservedExceptPair(a, address, includeHistory, includeLc57, includeTl57);
+}
 bool acting(const App& a) {
+    if (a.targetPair.view.pending) return true;
     if (a.profileCandidate.view.pending || a.parameterWrite.view.pending) return true;
     if (a.simple.view.pending && !a.simple.admitting) return true;
     if (a.stage.view.pending) return true;
@@ -1086,6 +1114,7 @@ MotorControlRS::Status axisCommand(void* context, const Probe::AxisCommand& comm
         if (status) view.configuration = a.axis;
         return status;
     }
+    if (pairHeld(a)) return Status(Err::INVALID_CONFIG, 0, "active target pair owns the axis");
     if (command.kind == Probe::AxisCommandKind::ORIGIN) {
         const Status status = setAxisOrigin(a.axis, command.value.numerator, evidence);
         if (status) {
@@ -1279,7 +1308,7 @@ Probe::Action startRead(void* context, uint32_t commandId, uint8_t address, uint
     if (exceptionRead && (!ESS::isValidAddress(address) || !window.count)) return Probe::Action::INVALID;
     App& a = *static_cast<App*>(context);
     if (lichuanReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
-    if (a.profileCandidate.view.pending) return Probe::Action::BUSY;
+    if (a.profileCandidate.view.pending || a.targetPair.view.pending) return Probe::Action::BUSY;
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned()) return Probe::Action::RECOVERY_REQUIRED;
@@ -1457,6 +1486,7 @@ Probe::Action startBroadcast(App& a, uint32_t commandId, Probe::BroadcastFrame f
     case Rtu::BusAdmission::IDS_EXHAUSTED: return Probe::Action::IDS_EXHAUSTED;
     default: return Probe::Action::FAILED;
     }
+    if (stop && a.targetPair.view.pending) cancelTargetPair(a, now);
     record->serialTuple = a.serial.active; record->serialGeneration = a.serial.generation;
     record->operationId = a.nextOperationId++; record->commandId = commandId;
     MotorControlRS::ReadTarget broadcastTarget; broadcastTarget.generation = a.bindingGeneration; broadcastTarget.address = address;
@@ -1498,7 +1528,7 @@ Probe::Action startTypedRead(void* context, uint32_t commandId, uint8_t address,
                              uint32_t& operationId, bool monitored) {
     App& a = *static_cast<App*>(context);
     if (lichuanReserved(a, address)) return Probe::Action::AXIS_CONFLICT;
-    if (a.profileCandidate.view.pending) return Probe::Action::BUSY;
+    if (a.profileCandidate.view.pending || a.targetPair.view.pending) return Probe::Action::BUSY;
     if (a.owner.commissioningOwned() || a.discovery.owned || groupSequencing(a)) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned()) return Probe::Action::RECOVERY_REQUIRED;
@@ -4313,6 +4343,7 @@ bool groupBusy(const App& a);
 #include "ProfileCandidateApp.h"
 #include "ParameterWriteApp.h"
 #include "InputStartApp.h"
+#include "TargetPairApp.h"
 MotorControlRS::ReadEvent discoveryEvent(const Rtu::Completion& result, uint32_t operation) {
     MotorControlRS::ReadEvent event;
     event.operationId = operation;
@@ -4368,6 +4399,12 @@ bool lookup(void* context, uint32_t operationId, Probe::ResultView& out) {
         else if (record->typed) out.lc57Read = &record->read;
         else out.lc57Probe = &record->result;
         return true;
+    }
+    if (operationId && operationId == a.targetPair.view.operationId) {
+        const auto& s = a.targetPair;
+        out = Probe::ResultView(); out.targetPair = &s.view; out.pending = s.view.pending;
+        out.commandId = s.commandId; out.operationId = operationId; out.address = s.view.target.address;
+        out.serialTuple = s.serialTuple; out.serialGeneration = s.view.serialGeneration; return true;
     }
     if (operationId && operationId == a.profileCandidate.view.operationId) {
         const auto& s = a.profileCandidate;
@@ -4513,6 +4550,11 @@ Probe::Action cancel(void* context, uint32_t operationId) {
         a.owner.cancelUnsent(record->requestId, uart.sample());
         return Probe::Action::OK;
     }
+    if (operationId && operationId == a.targetPair.view.operationId) {
+        if (!a.targetPair.view.pending) return Probe::Action::ALREADY_TERMINAL;
+        cancelTargetPair(a, nowUs());
+        return Probe::Action::OK;
+    }
     if (operationId && operationId == a.profileCandidate.view.operationId) {
         auto& s = a.profileCandidate;
         if (!s.view.pending) return Probe::Action::ALREADY_TERMINAL;
@@ -4586,6 +4628,12 @@ Probe::Action release(void* context, uint32_t operationId) {
     }
     if (operationId && operationId == a.inputStart.view.operationId)
         return releaseInputStart(a) ? Probe::Action::OK : Probe::Action::BUSY;
+    if (operationId && operationId == a.targetPair.view.operationId) {
+        auto& s = a.targetPair;
+        if (s.view.pending || s.request.owner || !s.delivered) return Probe::Action::BUSY;
+        s.~TargetPairSession(); new (&s) App::TargetPairSession();
+        return Probe::Action::OK;
+    }
     if (operationId && operationId == a.profileCandidate.view.operationId) {
         auto& s = a.profileCandidate;
         if (s.view.pending || s.request.owner || !s.delivered) return Probe::Action::BUSY;
@@ -4631,7 +4679,7 @@ Probe::Action monitor(void* context, const Probe::MonitorSettings* requested, Pr
         }
         out = a.monitorState; return Probe::Action::OK;
     }
-    if (a.owner.commissioningOwned() || a.discovery.owned) return Probe::Action::BUSY;
+    if (a.owner.commissioningOwned() || a.discovery.owned || a.targetPair.view.pending) return Probe::Action::BUSY;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (a.serial.blocked || a.serial.configuring || a.owner.configurationOwned()) return Probe::Action::RECOVERY_REQUIRED;
     if (requested->intervalMs < 100 || requested->intervalMs > 60000 || !requested->count || requested->count > 1000)
@@ -4689,7 +4737,7 @@ Probe::Action benchIoCommand(void* context, const BenchIo::Request* requested, B
     const BenchIo::Request show;
     // An input-start session owns the outputs mapped to its terminal: no other
     // ON reaches them until it is done. OFF always works.
-    if (requested && requested->op == BenchIo::Op::ON && inputStartOwnsOutput(a, requested->output)) {
+    if (requested && requested->op == BenchIo::Op::ON && (pairHeld(a) || inputStartOwnsOutput(a, requested->output))) {
         view = BenchIo::View(); // Review F10: a refused ON makes no port call (prompt 08).
         return Probe::Action::BUSY;
     }
@@ -4743,7 +4791,7 @@ Probe::Action selectTarget(void* context, uint8_t address) {
         a.runner.busy() || a.runner.transmitEnabled() || lichuanReserved(a, 0) || reading(a) || acting(a) ||
         a.monitorState.settings.enabled || a.persistenceCapture || a.persistenceRequest.owner ||
         a.persistenceReadRequest.owner || a.commissioningRequest.owner || a.motionProfile.view.pending ||
-        a.motionProfile.view.restoreUnsettled || groupSequencing(a))
+        a.motionProfile.view.restoreUnsettled || pairHeld(a) || groupSequencing(a))
         return Probe::Action::BUSY;
     if (!a.axis.generation || a.axis.generation == UINT32_MAX || a.bindingGeneration == UINT32_MAX)
         return Probe::Action::IDS_EXHAUSTED;
@@ -4808,7 +4856,7 @@ Probe::Action wiring(void* context, const Probe::WiringRequest* requested, Probe
         a.runner.busy() || a.runner.transmitEnabled() || reading(a) || acting(a) ||
         a.monitorState.settings.enabled || a.persistenceCapture || a.persistenceRequest.owner ||
         a.persistenceReadRequest.owner || a.commissioningRequest.owner || a.motionProfile.view.pending ||
-        a.motionProfile.request.owner || groupSequencing(a)) return Probe::Action::BUSY;
+        a.motionProfile.request.owner || pairHeld(a) || groupSequencing(a)) return Probe::Action::BUSY;
     if (!a.axis.generation || a.axis.generation == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
     declaration = requested->state;
     source = WiringSource::HOST; // Also when the value returns to the board's: the board copy is separate.
@@ -4835,6 +4883,7 @@ Probe::Action hostSerialImpl(void* context, const Probe::HostRequest* requested,
     }
     if ((a.owner.commissioningOwned() || a.discovery.owned) && !ownedSession) return Probe::Action::BUSY;
     const HostTuple tuple = requested->restore ? a.serial.original : requested->tuple;
+    if (pairHeld(a)) return Probe::Action::BUSY;
     HostTiming policy;
     if (!Esp32S3Uart::supports(tuple) || !hostTiming(tuple, policy)) return Probe::Action::UNSUPPORTED;
     if (!platformReady) return Probe::Action::UNAVAILABLE;
@@ -4951,6 +5000,7 @@ Probe::Host host(App* a) {
     h.simpleMotion = simpleMotion;
     h.monitor = monitor; h.motionProfile = motionProfileRoute; h.parameterWrite = parameterWriteCommand; h.velocityLimits = velocityLimitsCommand; h.positionLimits = positionLimitsCommand; h.positionLimitsCase = positionLimitsCaseOf; h.candidates = candidatesCommand; h.inputStart = inputStartRoute; h.stageProfile = startProfileCandidate; h.debug = debugCommand;
     h.axis = axisRoute; h.hostSerial = hostSerialRoute; h.selectTarget = selectRoute;
+    h.targetPair = startTargetPair;
     h.ioQualification = ioQualificationCommand;
     h.wiring = wiring;
     if (a->options.benchIo) h.benchIo = benchIoCommand;
@@ -6024,7 +6074,7 @@ bool releaseOperation(uint32_t operationId) {
     if (app && operationId && (operationId == app->recovery.operationId || operationId == app->recoveryDisplaced.operationId))
         return release(app, operationId) == Probe::Action::OK;
     if (app && operationId && app->inputStart.view.operationId == operationId) return releaseInputStart(*app);
-    if (app && operationId && app->profileCandidate.view.operationId == operationId)
+    if (app && operationId && (app->profileCandidate.view.operationId == operationId || app->targetPair.view.operationId == operationId))
         return release(app, operationId) == Probe::Action::OK;
     if (!app || !operationId) return false;
     if (auto* group = groupOperation(*app, operationId)) return releaseGroup(*app, *group) == Probe::Action::OK;
@@ -6156,6 +6206,24 @@ MotorControlRS::Status stagePositionMove(const MotorControlRS::PositionRequest& 
 bool copyPositionStage(uint32_t operationId, Probe::PositionStageView& output) {
     if (!app || !operationId || app->stage.view.operationId != operationId) return false;
     output = app->stage.view; return true;
+}
+MotorControlRS::Status submitTargetPair(const Probe::TargetPairRequest& request, uint32_t& operationId) {
+    using namespace MotorControlRS;
+    if (!app) return Status(Err::INVALID_CONFIG, 0, "application is not started");
+    const auto admitted = startTargetPair(app, 0, request, operationId);
+    if (admitted != Probe::Action::OK) return routeStatus(admitted, "target pair refused");
+    app->targetPair.programmatic = true;
+    return Ok();
+}
+bool copyTargetPair(uint32_t operationId, Probe::TargetPairResult& output) {
+    if (!app || !operationId || app->targetPair.view.operationId != operationId) return false;
+    auto& s = app->targetPair;
+    output = s.view;
+    if (s.programmatic && !s.view.pending) s.delivered = true;
+    return true;
+}
+bool releaseTargetPair(uint32_t operationId) {
+    return app && operationId && app->targetPair.view.operationId == operationId && releaseOperation(operationId);
 }
 MotorControlRS::Status submitProfileCandidate(const Probe::ProfileCandidate& candidate, uint32_t& operationId) {
     using namespace MotorControlRS;
@@ -6339,6 +6407,7 @@ void serviceApplication() {
             cancelInvalidGroupStarts(a, sampled);
         cancelInvalidPositionStages(a, sampled);
         cancelInvalidProfileCandidate(a, sampled);
+        cancelInvalidTargetPair(a, sampled);
         cancelInvalidParameterWrite(a, sampled);
         cancelInvalidInputStart(a, sampled);
         cancelInvalidLc57(a, sampled);
@@ -6372,12 +6441,17 @@ void serviceApplication() {
     const uint64_t completedSampleUs = nowUs();
     serviceSelectedStage(a, completedSampleUs);
     serviceProfileCandidate(a, completedSampleUs);
+    serviceTargetPair(a, completedSampleUs);
     serviceParameterWrite(a, completedSampleUs);
     serviceGroup(a, completedSampleUs); // No extra clock read while no group operation runs.
     serviceInputStart(a, completedSampleUs); // No clock read while no session exists.
     serviceCoordinates(a, completedSampleUs);
     RuntimeWitness::mark(RuntimeWitness::CONSOLE);
     a.console.serviceOutput(); deliver(a);
+    auto& pair = a.targetPair;
+    if (pair.view.operationId && !pair.programmatic && !pair.view.pending && !pair.delivered)
+        pair.delivered = a.console.reportTargetPair(pair.commandId, pair.view.operationId, pair.view,
+            &pair.serialTuple, pair.view.serialGeneration);
     auto& candidate = a.profileCandidate;
     if (candidate.view.operationId && !candidate.view.pending && !candidate.delivered) {
         copyCandidate(candidate, a.candidateOutput);

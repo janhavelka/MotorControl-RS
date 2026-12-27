@@ -1994,6 +1994,30 @@ void testBroadcastStopPassesReservationAndUnicastStopWaitsForWindow() {
     actionStep(stop);
     assert(hardware.writes == 2 && hardware.tx[0] == 1 && hardware.tx[3] == 0x27);
 }
+void testBroadcastStopCancelsQueuedTargetPair() {
+    fresh(); timerCapture(); qualifyActions();
+    command("@1 read identity\n"); readStep(view(0).operationId, 0, registerReply({0x4EEA, 0x0029, 1, 0}));
+    command("@2 read config\n"); const auto config = view(0).operationId;
+    readStep(config, 0, registerReply({0, 1000}));
+    readStep(config, 1, registerReply({0, 0, 0}));
+    readStep(config, 2, registerReply({0, 0, 0}));
+    readStep(config, 3, registerReply({0, 0, 0, 0, 0}));
+    readStep(config, 4, registerReply({3, 4000}));
+    command("@3 read state\n"); readStep(view(0).operationId, 0, registerReply({0, 1, 0, 0, 0, 0, 0}));
+    const auto before = hardware.writes;
+    command("@4 target-pair update 1 65538 196612 triggers-inhibited\n"); contains("accepted");
+    const auto id = view(0).operationId;
+    startTx(before);
+    scheduleReply(hardware.time + 2000, registerReply({1, 2}));
+    for (unsigned i = 0; i < 25000 && !app->targetPair.view.priorKnown; ++i) step();
+    assert(app->targetPair.view.priorKnown && app->targetPair.view.pending && hardware.writes == before + 1);
+    command("@5 broadcast stop fast\n"); contains("accepted");
+    const auto stop = view(0).operationId;
+    startTx(before + 1); waitBroadcast(stop);
+    Probe::TargetPairResult pair;
+    assert(copyTargetPair(id, pair) && !pair.pending && pair.cancelled && !pair.writeEvidence.txAccepted);
+    assert(hardware.writes == before + 2 && hardware.tx == TestCrc::crc({0, 6, 0, 0x27, 2, 0}));
+}
 void testLoadLocalAdmission() {
     fresh(); command("@1 load\n"); contains("\"command\":\"load\"");
     command("@2 load 1000 5000 32\n"); Probe::LoadSnapshot settings;
@@ -2159,6 +2183,7 @@ int main() {
     testBroadcastSilentWindowInvalidatesEveryDrive();
     testUnconfirmedFrameKeepsEveryReplyByteUnread();
     testBroadcastStopPassesReservationAndUnicastStopWaitsForWindow();
+    testBroadcastStopCancelsQueuedTargetPair();
     testLoadLocalAdmission();
     testLoadDelayExhaustsSetupTxBudgetWithoutTransmission();
 #endif

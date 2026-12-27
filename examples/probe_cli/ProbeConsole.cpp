@@ -47,7 +47,7 @@ using ConsoleReport::hex;
 
 // Commands whose accepted reply names the action result instead of "done".
 constexpr const char* ADMITTED[] = {
-    "position-interrupt", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage", "enable",
+    "position-interrupt", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage", "target-pair", "enable",
     "motor-release", "alarm-clear", "position-clear", "stop", "velocity", "home", "driver", "io", "segment",
     "control", "tuning", "group-set", "group-move", "group-stop", "group-read-state", "tl57-jog", "tl57-move",
     "tl57-path", "tl57-home", "tl57-limits", "tl57-io", "tl57-direction", "tl57-serial", "tl57-persistence", "tl57-action", "lc57-action", "lc57-position", "lc57-velocity", "lc57-settings", "lc57-home", "probe",
@@ -55,13 +55,22 @@ constexpr const char* ADMITTED[] = {
     "recover", "broadcast", "unconfirmed"};
 // Settings and motion commands whose refusal names its input-fact cause.
 constexpr const char* SETTING_REFUSALS[] = {
-    "driver", "segment", "tuning", "control", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage",
+    "driver", "segment", "tuning", "control", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage", "target-pair",
     "velocity", "home", "group-move", "enable", "io", "position-clear"};
 
 template<std::size_t N>
 bool listed(const char* command, const char* const (&names)[N]) {
     for (const char* name : names) if (!std::strcmp(command, name)) return true;
     return false;
+}
+
+template<typename Integer>
+bool nativeTarget(const char* text, Integer& value) {
+    const bool negative = *text == '-';
+    uint32_t magnitude = 0;
+    if (!number(negative ? text + 1 : text, magnitude) || magnitude > 0x0FFFFFFFu) return false;
+    value = negative ? -static_cast<int32_t>(magnitude) : static_cast<int32_t>(magnitude);
+    return true;
 }
 
 // The read_kind field of a typed read reply, or nullptr for other commands.
@@ -91,7 +100,7 @@ bool boardWiring(char* output, std::size_t capacity, std::size_t& used, const Bo
         static_cast<unsigned>(board.inputs[3]), static_cast<unsigned>(board.outputs[0]), static_cast<unsigned>(board.outputs[1]));
 }
 
-enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, TL57, CAPTURE_READ, EXPERIMENT_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, READ_EXCEPTION, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, UNCONFIRMED, GROUP, BENCH, ARM, DISARM };
+enum class Command : uint8_t { HELP, VERSION, CONFIG, STATUS, HEALTH, STATS, PROBE, LC57, TL57, CAPTURE_READ, EXPERIMENT_READ, RECOVER, MEMORY, LOAD, DRV, RESULT, CANCEL, RELEASE, READ, PROFILE, CAPS, READ_IDENTITY, READ_CONFIG, READ_STATE, READ_EXCEPTION, MONITOR, AXIS, PREPARE, ENABLE, MOTOR_RELEASE, ALARM_CLEAR, STOP, MOVE, POSITION_CLEAR, VELOCITY, DRIVER, IO, HOME, SEGMENT, CONTROL, TUNING, HOST, COMMUNICATION, PERSISTENCE, MOTION_PROFILE, TARGET_PAIR, DEBUG, DISCOVER, USEADDR, WIRING, MOVE_BY, MOVE_TO, SPEED, ACCEL, DECEL, MOTION, STEPS_PER_TURN, SETTINGS, SUBDIVISION, POSITION, BROADCAST, UNCONFIRMED, GROUP, BENCH, ARM, DISARM };
 struct Entry { const char* name; Command command; const char* syntax; const char* effect; bool bus; const char* description; };
 const Entry COMMANDS[] = {
     {"moveby", Command::MOVE_BY, "moveby VALUE [steps|deg|turn|mm]", "finite_relative_move_with_readonly_preparation", true, "Move by an amount; default unit is command steps. Round to nearest command step, ties to even."},
@@ -105,6 +114,7 @@ const Entry COMMANDS[] = {
     {"discover", Command::DISCOVER, "discover [profile ess_rs|lichuan_lc57bk_rs485|lichuan_tl57_rs485 | manufacturer stepperonline] [addresses FIRST LAST] [tuple BAUD FORMAT] [query-ms 1..5000] [overall-ms 1..60000] [requests 1..256] [results 1..8] [identity] [past-silent] | discover inspect|cancel|restore|finish; max4 distinct tuples (past-silent: one),128bytes,22tokens with @ID; defaults selected endpoint/current tuple,query500ms,overall5000ms,requests16,results8,no identity,no retries; past-silent records zero-RX addresses, settles once per silence (one request) and ends needing recover, restore, finish", "bounded_nonchanging_queries_retained_findings_host_restoration", true, "Find responding drives within explicit address, serial and time limits. LC57BK scans read subdivision only and use 9600/19200/38400 8N1. TL57 scans read the raw version word only. Manufacturer lichuan names two profiles and is refused as ambiguous."},
     {"debug", Command::DEBUG, "debug [off|raw|decoded]", "observe_regular_operations_and_cached_diagnostics", false, "Show diagnostics; select raw or decoded traffic while ordinary commands run."},
     {"position", Command::POSITION, "position interrupt <original-id> | position limits | position limits set RPM RATE RAMP case NAME | position limits default", "qualified_stored_position_start_or_interrupt_ack_only", true, "Retrigger the exact stored native move (acknowledgement does not prove interruption or arrival; use a checked stop to settle motion), or show, install or revoke the named position limits of the selected axis (local, no traffic)."},
+    {"target-pair", Command::TARGET_PAIR, "target-pair update ADDRESS EXPECTED TARGET triggers-inhibited | target-pair restore ADDRESS SOURCE_ID triggers-inhibited | target-pair settle ADDRESS SOURCE_ID triggers-inhibited", "active_target_without_start", true, "Update or restore the active order-0 target in native pulses. Settle reads only. Keep external triggers inhibited."},
     {"motion-profile", Command::MOTION_PROFILE, "motion-profile read|inspect|restore|forget | motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware] | motion-profile start-speed <native>", "snapshot_restore_or_explicit_native_start_speed_setting", true, "Read, inspect, stage or restore position parameters without starting; set native start speed separately."},
     {"help", Command::HELP, "help [command]", "show_callable_commands", false, "Show all commands once, or detailed syntax for one command."},
     {"version", Command::VERSION, "version", "show_build", false, "Show the firmware version and console protocol."},
@@ -575,7 +585,7 @@ const char* helpGroup(Command command) {
     case Command::ARM: case Command::DISARM:
         return "Motor operations";
     case Command::SUBDIVISION: case Command::DRIVER: case Command::IO: case Command::SEGMENT: case Command::CONTROL: case Command::TUNING:
-    case Command::MOTION_PROFILE: case Command::PERSISTENCE:
+    case Command::MOTION_PROFILE: case Command::TARGET_PAIR: case Command::PERSISTENCE:
         return "Drive settings";
     case Command::STEPS_PER_TURN: case Command::CONFIG: case Command::HOST: case Command::USEADDR: case Command::WIRING:
     case Command::COMMUNICATION: case Command::DISCOVER: case Command::AXIS: case Command::PREPARE:
@@ -1939,6 +1949,7 @@ void Console::dispatch(std::size_t tokenLimit) noexcept {
         !std::strcmp(tokens[first + 1], "qualification")) { positionClearFactsRoute(id, tokens, first, count); return; }
     if ((entry->command == Command::HOME || entry->command == Command::VELOCITY || entry->command == Command::POSITION_CLEAR) &&
         count > first + 2 && !std::strcmp(tokens[first + 1], "qualification")) { motionQualificationRoute(id, tokens, first, count); return; }
+    if (entry->command == Command::TARGET_PAIR) { targetPairRoute(id, tokens + first + 1, count - first - 1); return; }
     if (entry->command == Command::MOTION_PROFILE) { motionProfileRoute(id, tokens, first, count); return; }
     if (entry->command == Command::HOST) { hostRoute(id, tokens, first, count); return; }
     if (entry->command == Command::PERSISTENCE && count > first + 1 && (!std::strcmp(tokens[first + 1], "qualification") ||
@@ -2024,13 +2035,6 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
     if (!host_.inputStart) { error(id, entry->name, "unavailable"); return; }
     const std::size_t args = count - first - 1;
     InputStartCommand request;
-    const auto signedValue = [](const char* text, int64_t& value) {
-        const bool negative = *text == '-';
-        uint32_t magnitude = 0;
-        if (!number(negative ? text + 1 : text, magnitude) || magnitude > 0x0FFFFFFFu) return false;
-        value = negative ? -static_cast<int64_t>(magnitude) : static_cast<int64_t>(magnitude);
-        return true;
-    };
     const auto terminal = [](const char* text, uint8_t& value) {
         if (std::strlen(text) != 2 || text[0] != 'x' || text[1] < '0' || text[1] > '3') return false;
         value = static_cast<uint8_t>(text[1] - '0'); return true;
@@ -2114,7 +2118,7 @@ void Console::armRoute(uint32_t id, char** tokens, std::size_t first, std::size_
             uint32_t speed = 0;
             const char* form = args >= 5 ? tokens[first + 3] : "";
             valid = args >= 5 && terminal(tokens[first + 2], request.terminal) &&
-                signedValue(tokens[first + 4], request.value) && number(tokens[first + 5], speed) && speed >= 1 && speed <= 3000;
+                nativeTarget(tokens[first + 4], request.value) && number(tokens[first + 5], speed) && speed >= 1 && speed <= 3000;
             request.speedRpm = static_cast<uint16_t>(speed);
             if (!std::strcmp(form, "relative")) request.form = InputStartArmForm::RELATIVE;
             else if (!std::strcmp(form, "absolute")) request.form = InputStartArmForm::ABSOLUTE;
@@ -3273,6 +3277,7 @@ bool commandCallable(Command c, const Host& host) {
     case Command::BENCH: return host.benchIo != nullptr;
     case Command::ARM: case Command::DISARM: return host.inputStart != nullptr;
     case Command::DEBUG: return host.debug && host.snapshot;
+    case Command::TARGET_PAIR: return host.targetPair != nullptr;
     case Command::MOTION_PROFILE: return host.motionProfile || host.stageProfile || (host.startDriver && host.snapshot);
     case Command::COMMUNICATION: return host.communication != nullptr;
     case Command::PERSISTENCE: return host.persistence != nullptr;
@@ -3556,7 +3561,7 @@ void Console::capsRoute(uint32_t id, const Snapshot& snapshot) noexcept {
     std::snprintf(output_, sizeof(output_),
         "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"caps\",\"ok\":true,\"probe\":%s,\"identity\":%s,\"config\":%s,\"state\":%s,\"velocity_parameters\":%s,\"homing_parameters\":%s,\"max_steps\":%u,\"max_reply_bytes\":%u,\"writes\":%s,\"motion\":%s,\"write_response_confirmed\":%s,\"axis_reserved\":%s,\"actions\":%s,\"device_queue_guarantee\":false,\"velocity\":%s,\"configured_ramp_policy\":true,\"acceleration_mapping\":\"velocity\",\"velocity_unsupported\":[\"jerk\",\"blending\",\"live_updates\",\"torque\",\"current\"],\"driver_settings\":%s,\"limit_pair_writes\":true,\"limit_pair_word_order\":0,\"soft_limit_enable\":\"home_35_or_switch_auxiliary_7_soft_limits_fact\",\"limit_input_starts\":\"refused\",\"home_offset\":\"order_0_method_35_auxiliary_6_moving_any_auxiliary\",\"home\":%s,\"home_methods\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,19,20,21,22,23,24,25,26,27,28,29,30,33,34,35],\"home_physical_qualified\":false,\"io_settings\":%s,\"input_terminals\":4,\"output_terminals\":2,\"no_function\":0,\"input_function_codes\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17],\"output_function_codes\":[0,1,2,3,4,5,9,10],\"output_function_11\":\"not_admitted\",\"cross_mapped_custom\":\"not_admitted\",\"output_status_mapping\":\"recorded_y0\",\"input_mask\":15,\"output_mask\":3,\"external_enable_precedence\":\"release_input\",\"electrical_output_state_known\":false,\"segment_storage\":16,\"maximum_input_selections\":8,\"segment_execution\":\"external_input\",\"segment_pulse_writes\":true,\"segment_pulse_claim\":\"order_0_signed\",\"segment_arm\":\"pt_records_1_8_three_selectors\",\"negative_segment_speed_encoding\":\"start_speed_unresolved\",\"control_settings\":%s,\"control_algorithm_codes\":[1,2],\"configured_encoder_is_identification\":false,\"current_percent_base\":\"unresolved\",\"effective_current_limit_from_peak\":false,\"tuning\":%s,\"tuning_groups\":[\"filters\",\"current-loop\",\"la\",\"collision\"],\"tuning_physical_scaling_known\":false,\"collision_003b_003c_access\":\"unresolved\",\"persistence\":%s,\"persistence_operations\":[\"save\"],\"persistence_refused_operations\":{\"factory_restore\":\"recommissioning_unavailable\"},\"persistence_verified_all\":false,\"persistence_invocation_limit\":2}",
         static_cast<unsigned long>(id), boolean(caps.probe && callable(Command::PROBE)), boolean(caps.identity && callable(Command::READ_IDENTITY)), boolean(caps.config && callable(Command::READ_CONFIG)), boolean(caps.state && callable(Command::READ_STATE)), boolean(caps.velocityParameters && host_.startTypedRead && host_.snapshot), boolean(caps.homingParameters && host_.startTypedRead && host_.snapshot), caps.maxSteps, caps.maxReplyBytes,
-        boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE)),
+        boolean(callable(Command::ENABLE) || callable(Command::MOVE) || (host_.startVelocity && host_.snapshot && host_.axis) || callable(Command::DRIVER) || (host_.startHome && host_.snapshot && host_.axis) || callable(Command::COMMUNICATION) || callable(Command::PERSISTENCE) || callable(Command::MOTION_PROFILE) || callable(Command::TARGET_PAIR)),
         boolean(host_.startMove && host_.snapshot && host_.axis), boolean(snapshot.writeResponseConfirmed), boolean(snapshot.axisReserved), callable(Command::ENABLE) ? "[\"enable\",\"release\",\"clear_alarm\",\"clear_position\",\"stop_normal\",\"stop_fast\"]" : "[]", boolean(host_.startVelocity && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startHome && host_.snapshot && host_.axis), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.startDriver && host_.snapshot), boolean(host_.persistence != nullptr));
     std::size_t used=std::strlen(output_);if(used) --used;
     if(!append(output_,sizeof(output_),used,",\"discovery\":%s,\"discovery_profiles\":%u,\"lc57_probe\":%s,\"tl57_probe\":%s,\"tl57_read\":%s,\"tl57_action\":%s,\"tl57_move\":%s,\"tl57_jog\":%s,\"tl57_path\":%s,\"tl57_home\":%s,\"tl57_limits\":%s,\"tl57_io\":%s,\"tl57_direction\":%s,\"tl57_serial\":%s,\"tl57_persistence\":%s,\"tl57_factory_restore\":\"unsupported\",\"scan_profiles\":%s,\"discovery_nonchanging\":true,\"discovery_max_tuples\":%u,\"discovery_max_results\":%u,\"discovery_model_mapping\":\"unresolved\",\"discovery_manufacturer_confirmation\":false,\"capability_scope\":\"implemented_application_routes\",\"unsupported\":[\"torque_motion\",\"current_motion\",\"serial_segment_start\"],\"unresolved\":[\"collision_homing\",\"nonzero_home_offset\",\"paired_native_settings\"],\"position_start_speed_write\":%s,\"homing_auxiliary_write\":%s,\"unimplemented\":[],\"coverage_inventory\":\"docs/reference/ess_rs_operations.json\"}",
@@ -3663,6 +3668,10 @@ void Console::resultRoute(uint32_t id, const ResultView& view) noexcept {
     if (view.lc57Velocity) {
         if (!formatLc57Velocity(id, view.commandId, view.address, view.operationId, *view.lc57Velocity, true, view.pending))
             error(id, "result", "output_full", LC57_PROFILE_ID);
+        return;
+    }
+    if (view.targetPair) {
+        if (!formatTargetPair(id, view.commandId, *view.targetPair, true)) error(id, "result", "output_full");
         return;
     }
     if (view.profileStage) {
@@ -5069,6 +5078,7 @@ bool Console::formatGroupView(uint32_t id, const char* command, Action result, c
 }
 
 #include "ProfileCandidateConsole.h"
+#include "TargetPairConsole.h"
 
 bool Console::reportGroup(uint32_t id, uint32_t operationId, const GroupResult& result,
                           const HostTuple* tuple, uint32_t serialGeneration) noexcept {

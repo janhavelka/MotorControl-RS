@@ -663,6 +663,8 @@ void testCandidateUnknownObservedWordOrder() {
         raw.rxLength==app->motionProfile.view.rxLength &&
         !std::memcmp(raw.rx,app->motionProfile.view.rx,raw.rxLength));
 }
+#include "target_pair_fixture.h"
+
 // L1 on the affected address. Feed the actual replies to the Python client.
 void emitPositionReadiness() {
     candidateSetup(ESS::WordOrder::HIGH_WORD_FIRST);
@@ -791,6 +793,10 @@ int main(int argc,char** argv) {
     if((argc==2 || argc==3) && std::string(argv[1])=="--emit-profile-stage") {
         emitCandidateResult(argc==3?argv[2]:"success"); return 0;
     }
+    if((argc==2 || argc==3) && std::string(argv[1])=="--emit-target-pair") {
+        activePair::emit(argc==3?argv[2]:"success"); return 0;
+    }
+    activePair::test();
     testCandidateAdmissionAndRetainedResults();
     testCandidateUnchangedAndWireRanges();
     testCandidateCancellationAndFailures();

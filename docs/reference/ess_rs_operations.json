@@ -3022,6 +3022,77 @@
       "reason": "Standalone02 closes N03 (historical owner09/11). submitProfileCandidate/copyProfileCandidate/releaseProfileCandidate in examples/probe_cli/ProbeApp.h use a retained slot and the shared owner stage path. Fresh session reads establish provenance; imported bytes supply none. Exactly0021/5, no start, save, automatic rollback or0020 write."
     },
     {
+      "id": "position_target_pair",
+      "kind": "WRITE",
+      "records": [
+        "POSITION_PULSES"
+      ],
+      "api": {
+        "header": "include/MotorControlRS/profiles/ess_rs/Codec.h",
+        "symbols": [
+          "buildReadRegisters",
+          "parseRegisters",
+          "buildWriteMultipleRegisters",
+          "parseWriteMultipleRegisters"
+        ]
+      },
+      "cli_commands": [
+        "target-pair update ADDRESS EXPECTED TARGET triggers-inhibited",
+        "target-pair restore ADDRESS SOURCE_ID triggers-inhibited"
+      ],
+      "implementation": "IMPLEMENTED",
+      "cli": "REACHABLE",
+      "native": {
+        "state": "PASS",
+        "evidence": [
+          "test/motion_profile_app_test.cpp",
+          "test/target_pair_fixture.h",
+          "test/bench_probe_test.py"
+        ],
+        "reason": "Both compiled frontends exercise the exact update and inverse, unchanged prior, refusal and uncertain writes through the owner and console."
+      },
+      "hardware": {
+        "state": "NOT_RUN",
+        "evidence": [],
+        "reason": "The Arduino and IDF 1.2.0 images predate the no-start active target procedure."
+      },
+      "reason": "ProbeApp.h submitTargetPair, copyTargetPair and releaseTargetPair. UPDATE pins the checked order-0 prior. Explicit RESTORE requires the same source and candidate. Each change uses FC10 0x0024/2 and FC03 of those two words without a start."
+    },
+    {
+      "id": "position_target_pair_settle",
+      "kind": "READ",
+      "records": [
+        "POSITION_PULSES"
+      ],
+      "api": {
+        "header": "include/MotorControlRS/profiles/ess_rs/Codec.h",
+        "symbols": [
+          "buildReadRegisters",
+          "parseRegisters"
+        ]
+      },
+      "cli_commands": [
+        "target-pair settle ADDRESS SOURCE_ID triggers-inhibited"
+      ],
+      "implementation": "IMPLEMENTED",
+      "cli": "REACHABLE",
+      "native": {
+        "state": "PASS",
+        "evidence": [
+          "test/motion_profile_app_test.cpp",
+          "test/target_pair_fixture.h",
+          "test/bench_probe_test.py"
+        ],
+        "reason": "Both compiled frontends require the pinned original in a checked read for settlement and retain uncertainty on a mismatch."
+      },
+      "hardware": {
+        "state": "NOT_RUN",
+        "evidence": [],
+        "reason": "The Arduino and IDF 1.2.0 images predate the no-start active target procedure."
+      },
+      "reason": "ProbeApp.h submitTargetPair, copyTargetPair and releaseTargetPair. SETTLE checks the pinned source with FC03 0x0024/2. It issues no write and cannot establish a lost acknowledgement."
+    },
+    {
       "id": "position_start_speed_write",
       "kind": "WRITE",
       "records": [

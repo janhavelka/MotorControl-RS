@@ -49,7 +49,7 @@ TYPED_READS = {"read-identity": "identity", "read-config": "config", "read-state
                "velocity-read": "velocity_parameters", "home-read": "homing_parameters"}
 READ_COMMANDS = ("probe", lc57.COMMAND, tl57.COMMAND, "capture-read", "experiment-read", "read-exception", *TYPED_READS)
 COMMANDS = frozenset({"version", "config", *READ_COMMANDS, "status", "health", "memory", "stats", "load",
-                      "drv", "result", "release", "cancel", "recover", "caps", "host", "useaddr", "wiring", "bench", "communication", "persistence", "motion-profile", "motion-profile-stage", "motion-profile-start-speed", "motion-profile-start-speed-relation", "home-auxiliary", "debug",
+                      "drv", "result", "release", "cancel", "recover", "caps", "host", "useaddr", "wiring", "bench", "communication", "persistence", "motion-profile", "motion-profile-stage", "target-pair", "motion-profile-start-speed", "motion-profile-start-speed-relation", "home-auxiliary", "debug",
                       "home-restore", "velocity-restore", "velocity-jog", "velocity-limits", "position-limits", "tuning-candidates", "driver-experiment",
                       "home-qualification-install", "home-qualification-revoke", "velocity-qualification-install", "velocity-qualification-revoke",
                       "position-clear-qualification", "position-clear-qualification-install", "position-clear-qualification-revoke",
@@ -119,7 +119,7 @@ INPUT_TERMINALS = ("x0", "x1", "x2", "x3")
 # Settings routes whose input policy uses stated selected-axis records (wired bench 03).
 SETTINGS_INPUT_PURPOSES = ("configure", "segment")
 SETTINGS_REFUSAL_REASONS = ("input_facts_required", "input_facts_stale", "input_active")
-SETTINGS_REFUSAL_COMMANDS = ("driver", "segment", "tuning", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage")
+SETTINGS_REFUSAL_COMMANDS = ("driver", "segment", "tuning", "home-auxiliary", "motion-profile-start-speed", "motion-profile-stage", "target-pair")
 # Wired bench 02 W05: an `io set` terminal without matching assign facts keeps
 # `invalid` and names the cause and the command to run first.
 ASSIGN_REFUSALS = {"wiring_unknown": "wiring", "assign_facts_required": "io read",
@@ -698,6 +698,29 @@ PROFILE_ARCHIVE_SCHEMA = "MotorControlRS.position-profile.v1"
 PROFILE_ARCHIVE_BYTES = 4096
 
 
+def target_pair_arguments(tokens: tuple[str, ...]) -> dict:
+    """Explicit native values for an update, or the pinned update ID for restore and settlement."""
+    if (not isinstance(tokens, tuple) or len(tokens) not in (4, 5)
+            or any(type(t) is not str for t in tokens) or tokens[-1] != "triggers-inhibited"
+            or not re.fullmatch(r"[0-9]+", tokens[1]) or not 1 <= int(tokens[1]) <= 247):
+        raise ValueError("target-pair requires a drive address and confirmed trigger inhibition")
+    args = dict(pair_kind=tokens[0], address=int(tokens[1]))
+    if tokens[0] == "update" and len(tokens) == 5:
+        if any(not re.fullmatch(r"-?[0-9]+", t) or abs(int(t)) > 0x0FFFFFFF for t in tokens[2:4]):
+            raise ValueError("target-pair requires expected and requested native pulses within the active range")
+        return dict(args, expected=int(tokens[2]), requested=int(tokens[3]))
+    if (tokens[0] not in ("restore", "settle") or len(tokens) != 4
+            or not re.fullmatch(r"[0-9]+", tokens[2]) or not 1 <= int(tokens[2]) <= 0xFFFFFFFF):
+        raise ValueError("target-pair restore or settle requires the original update ID")
+    return dict(args, source_id=int(tokens[2]))
+
+
+def active_target_in_range(w0: int, w1: int, order: int) -> bool:
+    bits = (w0 << 16 | w1) if order == 0 else (w1 << 16 | w0)
+    target = bits if bits < 0x80000000 else bits - 0x100000000
+    return -0x0FFFFFFF <= target <= 0x0FFFFFFF
+
+
 def profile_stage_arguments(tokens: tuple[str, ...]) -> dict:
     """Five raw candidate words, explicit order/address and optional raw identity."""
     if (not isinstance(tokens, tuple) or len(tokens) not in (7, 9) or
@@ -708,12 +731,9 @@ def profile_stage_arguments(tokens: tuple[str, ...]) -> dict:
         raise ValueError("motion-profile stage value is outside its native range")
     if values[6] < 1:
         raise ValueError("motion-profile stage address must be within 1..247")
-    w0, w1, order = values[3:6]
-    bits = (w0 << 16 | w1) if order == 0 else (w1 << 16 | w0)
-    target = bits if bits < 0x80000000 else bits - 0x100000000
-    if not -0x0FFFFFFF <= target <= 0x0FFFFFFF:
+    if not active_target_in_range(*values[3:6]):
         raise ValueError("motion-profile stage target_range")
-    result = dict(words=values[:5], order=order, address=values[6])
+    result = dict(words=values[:5], order=values[5], address=values[6])
     if len(values) == 9:
         result.update(model=values[7], firmware=values[8])
     return result
@@ -1107,8 +1127,11 @@ def driver_arguments(arguments: tuple[str, ...], group: str = "drive") -> dict:
     return result
 
 
+PROFILE_OPERATIONS = ("motion-profile-stage", "target-pair")
+
+
 def operation_quota(command):
-    return command if command in ("stop", "recover", "group-stop", "motion-profile-stage") else "ordinary"
+    return command if command in ("stop", "recover", "group-stop", *PROFILE_OPERATIONS) else "ordinary"
 
 
 def group_arguments(command: str, tokens: tuple[str, ...]) -> dict:
@@ -1238,7 +1261,7 @@ TERMINAL_TYPES = {"probe": "probe", lc57.COMMAND: "lc57_probe", tl57.COMMAND: "t
                   "position-interrupt": "move", "velocity": "velocity", "driver": "driver", "io": "io", "segment": "segment",
                   "control": "control", "tuning": "tuning", "home": "home",
                   "motion-profile-start-speed": "motion-profile-start-speed", "home-auxiliary": "home-auxiliary",
-                  "motion-profile-stage": "profile_stage", **dict.fromkeys(GROUP_OPERATIONS, "group")}
+                  "motion-profile-stage": "profile_stage", "target-pair": "target_pair", **dict.fromkeys(GROUP_OPERATIONS, "group")}
 
 
 def terminal_type(command: str) -> str | None:
@@ -1516,6 +1539,7 @@ class Console:
         self.persistence_invocations = 0
         self.communication_candidate = None
         self.motion_profile = None
+        self.target_pair_pin = None  # The source survives release of the terminal result.
         self.group_plan = None
         self.group_addresses = None
         self.group_context = None
@@ -3400,6 +3424,184 @@ class Console:
             require(all(item[key] == old[key] for key in keys), "immutable restoration evidence changed")
         return json.loads(json.dumps(item))
 
+    @staticmethod
+    def _profile_frames(item, pending, require, integer, *, first, prior_count, count):
+        """Check each bounded prior, FC10 acknowledgement and readback against its own window."""
+        evidence = {}
+        for name, size, function, reply_size in (("prior_evidence", 8, 3, 5 + 2 * prior_count),
+                                                ("write_evidence", 9 + 2 * count, 16, 8),
+                                                ("readback_evidence", 8, 3, 5 + 2 * count)):
+            entry = item.get(name)
+            require(isinstance(entry, dict), "missing " + name)
+            for key, maximum in (("step", 255), ("event", 3), ("received_length", 0xFFFFFFFF), ("tx_accepted", size),
+                                 ("frame_error", 255), ("earliest_us", 0xFFFFFFFFFFFFFFFF),
+                                 ("latest_us", 0xFFFFFFFFFFFFFFFF), ("delivered_us", 0xFFFFFFFFFFFFFFFF)):
+                require(integer(entry.get(key), 0, maximum), name + " invalid " + key)
+            for key in ("tx_complete", "response_confirmed", "qualified", "execution_unknown"):
+                require(type(entry.get(key)) is bool, name + " invalid " + key)
+            require(entry.get("status") in ("OK", "INVALID_CONFIG", "ILLEGAL_VALUE", "UNSUPPORTED", "CRC_ERROR", "FRAME_ERROR", "EXCEPTION") and
+                    all(integer(entry.get(key), -0x80000000, 0x7FFFFFFF) for key in ("detail", "transport_detail")), name + " invalid status")
+            raw = entry.get("raw_hex")
+            require(type(raw) is str and re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,19}", raw) is not None, name + " invalid raw frame")
+            raw = bytes.fromhex(raw)
+            require(len(raw) == min(entry["received_length"], 19), name + " lost raw evidence")
+            require(not entry["tx_complete"] or entry["tx_accepted"] == size, name + " incomplete TX")
+            if entry["qualified"]:
+                require(entry["event"] == 0 and item["started_us"] <= entry["earliest_us"] <= entry["latest_us"] <= entry["delivered_us"],
+                        name + " invalid closure interval")
+            else:
+                require(entry["earliest_us"] == entry["latest_us"] == 0, name + " unqualified closure bounds")
+            if entry["delivered_us"]:
+                require(entry["delivered_us"] >= item["started_us"] and
+                        (pending or entry["delivered_us"] <= item["finished_us"]), name + " invalid delivery")
+                if entry["event"] == 0:
+                    require(entry["tx_complete"], name + " FRAME lacks physical TX")
+                    require((entry["status"], entry["detail"], entry["frame_error"]) ==
+                            _reply_status(raw, entry["received_length"], item["address"], function, reply_size,
+                                          (first, count) if function == 16 else None), name + " codec result differs")
+                else:
+                    require(not entry["qualified"] and not entry["response_confirmed"], name + " local event claims response")
+            evidence[name] = (entry, raw)
+        return evidence
+
+    @staticmethod
+    def _profile_frame_ok(item, entry):
+        return (entry["delivered_us"] and entry["event"] == 0 and entry["status"] == "OK" and
+                entry["qualified"] and entry["response_confirmed"] and entry["tx_complete"] and
+                not entry["execution_unknown"] and entry["latest_us"] <= item["deadline_us"])
+
+    def _check_target_pair(self, item: dict, original: Command | None, *, pending: bool = False) -> None:
+        """Bind the two FC03s and FC10 echo to a single update or explicit inverse."""
+        def require(condition, message):
+            if not condition:
+                raise BenchError("target pair: " + message)
+        def integer(value, low=0, high=0xFFFFFFFFFFFFFFFF):
+            return type(value) is int and low <= value <= high
+        def words(value):
+            return [(value >> 16) & 65535, value & 65535]
+        kind, state = item.get("pair_kind"), item.get("pair_state")
+        require(kind in ("update", "restore", "settle") and state in ("none", "restore_due", "unresolved", "restored"),
+                "invalid operation or settlement")
+        require(item.get("pending") is pending and item.get("result") == ("pending" if pending else "done") and
+                item.get("recovery") is False and not any(item.get(k) for k in ("profile_stage", "group", "capture_read",
+                    "home", "driver", "velocity", "position_interrupt", "move_kind", "action_kind", "read_kind")),
+                "mixed operation kinds or lifecycle")
+        require(integer(item.get("address"), 1, 247) and integer(item.get("target"), 1, 247) and
+                item["target"] == item["address"] and integer(item.get("word_order"), 0, 0) and
+                item.get("triggers_inhibited") is True, "invalid target or trigger confirmation")
+        for key in ("target_generation", "configuration_generation", "serial_generation"):
+            require(self._operation_id(item.get(key)), "invalid " + key)
+        require(isinstance(item.get("host_serial"), dict) and item["host_serial"].get("generation") == item["serial_generation"],
+                "serial binding differs")
+        for key in ("original", "candidate", "before", "readback", "last"):
+            require(isinstance(item.get(key), list) and len(item[key]) == 2 and
+                    all(integer(word, 0, 65535) for word in item[key]), "invalid " + key)
+        for key in ("unchanged", "cancelled", "prior_known", "readback_known", "last_known"):
+            require(type(item.get(key)) is bool, "invalid " + key)
+        for key in ("started_us", "deadline_us", "finished_us"):
+            require(integer(item.get(key)), "invalid " + key)
+        require(item["started_us"] < item["deadline_us"] and
+                (item["finished_us"] == 0 if pending else item["finished_us"] >= item["started_us"]), "invalid budget")
+        error = item.get("error")
+        require(error in ("none", "cancelled", "deadline", "prior_read", "prior_mismatch", "admission", "write",
+                          "readback_mismatch", "readback_failed", "binding_changed", "prerequisites_expired",
+                          "original_not_confirmed") and item["ok"] == (pending or error == "none") and
+                (pending or not item["cancelled"] or error in ("cancelled", "deadline", "binding_changed", "prerequisites_expired")),
+                "invalid outcome")
+        require(integer(item.get("source_id"), 0, 0xFFFFFFFF) and
+                all(integer(item.get(key), -0x0FFFFFFF, 0x0FFFFFFF) for key in ("expected", "requested")), "invalid request")
+        if original is not None:
+            supplied = target_pair_arguments(original.host_args)
+            require(all(item[key] == value for key, value in supplied.items()), "request differs from admission")
+        evidence = self._profile_frames(item, pending, require, integer, first=0x24, prior_count=2, count=2)
+        prior, _ = evidence["prior_evidence"]
+        write, _ = evidence["write_evidence"]
+        readback, _ = evidence["readback_evidence"]
+        for step, entry in enumerate((prior, write, readback)):
+            if entry["delivered_us"]:
+                require(entry["step"] == step, "frame belongs to another step")
+            else:
+                require(not any(entry[k] for k in ("tx_accepted", "received_length", "qualified", "response_confirmed",
+                                                    "execution_unknown")), "frame without delivery")
+        for name, known, pair in (("prior_evidence", "prior_known", "before"), ("readback_evidence", "readback_known", "readback")):
+            entry, raw = evidence[name]
+            require(item[known] == bool(self._profile_frame_ok(item, entry)), "unverified or lost " + pair)
+            observed = [int.from_bytes(raw[i:i+2], "big") for i in (3, 5)] if item[known] else [0, 0]
+            require(item[pair] == observed, pair + " differs from FC03")
+        if item["prior_known"]:
+            require(item["last_known"] and item["last"] == (item["readback"] if item["readback_known"] else item["before"]),
+                    "last observation changed")
+
+        update = kind == "update"
+        source, saved, candidate = item["source_id"], item["original"], item["candidate"]
+        pin = (source, item["address"], item["serial_generation"], item["host_serial"]["baud"],
+               item["host_serial"]["format"], tuple(saved), tuple(candidate))
+        binding = (item["target_generation"], item["configuration_generation"])
+        old = self.target_pair_pin
+        if update:
+            require(candidate == words(item["requested"]), "candidate differs from request")
+            require(item["last_known"] == item["prior_known"], "update lacks a checked observation")
+            require(old is None or pin == old["pin"], "update replaced outstanding source")
+            if source:
+                require(source == item["operation_id"] and item["prior_known"] and saved == item["before"] == words(item["expected"]),
+                        "wrong original or source")
+            else:
+                require(saved == [0, 0] and state == "none", "original claimed without source")
+        else:
+            require(0 < source < item["operation_id"] and item["expected"] == item["requested"] == 0 and saved != candidate and
+                    all(active_target_in_range(*pair, 0) for pair in (saved, candidate)), "invalid inverse pin")
+            require(item["last_known"] and (old is None or pin == old["pin"]), "retained pin changed")
+            # A read-only settlement can observe a new generation after transport recovery.
+            if old and kind == "restore":
+                require(binding == old["binding"] and (old["state"] == "restore_due" or old["id"] == item["operation_id"]),
+                        "inverse used stale binding or unresolved source")
+            if old and not item["prior_known"]:
+                require(tuple(item["last"]) == old["last"], "lost last observation")
+        expected, desired = (words(item["expected"]), candidate) if update else (candidate, saved)
+        matched = item["prior_known"] and item["before"] == expected
+        execution = item.get("execution")
+        require(execution in EXECUTIONS and (pending or execution == _evidence.write_execution(write, item["deadline_us"])),
+                "execution differs from write evidence")
+        for entry, earlier in ((write, prior), (readback, write)):
+            require(not entry["qualified"] or entry["earliest_us"] >= earlier["delivered_us"], "out-of-order response")
+        if write["delivered_us"]:
+            require(kind != "settle" and source and matched and expected != desired, "write lacks matching prior")
+        if readback["delivered_us"]:
+            require(self._profile_frame_ok(item, write), "readback lacks checked FC10 acknowledgement")
+        if pending:
+            require(not item["unchanged"] and state != "restored", "pending operation claims completion")
+            return
+        if item["unchanged"]:
+            require(update and item["ok"] and source and matched and expected == desired and execution == "not_transmitted"
+                    and state == "none", "false unchanged result")
+        elif item["ok"]:
+            if kind == "settle":
+                require(item["prior_known"] and item["before"] == saved and execution == "not_transmitted", "false settlement")
+            else:
+                require(execution == "acknowledged" and item["readback_known"] and item["readback"] == desired,
+                        "missing verified change")
+            require(state == ("restore_due" if update else "restored"), "wrong settlement state")
+        else:
+            if execution != "not_transmitted" or (not update and item["prior_known"] and not matched):
+                require(state == "unresolved", "possible execution lost uncertainty")
+            elif kind == "settle":
+                require(state in ("unresolved", "restore_due") and (not old or old["state"] == state),
+                        "settlement changed an unconfirmed pin")
+            else:
+                require(state == ("none" if update else "restore_due"), "failure changed restoration obligation")
+            if error == "prior_mismatch":
+                require(kind != "settle" and item["prior_known"] and not matched, "false prior mismatch")
+            if error == "original_not_confirmed":
+                require(kind == "settle" and item["prior_known"] and item["before"] != saved, "false settlement failure")
+            if error == "readback_mismatch":
+                require(item["readback_known"] and item["readback"] != desired, "false readback mismatch")
+        if state in ("restore_due", "unresolved"):
+            require(source, "missing source")
+            self.target_pair_pin = dict(pin=pin, state=state, id=item["operation_id"], last=tuple(item["last"]),
+                                        binding=old["binding"] if old else binding)
+        elif state == "restored":
+            self.target_pair_pin = None
+
     def _check_profile_stage(self, item: dict, original: Command | None, *, pending: bool = False) -> None:
         """Validate candidate results from their copied prior/write/readback frames."""
         def require(condition, message):
@@ -3439,58 +3641,21 @@ class Console:
             require(all(expected[key] == supplied[key] for key in ("words", "order", "address")), "candidate differs from admission")
             saved = getattr(original, "profile_original", None)
             require(saved is None or item["original"] == saved, "candidate changed drive-read original")
-        evidence = {}
-        for name, size, function, reply_size in (("prior_evidence", 8, 3, 17), ("write_evidence", 19, 16, 8),
-                                                  ("readback_evidence", 8, 3, 15)):
-            entry = item.get(name)
-            require(isinstance(entry, dict), "missing " + name)
-            for key, maximum in (("step", 255), ("event", 3), ("received_length", 0xFFFFFFFF), ("tx_accepted", size),
-                                 ("frame_error", 255), ("earliest_us", 0xFFFFFFFFFFFFFFFF),
-                                 ("latest_us", 0xFFFFFFFFFFFFFFFF), ("delivered_us", 0xFFFFFFFFFFFFFFFF)):
-                require(integer(entry.get(key), 0, maximum), name + " invalid " + key)
-            for key in ("tx_complete", "response_confirmed", "qualified", "execution_unknown"):
-                require(type(entry.get(key)) is bool, name + " invalid " + key)
-            require(entry.get("status") in ("OK", "INVALID_CONFIG", "ILLEGAL_VALUE", "UNSUPPORTED", "CRC_ERROR", "FRAME_ERROR", "EXCEPTION") and
-                    all(integer(entry.get(key), -0x80000000, 0x7FFFFFFF) for key in ("detail", "transport_detail")), name + " invalid status")
-            raw = entry.get("raw_hex")
-            require(type(raw) is str and re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,19}", raw) is not None, name + " invalid raw frame")
-            raw = bytes.fromhex(raw)
-            require(len(raw) == min(entry["received_length"], 19), name + " lost raw evidence")
-            require(not entry["tx_complete"] or entry["tx_accepted"] == size, name + " incomplete TX")
-            if entry["qualified"]:
-                require(entry["event"] == 0 and item["started_us"] <= entry["earliest_us"] <= entry["latest_us"] <= entry["delivered_us"],
-                        name + " invalid closure interval")
-            else:
-                require(entry["earliest_us"] == entry["latest_us"] == 0, name + " unqualified closure bounds")
-            if entry["delivered_us"]:
-                require(entry["delivered_us"] >= item["started_us"] and
-                        (pending or entry["delivered_us"] <= item["finished_us"]), name + " invalid delivery")
-                if entry["event"] == 0:
-                    require(entry["tx_complete"], name + " FRAME lacks physical TX")
-                    require((entry["status"], entry["detail"], entry["frame_error"]) ==
-                            _reply_status(raw, entry["received_length"], item["address"], function, reply_size,
-                                          (0x21, 5) if function == 16 else None), name + " codec result differs")
-                else:
-                    require(not entry["qualified"] and not entry["response_confirmed"], name + " local event claims response")
-            evidence[name] = (entry, raw)
+        evidence = self._profile_frames(item, pending, require, integer, first=0x21, prior_count=6, count=5)
         prior, prior_raw = evidence["prior_evidence"]
         write, _ = evidence["write_evidence"]
         readback, readback_raw = evidence["readback_evidence"]
-        def checked(entry):
-            return (entry["delivered_us"] and entry["event"] == 0 and entry["status"] == "OK" and
-                    entry["qualified"] and entry["response_confirmed"] and entry["tx_complete"] and
-                    not entry["execution_unknown"] and entry["latest_us"] <= item["deadline_us"])
-        if checked(prior):
+        if self._profile_frame_ok(item, prior):
             require(item["before"] == [int.from_bytes(prior_raw[i:i+2], "big") for i in range(3, 15, 2)], "before differs from fresh read")
-        require(not write["tx_accepted"] or checked(prior), "write lacks checked fresh prior read")
+        require(not write["tx_accepted"] or self._profile_frame_ok(item, prior), "write lacks checked fresh prior read")
         require(not write["qualified"] or write["earliest_us"] >= prior["delivered_us"], "write precedes prior read")
         if not pending:
             require(item["execution"] == _evidence.write_execution(write, item["deadline_us"]), "execution differs from raw write evidence")
         if item["readback_known"] and not item["unchanged"]:
-            require(checked(readback) and item["readback"] == [int.from_bytes(readback_raw[i:i+2], "big") for i in range(3, 13, 2)] and
+            require(self._profile_frame_ok(item, readback) and item["readback"] == [int.from_bytes(readback_raw[i:i+2], "big") for i in range(3, 13, 2)] and
                     readback["earliest_us"] >= write["delivered_us"], "readback lacks checked later frame")
         if item["unchanged"]:
-            require(item["staged"] and item["readback_known"] and checked(prior) and item["before"][1:] == item["candidate"] == item["readback"] and
+            require(item["staged"] and item["readback_known"] and self._profile_frame_ok(item, prior) and item["before"][1:] == item["candidate"] == item["readback"] and
                     not write["tx_accepted"] and not write["execution_unknown"] and not readback["tx_accepted"], "false unchanged result")
         elif item["staged"]:
             require(item["execution"] == "acknowledged" and item["readback_known"] and item["readback"] == item["candidate"], "staged values lack matching readback")
@@ -4548,6 +4713,12 @@ class Console:
             else:
                 lc57.check_probe(item, original.address if original else None, pending)
             return
+        pair = item.get("target_pair", False)
+        if type(pair) is not bool or (original is not None and pair != (original.command == "target-pair")):
+            raise BenchError("target-pair result kind differs from retained operation")
+        if pair:
+            self._check_target_pair(item, original, pending=pending)
+            return
         candidate = item.get("profile_stage", False)
         if type(candidate) is not bool or (original is not None and candidate != (original.command == "motion-profile-stage")):
             raise BenchError("result candidate kind differs from retained operation")
@@ -4729,8 +4900,7 @@ class Console:
         if (self.clock() if self.last_input is None else self.last_input) >= handle.deadline:
             self._deadline_expired(handle, "reply")
         self.emit("reply", response=item)
-        asynchronous = handle.command in (*READ_COMMANDS, *ACTION_COMMANDS, "recover", *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "motion-profile-stage", "motion-profile-start-speed", "home-auxiliary", "position-interrupt", *GROUP_OPERATIONS)
-        if asynchronous:
+        if handle.command in TERMINAL_TYPES:
             if item.get("type") == "reply" and not handle.accepted:
                 if not item["ok"]:
                     self._check_admission_refusal(handle, item)
@@ -4740,7 +4910,7 @@ class Console:
                     raise BenchError(f"{handle.command} acceptance is not explicit")
                 if handle.command in MOVE_COMMANDS and any(k in item for k in ("reason", "purpose", "read_first", "terminal")):
                     raise BenchError("move admission carries stale refusal detail")
-                if handle.command in (*READ_COMMANDS, *ACTION_COMMANDS, *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "motion-profile-stage", "motion-profile-start-speed", "home-auxiliary", "position-interrupt"):
+                if handle.command in (*READ_COMMANDS, *ACTION_COMMANDS, *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", *PROFILE_OPERATIONS, "motion-profile-start-speed", "home-auxiliary", "position-interrupt"):
                     address = item.get("address")
                     if (type(address) is not int or not 1 <= address <= 247
                             or (handle.address is not None and address != handle.address)):
@@ -4800,7 +4970,7 @@ class Console:
                             raise BenchError("group stop accepted while both group stops are pending")
                         replaced.released = True
                         del self.operations[replaced.operation_id]
-                if len(self.operations) - int(replaced_stop is not None) >= MAX_OPERATIONS + MAX_STOPS - 1 + MAX_GROUP_STOPS + 1:
+                if len(self.operations) - int(replaced_stop is not None) >= MAX_OPERATIONS + MAX_STOPS - 1 + MAX_GROUP_STOPS + len(PROFILE_OPERATIONS):
                     raise BenchError("accepted operation exceeds retained result limit")
                 same_kind = sum(operation_quota(original.command) == quota for original in self.operations.values()) - int(replaced_stop is not None)
                 stop_limit = MAX_STOPS if stop_retention is not None else LEGACY_MAX_STOPS
@@ -4954,10 +5124,10 @@ class Console:
         elif command == "tuning-candidates":
             host_args = () if host_args is None else host_args
             tuning_candidates_arguments(host_args)
-        elif command == "motion-profile-stage":
-            candidate = profile_stage_arguments(host_args)
-            if address is not None and address != candidate["address"]:
-                raise ValueError("motion-profile stage address differs from supplied address")
+        elif command in PROFILE_OPERATIONS:
+            candidate = target_pair_arguments(host_args) if command == "target-pair" else profile_stage_arguments(host_args)
+            if address is not None and (type(address) is not int or address != candidate["address"]):
+                raise ValueError(f"{command} address differs from supplied address")
             address = candidate["address"]
         elif command == "motion-profile-start-speed":
             position_start_speed_arguments(host_args)
@@ -5033,7 +5203,7 @@ class Console:
                 raise ValueError("monitor requires off or interval 100..60000/count 1..1000")
         if command == "useaddr" and address is None:
             raise ValueError("useaddr requires an explicit ESS address within 1..247")
-        if address is not None and (command not in (*READ_COMMANDS, *ACTION_COMMANDS, *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "useaddr", "motion-profile-stage") or type(address) is not int
+        if address is not None and (command not in (*READ_COMMANDS, *ACTION_COMMANDS, *MOVE_COMMANDS, "velocity", "driver", "io", "segment", "control", "tuning", "home", "useaddr", *PROFILE_OPERATIONS) or type(address) is not int
                                     or not 1 <= address <= 247):
             raise ValueError("an ESS probe address must be an integer within 1..247")
         if load is not None:
@@ -5051,7 +5221,8 @@ class Console:
             max(0, sum(h.command == "stop" for h in self.pending.values()) - 1))
         group_extra = MAX_GROUP_STOPS if command == "group-stop" else min(MAX_GROUP_STOPS,
             sum(h.command == "group-stop" for h in self.pending.values()))
-        candidate_extra = int(command == "motion-profile-stage" or any(h.command == "motion-profile-stage" for h in self.pending.values()))
+        candidate_extra = sum(command == name or any(h.command == name for h in self.pending.values())
+                              for name in PROFILE_OPERATIONS)
         if len(self.pending) >= MAX_COMMANDS + stop_extra + group_extra + candidate_extra:
             raise BenchError("outstanding command limit reached; wait for a retained handle")
         while any(entry["id"] == self.next_id for entry in self.inherited.values()):

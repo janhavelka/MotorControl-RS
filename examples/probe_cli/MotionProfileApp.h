@@ -36,6 +36,7 @@ Probe::Action motionProfileOperation(App& a, App::MotionProfileState& session, P
     out = view;
     if (command == Probe::MotionProfileCommand::INSPECT) return Probe::Action::OK;
     if (command == Probe::MotionProfileCommand::FORGET) {
+        if (pairHeld(a)) return Probe::Action::BUSY;
         if (view.restoreUnsettled || view.pending || session.request.owner || a.owner.active() || a.owner.pending() ||
             a.owner.recovering() || a.owner.configurationOwned() || a.owner.commissioningOwned() ||
             a.discovery.owned || a.serial.configuring || a.runner.busy() || a.runner.transmitEnabled() ||

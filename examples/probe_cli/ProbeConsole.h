@@ -18,6 +18,7 @@
 #include "IoQualification.h"
 #include "DriveGroup.h"
 #include "ProfileCandidate.h"
+#include "TargetPair.h"
 #include "ParameterWrite.h"
 #include "InputStartRoute.h"
 #include "VelocityLimits.h"
@@ -379,6 +380,7 @@ struct ResultView {
     const Lc57HomeResult* lc57Home = nullptr;
     const Lc57VelocityResult* lc57Velocity = nullptr;
     const ProfileCandidateResult* profileStage = nullptr;
+    const TargetPairResult* targetPair = nullptr;
     const SimpleMotionView* simpleMotion = nullptr;
     HostTuple serialTuple;
     uint32_t serialGeneration = 0; ///< Zero means historical tuple unavailable.
@@ -565,6 +567,7 @@ struct Host {
     /** Input-start route (wired bench 08): arm, trigger, inspect, disarm. The
      * view is the current session, unchanged by a refusal; reply names it. */
     Action (*inputStart)(void*, const InputStartCommand&, const InputStartView*& view, InputStartReply&) = nullptr;
+    Action (*targetPair)(void*, uint32_t commandId, const TargetPairRequest&, uint32_t& operationId) = nullptr;
     Action (*stageProfile)(void*, uint32_t commandId, const ProfileCandidate&, uint32_t& operationId) = nullptr;
     /** Drive group. SHOW, STATUS, CLEAR and WIRING are synchronous host
      * declarations without bus traffic. SET, MOVE, STOP and READ_STATE admit one
@@ -664,6 +667,8 @@ public:
                     bool interruptedByStop = false, const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
     bool reportGroup(uint32_t id, uint32_t operationId, const GroupResult&,
                      const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
+    bool reportTargetPair(uint32_t id, uint32_t operationId, const TargetPairResult&,
+                          const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
     bool reportProfileStage(uint32_t id, uint32_t operationId, const ProfileCandidateResult&,
                             const HostTuple* tuple = nullptr, uint32_t serialGeneration = 0) noexcept;
 
@@ -825,6 +830,8 @@ private:
     bool formatGroupView(uint32_t id, const char* command, Action result, const GroupView*) noexcept;
     bool formatGroupStartSpeed(uint32_t id, const char* command, Action result, uint8_t address,
                                const GroupReply&) noexcept;
+    void targetPairRoute(uint32_t id, const char* const* args, std::size_t count) noexcept;
+    bool formatTargetPair(uint32_t id, uint32_t commandId, const TargetPairResult&, bool inspection) noexcept;
     bool formatProfileStage(uint32_t id, uint32_t commandId, const ProfileCandidateResult&, bool inspection) noexcept;
     void untrack(uint32_t operationId) noexcept;
     bool formatBroadcast(uint32_t id, uint32_t commandId, uint32_t operationId,

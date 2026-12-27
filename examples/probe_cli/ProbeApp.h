@@ -8,6 +8,7 @@
 #include "MoveRelation.h"
 #include "DriveGroup.h"
 #include "ProfileCandidate.h"
+#include "TargetPair.h"
 #include "QualificationConsole.h"
 #include "IoQualification.h"
 #include "ParameterWrite.h"
@@ -944,4 +945,12 @@ MotorControlRS::Status submitProfileCandidate(const Probe::ProfileCandidate&, ui
 bool copyProfileCandidate(uint32_t operationId, Probe::ProfileCandidateResult& output);
 /// Release a delivered terminal candidate only; no bus traffic or rollback.
 bool releaseProfileCandidate(uint32_t operationId);
+
+/** Issue an isolated active-target update, explicit inverse or read-only
+ * settlement. No start is prepared. Only one result can be retained. */
+MotorControlRS::Status submitTargetPair(const Probe::TargetPairRequest&, uint32_t& operationId);
+/** Copy the retained evidence. Release the copied result before another request. */
+bool copyTargetPair(uint32_t operationId, Probe::TargetPairResult& output);
+/** Release a delivered result. The separately pinned original survives release. */
+bool releaseTargetPair(uint32_t operationId);
 }

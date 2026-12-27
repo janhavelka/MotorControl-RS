@@ -12933,14 +12933,14 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G2",
-   "exclusion": "Need no-start 0024/2 write and two-word readback"
+   "exclusion": "The 1.2.0 image predates the isolated active target update"
   },
   "finite_position_staging:POSITION_PULSES#pair-restore": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G2",
-   "exclusion": "Need same-window pinned restore and two-word readback"
+   "exclusion": "The 1.2.0 image predates the pinned active target inverse"
   },
   "clear_position:AUXILIARY_COMMAND#d4": {
    "drive": 4,
@@ -13181,6 +13181,41 @@
    "gate": "G0",
    "case": "K1",
    "step": "Exclude missing measurements before changes and check the actual motion declaration"
+  },
+  "position_target_pair:POSITION_PULSES": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "The 1.2.0 image predates the no-start active pair procedure"
+  },
+  "position_target_pair:target-pair update ADDRESS EXPECTED TARGET triggers-inhibited": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "The 1.2.0 image predates the target-pair update command"
+  },
+  "position_target_pair:target-pair restore ADDRESS SOURCE_ID triggers-inhibited": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "The 1.2.0 image predates the target-pair restore command"
+  },
+  "position_target_pair_settle:POSITION_PULSES": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "The 1.2.0 image predates the read-only active pair settlement"
+  },
+  "position_target_pair_settle:target-pair settle ADDRESS SOURCE_ID triggers-inhibited": {
+   "drive": 1,
+   "firmware": "0x0029",
+   "level": "read back",
+   "gate": "G2",
+   "exclusion": "The 1.2.0 image predates the target-pair settle command"
   }
  }
 }

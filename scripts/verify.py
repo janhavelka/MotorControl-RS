@@ -86,14 +86,17 @@ def check_inventory(root, listing, build):
         elif path.name == "bench_probe_test.py":
             python_command(registered, path)
             args = registered["command"][2:]
-            expected = [str((build / (binary+suffix)).resolve()) for binary in
-                        ("position_interrupt_app_test", "idf_position_interrupt_app_test", "stop_path_app_test",
-                         "idf_stop_path_app_test", "velocity_app_test", "idf_velocity_app_test",
-                         "motion_profile_app_test", "idf_motion_profile_app_test", "group_app_test", "idf_group_app_test")]
-            if (len(args) != 14 or args[0] != "--position-interrupt-fixtures" or args[3] != "--stop-recovery-fixtures" or
-                    args[8] != "--profile-stage-fixtures" or args[11] != "--group-member-fixtures" or
-                    [str(Path(arg).resolve()) for arg in args[1:3] + args[4:8] + args[9:11] + args[12:]] != expected):
-                raise RuntimeError("wrong interruption, stop, profile or group fixtures: bench_probe_test.py")
+            expected = []
+            for flag, fixtures in (("position-interrupt", ("position_interrupt",)),
+                                   ("stop-recovery", ("stop_path", "velocity")),
+                                   ("profile-stage", ("motion_profile",)),
+                                   ("target-pair", ("motion_profile",)),
+                                   ("group-member", ("group",))):
+                expected.append(f"--{flag}-fixtures")
+                expected.extend((build / (prefix + name + "_app_test" + suffix)).resolve()
+                                for name in fixtures for prefix in ("", "idf_"))
+            if [arg if arg.startswith("--") else Path(arg).resolve() for arg in args] != expected:
+                raise RuntimeError("wrong interruption, stop, profile, target pair or group fixtures: bench_probe_test.py")
         elif path.name == "tl57_console_parity_test.py":
             python_command(registered, path)
             fixtures = [(build / (name + suffix)).resolve() for name in

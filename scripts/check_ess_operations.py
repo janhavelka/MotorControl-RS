@@ -40,6 +40,8 @@ PRODUCING_APIS = {
     "read_config": ("Reads", "prepareConfig nextRead advanceRead getConfig"),
     "read_state": ("Reads", "prepareState nextRead advanceRead getStateBlock"),
     "position_profile_candidate_staging": ("Position", "buildReadPositionProfile buildWritePositionProfile"),
+    "position_target_pair": ("Codec", "buildReadRegisters parseRegisters buildWriteMultipleRegisters parseWriteMultipleRegisters"),
+    "position_target_pair_settle": ("Codec", "buildReadRegisters parseRegisters"),
     "velocity_parameter_read": ("Reads", "prepareVelocityParameters nextRead advanceRead getVelocityParameters"),
     "homing_parameter_read": ("Reads", "prepareHomingParameters nextRead advanceRead getHomingParameters"),
     "position_start_speed_write": ("DriverSettings", "preparePositionStartSpeed prepareDriverRead getDriver prepareDriverSettings nextDriver advanceDriver"),
@@ -47,6 +49,14 @@ PRODUCING_APIS = {
     "position_interrupt_stored": ("Position", "prepareRelative prepareAbsolute nextMove advanceMove"),
     "home_parameters": ("Homing", "prepareHome nextHome advanceHome getHomeReference"),
     "home_start": ("Homing", "prepareHome nextHome advanceHome getHomeReference"),
+}
+
+TARGET_PAIR_ROUTES = {
+    "position_target_pair": ("WRITE", [
+        "target-pair update ADDRESS EXPECTED TARGET triggers-inhibited",
+        "target-pair restore ADDRESS SOURCE_ID triggers-inhibited",
+    ]),
+    "position_target_pair_settle": ("READ", ["target-pair settle ADDRESS SOURCE_ID triggers-inhibited"]),
 }
 
 
@@ -65,19 +75,25 @@ def check_producing_api(operation_id, api, sources):
         sources[module] = source_text(path)
     for symbol in required:
         name = "PositionCommand::" + symbol if module == "Position" and symbol.startswith("prepare") else symbol
-        result_type = r"std::size_t" if operation_id == "position_profile_candidate_staging" else "Status"
+        result_type = r"std::size_t" if symbol.startswith("build") else "Status"
         if symbol == "probeCapabilities":
             result_type = "DiscoveryCapabilities"
         definition = r"^" + result_type + r"\s+" + name + r"\s*\([^;{}]*\)\s*(?:const\s+)?noexcept\s*\{"
         if not re.search(definition, sources[module], re.MULTILINE):
             raise ValueError("missing producing API definition: " + operation_id + ":" + symbol)
     if operation_id == "position_profile_candidate_staging":
-        source = source_text(ROOT / "examples/probe_cli/ProbeApp.cpp")
-        for symbol in ("submitProfileCandidate", "copyProfileCandidate", "releaseProfileCandidate"):
-            if not re.search(r"^(?:MotorControlRS::Status|bool)\s+" + symbol + r"\([^;{}]*\)\s*\{", source, re.MULTILINE):
-                raise ValueError("missing candidate application definition: " + symbol)
-        if "h.stageProfile = startProfileCandidate" not in source:
-            raise ValueError("candidate console must use the application route")
+        procedure, callback = "ProfileCandidate", "stageProfile"
+    elif operation_id in TARGET_PAIR_ROUTES:
+        procedure, callback = "TargetPair", "targetPair"
+    else:
+        return
+    source = source_text(ROOT / "examples/probe_cli/ProbeApp.cpp")
+    for action in ("submit", "copy", "release"):
+        symbol = action + procedure
+        if not re.search(r"^(?:MotorControlRS::Status|bool)\s+" + symbol + r"\([^;{}]*\)\s*\{", source, re.MULTILINE):
+            raise ValueError("missing application definition: " + symbol)
+    if f"h.{callback} = start{procedure}" not in source:
+        raise ValueError("console must use the application route: " + procedure)
 
 
 def console_commands():
@@ -129,6 +145,9 @@ def check_cli_route(command, metadata, operation_kind):
         valid = tail in (["read"], ["restore"], ["start-speed", "NATIVE"],
                          ["stage", "ACC", "DEC", "RPM", "TARGET_W0", "TARGET_W1", "ORDER", "ADDRESS", "[model", "firmware]"])
         effects = {"READ"} if tail == ["read"] else {"WRITE"}
+    elif root == "target-pair":
+        valid = command in metadata[root][1].split(" | ")
+        effects = {"READ"} if tail[:1] == ["settle"] else {"WRITE"}
     elif root == "move":
         valid = len(tail) == 1 and tail[0] in {"relative", "absolute", "angle"}
         effects = {"WRITE", "ACTION"}
@@ -374,6 +393,9 @@ def check(inventory, ledger):
                 linked != ["POSITION_ACCELERATION_TIME", "POSITION_DECELERATION_TIME", "POSITION_SPEED", "POSITION_PULSES"] or
                 commands != ["motion-profile stage ACC DEC RPM TARGET_W0 TARGET_W1 ORDER ADDRESS [model firmware]"]):
             raise ValueError("candidate staging requires its exact five-word producing route")
+        if op_id in TARGET_PAIR_ROUTES or any(c.startswith("target-pair ") for c in commands):
+            if linked != ["POSITION_PULSES"] or TARGET_PAIR_ROUTES.get(op_id) != (kind, commands):
+                raise ValueError("target pair requires its exact producing route: " + op_id)
         if "MotionCommandBit.INTERRUPT_POSITION" in selected or any(c.startswith("position ") for c in commands):
             if (op_id != "position_interrupt_stored" or kind != "ACTION" or linked != ["MOTION_COMMAND"] or
                     selected != ["MotionCommandBit.INTERRUPT_POSITION"] or commands != ["position interrupt ORIGINAL_ID"] or
