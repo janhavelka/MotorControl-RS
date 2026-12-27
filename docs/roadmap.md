@@ -15,7 +15,9 @@ identify the existing controls to preserve.
 [Active target update and inverse](reports/2026-12-27_ess_15.md)
 passed offline. Carry the [isolated G2 trial](ess_pair_writes.md#stage-12-offline-plan-for-g2)
 into 12. [PT restoration](reports/2026-12-27_ess_16.md) passed in the
-simulator. Use the same cleanup in 17 for K1. Stage 06 retains physical
+simulator. [Endurance cleanup](reports/2026-12-27_ess_17.md) covers the K1
+and K2 host paths offline. Stage 12 needs the [segmented K1 plan](bench_scenarios.md#k1-segments-and-case-evidence)
+and both non-home K2 runs on each eligible image. Stage 06 retains physical
 endpoint and selection checks. Before the corresponding
 live cases require the nested SAVE quiet period in 18 and discovery
 identity checks in 10. Keep L9 plan-only under 05.
@@ -32,7 +34,7 @@ that the hardware permits.
 | Milestone | Deliverable |
 | --- | --- |
 | 01–03 | [Image inventory](backlog.md#coverage-by-release-image), position and stop behavior, actions and enable timing |
-| 16–18 | Offline implementation and independent review of PT returns, endurance cleanup and persistence evidence |
+| 16–18 | PT restoration and workload cleanup tested offline. Complete persistence evidence before 09. |
 | 04–05 | Resume homing and terminal qualification under their own gates. [L1 must pass](reports/2026-12-27_offline_followup.md#bench-regression) before S4 mode 1. |
 | 06–08 | [Stored motion and tuning](backlog.md#stored-motion-and-tuning). Prove [PT return restoration](reports/2026-12-26_ess_06.md#return-and-cleanup-gates) and qualify each affected member on the motion declaration. [08](reports/2026-12-27_ess_08.md) remains blocked on bounded returns and independent start-speed evidence. |
 | 09–11 | [Persistence, transport](backlog.md#transport-endurance-and-platform-qualification), discovery and [multi-drive behavior](backlog.md#multi-drive-broadcast-and-input-triggered-motion) |

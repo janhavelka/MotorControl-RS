@@ -11047,28 +11047,28 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for smoke"
+   "exclusion": "Stage 12 needs one gated wired case with explicit bounds, outputs off and verified restoration on every affected drive"
   },
   "move_relative:group move relative#K1": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for K1"
+   "exclusion": "Stage 12 needs eight active hours in qualified single-layout segments covering all 14 cases with counts, timing and per-drive restoration"
   },
   "move_relative:group move relative#K2-standard": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for K2-standard"
+   "exclusion": "Stage 12 needs one hour on 1, 2 and 4 with declared wiring, cross-reads and --skip home. Verify all five case types and cleanup"
   },
   "move_relative:group move relative#K2-extended": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for K2-extended"
+   "exclusion": "Stage 12 needs one hour across twelve non-home case types with per-drive cleanup, checked reset interlocks and peer reads"
   },
   "move_relative:group move relative#FieldCore": {
    "drive": 1,
@@ -11825,7 +11825,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require per-drive cleanup, resource and timing record for group-return"
+   "exclusion": "Require observed stops for the admitted declaration, checked readiness on return and every original profile verified before credit"
   },
   "move_relative:group move relative#smoke-recovery": {
    "drive": 1,
@@ -11839,14 +11839,14 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require per-drive cleanup, resource and timing record for K1-restoration"
+   "exclusion": "Verify each drive before credit, including B2 stop IDs, layout, mode, profile, velocity, G1 return and relay totals. Physical proof pending"
   },
   "move_relative:group move relative#K2-peer-reads": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Require per-drive cleanup, resource and timing record for K2-peer-reads"
+   "exclusion": "Require addressed state receipts for every peer and all three before reset, plus zero speed and repeated position in the live comparison"
   },
   "move_relative:group move relative#debug-pressure": {
    "drive": 1,
@@ -13209,7 +13209,7 @@
    "level": "local",
    "gate": "G0",
    "case": "K1",
-   "step": "Exclude missing measurements before changes and check the actual motion declaration"
+   "step": "Refuse mixed position layouts or missing member and PT return evidence before setup. Check the actual declaration again after staging"
   },
   "position_target_pair:POSITION_PULSES": {
    "drive": 1,

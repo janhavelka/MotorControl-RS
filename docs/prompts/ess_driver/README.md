@@ -12,9 +12,8 @@ Stages 13–18 run offline in the existing set.
 Stage IDs stay attached to their reports. **Follow manifest order** in
 the table below. The numbers in the runner's list can differ from these IDs.
 
-- For the next fresh run start at [17](17_endurance_cleanup.md).
-  Select 17 and 18 for the remaining offline work. Keep live qualification
-  separate. The [preparation prompt](../prepare_ess_driver.md) is for the
+- For the next offline run select [18](18_persistence_evidence.md).
+  Keep live qualification separate. The [preparation prompt](../prepare_ess_driver.md) is for the
   lead outside the queue when updating this plan.
 - [13](13_position_readiness.md) supplies selected-drive evidence to
   05, 07 and 08. [14](14_group_readiness.md) handles group members.
@@ -43,16 +42,14 @@ the table below. The numbers in the runner's list can differ from these IDs.
    and any open live record.
 3. For an authorized run load `docs/prompts/ess_driver` afresh with pushes
    enabled. In **Choose prompts…** clear the preselected entries.
-   Choose the two remaining offline files,
-   `17_endurance_cleanup.md` and `18_persistence_evidence.md`.
-   Check the filenames and count. **All remaining prompts** includes
+   Choose only `18_persistence_evidence.md`.
+   Check the filename and count. **All remaining prompts** includes
    live stages. Never reuse a previous selection by list position.
 4. After a blocker wait for the checkout to be released. Reconcile
    the local blocker commit with upstream before a new synchronized
    run. Check review checkpoints by filename. Select only unfinished
    eligible files. The picker can rerun completed entries and does
-   not add missing prerequisites. Stage 17 can proceed from
-   the reviewed 01, 13, 14 and 16 outcomes. Stage 18 needs only 01.
+   not add missing prerequisites. Stage 18 needs only 01.
    AgentCore can start at review when an implementation commit already
    exists. The status table and actual prerequisites still govern scope.
    Recheck assignments modified since their earlier checkpoint.
@@ -108,7 +105,7 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 14 | Complete | [27 December group readiness](../../reports/2026-12-27_ess_14.md) · G0 per-member checks, shared position starts and cleanup passed. Drive 4 still needs a measured minimum. |
 | 15 | Complete | [27 December active pair](../../reports/2026-12-27_ess_15.md) · G0 update, explicit inverse and read-only settlement passed on both frontends. Physical trial remains NOT RUN for 12. |
 | 16 | Complete | [27 December PT restoration](../../reports/2026-12-27_ess_16.md) · G0 setup, returns and abort cleanup passed on simulated 1, 2 and 4. Stage 06 retains physical checks and group exclusions. |
-| 17 | Pending | Complete and test per-case cleanup, including interrupted runs. Hand eligible mixes to 12. |
+| 17 | Complete | [Endurance cleanup](../../reports/2026-12-27_ess_17.md) passed offline. Stage 12 owns the smoke, physical runs and remaining speed evidence. |
 | 18 | Pending | Test restart evidence under one owner and lease. Hand supported checks and exclusions to 09. |
 | 04 | Blocked | [26 December acceptance](../../reports/2026-12-26_ess_04.md) · COM13 access returned in 05. Fresh baseline, stop checks and H0/H7/H8/H9 still needed for 04. H10 refused. |
 | 05 | Partial | [26 December terminals](../../reports/2026-12-26_ess_05.md) · [27 December recovery](../../reports/2026-12-27_offline_followup.md#bench-recovery) and S4 mode 0 passed. L1 refused before transmission. Require independent speed evidence and successful L1 before mode 1. |

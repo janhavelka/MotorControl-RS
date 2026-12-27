@@ -8468,16 +8468,16 @@
    "exclusion": "Need per-member baseline, timing, outcome and restore for synchrony"
   },
   "move_relative:group move relative#smoke": {
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for smoke"
+   "exclusion": "Stage 12 needs one gated wired case with explicit bounds, outputs off and verified restoration on every affected drive"
   },
   "move_relative:group move relative#K1": {
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for K1"
+   "exclusion": "Stage 12 needs eight active hours in qualified single-layout segments covering all 14 cases with counts, timing and per-drive restoration"
   },
   "move_relative:group move relative#K2-standard": {
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for K2-standard"
+   "exclusion": "Stage 12 needs one hour on 1, 2 and 4 with declared wiring, cross-reads and --skip home. Verify all five case types and cleanup"
   },
   "move_relative:group move relative#K2-extended": {
-   "exclusion": "Need verified per-member restoration, no replay, workload counts and gap distribution for K2-extended"
+   "exclusion": "Stage 12 needs one hour across twelve non-home case types with per-drive cleanup, checked reset interlocks and peer reads"
   },
   "move_relative:group move relative#FieldCore": {
    "exclusion": "Product adapter timing, interlocks and stop response require selected machine qualification"
@@ -8774,16 +8774,16 @@
    "exclusion": "Require per-drive cleanup, resource and timing record for baseline"
   },
   "move_relative:group move relative#group-return": {
-   "exclusion": "Require per-drive cleanup, resource and timing record for group-return"
+   "exclusion": "Require observed stops for the admitted declaration, checked readiness on return and every original profile verified before credit"
   },
   "move_relative:group move relative#smoke-recovery": {
    "exclusion": "Require per-drive cleanup, resource and timing record for smoke-recovery"
   },
   "move_relative:group move relative#K1-restoration": {
-   "exclusion": "Require per-drive cleanup, resource and timing record for K1-restoration"
+   "exclusion": "Verify each drive before credit, including B2 stop IDs, layout, mode, profile, velocity, G1 return and relay totals. Physical proof pending"
   },
   "move_relative:group move relative#K2-peer-reads": {
-   "exclusion": "Require per-drive cleanup, resource and timing record for K2-peer-reads"
+   "exclusion": "Require addressed state receipts for every peer and all three before reset, plus zero speed and repeated position in the live comparison"
   },
   "move_relative:group move relative#debug-pressure": {
    "exclusion": "Require per-drive cleanup, resource and timing record for debug-pressure"

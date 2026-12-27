@@ -9,7 +9,8 @@ assigns the remaining gaps. [Selected](reports/2026-12-27_ess_13.md) and
 [group](reports/2026-12-27_ess_14.md) position checks have offline
 coverage. [Active target restoration](reports/2026-12-27_ess_15.md)
 passed on both simulated frontends. [PT restoration](reports/2026-12-27_ess_16.md)
-now has offline runner tests. Stages 17 and 18 remain open.
+and [endurance cleanup](reports/2026-12-27_ess_17.md) have offline
+runner tests. Stage 18 remains open.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
@@ -496,17 +497,18 @@ Neither method establishes shaft-to-shaft timing.
   change. Verify [per-drive profile restoration](bench_scenarios.md#wired-soak-and-stress-results)
   on success, abort and selection changes before affected group and
   endurance work. A reset or change of selection can lose snapshots.
-  K1 serial group cases and K2 position cases have
-  [offline checks](reports/2026-12-27_offline_followup.md#stress-selection-and-resets).
-  [17](reports/2026-12-27_ess_prompt_review.md#17-workload-cleanup)
-  covers K1 input-start credit and B2 stop evidence, K2 addressed reset
-  checks, home-enabled stress, subdivision and the separate wired 18
-  Q13 saturation test. Both K2 comparison mixes exclude home.
+  [Stage 17](reports/2026-12-27_ess_17.md) exercised 14 K1 cases and the
+  two K2 mixes offline. For [12](prompts/ess_driver/12_qualification.md)
+  retain actual member stop IDs, per-drive readbacks, relay totals,
+  timing distributions and measured readiness. Use separate K1 layouts.
+  Keep home, single-drive subdivision and wired 18 USB saturation outside
+  the two K2 comparison totals. Neither the old image H counts nor these
+  simulations qualify a new campaign.
 
 ## Coverage by release image
 
 The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,720 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 16. The software
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 17. The software
 classifications are 1,503 implemented, 67 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the

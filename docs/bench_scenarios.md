@@ -513,8 +513,9 @@ K2 uses the standard and extended mixes in `scripts/bench_stress.py`.
 The wired tool rejects `--case-id K2`. Older versions used that label for
 the K1 case list.
 
-The `smoke` label alone retains the default 3600 seconds and full mix.
-For an eligible smoke check specify `--case-id smoke --cases 1`, one
+Select cases explicitly. The default list spans incompatible position
+layouts and fails the plan check. The `smoke` label alone retains
+the default 3600 seconds. For an eligible smoke check specify `--case-id smoke --cases 1`, one
 case with `--only`, a short explicit `--duration` and the cumulative
 relay totals. Apply the [qualification gates](prompts/ess_driver/12_qualification.md#bench-procedure)
 and verify the actual case count and cleanup.
@@ -533,15 +534,37 @@ move, a checked stop for each member and two stationary samples per drive.
 An exit code of zero also requires both integrity and session PASS
 from `bench_records.py check`.
 
-**Restoration remains a separate requirement.** K1 restores velocity and
-PT within their cases. Serial group plans now pin the six profile words
-on each member before setup and verify them before the next case.
-See `cases.jsonl`. An interrupted case cannot fall through to a second
-generic cleanup. Input-start cases that depend on a deferred stage
-still need per-drive proof. For both workloads, verify every changed
-field before switching, resetting or flashing. Exclude cases without that proof under
-[COMMON](prompts/ess_driver/COMMON.md#gates-and-live-work). A passing
-segment alone cannot establish that the sequence met this requirement.
+### K1 segments and case evidence
+
+Cover all 14 cases in separate segments. Select one compatible set
+with `--only`. A position segment uses one X0–X3 layout per drive.
+All runs need the current relay totals and enough evidence space for
+the next case, its stops and cleanup.
+
+| Case names | Required proof |
+| --- | --- |
+| `start_absolute` A1, `start_relative` A2, `start_group` B1, `group_stop_armed` B2 | Functions `[7,2,3,0]` on each participating drive. Verify staging before the edge and restore each original profile before leaving that layout. For both B2 policies, each stop ID must follow the group operation ID and match that member’s final observation. |
+| `stop_input` A7 | Drive 4 uses `[7,2,3,5]`. Require the X3 observation between pulse onset and completion, even for short travel. |
+| `interrupt` I1, `group_relative_staged`, `group_relative_sequential`, `group_absolute_staged`, `group_absolute_sequential`, `group_stop_normal`, `group_stop_fast` | Baseline `[1,2,3,0]`. Keep the original through the interrupt or both plans. Require renewed readiness before a return. |
+| `velocity` | Drive 2 or 4. Check the three-word snapshot, timed stop and independent readback. |
+| `pt_trigger` G1 | Use the [PT procedure](#pt-segments-wired-bench-13), including the exact return, 16 records, profile, mode, PIN layout and relay2 budget. |
+
+Velocity and PT can also accompany a compatible position segment.
+Use [group position evidence](#group-position-evidence) for positioning.
+For repeated PT cases supply `--pt-relations PATH` separately, in the
+same JSON array format for all three possible drives with X0–X3
+`[12,14,15,16]`. A single case still needs any evidence required by
+the current drive. Missing measurements exclude the affected cases.
+Never reset to clear a readiness refusal. The legacy `--recover`
+selector requires a clean baseline and a single smoke case.
+
+Check `cases.jsonl` for `credited`, errors, case-specific sources and
+receipts (`start_case`, `profiles`, `group_trials`, `group_stops`,
+`velocity_case` or `pt_case`), final `layout`, `standstill` and
+`outputs_off`. Keep `plan_check.json`, `health.jsonl`, incident files,
+the session traffic and `soak.json` together. The final comparison
+verifies the baseline. Unresolved work holds the selection and fails
+the segment. Reconcile from retained evidence before a new session.
 
 The [multi-drive follow-up](reports/2026-12-27_offline_followup.md#multiple-drives)
 also covers wired 19 G1–G4 and the separate R1 run. R1 checks both the
@@ -569,7 +592,7 @@ measurement because two raw words match.
 | Separate `--cases R1` | Check all addresses without installing during preflight. Qualify each one-member group. After clear, check the selected binding separately. Restore the post-group snapshot and the original on that drive. |
 | `input-start-shared` B1/B1p/B2 and B3 | Use X0–X3 functions `[7,2,3,0]` for NB or `[7,2,3,5]` for NB-X3. Pin originals and reject missing requirements before layout writes. Recheck the declaration after preparation and before each arm. Shared R and mixed layouts stay plan-only. |
 | `stop-inputs` G1/G2 | Use `[1,2,3,F]` with the exact planned X3 function F. Verify every changed profile on its own drive. |
-| `bench_soak_wired.py` K1 | A temporary set/show/clear detects missing evidence before setup. It installs nothing. Use one layout, serial group cases or `start_group`. Supply all three records for repeated group workloads. Keep mixed starts and `group_stop_armed` excluded pending [17](prompts/ess_driver/17_endurance_cleanup.md). |
+| `bench_soak_wired.py` K1 | A temporary set/show/clear checks the requirement without installing. For repeated segments supply `--group-relations` for each potentially staged address, including 4 for selected-only cases and all three for group cases. Keep [incompatible layouts](#k1-segments-and-case-evidence) separate. |
 
 The host retains receipts per address and declaration. A fresh
 `group set` requires new checks. A failed refresh or expired qualification
@@ -597,14 +620,28 @@ python scripts/bench_scenarios.py --scenario input-start-shared --address 4 --im
 It is separate from the named scenarios above and has its own console parser.
 It requires Python 3.10+ and `pyserial`. `--help` opens no port.
 
-The tool checks the USB identity. The default duration is one active
-hour. A mix including home can set auxiliary 7 only after a successful
-`home read` for the selected drive and operation with a known auxiliary
-word. A missing, failed or mismatched read stops setup before that write.
+The tool checks USB identity. The default duration is one active hour.
+The wired 20 comparison uses `--addresses 1,2,4 --wiring declared
+--cross-reads --skip home` with `--mix standard` (five case types)
+or `--mix extended` (twelve). Keep home, subdivision and wired 18 USB
+saturation controls separate from those totals.
 
-The extended mix includes `mcu_reset` and `simple_boot`. Before either
-reset the harness checks drives 1, 2 and 4 for RUNNING clear, zero speed,
-no alarm and no input function 7–17 assigned. The reset case compares
+Home-enabled selection only reads. Retain the first checked home operation
+on each binding and serial generation. A home case checks the full source
+again before changing auxiliary to 7, when needed. This route requires zero
+offset, default polarity and inactive inputs assigned functions 0–3.
+Restore changed words at `0x0031/6` through `home restore ID`, then the
+original auxiliary through `home auxiliary VALUE`. Each needs its own
+checked result and fresh seven-word read. For interrupted observations
+require known setup and start, a checked stop and stable standstill.
+A verified reset needs a new source even if the numeric generation repeats.
+
+The extended mix includes `mcu_reset` and `simple_boot`. Before any reset,
+including recovery, inspect `reset_profiles` for every participating drive.
+A required start-speed relation blocks the reset. A reset would erase the
+qualification or revocation. K2 cannot reinstall that evidence. The final
+interlock checks drives 1, 2 and 4 for stable position, RUNNING clear, zero
+speed, no alarm and no input function 7–17 assigned. The reset case compares
 the 32-bit position before and after the reset with a 20-count tolerance
 in either direction. The boot case requires drive 1. When it is absent,
 the plan records the exclusion and omits the case from the draw. An empty
@@ -612,14 +649,13 @@ mix is refused before opening the port.
 
 `--addresses 1,2,4` selects drives at random, except that `simple_boot`
 uses drive 1. A successful position case checks the original six profile
-words. If only `0x0021/5` changed, it requires stable standstill,
-one explicit restore and a separate matching read before crediting the case.
+words. Changes at `0x0021/5` must match the acknowledged stage. Require
+stable standstill, one explicit restore and a separate matching read
+before crediting a changed profile.
 A changed start-speed word, lost binding, uncertain restore or mismatch
 holds the snapshot. Before releasing a snapshot for `useaddr` or reset,
 the tool requires a fresh match. The summary retains the current pin,
-pending status and `latest_profile_checks` per drive. Home, auxiliary,
-subdivision and saturation tests
-still require their own restoration evidence.
+pending status and `latest_profile_checks` per drive.
 It reselects after an MCU reset. `--declare-unconnected`
 states that no terminal of any drive is wired and declares this again after
 each `useaddr`. Use it only when that matches the fixture. The tool reads
@@ -637,16 +673,30 @@ for 2 s at zero speed. Both modes allow up to 8 s to settle. Firmware
 `--cross-reads` also samples another drive during motion polls. An idle
 peer reporting RUNNING, speed, an alarm, a different position or
 incomplete evidence ends the run with `OTHER_DRIVE`.
-`--subdivision` is refused with more than one drive.
+For a subdivision trial use one drive and exclude both reset cases.
+`--restore` optionally asserts the checked original (400–51200).
+A mismatch refuses the trial before the setter. The tool installs fresh
+CONFIGURE facts on wired inputs for each direction, uses the verified
+RAM setter and checks another configuration read and the position
+speed ceiling. It restores the actual original before each case counts.
+The same route covers a confirmed change before the first case.
+Select a speed range valid at the trial subdivision. This operation
+changes the host scale and session zero. No save is issued.
 
 `--usb slow-reader` pauses host reads for 0.5-5 s in 30 % of the result waits
 (each wait is extended by its pause) while output flows; `--usb saturate
 --count N` writes N numbered `version` lines at the maximum rate, idle and then
-during a +20000 move with one `stop fast` among them, and records sent,
-replied, `input_dropped` and the uncounted loss, the unanswered IDs and the
-console ring. Omitting home with `--skip home` or selecting only a different
-case leaves the auxiliary word as found. The summary records the host OS, pyserial and USB
-driver versions (wired bench 18). The stress tool refreshes the profile
+during a +20000 move with one `stop fast` replacing a numbered line.
+Saturation uses one drive without case selectors. Before preparing the move
+require valid discard counters and exact idle accounting. Inspect
+`summary.json` under `saturation.idle` and `saturation.move` for sent
+host lines, unanswered and invalid IDs, counter deltas and uncounted loss.
+Those host counts do not measure RS485 transactions. Keep the two
+`saturation_*_ring.jsonl` files, admissions, stop ID, terminals, settling
+and profile readback. A lost stop reply, a missing terminal or unresolved
+cleanup fails the run. The same stop is never sent twice.
+
+The stress tool refreshes the profile
 without inferring minimum rpm from the stored word.
 A possible change to the start-speed word can lock moves on that drive.
 See the [start-speed rules](ess_position.md) for when the relation must be
@@ -656,15 +706,23 @@ the recorded stop outcomes and verify standstill independently.
 
 Use a new `--out` directory. It holds case results, health samples, a summary
 and compressed incident traffic. The active clock starts after preflight
-and excludes scheduled rests, recorded as `rest_s`. Subdivision is restored to `--restore`
-(default 1000) only after a clean run. Other RAM settings are left as recorded.
+and excludes scheduled rests, recorded as `rest_s`. Match `cases.csv`
+against `cases.jsonl` by completion number. The latter records drive,
+position, read IDs, operations, stop and applicable profile, home and
+subdivision evidence before credit. In `summary.json` check `final`,
+`completed`, `per_drive`, `ended`, `plan`, `anomalies`, `usb_stalls`,
+`stops`, `cleanup_errors`, pending operations and retained originals.
+The profile and home maps hold the latest evidence per address.
+Movement endpoints and a requested position clear are case effects.
+Restoring settings does not undo travel or a position clear.
 
-An anomaly ends the workload. For motion anomalies `--recover` permits a
-separate bounded recovery and verification attempt. Its success cannot
-erase the failure. A USB stall triggers a bounded wait on the same handle
-and a reconnect. If communication returns, the harness requests new stops
-and retains their evidence. Even a confirmed stop ends the run with
-exit code 4. No uncertain write is replayed.
+An anomaly ends the workload. For a position discrepancy `--recover`
+allows a separate bounded verification attempt only with clean evidence
+and the reset interlock.
+It cannot erase a failed case. A USB stall triggers a bounded check
+and reconnect. Possible motion needs the available independent stop
+before that wait. Keep unanswered attempts across the reconnect and
+verify every affected member. A stall always fails the run.
 
 Offline tests cover this USB-stop decision. They do not qualify the full
 campaign, physical stop behavior or USB driver timing. See the
@@ -915,8 +973,9 @@ stop ID per drive. On a guarded drive supply independent
 [session evidence](#selected-position-evidence) before setup. Match the
 return layout, [12, 14, 15, 16] for the ordinary table or the original
 [1, 2, 3, 0] after the dead-man layout is released. The minimum must
-allow 300 rpm. The soak has no selected-drive override. Missing
-qualification there refuses the case before setup.
+allow 300 rpm. For K1 use [`--pt-relations`](#k1-segments-and-case-evidence)
+for the G1 layout and all eligible drives. Missing required qualification
+refuses the case before setup.
 
 Keep the measured displacement, requested start, return terminal, first
 feedback and two later stationary reads. A one-count return difference
