@@ -425,7 +425,10 @@ Run `group read state` before motion. Every member must pass before
 the first write. The oldest applicable observation or qualification
 bounds staged and sequential setup and starts. Refusal names the address
 and reason. A later failure retains `failed_address`, `failed_check` and
-the individual outcomes. Acknowledge uncertainty, follow the declared
+the individual outcomes. A failure reported by an earlier member blocks
+remaining starts, including sequential ones. The final start uses its
+checked reply closure time even if the owner services that reply later.
+Acknowledge uncertainty, follow the declared
 stop policy and inspect each drive before cleanup. Never replay a start.
 
 ### Different member targets
@@ -443,7 +446,9 @@ group plan submit
 
 Begin, add, show and clear send no motor traffic. Add rejects duplicate and
 non-member addresses. Submit requires exactly one intent for every declared
-member and validates all conversions and readiness before any write. Starts
+member and validates all conversions and readiness before any write.
+A stale member configuration returns `unavailable` with that address
+and `member_binding`. Starts
 follow declaration order, even if intents were added in another order. A failed
 submission retains the plan; a successful one consumes it. `group plan clear`
 forgets only the draft. It does not cancel an admitted move.

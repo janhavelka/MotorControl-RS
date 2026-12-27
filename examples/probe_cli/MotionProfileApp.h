@@ -203,6 +203,7 @@ void serviceMotionProfile(App& a, App::MotionProfileState& session, uint64_t now
     // Selected, settings and member reads publish only to their own session.
     // Revoke contradicted facts before recording this checked observation.
     if (contradictsStartSpeed(a, view.address, words[0])) contradictPositionStartSpeed(a, view.address);
+    else if (storedMoveDiffers(a, view.address, words + 1)) storedWordsChanged(a, view.address);
     session.startSpeedSuperseded = false;
     std::memcpy(view.current, words, sizeof(words));
     if (&session == &a.motionProfile) {

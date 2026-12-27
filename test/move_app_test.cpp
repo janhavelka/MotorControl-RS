@@ -1064,6 +1064,31 @@ static void readProductionMoveBaseline(uint16_t node = 0, uint16_t baud = 0) {
     assert(!app->motionProfile.view.pending && app->motionProfile.view.saved && app->motionProfile.view.ok);
     assert(!app->movePrerequisites.commandUnitsVerified);
 }
+static void testOlderProfileBoundsDispatch() {
+    for (bool stage : {false, true}) {
+        fresh(500);
+        readProductionMoveBaseline(1, 3);
+        const auto closure = app->motionProfile.view.closureEarliestUs;
+        advanceHardware(closure + 100000);
+        serviceApplication();
+        uint32_t id = 0;
+        assert(startTypedRead(app, 1, 1, ESS::ReadKind::STATE, id, false) == Probe::Action::OK);
+        waitTx(id);
+        scheduleReply(hardware.time + 2000, registers(1, {0, 1, 0, 0, 0, 0, 0}));
+        for (unsigned i = 0; i < 25000 && view(id).pending; ++i) step();
+        assert(view(id).typedRead->state == ReadState::SUCCEEDED);
+        pump();
+        command("@50 motion-profile start-speed relation 30 47\n");
+        const auto qualified = app->positionStartSpeedRelation.qualifiedUs;
+        assert(qualified > closure);
+        const auto before = hardware.writes;
+        assert(stage ? stagePositionMove(request().position, 60, id) : submitMove(request().position, 60, id));
+        advanceHardware(closure + 500000);
+        serviceApplication(); pump();
+        assert(hardware.time - qualified < 500000 && hardware.writes == before);
+        assert(stage ? !app->stage.view.pending : !view(id).pending);
+    }
+}
 static void testProductionMoveOptionalObservationAge() {
     for (unsigned scenario = 0; scenario < 4; ++scenario) {
         fresh(scenario == 1 ? 5000 : 0);
@@ -1600,6 +1625,7 @@ int main(int argc, char** argv) {
     testRepeatedMovePolicies();
     testUserMoveInUnits();
     testProductionMoveOptionalObservationAge();
+    testOlderProfileBoundsDispatch();
     testProductionGateAndImmutableAdmission(); testIndependentWritesRespectQualificationAndMoveStartup();
     testPositionAdmissionReasons();
     testStageReservationAndFreshCompletion();

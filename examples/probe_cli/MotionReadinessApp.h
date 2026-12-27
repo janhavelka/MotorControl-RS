@@ -216,6 +216,18 @@ bool motionProfileBound(const MotionFacts& f) {
     return motionProfileEndpoint(f, f.profile) && f.profile.view.generation == f.axis.generation;
 }
 bool motionProfileBound(const App& a) { return motionProfileBound(selectedFacts(a)); }
+bool rememberedMoveCurrent(const App& a) {
+    return a.rememberedMoveGeneration && a.rememberedMoveGeneration == a.axis.generation &&
+        a.rememberedMoveBinding == a.bindingGeneration && a.rememberedMoveSerial == a.serial.generation;
+}
+// A later stage can supersede the five words in the restore snapshot.
+// Compare the checked read with the words that would actually authorize a start.
+bool storedMoveDiffers(const App& a, uint8_t address, const uint16_t* words) {
+    if (address == a.axis.target.address && rememberedMoveCurrent(a) &&
+        std::memcmp(a.rememberedMoveWords, words, sizeof(a.rememberedMoveWords))) return true;
+    const auto* member = groupMember(a, address);
+    return member && member->storedKnown && std::memcmp(member->storedWords, words, sizeof(member->storedWords));
+}
 // Cached prerequisites cannot waive the current profile check for an
 // independently qualified start speed.
 const char* positionProfileProblem(const MotionFacts& f, uint64_t now) {

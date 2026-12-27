@@ -364,6 +364,7 @@ struct App {
     bool known = false, ok = false, modelKnown = false, codecChecked = false;
     MotorControlRS::Status codec;
     ESS::IdentityObservation identity;
+    ESS::ReadStepObservation selectedIdentity; // Last checked identity for this binding, even after reads of other drives.
     ESS::ConfigObservation configuration;
     ESS::DriverObservation driverSettings;
     ESS::DriverObservation ioSettings;
@@ -2073,9 +2074,7 @@ Probe::Action startMove(void* context, uint32_t commandId, uint8_t address,
     const MoveRequest& request = supplied;
     ESS::MoveContext& prepared = record->move;
     if (request.setup == MoveSetup::USE_STORED &&
-        (a.rememberedMoveGeneration != a.axis.generation || a.rememberedMoveBinding != a.bindingGeneration ||
-         a.rememberedMoveSerial != a.serial.generation ||
-         std::memcmp(a.rememberedMoveWords, prepared.words, sizeof(prepared.words)))) {
+        (!rememberedMoveCurrent(a) || std::memcmp(a.rememberedMoveWords, prepared.words, sizeof(prepared.words)))) {
         clearRecord(*record); return refuseSelectedMove(a, "stored_setup_mismatch");
     }
     ESS::PreparedMove work;
@@ -2147,6 +2146,9 @@ Probe::Action prepareSelectedMove(App& a, const MotorControlRS::MoveRequest& sup
         prerequisites.observedUs = motion.observedEarliestUs;
     }
     capMoveIoAge(facts, prerequisites);
+    if (!a.movePrerequisites.commandUnitsVerified || facts.startSpeedRelationRequired)
+        prerequisites.inputEvidenceDeadlineUs = std::min(prerequisites.inputEvidenceDeadlineUs,
+            evidenceAgeDeadline(facts.profile.view.closureEarliestUs, facts.maximumAgeUs));
     if (facts.startSpeedRelationRequired) {
         prerequisites.observedUs = std::min(prerequisites.observedUs, facts.startSpeedRelation.qualifiedUs);
         const auto relationAge = facts.maximumAgeUs;
@@ -3351,22 +3353,41 @@ uint32_t changedDriverWindow(const ESS::DriverObservation& previous, uint16_t fi
     }
     return changed;
 }
-// Compare the same checked FC03 window in a declaration and a later
-// ordinary read. Even a partial refresh can disprove the member's facts.
-void reconcileMemberBinding(App& a, const App::Record& record, uint64_t now) {
+// A checked window can disprove the other binding even if a later read fails.
+void reconcileReadBindings(App& a, const App::Record& record, uint64_t now) {
     const auto& read = record.read;
     const bool identity = read.kind == ESS::ReadKind::IDENTITY;
     if ((!identity && read.kind != ESS::ReadKind::CONFIG) || !read.completedSteps ||
-        !a.group.declared || record.serialGeneration != a.serial.generation) return;
+        record.serialGeneration != a.serial.generation) return;
+    const auto step = read.completedSteps - 1;
+    const auto& observed = read.observations[step];
+    const auto differs = [&](const ESS::ReadStepObservation& prior) {
+        return observed.first != prior.first || observed.count != prior.count || observed.length != prior.length ||
+            std::memcmp(observed.raw, prior.raw, observed.length);
+    };
+    if (Probe::sameTarget(read.target, a.axis.target)) {
+        if (identity) {
+            if (a.selectedIdentity.length && differs(a.selectedIdentity)) {
+                if (Probe::sameTarget(a.identity.target, read.target)) a.identity.operationId = 0;
+                a.positionStartSpeedRelation = PositionStartSpeedRelation();
+                invalidateDriverAssumptions(a, record.address, 0, now, &record);
+            }
+            a.selectedIdentity = observed;
+        } else if (!identity && record.groupChild && a.configuration.operationId &&
+                   read.operationId > a.configuration.operationId && differs(a.configuration.provenance[step])) {
+            uint16_t words[5] = {}; std::size_t count = 0;
+            if (ESS::parseRegisters(observed.raw, observed.length, record.address, observed.count, words, 5, count))
+                invalidateDriverAssumptions(a, record.address,
+                    changedConfigWindow(a.configuration.raw, observed.first, words, count), now, &record);
+        }
+    }
+    if (record.groupChild || !a.group.declared) return;
     auto* member = groupMember(a, record.address);
     if (!member || !Probe::sameTarget(read.target, member->axis.target)) return;
     const auto previous = identity ? member->identity.operationId : member->configuration.operationId;
     if (!previous || read.operationId <= previous) return;
-    const auto step = read.completedSteps - 1;
-    const auto& observed = read.observations[step];
     const auto& prior = identity ? member->identity.provenance : member->configuration.provenance[step];
-    if (observed.first == prior.first && observed.count == prior.count && observed.length == prior.length &&
-        !std::memcmp(observed.raw, prior.raw, observed.length)) return;
+    if (!differs(prior)) return;
     if (identity) member->identity.operationId = 0;
     invalidateMemberConfiguration(a, record.address, now);
 }
@@ -3554,25 +3575,34 @@ void reconcileMemberState(App& a, const App::Record& record, uint8_t block, uint
     if (!member || !Probe::sameTarget(member->axis.target, record.read.target)) return;
     ESS::StateObservation observed;
     if (!ESS::getStateBlock(record.read, block, observed)) return;
-    const auto& prior = member->state.blocks[block];
-    if (prior.valid && observed.provenance.latestUs <= prior.observedLatestUs) return;
-    const bool changedPosition = block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) &&
-        Probe::current(prior, member->axis.target) &&
-        (observed.rawPositionWords[0] != prior.value.rawPositionWords[0] ||
-         observed.rawPositionWords[1] != prior.value.rawPositionWords[1]);
+    const auto positionChanged = [&](const Probe::StateCache::Block& prior) {
+        return block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) && Probe::current(prior, record.read.target) &&
+            std::memcmp(observed.rawPositionWords, prior.value.rawPositionWords, sizeof(observed.rawPositionWords));
+    };
     const bool motion = block == static_cast<uint8_t>(ESS::StateBlock::MOTION);
     const bool movingFeedback = block == static_cast<uint8_t>(ESS::StateBlock::FEEDBACK) && observed.rawSpeed;
-    const bool changedInputs = block == static_cast<uint8_t>(ESS::StateBlock::IO) &&
-        (observed.unknownInputBits || (prior.valid && observed.rawInputs != prior.value.rawInputs));
-    const bool contradicted = changedPosition || movingFeedback || changedInputs || (motion &&
-        (observed.running || observed.released || observed.rawAlarm || observed.alarmFlag || observed.unknownMotionBits ||
-         observed.positiveSoftLimit || observed.negativeSoftLimit));
+    const auto contradicted = [&](const Probe::StateCache::Block& prior) {
+        const bool changedInputs = block == static_cast<uint8_t>(ESS::StateBlock::IO) &&
+            (observed.unknownInputBits || (prior.valid && observed.rawInputs != prior.value.rawInputs));
+        return positionChanged(prior) || movingFeedback || changedInputs || (motion &&
+            (observed.running || observed.released || observed.rawAlarm || observed.alarmFlag || observed.unknownMotionBits ||
+             observed.positiveSoftLimit || observed.negativeSoftLimit));
+    };
+    if (record.groupChild && Probe::sameTarget(a.axis.target, record.read.target)) {
+        const auto& selected = a.stateCache.blocks[block];
+        if (observed.provenance.latestUs > selected.observedLatestUs && contradicted(selected)) {
+            for (auto& cached : a.stateCache.blocks) cached.invalidatedUs = now;
+            a.coordinateReference.nativeKnown = false;
+        }
+    }
+    const auto& prior = member->state.blocks[block];
+    if (prior.valid && observed.provenance.latestUs <= prior.observedLatestUs) return;
     const bool coordinates = member->axis.originKnown || member->axis.softLimitsKnown || member->coordinate.reference.nativeKnown;
     // As for the selected axis: while our own start or stop still awaits a stationary
     // sample, its tail (a late speed word, RUNNING, settling) is not untriggered
     // motion. After it, settling within one increment of that sample is not either.
     // A release still revokes; admission still requires speed 0.
-    const bool moved = changedPosition && !memberSettling(*member, observed.rawPositionWords);
+    const bool moved = positionChanged(prior) && !memberSettling(*member, observed.rawPositionWords);
     const bool revoked = coordinates && ((motion && observed.released) || (!member->motionObservationPending &&
         !triggeredMotion(a, member->address) && (moved || movingFeedback || (motion && observed.running))));
     if (member->motionObservationPending) {
@@ -3587,7 +3617,7 @@ void reconcileMemberState(App& a, const App::Record& record, uint8_t block, uint
         }
     }
     if (revoked) invalidateMemberCoordinates(*member);
-    if (revoked || (!record.groupChild && contradicted))
+    if (revoked || (!record.groupChild && contradicted(prior)))
         for (auto& cached : member->state.blocks) cached.invalidatedUs = now;
 }
 void advanceReads(App& a, uint64_t sampled) {
@@ -3612,9 +3642,9 @@ void advanceReads(App& a, uint64_t sampled) {
                 if (!ESS::advanceRead(record.read, failed, sampled)) continue;
             }
             observeCommunication(a, *result);
+            reconcileReadBindings(a, record, sampled);
             if (!record.groupChild) {
                 reconcileConfigRead(a, record, sampled);
-                reconcileMemberBinding(a, record, sampled);
                 reconcileVelocityParameters(a, record);
                 reconcileHomingParameters(a, record);
             }
@@ -4764,6 +4794,7 @@ Probe::Action benchIoCommand(void* context, const BenchIo::Request* requested, B
 }
 void invalidateTargetKnowledge(App& a, uint64_t now) {
     std::memset(a.knownTargets, 0, sizeof(a.knownTargets));
+    a.selectedIdentity = ESS::ReadStepObservation();
     a.identity.operationId = a.configuration.operationId = 0;
     a.driverSettings.operationId = a.ioSettings.operationId = a.controlSettings.operationId = a.segmentSettings.operationId = 0;
     for (auto& cache : a.tuningSettings) cache.operationId = 0;
@@ -4776,6 +4807,7 @@ void invalidateTargetKnowledge(App& a, uint64_t now) {
 }
 void invalidateSerialConfidence(App& a, uint64_t now) {
     a.known = a.ok = a.modelKnown = a.communicationKnown = false;
+    a.positionStartSpeedRelation = PositionStartSpeedRelation();
     a.codecChecked = false;
     invalidateTargetKnowledge(a, now);
     // Endpoint/configuration generations and physical uncertainty do not belong
@@ -4830,7 +4862,6 @@ Probe::Action selectTarget(void* context, uint8_t address) {
     // to one drive must not block another, and a relation never transfers.
     a.positionStartSpeedRelationRequired =
         (a.startSpeedRelationRevoked[address / 8] & (1U << (address % 8))) != 0;
-    a.positionStartSpeedRelation = PositionStartSpeedRelation();
     a.commissioningConfirmedGeneration = a.persistenceConfirmedGeneration = 0;
     a.persistenceBaselineKnown = false;
     // The new address starts from the board table, or UNKNOWN without an entry.

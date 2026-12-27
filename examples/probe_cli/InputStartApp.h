@@ -1363,22 +1363,22 @@ void decideRow(const App& a, Probe::InputStartRow& row, uint8_t terminal, uint64
         // A matching FC03 cannot extend the original qualification through the interlock reads.
         const auto* member = s.view.group ? groupMember(a, mv.address) : nullptr;
         if (s.view.group && !member) { set("L4", false, "not_a_member"); return; }
+        const auto facts = member ? memberFacts(a, *member) : selectedFacts(a);
+        if (!moveInputPolicy(facts, now, row.state[2])) {
+            set("L4", false, "member input policy"); return;
+        }
         if (member) {
-            if (!moveInputPolicy(memberFacts(a, *member), now, row.state[2])) {
-                set("L4", false, "member input policy"); return;
-            }
             if (const char* problem = memberDispatchProblem(a, *member, s.members[memberIndex].prepared, now, true, false)) {
                 set("L4", false, problem); return;
             }
         } else {
             uint16_t minimumRpm = 0;
-            if (const char* problem = positionSpeedProblem(selectedFacts(a), now, mv.stagedWords[2], minimumRpm)) {
+            if (const char* problem = positionSpeedProblem(facts, now, mv.stagedWords[2], minimumRpm)) {
                 set("L4", false, problem); return;
             }
         }
         const bool witness = member ? memberWitnessValid(a, *member, mv.stagedWords) :
-            a.rememberedMoveGeneration == a.axis.generation && a.rememberedMoveBinding == a.bindingGeneration &&
-            a.rememberedMoveSerial == a.serial.generation && !std::memcmp(a.rememberedMoveWords, mv.stagedWords, sizeof(mv.stagedWords));
+            rememberedMoveCurrent(a) && !std::memcmp(a.rememberedMoveWords, mv.stagedWords, sizeof(mv.stagedWords));
         if (!witness) { set("L4", false, "staged words witness ended"); return; }
         set("M", true, "armed member, function 7, stopped, staged words current");
         row.row[1] = 0;
@@ -1626,11 +1626,18 @@ bool decodeTriggerRead(App& a, const TriggerRead& read, const Rtu::Completion& r
         result.outcome != Rtu::Outcome::SUCCESS || t.reason != Rtu::Reason::FRAME ||
         !ESS::parseRegisters(result.raw, t.rxLength, address, read.count, words, 7, count).isOk() ||
         count != read.count) return false;
-    if (read.kind == TriggerReadKind::IO && read.member >= 0 && s.view.group &&
-        s.view.kind == Probe::InputStartKind::POSITION && inputStartCurrent(a)) {
-        const auto* member = groupMember(a, address);
-        if (member && changedConfigWindow(member->configuration.raw, read.first, words, count))
-            invalidateMemberConfiguration(a, address, now);
+    if (read.member >= 0 && s.view.kind == Probe::InputStartKind::POSITION && inputStartCurrent(a)) {
+        const auto* member = s.view.group ? groupMember(a, address) : nullptr;
+        const auto facts = member ? memberFacts(a, *member) : selectedFacts(a);
+        if (read.kind == TriggerReadKind::IO) {
+            const auto changed = changedConfigWindow(facts.configuration.raw, read.first, words, count);
+            if (changed) invalidateDriverAssumptions(a, address, changed, now);
+        } else if (read.kind == TriggerReadKind::STATE) {
+            const auto stationary = static_cast<uint16_t>(ESS::MotionStatusBit::IN_POSITION) |
+                                    static_cast<uint16_t>(ESS::MotionStatusBit::HOMING_COMPLETE);
+            if (words[0] || (words[1] & ~stationary) || words[6] || words[2] != facts.block(ESS::StateBlock::IO).value.rawInputs)
+                invalidateObservations(a, address, now);
+        }
     }
     if (read.kind == TriggerReadKind::STORED && s.view.kind == Probe::InputStartKind::POSITION) {
         if (words[0] != s.members[read.member].startSpeedWord) contradictPositionStartSpeed(a, address);

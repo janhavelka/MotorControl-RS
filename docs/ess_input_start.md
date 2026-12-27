@@ -276,6 +276,10 @@ or long reply fails L1. Drift fails L4 with the member and cause. A start
 word contradiction revokes the relation. A changed target invalidates
 the stored profile. Even a checked reply drained after disarm can
 invalidate readiness. Keep the original snapshot and staged effects.
+For selected and group arms, compare the polarity word and all four
+functions again. Check the final input levels against the move policy
+on each member. A changed assignment invalidates configuration for that
+address. A conflicting state expires cached observations on both paths.
 
 The first pass, I/O and final state each retain the 1000 ms interlock
 bound. At the ON decision recheck the original qualification for every
@@ -294,15 +298,17 @@ only while they match their armed facts: function 7 and the armed polarity on
 the terminal, stopped, alarm-free, not released, the staged-word witness
 still current and the trigger-time member reads equal to the armed values;
 otherwise L4. A new operation admitted during the reads, or any
-pending one, refuses. Every refusal comes before any port call; the evaluated
-rows stay in the view and the session stays ARMED. On admission each member
+pending one, refuses. A failed interlock prevents ON and keeps the
+evaluated rows in the view. A changed function 7 layout ends the session
+as invalidated. An ordinary interlock refusal leaves it ARMED.
+On admission each member
 gets the isolation witness and its trigger-step state read as the pre-edge
 sample, then one `BenchIo` ON with the hold; the port's `onUs`/`offUs` become
 the source edges. A second trigger is refused. There is no retrigger.
 
 The firmware's read set differs from the harness: its `io` read is the five
-words the decision uses (the harness reads all nine), and the configuration
-agreement is checked once at arm. Its reads are back to back, so the first
+words the decision uses (the harness reads all nine). Its reads are back
+to back, so the first
 participant's reads are the oldest; the 1000 ms bound is a backstop, never a
 relaxed deadline.
 

@@ -296,9 +296,10 @@ reads and explicitly install the relation before a move that needs it. Candidate
 success does not publish a prepared-move witness. The saved drive-read original,
 raw read/restore evidence and its wire qualification remain historical evidence.
 Relation revocation is retained by address across group clear/redeclaration and
-recovery. Group moves cannot supply a relation and stay guarded for that address;
-the selected-axis path can install one after fresh reads. Unrelated members keep
-their own readiness. A fresh prior read that contradicts the known start word
+recovery. Install a new relation after fresh reads on the selected axis or
+on the [current group declaration](console.md#group-start-speed-evidence).
+Each route needs its own evidence. Unrelated members keep their own
+readiness. A fresh prior read that contradicts the known start word
 also revokes the relation, even when the candidate itself is unchanged.
 Imported bytes never set the snapshot's `saved`, `original`, `ok` or
 `closureQualified` fields. `motion-profile restore` still uses the original read
@@ -393,7 +394,11 @@ install. An explicit install on a previously untouched drive sets the
 requirement for that selection only. It leaves the revocation bit clear.
 [Group members](console.md#group-start-speed-evidence) take separate
 evidence for the lifetime of a single declaration. A contradictory checked
-word in either view invalidates the other view on that drive.
+word in either view invalidates the other view on that drive. Checked
+identity, configuration and state reads can also disprove readiness
+across bindings. Reading a different address does not erase the selected
+identity comparison. A host serial change discards the install, even
+if the original tuple is restored.
 Callers requiring independent evidence must fail on a changed binding,
 including selection away and back. Never reset to clear a refusal.
 No physical RPM conversion is inferred by the library.
@@ -406,10 +411,12 @@ by independent evidence, not computed from the raw word. A requested speed below
 that minimum rejects; the selected speed is never adjusted. This applies to both
 advanced/programmatic and simple console moves, including cached prerequisites.
 
-`ApplicationOptions::observationMaxAgeMs` bounds the original qualification.
+`ApplicationOptions::observationMaxAgeMs` bounds the original qualification
+and the full profile read independently.
 Zero disables timed expiry. A future timestamp is invalid. With a nonzero
-limit the deadline must still be ahead at dispatch, including cached moves
-and selected staging. The simple scale and origin step can carry a valid
+limit both deadlines must still be ahead at serial dispatch, including
+qualified moves with cached prerequisites and selected staging. The
+simple scale and origin step can carry a valid
 relation across its own generation change without retiming it. The same
 check applies at position input arm and again before ON.
 
@@ -418,7 +425,10 @@ candidate revoke the relation, even if the candidate leaves `0x0020`
 unchanged. A conflicting checked prior has the same effect even after
 cancellation during FC03 and before any FC10. Simple `settings` and
 [function 7](ess_input_start.md) also invalidate a contradicted witness.
-Retain the original restore words and checked results. A matching read,
+For `USE_STORED`, compare later reads with the latest verified stage.
+The original restore words can differ from that stage. A conflicting
+read ends permission to use the staged words. Retain the original
+restore words and checked results. A matching read,
 recovery, rebinding or five-word restoration cannot renew or recreate
 evidence. The [bench procedure](bench_scenarios.md#selected-position-evidence)
 keeps the original and the current profile separate. PT/PV settings at

@@ -115,7 +115,8 @@ void serviceProfileCandidate(App& a, uint64_t now) {
         // the cached facts if the drive returned different words.
         if (checked && s.before[0] != a.motionProfile.view.current[0])
             contradictPositionStartSpeed(a, v.target.address);
-        else if (checked && std::memcmp(s.before, a.motionProfile.view.current, sizeof(s.before)))
+        else if (checked && (storedMoveDiffers(a, v.target.address, s.before + 1) ||
+                 (!rememberedMoveCurrent(a) && std::memcmp(s.before, a.motionProfile.view.current, sizeof(s.before)))))
             invalidatePositionProfile(a, v.target.address);
         if (v.cancelled) { endCandidate(s, !std::strcmp(s.error, "none") ? "cancelled" : s.error, now); return; }
         if (!checked) { endCandidate(s, "prior_read", now); return; }

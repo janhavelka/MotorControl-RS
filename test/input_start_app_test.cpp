@@ -1232,25 +1232,48 @@ uint32_t armPositionGroup(bool qualified = false) {
     assert(app->group.members[0].storedKnown && app->group.members[1].storedKnown);
     return id;
 }
-void testGroupTriggerInputs() {
+void testPositionTriggerInputs(bool group) {
     for (const auto reg : {0x0041, 0x0040, 0x0008}) {
-        const auto id = armPositionGroup(true);
+        const uint8_t address = group ? 2 : 1;
+        if (!group) { fresh(); selectedFacts(1); }
+        const auto id = group ? armPositionGroup(true) : arm("x3 relative 400 60");
         const auto mark = frames.size();
-        drives[2].regs[reg] = reg == 0x0041 ? 5 : 2;
-        if (reg == 0x0041) drives[2].regs[0x0008] = 1;
+        drives[address].regs[reg] = reg == 0x0041 ? 5 : 2;
+        if (reg == 0x0041) drives[address].regs[0x0008] = 1;
         trigger(id);
         const auto& v = session();
-        assert(v.decided && v.decisionAddress == 2 && !std::strcmp(v.decisionRow, "L4"));
+        assert(v.decided && v.decisionAddress == address && !std::strcmp(v.decisionRow, "L4"));
         assert(!v.triggered && !v.admitted && !bench.onCalls && !count(isWrite, mark));
-        assert(v.members[0].staged && v.members[1].staged && v.rows[3].ioKnown);
-        assert(app->group.members[0].configuration.operationId);
+        assert(v.members[0].staged && v.rows[3].ioKnown);
+        if (group) assert(v.members[1].staged && app->group.members[0].configuration.operationId);
         if (reg == 0x0008) {
             assert(!std::strcmp(v.decisionReason, "member input policy") && v.rows[3].state[2] == 2);
-            positionTriggerReads(mark, frames.size(), true);
+            positionTriggerReads(mark, frames.size(), group);
         } else {
             assert(!std::strcmp(v.decisionReason, "member assignment changed since arming"));
-            assert(!app->group.members[1].configuration.operationId && !v.rows[3].stateKnown);
+            const auto& config = group ? app->group.members[1].configuration : app->configuration;
+            assert(!config.operationId && !v.rows[3].stateKnown);
         }
+    }
+}
+void testGroupTriggerContradictsSelectedFacts() {
+    for (const auto reg : {0x0041, 0x0040, 0x0008, 0x0006}) {
+        positionGroupFacts();
+        selectedFacts(1);
+        command("@81 io qualification install member 1 x3 7 0 finite-move unknown triggers-inhibited\n");
+        contains("\"ok\":true");
+        qualifyArmMember(0, 47, 0);
+        qualifyArmMember(1, 57, 0);
+        const auto id = arm("x3 relative 400 60 group");
+        const auto mark = frames.size();
+        drives[1].regs[reg] = reg == 0x0041 ? 5 : 2;
+        trigger(id);
+        assert(!session().triggered && !bench.onCalls && session().decisionAddress == 1);
+        if (session().phase != Phase::DONE) command("@21 disarm " + std::to_string(id) + "\n");
+        pump(2000);
+        assert(releaseOperation(id));
+        uint32_t move = 777;
+        assert(!moveBy(Rational(200), PositionUnit::STEPS, move, 60) && move == 777 && !count(isWrite, mark));
     }
 }
 void testGroupMembers() {
@@ -2539,7 +2562,8 @@ int main() {
     testGroupArmRevokedDuringStaging();
     testMemberDriverContradiction();
     testQualifiedGroupPositionTrigger();
-    testGroupTriggerInputs();
+    testPositionTriggerInputs(false);
+    testPositionTriggerInputs(true);
     testDisarmDuringGroupWrite();
     testStaleMemberModeReadIsNotPublished();
     testChangedParticipantRefusesTheOn();
@@ -2572,6 +2596,7 @@ int main() {
     testRepeatedAbsoluteEndpoint();
     testAbsoluteAndAbsoluteBy();
     testGroupMembers();
+    testGroupTriggerContradictsSelectedFacts();
     testAux1RingWrapIsNotLostEvidence();
     testPtRecordsSelectedByPins();
     testPtNegativeRecords();

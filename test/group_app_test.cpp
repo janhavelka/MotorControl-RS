@@ -1404,6 +1404,53 @@ void testSequentialRevocationAfterSetup() {
     assert(frames.size() == from + 2 && frames[from] == crc({1, 3, 0, 0x21, 0, 5}));
     assert(frames[from + 1] == crc({1, 16, 0, 0x24, 0, 2, 4, 0, 0, 0, 200}));
 }
+void testTimelyFinalStartSurvivesLateDelivery() {
+    for (const auto mode : {Mode::STAGED, Mode::SEQUENTIAL}) {
+        fresh(); advanceHardware(hardware.time + 2000000); readyGroup({1});
+        app->options.observationMaxAgeMs = 1500;
+        const auto deadline = qualifyDispatchMember(1, 47, 1400000) + 1500000;
+        uint32_t id = 0;
+        const auto from = frames.size();
+        assert(submitGroupMove(groupMove(Policy::STOP_FAST, mode), id));
+        runUntil([&] { return count(isAnyStart, from) == 1; });
+        const auto request = findRecord(*app, memberResult(id, 1).operationId)->requestId;
+        for (unsigned i = 0; i < 20000 && !app->owner.result(request); ++i) {
+            advanceHardware(hardware.time + 20); app->owner.service(uart.sample()); serveBus();
+        }
+        const auto* result = app->owner.result(request);
+        assert(result && result->outcome == Rtu::Outcome::SUCCESS && result->transport.closureLatestUs < deadline);
+        advanceHardware(deadline + 1);
+        runUntil([&] { return terminalGroup(id); }, 2000000);
+        assert(groupOp(id).result.ok && !memberResult(id, 1).stopOperationId);
+        assert(count(isAnyStart, from) == 1 && count(isWrite, from) == 2);
+    }
+}
+void testMemberFailureBeforeLaterStarts() {
+    for (const auto reg : {0x0006, 0x0007, 0x0008}) {
+        fresh(); readyGroup();
+        if (reg == 0x0008) {
+            assert(declareGroupWiring(1, 1, InputWiring::CONNECTED));
+            readyGroup();
+        }
+        qualifyDispatchMember(1, 47); qualifyDispatchMember(2, 52); qualifyDispatchMember(4, 57);
+        // Let the first member's poll run between drive 2's setup and start.
+        replyDelay = [](const std::vector<uint8_t>& f) -> uint32_t { return f[0] == 2 && f[1] == 16 ? 40000 : 0; };
+        const auto from = frames.size();
+        uint32_t id = 0;
+        assert(submitGroupMove(groupMove(Policy::STOP_FAST, Mode::SEQUENTIAL), id));
+        runUntil([&] { return count(isAnyStart, from) == 1; });
+        drives[1].runningReads = 0;
+        drives[1].regs[reg] = reg == 0x0006 ? 5 : reg == 0x0007 ? 16 : 2;
+        drives[1].stoppedByInput = reg == 0x0008;
+        runUntil([&] { return terminalGroup(id); }, 2000000);
+        const auto& r = groupOp(id).result;
+        assert(!r.ok && r.aborted && r.failedAddress == 1 && !std::strcmp(r.failedCheck, "interrupted"));
+        assert(memberResult(id, 1).state == ActionState::FAILED && memberResult(id, 1).stopOperationId);
+        assert(memberResult(id, 2).setupExecution == ActionExecution::ACKNOWLEDGED);
+        assert(memberResult(id, 2).start == Probe::GroupStart::NOT_SENT && memberResult(id, 4).start == Probe::GroupStart::NOT_SENT);
+        assert(count(isAnyStart, from) == 1 && count([](const std::vector<uint8_t>& f) { return isStop(f, 1); }, from) == 1);
+    }
+}
 void testMemberRevocationAfterFirstStart() {
     for (const auto mode : {Mode::STAGED, Mode::SEQUENTIAL}) for (const auto address : {1, 4}) {
         fresh(); readyGroup();
@@ -1884,6 +1931,9 @@ void testMemberPlanIsInertAndBoundToConfiguration() {
     pump(500); assert(hardware.writes == traffic);
     configureMember(2, Probe::AxisField::NATIVE_LIMITS, -1000, 1000);
     assert(!submitGroupPlan(id) && id == 777 && hardware.writes == traffic);
+    assert(app->settingsRefusal.address == 2 && !std::strcmp(app->settingsRefusal.reason, "member_binding"));
+    command("@91 group plan submit\n");
+    contains("\"reason\":\"member_binding\""); contains("\"address\":2"); contains("\"operation_id\":0");
     assert(inspectGroup(view) && view.planActive && view.plan.count == 3);
     assert(clearGroupPlan());
     assert(beginGroupPlan(Mode::SEQUENTIAL, Policy::STOP_FAST));
@@ -2420,6 +2470,112 @@ void testGroupAndSelectedProfileDrift() {
         assert(memberView(2).startSpeedRelationValid && memberView(2).relationQualifiedUs == other.relation.qualifiedUs);
     }
 }
+void qualifySelectedDrive() {
+    command("@90 read identity\n");
+    runUntil([] { return !reading(*app); });
+    readSelectedFacts();
+    PositionStartSpeedRelation selected;
+    selected.target = app->axis.target; selected.configurationGeneration = app->axis.generation;
+    selected.rawStartSpeed = 10; selected.minimumPositionSpeedRpm = 47; selected.qualifiedUs = uart.sample();
+    assert(installPositionStartSpeedRelation(selected));
+    // The public last-identity cache can now belong to another drive.
+    command("@91 read identity 2\n");
+    runUntil([] { return !reading(*app); });
+    assert(app->identity.target.address == 2);
+}
+void testGroupReadsContradictSelectedMove() {
+    // A group read cannot renew the selected facts. It can disprove them.
+    for (const auto reg : {0, 0x0001, 0x0011, 0x0044, 0x0006, 0x0008, 0x000C}) {
+        fresh();
+        qualifySelectedDrive();
+        const auto qualified = app->positionStartSpeedRelation.qualifiedUs;
+        if (reg) drives[1].regs[reg] = reg == 0x0011 ? 2000 : reg == 0x0044 ? 7 : 2;
+        const auto set = declare({1, 2});
+        assert(groupOp(set).result.ok == (reg != 0x0001));
+        if (reg != 0x0001) {
+            readGroupState();
+            assert(memberView(1).current && memberView(2).current);
+        }
+        assert(app->motionProfile.view.saved && app->motionProfile.view.original[0] == 10);
+        uint32_t id = 777;
+        const auto result = moveBy(Rational(200), PositionUnit::STEPS, id, 60);
+        assert(result.isOk() == !reg);
+        if (reg) assert(id == 777 && !count(isWrite));
+        else assert(app->positionStartSpeedRelation.qualifiedUs == qualified);
+    }
+}
+void testSelectedBindingCannotRenewOnRead() {
+    for (bool serial : {false, true}) {
+        fresh(); qualifySelectedDrive();
+        command("@100 motion-profile forget\n");
+        assert(!app->motionProfile.view.saved);
+        if (serial) {
+            Probe::HostRequest request;
+            Probe::HostSnapshot snapshot;
+            request.tuple.baud = 9600;
+            assert(hostSerial(app, &request, snapshot) == Probe::Action::OK);
+            request.restore = true;
+            assert(hostSerial(app, &request, snapshot) == Probe::Action::OK);
+        } else {
+            drives[1].regs[1] = 0x30;
+            command("@91 read identity\n");
+            runUntil([] { return !reading(*app); });
+        }
+        readSelectedFacts();
+        uint32_t id = 777;
+        assert(!moveBy(Rational(200), PositionUnit::STEPS, id, 60) && id == 777 && !count(isWrite));
+        assert(app->positionStartSpeedRelationRequired && !app->positionStartSpeedRelation.target.id);
+    }
+}
+void testStoredMoveAfterSeparateProfileRead() {
+    for (bool group : {false, true}) for (const auto reg : {0, 0x0023, 0x0025}) {
+        fresh(); drives[1].regs[0x0025] = 200;
+        qualifySelectedDrive();
+        if (reg) drives[1].regs[reg] = reg == 0x0023 ? 1 : 300;
+        if (group) readyGroup({1, 2});
+        else {
+            command("@100 settings\n");
+            runUntil([] { return !app->simple.view.pending; });
+            assert(app->simple.view.ok);
+        }
+        uint32_t id = 777;
+        const auto result = moveBy(Rational(200), PositionUnit::STEPS, id, 60, MoveSetup::USE_STORED);
+        assert(result.isOk() == !reg);
+        assert(app->motionProfile.view.original[5] == 200 && app->positionStartSpeedRelation.target.id);
+        if (reg) assert(id == 777 && !count(isWrite));
+    }
+}
+void testCandidateChecksLatestStage() {
+    for (bool cancelRead : {false, true}) for (bool drift : {false, true}) {
+        fresh();
+        auto* regs = drives[1].regs;
+        regs[0x0041] = regs[0x0042] = regs[0x0043] = 0;
+        regs[0x0025] = 200;
+        qualifySelectedDrive();
+        auto position = groupMove(Policy::LEAVE, Mode::STAGED, 150).move.position;
+        position.configurationGeneration = app->axis.generation;
+        uint32_t id = 0;
+        Probe::PositionStageView stage;
+        assert(stagePositionMove(position, 60, id));
+        runUntil([&] { return copyPositionStage(id, stage) && !stage.pending; });
+        assert(stage.staged && regs[0x0025] == 150);
+        if (drift) regs[0x0025] = 200; // Matches the original, contradicts the staged move.
+        Probe::ProfileCandidate candidate;
+        candidate.address = 1; candidate.wordOrder = app->configuration.wordOrder;
+        std::memcpy(candidate.words, regs + 0x0021, sizeof(candidate.words));
+        const auto from = frames.size();
+        assert(submitProfileCandidate(candidate, id));
+        if (cancelRead) {
+            runUntil([] { return app->owner.txAccepted(app->profileCandidate.request) != 0; });
+            assert(cancel(app, id) == Probe::Action::OK);
+        }
+        Probe::ProfileCandidateResult result;
+        runUntil([&] { return copyProfileCandidate(id, result) && !result.stage.pending; });
+        assert(result.stage.cancelled == cancelRead && releaseProfileCandidate(id));
+        assert(submitMove(position, 60, id, MoveSetup::USE_STORED).isOk() == !drift);
+        assert(!count(isWrite, from) && app->motionProfile.view.original[5] == 200);
+    }
+}
 void testMemberStartSpeedBindingDrift() {
     // A first ordinary read also has to compare with the declaration's facts.
     for (bool identity : {false, true}) {
@@ -2605,6 +2761,10 @@ int main(int argc, char** argv) {
     testSequentialRevocationAfterSetup();
     testMemberRevocationAfterFirstStart();
     testGroupAndSelectedProfileDrift();
+    testGroupReadsContradictSelectedMove();
+    testSelectedBindingCannotRenewOnRead();
+    testStoredMoveAfterSeparateProfileRead();
+    testCandidateChecksLatestStage();
     testMemberStartSpeedBindingDrift();
     testMemberStartSpeedInstallGuards();
     testMemberStartSpeedDeclaration();
@@ -2644,6 +2804,8 @@ int main(int argc, char** argv) {
     testSequentialMoveStartsEachMemberInOrder();
     testStagedMoveStagesAllBeforeStarts();
     testSharedStopInputGroupOutcomes();
+    testMemberFailureBeforeLaterStarts();
+    testTimelyFinalStartSurvivesLateDelivery();
     testLimitAndSoftLimitMembers();
     testStagingFailureSendsNoStart();
     testLostStartAndTimeoutUnderBothPolicies();

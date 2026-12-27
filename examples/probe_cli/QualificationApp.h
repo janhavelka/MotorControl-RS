@@ -150,11 +150,8 @@ Probe::QualificationReply installStartSpeedRelation(const App& a, const Probe::Q
     if (!a.axis.generation) return refusal(Probe::Action::UNAVAILABLE, "axis_configuration_unknown");
     if (!a.configuration.operationId || !Probe::sameTarget(a.configuration.target, a.axis.target)) return needRead("read config");
     const uint64_t now = uart.sample();
-    const auto& profile = a.motionProfile.view;
-    if (!motionProfileBound(a) || !profile.ok || profile.pending || !profile.closureQualified ||
-        !MotorControlRS::evidenceAgeValid(profile.closureEarliestUs, now, a.observationAgeUs()))
-        return needRead("motion-profile read");
-    if (profile.current[0] != c.rawStartSpeed) return refusal(Probe::Action::UNAVAILABLE, "stored_word_differs");
+    if (positionProfileProblem(selectedFacts(a), now)) return needRead("motion-profile read");
+    if (a.motionProfile.view.current[0] != c.rawStartSpeed) return refusal(Probe::Action::UNAVAILABLE, "stored_word_differs");
     PositionStartSpeedRelation relation;
     relation.target = a.axis.target; relation.configurationGeneration = a.axis.generation;
     relation.rawStartSpeed = c.rawStartSpeed; relation.minimumPositionSpeedRpm = c.minimumRpm;

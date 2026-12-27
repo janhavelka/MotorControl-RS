@@ -354,16 +354,21 @@ void cancelInvalidGroupStarts(App& a, uint64_t now) {
     auto& r = op.result;
     if (!r.pending || r.aborted || op.startsDone) return;
     const bool staged = r.move.start == Probe::GroupStartMode::STAGED;
+    // The core checks the final trigger's closure time. A late service
+    // turn cannot expire an already acknowledged last start.
+    const auto& last = a.records[GROUP_MOVE_FIRST + r.count - 1].move;
+    const bool allStarted = last.step > last.triggerStep && last.execution == MotorControlRS::ActionExecution::ACKNOWLEDGED;
     for (uint8_t i = 0; i < r.count; ++i) {
         const auto& member = r.members[i];
         const auto& record = a.records[GROUP_MOVE_FIRST + i];
         const auto& m = a.group.members[i];
         const char* reason = nullptr;
-        if (record.interruptedByStop || record.cancelContinuation || record.move.stopInputObserved ||
+        if (record.interruptedByStop || record.cancelContinuation || record.move.stopInputObserved || record.move.limitInputObserved ||
+            (record.move.step > record.move.triggerStep && record.move.state == MotorControlRS::ActionState::FAILED) ||
             (record.groupWaiting && terminal(a, record))) reason = "interrupted";
         else if (r.declaration != a.group.declaration || op.serialGeneration != a.serial.generation ||
                  record.operationId != member.operationId || m.address != member.address) reason = "member_binding";
-        else {
+        else if (!allStarted) {
             reason = memberDispatchProblem(a, m, record.move, now, !record.move.request.position.relative,
                                            record.effectsInvalidated);
             if (!reason && staged && (op.phase || i < op.next) && !memberWitnessValid(a, m, record.move.words))
@@ -730,7 +735,12 @@ Probe::Action startGroupMove(App& a, uint32_t commandId, const Probe::GroupMoveR
         for (std::size_t i = 0; i < individual->count; ++i) {
             const auto& intent = individual->members[i];
             const auto* member = groupMember(a, intent.address);
-            if (!member || intent.move.position.configurationGeneration != member->axis.generation) return Probe::Action::INVALID;
+            if (!member) return Probe::Action::INVALID;
+            if (intent.move.position.configurationGeneration != member->axis.generation) {
+                reply.address = a.settingsRefusal.address = intent.address;
+                noteGroupRefusal(a, "member_binding");
+                return Probe::Action::UNAVAILABLE;
+            }
             for (std::size_t j = 0; j < i; ++j)
                 if (individual->members[j].address == intent.address) return Probe::Action::INVALID;
         }

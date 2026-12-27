@@ -1297,7 +1297,9 @@ Keep the measurement source and time in the host record. Profile views expose
 `relation_qualified_us` reports the usable install time, otherwise zero.
 An untouched drive may use startup policy with both flags false. Reselecting
 loses the install. A caller requiring evidence must check that same receipt
-even if the drive has never been revoked.
+even if the drive has never been revoked. A serial change clears the
+install. Fresh state or a matching install cannot extend an older
+profile's dispatch deadline.
 
 A selected move refused at admission identifies the requested `address`,
 `operation_id: 0` and the failed check. For a missing or expired relation,
@@ -1344,6 +1346,8 @@ against member evidence. Every finite age limit is exclusive. A zero
 limit disables time expiry only. An admitted move can subsequently fail
 with `failed_address` and `failed_check`. Retain each member's stage,
 start and stop results. Older records can omit `failed_check`.
+At submission a stale member generation in a saved plan gives
+`unavailable`, the affected address and `member_binding` before TX.
 
 ## Terminal qualification
 
