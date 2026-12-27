@@ -16,6 +16,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 docs/doxygen/
+examples/idf_component.yml.orig
 examples/probe_idf/sdkconfig
 examples/probe_idf/sdkconfig.*
 !examples/probe_idf/sdkconfig.defaults
