@@ -917,16 +917,58 @@ configuration and host generations, 60 s, consumed by one begin; without it the
 begin is refused `unavailable` before TX. Factory restore facts are refused
 `recommissioning_unavailable`, also at `persistence begin factory-restore`
 (reply `reason`); `caps` lists only `save` under `persistence_operations` and
-names that refusal in `persistence_refused_operations`. A parsed begin takes the statement before any refusal; the
-persistence statement names the snapshot's endpoint. `persistence node record`
+names that refusal in `persistence_refused_operations`. Each begin
+consumes the statement even on refusal. The persistence
+statement names the snapshot's endpoint. `persistence node record`
 and `persistence node restore WORD SOURCE dip-observed` (reply
-`persistence-node`) record the `0x0013` word of a checked snapshot and write
-exactly that word back while a fresh identity read shows the DIP address. The
-restart marker and restart fact are withdrawn: `persistence marker ...` replies
-`marker_setter_unavailable`, `persistence restart ...`
-`restart_witness_unavailable` (wired bench 17). Discovery retains findings and
-restores host selection before ordinary work resumes; a fault requires explicit
-recovery/restoration and does not restart the scan.
+`persistence-node`) record the `0x0013` word of a checked snapshot and
+write exactly that word back while a fresh identity read shows the DIP address.
+
+Discovery retains findings and restores the host selection before
+ordinary work resumes. A fault requires explicit recovery or restoration
+and does not restart the scan.
+
+### Persistence witness
+
+The optional [standalone SAVE witness](ess_persistence.md#standalone-save-witness)
+uses four explicit actions on the same commissioning lease. Each line
+shows the arguments in order. All numbers are decimal.
+
+```text
+persistence baseline ADDRESS SNAPSHOT stored SOURCE US SPEED ACCEL DECEL BOOT
+persistence marker ADDRESS SAVE SPEED BOOT
+persistence restart ADDRESS SAVE MARKER power-cycle SOURCE US BOOT
+persistence restore ADDRESS SAVE MARKER no-restart SOURCE US BOOT
+```
+
+Use the top-level `boot_id`, snapshot configuration operation ID, SAVE
+operation ID and confirmed marker operation ID from this controller.
+`SOURCE` identifies an independent stored-value or power observation.
+`US` is its completion time on the same continuous microsecond clock.
+The two power alternatives exclude each other. Neither performs a restart.
+Keep `restart_performed` false. Read the actual observation under
+`context.restart_observed`, `restart_us` and `restart_source`.
+
+In `bench_probe.py`, use the `persistence` subcommand with the same
+arguments. [The host helper](../scripts/bench_persistence.py) sends
+one explicit request and polls only `inspect` while pending. It stops
+at the request deadline or 100 inspections, spaced by up to 50 ms.
+Keep the raw replies and the independent source record. A timeout
+leaves the owner state to be inspected before any further work.
+
+The reply's `witness` is null without a witness. Otherwise retain
+`phase`, `error`, boot, binding, serial and configuration generations,
+snapshot and SAVE IDs, `baseline_source`, `baseline_us`, `stored`,
+`prior_id`, `prior_us`, `prior`, `marker`, `observation_source`,
+`observed_us`, `power_cycle`, `after_id`, `after_us`, `after` and
+`restore`. The two write objects use the parameter-write format with
+target, operation and snapshot IDs, FC10 and FC03 evidence. Compare
+`verification_attempts` to `context.verification_count`. The first
+counts started captures including failures. The second counts
+accepted comparisons. The parser checks the read windows, timestamps,
+echoes, generation changes, marker, inverse, matching and verified
+masks. Only a fresh post-cycle comparison can set `verified_fields`.
+Historical host-only marker observations stay outside this record.
 
 ### Terminal wiring declarations
 

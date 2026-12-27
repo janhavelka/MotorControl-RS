@@ -1173,6 +1173,14 @@ deferred cases. Helpers for separate console procedures include
 host-side restart witness through prompt 14's JOG setter after `persistence
 finish`) and `factory_guard` (a second factory command in one run log is refused).
 
+The [standalone SAVE witness](ess_persistence.md#standalone-save-witness)
+is an explicit owner procedure on compatible builds. Use
+`bench_persistence.witness_step` for one action at a time and preserve
+the [correlated replies](cli_contract.md#persistence-witness) and
+external observations.
+The scenario runner still schedules only S0. Hand off non-motion
+controls to 09. Actual restart work stays deferred under G3.
+
 Earlier sessions used the console `persistence` and `communication` routes
 with the save gate and a host-side restart witness. Keep the results
 separate from the [original wired 17 run](reports/2026-11-19_wired_bench_17_communication_and_persistence.md).

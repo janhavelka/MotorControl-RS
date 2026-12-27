@@ -10,7 +10,8 @@ assigns the remaining gaps. [Selected](reports/2026-12-27_ess_13.md) and
 coverage. [Active target restoration](reports/2026-12-27_ess_15.md)
 passed on both simulated frontends. [PT restoration](reports/2026-12-27_ess_16.md)
 and [endurance cleanup](reports/2026-12-27_ess_17.md) have offline
-runner tests. Stage 18 remains open.
+runner tests. [SAVE restart verification](reports/2026-12-27_ess_18.md)
+passed on both simulated frontends. Physical field survival remains open.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
@@ -431,10 +432,13 @@ traffic, exhaustion, duplicate physical responders and D2/D3 against
   Credit only fields compared after a witnessed restart. The
   [save comparison](reports/2026-12-04_owner_session.md) lives in the harness.
 - <a id="restart-witness"></a>**Restart witness.** The [wired 17](reports/2026-11-19_wired_bench_17_communication_and_persistence.md)
-  witness uses a host-side JOG marker. An in-application restart fact and
-  `VERIFIED_FIELDS` require the setter and its prerequisite reads inside
-  the persistence lease. The [example](ess_persistence.md) refuses factory
-  restore before TX pending complete backup and verified recommissioning.
+  witness used a host-side JOG marker. [Stage 18](reports/2026-12-27_ess_18.md)
+  now binds a checked marker, external power observation and verification
+  to one standalone invocation. Tested offline on Arduino and ESP-IDF.
+  Require a known stored JOG baseline and a continuous controller clock.
+  Stage 09 owns the non-motion controls. A real drive restart remains G3
+  and deferred. The [example](ess_persistence.md#standalone-save-witness)
+  refuses factory restore pending complete backup and verified recommissioning.
   F1/F2 remain blocked. Hand off unresolved routes when confirmation
   slots run out.
 - **Activation.** [Owner session 2](reports/2026-12-05_owner_session_2.md)
@@ -508,7 +512,7 @@ Neither method establishes shaft-to-shaft timing.
 ## Coverage by release image
 
 The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,720 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 17. The software
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 18. The software
 classifications are 1,503 implemented, 67 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the

@@ -84,16 +84,96 @@ recommissioning sequence (below) is specified but not implemented, so no
 factory command reaches the wire. API: `installPersistenceFacts`,
 `inspectPersistenceFacts`, `revokePersistenceFacts`.
 
-**No restart fact.** The application admits no motor restart evidence, so
-`verify` never reports `VERIFIED_FIELDS`. The restart marker of prompt 17 must
-use prompt 14's JOG setter inside the lease, which needs the typed reads its
-admission checks to run inside the lease; until then `persistence marker ...`
-is refused `marker_setter_unavailable` and `persistence restart ...`
-`restart_witness_unavailable`, before any traffic. The owner-return session
-proves a restart host-side (`witness_plan`): after `persistence finish`, the
-ordinary JOG setter writes a speed distinct from the drive's stored JOG word,
-unsaved; after the owner's power cycle `velocity read` returns the stored word.
-That evidence is labelled host-only.
+### Standalone SAVE witness
+
+See the [command and evidence format](cli_contract.md#persistence-witness) and
+[checked host steps](../scripts/bench_persistence.py).
+
+The [stage 18 result](reports/2026-12-27_ess_18.md) is a software test.
+The steps below describe the owner API on a compatible build. Live
+power cycles remain G3 and deferred. The retained release images and
+the [4 December host procedure](reports/2026-12-04_owner_session.md)
+cannot supply these in-memory facts.
+
+Use one responding ESS23-RS20 endpoint (`0x4EEA/0x0029`) on an unchanged
+host tuple. Establish that only that drive responds there and that no
+outside writer can change its settings. The owner checks the binding,
+active node, model, firmware, DIP readback, compatible stored node and
+stored serial settings. A pending address, another serial generation,
+a parent communication session or an ambiguous endpoint excludes the
+witness. Ordinary nested SAVE and its confirmation rules remain separate.
+
+1. Acquire the standalone lease with `persistence snapshot`. Copy the
+   controller `boot_id`, address and snapshot operation ID. Obtain a
+   fresh independent statement of the known **stored** JOG speed and
+   both ramps for that endpoint. The observation must cover the current
+   snapshot and complete at or after its state read. Retain the source
+   outside the controller. An old log, S0 or RAM alone cannot supply it.
+2. Submit `baseline` under that snapshot. The owner compares one checked
+   FC03 at `0x001D/3` with all three stored words. Keep the read ID and
+   time. Supported originals are positive speed words 1–3000 and ramp
+   words 0–2000. Resolve the full backup, differences and rollback
+   separately. Install the existing SAVE qualifications and explicitly
+   begin SAVE under the same token within 60 seconds of the first
+   identity request and before any earlier evidence expiry. A failed
+   baseline blocks this SAVE. Finish the read-only session before
+   starting again.
+3. Observe the [quiet interval](#save-quiet-time). An optional
+   `verify` at this point can establish live agreement only. Leave at
+   least one VERIFY attempt and enough operation IDs for the inverse
+   and verification. Supply one distinct marker speed from 1 to 60
+   with `marker`. The owner carries forward the pinned ramps. It sends
+   no JOG trigger and cannot save the marker.
+4. Choose **one** outcome after a confirmed marker. With independent
+   evidence that the drive completed a power cycle, submit `restart`.
+   The owner expires prior readiness and reads the three JOG words.
+   They must match the pinned original. A spontaneous reversion proves
+   nothing. With independent evidence of **no restart**, submit
+   `restore`. The current words must still match the marker. The owner
+   uses the original snapshot for the exact inverse, including an
+   original speed above the marker ceiling. No other speed is permitted.
+   Never substitute the inverse for a power observation.
+5. Submit a fresh `verify` after the selected route. Inspect the result
+   and explicitly `finish` only with a settled endpoint and current
+   verification. A prior verification cannot release a sent marker.
+   Missing or contradictory evidence, lost acknowledgement or failed
+   readback requires reconciliation with the retained record. Nothing
+   automatically retries a write. Recovery that changes the binding or
+   a controller restart invalidates this procedure.
+
+Each marker or explicit inverse has its own identity, five configuration
+windows, stationary state and JOG read with a three-second deadline.
+The configuration must still match. Require default input polarity,
+known functions 0–3, inactive inputs, stopped motion, no alarm or active
+soft limits, and zero speed. A speed input on 8–10 has no surviving
+inhibit qualification here. The common parameter writer executes one
+FC10 and one checked FC03 at `0x001D/3` within its existing one-second
+deadline for both requests. These extra reads do not enlarge either seven-read VERIFY.
+A power observation by itself schedules only the separate JOG read on
+the restart route.
+
+**Evidence lifetime.** The stored-value source and power observation
+each require a nonzero independent ID and completion time on the same
+continuous controller microsecond clock. Both expire for admission
+after 60 seconds. The power observation must follow the marker readback.
+Use a new power source per invocation. The controller generates a 64-bit
+boot ID to distinguish repeated operation IDs across starts. A zero ID
+disables this optional route. It is a correlation check. The caller
+must independently establish the stored values and the actual drive
+power history. No clock gap, controller reset, UART recovery, write
+echo, timeout or operator token establishes a drive power cycle.
+
+**Fields.** Bits 0–14 in `matching_fields` follow the before and after
+arrays. In order they cover direction, subdivision, custom node, baud,
+format, over-limit stop, soft-limit enable, word order, input polarity,
+X0, X1, X2, X3, algorithm and encoder resolution. Only a fresh,
+correlated SAVE comparison after `restart` can set those same matching
+bits in `verified_fields`. For example, a changed direction alone gives
+`0x7FFE` for both masks. Without restart, the second mask stays zero.
+The result preserves UNKNOWN execution and uncertainty. Neither JOG
+nor the other settings outside those fifteen words gain a field bit.
+
+### Other commissioning routes
 
 **Custom node route back (D7).** `node record` (local) retains the target, the
 `0x0013` word and the source configuration read ID of the current checked
@@ -125,7 +205,9 @@ capture uses the same token; ordinary/urgent producers, monitoring and ordinary
 host changes are excluded. The original host tuple is retained even if capture fails. Explicit
 `host before` can repair failed UART setup without abandoning the lease.
 
-**Quiet time after a save.** The echo is sent before the drive's internal
+### SAVE quiet time
+
+The echo is sent before the drive's internal
 write ends. On the bench drives (ESS23-RS20, `0x4EEA`/`0x0029`) the drive
 ignored requests for 1.03-1.13 s after the echo, for unchanged and one-word
 changed images; requests sent then were dropped or, once, answered 74 ms late
@@ -137,12 +219,13 @@ scheduled start, not a retry, and not a completion signal. Factory restore is
 unmeasured and uses the same value. The delay is a property of this drive and
 firmware, declared by the ESS profile.
 
-The commissioning lease excludes outside producers. In a nested SAVE
-the parent session shares the lease. Its confirmation reads can still
-transmit during the [quiet period](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period).
-Keep nested live SAVE excluded until [stage 18](prompts/ess_driver/18_persistence_evidence.md)
-closes this gap and stage 09 checks the candidate. A lost reply or host
-recovery does not shorten the hold. Other applications enforce their
+The commissioning lease excludes outside producers. After possible
+execution the first eligible time is
+`writeEvidence.deliveredUs + SAVE_QUIET_US`. Both parent confirmations
+and the marker refuse early requests. An early parent refusal retains
+the remaining confirmation and the lease. A lost reply or host recovery
+does not shorten the hold. A pending VERIFY keeps the parent busy.
+Check the actual candidate under 09. Other applications enforce their
 own quiet period. See the
 [FieldCore handoff](fieldcore_handoff.md#pending-consumer-change-quiet-time-after-a-save).
 
@@ -152,8 +235,9 @@ including failed attempts. Each capture is bounded to seven reads. The next
 explicit begin may replace a finished retained result; inspect never consumes
 it. Command IDs correlate console replies separately from operation IDs.
 Diagnostics report invocation/verification counts, snapshot failure, lease role,
-before/after raw frames and timestamps. A fresh snapshot remains visible beside
-the historical operation. No persistence action runs in startup, probing,
+before/after raw frames and timestamps. A fresh snapshot can coexist with an ordinary
+historical SAVE. Copy a finished JOG witness and its SAVE before the
+next snapshot replaces them together. No persistence action runs in startup, probing,
 statistics reset, transport recovery, polling or stress traffic.
 
 Possible TX invalidates configuration, units, polarity, origins, readiness,
@@ -204,5 +288,6 @@ stored baud taking effect):
   baud saves on drives 1, 2 and 4 took effect at the next power cycle.
 
 Factory restore remains NOT RUN (F1, F2) and factory defaults are not
-measured. `verify` still cannot report `VERIFIED_FIELDS` (no restart fact,
-above): these restart results are host-only, from the witness and fresh tables.
+measured. All these restart results remain host-only. Their original
+verified mask stays zero. The timed-out 4 December marker restore was
+refused. The stored word reappeared after the later power cycle.

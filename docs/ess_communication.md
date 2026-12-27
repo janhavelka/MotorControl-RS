@@ -190,7 +190,12 @@ The [persistence API](ess_persistence.md) can save a
 pending custom address through this same token-based commissioning lease.
 Candidate confirmation precedes its bounded snapshot; save and post-save reads
 never release the parent lease. Communication finish needs fresh confirmation
-after save or recovery. Native tests cover both original/requested responding
+after save or recovery. Both confirmation routes refuse until
+[the SAVE quiet interval](ess_persistence.md#save-quiet-time) expires.
+An early refusal leaves the confirmation count unchanged. A scheduled
+VERIFY also holds the parent until its capture settles. The JOG witness
+requires a separate standalone SAVE at an unchanged responding endpoint.
+Native tests cover both original/requested responding
 addresses and host setup failure/restoration. Physical saved-address
 activation passed in D1 with the owner's power cycle (10 December 2026).
 [Discovery](ess_discovery.md) remains non-changing and never uses these writes.

@@ -8259,21 +8259,21 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G1",
-   "exclusion": "Need pinned saved image and rollback proof before save. Verify two-second quiet interval and a fresh read"
+   "exclusion": "Require a verified backup and rollback. Observe two seconds of silence after possible execution, including both parent confirmations after loss"
   },
   "save_parameters:AuxiliaryCommand.SAVE_PARAMETERS": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G1",
-   "exclusion": "Need pinned saved image and rollback proof before save. Verify two-second quiet interval and a fresh read"
+   "exclusion": "Check the saved image, rollback and live fields under one lease. Respect the quiet deadline and two captures even on failure"
   },
   "save_parameters:persistence begin save": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G1",
-   "exclusion": "Need pinned saved image and rollback proof before save. Verify two-second quiet interval and a fresh read"
+   "exclusion": "Require current backup and rollback. Without an independent power observation compare live fields only after the two-second hold"
   },
   "restore_factory:AUXILIARY_COMMAND": {
    "drive": 1,
@@ -10846,7 +10846,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Require physical restart, independent saved comparison and restoration for save-durability"
+   "exclusion": "G3 needs an independent drive power cycle, unchanged endpoint, stored JOG comparison and fresh verification. Keep changed routes excluded"
   },
   "bounded_discovery:discover#exception-3": {
    "drive": 1,
@@ -11615,35 +11615,35 @@
    "level": "read back",
    "gate": "G1",
    "case": "comm-persistence S0",
-   "step": "Capture fresh per-drive token without writing"
+   "step": "Read fresh per-drive identity, configuration and stationary evidence. Keep the controller boot ID and snapshot token without writing"
   },
   "save_parameters:AUXILIARY_COMMAND#S1": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for S1"
+   "exclusion": "Require an independent stored baseline per drive. The host-only image cannot supply in-lease restart evidence"
   },
   "save_parameters:AUXILIARY_COMMAND#S2": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for S2"
+   "exclusion": "Require verified backup, unchanged JOG triplet, correlated restart, fresh matching fields and verified rollback for S2"
   },
   "save_parameters:AUXILIARY_COMMAND#P2": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P2"
+   "exclusion": "Require the P2 saved image, independent drive restart, checked endpoint and rollback against S1. Keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P3": {
    "drive": 4,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for P3"
+   "exclusion": "Require the P3 saved image, independent drive restart, checked endpoint and rollback against S1. Keep the fifteen-word mask partial"
   },
   "save_parameters:AUXILIARY_COMMAND#P4b": {
    "drive": 1,
@@ -12206,7 +12206,7 @@
    "firmware": "0x0029",
    "gate": "G3",
    "level": "read back",
-   "exclusion": "Restore P2 fields, verify saved image against S1. Need a restart and verified rollback"
+   "exclusion": "Restore P2 fields, compare against S1 after an independent restart and verify the full rollback separately from any field mask"
   },
   "position_interrupt_stored:MOTION_COMMAND#original-stopped": {
    "drive": 1,
