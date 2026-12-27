@@ -135,9 +135,15 @@ time for the next request to the drive. The application starts a capture's
 first read no earlier than that; `verify` stays pending meanwhile. This is a
 scheduled start, not a retry, and not a completion signal. Factory restore is
 unmeasured and uses the same value. The delay is a property of this drive and
-firmware, declared by the ESS profile. In this application the commissioning
-lease refuses all other bus traffic until that read, so nothing reaches any
-drive during the hold. Other applications hold traffic themselves; see the
+firmware, declared by the ESS profile.
+
+The commissioning lease excludes outside producers. In a nested SAVE
+the parent session shares the lease. Its confirmation reads can still
+transmit during the [quiet period](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period).
+Keep nested live SAVE excluded until [stage 18](prompts/ess_driver/18_persistence_evidence.md)
+closes this gap and stage 09 checks the candidate. A lost reply or host
+recovery does not shorten the hold. Other applications enforce their
+own quiet period. See the
 [FieldCore handoff](fieldcore_handoff.md#pending-consumer-change-quiet-time-after-a-save).
 
 There are two nonvolatile invocation attempts per firmware boot, one retained

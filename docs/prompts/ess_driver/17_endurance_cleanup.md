@@ -75,7 +75,13 @@ reply parsers in `bench_probe.py`.
    recomputed motion bounds. Preserve the three-drive reset interlock.
    No reset, selection or recovery move may discard an unresolved change.
 5. USB saturation. Test the separate idle and moving phases through
-   `main`. Retain admission, stop ID, terminal and settling evidence
+   `main`. In `Run.saturate`, one unanswered idle request with no
+   corresponding discard can still reach `start_move`. Before preparing
+   a move, require complete idle accounting with valid counters. Test
+   unexplained loss, unavailable counters and a clean control. On
+   failure retain the idle record and unanswered IDs, exit unsuccessfully
+   and assert zero motion requests in `test/bench_stress_test.py`.
+   Retain admission, stop ID, terminal and settling evidence
    even under reply loss. Verify original profile restoration after a
    settled, known change. A missing stop terminal, unexplained loss
    or unverified cleanup must remain visible in the result and exit

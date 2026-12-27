@@ -152,17 +152,18 @@ class PromptsetCheck(unittest.TestCase):
             self.assertEqual({i for i, stage in stages.items() if stage["gate"] == gate}, set(ids))
         self.assertCountEqual(stages[12]["depends_on"], set(stages) - {12})
 
-    def test_ess_software_handoffs(self):
+    def test_ess_stage_handoffs(self):
         sequence = json.loads((ESS / "SEQUENCE.json").read_text(encoding="utf-8"))
         deps = {p["id"]: set(p["depends_on"]) for p in sequence["prompts"]}
+        # Extra edges can also block independent work, especially stages 15 and 18.
         for stage, required in {
+            1: set(), 2: {1}, 3: {1},
             13: {1, 2}, 14: {1, 13}, 15: {1, 2}, 16: {1, 13, 14}, 17: {1, 13, 14, 16}, 18: {1},
-            5: {1, 3, 13}, 6: {1, 5, 13, 14, 16}, 7: {1, 5, 13}, 8: {1, 13},
-            9: {1, 18}, 11: {1, 10, 13, 14},
+            4: {1, 3}, 5: {1, 3, 13}, 6: {1, 5, 13, 14, 16}, 7: {1, 5, 13}, 8: {1, 13},
+            9: {1, 18}, 10: {1}, 11: {1, 10, 13, 14},
         }.items():
-            self.assertTrue(required <= deps[stage], (stage, required - deps[stage]))
-        for stage in range(13, 19):
-            self.assertTrue(deps[stage] <= {1, 2, 3, 13, 14, 15, 16, 17, 18})
+            with self.subTest(stage=stage):
+                self.assertEqual(deps[stage], required)
 
     def test_historical_gap_owners_and_current_links(self):
         ledger = json.loads((ROOT / "docs/reference/ess_rs_operations.json").read_text(encoding="utf-8"))

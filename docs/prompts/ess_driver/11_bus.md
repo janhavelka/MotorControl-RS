@@ -51,10 +51,16 @@ reconciliation, `InputStartApp.h`, `group_app_test.cpp`,
    Test expiry, reordering and replacement between setup and start.
    Do not infer eligibility from matching profiles or a selected-axis
    install. Never reset a controller or leave changed words to allow reuse.
+   Repeat the changed-start-word control from 14 offline on a simulated
+   shared B1 start. Never inject drift on an armed physical drive.
+   Return the member checks and stop outcomes to [05](05_terminals.md)
+   for its separate, plan-only L9 procedure.
 
 ## Bench procedure
 
-Repeat the [per-member restoration controls](../../reports/2026-12-27_offline_followup.md#multiple-drives)
+Check the stage 10 identity findings against the current fixture.
+Exclude an ambiguous responder from motion. Repeat the
+[per-member restoration controls](../../reports/2026-12-27_offline_followup.md#multiple-drives)
 on the current host. Establish evidence for every required minimum
 rpm before the affected cases. If it is absent, keep those cases
 excluded and verify refusals offline.

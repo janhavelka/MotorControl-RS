@@ -54,6 +54,22 @@ Trace `DriverSettings.cpp`, `IoQualificationApp.h`, `SoftLimitApp.h`,
    only a bounded proven harness case or retain the exclusion. No generic
    second-ON permission.
 
+Use the [L1 and S4 controls](../../reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
+in `test/bench_scenarios_test.py`. The limits runner executes S4
+before L1 regardless of argument order. Prevent a drive 4 mode 1
+run from using an L1 case in that same selection as its prerequisite.
+Require a prior qualifying run before mode 1. Check the plan and the
+actual setup path before changes. A pilot PASS grades only the supplied
+trials. Keep the existing other-drive controls.
+
+Keep wired 11 L9 plan-only. Verify the live refusal in
+`scripts/bench_scenarios.py` before port access. Exercise the group path
+in `scripts/bench_limits.py` offline with a moving member and an uncertain
+group stop. Require no automatic repeat or inverse. Record the missing
+per-member readiness and original-profile checks for [14](14_group_readiness.md)
+and [11](11_bus.md). A wired 19 result cannot clear L9 by itself.
+Report the exclusion now. The later checks do not block the rest of 05.
+
 ## Bench procedure
 
 Use the [27 December record](../../reports/2026-12-27_offline_followup.md#bench-regression)
@@ -67,12 +83,14 @@ Drive 4 L1 requires an independent minimum rpm and activation evidence
 for the actual word, drive and configuration even if a controller reset
 or flash cleared the RAM guard. Missing evidence blocks this case.
 Record the 05 outcome so unrelated work can proceed under COMMON.
-With evidence, repeat the baseline and
-three stop checks and verify the approved L1 setup, first move, X1
-pulse, stop and cleanup. Require all three L1 trials on drive 4 to
-pass before its S4 mode 1. Recheck mode 0 on a changed image before
-relying on its result. Record the
-six-count shift after enabling separately from the observed limit stop.
+With evidence, repeat the baseline and three stop checks. Run drive 4
+L1 alone at `--over-limit 0` with the default three trials. Verify the
+setup, first move, X1 pulse, stop and cleanup. Require all three distinct
+trials to pass at both evidence levels, including serial Y0 and both
+aux1 edges, with no lost window. Link the completed run and verified
+restoration before a separate S4 mode 1 run. Recheck mode 0 on a changed
+image. Record the six-count shift after enabling separately from the
+observed limit stop.
 
 Use `limits` controls and a fresh reference before soft limits. Compare
 toward versus away motion already in progress, then distinguish a held input

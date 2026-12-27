@@ -40,7 +40,9 @@ builds. Preserve host-only S2 checks and independent Lichuan evidence.
    historical-only cells. Keep a separate expected refusal for each disputed
    operation. Use existing tooling, no second test firmware implementation.
 2. Confirm current host clients can consume results, including per-member
-   [settling checks](11_bus.md). Reserve run storage, relay budget, retained
+   [settling checks](11_bus.md). Rerun the [discovery grading controls](10_transport.md#error-cases-and-negative-tests)
+   offline. Do not count an ambiguous identity as a confirmed fixture
+   member. Reserve run storage, relay budget, retained
    IDs and trace headroom for restoration. Quantify observer drops and
    resource limits.
 3. Use [17](17_endurance_cleanup.md) to admit only proved mixes. Rerun

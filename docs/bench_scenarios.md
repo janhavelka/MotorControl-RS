@@ -633,7 +633,11 @@ campaign, physical stop behavior or USB driver timing. See the
 (`scripts/bench_limits.py`). The position soft-limit flow runs first,
 then S4, then physical cases in the order requested.
 The [27 December regression](reports/2026-12-27_offline_followup.md#bench-regression)
-passed S4 mode 0. Require a successful L1 before mode 1.
+passed S4 mode 0. Drive 4 needs independent start-speed evidence and
+a separate L1 run at `--over-limit 0` before S4 mode 1. Require three
+completed trials with both evidence levels and verified cleanup.
+The [mixed selection](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
+runs S4 first. A single PASS or a polls-only run cannot qualify mode 1.
 L1-L4, L6 and L7 assert `relay2` (X1) or `relay1`
 (X2) during a move or velocity run. D14 checks the named running member
 with effect `limit`. Only its reserved pre-start I/O words may be up to

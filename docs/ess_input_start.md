@@ -259,6 +259,13 @@ the armed values (the staged words, the record or JOG read the arm used, the
 mode and PV trigger mode of the arm), otherwise L4. They add one or two FC03
 round trips per member, all before the ON.
 
+For function 7 the five staged words exclude the ordinary start speed
+at `0x0020`. Changing only that word after arming still allowed ON in
+[both simulated frontends](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks).
+Keep affected triggers offline until [13](prompts/ess_driver/13_position_readiness.md)
+and, for groups, [14](prompts/ess_driver/14_group_readiness.md) verify
+the word and the qualification through the pulse decision.
+
 Non-members follow the shared truth table rows L1-L7 of
 [`test/line_isolation_cases.json`](../test/line_isolation_cases.json), the same
 table as the harness interlock: silent or unreadable, or a read older than

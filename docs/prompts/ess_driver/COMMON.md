@@ -50,9 +50,9 @@ checks. Link the dated report from the row. End the review with one line.
   changes only local AgentCore state. Use **Review fixes** for failures.
 - `RESULT: COMPLETE` requires all acceptance checks and a Complete row.
 
-After a blocker the lead can select a later independent assignment
-with documented exclusions. A blocked prerequisite earns no success
-credit.
+After a blocker the lead reconciles the local commit under the
+[handoff](README.md#agentcore-handoff) before selecting later
+independent work. A blocked prerequisite earns no success credit.
 
 ### Offline implementation and later qualification
 
@@ -62,6 +62,9 @@ and recheck earlier fixes before changing them. Do not open a port or
 run a command that defaults to live execution. A passing software stage
 does not close a physical case. Record the first consuming stage, tested
 revision, eligible cases, required evidence and remaining exclusions.
+Use the [preparation findings](../../reports/2026-12-27_ess_prompt_review.md)
+for the simulated failures and positive controls. Reproduce each on the
+current code before assigning a cause.
 Read the [audit follow-up](../../reports/2026-12-27_offline_followup.md)
 for the separation between restored words and renewed readiness.
 

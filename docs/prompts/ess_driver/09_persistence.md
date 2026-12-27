@@ -53,18 +53,24 @@ Inspect `Communication.cpp`, `Persistence.cpp`, `CommunicationApp.h`,
    known endpoint, restricted recommissioning and independent confirmation.
    The core primitive and partial configuration snapshot cannot satisfy all
    prerequisites. Test application refusal until the full route is proven.
-4. Repeat the 18 simulation through both owners. Verify the marker,
+4. Repeat the stage 18 simulation on both firmware frontends. Verify the marker,
    independent drive power-cycle observation, lease, post-restart
    comparison and exact field masks. Test a controller reset, a missing
    witness and a marker restored without a cycle. Require no false
    persistence credit. Keep unresolved integration explicit.
+   Recheck [both parent confirmations](../../reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
+   after a checked SAVE reply and after a lost reply and host recovery.
+   Verify the exact earliest FC03 dispatch and remaining confirmation
+   allowance. An ordinary VERIFY waiting correctly cannot close this gap.
 
 ## Bench procedure
 
 Use `comm-persistence` S0 for the existing non-changing control. Exercise
 route transitions and lost replies offline first. For any separately
 admissible save record the saved baseline, quiet interval and evidence of
-readiness. After possible execution, even on a lost reply, hold traffic to
+readiness. Exclude nested live SAVE until the parent quiet-period
+regressions pass on the candidate implementation. After possible
+execution, even on a lost reply, hold traffic to
 that drive until `writeEvidence.deliveredUs + SAVE_QUIET_US` (2 s).
 Do not time a power removal from this bound. Defer cases
 requiring restart, access to switches or an unverified route back.

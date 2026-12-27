@@ -74,6 +74,16 @@ pins in [wired 19](../../reports/2026-12-27_offline_followup.md#multiple-drives)
    member. Include a refused arm with a retained start and an
    unavailable stop reply despite apparent rest. A sent request alone
    is insufficient.
+
+   Cover `run_held` (P5), `run_deadman` (wired 21 B1) and
+   `run_signed` (W0b/W0c). All three currently reach `return_to` on
+   a simulated transport error. In `case_verdicts` replace P5's
+   nonempty outcome check with evidence of a valid held-trigger
+   observation. Report observed starts, repeats and ambiguity separately.
+   Missing or faulted observations cannot pass. Test each failure with
+   a known start and with or without continued motion. Verify no return
+   or next arm, safe output ordering and retained trial and cleanup
+   results. Include a successful control for each route.
 4. Give one path responsibility for cleanup across exceptions and
    interruptions. Record each attempt before dispatch. End stimulation
    safely, account for every possible start, stop affected drives
@@ -83,6 +93,13 @@ pins in [wired 19](../../reports/2026-12-27_offline_followup.md#multiple-drives)
    Keep independent emergency stops available. Never replay a stop or
    inverse from an outer handler. A failed trial must never trigger an
    automatic return move.
+   Cover `pt_trial` itself. Its path guard and `stop_hook` record a
+   stop only after a call returns. Inject a timeout on the first W0b
+   guard stop and P8 timed stop, then a failure reading the post-stop
+   view. Include a synchronized interruption and a lost console session.
+   Distinguish a host call from transmitted bytes. Check exactly one
+   attempted stop per affected member through exception handling,
+   settling and outer cleanup.
 5. On settled, known changes, verify each inverse against the original
    using its own route, acknowledgement, readback and separate checked
    read. Check the complete profile on the same drive before changing

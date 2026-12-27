@@ -45,7 +45,12 @@ the table below. The numbers in the runner's list can differ from these IDs.
    `13_position_readiness.md` through `18_persistence_evidence.md`.
    Check the filenames and count. **All remaining prompts** includes
    live stages. Never reuse a previous selection by list position.
-4. Before a later batch check the Git review checkpoints by filename.
+4. After a blocker wait for the checkout to be released. Reconcile
+   the local blocker commit with upstream before a new synchronized
+   run. Check review checkpoints by filename. Select only unfinished
+   eligible files. The picker can rerun completed entries and does
+   not add missing prerequisites. If 13 is incomplete, 15 can proceed
+   from the reviewed 01 and 02 outcomes. Stage 18 needs only 01.
    AgentCore can start at review when an implementation commit already
    exists. The status table and actual prerequisites still govern scope.
    Recheck assignments modified since their earlier checkpoint.

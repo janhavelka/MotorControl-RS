@@ -137,13 +137,15 @@ Run `python scripts/check_promptset.py` for the active ESS sequence and
 the current and archived wired sets. The ESS list in `SEQUENCE.json`
 determines run order. IDs remain stable across reordering. Prerequisites
 must appear earlier in the list and the assignment index must match it.
-The tests check the offline block (13–18), stage gates, handoffs,
-final prerequisites and assignments of the four ledger gaps against
+The tests check the offline block (13–18), stage gates, exact
+prerequisites and assignments of the four ledger gaps against
 their historical owners and current stage links. For the
 [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff),
 only 04 can be archived. The checker requires a Complete or Blocked row
-and a linked, dated ESS 04 report. The lead verifies the actual evidence,
-CI and synchronization separately. CTest runs both checks.
+and a linked, dated ESS 04 report. Keep 15 independent of group
+readiness and 18 independent of endurance cleanup. The lead verifies
+the actual evidence, CI and synchronization separately. CTest runs both
+checks.
 
 ## First release tag
 

@@ -66,6 +66,18 @@ and `bench_stop_inputs.py`. Check the other [affected clients](../../reports/202
    live facts after setup and before admission. On refusal after setup,
    preserve stop and restoration obligations. Inventory the remaining
    clients and test their supported path or explicit exclusion.
+5. Close the [function 7 trigger gap](../../reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks).
+   In `InputStartApp.h`, `triggerRead` and `storedRowProblem` currently
+   check mode and five staged words. Check the bound `0x0020` word too
+   in the [first pass](../../ess_input_start.md#L234-L250). Keep the
+   five-word stage and console projection unchanged. If using a six-word
+   read, decode the first word separately. `InputStartRow::stored`
+   holds only five words. Check payload length and age on both frontends.
+   Finish all member checks before the final I/O and state pass.
+   Keep state last and preserve the age bounds.
+   Refuse ON for drift, missing evidence or expiry. Invalidate contradicted
+   readiness and retain the member, reason and any staged changes.
+   Give [14](14_group_readiness.md) the same check for every member.
 
 ## Bench procedure
 
@@ -86,6 +98,12 @@ refusal. Test expiry after function 7 staging and before ON. Fresh
 trigger reads or the simple move's scale and origin step cannot
 extend a qualification. Require zero pulses and retain any staged
 effects. Verify independent stops remain available.
+Extend `testTriggerRereadsMemberWords` in `test/input_start_app_test.cpp`.
+Change only the start word between arm and trigger. Verify zero ON
+calls, an unchanged positive control and the existing changed-target
+refusal. Check the refusal and actual read order through both frontends.
+Cover reselecting a previously unrevoked drive after explicit qualification.
+A caller requiring evidence must still require it after losing the binding.
 
 ## Verify and exit
 

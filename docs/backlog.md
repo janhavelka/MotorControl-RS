@@ -10,6 +10,11 @@ The [offline cleanup cases](reports/2026-12-27_ess_prompt_review.md#offline-clea
 expose premature PT returns and repeated stop attempts in the PT, PV6
 and USB saturation paths. Keep the affected live trials excluded until
 their owners verify the corrections.
+The same review reproduced three more gaps. [Function 7](reports/2026-12-27_ess_prompt_review.md#trigger-and-limit-checks)
+can pulse after the start word changes. [Nested SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
+can admit early parent reads. [D2/D3](reports/2026-12-27_ess_prompt_review.md#discovery-identity)
+can credit contradictory identities. Stages 13–14, 18 and 10 own these
+corrections respectively. The reproductions used simulated inputs.
 
 | Where to start | What remains |
 | --- | --- |

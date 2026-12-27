@@ -55,6 +55,13 @@ and the runner, bus owner, UART, capture and discovery app tests.
    observation establishes general watchdog behavior. Keep the
    moving-reset restriction. [Stage 07](07_velocity.md) owns stop service
    and the wb18 F2 recovery boundary.
+5. Fix [D2 and D3 discovery grading](../../reports/2026-12-27_ess_prompt_review.md#discovery-identity)
+   before the live controls. Trace `identity_ambiguous` from
+   `DiscoveryApp.h` through `bench_probe.py` and `bench_multi.py`.
+   Preserve it in `scan_summary` and check every expected responder
+   in `d2_problems` and `d3_problems`. Keep probe success, identity,
+   silence handling and restoration distinct. Correct the stale D2
+   comment about the last silence. Keep all five settles.
 
 ## Bench procedure
 
@@ -81,6 +88,12 @@ before any live load. Use the separate USB saturation findings from
 Cover delayed replies after silence, wrong source/count, five-byte exception,
 bad CRC, FIFO uncertainty, identical write echo, overrun and interrupted save.
 Require unchanged payloads, cleared counts and no automatic write replay.
+Extend `test/bench_multi_test.py` through `boundary`. Inject conflicting
+models, wrong active node and missing identity on an expected responder.
+Check both the saved finding and final grade. Keep the clean control,
+the expected silent address 3 in D3 and the native ambiguity control
+in `test/discovery_app_test.cpp`. Retain recovery, restoration and
+finish results even on failure. Do not retry the scan to obtain a pass.
 
 ## Verify and exit
 
@@ -89,6 +102,9 @@ traffic with and without observation under pressure.
 
 **Acceptance.** Distinguish parser rejection, adapter loss and unresolved
 wire behavior. State which evidence can support each timing claim.
+Neither scan may grant fixture identity credit with contradictory or
+missing refinement. Hand the reviewed results to [11](11_bus.md) and
+[12](12_qualification.md).
 
 **Blockers.** Exact electrical timing, unavailable RX counters and unknown
 senders stay open. Consumer backend timing needs independent qualification.

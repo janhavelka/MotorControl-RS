@@ -47,6 +47,11 @@ through `bench_probe.py`, `bench_multi.py`, `bench_input_starts.py` and
    reordering, recovery or clear cannot manufacture a new witness.
    Preserve the address's underlying revocation across group replacement.
    A selected-axis install cannot satisfy a member or vice versa.
+   Trace `serviceMotionProfile` in `MotionProfileApp.h`. Its drift
+   check currently runs only for the selected profile. Test inconsistent
+   checked reads of the same drive through both paths. Invalidate a
+   contradicted witness without revoking unrelated members or copying
+   qualifications between bindings.
 3. Apply the same rule to staged and sequential moves, individual
    member intents, saved plans and shared function 7 position arms.
    Check every member before the first write. Bound use by the oldest
@@ -85,6 +90,12 @@ replay. A failed refresh must never restore stale readiness. Include
 an explicit install on a previously unrevoked member. Either reject
 an unsupported install or apply its stated minimum. Never silently
 substitute the raw word after accepting a qualification.
+
+Repeat [13's trigger test](13_position_readiness.md#error-cases-and-negative-tests)
+with only a later member's `0x0020` changed. The current two-member
+fixture admits that pulse. Require zero pulses for the group, the correct
+member diagnosis, retained staging and no extra traffic between final
+state and ON. Include a clean control and recheck the read budget.
 
 ## Verify and exit
 

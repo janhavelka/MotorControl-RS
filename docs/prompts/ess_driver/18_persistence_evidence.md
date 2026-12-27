@@ -29,6 +29,8 @@ witnessed power cycle. Controller uptime continued. Trace the host
 the app held its lease across the change. Check the
 [post-save silence](../../reports/2026-12-05_post_save_silence.md)
 before scheduling any new read or marker.
+Reproduce the [early parent confirms](../../reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
+in `test/persistence_app_test.cpp` before extending the lease.
 
 ## Files and interfaces
 
@@ -59,6 +61,17 @@ and restart requests. The core already evaluates supplied evidence.
    without expanding the seven-read captures. Keep other producers out.
    Require fresh stationary, alarm-free feedback, safe inputs, a pinned
    three-word prior and exact restoration available before a marker.
+
+   Close the quiet-period gap in the existing commissioning owner.
+   The scheduled verification capture already waits. The parent
+   communication session can send `CONFIRM_BEFORE` and
+   `CONFIRM_REQUESTED` immediately after the SAVE reply, or after
+   transport recovery on a lost reply. Guard both routes and any new
+   in-lease traffic. Preserve the lease and the remaining confirmation
+   allowance on an early refusal. Verify no transmitted bytes before
+   the boundary, eligibility at equality and after it when all other
+   checks pass, and no new SAVE. Use actual fake UART write times.
+   Include standalone, nested and already-pending VERIFY controls.
 3. Use a distinct legal unsaved speed with unchanged ramps. Verify the
    written words and retain source IDs and times. No JOG trigger, motion,
    save of the marker or automatic replay. On confirmed absence of a
