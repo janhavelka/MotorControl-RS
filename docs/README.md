@@ -1,5 +1,10 @@
 # MotorControl-RS documentation
 
+**Live work on the three-drive bench is suspended.** See the
+[drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate).
+The [software corrections](reports/2026-12-27_audit_integration.md)
+and [tuning review](reports/2026-12-27_ess_08.md) leave physical checks open.
+
 Start with [getting started](getting_started.md) and the [1.2.0 release scope](releases/1.2.0.md). Release 1.2.0 provides a
 framework-independent C++11 core, the ESS-RS profile, shared Arduino/native
 ESP-IDF examples and two Lichuan profiles, LC57BK and TL57, that have not run

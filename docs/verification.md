@@ -36,8 +36,8 @@ suite feeds both firmware frontends' fake-port transcripts to the bench client. 
 package, checks every ZIP member and its bytes, extracts that archive, builds/installs it, and
 builds/runs independent source and exact-version `find_package` consumers.
 Every public header compiles alone in strict C++11 and C++17; C++17 consumers
-disable RTTI. The codec-only source and installed consumers each link both
-profiles and check that both descriptive catalogues are absent from the binary.
+disable RTTI. The codec-only source and installed consumers each link ESS,
+LC57BK and TL57. Symbol checks exclude all three descriptive catalogues.
 The static CMake target exports the configured install include path.
 No examples, Python, vendor files or sibling repository are package dependencies.
 
@@ -96,7 +96,8 @@ An independent consumer needs only its own CMake project/main and
 and individual-header checks. Hardware and endurance dispositions remain in
 their owning reports; a green verifier is software/build evidence.
 
-The consumer fixture includes native velocity/homing observations, both scalar
+The consumer fixture includes ESS input-start window coverage, TL57 JOG
+admission at the speed limit, native velocity/homing observations, both scalar
 setters, stored position interruption intent and representative admitted homing
 families. It executes against both the exported source and installed package,
 under C++11 and C++17 (RTTI disabled for C++17). See the

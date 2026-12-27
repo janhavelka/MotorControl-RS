@@ -1,5 +1,9 @@
 # Short unattended motion checks
 
+**Live checks are suspended.** Use only `--plan-only` until the
+[drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate) is closed.
+The procedures below describe the fixture after verified recovery.
+
 For the [stage 02 fixture](reports/2026-12-20_ess_02.md), use
 `scripts/bench_motion.py --address 1 --phase forward --comparison relative-positive`
 with `--port COM13`, the deployed `--firmware` artifact and a new `--out`
@@ -66,7 +70,7 @@ read-only observations. Short TX, invalid frames and timing ambiguity still fail
 
 Prepare a phase with `python scripts/bench_motion.py --phase PHASE --debug decoded
 --out build/bench/NEW_PREFIX --plan-only`, then run without `--plan-only`.
-Phases are inspect, actions, forward, absolute, return, stop-normal, stop-direct, restore
+Phases are inspect, actions, forward, absolute, return, stop-normal, stop-fast, restore
 and status. Inspect each outcome before the next physical action. The tool
 reserves new evidence files, records all traffic and never replays a motion
 write. After an accepted failed move it may send one prepared direct stop if
@@ -75,9 +79,10 @@ no stop was already attempted and the console remains usable.
 Motion phases now keep the same connection until stop, fresh standstill and
 exact original profile restoration finish. Failed/unknown cleanup remains
 failed and retains the backup; closing/reconnecting is not restoration.
-Each motion phase states `motion-profile start-speed relation WORD max(WORD,1)`
-from its own `motion-profile read`, so an earlier profile stage in the controller
-session does not refuse its move before TX.
+The legacy motion script supplies `WORD max(WORD,1)` from its profile read.
+That assertion cannot establish the conversion to rpm. Before using a motion
+phase, qualify the relation independently for the drive and configuration.
+See the [start-speed limits](reports/2026-12-27_ess_08.md).
 [Named scenarios](bench_scenarios.md) share this session/evidence owner and the
 existing strict parser. Their printed plan also includes fixed before/after
 diagnostics and typed baselines, with no implicit setting change.

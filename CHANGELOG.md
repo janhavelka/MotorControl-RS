@@ -6,6 +6,27 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Transmit-only windows honor earlier deadlines and captured cancellations
+  even on a late poll. A stalled capture after unexpected bytes now faults.
+  Each fault requires explicit recovery.
+- ESS input starts require observation through the post-release window.
+  A speed indication alone at a repeated absolute target cannot prove a start.
+  Reusing a context preserves the requested timing, including at the clock limit.
+- TL57 and ESS velocity preparation compare conversion uncertainty with
+  the remaining speed margin. The example rejects unknown velocity-limit commands.
+- The Python console client accepts its documented `tl57-probe` command.
+- Interrupt grading preserves observed starts across incomplete traffic and
+  requires complete, checked TX records for exact counts. The passive decoder
+  fixture builds its reply and CRC before copying the frame.
+- The ESS tuning harness checks the original setting, restore source and
+  terminal readback. It bounds returns to measured travel and requires
+  timing evidence for brake results. Tuning and alarm cleanup stop after
+  an unconfirmed fast stop and never repeat an uncertain setting restore.
+  The tuning harness no longer assumes the raw start-speed word is in rpm.
+  Physical tuning checks remain blocked.
+
 ## [1.2.0] - 2026-12-16
 
 **ESS velocity ramps and TL57 operations**

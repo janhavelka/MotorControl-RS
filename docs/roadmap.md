@@ -46,7 +46,7 @@ retain successful and failed experiments.
 
 | Area | Current implementation | Evidence boundary |
 | --- | --- | --- |
-| Portable core | Exact units/coordinates, typed targets and checked ESS and LC57BK FC03/06/10 codecs | No framework, transport, clock, heap or retry ownership |
+| Portable core | Exact units/coordinates, typed targets and checked ESS, LC57BK and TL57 FC03/06/10 codecs | No framework, transport, clock, heap or retry ownership |
 | Bounded operations | Typed reads/settings, actions, relative/absolute/wrapped position, finite velocity, homing 1-14/17-30/33-35, discovery and explicit communication/persistence sequences | Unsupported and unresolved operations fail explicitly; four native-family gaps remain; stored PT records run relative only |
 | Application reference | Cooperative owner, retained results, immutable deadlines, urgent stop, runner/capture, ordinary API/console and passive traffic observation | Software timing observations do not establish exact wire timing; no uncertain write replay |
 | Groups and terminal commissioning | Up to 15 independent member requests, checked staging, per-terminal I/O facts and shared finite-move rules | Three-drive unicast evidence with wired inputs and outputs (wired bench 05-09, 13, 19); camera observations bound spread on tested cases only |
@@ -103,10 +103,16 @@ The [LC57BK](prompts/lichuan_lc57bk_rs485/progress.md) and
 [TL57](prompts/lichuan_tl57_rs485/progress.md) records cover separate
 software profiles. The [shared prerequisite review](reports/2026-12-01_lichuan_shared_prerequisite.md)
 describes their common owner contracts. The [profile backlog](backlog.md#release-and-future-profiles)
-tracks physical qualification. The [TL57 JOG defect](backlog.md#tl57-jog-speed-limit)
-can be addressed without a fixture.
+tracks physical qualification. The [TL57 JOG correction](backlog.md#tl57-jog-speed-limit)
+checks admission in software. Hardware qualification remains open.
 
 ## Verification when work resumes
+
+The [integration review](reports/2026-12-27_audit_integration.md) covers
+the seven offline fixes and their regression tests. Run remote verification
+on the exact revision when CI is available. The [stage 08 checks](reports/2026-12-27_ess_08.md)
+bound tuning returns in software. Physical verification still requires
+drive 4 recovery and independent evidence for the start-speed relation.
 
 Implement one usable behavior through the ordinary public API, then exercise
 meaningful failure/interruption paths and source/package/build checks. Inspect

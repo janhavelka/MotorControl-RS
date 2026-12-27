@@ -1,13 +1,13 @@
 # MotorControl-RS findings and qualification backlog
 
-**26 December 2026 · Live work is suspended.** The stage 05 restore on
+**27 December 2026 · Live work is suspended.** The stage 05 restore on
 drive 4 failed. The [recovery gate](reports/2026-12-26_ess_05.md#recovery-gate)
 takes precedence over every pending bench assignment.
 
 | Where to start | What remains |
 | --- | --- |
 | [Drive 4 and the bench](#drive-4-and-the-bench) | Reconcile the original session before any trials. |
-| [Reproduced software defects](#reproduced-software-defects) | Fix and test transmit-only completion and TL57 JOG admission. Both can be tested offline. |
+| [Reproduced software defects](#reproduced-software-defects) | Seven corrections integrated. Remote CI and physical qualification remain open. |
 | [ESS motion](#native-ess-coverage) and [drive behavior](#exact-drive-behavior-and-motion-evidence) | Distinguish application refusals, observed failures and missing physical measurements. |
 | [Stored motion and tuning](#stored-motion-and-tuning) | Resolve PT and PV starts, velocity limits and disputed settings. |
 | [Transport and persistence](#transport-endurance-and-platform-qualification) | Trace unexplained replies, loss and timing. Verify restart effects field by field. |
@@ -57,6 +57,15 @@ remains deferred under the [bench guidance](hardware_bench.md#fixture-and-standi
 
 ## Reproduced software defects
 
+The [26 December corrections](reports/2026-12-26_audit_corrections.md)
+cover the two cases below, two input-start evidence defects, unknown
+velocity-limit requests, interrupt grading and the decoder fixture.
+The fixes were integrated after the stage 08 handoff at `3eefd02`.
+The [integration review](reports/2026-12-27_audit_integration.md)
+records the additional boundary cases. Remote verification remains
+disabled. The tables below preserve the original failures. No drive
+results changed.
+
 The 25 December audit reviewed [`f79b579`](https://github.com/janhavelka/MotorControl-RS/commit/f79b579c7967d02f98ca47bc4be1950df65383e1).
 Both cases reproduced on 26 December at
 [`fa68a24`](https://github.com/janhavelka/MotorControl-RS/commit/fa68a242d51957145eacb2a88465e3132de41970)
@@ -67,13 +76,10 @@ including the early poll controls and positive and negative JOG inputs.
 
 ### Transmit-only deadline and cancellation
 
-**Medium · Confirmed in the runner.** At `86863e8`, the `!closed` guards
-still skip both cutoffs on a late empty poll. This can suppress local
-recovery. The owner still flags execution as unknown, and the result
-does not establish drive acceptance or a missed physical stop.
-
-A delayed poll can return `SILENT` and leave recovery clear even when
-the request expired or was cancelled before the window closed.
+**Medium · Runner.** At `86863e8` and `41128bd`, the `!closed` guards
+skipped both cutoffs on a late empty poll. A delayed poll could return
+`SILENT` and suppress recovery even when the request expired or was
+cancelled before the window closed. No missed physical stop was shown.
 
 [`examples/common/RtuRunner.cpp:654-668`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.cpp#L654-L668) · [`examples/common/RtuRunner.h:109-117`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuRunner.h#L109-L117) · [`examples/common/RtuBusOwner.cpp:167-170`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/examples/common/RtuBusOwner.cpp#L167-L170) · [`docs/runner.md:185-202`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/docs/runner.md#L185-L202) · [`test/runner_test.cpp:1368-1384`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/runner_test.cpp#L1368-L1384)
 
@@ -91,25 +97,23 @@ a poll at the earlier cutoff with the first poll at window closure.
 The window ends at 202160 µs. A poll at 301000 µs also returned `SILENT`
 for deadlines of 202159, 202160, 202161 and 300000 µs. Only the first
 of those four deadlines clearly precedes closure. The later watermark
-sets `closed` and skips both earlier cutoffs in [the runner](../examples/common/RtuRunner.cpp).
+set `closed` and skipped both earlier cutoffs in [the runner](../examples/common/RtuRunner.cpp).
 The [owner](../examples/common/RtuBusOwner.cpp) maps `SILENT` to `SENT`
 and retains execution uncertainty for a transmitted request. The probe
 exercised the runner directly. `SENT` gives no drive acknowledgement.
 
-**Close when** the runner compares the actual window end with the
-absolute deadline and earliest accepted cancellation before interpreting
-a later watermark. Handle time overflow. Extend `testTransmitOnlyWindow`
-to cover both late-service cases, recovery and an on-time closure
-observed late.
+**Correction.** The earliest cutoff strictly before closure wins.
+Expiry wins a tie with cancellation. A qualified window ending at
+the cutoff still closes normally, even if observed late.
+`testTransmitOnlyWindow` covers the ordering, overflow and recovery.
+Noise followed by t3.5 silence cannot satisfy a transmit-only window
+or mask a stalled capture.
 
 ### TL57 JOG speed limit
 
-**Low · Confirmed admission error.** At `86863e8`, the TL57 profile still
-compares only the center estimate. The error concerns the uncertainty
-rule at the boundary. The encoded integer command is within range.
-
-JOG accepts an approximate speed whose uncertainty crosses either
-configured limit. The encoded speed stays within the limit.
+**Low · Admission.** At `86863e8` and `41128bd`, the TL57 profile
+accepted an approximate speed whose uncertainty crossed either
+configured limit. The encoded speed stayed within the limit.
 
 [`src/profiles/lichuan_tl57_rs485/Velocity.cpp:95-115`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/lichuan_tl57_rs485/Velocity.cpp#L95-L115) · [`src/Axis.cpp:701-729`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/Axis.cpp#L701-L729) · [`docs/axis_contract.md:254-261`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/docs/axis_contract.md#L254-L261) · [`src/profiles/ess_rs/Velocity.cpp:161-169`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/src/profiles/ess_rs/Velocity.cpp#L161-L169) · [`test/tl57_velocity_test.cpp:82-99`](https://github.com/janhavelka/MotorControl-RS/blob/f79b579c7967d02f98ca47bc4be1950df65383e1/test/tl57_velocity_test.cpp#L82-L99)
 
@@ -128,15 +132,14 @@ same denominator of 100000000000 for each numerator.
 | 1884955592153975 | 3000.0000000001578 | 3000.0000000002005 | refused |
 
 At the middle value, [the profile](../src/profiles/lichuan_tl57_rs485/Velocity.cpp)
-checks the center estimate without its 4.2632564145605992e-11 rpm error
-bound. It prepares +3000 or −3000 rpm. The [axis contract](axis_contract.md)
+checked the center estimate without its 4.2632564145605992e-11 rpm error
+bound. It prepared +3000 or −3000 rpm. The [axis contract](axis_contract.md)
 requires refusal when uncertainty crosses the limit. The prepared word
 itself remains within the limit. No overspeed was measured.
 
-**Close when** admission checks both signed bounds against the configured
-maximum, as ESS does. Test both signs and all three rows above. Refuse the
-middle and last requests before producing work. Keep exact-rational and
-rounded-word checks.
+**Correction.** Admission checks both signed bounds against the
+configured maximum. Only the first row passes for either sign.
+Exact rational and rounded-word checks still apply.
 
 ## Native ESS coverage
 
@@ -166,10 +169,11 @@ interrupt as `original_stopped`. The original can still finish after
 the last sample. In [wired 09](reports/2026-11-19_wired_bench_09_input_and_serial_starts.md)
 one arrival flag covered the final endpoint. The faster
 [state read](reports/2026-12-07_state_one_read.md) narrows the race.
-[Stage 02](reports/2026-12-20_ess_02.md) still has two I3K no-change
-failures, uncertain I3/I3N start counts and incomplete traffic. Preserve
-the [earlier refusals](reports/2026-11-29_standalone_03_n05_evidence.md)
-on their own image. Require staging isolation while moving, a fresh end
+[Stage 02](reports/2026-12-20_ess_02.md) recorded one start in each of
+34 incomplete transmitted interrupt windows. Exact counts remain unknown.
+I3K trials 4 and 6 returned `already_terminal` with complete zero-start
+windows, then drifted by one count. The [earlier refusals](reports/2026-11-29_standalone_03_n05_evidence.md)
+were `original_stopped` on image L. Require staging isolation while moving, a fresh end
 witness and independent attribution of replacement completion. Where
 a pause is acceptable, stop, confirm standstill and issue a new move.
 
@@ -210,7 +214,8 @@ gaps, angle resolution and missing command position limit timing and
 small-offset conclusions. Calibration, linear travel, origins, torque
 and a loaded mechanism require separate evidence.
 
-### Diagnosing a drive that remains `RUNNING` after stop
+<a id="diagnosing-a-drive-that-remains-running-after-stop"></a>
+### Position completion, volatile settings and stop failures
 
 | Case | What happened | What could resolve it |
 | --- | --- | --- |
@@ -256,8 +261,9 @@ from later standstill and the outstanding staged B08 case.
 moves and four completed away moves on 4. Eight held-input starts
 were refused locally. S4 mode 0 observed both overtravel flags in
 separate trials. The six-count shift after enable needs synchronized
-position evidence. Previous [mode 1 tests](reports/2026-11-19_wired_bench_11_limits.md)
-belong to other images. L9 is plan-only until per-member restoration
+position evidence. L4 used `0x0017 = 1` on the stage 05 image. Earlier
+[S4 mode 1 runs](reports/2026-11-19_wired_bench_11_limits.md) used
+other images. L9 is plan-only until per-member restoration
 is proven.
 
 - [L5b and S5](ess_input_start.md#starting-away-from-a-limit) have no
@@ -266,8 +272,9 @@ is proven.
   the existing protections.
 - [Y0 measurements](reports/2026-11-19_wired_bench_06_outputs.md)
   showed function 10 following `0x004F` bit 1 and 11 following reserved
-  bit 2. Keep crossmapped and reserved-bit actuation refused. Y1, loads,
-  polarity, precedence and physical latency require their own tests.
+  bit 2. Keep crossmapped and reserved-bit actuation refused. O2, O3 and
+  O5 checked selected Y0 polarity combinations. Y1, other loads and
+  polarity combinations, precedence and physical latency remain open.
   Distinguish wiring, assignment, logical state and switching. The
   [named refusals](reports/2026-12-14_d21_named_refusals_bench.md)
   supersede the old W05 console issue.
@@ -304,8 +311,8 @@ is proven.
   acceleration path. [Wired 14](reports/2026-11-19_wired_bench_14_velocity_jog_pv.md)
   passing cells need separate review before promotion. Do not infer
   smooth in-motion updates or an execution limit from ±3000 rpm PV
-  storage. Preserve the negative PV4 and dead-man PV3n results on
-  their [tested images](reports/2026-12-10_wired_bench_21_signed_records.md).
+  storage. Reverse-speed PV4 and dead-man PV3n passed on their
+  [respective images](reports/2026-12-10_wired_bench_21_signed_records.md).
 - **PV6.** [The initial group run](reports/2026-12-15_existing_bench_leftovers.md#pv6-after-a-positive-limit-stop)
   missed starts on 1 and 2. Drive 1 missed both first attempts after a
   positive-limit stop (L1), once with an intervening serial stop.
@@ -325,8 +332,8 @@ is proven.
 - **[Stage 08](reports/2026-12-27_ess_08.md) blocked.** Keep the 05
   restoration hold. Reconcile drive 2 T9 feedback (+2001 then one
   count short), gain and pulse trial offsets and Y0 edge warnings before
-  endpoint or timing credit. Bound the observed-position return and
-  verify same-drive cleanup on abort. Qualify `0x0020` scaling and
+  endpoint or timing credit. Verify the software return bounds and
+  same-drive cleanup on abort on the fixture. Qualify `0x0020` scaling and
   activation independently. Persistence belongs to 09.
 
 - **T14.** The [experimental read](reports/2026-12-04_ess_core_gaps.md)
@@ -336,8 +343,8 @@ is proven.
   200/50 during [wired 15](reports/2026-11-19_wired_bench_15_control_tuning.md).
   Its original 0/0 and algorithm 3 remain raw observations.
 - **T10–T12.** [T12](reports/2026-12-05_owner_session_2.md) made
-  drive 4 hunt at encoder setting 2000. Encoder changes remain refused
-  except exact restoration. Algorithm changes, the effective-current
+  drive 4 hunt at encoder setting 2000. The reference application refuses
+  encoder changes except exact restoration. Algorithm changes, the effective-current
   ceiling and percentage base, torque, bandwidth, lock, gain, filter and
   collision effects still need evidence. Peak current gives no conversion.
 - <a id="filter-review"></a>**Wired 15 F9.** The owner decision on
@@ -411,7 +418,8 @@ traffic, exhaustion, duplicate physical responders and D2/D3 against
 - **Activation.** [Owner session 2](reports/2026-12-05_owner_session_2.md)
   observed a position feedback word swap at order 1 after restart.
   [Target interpretation](ess_pair_writes.md) remains unverified.
-  Every typed pair write at order 1 is refused. Stored X3 stopped
+  Order-dependent typed pair writes refuse order 1. Methods 33 and 35
+  can stage a zero home offset with auxiliary 7 in either order. Stored X3 stopped
   a move in P4a. P4b/P4c were host refusals. Held-input behavior at
   power-up, `0x0018` persistence, absolute PT after restart, unsaved
   format and unsaved custom-address activation remain unknown.
@@ -469,7 +477,7 @@ Neither method establishes shaft-to-shaft timing.
 ## Coverage by release image
 
 The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,700 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) at stage 05. The software
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 08. The software
 classifications are 1,480 implemented, 70 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the
@@ -516,7 +524,8 @@ changed. Check a distributed ZIP against its own manifest.
 Use the [1.2.0 scope](releases/1.2.0.md) and [verification policy](verification.md).
 Release checks belong to the exact commit and tag. Neither Lichuan
 profile has hardware qualification. Operation counts describe software
-coverage and leave the [TL57 defect](#tl57-jog-speed-limit) open.
+coverage. The [TL57 admission correction](#tl57-jog-speed-limit) has
+host coverage only.
 
 - **LC57BK-R / RC.** [12B software review](reports/2026-12-14_lc57bk_12b_software_closeout.md)
   counted 39 implemented, 20 partial and 17 unimplemented entries.

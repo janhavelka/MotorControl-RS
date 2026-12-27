@@ -13,8 +13,9 @@ pins and memory placement remain application configuration. The [IDF guide](esp_
 and [verification guide](verification.md) cover the reproducible consumers.
 
 [1.2.0 scope](releases/1.2.0.md) distinguishes software support, measured finite
-motion and unqualified physical cases. The latest [position policy study](reports/2026-10-07_position_limits.md)
-adds tested Arduino operating defaults without claiming universal drive reliability.
+motion and unqualified physical cases. The [position study](reports/2026-10-07_position_limits.md)
+and [stop tests](reports/2026-11-04_stop_normal_rate_ceiling.md) explain
+the current example limit of 50,000 command increments per second.
 
 This is the accepted design baseline for a general, framework-independent
 serial motion library. ESS23-RS is its first implementation target. A common
@@ -420,7 +421,7 @@ The application owns bounded scanning and endpoint restoration.
 
 The [serial comparison](reference/08_serial_protocol_review.md) demonstrates
 why limits, read effects, representation and exception meaning stay in each
-profile. ESS and LC57BK use the private `src/rtu/Frame.h` to check address,
+profile. ESS, LC57BK and TL57 use the private `src/rtu/Frame.h` to check address,
 function, length, FC03 byte count, CRC and write echoes. Each codec validates
 its own register windows and maps the neutral envelope result to its diagnostics.
 LC57BK checks the original FC10 words before accepting a reply.

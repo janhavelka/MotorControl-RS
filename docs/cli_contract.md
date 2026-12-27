@@ -84,7 +84,9 @@ tl57 velocity SIGNED_RPM ACCEL_MS DECEL_MS DURATION_MS MAX_RPM MIN_RAMP_MS trigg
 
 `jog` uses the native command. `velocity` uses the common finite request with
 verified native ramps and a profile-normal stop. The application API also accepts
-checked common velocity units. Neither route supports continuous operation, live
+checked common velocity units. The full conversion interval and the
+rounded speed must fit within ±`MAX_RPM`. A radian request that straddles
+a limit fails before staging. Neither route supports continuous operation, live
 speed changes, reversal while moving, blending, pause/resume, a device queue,
 a drive watchdog or generic acceleration mapping. Run a separate finite command
 after a new stationary read to change direction. `tl57 release` is a distinct action.
@@ -1457,7 +1459,7 @@ edge is armed. The input observer's HOMED flag records a stationary sample
 and cannot publish a reference. See [H10](reports/2026-12-21_ess_04.md#h10-and-ownership).
 
 Each call answers one synchronous reply: `command` `arm-position`,
-`arm-trigger`, `arm-inspect`, `arm-home`, `arm-segment`, `arm-velocity` or
+`arm-trigger`, `arm-inspect`, `arm-home`, `arm-segment`, `arm-velocity`, `arm-pv` or
 `disarm`; `result` `accepted` (arm, trigger), `done` (inspect, disarm) or the
 refusal; `reason` names a refusal (for example `function_not_7`,
 `position_mode_mismatch`, `triggers_inhibited_required`, `output_active`,
@@ -1485,7 +1487,10 @@ trials give no guaranteed threshold. PT selector levels must be stable
 50 ms extra hold. `capacity.aux1_overwrites` counts `aux1` edges recorded since
 arming that the 32-edge ring no longer retains, not the ring's own wrap-around
 count. A member result reaches completion only at a reported standstill
-(RUNNING clear and speed word 0).
+(RUNNING clear and speed word 0). At an absolute target already held,
+a speed indication alone cannot prove a start. A clean negative result
+requires samples through the post-release window. The elapsed time on
+the host cannot fill a gap in observations.
 
 ### PT records (wired bench 13)
 
@@ -1578,6 +1583,10 @@ velocity jog inspect
 arm velocity xN [poll-ms 20..500] [window-ms 100..30000]
 arm pv xN RECORD pin3|pv2-deadman|pv-pt-mix [group] [poll-ms ..] [window-ms ..]
 ```
+
+The C++ `velocityLimits` route accepts null for inspection or one of
+the four named commands. An unknown kind returns `invalid_request`
+without sending traffic or consuming a valid qualification.
 
 `velocity limits` answers `velocity-limits` with `result` `done` or the
 refusal, `request` (`show`, `qualify`, `raise`, `reset`), `reason`,

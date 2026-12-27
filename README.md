@@ -10,9 +10,11 @@ The repository also contains a shared Arduino/native ESP-IDF ESP32-S3 console,
 bus owner and finite Python bench tests. These are application examples, not
 dependencies of the installed library.
 
-The [findings and qualification backlog](docs/backlog.md) records current
-defects, the bench hold and remaining evidence. The [ESS driver plan](docs/prompts/ess_driver/README.md)
-sets the order of work. Firmware authors can already
+**The three-drive bench is on hold.** The drive 4 restore failed during
+S4. Follow the [recovery gate](docs/reports/2026-12-26_ess_05.md#recovery-gate)
+before any further trials. The [backlog](docs/backlog.md) tracks open
+findings and the [ESS plan](docs/prompts/ess_driver/README.md#status)
+records each stage's status. Firmware authors can
 [connect an adapter](docs/architecture.md#firmware-adapter). Machine workflows,
 coordination and recovery policy stay in the consumer.
 
@@ -24,6 +26,11 @@ See [all documentation](docs/README.md), [changelog](CHANGELOG.md) and
 fixes, and TL57 commissioning, homing, I/O and stored paths in software.
 The [1.1.0](docs/releases/1.1.0.md) and [1.0.0](docs/releases/1.0.0.md)
 scope pages retain their original evidence.
+
+The [unreleased changes](CHANGELOG.md#unreleased) tighten transmit-only
+deadlines, input-start evidence, velocity admission and bench checks.
+See the [integration review](docs/reports/2026-12-27_audit_integration.md)
+and [tuning evidence](docs/reports/2026-12-27_ess_08.md).
 
 ## Supported scope
 
@@ -203,7 +210,8 @@ explicit `velocity limits` call admits more ([velocity](docs/ess_velocity.md)).
 `position limits set` installs named RAM-only host limits for the selected axis
 ([position](docs/ess_position.md#named-position-limits-in-the-standalone-application-wired-bench-16)).
 
-Observation age expiry defaults to off (`maxAgeUs`/`maximumAgeUs=0`). Missing
+ESS observation age expiry defaults to off (`maxAgeUs`/`maximumAgeUs=0`).
+TL57 requires a nonzero age budget for stationary evidence. Missing
 evidence, generation changes, transaction deadlines and new-event completion
 checks still apply. Applications needing time-based expiry must configure it.
 No communication-loss stop or industrial certification is claimed. A serial

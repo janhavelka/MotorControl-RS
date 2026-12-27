@@ -1,5 +1,9 @@
 # ESP32-S3 standalone motor bench
 
+The [drive 4 recovery gate](reports/2026-12-26_ess_05.md#recovery-gate)
+suspends live commands, resets and flashing on the three-drive fixture.
+Offline builds remain available.
+
 This Arduino example uses the same application, owner, console and typed motor
 operations as the [native ESP-IDF example](esp_idf_probe.md). Start with
 [getting started](getting_started.md) or the [console guide](console.md).
@@ -323,12 +327,12 @@ Current application timing choices are:
 | Minimum first-reply gap | ESS: 304 microseconds at 115200 in every reviewed format and 912 at 38400 8N1 (35 bit periods, rounded upward; D17, D20); other tuples use t3.5 |
 | DE setup / hold | 20 / 20 microseconds; bench policy pending electrical measurement |
 | Bus admission deadline | 100 milliseconds |
-| TX deadline | 20 milliseconds |
+| TX deadline | Larger of 20 ms and 32 maximum character times plus 10,040 µs for the [host tuple](host_serial.md) |
 | Capture-lag deadline | 10 milliseconds |
 | Probe response deadline | 200 milliseconds, including final frame gap |
 | Absolute admitted probe deadline | 500 milliseconds, including queue/setup/TX/final closure |
 | Explicit recovery guard / deadline | 500 milliseconds after physical TX/DE settlement and recovery admission / 2 seconds from admission |
-| Observation age expiry | Disabled by default (`0`); optional `ApplicationOptions::observationMaxAgeMs` |
+| ESS observation age expiry | Disabled by default (`0`). Set `ApplicationOptions::observationMaxAgeMs` to enable it. |
 
 These deadlines are host policy, not measured or vendor-guaranteed upper bounds.
 Age expiry can be enabled before startup using the existing application entry
@@ -340,11 +344,12 @@ options.observationMaxAgeMs = 5000;
 MotorControlRSExample::beginApplication(pins, receiverDisabledDuringTransmit, options);
 ```
 
-Omitting options keeps expiry disabled. `config`/`status` expose this choice as
+For ESS, omitting options keeps expiry disabled. `config`/`status` expose this choice as
 `stale_after_ms`; observed ages are still reported. A manual pause alone no
 longer expires a checked motion profile or state/identity observation. Missing
 evidence, changed generations, recovery and known contradictions still require
-renewed evidence. Core `maxAgeUs`/`maximumAgeUs=0` has the same meaning. This does
+renewed evidence. ESS `maxAgeUs`/`maximumAgeUs=0` has the same meaning.
+TL57 requires a nonzero budget for stationary evidence. This does
 not prove uninterrupted power or an unchanged physical state, and does not
 disable transaction deadlines or required new completion reports. The ordinary
 CLI keeps observation-aware preparation; the lower-level

@@ -8,24 +8,19 @@ A documented refusal is a valid result for a disputed operation.
 
 ## AgentCore handoff
 
-1. Finish the scheduled review and acceptance of [04](04_homing.md).
-   Verify the checks, CI results or recorded deferral on the exact revision,
-   the dated report and its Complete or Blocked [status](#status).
-   Confirm the final commit is on the upstream branch. Keep a Blocked
-   outcome and its resume condition visible. It earns no completion credit.
-2. Stop the scheduled runner before 05. Confirm no worker, pending push,
-   interrupted turn or unresolved live session remains. Check the last
-   handoff and any `live-open.md` beside it. Preserve all bench evidence
-   and carry forward unknowns, access denials and restoration limits.
-3. Only after these checks may the lead set `"archived": true` on 04
-   in [SEQUENCE.json](SEQUENCE.json). AgentCore still sees its interrupted
-   review in Git. This flag skips that review while retaining the assignment,
-   report and stage 12 prerequisite. Remove the flag before reopening 04.
-4. On clean, synchronized `main`, choose **AgentCore: Run Prompts** and
-   `docs/prompts/ess_driver` with pushes enabled. At handoff, 01–03 have
-   completed reviews and the eight remaining prompts start with
-   [05](05_terminals.md). If the selection differs, reconcile Git history
-   and the reports before starting. On later runs follow the
+1. Reconcile the [status table](#status), Git checkpoints and dated reports.
+   The scheduled review of [04](04_homing.md) ended
+   [blocked](../../reports/2026-12-26_ess_04.md). Its archive flag in
+   [SEQUENCE.json](SEQUENCE.json) skips the interrupted review and keeps
+   the stage 12 prerequisite. Remove the flag before reopening 04.
+2. Keep the old scheduled runner stopped. Confirm exclusive ownership of
+   clean, synchronized `main` and account for any unfinished work or push.
+   Inspect the last handoff and any open live record. The
+   [stage 05 recovery gate](../../reports/2026-12-26_ess_05.md#recovery-gate)
+   suspends all fixture access, including baseline scans.
+3. For an authorized run select `docs/prompts/ess_driver` with pushes
+   enabled. Select only independent offline work while the hold applies.
+   Keep blocked rows and their exclusions visible. See the
    [work and review instructions](COMMON.md#agentcore-work-and-review).
 
 ## Assignments

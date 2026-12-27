@@ -21,12 +21,17 @@ records native codec tests separately from typed operations and hardware
 evidence; no LC57BK hardware has been tested
 ([12B software closeout](reports/2026-12-14_lc57bk_12b_software_closeout.md)).
 
-The [release scope](releases/1.2.0.md) identifies the bench-tested subset and
+The TL57 profile covers TLO57R and TLC57R. Its probe reads the raw version
+word and identifies a responder only. The [software closeout](reports/2026-12-14_tl57_12_software_closeout.md)
+lists supported reads, actions, motion, I/O, settings and stored paths.
+No TL57 hardware has been tested.
+
+The [release scope](releases/1.2.0.md) identifies the bench-tested ESS subset and
 unperformed qualification. Model/firmware mappings, physical feedback units,
 electrical timing and independent shaft measurements remain unresolved. Current
 settings are not torque/current motion; stored segment configuration supplies
 no serial trigger. Homing methods 1–14, 17–30 and 33–35 require their exact documented prerequisites.
-Limit/origin methods require checked input bindings;1–14 also require internal Z.
+Limit/origin methods require checked input bindings. Methods 1–14 also require internal Z.
 Software support does not qualify physical switch or index behavior.
 
 The [architecture](architecture.md) defines ownership and the three layers.

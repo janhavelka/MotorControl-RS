@@ -11,6 +11,7 @@ index the other retained trials.
 
 | Record | Disposition |
 | --- | --- |
+| [Standalone audit corrections](prompts/audit_corrections.md) | [Seven corrections](../reports/2026-12-26_audit_corrections.md) integrated in the [27 December review](../reports/2026-12-27_audit_integration.md). Keep this assignment outside the ESS sequence. |
 | [Wired bench 01–21](prompts/ess_wired_bench/README.md), [standalone](prompts/standalone/README.md), [unattended queue](prompts/unattended_queue.md) | Superseded by [ESS driver completion](../prompts/ess_driver/README.md). Preserve original numbering, decisions and case procedures. |
 | [Completed ESS multi-drive stages](prompts/ess_multi_drive/README.md) | 01, 02, 04, 08 and 09 complete; 05 and 06 superseded by the wired bench set. Broadcast [03 and 07](prompts/ess_multi_drive/broadcast_status.md) remain disabled or deferred. |
 | Standalone 03, 04, 05 and 14 | Complete: [03 position replacement evidence](prompts/standalone/03_position_interrupt.md), [04 paired values](prompts/standalone/04_paired_values.md), [05 homing](prompts/standalone/05_homing.md), [14 bench regression](prompts/standalone/14_bench_regression.md). Their open items are backlog rows. |

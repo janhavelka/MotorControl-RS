@@ -1,7 +1,6 @@
 # MotorControl-RS source map
 
-Reviewed against the implementation on 12 October 2026. This page locates the
-current layers; [architecture](architecture.md) defines their contracts and
+This page locates the current layers. [Architecture](architecture.md) defines their contracts and
 [API/CLI coverage](ess_api_cli_coverage.md) records remaining gaps. The core
 contains no framework I/O, heap allocation, clocks, scheduler or hidden retry.
 The standalone firmware supplies those application responsibilities.
@@ -32,7 +31,11 @@ baselines and verification; this map describes current code.
 | [Communication.h](../include/MotorControlRS/profiles/ess_rs/Communication.h), [Persistence.h](../include/MotorControlRS/profiles/ess_rs/Persistence.h) | Explicit communication/save/restore operations with retained uncertainty |
 | [Version.h](../include/MotorControlRS/Version.h) | Generated version constants from `library.json` |
 
-Profile implementations live in [ESS](../src/profiles/ess_rs) and [LC57BK](../src/profiles/lichuan_lc57bk_rs485).
+Profile implementations live in [ESS](../src/profiles/ess_rs),
+[LC57BK](../src/profiles/lichuan_lc57bk_rs485) and [TL57](../src/profiles/lichuan_tl57_rs485).
+The [ESS input-start observer](../include/MotorControlRS/profiles/ess_rs/InputStart.h)
+consumes samples and source events. The [application](../examples/probe_cli/InputStartApp.h)
+owns the interlocks, trigger and scheduled reads.
 
 LC57BK [typed reads](../include/MotorControlRS/profiles/lichuan_lc57bk_rs485/Reads.h)
 retain checked step frames and fixture-bound declarations. The shared firmware
