@@ -456,21 +456,22 @@ class Soak:
         time.sleep(self.relays.admit(PT_RELAY, time.monotonic()))
         before = self.relays.total(PT_RELAY)
         began = time.monotonic()
-        detail = {"address": address, "record": PT_RECORD}
+        detail = self.live.detail["pt_case"] = {"address": address, "record": PT_RECORD, "trial": {}}
+        p.pt_plan, p.pt_entries = self.pt_plans[address], pt_entries(address)
+        # Keep the first profile sources. Stream the per-case evidence to cases.jsonl.
+        for key in ("pt_stops", "pt_returns", "pt_standstill"):
+            p.snapshots.pop(key, None)
         try:
-            pt.setup_table(p, address, 0)
-            detail["trial"] = pt.run_regression(p, address, PT_RECORD)
+            with pt.case_scope(p, "G1", detail, [address]):
+                pt.setup_table(p, address, 0)
+                pt.run_regression(p, address, PT_RECORD, detail["trial"])
         finally:
-            try:
-                pt.outputs_off(p)
-                pt.restore_layout(p, address)  # The trigger function first.
-            finally:
-                detail["restored"] = [{k: r.get(k) for k in ("key", "index", "restored", "uncertain", "reason")}
-                                      for r in self.restore_member(p, address, self.pt_plans[address])]
+            detail["snapshots"] = dict(p.snapshots)
+            if p.console.synchronized:
                 self.relays.observe(p.call("bench", host_args=()).get("outputs"))
                 self.relays.last_on[PT_RELAY] = time.monotonic()  # Upper bound of the last ON.
-        detail["relay_operations"] = self.relays.total(PT_RELAY) - before
-        return detail, (pt_problems(name, detail.get("trial")) + restored_problems(name, detail["restored"]) +
+            detail["relay_operations"] = self.relays.total(PT_RELAY) - before
+        return detail, (pt_problems(name, detail["trial"]) +
                         relay_problems(name, detail["relay_operations"], time.monotonic() - began))
 
     # Bookkeeping.
@@ -562,6 +563,7 @@ class Soak:
                 self.ended = "relay budget"
                 break
             detail, problems, error = None, [], None
+            self.live.detail.pop("pt_case", None)
             self.live.detail.pop("last_trial", None)
             self.live.detail.pop("profiles", None)
             self.live.detail.pop("group_declarations", None)
@@ -576,7 +578,9 @@ class Soak:
             if error or problems:
                 # The group runner may already have sent the independent stops.
                 trial = self.live.detail.get("last_trial") if family == "group" else None
-                if not trial or not trial.get("prepared_stops_attempted"):
+                if self.live.detail.get("pt_case"):
+                    detail = self.live.detail["pt_case"]
+                elif not trial or not trial.get("prepared_stops_attempted"):
                     multi.prepared_stops(self.live)
                 if detail is None and trial:
                     detail = {"trials": [trial]}
@@ -600,6 +604,8 @@ class Soak:
         entry = {"when": time.strftime("%H:%M:%S"), "case": name, "seconds": round(time.monotonic() - began, 1),
                  "problems": problems, "error": error, "verdicts": (detail or {}).get("verdicts"),
                  "evidence_bytes": getattr(budget, "bytes", None), "evidence_records": getattr(budget, "records", None)}
+        if self.live.detail.get("pt_case"):
+            entry["pt_case"] = self.live.detail["pt_case"]
         if self.live.detail.get("profiles"):
             entry["profiles"] = self.live.detail["profiles"]
         if self.live.detail.get("group_declarations"):
@@ -636,18 +642,12 @@ def write_list():
 
 
 def pt_entries(address):
-    """Fields one PT case changes: the layout, records 1-16 target and speed, the position mode."""
-    out = [{"drive": address, "key": "io." + t, "index": None, "candidate": pt.LAYOUT[t]} for t in records.TERMINALS]
-    for n in range(1, 17):
-        out.append({"drive": address, "key": "records.position.target", "index": n, "candidate": None})
-        out.append({"drive": address, "key": "records.position.speed", "index": n, "candidate": None})
-    return out + [{"drive": address, "key": "drive.position-mode", "index": None, "candidate": 0}]
+    """Use the same G1 candidates and inverse as a stand-alone PT case."""
+    return pt.table_entries("G1", address)
 
 
 def pt_plan(baseline, address, image_level):
-    """The in-case restoration of records and mode on ``address`` (the layout goes back through restore_layout)."""
-    return records.restoration_plan(baseline, [e for e in pt_entries(address) if not e["key"].startswith("io.")],
-                                    image_level, pt.pt_facts())
+    return records.restoration_plan(baseline, pt_entries(address), image_level, pt.pt_facts())
 
 
 def final_plan(plan):
@@ -659,8 +659,22 @@ def finish_soak(live, between_cases):
     """Keep the current selection on an interrupted case or incomplete restoration."""
     run, console = live.run, live.console
     run.hold_selection = True
-    if console.synchronized:
-        if not between_cases or live.detail.get("cleanup_started"):
+    detail = live.detail.get("pt_case")
+    if detail and (not between_cases or not console.synchronized):
+        run.folder.write_json("pt_interrupted.json", detail)
+    elif console.synchronized:
+        if detail:
+            if not detail["cleanup"][-1]["restored"]:
+                raise probe.BenchError("unverified PT cleanup")
+            # PT already stopped the fixture. The remaining session check is read-only.
+            plan = final_plan(run.scenario["restoration_plan"])
+            rows = records.restore(console, dict(plan, steps=[dict(s, verify_only=True) for s in plan["steps"]]),
+                                   timeout_s=live.timeout)
+            for row in rows:
+                run.field(row, baseline=row["baseline"], ending=row["ending"], restored=row["restored"],
+                          uncertain=row["uncertain"], reason=row["reason"])
+            run.hold_selection = any(not row["restored"] or row["uncertain"] for row in rows)
+        elif not between_cases or live.detail.get("cleanup_started"):
             multi.prepared_stops(live)
         else:
             live.checked("group-clear")
@@ -703,9 +717,9 @@ def scenario_record(args, image, baseline):
                           "per case: bench_input_starts.run_case (enter state, arm position/trigger/inspect, disarm), "
                           "bench_multi.submit (pin profiles, group plans, group stop, restore each profile), "
                           "bench_velocity.velocity_run (velocity cell, "
-                          "velocity restore on the same drive), bench_pt.setup_table + run_regression (records 1-8, "
-                          "sentinels 9-16, layout, PIN0 on relay2, arm segment, arm trigger, restore_layout and "
-                          "records/mode plan on the same drive), then group clear, enter state BASE, io diff, read state 1 2 4",
+                          "velocity restore on the same drive), bench_pt.case_scope with setup_table + run_regression (records 1-8, "
+                          "sentinels 9-16, layout, PIN0 on relay2, arm segment, arm trigger, verify return and profile, "
+                          "layout, records and mode on the same drive), then group clear, enter state BASE, io diff, read state 1 2 4",
                           "restore: stop fast 1, 2, 4; restoration plan (profile stage, I/O words, PT records and position mode)"],
                 cases=[{"id": cid, "required": True, "assertion": "wired segment: requested count or time, zero anomalies, restoration clean",
                         "required_levels": ["drive-reported", "controller-timestamped"]}],
@@ -737,7 +751,7 @@ def session(folder, live, work, evidence_mib):
         try:
             record["workload_verified"] = work(console) == 0
         except BaseException:
-            if console.synchronized and live.detail.get("motion"):
+            if console.synchronized and live.detail.get("motion") and not live.detail.get("pt_case"):
                 multi.prepared_stops(live)
             raise
 

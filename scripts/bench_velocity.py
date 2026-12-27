@@ -442,35 +442,35 @@ def deadman_lapse_at(at_s):
     return hook
 
 
-def set_layout(live, layout):
+def set_layout(live, layout, *, write=write_field):
     """Write the layout's functions and X3 polarity, read back. A dead-man X3
     (5, polarity 1) is reached as: polarity 1 with X3 = 0, mosfet2 on, then 5."""
     want = LAYOUTS[layout]
     deadman = want.get("x3", (None,))[0] == "deadman"
     words = io_words(live)
     if want.get("x3", (None,))[0] == "inverted" and not (words[0] >> 3) & 1:
-        write_field(live, "io.input-polarity", words[0] | 8)  # X3 = 0: a no-function inversion needs no mapping.
+        write(live, "io.input-polarity", words[0] | 8)  # X3 = 0: a no-function inversion needs no mapping.
         live.inverted = True
     if deadman:
         live.checked("read-identity", address=live.address)  # The recorded AFTER_INVERSION mapping needs it.
         if words[4] != 0 and words[4] != 5:
-            write_field(live, "io.x3", 0)
+            write(live, "io.x3", 0)
         if not (words[0] >> 3) & 1:
-            write_field(live, "io.input-polarity", words[0] | 8, mappings={"x3": "recorded"})
+            write(live, "io.input-polarity", words[0] | 8, mappings={"x3": "recorded"})
         live.inverted = True
         deadman_on(live)
         if io_words(live)[4] != 5:
-            write_field(live, "io.x3", 5, mappings={"x3": "recorded"})
+            write(live, "io.x3", 5, mappings={"x3": "recorded"})
     for terminal in ("x1", "x2", "x3", "x0"):
         spec = want.get(terminal)
         if spec is None or spec[0] in ("deadman", "inverted"):
             continue
         if io_words(live)[1 + records.TERMINALS.index(terminal)] != spec[1]:
-            write_field(live, "io." + terminal, spec[1])
+            write(live, "io." + terminal, spec[1])
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
 
 
-def restore_layout(live):
+def restore_layout(live, *, write=write_field):
     """Functions back to the baseline words, the trigger first; X3 polarity last
     (X3 = 0 then), with mosfet2 on while X3 still holds 5 with polarity 1."""
     require_settled(live)
@@ -479,16 +479,16 @@ def restore_layout(live):
     polarity = records.baseline_field(live.baseline, live.address, "io.input-polarity")["value"]
     for terminal in ("x0", "x1", "x2"):
         if io_words(live)[1 + records.TERMINALS.index(terminal)] != base[terminal]:
-            write_field(live, "io." + terminal, base[terminal])
+            write(live, "io." + terminal, base[terminal])
     words = io_words(live)
     if words[4] != base["x3"]:
         inverted = (words[0] >> 3) & 1
         if inverted:
             live.checked("read-identity", address=live.address)
             deadman_on(live)
-        write_field(live, "io.x3", base["x3"], mappings={"x3": "recorded"} if inverted else None)
+        write(live, "io.x3", base["x3"], mappings={"x3": "recorded"} if inverted else None)
     if io_words(live)[0] != polarity:
-        write_field(live, "io.input-polarity", polarity)
+        write(live, "io.input-polarity", polarity)
     live.inverted = bool((io_words(live)[0] >> 3) & 1)
     live.call("bench", host_args=("off",))
     live.deadman_on_us = None

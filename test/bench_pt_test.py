@@ -12,6 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_pt as pt  # noqa: E402
 import bench_records as records  # noqa: E402
 import bench_scenarios as scenarios  # noqa: E402
+from pt_cleanup import CleanupTest  # noqa: E402,F401
+from pt_grades import TrialGateTests  # noqa: E402,F401
+from pt_returns import ReturnTest  # noqa: E402,F401
+from pt_stops import PtStopsTest  # noqa: E402,F401
 
 
 def targets(first=400, step=400, sentinel=100):
@@ -38,6 +42,34 @@ class EvidenceTest(unittest.TestCase):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 scenarios.arguments(argv + ["--plan-only", "--cases", *cases])
         scenarios.arguments(argv + ["--plan-only", "--cases", "P11", "P2r", "P3s"])
+
+    def test_selected_pt_relation_applies_only_to_the_planned_return(self):
+        argv = ["--scenario", "pt-segments", "--image-level", "21", "--address", "1",
+                "--firmware", __file__, "--evidence-mib", "64", "--evidence-records", "200000",
+                "--plan-only", "--position-relation", "independent.json"]
+        for cid in ("P9", "P10", "P9s", "P2r", "P12"):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                scenarios.arguments(argv + ["--cases", cid])
+        baseline = records.load_baseline()
+        reads = baseline["drives"]["1"]["reads"]
+        proof = dict(address=1, config=reads["config"]["raw"], input_functions=[12, 14, 15, 16],
+                     raw_word=reads["motion-profile"]["raw"][0], minimum_rpm=47, evidence="synthetic")
+        for cid, change, allowed in (("P1", {}, True), ("P1", {"minimum_rpm": 301}, False),
+                                     ("P1", {"address": 4}, False), ("W0b", {}, False),
+                                     ("B1", {"input_functions": [1, 2, 3, 0]}, True)):
+            with self.subTest(case=cid, change=change), patch.object(records, "_load_json", return_value=dict(proof, **change)):
+                args = scenarios.arguments(argv + ["--cases", cid])
+                plan = scenarios.folder_plan(args, baseline)
+                self.assertEqual(plan["restoration_plan"]["admissible"], allowed)
+                if not allowed:
+                    self.assertEqual(plan["restoration_plan"]["refused"][0]["key"], "position_relation")
+
+    def test_historical_and_unqualified_images_refuse_before_live_work(self):
+        for cid, image in (("W0a", "12"), ("W0b", "13"), ("W0c", "20")):
+            with self.subTest(case=cid), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                scenarios.arguments(["--scenario", "pt-segments", "--image-level", image, "--address", "1",
+                                     "--firmware", __file__, "--run-dir", "build/bench/2026-12-27_wb13_pt",
+                                     "--cases", cid])
 
     def verdict(self, case, trials, source=None):
         run = Mock()
@@ -78,6 +110,8 @@ class EvidenceTest(unittest.TestCase):
                           expected_displacement=v, expected_endpoint=v, selector_terminals=[1, 2, 3])
                      for a, v in changes.items()]
             results = {a: dict(state="succeeded", position_change=v, outcome="attributed", completion="finite_stopped",
+                               execution="observed", start="observed", missing=[],
+                               source_commanded=True, source_active=False,
                                known=True, effect="displacement", change_observed=True, stop_requested=False,
                                position_known=True, expected_known=True, expected_change=v, completed_change=v, completed_us=500000,
                                arrived=True, arrived_us=490000, settled=False, settled_us=0, further="none_seen",
@@ -193,7 +227,7 @@ class EvidenceTest(unittest.TestCase):
                     patch.object(pt, "table_trial_problem", return_value=None if error else "unsafe endpoint"), \
                     self.assertRaisesRegex(pt.probe.BenchError, error or "unsafe endpoint"):
                 if error:
-                    start.return_value = dict(record=1, mode=0, members=[1], start={1: 200},
+                    start.return_value = dict(record=1, mode=0, members=[1], start={1: 200}, after={1: 600},
                                               expected={1: 400}, results={1: dict(outcome="attributed", position_change=400)})
                 pt.run_table(Mock(), 1, "P1", runs)
             self.assertEqual(len(runs), 1)
@@ -204,9 +238,11 @@ class EvidenceTest(unittest.TestCase):
         live = Mock()
         live.checked.return_value = {"observation": {"raw": [0] * 7}}
         before = {n: [60 if n <= 8 else 15, 100, 100, 0, v] for n, v in targets().items()}
+        live.pt_case = {"before": {1: {"reads": {"segment.position.%d" % n: {"raw": words}
+                                                 for n, words in before.items()}}}}
         after = dict(before)
         after[16] = [15, 99, 100, 0, 100]
-        with patch.object(pt, "read_records", side_effect=[before, after]), \
+        with patch.object(pt.settings, "select"), patch.object(pt, "read_records", side_effect=[before, after]), \
                 patch.object(pt, "assign_layout") as layout, self.assertRaisesRegex(pt.probe.BenchError, "record 16"):
             pt.setup_table(live, 1, 0)
         layout.assert_not_called()
@@ -340,9 +376,12 @@ class RunVerdictTest(unittest.TestCase):
         self.assertEqual(pt.run_verdict(moved)[0], "FAIL")
 
     def test_stop_verdict(self):
+        from pt_grades import sample
         trial = {"stop_sent": {"policy": "fast", "outputs_after": {"relay2": {"active": False}}},
                  "results": {1: {"outcome": "stopped", "further": "none_seen", "position_change": 1200}},
                  "expected": {1: 3200}}
+        self.assertEqual(pt.stop_verdict(trial, [1])[0], "FAIL")  # No confirmed reply.
+        trial = sample("P8")
         self.assertEqual(pt.stop_verdict(trial, [1])[0], "PASS")
         trial["stop_sent"]["outputs_after"]["relay2"]["active"] = True
         self.assertEqual(pt.stop_verdict(trial, [1])[0], "FAIL")
@@ -369,6 +408,8 @@ class DeadmanTest(unittest.TestCase):
 
     def trial(self, **result):
         r = {"stop_input_observed": True, "stop_input_us": 1_600_000, "completion": "finite_stopped",
+             "state": "succeeded", "outcome": "attributed", "execution": "observed", "start": "observed",
+             "position_known": True, "missing": [],
              "running_observed": True, "position_change": 620, "further": "none_seen"}
         r.update(result)
         return {"on_us": 1_000_000, "lapse": {"lapse_at_s": 0.5}, "results": {1: r}, "expected": {1: 4000}}
@@ -416,6 +457,8 @@ class SignedTest(unittest.TestCase):
 
     def trial(self, target=-200, timeline=None, **result):
         r = {"outcome": "attributed", "running_observed": True, "position_change": target, "further": "none_seen",
+             "state": "succeeded", "execution": "observed", "start": "observed", "completion": "finite_stopped",
+             "position_known": True, "missing": [],
              "stop_input_observed": False}
         r.update(result)
         return {"results": {1: r}, "expected": {1: target},
@@ -462,7 +505,7 @@ class SignedTest(unittest.TestCase):
             address, drives, cases, evidence_records, evidence_mib = 1, [1, 2, 4], ["W0b", "W0c"], 20000, 16
         self.assertIn("raise --evidence-records", pt.evidence_problem(Args))  # The 2026-12-10_wb21_w0bc2 run.
         Args.drives = [2]
-        self.assertIsNone(pt.evidence_problem(Args))
+        self.assertIn("27000", pt.evidence_problem(Args))  # Independent setup and inverse for both cases.
         Args.drives, Args.cases = [2, 4], ["B1"]
         self.assertIsNotNone(pt.evidence_problem(Args))  # B1 used 18648 of 20000 records on two drives.
         Args.evidence_records, Args.evidence_mib = 40000, 32
@@ -475,7 +518,7 @@ class SignedTest(unittest.TestCase):
         self.assertIsNone(pt.evidence_problem(Args))
         Args.cases = ["P5"]
         Args.evidence_records = 2
-        self.assertIsNone(pt.evidence_problem(Args))  # Held, stop, regression and refusal cases are not estimated.
+        self.assertIsNotNone(pt.evidence_problem(Args))
 
     def test_signed_tables(self):
         self.assertEqual(pt.CASES["P11"]["tables"], {1: {"step": -400, "rpm": 60}})

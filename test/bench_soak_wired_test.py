@@ -1,6 +1,7 @@
 """Offline checks of the wired soak driver (wired bench 20): plan, verdicts,
 per-case restoration, stops and bookkeeping. No port is opened."""
 import copy
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import random
@@ -414,7 +415,8 @@ class ScenarioTests(unittest.TestCase):
         for address in soak.PT_DRIVES:
             plan = soak.pt_plan(baseline, address, "20")
             self.assertTrue(plan["admissible"])
-            self.assertFalse([s for s in plan["steps"] if s["key"].startswith("io.")])  # restore_layout owns them.
+            self.assertEqual(len([s for s in plan["steps"] if s["key"].startswith("io.")]), 4)
+            self.assertEqual(len([s for s in plan["steps"] if soak.records.stage_step(s)]), 1)
 
     def test_merge_facts_is_a_union(self):
         merged = soak.merge_facts({"4": {"assign": {"x0": ["a"]}}, "n": 1}, {"4": {"assign": {"x0": ["a", "b"], "x1": ["c"]}}})
@@ -472,24 +474,72 @@ class PtTests(unittest.TestCase):
 
     def test_layout_records_and_mode_are_restored_on_the_same_drive_even_when_the_trial_fails(self):
         order = []
-        restore = mock.Mock(side_effect=lambda *a, **k: order.append("records") or
-                            [{"key": "records.position.target", "index": 1, "restored": True, "uncertain": False}])
+
+        @contextmanager
+        def scope(live, cid, detail, members):
+            self.assertEqual(members, [detail["address"]])
+            self.assertEqual(live.pt_plan, s.pt_plans[members[0]])
+            self.assertEqual(live.pt_entries, soak.pt_entries(members[0]))
+            order.append(cid)
+            try:
+                yield
+            finally:
+                order.append("cleanup")
+                detail["cleanup"] = [{"restored": False}]
+
         with tempfile.TemporaryDirectory() as folder:
             s = self.fixture(folder)
             s.relays.last_on["relay2"] = soak.time.monotonic()
-            with mock.patch.object(soak.pt, "setup_table", side_effect=lambda live, a, mode: order.append("setup")),                     mock.patch.object(soak.pt, "run_regression", side_effect=soak.probe.BenchError("lost")),                     mock.patch.object(soak.pt, "outputs_off", side_effect=lambda live: order.append("off")),                     mock.patch.object(soak.pt, "restore_layout", side_effect=lambda live, a: order.append("layout")),                     mock.patch.object(soak, "_stop_restore", restore),                     mock.patch.object(soak.time, "sleep", side_effect=lambda s_: order.append("wait %.0f" % s_)):
+            s.live.run = mock.Mock()
+            with mock.patch.object(soak.pt, "setup_table", side_effect=lambda live, a, mode: order.append("setup")), \
+                    mock.patch.object(soak.pt, "run_regression", side_effect=soak.probe.BenchError("lost")), \
+                    mock.patch.object(soak.pt, "case_scope", scope), mock.patch.object(soak, "_stop_restore") as restore, \
+                    mock.patch.object(soak.time, "sleep", side_effect=lambda s_: order.append("wait %.0f" % s_)), \
+                    mock.patch.object(soak.multi, "prepared_stops") as stops, mock.patch.object(soak, "_finish"):
                 with self.assertRaises(soak.probe.BenchError):
                     s.run_pt("pt_trigger", None)
-            self.assertEqual(order, ["wait 2", "setup", "off", "layout", "records"])
-            address = restore.call_args.kwargs["owner"]
-            self.assertEqual(restore.call_args.args[3], s.pt_plans[address])
-            self.assertEqual(s.relays.total("relay2"), 2)  # 10 -> 12 counted from the bench view.
+                soak.finish_soak(s.live, False)
+                stops.assert_not_called()
+                restore.assert_not_called()
+                self.assertTrue(s.live.run.hold_selection)
+                s.live.run.folder.write_json.assert_called_once()
+            self.assertEqual(order, ["wait 2", "G1", "setup", "cleanup"])
+            self.assertEqual(s.relays.total("relay2"), 2)
+
+    def test_pt_interrupted_after_losing_framing_keeps_case_without_console_calls(self):
+        for member in soak.PT_DRIVES:
+            with self.subTest(member=member), tempfile.TemporaryDirectory() as folder:
+                s = self.fixture(folder)
+                s.live.run = mock.Mock()
+                s.live.console = s.ptlive.console
+                s.random.choice = lambda _: member
+
+                @contextmanager
+                def interrupted(live, cid, detail, members):
+                    yield
+                    detail["cleanup"] = [dict(verified=[], restored=False, cleanup_error="lost inverse")]
+                    live.console.synchronized = False
+                    raise KeyboardInterrupt
+
+                with mock.patch.object(soak.pt, "case_scope", interrupted), mock.patch.object(soak.pt, "setup_table"), \
+                        mock.patch.object(soak.pt, "run_regression", side_effect=lambda p, a, r, out: out.update(pt_trial())), \
+                        mock.patch.object(soak.multi, "prepared_stops") as stops:
+                    with self.assertRaises(KeyboardInterrupt):
+                        s.run_pt("pt_trigger", None)
+                    soak.finish_soak(s.live, False)
+                    stops.assert_not_called()
+                self.assertTrue(s.live.run.hold_selection)
+                s.live.run.folder.write_json.assert_called_once_with("pt_interrupted.json", s.live.detail["pt_case"])
+                recorded = s.live.detail["pt_case"]
+                self.assertEqual(recorded["address"], member)
+                self.assertEqual(recorded["trial"], pt_trial())
+                self.assertEqual(recorded["cleanup"][0]["cleanup_error"], "lost inverse")
 
     def test_a_passing_case_counts_its_relay_operations(self):
-        restore = mock.Mock(return_value=[{"key": "records.position.target", "index": 1, "restored": True}])
         with tempfile.TemporaryDirectory() as folder:
             s = self.fixture(folder, ons_after=16)
-            with mock.patch.object(soak.pt, "setup_table"), mock.patch.object(soak.pt, "outputs_off"),                     mock.patch.object(soak.pt, "restore_layout"), mock.patch.object(soak, "_stop_restore", restore),                     mock.patch.object(soak.pt, "run_regression", return_value=pt_trial()):
+            with mock.patch.object(soak.pt, "setup_table"), mock.patch.object(soak.pt, "case_scope"), \
+                    mock.patch.object(soak.pt, "run_regression", side_effect=lambda p, a, r, out: out.update(pt_trial())):
                 detail, problems = s.run_pt("pt_trigger", None)
             self.assertEqual(detail["relay_operations"], 6)
             self.assertRegex(problems[0], "6 relay2 operations, planned at most 3")

@@ -27,9 +27,14 @@ drive stops; a stop request drops every bench output in the firmware.
 Pure analysis functions are unit-tested (``test/bench_pt_test.py``).
 """
 import time
+from contextlib import contextmanager
 
+import bench_pt_settings as settings
+
+import bench_group
 import bench_input_starts as starts
 import bench_probe as probe
+from bench_pt_stop import prepared_stop, request_stop, reset_stops, stop_and_verify, stop_confirmed, verify_stopped
 import bench_records as records
 import bench_stop_inputs as stops
 import bench_switch
@@ -152,6 +157,15 @@ def layout_problem(io_words: list, layout: str = "pin3") -> str | None:
     return None
 
 
+def observed_run(result, outcome="attributed"):
+    """Keep the terminal separate from earlier RUNNING and first standstill samples."""
+    return (result.get("state") == "succeeded" and result.get("outcome") == outcome and
+            result.get("execution") == "observed" and result.get("start") == "observed" and
+            result.get("running_observed") and result.get("position_known") and
+            result.get("completion") == "finite_stopped" and result.get("missing") == [] and
+            result.get("further") in ("none_seen", "not_excluded"))
+
+
 def deadman_verdict(trial, address) -> tuple:
     """B1: the lapse ended the run (stop input seen after the ON, FINITE_STOPPED),
     short of the target, with no further start and no motion after the session."""
@@ -160,13 +174,16 @@ def deadman_verdict(trial, address) -> tuple:
     r = (trial.get("results") or {}).get(address) or {}
     change, expected = r.get("position_change"), (trial.get("expected") or {}).get(address)
     problems = []
-    if not trial.get("lapse"):
+    if (trial.get("lapse") or {}).get("lapse_at_s") != B1_LAPSE_S:
         problems.append("no lapse")
-    if not r.get("stop_input_observed") or not r.get("stop_input_us") or r["stop_input_us"] < (trial.get("on_us") or 0):
-        problems.append("stop input not seen after the ON (%s at %s)" % (r.get("stop_input_observed"), r.get("stop_input_us")))
-    if r.get("completion") != "finite_stopped" or not r.get("running_observed"):
-        problems.append("completion %s running %s" % (r.get("completion"), r.get("running_observed")))
-    if change is None or expected is None or not 0 < change < expected - ENDPOINT_TOLERANCE:
+    if (not trial.get("on_us") or not r.get("stop_input_observed") or not r.get("stop_input_us")
+            or r["stop_input_us"] < trial["on_us"] + B1_LAPSE_S * 1e6
+            or (r.get("completed_us") is not None and r["stop_input_us"] > r["completed_us"])):
+        problems.append("stop input missing between lapse and standstill (%s at %s)" %
+                        (r.get("stop_input_observed"), r.get("stop_input_us")))
+    if not observed_run(r):
+        problems.append("terminal %s with completion %s" % (r.get("outcome"), r.get("completion")))
+    if change is None or expected != B1_TARGET or not 0 < change < expected - ENDPOINT_TOLERANCE:
         problems.append("change %s of %s is not short of the target" % (change, expected))
     if r.get("further") == "seen":
         problems.append("further start seen")
@@ -253,10 +270,10 @@ def signed_verdict(trial, address, target) -> tuple:
     problems = []
     if expected != target:
         problems.append("armed expected change %s is not %d" % (expected, target))
-    if r.get("outcome") != "attributed" or not r.get("running_observed"):
+    if not observed_run(r):
         problems.append("outcome %s running %s" % (r.get("outcome"), r.get("running_observed")))
-    if r.get("stop_input_observed"):
-        problems.append("stop input seen at %s (dead-man lapse)" % r.get("stop_input_us"))
+    if r.get("stop_input_observed") is not False:
+        problems.append("dead-man input active or unknown at %s" % r.get("stop_input_us"))
     if r.get("further") == "seen":
         problems.append("further start seen")
     sign = 1 if target >= 0 else -1
@@ -337,6 +354,12 @@ class Live(starts.Live):
     def __init__(self, console, run, baseline, args, timeout):
         starts.Live.__init__(self, console, run, baseline, args, timeout)
         self.facts = pt_facts()
+        if getattr(args, "position_relation", None):
+            self.facts[str(args.address)]["position_relation"] = args.position_relation
+        self.pt_attempts = {}
+        self.pt_case = self.pt_plan = self.pending_write = None
+        self.pt_entries = []
+        self.profile_unsettled = False
         self.record["selection"] = dict(SELECTION)
         self.trials = []
         self.tables = {}  # address -> {record: five words} from the full table read
@@ -357,30 +380,12 @@ def pt_facts() -> dict:
     return {str(a): {"assign": dict(assign), "segment": dict(segment), "configure": dict(segment)} for a in DRIVES}
 
 
-def write_field(live, address, key, value, index=None):
-    """One ordinary write with its planned facts, read back; raises on anything else."""
-    entry = {"drive": address, "key": key, "index": index, "candidate": value}
-    steps, refusal = records.plan_entry(live.baseline, entry, live.args.image_level, live.facts, restore=False)
-    if refusal:
-        raise probe.BenchError("no ordinary route for %s: %s" % (key, refusal["reason"]))
-    step = dict(steps[0], target=value, candidate=value)
-    command, kwargs, text = records.write_call({"key": key, "index": index}, value, address)
-    step["write"] = {"command": command, "kwargs": kwargs, "text": text}
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    outcome = records.apply_write(live.console, step, timeout_s=live.timeout)
-    live.run.field(entry, baseline=step["baseline"])
-    reply = outcome["reply"]
-    ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
-    live.events.append({"command": text, "ok": reply.get("ok"), "operation_id": reply.get("operation_id"),
-                        "outcome": reply.get("outcome"), "readback": ending})
-    if outcome["uncertain"] or not outcome["written"]:
-        live.run.field(entry, uncertain=outcome["uncertain"], reason="write %s %s refused or uncertain; not replayed" % (key, value))
-        raise probe.BenchError("write %s %s on %d refused or uncertain: %s" % (key, value, address, outcome["result"]))
-    if ending != value:
-        live.run.field(entry, uncertain=True, reason="write %s %s read back %s" % (key, value, ending))
-        raise probe.BenchError("write %s %s on %d read back %s" % (key, value, address, ending))
-    live.run.field(entry, ending=ending)
-    return ending
+def write_field(live, address, key, value, index=None, mappings=None):
+    return settings.write(live, address, key, value, index, mappings)
+
+
+def _layout_write(live, key, value, **kwargs):
+    return write_field(live, live.address, key, value, **kwargs)
 
 
 def read_records(live, address) -> dict:
@@ -388,60 +393,16 @@ def read_records(live, address) -> dict:
     out = {}
     for n in range(1, 17):
         reply = live.checked("segment", driver_args=("position", str(n), "read"), address=address)
+        settings.receipt(live, address, reply)
+        if reply.get("segment_index") != n:
+            raise probe.BenchError("wrong PT record in table read")
         out[n] = list(reply["observation"]["raw"][:5])
     live.tables[address] = out
     return out
 
 
-def experiment_target(live, address, n, words):
-    """W0 image only: one experiment pair write of record n (D4/D10 exception), read back."""
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    live.checked("read-config", address=address)
-    state = live.checked("read-state", address=address)
-    if not probe.drive_reported_stopped(state):
-        raise probe.BenchError("drive %d is not reported stopped" % address)
-    first = 0x0060 + 6 * (n - 1)
-    reply = live.call("driver-experiment", host_args=("pair", str(first), str(words[0]), str(words[1])))
-    row = {"record": n, "words": list(words), "admitted": reply.get("ok"), "result": reply.get("result")}
-    if not reply.get("ok"):
-        raise probe.BenchError("experiment write of record %d %s refused: %s" % (n, words, reply.get("result")))
-    deadline = time.monotonic() + 5
-    final = reply
-    while final.get("pending") and time.monotonic() < deadline:
-        time.sleep(.02)
-        final = live.call("driver-experiment", host_args=("inspect",))
-    row.update(final={k: final.get(k) for k in ("operation_id", "first", "words", "readback", "execution", "error",
-                                                 "session_ok", "unsettled")})
-    entry = {"drive": address, "key": "records.position.target", "index": n, "candidate": list(words)}
-    live.run.field(entry, baseline=BASE_TARGET_WORDS)
-    if final.get("pending") or final.get("unsettled") or final.get("execution") == "unknown" or not final.get("session_ok"):
-        live.run.field(entry, uncertain=True, reason="experiment write of record %d uncertain or failed; not replayed" % n)
-        raise probe.BenchError("experiment write of record %d %s: %s" % (n, words, row["final"]))
-    live.run.field(entry, ending=list(final.get("readback") or []))
-    live.events.append({"command": "experiment record %d" % n, **row})
-    return row
-
-
 def promoted_target(live, address, n, value):
-    """Production image (after the W0 promotion): segment position N set target VALUE, read back."""
-    entry = {"drive": address, "key": "records.position.target", "index": n,
-             "candidate": [(value >> 16) & 0xFFFF, value & 0xFFFF]}
-    steps, refusal = records.plan_entry(live.baseline, entry, live.args.image_level, live.facts, restore=False)
-    if refusal:
-        raise probe.BenchError("no route for record %d target: %s" % (n, refusal["reason"]))
-    step = dict(steps[0], target=entry["candidate"], candidate=entry["candidate"])
-    command, kwargs, text = records.write_call({"key": entry["key"], "index": n}, entry["candidate"], address)
-    step["write"] = {"command": command, "kwargs": kwargs, "text": text}
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    outcome = records.apply_write(live.console, step, timeout_s=live.timeout)
-    live.run.field(entry, baseline=step["baseline"])
-    ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
-    live.events.append({"command": text, "ok": outcome["written"], "readback": ending})
-    if outcome["uncertain"] or not outcome["written"] or ending != entry["candidate"]:
-        live.run.field(entry, uncertain=outcome["uncertain"], reason="target write %s read back %s" % (value, ending))
-        raise probe.BenchError("record %d target %d on %d: written %s uncertain %s readback %s" % (
-            n, value, address, outcome["written"], outcome["uncertain"], ending))
-    live.run.field(entry, ending=ending)
+    write_field(live, address, "records.position.target", [(value >> 16) & 0xFFFF, value & 0xFFFF], index=n)
 
 
 def io_words(live, address) -> list:
@@ -449,9 +410,9 @@ def io_words(live, address) -> list:
 
 
 def assign_layout(live, address):
-    """Step 4: X1/X2 limits to 14/15 (protection removal), X0 1 -> 12, X3 0 -> 16, read back."""
+    """Set the selector functions before assigning X0 as the trigger."""
     words = io_words(live, address)
-    for terminal in ("x1", "x2", "x0", "x3"):
+    for terminal in ("x1", "x2", "x3", "x0"):
         if words[1 + records.TERMINALS.index(terminal)] != LAYOUT[terminal]:
             write_field(live, address, "io." + terminal, LAYOUT[terminal])
     problem = layout_problem(io_words(live, address))
@@ -465,32 +426,43 @@ def deadman_layout(live, address):
     """pt2-deadman through bench_velocity's route: X3 polarity 1 with X3 = 0,
     mosfet2 on (60 s setup hold), X3 = 5, then X1, X2 and the trigger X0 last."""
     live.address = address
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    velocity.set_layout(live, "pt2-deadman")
+    velocity.set_layout(live, "pt2-deadman", write=_layout_write)
     problem = layout_problem(io_words(live, address), "pt2-deadman")
     if problem:
         raise probe.BenchError("drive %d after assignment: %s" % (address, problem))
 
 
 def restore_layout(live, address):
-    """The trigger first (12 -> baseline), then X3, X1, X2 back to the baseline
-    words. An inverted X3 (pt2-deadman) goes back through bench_velocity's route:
-    X3 with mosfet2 on, polarity last."""
+    """Remove the trigger first. Release an inverted X3 under the dead-man, polarity last."""
+    settings.require_known(live)
+    layouts = live.pt_case.setdefault("layouts", {})
+    original = live.pt_case["before"][address]["reads"]["io"]["raw"]
     words = io_words(live, address)
+    if address in layouts:
+        if not layouts[address] or words != original:
+            raise probe.BenchError("PT layout inverse unconfirmed or changed")
+        return
+    layouts[address] = False
     if words[0] or words[4] == 5:
         live.address = address
-        records.use_drive(live.console, address, timeout_s=live.timeout)
-        velocity.restore_layout(live)
-        return
-    for terminal in ("x0", "x3", "x1", "x2"):
-        field = records.baseline_field(live.baseline, address, "io." + terminal)
-        if words[1 + records.TERMINALS.index(terminal)] != field["value"]:
-            write_field(live, address, "io." + terminal, field["value"])
+        velocity.restore_layout(live, write=_layout_write)
+    else:
+        for terminal in ("x0", "x3", "x1", "x2"):
+            index = 1 + records.TERMINALS.index(terminal)
+            if words[index] != original[index]:
+                write_field(live, address, "io." + terminal, original[index])
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
+    if io_words(live, address) != original or live.record["input_agreement"]["verdict"] != "PASS":
+        raise probe.BenchError("PT layout not restored")
+    layouts[address] = True
+    live.record["selection"] = dict(SELECTION)
 
 
 def outputs_off(live):
-    live.call("bench", host_args=("off",))
+    live.checked("bench", host_args=("off",))
+    active = {o["name"]: o["active"] for o in live.view()["outputs"]}
+    if any(active.get(name) is not False for name in probe.BENCH_OUTPUTS):
+        raise probe.BenchError("PT outputs not confirmed off")
     live.deadman_on_us = None  # mosfet2 is off: a dead-man stop now reads active.
 
 
@@ -541,7 +513,7 @@ def arm_reads(live, address, record, group=False, layout="pin3"):
     the pt2-deadman X3 is recorded as function 5, polarity 1, recorded mapping.
     Returns the record words and the feedback position."""
     if not group:
-        records.use_drive(live.console, address, timeout_s=live.timeout)
+        settings.select(live, address)
     live.checked("driver", driver_args=("read",), address=address)
     if not group:
         live.checked("read-config", address=address)
@@ -565,36 +537,67 @@ DRIVE_TRIAL_RECORDS = 1500   # One trial, the layout restore and the return.
 RECORD_BYTES = 700           # About 600 bytes per session record were measured.
 
 
+def case_records(cid, members):
+    """Include each full setup, the observations and the independent inverse."""
+    kind = CASES[cid]["kind"]
+    if kind == "sentinel":
+        return 0
+    if kind == "absolute":
+        return DRIVE_TRIAL_RECORDS
+    trials = 9 if cid == "P2" else 8 if kind in ("table", "group") else 2 if cid in ("P8", "G1") else 1
+    return members * (DRIVE_TABLE_RECORDS + trials * DRIVE_TRIAL_RECORDS)
+
+
 def evidence_problem(args) -> str | None:
-    """Why the session evidence limits cannot hold the B1/W0b/W0c drive loop and
-    the table and group cases (one table per drive and case, one trial per member
-    and record), or None. Other cases are not estimated."""
-    loop = [c for c in args.cases if CASES[c]["kind"] in ("deadman", "signed")]
-    tables = [c for c in args.cases if CASES[c]["kind"] in ("table", "group")]
-    if not loop and not tables:
-        return None
     drives = len(set(args.drives or [args.address]))
-    need = drives * (DRIVE_TABLE_RECORDS + len(loop) * DRIVE_TRIAL_RECORDS) if loop else 0
-    for c in tables:
-        members = len(DRIVES) if CASES[c]["kind"] == "group" else 1
-        runs = 8 + (1 if CASES[c].get("repeat") else 0)
-        need += members * (DRIVE_TABLE_RECORDS + runs * DRIVE_TRIAL_RECORDS)
+    need = sum(case_records(c, len(DRIVES) if c in ("P9", "P9s", "P10") else drives) for c in args.cases)
     if need > args.evidence_records or need * RECORD_BYTES > args.evidence_mib * 1024 * 1024:
         return ("%s needs about %d evidence records (%.1f MiB); the limits are %d records and %d MiB: "
                 "run fewer drives or cases per session or raise --evidence-records/--evidence-mib" %
-                ("/".join(loop + tables), need, need * RECORD_BYTES / 1048576, args.evidence_records, args.evidence_mib))
+                ("/".join(args.cases), need, need * RECORD_BYTES / 1048576, args.evidence_records, args.evidence_mib))
     return None
 
 
 headroom = bench_switch.require_headroom
 
 
-def prepared_stop(live, members, group):
-    """The prepared stop: group stop fast, or stop fast per member; every output drops first."""
-    live.deadman_on_us = None
-    if group:
-        return live.call("group-stop", host_args=("fast",), timeout_s=max(live.timeout, 10))
-    return [live.call("stop", stop_policy="fast", address=a) for a in members]
+def _finish_trial(live, trial, members, group):
+    """Release the session and verify rest without starting another stop sequence."""
+    if not live.console.synchronized:
+        raise probe.BenchError("lost PT framing, outputs and session unresolved")
+    try:
+        if trial.get("session_id"):
+            trial["finish"] = starts.finish_session(live, trial["session_id"])
+            if not trial["finish"]["release"]:
+                raise probe.BenchError("PT session release refused")
+    finally:
+        if live.console.synchronized:
+            outputs_off(live)
+    if live.stop_unconfirmed:
+        raise probe.BenchError("PT stop unconfirmed")
+    first = trial["after"] = {}
+    for address in members:
+        sample = live.read_state(address)
+        if not sample or sample.get("address") != address or sample.get("alarm"):
+            raise probe.BenchError("invalid post-PT state on drive %d" % address)
+        if stops.moving(sample):
+            trial.setdefault("continued_motion", []).append(address)
+            prepared_stop(live, members, group)
+        first[address] = stops.position(sample)
+    reads = verify_stopped(live, members)
+    for address in members:
+        position = stops.position(records._blocks(reads[address][-1])[2])
+        if address not in trial.get("continued_motion", []) and first[address] != position:
+            raise probe.BenchError("PT feedback drift on drive %d" % address)
+
+
+def _abort_trial(live, trial, members, group):
+    if all(address in live.pt_attempts for address in members):
+        return
+    try:
+        trial["exception_stop"] = prepared_stop(live, members, group)
+    except BaseException as error:
+        trial["stop_error"] = repr(error)
 
 
 def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH_MS, bounds=None, guard=None,
@@ -603,11 +606,16 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
     ``guard`` = (displacement, rpm) turns on the W0 path guard for the first member.
     ``layout`` pt2-deadman: the dead-man is renewed every loop pass, or lapses
     ``lapse_at_s`` after the trigger decision."""
+    if live.stop_unconfirmed is True:
+        raise probe.BenchError("prior PT stop unconfirmed")
     headroom(live)
     deadman = layout == "pt2-deadman"
     if deadman and live.deadman_on_us is None:
         raise probe.BenchError("pt2-deadman trial without the dead-man held")
-    trial = {"record": record, "mode": mode, "members": list(members), "group": group, "width_ms": width_ms, "layout": layout}
+    trial = getattr(live, "active_trial", None)
+    if not isinstance(trial, dict):
+        trial = {}
+    trial.update(record=record, mode=mode, members=list(members), group=group, width_ms=width_ms, layout=layout)
     trial["selection"] = select_record(live, record, members, SELECTORS[layout])
     reads, positions = {}, {}
     if group:
@@ -626,22 +634,25 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
     trial["record_words"], trial["start"] = reads, positions
     tokens = [TRIGGER_TERMINAL, "absolute" if mode else "relative", str(record)] + (["group"] if group else []) + \
         ([layout] if layout != "pin3" else []) + ["poll-ms", str(poll_ms), "window-ms", str(window_ms)]
-    reply = live.call("arm-segment", host_args=tuple(tokens))
-    if not reply.get("ok"):
-        trial["refused"] = "arm %s %s (drive %s)" % (reply.get("result"), reply.get("reason"), reply.get("refused_address"))
-        return trial
-    session = reply["session"]["operation_id"]
-    trial["session_id"] = session
-    trial["armed"] = [{k: m.get(k) for k in ("address", "record", "record_words", "record_target", "expected_displacement",
-                                             "expected_endpoint", "baseline_position", "selector_terminals")}
-                      for m in reply["session"].get("members", [])]
-    trial["expected"] = {m["address"]: (m["expected_displacement"] if not mode else m["expected_endpoint"] - m["baseline_position"])
-                         for m in reply["session"].get("members", [])}
-    lapse = velocity.deadman_lapse_at(lapse_at_s) if deadman and lapse_at_s is not None else None
+    reset_stops(live, members)
+    trial["arm_attempted"] = True
     try:
+        reply = live.call("arm-segment", host_args=tuple(tokens))
+        if not reply.get("ok"):
+            trial["refused"] = "arm %s %s (drive %s)" % (reply.get("result"), reply.get("reason"), reply.get("refused_address"))
+            return trial
+        session = reply["session"]["operation_id"]
+        trial["session_id"] = session
+        trial["armed"] = [{k: m.get(k) for k in ("address", "record", "record_words", "record_target", "expected_displacement",
+                                                 "expected_endpoint", "baseline_position", "selector_terminals")}
+                          for m in reply["session"].get("members", [])]
+        trial["expected"] = {m["address"]: (m["expected_displacement"] if not mode else m["expected_endpoint"] - m["baseline_position"])
+                             for m in reply["session"].get("members", [])}
+        lapse = velocity.deadman_lapse_at(lapse_at_s) if deadman and lapse_at_s is not None else None
         live.view()
         if deadman:
             velocity.deadman_renew(live, 3000)  # Covers the trigger's interlock reads; the loop renews or lapses.
+        trial["trigger_attempted"] = True
         trigger = live.call("arm-trigger", host_args=(str(session), TRIGGER_OUTPUT, str(width_ms)))
         trial["trigger"] = {k: trigger.get(k) for k in ("ok", "result", "reason")}
         decided = starts.wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
@@ -650,6 +661,8 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
                               "reason": isolation.get("reason"),
                               "rows": [{k: r.get(k) for k in ("address", "member", "row", "reason", "io", "state")}
                                        for r in isolation.get("rows", [])]}
+        if decided["phase"] == "triggering":
+            raise probe.BenchError("PT trigger decision overdue")
         if not trigger.get("ok") or not isolation.get("admitted"):
             trial["refused"] = "trigger %s %s (%s %s)" % (trigger.get("result"), trigger.get("reason"),
                                                           isolation.get("row"), isolation.get("reason"))
@@ -658,7 +671,8 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
         trial["on_us"] = on_us
         if trial["selection"].get("last_change_us") and on_us:
             trial["pin_to_trigger_ms"] = round((on_us - trial["selection"]["last_change_us"]) / 1000.0, 1)
-        began, timeline, s = time.monotonic(), [], decided
+        began = time.monotonic()
+        trial["timeline"] = []
         limit = window_ms / 1000.0 + 5.0
         while True:
             if deadman and lapse is None and live.deadman_on_us is not None:
@@ -666,116 +680,149 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
             s = starts.inspect(live, session)
             for m in s.get("members", []):
                 r = m.get("result") or {}
-                timeline.append({"address": m["address"], "change": r.get("position_change"),
-                                 "request_us": r.get("last_request_us"), "reply_us": r.get("last_reply_us"),
-                                 "outcome": r.get("outcome")})
+                trial["timeline"].append({"address": m["address"], "change": r.get("position_change"),
+                                          "request_us": r.get("last_request_us"), "reply_us": r.get("last_reply_us"),
+                                          "outcome": r.get("outcome")})
                 if guard and m["address"] == members[0] and r.get("known") and r.get("last_request_us", 0) >= on_us:
                     problem = guard_problem(r["position_change"], (r["last_request_us"] - on_us) / 1e6,
                                             (r["last_reply_us"] - on_us) / 1e6, guard[0], guard[1])
                     if problem:
-                        trial["guard_stop"] = {"problem": problem, "stop": prepared_stop(live, members, group),
-                                               "at_s": round(time.monotonic() - began, 3)}
+                        trial["guard_stop"] = {"problem": problem, "at_s": round(time.monotonic() - began, 3)}
+                        trial["guard_stop"]["stop"] = prepared_stop(live, members, group)
                         raise probe.BenchError("path guard: " + problem)
             if lapse is not None:
                 lapse(live, time.monotonic() - began, trial)
             if hook is not None:
                 hook(live, s, time.monotonic() - began, trial)
-            if s["phase"] == "done" or time.monotonic() - began > limit:
+            if s["phase"] == "done":
                 break
+            if time.monotonic() - began > limit:
+                raise probe.BenchError("PT observation overdue")
             time.sleep(0.12)
-        trial["timeline"] = timeline
         final = starts.inspect(live, session)
         trial["session"] = final
         trial["results"] = {m["address"]: m.get("result") for m in final.get("members", [])}
-    except BaseException:
-        # A harness failure must never leave a drive moving (wired bench 12 deviation 1).
-        if "guard_stop" not in trial:
-            try:
-                trial["exception_stop"] = prepared_stop(live, members, group)
-            except Exception as error:  # noqa: BLE001 - keep the original error
-                trial["exception_stop"] = "failed: %s" % error
+    except BaseException as error:
+        trial["error"] = repr(error)
+        _abort_trial(live, trial, members, group)
         raise
     finally:
-        trial["finish"] = starts.finish_session(live, session)
-        outputs_off(live)
-        moving, after = starts.settle_stopped(live, members, group=group)
-        if moving:
-            trial["continued_motion"] = moving
-        trial["after"] = {a: (stops.position(x) if x else None) for a, x in after.items()}
+        try:
+            _finish_trial(live, trial, members, group)
+        except BaseException as error:
+            trial["cleanup_error"] = repr(error)
+            if "error" not in trial:
+                _abort_trial(live, trial, members, group)
+                raise
     return trial
 
 
-def return_to(live, address, target, rpm=300):
-    """Serial absolute move back to the trial start (bench step 3)."""
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    _motion_ready(live, address)
-    handle = live.console.begin("move-absolute", move_args=(str(target), "steps", "native", str(rpm), "configured"),
-                                address=address, timeout_s=max(live.timeout, 40))
-    row = {"target": target, "admitted": handle.accepted}
-    t = live.console.wait(handle, release=True)
-    row["terminal"] = {k: t.get(k) for k in ("ok", "state", "outcome", "status", "detail", "completion", "uncertain")}
-    s = live.read_state(address)
-    row["position"] = stops.position(s) if s else None
-    if not handle.accepted or not (t.get("ok")):
-        raise probe.BenchError("return move of drive %d to %s failed: %s" % (address, target, row))
-    return row
+def pin_profile(live, address, *, layout="pin3", returning=True):
+    """Keep the original host read while the firmware changes from baseline to the return layout."""
+    import bench_pt_return as back
+    inputs = (live.baseline["drives"][str(address)]["reads"]["io"]["raw"][1:5]
+              if layout == "baseline" else [LAYOUTS[layout][t] for t in records.TERMINALS])
+    return back.pin_profile(live, address, inputs, returning, MAX_RPM)
 
 
-def _motion_ready(live, address):
-    """Refresh the selected drive. A profile read cannot qualify a speed relation."""
-    import bench_motion as motion
-    live.checked("read-config", address=address)
-    live.read_state(address)
-    live.checked("motion-profile", host_args=("forget",))
-    motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    # FINITE_MOVE records for the functions the drive holds now (the layout or the baseline words).
-    words = io_words(live, address)
-    for i, terminal in enumerate(records.TERMINALS):
-        live.checked("io-qualification-install", host_args=(str(address), terminal, str(words[1 + i]), "0",
-                                                            "finite-move", "unknown", "triggers-inhibited"))
+def verify_profile(live, address):
+    import bench_pt_return as back
+    return back.verify_profile(live, address)
+
+
+def return_to(live, address, target, rpm=MAX_RPM, *, expected_position=None,
+              max_displacement=REL_BOUND + ENDPOINT_TOLERANCE):
+    """One absolute return from the measured endpoint, including its same-drive inverse."""
+    import bench_pt_return as back
+    return back.return_to(live, address, target, rpm, expected_position, max_displacement)
 
 
 # --------------------------------------------------------------------------
 # Cases
 
-def w0a(live, address, out):
-    """W0a on one drive into ``out`` (kept if a later step raises): snapshot, W0
-    words through the experiment builder (X0 not 12 yet), speeds, layout, one
-    guarded run, layout restored, return to the start."""
-    out["address"] = address
-    records.use_drive(live.console, address, timeout_s=live.timeout)
-    out["before"] = read_records(live, address)
-    out["driver"] = live.checked("driver", driver_args=("read",), address=address)["observation"]["raw"]
-    if out["driver"][1] != SUBDIVISION or out["driver"][2] != 0 or out["driver"][3] != 0:
-        raise probe.BenchError("drive %d subdivision/0x0019/0x0018 %s are not 1000/0/0" % (address, out["driver"][1:4]))
-    if out["driver"][6] != 0:
-        write_field(live, address, "drive.position-mode", 0)
-    for n in range(1, 17):
-        want = W0_WORDS if n == 1 else W0_OTHER_WORDS
-        if out["before"][n][3:5] != want:
-            experiment_target(live, address, n, want)
-        rpm = W0_RPM if n == 1 else W0_OTHER_RPM
-        if out["before"][n][0] != rpm:
-            write_field(live, address, "records.position.speed", rpm, index=n)
-    out["after_writes"] = read_records(live, address)
-    assign_layout(live, address)
+def _case_fields(live, address, restored, reason=None):
+    for entry in live.pt_entries:
+        if entry["drive"] != address:
+            continue
+        original = records.baseline_field(live.baseline, address, entry["key"], entry.get("index"))["value"]
+        live.run.field(entry, baseline=original, ending=original if restored else None,
+                       restored=restored, uncertain=not restored, reason=reason)
+
+
+def _cleanup_case(live):
+    """Stop every outstanding member before any inverse. Never replay a failed attempt."""
+    case = live.pt_case
     try:
-        trial = pt_trial(live, 1, 0, [address], bounds=w0_bounds(), guard=(W0_ORDER0, W0_RPM), window_ms=25000)
-        out["trial"] = trial
-        r = (trial.get("results") or {}).get(address) or {}
-        out["delta"] = r.get("position_change")
-        out["verdict"], out["order"] = w0a_verdict(out["delta"]) if not trial.get("refused") else ("FAIL", None)
+        if live.console.synchronized:
+            outputs_off(live)
     finally:
+        stop_and_verify(live, DRIVES)
+    settings.require_known(live)
+    if live.group:
+        live.checked("group-clear")
+        live.group = False
+    for address in case["addresses"]:
+        settings.select(live, address)
         restore_layout(live, address)
-        for n in range(1, 17):
-            entry = {"drive": address, "key": "records.position.target", "index": n}
-            if (address, "records.position.target", n) in live.run.fields:
-                live.run.field(entry, reason="left changed (RAM): W0 words; restored after the promotion by the promoted "
-                                             "setter, or by the experiment baseline candidate if W0 fails (bench step 2)")
-    start = (out.get("trial") or {}).get("start", {}).get(address)
-    if start is not None and not out["trial"].get("refused"):
-        out["return"] = return_to(live, address, start)
-    return out
+        for step in live.pt_plan["steps"]:
+            if step["drive"] == address and not step["key"].startswith(("io.", "profile.")):
+                write_field(live, address, step["key"], settings.original(live, step), index=step["index"])
+        settings.read_settings(live, address, case["after"].setdefault(address, {}))
+        verify_profile(live, address)
+        _case_fields(live, address, True)
+        case["verified"].append(address)
+    verify_stopped(live, DRIVES)
+    outputs_off(live)
+    case["restored"] = True
+
+
+@contextmanager
+def case_scope(live, cid, out, addresses):
+    """Own setup, trial and cleanup, including partial setup and interruptions."""
+    if live.run.hold_selection or live.pt_case is not None:
+        raise probe.BenchError("prior PT cleanup incomplete")
+    need = case_records(cid, len(addresses))
+    problem = probe.headroom_problem(live.console, need * RECORD_BYTES, need, "PT setup through cleanup")
+    if problem:
+        raise probe.BenchError(problem)
+    if live.pt_plan is None:
+        live.pt_plan = live.run.scenario["restoration_plan"]
+        live.pt_entries = live.run.scenario["write_list"]
+    case = live.pt_case = dict(id=cid, addresses=list(addresses), before={}, after={}, writes=[],
+                               started=False, verified=[], restored=False)
+    out.setdefault("cleanup", []).append(case)
+    live.run.hold_selection = True
+    try:
+        reset_stops(live, DRIVES)
+        for address, reads in verify_stopped(live, DRIVES).items():
+            for reply in reads:
+                blocks = records._blocks(reply)
+                if (blocks[0].get("enabled") is not True or blocks[0].get("released") is not False
+                        or blocks[1].get("raw_inputs") != 0):
+                    raise probe.BenchError("drive %d not ready before PT setup" % address)
+        for address in addresses:
+            settings.select(live, address)
+            settings.read_settings(live, address, case["before"].setdefault(address, {}))
+            settings.validate_plan(live, address)
+            layout = "baseline" if cid in ("B1", "W0b", "W0c") else "pin3"
+            pin_profile(live, address, layout=layout, returning=cid != "P12")
+        case["started"] = True
+        yield
+    except BaseException as error:
+        case["error"] = repr(error)
+        raise
+    finally:
+        if case["started"]:
+            try:
+                _cleanup_case(live)
+            except BaseException as error:
+                case["cleanup_error"] = repr(error)
+                for address in addresses:
+                    if address not in case["verified"]:
+                        _case_fields(live, address, False, case["cleanup_error"])
+                raise
+            live.pt_case = None
+            live.run.hold_selection = False
 
 
 def setup_table(live, address, mode, layout="pin3", record1=None, table=None, sentinel=100):
@@ -783,8 +830,13 @@ def setup_table(live, address, mode, layout="pin3", record1=None, table=None, se
     records 9-16 = ``sentinel`` at 15 rpm (W0's +100 by default; read and checked);
     0x0050; layout. ``record1`` = (target, rpm) replaces record 1's table row (B1);
     ``table`` replaces the drive's TABLES row (P11, P9s)."""
+    settings.select(live, address)
     table = table or TABLES[address]
     before = read_records(live, address)
+    source = live.pt_case["before"][address]["reads"]
+    for n in range(1, 17):
+        if before[n] != source["segment.position.%d" % n]["raw"]:
+            raise probe.BenchError("drive %d record %d changed before setup" % (address, n))
     planned = {}
     for n in range(1, 17):
         target = table["step"] * n if n <= 8 else sentinel
@@ -807,46 +859,62 @@ def setup_table(live, address, mode, layout="pin3", record1=None, table=None, se
         deadman_layout(live, address)
     else:
         assign_layout(live, address)
+    if live.record["input_agreement"]["verdict"] != "PASS":
+        raise probe.BenchError("PT inputs disagree after setup")
+
+
+def observe_trial(live, trial, *args, **kwargs):
+    """Retain even a partial session on a raised read, stop or cleanup error."""
+    live.active_trial = trial
+    try:
+        trial.update(pt_trial(live, *args, **kwargs))
+    except BaseException as error:
+        trial["error"] = repr(error)
+        raise
+    finally:
+        live.active_trial = None
+
+
+def require_trial(cid, trial, address, index=None):
+    """No serial return or next arm until the requested observation is established."""
+    problem = table_trial_problem(cid, trial, address, index)
+    trial["verdict"] = ("FAIL", problem) if problem else ("PASS", None)
+    if problem:
+        raise probe.BenchError(problem)
+
+
+def return_member(live, trial, address, **limits):
+    return return_to(live, address, trial["start"][address],
+                     expected_position=trial["after"][address], **limits)
 
 
 def run_deadman(live, address, out):
-    """B1 on one drive into ``out`` (kept if a later step raises): the table with
-    record 1 = +4000 at 60 rpm, pt2-deadman, one trigger with the dead-man lapse
-    at 0.5 s, the layout restored (the stop released), return to the start."""
+    """B1 leaves X3 in its original configuration before a serial return."""
     out["address"] = address
-    headroom(live)  # Before the table, so a table is not written for a trial that cannot run.
+    headroom(live)
     setup_table(live, address, 0, layout="pt2-deadman", record1=(B1_TARGET, B1_RPM))
-    try:
-        trial = pt_trial(live, 1, 0, [address], layout="pt2-deadman", lapse_at_s=B1_LAPSE_S)
-        out["trial"] = trial
-        out["verdict"] = deadman_verdict(trial, address)
-    finally:
-        restore_layout(live, address)
-    start = (out.get("trial") or {}).get("start", {}).get(address)
-    if start is not None and not out["trial"].get("refused"):
-        out["return"] = return_to(live, address, start)
+    trial = out["trial"] = {}
+    observe_trial(live, trial, 1, 0, [address], layout="pt2-deadman", lapse_at_s=B1_LAPSE_S)
+    out["verdict"] = deadman_verdict(trial, address)
+    require_trial("B1", trial, address)
+    restore_layout(live, address)
+    out["return"] = return_member(live, trial, address)
     return out
 
 
 def run_signed(live, address, out, target, rpm):
-    """W0b/W0c on one drive into ``out`` (kept if a later step raises): the table
-    with record 1 = ``target`` at ``rpm``, pt2-deadman with the dead-man held for
-    the whole run under the signed path guard, the layout restored, return to
-    the start."""
+    """A signed witness must finish cleanly with the dead-man held."""
     out.update(address=address, target=target, rpm=rpm)
-    headroom(live)  # Before the table, so a table is not written for a trial that cannot run.
+    headroom(live)
     setup_table(live, address, 0, layout="pt2-deadman", record1=(target, rpm))
     window_ms = min(30000, int(abs(target) / rate(rpm) * 1000) + 10000)
-    try:
-        trial = pt_trial(live, 1, 0, [address], layout="pt2-deadman", bounds=signed_bounds(target), guard=(target, rpm),
-                         window_ms=window_ms)
-        out["trial"] = trial
-        out["verdict"] = signed_verdict(trial, address, target)
-    finally:
-        restore_layout(live, address)
-    start = (out.get("trial") or {}).get("start", {}).get(address)
-    if start is not None and not out["trial"].get("refused"):
-        out["return"] = return_to(live, address, start)
+    trial = out["trial"] = {}
+    observe_trial(live, trial, 1, 0, [address], layout="pt2-deadman", bounds=signed_bounds(target),
+                  guard=(target, rpm), window_ms=window_ms)
+    out["verdict"] = signed_verdict(trial, address, target)
+    require_trial("W0b" if target == CASES["W0b"]["record1"][0] else "W0c", trial, address)
+    restore_layout(live, address)
+    out["return"] = return_member(live, trial, address, max_displacement=abs(target) + ENDPOINT_TOLERANCE)
     return out
 
 
@@ -855,44 +923,30 @@ def run_table(live, address, cid, runs):
     case = CASES[cid]
     order = list(range(1, 9)) + ([case["repeat"]] if "repeat" in case else [])
     for index, n in enumerate(order):
-        trial = pt_trial(live, n, case["mode"], [address])
+        trial = {"index": index + 1, "record": n, "repeat": index == 8}
         runs.append(trial)
-        trial["index"] = index + 1
+        observe_trial(live, trial, n, case["mode"], [address])
         trial["expected_change"] = (trial.get("expected") or {}).get(address)
-        trial["repeat"] = index == 8
-        problem = table_trial_problem(cid, trial, address, index)
-        trial["verdict"] = ("FAIL", problem) if problem else ("PASS", None)
-        if problem:
-            raise probe.BenchError(problem)
+        require_trial(cid, trial, address, index)
         if case["mode"] == 0:
-            trial["return"] = return_to(live, address, trial["start"][address])
+            trial["return"] = return_member(live, trial, address)
 
 
-def move_near_zero(live, addresses):
-    """Absolute runs: bring each drive within 1000 of 0 first (serial absolute move, 300 rpm)."""
-    rows = []
-    for address in addresses:
-        records.use_drive(live.console, address, timeout_s=live.timeout)
-        s = live.read_state(address)
-        position = stops.position(s) if s else None
-        if position is None:
-            raise probe.BenchError("drive %d position unknown" % address)
-        if abs(position) > 1000:
-            rows.append(dict(return_to(live, address, 0), address=address, start=position))
-    return rows
-
-
-def run_held(live, address, record, width_ms):
-    """P5: one trigger held ``width_ms``; runs are counted from RUNNING episodes."""
-    trial = pt_trial(live, record, 0, [address], width_ms=width_ms, window_ms=12000)
-    trial["expected_change"] = (trial.get("expected") or {}).get(address)
+def held_observation(trial, address):
+    """One reported start, a reported further start and ambiguous settling are distinct."""
     r = (trial.get("results") or {}).get(address) or {}
-    trial["held"] = {"outcome": r.get("outcome"), "further": r.get("further"), "change": r.get("position_change"),
-                     "expected": trial["expected_change"],
-                     "repeats": None if r.get("position_change") is None or not trial["expected_change"] else
-                     round(r["position_change"] / trial["expected_change"], 2)}
-    if trial.get("start", {}).get(address) is not None and not trial.get("refused"):
-        trial["return"] = return_to(live, address, trial["start"][address])
+    return {"outcome": r.get("outcome"), "change": r.get("position_change"),
+            "expected": (trial.get("expected") or {}).get(address), "start": r.get("start"),
+            "further": r.get("further"), "repeat_observed": r.get("further") == "seen",
+            "ambiguous": r.get("further") not in ("none_seen", "seen") or r.get("start") != "observed"}
+
+
+def run_held(live, address, record, width_ms, trial=None):
+    trial = {} if trial is None else trial
+    observe_trial(live, trial, record, 0, [address], width_ms=width_ms, window_ms=12000)
+    trial["held"] = held_observation(trial, address)
+    require_trial("P5", trial, address)
+    trial["return"] = return_member(live, trial, address)
     return trial
 
 
@@ -901,239 +955,285 @@ def stop_hook(policy, at_s, members, group):
     def hook(live, s, since, trial):
         if trial.get("stop_sent") or since < at_s:
             return
-        seen = all(((m.get("result") or {}).get("running_observed")) for m in s.get("members", []))
+        rows = s.get("members") or []
+        seen = ({m.get("address") for m in rows} == set(members) and
+                all((m.get("result") or {}).get("running_observed") for m in rows))
         if not seen and since < at_s + 1.0:
             return
         view = live.view()
-        if group:
-            reply = live.call("group-stop", host_args=(policy,), timeout_s=max(live.timeout, 10))
-        else:
-            reply = live.call("stop", stop_policy=policy, address=members[0])
+        trial["stop_sent"] = {"at_s": round(since, 3), "running_seen": seen, "view_us": view.get("now_us")}
+        request_stop(live, members, policy, trial["stop_sent"])
         after = live.view()
-        trial["stop_sent"] = {"policy": policy, "at_s": round(since, 3), "running_seen": seen, "view_us": view.get("now_us"),
-                              "reply": {k: (reply.get(k) if isinstance(reply, dict) else None)
-                                        for k in ("ok", "result", "outcome", "operation_id")},
-                              "outputs_after": {o["name"]: {"active": o["active"], "off_reason": o.get("off_reason"),
-                                                            "off_us": o.get("off_us")} for o in after.get("outputs", [])}}
+        trial["stop_sent"]["outputs_after"] = {
+            o["name"]: {"active": o["active"], "off_reason": o.get("off_reason"), "off_us": o.get("off_us")}
+            for o in after.get("outputs", [])}
     return hook
 
 
 def stop_verdict(trial, members) -> tuple:
-    """Stopped short with the stop recorded, every output off after the stop, no further start."""
-    sent = trial.get("stop_sent")
-    if trial.get("refused") or not sent:
-        return "FAIL", "no stop sent: %s" % trial.get("refused")
-    problems = []
-    for address in members:
+    """An interrupted run needs the actual stop terminal and the matching member sample."""
+    sent = trial.get("stop_sent") or {}
+    reply = sent.get("reply")
+    if (trial.get("refused") or trial.get("continued_motion") or not sent.get("running_seen") or
+            not stop_confirmed(reply, members) or sent.get("policy") not in ("normal", "fast") or
+            reply.get("stop_policy") != sent["policy"]):
+        return "FAIL", "PT interruption or stop not confirmed"
+    outputs = sent.get("outputs_after") or {}
+    for output in (TRIGGER_OUTPUT, *PIN_OUTPUTS):
+        if (outputs.get(output) or {}).get("active") is not False:
+            return "FAIL", "%s not confirmed off after stop" % output
+    ids = {row["address"]: row["operation_id"] for row in (reply["members"] if len(members) > 1 else [reply])}
+    observed = (trial.get("session") or {}).get("members") or []
+    if len(observed) != len(members) or {m.get("address") for m in observed} != set(members):
+        return "FAIL", "missing stop member"
+    for m in observed:
+        address = m["address"]
         r = (trial.get("results") or {}).get(address) or {}
         change, expected = r.get("position_change"), (trial.get("expected") or {}).get(address)
-        if r.get("outcome") != "stopped" or r.get("further") == "seen":
-            problems.append("drive %d outcome %s further %s" % (address, r.get("outcome"), r.get("further")))
-        if change is None or expected is None or not 0 < change < expected:
-            problems.append("drive %d change %s of %s is not short" % (address, change, expected))
-    on = [n for n, o in sent["outputs_after"].items() if o["active"]]
-    if on:
-        problems.append("outputs still on after the stop: %s" % on)
-    if trial.get("continued_motion"):
-        problems.append("continued motion %s" % trial["continued_motion"])
-    return ("FAIL", "; ".join(problems)) if problems else ("PASS", None)
+        if (m.get("stop_result") != "confirmed" or m.get("stop_id") != ids[address] or
+                m.get("result") != r or not observed_run(r, "stopped") or r.get("stop_id") != ids[address] or
+                not r.get("stop_requested") or not r.get("stopped_after_stop") or
+                change is None or expected is None or not 0 < change < expected):
+            return "FAIL", "drive %d lacks a confirmed stop short of %s" % (address, expected)
+    return "PASS", None
 
 
-def run_ceiling(live, address):
-    """P12: record 1 at 2500 rpm (storage admitted 0..3000); the arm refuses before
-    any frame or pulse; record 1 back to its table speed."""
-    out = {}
-    before = read_records(live, address)[1][0]
-    write_field(live, address, "records.position.speed", 2500, index=1)
-    try:
-        out["selection"] = select_record(live, 1, [address])
-        arm_reads(live, address, 1)
-        debug = live.checked("debug", host_args=())
-        view = live.view()
-        ons = {o["name"]: o["ons"] for o in view["outputs"]}
-        drv = live.checked("drv")
-        reply = live.call("arm-segment", host_args=(TRIGGER_TERMINAL, "relative", "1"))
-        drv_after = live.checked("drv")
-        view_after = live.view()
-        out.update(reply={k: reply.get(k) for k in ("ok", "result", "reason", "bus_traffic", "operation_id")},
-                   latest_before=drv.get("operation_id"), latest_after=drv_after.get("operation_id"),
-                   ons_before=ons, ons_after={o["name"]: o["ons"] for o in view_after["outputs"]},
-                   debug_mode=debug.get("mode"))
-    finally:
-        outputs_off(live)
-        write_field(live, address, "records.position.speed", before, index=1)
+def probe_refusal(live, mode, out):
+    """P2r and P12 never trigger. Retain the reply and disarm an unexpected session."""
+    out["ons_before"] = {o["name"]: o["ons"] for o in live.view()["outputs"]}
+    out["latest_before"] = live.checked("drv").get("operation_id")
+    out["arm_attempted"] = True
+    reply = live.call("arm-segment", host_args=(TRIGGER_TERMINAL, mode, "1"))
+    out["reply"] = {k: reply.get(k) for k in ("ok", "result", "reason", "bus_traffic", "operation_id")}
+    if reply.get("ok"):
+        session = (reply.get("session") or {}).get("operation_id")
+        if not session or session != reply.get("operation_id"):
+            raise probe.BenchError("unexpected PT arm without a matching session")
+        out["finish"] = starts.finish_session(live, session)
+        if not out["finish"].get("release"):
+            raise probe.BenchError("unexpected PT arm release refused")
+    out["latest_after"] = live.checked("drv").get("operation_id")
+    out["ons_after"] = {o["name"]: o["ons"] for o in live.view()["outputs"]}
     return out
+
+
+def run_ceiling(live, address, out=None):
+    """P12: store 2500 rpm and check refusal before any frame or pulse."""
+    out = {} if out is None else out
+    write_field(live, address, "records.position.speed", 2500, index=1)
+    out["selection"] = select_record(live, 1, [address])
+    arm_reads(live, address, 1)
+    out["debug_mode"] = live.checked("debug", host_args=()).get("mode")
+    return probe_refusal(live, "relative", out)
 
 
 def declare_group(live):
     """group set 1 2 4 with the member references revoked. The return moves select
     each drive in turn, which ends the declaration's binding: declare it per trial."""
+    live.group = True
     live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
     for address in DRIVES:
-        live.call("group-reference", host_args=(str(address), "revoke"))
+        live.checked("group-reference", host_args=(str(address), "revoke"))
 
 
-def run_group(live, records_order, trials, hook=None):
-    """P9/P10 into ``trials`` (kept if a later trial raises): drives 1, 2, 4 as one
-    group, one relative record per trial for every member, each member returned
-    to its start by a serial absolute move."""
+def run_group(live, records_order, trials, hook=None, cid=None):
+    """Check all member observations before returning the first member."""
+    cid = cid or ("P10" if hook is not None else "P9")
     for n in records_order:
-        declare_group(live)
-        trial = pt_trial(live, n, 0, DRIVES, group=True, hook=hook, window_ms=12000)
-        trial["verdicts"] = {a: run_verdict(dict(trial, expected_change=(trial.get("expected") or {}).get(a),
-                                                 result=(trial.get("results") or {}).get(a))) for a in DRIVES}
+        trial = {"record": n}
         trials.append(trial)
-        if hook is not None:
-            trial["verdict"] = stop_verdict(trial, DRIVES)
-        if trial.get("continued_motion"):
-            raise probe.BenchError("motion continued after a group PT run; prepared stop sent")
-        if not trial.get("refused"):
-            live.call("group-clear")
-            trial["returns"] = {a: return_to(live, a, trial["start"][a]).get("position") for a in DRIVES
-                                if (trial.get("start") or {}).get(a) is not None}
+        declare_group(live)
+        observe_trial(live, trial, n, 0, DRIVES, group=True, hook=hook, window_ms=12000)
+        if hook is None:
+            trial["verdicts"] = {a: run_verdict(dict(trial, expected_change=(trial.get("expected") or {}).get(a),
+                                                     result=(trial.get("results") or {}).get(a))) for a in DRIVES}
+        require_trial(cid, trial, None, n - 1 if hook is None else None)
+        live.checked("group-clear")
+        live.group = False
+        trial["returns"] = {}
+        for address in DRIVES:
+            trial["returns"][address] = return_member(live, trial, address)
     return trials
 
 
-def run_absolute(live, address):
+def run_absolute(live, address, out=None):
     """P2r: an absolute PT arm refuses before any frame or trigger pulse."""
+    bench_group.require_closed_profile(live)
     records.use_drive(live.console, address, timeout_s=live.timeout)
-    view = live.view()
-    ons = {o["name"]: o["ons"] for o in view["outputs"]}
-    drv = live.checked("drv")
-    reply = live.call("arm-segment", host_args=(TRIGGER_TERMINAL, "absolute", "1"))
-    drv_after = live.checked("drv")
-    after = live.view()
-    return {"reply": {k: reply.get(k) for k in ("ok", "result", "reason", "bus_traffic", "operation_id")},
-            "latest_before": drv.get("operation_id"), "latest_after": drv_after.get("operation_id"),
-            "ons_before": ons, "ons_after": {o["name"]: o["ons"] for o in after["outputs"]}}
+    return probe_refusal(live, "absolute", {} if out is None else out)
 
 
-def run_regression(live, address, record):
-    """G1: one record arm and trigger, then a trigger refused for a short PIN hold."""
-    out = {}
-    trial = pt_trial(live, record, 0, [address])
+def run_regression(live, address, record, out=None):
+    """G1: a completed record and verified return precede the short PIN hold refusal."""
+    out = {} if out is None else out
+    trial = out["run"] = {}
+    observe_trial(live, trial, record, 0, [address])
     trial["expected_change"] = (trial.get("expected") or {}).get(address)
-    trial["verdict"] = run_verdict(dict(trial, result=(trial.get("results") or {}).get(address)))
-    out["run"] = trial
-    if trial.get("start", {}).get(address) is not None and not trial.get("refused"):
-        trial["return"] = return_to(live, address, trial["start"][address])
+    require_trial("G1", trial, address)
+    trial["return"] = return_member(live, trial, address)
     headroom(live)
     select_record(live, record, [address])
-    arm_reads(live, address, record)
-    reply = live.call("arm-segment", host_args=(TRIGGER_TERMINAL, "relative", str(record)))
-    out["arm"] = {k: reply.get(k) for k in ("ok", "result", "reason")}
-    if not reply.get("ok"):
-        return out
-    session = reply["session"]["operation_id"]
+    words, position = arm_reads(live, address, record)
+    if words != trial["record_words"][address] or position != trial["start"][address]:
+        raise probe.BenchError("G1 record or position changed before the short hold")
+    reset_stops(live, [address])
+    out["arm_attempted"] = True
     try:
+        reply = live.call("arm-segment", host_args=(TRIGGER_TERMINAL, "relative", str(record)))
+        out["arm"] = {k: reply.get(k) for k in ("ok", "result", "reason")}
+        if not reply.get("ok"):
+            raise probe.BenchError("G1 short hold arm refused")
+        session = out["session_id"] = reply["session"]["operation_id"]
         view = records._bench_view(live.checked("bench", host_args=()))
         out["ons_before"] = view["outputs"][TRIGGER_OUTPUT]["ons"]
         # The PIN0 hold now ends 2 s from here: inside the interlock reads, before 3000 ms + 50 ms.
         records.bench_renew(live.console, PIN_OUTPUTS[0], 2000, view["outputs"][PIN_OUTPUTS[0]]["on_us"], timeout_s=live.timeout)
+        out["trigger_attempted"] = True
         trigger = live.call("arm-trigger", host_args=(str(session), TRIGGER_OUTPUT, "3000"))
         decided = starts.wait_phase(live, session, lambda s: s["phase"] != "triggering", 5.0)
         isolation = decided.get("isolation") or {}
         out["trigger"] = {"ok": trigger.get("ok"), "admitted": isolation.get("admitted"), "row": isolation.get("row"),
                           "reason": isolation.get("reason"), "source": (decided.get("source") or {}).get("state")}
         out["ons_after"] = records._bench_view(live.checked("bench", host_args=()))["outputs"][TRIGGER_OUTPUT]["ons"]
+        if not short_hold_refused(out):
+            raise probe.BenchError("G1 short hold refusal unconfirmed")
+    except BaseException as error:
+        out["error"] = repr(error)
+        _abort_trial(live, out, [address], False)
+        raise
     finally:
-        out["finish"] = starts.finish_session(live, session)
-        outputs_off(live)
-        moving, _ = starts.settle_stopped(live, [address])
-        out["continued_motion"] = moving
+        try:
+            _finish_trial(live, out, [address], False)
+        except BaseException as error:
+            out["cleanup_error"] = repr(error)
+            if "error" not in out:
+                raise
+    if out.get("continued_motion"):
+        raise probe.BenchError("motion after G1 short hold")
     return out
+
+
+def short_hold_refused(out):
+    trigger = out.get("trigger") or {}
+    return (trigger.get("ok") is True and trigger.get("admitted") is False and
+            trigger.get("row") == "L4" and trigger.get("source") == "not_commanded" and
+            trigger.get("reason") == "a PIN output's hold ends before the trigger pulse and its margin" and
+            out.get("ons_before") is not None and out["ons_before"] == out.get("ons_after") and
+            not out.get("continued_motion"))
+
+
+def arm_refused(trial, kind):
+    reply = trial.get("reply") or {}
+    want = "record_rate_ceiling" if kind == "ceiling" else "pt_absolute_unresolved"
+    ons = trial.get("ons_before", {}).get(TRIGGER_OUTPUT)
+    return (reply.get("ok") is False and reply.get("reason") == want and reply.get("bus_traffic") is False
+            and reply.get("operation_id") == 0 and trial.get("latest_before") is not None
+            and trial["latest_before"] == trial.get("latest_after") and ons is not None
+            and ons == trial.get("ons_after", {}).get(TRIGGER_OUTPUT))
 
 
 def run_cases(live, args, cases):
     detail = {"cases": {}, "address": args.address}
     live.partial = detail["cases"]
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
+    if live.record["input_agreement"]["verdict"] != "PASS":
+        raise probe.BenchError("PT inputs disagree before setup")
     for cid in cases:
-        case = CASES[cid]
         out = detail["cases"][cid] = {"trials": []}
-        kind = case["kind"]
-        if kind == "w0a":
-            for address in (args.drives or [args.address]):
-                trial = {}
-                out["trials"].append(trial)
-                w0a(live, address, trial)
-        elif kind == "table":
-            setup_table(live, args.address, case["mode"], table=(case.get("tables") or {}).get(args.address),
-                        sentinel=(case.get("sentinels") or {}).get(args.address, 100))
-            try:
-                if case["mode"] == 1:
-                    out["approach"] = move_near_zero(live, [args.address])
-                run_table(live, args.address, cid, out["trials"])
-            finally:
-                restore_layout(live, args.address)
-        elif kind == "sentinel":
-            out["trials"] = sentinel_trials(case, detail)
-        elif kind == "held":
-            setup_table(live, args.address, 0)
-            try:
-                out["trials"] = [run_held(live, args.address, case["record"], case["width_ms"])]
-            finally:
-                restore_layout(live, args.address)
-        elif kind == "stop":
-            setup_table(live, args.address, 0)
-            try:
-                for policy in ("normal", "fast"):
-                    t = pt_trial(live, case["record"], 0, [args.address], hook=stop_hook(policy, 1.2, [args.address], False))
-                    t["verdict"] = stop_verdict(t, [args.address])
-                    out["trials"].append(t)
-                    if t.get("start", {}).get(args.address) is not None:
-                        t["return"] = return_to(live, args.address, t["start"][args.address])
-            finally:
-                restore_layout(live, args.address)
-        elif kind in ("group", "group-stop"):
-            for address in DRIVES:
-                setup_table(live, address, 0, table=(case.get("tables") or {}).get(address),
-                            sentinel=(case.get("sentinels") or {}).get(address, 100))
-            try:
-                if kind == "group":
-                    run_group(live, range(1, 9), out["trials"])
-                else:
-                    run_group(live, [case["record"]], out["trials"], hook=stop_hook("fast", 0.6, DRIVES, True))
-            finally:
-                live.call("group-clear")
-                for address in DRIVES:
-                    restore_layout(live, address)
-        elif kind == "absolute":
-            out["trials"] = [run_absolute(live, args.address)]
-        elif kind == "deadman":
-            for address in (args.drives or [args.address]):
-                trial = {}
-                out["trials"].append(trial)
-                run_deadman(live, address, trial)
-        elif kind == "signed":
-            for address in (args.drives or [args.address]):
-                trial = {}
-                out["trials"].append(trial)
-                prior = [t for t in (detail["cases"].get("W0b") or {}).get("trials", []) if t.get("address") == address]
-                if cid == "W0c" and prior and (prior[0].get("verdict") or ("FAIL",))[0] != "PASS":
-                    trial.update(address=address, skipped="W0b did not pass on this drive")
-                    continue
-                run_signed(live, address, trial, *case["record1"])
-        elif kind == "regression":
-            setup_table(live, args.address, 0)
-            try:
-                out["trials"] = [run_regression(live, args.address, case["record"])]
-            finally:
-                restore_layout(live, args.address)
-        elif kind == "ceiling":
-            setup_table(live, args.address, 0)
-            try:
-                out["trials"] = [run_ceiling(live, args.address)]
-            finally:
-                restore_layout(live, args.address)
-        else:
-            out["note"] = "NOT RUN in this prompt"
+        try:
+            run_case(live, args, cid, out, detail)
+        except BaseException as error:
+            out["error"] = repr(error)
+            raise
     return detail
+
+
+def run_case(live, args, cid, out, detail):
+    case, trials = CASES[cid], out["trials"]
+    kind = case["kind"]
+    if kind == "sentinel":
+        trials.extend(sentinel_trials(case, detail))
+        problem = sentinel_problem(case, detail, trials)
+        if problem:
+            raise probe.BenchError(problem)
+        return
+    if kind == "absolute":
+        if live.run.hold_selection:
+            raise probe.BenchError("prior PT cleanup incomplete")
+        trials.append({})
+        live.run.hold_selection = True
+        run_absolute(live, args.address, trials[0])
+        if not arm_refused(trials[0], kind):
+            raise probe.BenchError("absolute arm refusal unconfirmed")
+        live.run.hold_selection = False
+        return
+    if cid in ("P2", "W0a"):
+        raise probe.BenchError("%s is historical only" % cid)
+    if kind in ("deadman", "signed"):
+        for address in args.drives or [args.address]:
+            trial = {"address": address}
+            trials.append(trial)
+            prior = (detail["cases"].get("W0b") or {}).get("trials", [])
+            if cid == "W0c" and any(t.get("address") == address and
+                                    (t.get("verdict") or ("FAIL",))[0] != "PASS" for t in prior):
+                trial["skipped"] = "W0b did not pass on this drive"
+                continue
+            with case_scope(live, cid, out, [address]):
+                if kind == "deadman":
+                    run_deadman(live, address, trial)
+                else:
+                    run_signed(live, address, trial, *case["record1"])
+        return
+
+    addresses = DRIVES if kind in ("group", "group-stop") else [args.address]
+    with case_scope(live, cid, out, addresses):
+        for address in addresses:
+            setup_table(live, address, 0, table=(case.get("tables") or {}).get(address),
+                        sentinel=(case.get("sentinels") or {}).get(address, 100))
+        if kind == "table":
+            run_table(live, args.address, cid, trials)
+        elif kind == "group":
+            run_group(live, range(1, 9), trials, cid=cid)
+        elif kind == "group-stop":
+            run_group(live, [case["record"]], trials, hook=stop_hook("fast", 0.6, DRIVES, True), cid=cid)
+        elif kind == "stop":
+            for policy in ("normal", "fast"):
+                trial = {"requested_policy": policy}
+                trials.append(trial)
+                observe_trial(live, trial, case["record"], 0, addresses, hook=stop_hook(policy, 1.2, addresses, False))
+                require_trial(cid, trial, args.address)
+                trial["return"] = return_member(live, trial, args.address)
+        elif kind == "ceiling":
+            trials.append({})
+            run_ceiling(live, args.address, trials[0])
+            if not arm_refused(trials[0], kind):
+                raise probe.BenchError("speed ceiling arm refusal unconfirmed")
+        elif kind in ("regression", "held"):
+            trial = {}
+            trials.append(trial)
+            if kind == "regression":
+                run_regression(live, args.address, case["record"], trial)
+            else:
+                run_held(live, args.address, case["record"], case["width_ms"], trial)
+        else:
+            raise probe.BenchError("unsupported PT case %s" % cid)
 
 
 def sentinel_trials(case, detail):
     return [dict(t, source=c, sentinels=CASES[c].get("sentinels") or {}) for c in case["sources"]
             for t in (detail["cases"].get(c) or {}).get("trials", [])]
+
+
+def sentinel_problem(case, detail, trials):
+    if not trials or trials != sentinel_trials(case, detail):
+        return "missing or mismatched sentinel source trials"
+    for source in case["sources"]:
+        if source in detail["cases"]:
+            run = detail["cases"][source]
+            problem = run.get("error") or table_problem(source, run.get("trials", []), detail.get("address"))
+            if problem:
+                return problem
+    return "; ".join(sentinel_moves(trials)) or None
 
 
 def table_problem(cid, trials, address):
@@ -1165,7 +1265,7 @@ def fresh_trigger_row(row, member, on):
     return previous <= (row.get("state_reply_us") or 0) <= on
 
 
-def table_source_matches(t, session):
+def table_source_matches(t, session, width_ms=TRIGGER_WIDTH_MS):
     """Tie the selected record to one completed controller pulse."""
     source = session.get("source") or {}
     selection = t.get("selection") or {}
@@ -1194,22 +1294,29 @@ def table_source_matches(t, session):
             and session.get("phase") == "done" and session.get("mode") == "relative"
             and selection.get("record") == t["record"]
             and source.get("triggered") and source.get("state") == "hold_elapsed"
-            and source.get("output") == TRIGGER_OUTPUT and source.get("width_ms") == TRIGGER_WIDTH_MS
-            and source.get("on_us") == on and (source.get("off_us") or 0) >= on + TRIGGER_WIDTH_MS * 1000)
+            and source.get("output") == TRIGGER_OUTPUT and source.get("width_ms") == width_ms
+            and source.get("on_us") == on and (source.get("off_us") or 0) >= on + width_ms * 1000)
 
 
-def table_result_matches(r, source, expected):
+def table_result_matches(r, source, expected, *, serial_stop=False, interrupted=False):
     """First standstill and subsequent feedback are separate observations."""
     on, end = source["on_us"], r.get("last_reply_us") or 0
     completed = r.get("completed_us") or 0
     first, final = r.get("completed_change"), r.get("position_change")
     if (r.get("on_us") != on or r.get("off_us") != source["off_us"] or source["off_us"] > end
+            or r.get("source_commanded") is not True or r.get("source_active") is not False
+            or r.get("execution") != "observed" or r.get("start") != "observed" or r.get("missing") != []
             or not r.get("known") or not r.get("expected_known") or r.get("effect") != "displacement"
-            or not r.get("change_observed") or r.get("stop_requested") is not False
+            or not r.get("change_observed") or r.get("stop_requested") is not serial_stop
             or r.get("state") != "succeeded" or not r.get("position_known") or r.get("expected_change") != expected
             or r.get("completion") != "finite_stopped" or not on < completed <= end
-            or first is None or abs(first - expected) > ENDPOINT_TOLERANCE
-            or not r.get("arrived") or not on <= (r.get("arrived_us") or 0) <= end):
+            or first is None or final is None):
+        return False
+    if interrupted:
+        if not (0 < first < expected and 0 < final < expected):
+            return False
+    elif (abs(first - expected) > ENDPOINT_TOLERANCE or not r.get("arrived")
+          or not on <= (r.get("arrived_us") or 0) <= end):
         return False
     if r.get("settled"):
         return r.get("further") == "not_excluded" and completed <= (r.get("settled_us") or 0) <= end
@@ -1217,14 +1324,22 @@ def table_result_matches(r, source, expected):
             and r.get("further") == "none_seen" and final == first)
 
 
-def table_trial_problem(cid, t, address, index):
-    """Validate a table observation before a serial return or another trigger."""
+def table_trial_problem(cid, t, address, index=None):
+    """Check the same pre-edge and terminal evidence for every PT return."""
     case = CASES[cid]
-    members = list(DRIVES) if case["kind"] == "group" else [address]
-    n = t["record"]
-    if t.get("mode") != case["mode"] or bool(t.get("repeat")) != (index == 8):
+    kind = case["kind"]
+    members = list(DRIVES) if kind in ("group", "group-stop") else [address]
+    deadman = kind in ("deadman", "signed")
+    stop = kind in ("stop", "group-stop")
+    interrupted = stop or kind == "deadman"
+    mode, n = case.get("mode", 0), t.get("record")
+    planned_record = index + 1 if index is not None else case.get("record", 1)
+    if type(n) is not int or not 1 <= n <= 8:
+        return "%s missing or invalid record" % cid
+    if t.get("mode") != mode or bool(t.get("repeat")) != (index == 8):
         return "%s record %d wrong mode or repeat" % (cid, n)
-    if t.get("members") != members or t.get("continued_motion") or t.get("refused"):
+    if (t.get("members") != members or t.get("continued_motion") or t.get("refused") or
+            t.get("guard_stop") or t.get("exception_stop") or t.get("error")):
         return "%s record %d missing member, continued motion or refusal" % (cid, n)
     session = t.get("session") or {}
     isolation = session.get("isolation") or {}
@@ -1232,10 +1347,10 @@ def table_trial_problem(cid, t, address, index):
     if (not (t.get("trigger") or {}).get("ok") or not t.get("on_us") or not isolation.get("admitted")
             or len(rows) != len(DRIVES) or {m.get("address") for m in rows if m.get("admit")} != set(DRIVES)):
         return "%s record %d missing trigger or peer checks" % (cid, n)
-    if case["mode"] == 0:
+    if mode == 0:
         armed = t.get("armed") or []
         observed = session.get("members") or []
-        if n != index + 1 or not table_source_matches(t, session):
+        if n != planned_record or not table_source_matches(t, session, case.get("width_ms", TRIGGER_WIDTH_MS)):
             return "%s record %d inconsistent selection or trigger pulse" % (cid, n)
         if any(len(group) != len(members) or {x.get("address") for x in group} != set(members)
                for group in (armed, observed)):
@@ -1249,18 +1364,21 @@ def table_trial_problem(cid, t, address, index):
                     or m["io_started_us"] < previous
                     or (member and m["stored_started_us"] < session["armed_us"])
                     or len(state) != 7 or state[0] or state[1] & 0x7C or state[6]
-                    or (state[2] & 15) != (n - 1) * 2
+                    or (state[2] & 15) != (n - 1) * 2 + (8 if deadman and not member else 0)
                     or (not member and m.get("io") != [0, 1, 2, 3, 0])):
                 return "%s record %d drive %d invalid trigger row" % (cid, n, m["address"])
             previous = m["state_reply_us"]
     for a in members:
         r = (t.get("results") or {}).get(a) or {}
         expected = (t.get("expected") or {}).get(a)
-        if case["mode"] == 0:
+        if mode == 0:
             row = case.get("tables", TABLES).get(a)
             final = next(x for x in observed if x["address"] == a)
-            if (not row or expected != row["step"] * n or final.get("result") != r
-                    or not table_result_matches(r, session["source"], expected)):
+            if not row:
+                return "%s missing planned table for drive %s" % (cid, a)
+            target, rpm = (B1_TARGET, B1_RPM) if kind == "deadman" else case.get("record1", (row["step"] * n, row["rpm"]))
+            if (expected != target or final.get("result") != r
+                    or not table_result_matches(r, session["source"], expected, serial_stop=stop, interrupted=interrupted)):
                 return "%s record %d drive %s missing planned displacement or completion" % (cid, n, a)
             m = next(x for x in rows if x["address"] == a)
             arm = next(x for x in armed if x["address"] == a)
@@ -1270,29 +1388,53 @@ def table_trial_problem(cid, t, address, index):
             start = (t.get("start") or {}).get(a)
             after = (t.get("after") or {}).get(a)
             if (level.get("record") != n or level.get("inputs") != state[2]
-                    or arm.get("selector_terminals") != [1, 2, 3] or final.get("layout") != "pin3"
+                    or arm.get("selector_terminals") != ([1, 2, 0] if deadman else [1, 2, 3])
+                    or final.get("layout") != ("pt2-deadman" if deadman else "pin3")
                     or final.get("function") != 12 or final.get("position_mode") != 0
                     or any(final.get(k) != v for k, v in arm.items())
                     or arm.get("record") != n or arm.get("record_words") != words or arm.get("record_target") != expected
                     or start is None or arm.get("expected_displacement") != expected
                     or arm.get("expected_endpoint") != start + expected
                     or arm.get("baseline_position") != start or not m.get("stored_known") or m.get("mode") != 0
-                    or m.get("io") != [0, 12, 14, 15, 16]
-                    or len(words) != 5 or words[0] != row["rpm"] or signed(words[3:]) != expected
+                    or m.get("io") != ([8, 12, 14, 15, 5] if deadman else [0, 12, 14, 15, 16])
+                    or len(words) != 5 or words[0] != rpm or signed(words[3:]) != expected
                     or m.get("stored") != words[3:] + words[:3]
                     or signed(state[4:6]) != start):
                 return "%s record %d drive %s missing or inconsistent trigger reread" % (cid, n, a)
-            if after is None or abs(after - start - expected) > ENDPOINT_TOLERANCE:
+            if (after != start + r["position_change"] or
+                    (not interrupted and abs(after - start - expected) > ENDPOINT_TOLERANCE)):
                 return "%s record %d drive %s missing or unexpected settled position" % (cid, n, a)
-        status, why = run_verdict(dict(t, expected_change=expected, result=r))
+        if stop:
+            continue
+        if kind == "deadman":
+            status, why = deadman_verdict(t, a)
+        elif kind == "signed":
+            status, why = signed_verdict(t, a, expected)
+        else:
+            if kind in ("held", "regression") and not observed_run(r):
+                return "%s missing start or terminal observation" % cid
+            if kind == "held" and r["further"] != "none_seen":
+                return "held trigger has a repeat or ambiguous start count"
+            status, why = run_verdict(dict(t, expected_change=expected, result=r))
         if status != "PASS":
             return "%s record %d drive %s: %s" % (cid, n, a, why)
+    if stop:
+        policy = "fast" if kind == "group-stop" else t.get("requested_policy")
+        if not policy or (t.get("stop_sent") or {}).get("policy") != policy:
+            return "%s missing or incorrect stop policy" % cid
+        status, why = stop_verdict(t, members)
+        if status != "PASS":
+            return why
     return None
 
 
 def case_verdicts(run, cid, detail, error):
     case = CASES[cid]
     out = (detail.get("cases") or {}).get(cid)
+    if out and out.get("error"):
+        for level in case["levels"]:
+            run.verdict(cid, level, "FAIL", out["error"], ["pt.json"])
+        return
     if case["kind"] == "not-run":
         for level in case["levels"]:
             run.verdict(cid, level, "NOT RUN", "no drive-side stop on a free terminal", ["pt.json"])
@@ -1310,42 +1452,39 @@ def case_verdicts(run, cid, detail, error):
         run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s delta %s order %s" % (
             t.get("address"), t.get("delta"), t.get("order")) for t in trials), ["pt.json"])
         return
-    if kind == "signed":
-        values = [("NOT RUN", t["skipped"]) if t.get("skipped") else
-                  t.get("verdict") or ("FAIL", "not finished: %s" % (error or "no verdict")) for t in trials]
+    if kind in ("signed", "deadman"):
+        values = []
+        for t in trials:
+            if t.get("skipped"):
+                values.append(("NOT RUN", t["skipped"]))
+                continue
+            problem = table_trial_problem(cid, t.get("trial") or {}, t.get("address"))
+            values.append(("FAIL", problem) if problem else t.get("verdict") or ("FAIL", "no verdict"))
         verdict = "PASS" if all(v[0] == "PASS" for v in values) else \
             "FAIL" if any(v[0] == "FAIL" for v in values) else "NOT RUN"
         run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s: %s" % (t.get("address"), v[1])
                                                               for t, v in zip(trials, values)), ["pt.json"])
         return
-    if kind == "deadman":
-        values = [t.get("verdict") or ("FAIL", "not finished: %s" % (error or "no verdict")) for t in trials]
-        verdict = "PASS" if all(v[0] == "PASS" for v in values) else "FAIL"
-        run.verdict(cid, "drive-reported", verdict, "; ".join("drive %s: %s" % (t.get("address"), v[1])
-                                                              for t, v in zip(trials, values)), ["pt.json"])
-        return
     if kind == "sentinel":
-        bad = sentinel_moves(trials)
-        if trials != sentinel_trials(case, detail):
-            bad.append("sentinels do not match source trials")
-        for source in case["sources"]:
-            rows = [t for t in trials if t.get("source") == source]
-            if rows or source in detail["cases"]:
-                problem = table_problem(source, rows, detail.get("address"))
-                if problem:
-                    bad.append(problem)
-        run.verdict(cid, "drive-reported", "FAIL" if bad else "PASS",
-                    "; ".join(bad) if bad else "%d runs, no sentinel move" % len(trials), ["pt.json"])
+        problem = sentinel_problem(case, detail, trials)
+        run.verdict(cid, "drive-reported", "FAIL" if problem else "PASS",
+                    problem or "%d runs, no sentinel move" % len(trials), ["pt.json"])
         return
     if kind == "held":
         t = trials[0]
-        run.verdict(cid, "drive-reported", "PASS" if not t.get("refused") and t.get("held", {}).get("outcome") else "FAIL",
-                    "held 2000 ms: %s" % t.get("held"), ["pt.json"])
+        held = held_observation(t, detail.get("address"))
+        problem = table_trial_problem(cid, t, detail.get("address"))
+        ok = len(trials) == 1 and not problem and t.get("held") == held
+        run.verdict(cid, "drive-reported", "PASS" if ok else "FAIL",
+                    "held 2000 ms: %s, %s" % (held, problem or "checked"), ["pt.json"])
         return
     if kind in ("stop", "group-stop"):
-        values = [t.get("verdict", ("FAIL", "no verdict")) for t in trials]
-        verdict = "PASS" if all(v[0] == "PASS" for v in values) else "FAIL"
-        notes = "; ".join("%s: %s" % ((t.get("stop_sent") or {}).get("policy"), v[1]) for t, v in zip(trials, values) if v[1])
+        problems = [table_trial_problem(cid, t, detail.get("address")) for t in trials]
+        policies = [(t.get("stop_sent") or {}).get("policy") for t in trials]
+        if policies != (["normal", "fast"] if kind == "stop" else ["fast"]):
+            problems.append("missing or incorrect stop sequence")
+        notes = "; ".join(p for p in problems if p)
+        verdict = "FAIL" if notes else "PASS"
         for level in case["levels"]:
             run.verdict(cid, level, verdict, notes or "%d stops" % len(trials), ["pt.json"])
         return
@@ -1356,22 +1495,18 @@ def case_verdicts(run, cid, detail, error):
         return
     if kind == "regression":
         t = trials[0]
-        run_v = (t.get("run") or {}).get("verdict", ("FAIL", "no run"))
+        problem = table_trial_problem(cid, t.get("run") or {}, detail.get("address"))
+        run_v = ("FAIL", problem) if problem else ("PASS", None)
         run.verdict(cid, "drive-reported", run_v[0], "record %d: %s" % (case["record"], run_v[1] or "ran its target"), ["pt.json"])
         tr = t.get("trigger") or {}
-        ok = (tr.get("admitted") is False and tr.get("reason") == "a PIN output's hold ends before the trigger pulse and its margin"
-              and t.get("ons_before") == t.get("ons_after") and not t.get("continued_motion"))
+        ok = not problem and short_hold_refused(t)
         run.verdict(cid, "sent", "PASS" if ok else "FAIL", "short PIN hold: %s; mosfet1 ons %s -> %s" % (
             tr, t.get("ons_before"), t.get("ons_after")), ["pt.json"])
         return
     if kind in ("ceiling", "absolute"):
         t = trials[0]
         reply = t.get("reply") or {}
-        want = "record_rate_ceiling" if kind == "ceiling" else "pt_absolute_unresolved"
-        ok = (reply.get("ok") is False and reply.get("reason") == want and reply.get("bus_traffic") is False
-              and reply.get("operation_id") == 0 and t.get("latest_before") is not None
-              and t["latest_before"] == t.get("latest_after") and t.get("ons_before", {}).get(TRIGGER_OUTPUT) is not None and
-              t.get("ons_before", {}).get(TRIGGER_OUTPUT) == t.get("ons_after", {}).get(TRIGGER_OUTPUT))
+        ok = arm_refused(t, kind)
         run.verdict(cid, "sent", "PASS" if ok else "FAIL", "arm %s %s; latest operation %s -> %s; mosfet1 ons %s -> %s" % (
             reply.get("result"), reply.get("reason"), t.get("latest_before"), t.get("latest_after"),
             t.get("ons_before", {}).get(TRIGGER_OUTPUT), t.get("ons_after", {}).get(TRIGGER_OUTPUT)), ["pt.json"])
@@ -1383,6 +1518,40 @@ def case_verdicts(run, cid, detail, error):
         run.verdict(cid, level, verdict, "; ".join(notes) if notes else "%d runs" % len(trials), ["pt.json"])
 
 
+def table_entries(cid, address):
+    """Exact typed candidates for one table. The return target comes from idle feedback."""
+    case = CASES[cid]
+    if case["kind"] in ("sentinel", "absolute"):
+        return []
+    entries = []
+
+    def add(key, candidate, index=None):
+        entries.append(dict(drive=address, key=key, index=index, candidate=candidate))
+
+    layout = "pt2-deadman" if cid in ("B1", "W0b", "W0c") else "pin3"
+    for terminal, value in LAYOUTS[layout].items():
+        add("io." + terminal, value)
+    if POLARITY[layout]:
+        add("io.input-polarity", POLARITY[layout])
+    add("drive.position-mode", case.get("mode", 0))
+    table = case.get("tables", TABLES)[address]
+    sentinel = case.get("sentinels", {}).get(address, 100)
+    for n in range(1, 17):
+        target, rpm = (table["step"] * n, table["rpm"]) if n <= 8 else (sentinel, W0_OTHER_RPM)
+        if cid == "W0a":
+            target, rpm = (W0_ORDER0, W0_RPM) if n == 1 else (100, W0_OTHER_RPM)
+        if n == 1:
+            target, rpm = case.get("record1", (B1_TARGET, B1_RPM) if cid == "B1" else (target, rpm))
+        add("records.position.target", [(target >> 16) & 65535, target & 65535], n)
+        add("records.position.speed", rpm, n)
+    if cid == "P12":
+        add("records.position.speed", 2500, 1)
+    else:
+        for key in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target"):
+            add(key, MAX_RPM if key == "profile.speed" else None)
+    return entries
+
+
 def plan(args, baseline, facts):
     """Scenario-record fields of one pt-segments run (bench step 1), before any port access."""
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
@@ -1391,32 +1560,25 @@ def plan(args, baseline, facts):
     if list(args.cases) == ["P2r"]:
         commands = ["check declarations, I/O, config and idle state on 1, 2, 4",
                     "read trigger count and latest operation before and after arm segment x0 absolute 1",
-                    "standard cleanup stops and ending reads on all drives"]
+                    "verify unchanged operation and output counts, then ending reads on all drives"]
         return ([], records.restoration_plan(baseline, [], args.image_level, facts), cases, commands,
                 {"trigger_count_change": 0}, {"sent": refusal}, [])
-    drives = sorted(set(args.drives or []) | {args.address} | (set(DRIVES) if {"P9", "P10", "P9s"} & set(args.cases) else set()))
-    write_list, left = [], []
-    for address in drives:
-        for terminal in records.TERMINALS:
-            write_list.append({"drive": address, "key": "io." + terminal, "index": None, "candidate": LAYOUT[terminal]})
-        if {"B1", "W0b", "W0c"} & set(args.cases):
-            write_list.append({"drive": address, "key": "io.input-polarity", "index": None,
-                               "candidate": POLARITY["pt2-deadman"]})
-        write_list.append({"drive": address, "key": "drive.position-mode", "index": None, "candidate": 1})
-        for n in range(1, 17):
-            write_list.append({"drive": address, "key": "records.position.speed", "index": n, "candidate": 15})
-            target = {"drive": address, "key": "records.position.target", "index": n, "candidate": [0, 100]}
-            if int(args.image_level) >= 13:
-                write_list.append(target)
+    # Each case carries the full forward sequence. Plan one inverse per field.
+    fields, left = {}, []
+    for case in cases:
+        cid = case["id"]
+        drives = DRIVES if cid in ("P9", "P10", "P9s") else args.drives or [args.address]
+        case["setup"] = [entry for address in drives for entry in table_entries(cid, address)]
+        for entry in case["setup"]:
+            if entry["key"] == "records.position.target" and int(args.image_level) < 13:
+                left.append(dict(entry, storage="RAM", reason="historical W0 experiment, no live setter"))
             else:
-                left.append(dict(target, storage="RAM", reason="W0 words through the experiment builder (D4/D10, AGENTS "
-                                 "exception for 13 W0); restored after the promotion by the promoted setter, or by the "
-                                 "experiment baseline candidate [0,5000] if W0 fails"))
-        for key in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target"):
-            write_list.append({"drive": address, "key": key, "index": None, "candidate": 0})
+                fields[(entry["drive"], entry["key"], entry["index"])] = entry
+    write_list = list(fields.values())
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts)
-    commands = ["io read, read config, read state of 1, 2, 4 (baseline I/O words required)",
-                "W0 image: driver experiment pair FIRST W0 W1 per record (X0 not 12), segment position N set speed V",
+    commands = ["before setup on 1, 2, 4: declarations, I/O, config, identity and repeated idle feedback. "
+                "Pin mode, settings, all 16 PT and shared START records and all six profile words on each member",
+                "W0a and P2 historical only. P9/P10/P9s and multi-drive runs remain offline for 06",
                 "production image: segment position N set target V (promoted, order 0; signed since wired bench 21), speed, driver set "
                 "position-mode, io set x1 14 / x2 15 / x0 12 / x3 16 with ASSIGN facts, each read back",
                 "per trial: selection-consequence check over records 1-16; interlocked bench on of the PIN outputs (named "
@@ -1426,13 +1588,16 @@ def plan(args, baseline, facts):
                 "B1 pt2-deadman: io set input-polarity 8 (X3 = 0), interlocked bench on mosfet2, io set x3 5 (recorded "
                 "mapping), x1 14, x2 15, x0 12; arm segment x0 relative 1 pt2-deadman; renewals until 0.5 s, then the "
                 "lapse asserts the stop; restore X3 with mosfet2 on, polarity last",
-                "W0b/W0c pt2-deadman (signed candidate image, base commit and patch hash in the commit field): record 1 "
+                "W0b/W0c pt2-deadman (promoted signed image): record 1 "
                 "= -200 at 60 rpm, then -70000 at 300 rpm, segment position 1 set target V (FC10 [0xFFFF,0xFF38], "
                 "[0xFFFE,0xEE90]); the dead-man renewed for the whole run; the signed path guard -> stop fast",
                 "P11/P9s (promoted signed image): drive 1 -400*N at 60 rpm (P11), or +400*N, drive 2 -400*N at 90 rpm "
                 "and drive 4 +300*N (P9s); records 9-16 = -1500 (1, 4) or +1500 (2) at 15 rpm as sentinels (P3s)",
-                "relative runs: serial absolute move back to the trial start (300 rpm)",
-                "restoration: layout back (x0 first), then the plan: records, position mode, profile words"]
+                "only after a valid run, qualify the selected drive, speed and reference for one bounded 300 rpm return. "
+                "Require a successful terminal, exact feedback and two further stable reads. No corrective move",
+                "verify the original six words before reselection. One stop per outstanding member, two idle reads, "
+                "trigger first, X3 polarity last, inverse each known change and compare the entire source",
+                "progression: P1/P3 before P11/P3s and P9s/P3s. Each sentinel requires its own same-session source"]
     bounds = {"subdivision": SUBDIVISION, "record_rpm_max": MAX_RPM, "relative_bound": REL_BOUND, "absolute_bound": ABS_BOUND,
               "w0_guard": W0_GUARD, "w0_path_lag_s": PATH_LAG_S, "settle_s": SETTLE_S, "trigger_width_ms": TRIGGER_WIDTH_MS,
               "b1": {"target": B1_TARGET, "rpm": B1_RPM, "lapse_s": B1_LAPSE_S, "deadman_hold_ms": velocity.DEADMAN_HOLD_MS,

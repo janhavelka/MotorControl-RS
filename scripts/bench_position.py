@@ -129,7 +129,7 @@ def _check_age(receipt, now):
         _refuse(receipt["address"], "future or expired install")
 
 
-def checked_profile(live, address, relation=None):
+def checked_profile(live, address, relation=None, *, input_functions=None):
     """Verify the baseline before setup or the intended layout after setup."""
     identity = live.checked("read-identity", address=address)
     drive = live.baseline["drives"][str(address)]
@@ -142,7 +142,8 @@ def checked_profile(live, address, relation=None):
     probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True, on_sample=reads.append)
     if relation is None:
         profile = motion.profile_snapshot(live.console, timeout_s=live.timeout)
-        layout = dict(config=drive["reads"]["config"]["raw"], input_functions=drive["reads"]["io"]["raw"][1:5])
+        layout = dict(config=drive["reads"]["config"]["raw"],
+                      input_functions=drive["reads"]["io"]["raw"][1:5] if input_functions is None else input_functions)
     else:
         profile = refresh(live, address)
         layout = relation

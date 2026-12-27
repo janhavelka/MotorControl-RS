@@ -197,7 +197,7 @@ def arguments(argv=None):
     parser.add_argument('--v1-restore-relation', type=Path, metavar='PATH',
                         help='velocity-jog-pv V1: independent JSON qualification for restoring the baseline start speed')
     parser.add_argument('--position-relation', type=Path, metavar='PATH',
-                        help='limits/stop-inputs: independent start-speed evidence for the selected position drive')
+                        help='limits/stop-inputs/pt-segments: independent start-speed evidence for the selected position drive')
     parser.add_argument('--fields', nargs='+', help='control-tuning T5/T6: only these gain fields (a resumed run)')
     parser.add_argument('--delays', nargs='+', type=float, help='alarms-failures A3: starts after the alarm-clear ACK (s)')
     parser.add_argument('--owner-present', action='store_true',
@@ -285,7 +285,8 @@ def arguments(argv=None):
                           (args.c4_rpm, ('velocity-jog-pv',)),
                           (args.c1_rows, ('velocity-jog-pv',)),
                           (args.v1_restore_relation, ('velocity-jog-pv',)),
-                          (args.position_relation, ('limits', 'stop-inputs')),
+                          (args.position_relation, ('limits', 'stop-inputs', 'pt-segments') if
+                           args.scenario == 'pt-segments' and _position_cases(args) else ('limits', 'stop-inputs')),
                           (args.group_relations, ('input-start-shared', 'stop-inputs')),
                           (args.fields, ('control-tuning',)),
                           (args.delays, ('alarms-failures',)), (args.owner_present or None, ('alarms-failures', 'control-tuning')),
@@ -689,10 +690,12 @@ def _folder_arguments(parser, args):
                 if not sources or not sources.issubset(args.cases[:args.cases.index(check)]):
                     parser.error(f'{check} must follow its source runs in the same session')
         if not args.plan_only:
-            if 'P2' in args.cases:
-                parser.error('historical P2 is plan-only. Use P2r for the absolute refusal')
+            if {'P2', 'W0a'}.intersection(args.cases):
+                parser.error('historical P2 and W0a are plan-only. Use P2r for the absolute refusal')
+            if {'W0b', 'W0c'}.intersection(args.cases) and int(args.image_level) < 21:
+                parser.error('signed records require the promoted signed setter at image level 21')
             if {'P9', 'P10', 'P9s'}.intersection(args.cases):
-                parser.error('P9, P10 and P9s are plan-only until each return profile is restored before reselecting')
+                parser.error('P9, P10 and P9s are plan-only pending stage 06 fixture measurements')
             if args.drives and list(args.drives) != [args.address]:
                 parser.error('pt-segments needs a single drive matching --address for same-drive restoration')
         if 'W0a' in args.cases and int(args.image_level) >= 13:
@@ -894,6 +897,10 @@ def _left_profile(write_list, reason):
 
 def _position_cases(args):
     """Selected-drive consumers only. A single record cannot qualify a group."""
+    if args.scenario == 'pt-segments':
+        if (args.drives and list(args.drives) != [args.address]) or {'P9', 'P10', 'P9s'}.intersection(args.cases or []):
+            return []
+        return [cid for cid in args.cases or [] if cid in ('P1', 'P5', 'P8', 'P11', 'G1', 'B1', 'W0b', 'W0c')]
     if args.scenario == 'stop-inputs':
         return [args.case] if bench_stop.CASES[args.case]['kind'] in (
             'move', 'absolute', 'width', 'race', 'serial', 'held') else []
@@ -986,6 +993,19 @@ def folder_plan(args, baseline):
         module = bench_pt if name == 'pt-segments' else bench_velocity if name == 'velocity-jog-pv' else \
             bench_tuning if name == 'control-tuning' else bench_persistence if name == 'comm-persistence' else bench_alarms
         write_list, plan, cases, commands, bounds, expected, left = module.plan(args, baseline, facts)
+        if name == 'pt-segments' and getattr(args, 'position_relation', None) is not None:
+            relation = args.position_relation
+            address = args.address
+            reads = baseline['drives'][str(address)]['reads']
+            facts[str(address)]['position_relation'] = relation
+            for cid in _position_cases(args):
+                inputs = (reads['io']['raw'][1:5] if cid in ('B1', 'W0b', 'W0c')
+                          else list(bench_pt.LAYOUT.values()))
+                if (not position.matches(relation, address, reads['motion-profile']['raw'][0],
+                                         reads['config']['raw'], inputs) or relation['minimum_rpm'] > bench_pt.MAX_RPM):
+                    plan['admissible'] = False
+                    plan['refused'].append(dict(drive=address, key='position_relation',
+                                                reason='PT return evidence does not cover ' + cid))
         jog = name in ('velocity-jog-pv', 'alarms-failures')
         # Profile words: written by the return moves, restored through the stage route. Velocity words (JOG
         # setter and velocity runs): restored by velocity restore.
@@ -2808,6 +2828,8 @@ def snapshot_steps_first(plan):
 def _stop_restore(console, live, run, plan, timeout, owner=None, *, velocity_layout=False):
     """Verify prepared stops before the plan (X3, Y0, snapshots, profile).
     ``owner`` is the drive of the run's snapshots (default the Y0 owner)."""
+    if isinstance(live, bench_pt.Live):
+        raise probe.BenchError('PT restoration belongs to the active case')
     addresses = list(records.FIXTURE['input_drives'])
     # Keep the current selection on a transport exception as well as a lost reply.
     run.hold_selection = True
@@ -3331,8 +3353,11 @@ def _pt(console, args, record, run, baseline):
     timeout = args.timeout
     scenario = run.scenario
     _preflight(console, run, timeout)
+    live = bench_pt.Live(console, run, baseline, args, timeout)
+    run.hold_selection = True
+    bench_group.require_closed_profile(live)
     declarations = records.check_declarations(console, timeout_s=timeout)
-    before = {a: records.read_drive(console, a, ('io', 'state', 'config'), select=False, timeout_s=timeout)
+    before = {a: records.read_drive(console, a, ('io', 'state', 'config', 'identity'), select=False, timeout_s=timeout)
               for a in records.FIXTURE['input_drives']}
     diff = records.diff_fields(baseline, {a: records.raws_from(r) for a, r in before.items()}, ('io',))
     run.folder.write_json('baseline_before.json', {'declarations': declarations,
@@ -3346,9 +3371,14 @@ def _pt(console, args, record, run, baseline):
             for level in case['required_levels']:
                 run.verdict(case['id'], level, 'NOT RUN', 'no admissible route before any write: ' + '; '.join(reasons))
         return
+    for address, reads in before.items():
+        drive = baseline['drives'][str(address)]
+        if (reads['identity']['raw'] != drive['live']['identity']['raw'] or
+                reads['config']['raw'] != drive['reads']['config']['raw']):
+            raise probe.BenchError('drive %d identity or configuration differs before setup' % address)
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
-    live = bench_pt.Live(console, run, baseline, args, timeout)
+    run.hold_selection = False
     live.record['declarations'] = declarations
     detail = {'address': args.address, 'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None
@@ -3362,16 +3392,8 @@ def _pt(console, args, record, run, baseline):
         detail.setdefault('error', str(caught))
         detail.setdefault('cases', getattr(live, 'partial', {}))
     finally:
-        if console.synchronized:
-            try:
-                for address in records.FIXTURE['input_drives']:
-                    console.command('stop', stop_policy='fast', address=address, timeout_s=timeout)
-                console.command('group-clear', timeout_s=timeout)
-                for address in sorted({e['drive'] for e in scenario['write_list']}):
-                    bench_pt.restore_layout(live, address)
-                detail['restoration'] = _stop_restore(console, live, run, plan, timeout, owner=args.address)
-            except (Exception, KeyboardInterrupt) as caught:
-                run.deviations.append('restoration stopped: %s' % caught)
+        # The case owns all stops and inverses, even if setup was interrupted.
+        detail['selection_held'] = run.hold_selection
         detail.update(events=live.events, snapshots=live.snapshots, views=len(live.views),
                       interlock=live.record.get('interlock', []), samples=live.samples)
         run.folder.write_json('pt.json', detail)
