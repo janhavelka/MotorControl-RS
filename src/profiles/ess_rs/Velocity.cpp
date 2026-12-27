@@ -163,8 +163,9 @@ Status prepareVelocity(VelocityContext& output, const AxisConfig& axis, uint32_t
         (exact.integral < p.minimumRpm || exact.integral > p.maximumRpm ||
          (exact.integral == p.minimumRpm && exact.numerator && exact.negative) ||
          (exact.integral == p.maximumRpm && exact.numerator && !exact.negative)) :
-        (c.prepared.approximateRequestedRpm - c.prepared.approximationErrorBound < p.minimumRpm ||
-         c.prepared.approximateRequestedRpm + c.prepared.approximationErrorBound > p.maximumRpm);
+        // Compare margins so rounding cannot hide a crossing at either limit.
+        (c.prepared.approximationErrorBound > c.prepared.approximateRequestedRpm - p.minimumRpm ||
+         c.prepared.approximationErrorBound > p.maximumRpm - c.prepared.approximateRequestedRpm);
     if (requestedOutside || c.prepared.nativeRpm < p.minimumRpm || c.prepared.nativeRpm > p.maximumRpm)
         return invalid(VelocityError::INVALID_REQUEST, "velocity exceeds the qualified native range");
     if (c.prepared.nativeRpm < 0 && !p.negativeTwosComplementVerified)

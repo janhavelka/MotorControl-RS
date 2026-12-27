@@ -48,8 +48,10 @@ struct JogContext {
 };
 Status prepareJog(JogContext&, const JogCommand&, const JogPrerequisites&, const JogTiming&,
                   uint32_t operationId, uint64_t nowUs, uint64_t deadlineUs) noexcept;
-/** Common velocity owns speed, finite duration and stop policy. Explicit native
- * ramp times are staged and verified before the trigger. */
+/** Common velocity owns speed, finite duration and stop policy. The requested
+ * speed including its conversion uncertainty and the rounded word must both
+ * fit within maximumRpm in either direction. Explicit native ramp times are
+ * staged and verified before the trigger. */
 Status prepareVelocity(JogContext&, const VelocityRequest&, const AxisConfig&, uint16_t accelerationMs,
                        uint16_t decelerationMs, const JogPrerequisites&, const JogTiming&,
                        uint32_t operationId, uint64_t nowUs, uint64_t deadlineUs) noexcept;

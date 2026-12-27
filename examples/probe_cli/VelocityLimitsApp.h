@@ -115,6 +115,9 @@ Probe::Action velocityLimitsCommand(void* context, const Probe::VelocityLimitsCo
         else if (!a.velocityPromoted || !a.velocityPromotedCount) { result = Probe::Action::UNAVAILABLE; reason = "no_promoted_cells"; }
         else if (!a.axis.target.id) { result = Probe::Action::UNAVAILABLE; reason = "target_unknown"; }
         else { s.raised = true; bindVelocityLimits(a); }
+    } else if (command && command->kind != Kind::SHOW) {
+        result = Probe::Action::INVALID;
+        reason = "invalid_request";
     }
     velocityLimitsView(a, out);
     out.reason = reason;

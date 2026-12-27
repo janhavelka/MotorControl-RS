@@ -154,6 +154,68 @@ template<class T> std::vector<uint8_t> bytesOf(const T& value) {
     const auto* p=reinterpret_cast<const uint8_t*>(&value);
     return {p,p+sizeof(value)};
 }
+void requestedSpeedLimits() {
+    for (int limit : {3000,2985}) for (int sign : {1,-1}) {
+        Run r;
+        r.facts.maximumRpm=static_cast<uint16_t>(limit);
+        AxisConfig axis;
+        axis.target=r.facts.binding.target;
+        axis.generation=r.facts.binding.referenceGeneration;
+        VelocityRequest request;
+        request.configurationGeneration=axis.generation;
+        request.durationUs=1000;
+        request.stop.behavior=StopBehavior::PROFILE_NORMAL;
+        request.ramp=VelocityRamp::VERIFIED_CONFIGURED;
+        request.frame=CoordinateFrame::MOTOR;
+        request.rounding=Rounding::NEAREST;
+        request.maximumApproximationErrorRpm=request.maximumQuantizationErrorRpm=1e-8;
+        const auto check=[&](bool admit) {
+            // All controls round to the same legal word, even the refused ones.
+            PreparedVelocityTarget target;
+            assert(prepareVelocityTarget(request,axis,target) && target.nativeRpm==sign*limit);
+            r.j=Tl::JogContext();
+            r.j.operationId=42;
+            const auto before=bytesOf(r.j);
+            const auto status=Tl::prepareVelocity(r.j,request,axis,20,30,r.facts,r.timing,77,20,10000);
+            if (admit) {
+                assert(status && r.j.command.rpm==sign*limit);
+                assert(r.next(20).value==static_cast<uint16_t>(sign*limit));
+            } else {
+                assert(status.code==Err::INVALID_CONFIG && status.detail==int(VelocityError::INVALID_REQUEST));
+                Tl::PreparedAction work;
+                assert(bytesOf(r.j)==before && !Tl::nextJog(r.j,20,work));
+            }
+            return target;
+        };
+        request.unit=VelocityUnit(PositionUnit::RADIANS,TimeUnit::MINUTE);
+        request.approximate=true;
+        // At 2985 rpm the crossing interval's outer bound rounds back to the limit.
+        const int64_t numerator=limit==3000 ? 1884955592153875LL : 1875530814193080LL;
+        const uint64_t denominator=100000000000ULL;
+        request.value=Rational(sign*(numerator-100),denominator);
+        const auto inside=check(true);
+        assert(!inside.exactArithmetic && sign*inside.approximateRequestedRpm+inside.approximationErrorBound<limit);
+        request.value=Rational(sign*numerator,denominator);
+        const auto crossing=check(false);
+        const double center=sign*crossing.approximateRequestedRpm;
+        assert(center<=limit && crossing.approximationErrorBound>limit-center);
+        request.value=Rational(sign*(numerator+100),denominator);
+        const auto outside=check(false);
+        assert(sign*outside.approximateRequestedRpm-outside.approximationErrorBound>limit);
+
+        request.unit=VelocityUnit(PositionUnit::TURNS,TimeUnit::MINUTE);
+        request.approximate=false;
+        request.value=Rational(sign*limit);
+        assert(check(true).exactArithmetic);
+        request.value=Rational(sign*(limit*1000000000LL+1),1000000000ULL);
+        assert(check(false).exactArithmetic);
+
+        r.cmd.rpm=static_cast<int16_t>(sign*(limit+1));
+        assert(!r.prepare());
+        r.cmd.rpm=static_cast<int16_t>(sign*limit);
+        assert(r.prepare() && r.j.command.rpm==sign*limit);
+    }
+}
 bool invalidEvent(const Status& s) {
     return s.code==Err::INVALID_CONFIG && s.detail==int(VelocityError::INVALID_EVENT) &&
         std::string(s.msg)=="invalid JOG event";
@@ -189,4 +251,4 @@ void envelope() {
     assert(invalidEvent(Tl::advanceJog(j,r,j.stopDueUs+1)) && bytesOf(j)==stopping);
 }
 }
-int main() { admission(); deadlines(); uncertainty(); envelope(); }
+int main() { admission(); requestedSpeedLimits(); deadlines(); uncertainty(); envelope(); }

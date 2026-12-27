@@ -571,6 +571,25 @@ void interruptJog(bool cli) {
             run.jog.outcome==ActionOutcome::CANCELLED && hardware.writes==sent);
     }
 }
+void refusedApproximateJog() {
+    auto v=jogInput(true,1000);
+    v.cmd.maximumRpm=3000;
+    auto& request=v.cmd.velocity;
+    request.frame=CoordinateFrame::MOTOR;
+    request.unit=VelocityUnit(PositionUnit::RADIANS,TimeUnit::MINUTE);
+    request.rounding=Rounding::NEAREST;
+    request.approximate=true;
+    request.maximumApproximationErrorRpm=request.maximumQuantizationErrorRpm=1e-8;
+    const auto nextId=app->nextOperationId;
+    for (int sign : {1,-1}) {
+        request.value=Rational(sign*1884955592153875LL,100000000000ULL);
+        uint32_t id=42;
+        const auto status=submitTl57Jog(v.target,v.cmd,id);
+        assert(status.code==Err::INVALID_CONFIG && status.detail==int(Probe::Action::INVALID));
+        assert(id==42 && app->nextOperationId==nextId && !app->owner.pending() && !app->owner.active());
+        assert(hardware.writes==1); // Only the prerequisite stationary read.
+    }
+}
 void refusedJog() {
     auto v=jogInput();
     uint32_t refused=0;
@@ -1489,7 +1508,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--serial-transcript") { serialRoutes(true,true); return 0; }
     for (auto duration : {120000u,240000u,450000u}) jogRoutes(false,false,duration);
     jogRoutes(true,false); velocityAlias();
-    interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog();
+    interruptJog(false); interruptJog(true); lostJog(); jogStopWindow(); refusedJog(); refusedApproximateJog();
     moveRoute(false,false); moveRoute(true,false);
     closedMoveRoutes(false,false); closedMoveRoutes(true,false);
     interruptMove();

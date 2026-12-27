@@ -1213,7 +1213,34 @@ Probe::Action tryRun(int32_t rpm, uint32_t ms, uint32_t& id, bool normal = true)
 Probe::VelocityLimitsView limitsCall(Probe::VelocityLimitsCommandKind kind, const Probe::VelocityCell* cell = nullptr,
                                      Probe::Action expected = Probe::Action::OK) {
     Probe::VelocityLimitsCommand c; c.kind = kind; if (cell) c.cell = *cell;
-    Probe::VelocityLimitsView v; assert(velocityLimitsCommand(app, &c, v) == expected); return v;
+    Probe::VelocityLimitsView v;
+    const auto writes = hardware.writes;
+    const auto status = MotorControlRSExample::velocityLimits(&c, v);
+    if (expected == Probe::Action::OK) {
+        assert(status && !std::strcmp(v.reason, "none"));
+    } else {
+        assert(status.code == Err::INVALID_CONFIG && status.detail == static_cast<int32_t>(expected));
+        assert(!std::strcmp(status.msg, v.reason));
+    }
+    assert(hardware.writes == writes);
+    return v;
+}
+void unknownLimitsCommands() {
+    using K = Probe::VelocityLimitsCommandKind;
+    const auto writes = hardware.writes;
+    const auto before = limitsCall(K::SHOW);
+    for (unsigned kind : {4u, 255u}) {
+        const auto refused = limitsCall(static_cast<K>(kind), nullptr, Probe::Action::INVALID);
+        assert(!std::strcmp(refused.reason, "invalid_request"));
+        Probe::VelocityLimitsView inspected;
+        assert(MotorControlRSExample::velocityLimits(nullptr, inspected) && !std::strcmp(inspected.reason, "none"));
+        for (const auto& v : {refused, inspected}) {
+            assert(v.source == before.source && v.raised == before.raised && v.cellArmed == before.cellArmed);
+            assert(v.consumedOperationId == before.consumedOperationId && Probe::velocityCellMatches(v.cell, before.cell));
+            assert(v.maximumRpm == before.maximumRpm && v.promotedCount == before.promotedCount);
+        }
+        assert(hardware.writes == writes && !app->owner.pending() && !app->owner.active());
+    }
 }
 void dropRun(uint32_t id) {
     assert(cancel(app, id) == Probe::Action::OK); pump(1000);
@@ -1227,7 +1254,10 @@ bool refusedFor(const char* reason) {
 void velocityLimitsRoutes() {
     using K = Probe::VelocityLimitsCommandKind;
     using P = Probe::Action;
-    fresh(); qualify();
+    fresh();
+    unknownLimitsCommands();
+    assert(!hardware.writes);
+    qualify();
     uint32_t id = 0; const unsigned writes = hardware.writes;
     // Legacy refusals without any call (D12): 61 rpm, 1001 ms; zero frames, named reason.
     assert(tryRun(61, 1000, id) == P::INVALID && refusedFor("outside_velocity_limits"));
@@ -1253,6 +1283,7 @@ void velocityLimitsRoutes() {
     v = limitsCall(K::QUALIFY, &cell);
     assert(v.cellArmed && v.source == Probe::VelocityLimitsSource::CELL && v.maximumRpm == 120 && v.maximumDurationMs == 2000);
     assert(v.maximumRate == 2000 && v.cell.rpm == 120);
+    unknownLimitsCommands();
     assert(!std::strcmp(limitsCall(K::QUALIFY, &cell, P::BUSY).reason, "cell_armed"));
     // Every other combination refuses before any frame while the cell is armed.
     assert(tryRun(121, 2000, id) == P::INVALID && tryRun(120, 2001, id) == P::INVALID && tryRun(-120, 2000, id) == P::INVALID);
@@ -1290,6 +1321,7 @@ void velocityLimitsRoutes() {
     v = limitsCall(K::RAISE);
     assert(!std::strcmp(limitsCall(K::QUALIFY, &cell, P::BUSY).reason, "raise_active") && !limitsCall(K::SHOW).cellArmed);
     assert(v.raised && v.source == Probe::VelocityLimitsSource::RAISED && v.maximumRpm == 600 && v.promotedCount == 3);
+    unknownLimitsCommands();
     const unsigned raisedWrites = hardware.writes;
     assert(tryRun(300, 2000, id) == P::OK); dropRun(id);
     assert(tryRun(400, 1500, id) == P::OK); dropRun(id); // Interpolated between 300 and 600.
@@ -1311,6 +1343,11 @@ void velocityLimitsRoutes() {
     command("@87 caps\n");
     assert(Serial.output.find("\"velocity_limits\":{\"route\":true,\"source\":\"legacy\",\"max_rpm\":60") != std::string::npos);
     assert(Serial.output.find("\"external_jog\"") == std::string::npos);
+    // Unknown commands still invalidate an expired binding.
+    assert(limitsCall(K::QUALIFY, &cell).cellArmed);
+    ++app->bindingGeneration;
+    v = limitsCall(static_cast<K>(4), nullptr, P::INVALID);
+    assert(!std::strcmp(v.reason, "invalid_request") && !v.cellArmed && !app->velocityLimits.cellArmed);
 }
 // Wired bench 14: a velocity start with a speed, JOG or PV input on a connected terminal.
 void velocityInputFunctions() {

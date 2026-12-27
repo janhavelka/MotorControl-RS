@@ -278,6 +278,29 @@ void testSignRangesAndLatchedSettings() {
     auto r = request(); r.value = Rational(12001, 4); r.rounding = Rounding::TOWARD_ZERO;
     r.maximumQuantizationErrorRpm = 1;
     assert(!Ess::prepareVelocity(c, axis(), 12, r, prerequisites(), 100, 10000)); // Requested above limit despite effective3000.
+    // The outer bound can round back to the configured endpoint on addition.
+    for (int sign : {-1, 1}) {
+        auto p = prerequisites();
+        p.negativeTwosComplementVerified = true;
+        if (sign < 0) p.minimumRpm = -2985;
+        else p.maximumRpm = 2985;
+        r.frame = CoordinateFrame::MOTOR;
+        r.unit = VelocityUnit(PositionUnit::RADIANS, TimeUnit::MINUTE);
+        r.rounding = Rounding::NEAREST;
+        r.approximate = true;
+        r.maximumApproximationErrorRpm = r.maximumQuantizationErrorRpm = 1e-8;
+        r.value = Rational(sign * 1875530814193080LL, 100000000000ULL);
+        PreparedVelocityTarget target;
+        assert(prepareVelocityTarget(r, axis(), target) && target.nativeRpm == sign * 2985);
+        assert(target.approximationErrorBound > 2985 - sign * target.approximateRequestedRpm);
+        const Saved<Ess::VelocityContext> saved(c);
+        status = Ess::prepareVelocity(c, axis(), 12, r, p, 100, 10000);
+        assert(!status && status.detail == static_cast<int32_t>(VelocityError::INVALID_REQUEST));
+        saved.check(c);
+        p.minimumRpm = -3000;
+        p.maximumRpm = 3000;
+        assert(Ess::prepareVelocity(c, axis(), 12, r, p, 100, 10000));
+    }
 }
 void testFailuresAndLocalCancellation() {
     for (unsigned phase = 0; phase < 4; ++phase) {

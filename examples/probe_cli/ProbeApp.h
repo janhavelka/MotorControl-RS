@@ -333,7 +333,8 @@ MotorControlRS::Status setJogParameters(int16_t speedRpm, uint16_t accelerationT
  * its admitted run consumes; RAISE admits the promoted table and its
  * interpolation rule (VelocityLimits.h), not while a cell is armed or its run is
  * active; RESET returns to the legacy envelope. Raised limits apply to serial
- * runs only. Local, no traffic.
+ * runs only. Unknown kinds return Probe::Action::INVALID as the refusal
+ * detail with reason invalid_request. Local, no traffic.
  * `useaddr`, recovery, a host tuple change and a restart also return to legacy.
  * Refusal detail is the Probe::Action; output.reason names it. */
 MotorControlRS::Status velocityLimits(const Probe::VelocityLimitsCommand* command, Probe::VelocityLimitsView& output);

@@ -67,6 +67,50 @@ bool positionalInitializers() {
 }
 #endif
 
+bool inputStartCoverage(const MotorControlRS::ReadTarget& target) {
+    using namespace MotorControlRS;
+    using namespace MotorControlRS::ESS_RS;
+    // FC03 0x0006/7 from drive 1, stationary at zero with X0 inactive.
+    const uint8_t stopped[] = {1,3,14,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0xEB,0xE9};
+    InputStartPrerequisites p;
+    p.target = target; p.configurationGeneration = 3; p.function = 7;
+    p.positionModeKnown = p.wordOrderKnown = p.expectedKnown = true;
+    p.expectedDisplacement = 100; p.sourceInhibitedUntilArmed = true;
+    p.baselineKnown = true; p.baselineWords[1] = 1; p.baselineUs = 100;
+    InputStartOptions options;
+    options.windowUs = 300000; options.postReleaseUs = 200000;
+    InputStartContext c;
+    if (!prepareInputStart(c, p, 23, options, 1000)) return false;
+    InputStartEvent e;
+    e.operationId = 23; e.kind = InputStartEventKind::ISOLATION; e.held = true;
+    if (!advanceInputStart(c, e, 1000)) return false;
+    e.kind = InputStartEventKind::SAMPLE;
+    e.transport.target = target; e.transport.qualified = true;
+    e.transport.frame = stopped; e.transport.length = sizeof(stopped);
+    PreparedInputStart work;
+    const auto sample = [&](uint64_t at, bool preEdge) {
+        if (!preEdge && (!nextInputStart(c, at, work) || work.kind != InputStartWork::SAMPLE ||
+                         work.length != 8 || work.bytes[1] != 3)) return false;
+        e.preEdge = preEdge; e.sequence = preEdge ? 0 : work.sequence; e.requestUs = at;
+        e.transport.earliestUs = e.transport.latestUs = at + 1000;
+        return advanceInputStart(c, e, at + 1000).isOk();
+    };
+    if (!sample(1000, true) || !noteInputStartSource(c, 3000, true) ||
+        !noteInputStartSource(c, 4000, false)) return false;
+    for (unsigned i = 1; i <= 4; ++i)
+        if (!sample(1000 + i * options.pollIntervalUs, false)) return false;
+    // The fourth sample closes before OFF + 200 ms. Time alone cannot cover the gap.
+    InputStartContext stalled = c;
+    InputStartEvent time; time.operationId = 23;
+    InputStartResult result;
+    if (!advanceInputStart(stalled, time, 301000) || !getInputStart(stalled, result) ||
+        result.outcome != InputStartOutcome::DEADLINE || result.start != InputStartEvidence::UNCONFIRMED ||
+        !nextInputStart(stalled, 301000, work) || work.kind != InputStartWork::DONE) return false;
+    return sample(251000, false) && advanceInputStart(c, time, 252000) && getInputStart(c, result) &&
+           result.outcome == InputStartOutcome::NO_START && result.start == InputStartEvidence::NONE_SEEN &&
+           nextInputStart(c, 252000, work) && work.kind == InputStartWork::DONE;
+}
+
 bool scalarSettings(const MotorControlRS::ReadTarget& target) {
     using namespace MotorControlRS;
     using namespace MotorControlRS::ESS_RS;
@@ -220,6 +264,7 @@ int main() {
     using namespace MotorControlRS;
     using namespace MotorControlRS::ESS_RS;
     ReadTarget target; target.id = 1; target.address = 1; target.generation = 2;
+    if (!inputStartCoverage(target)) return 134;
     if (!scalarSettings(target)) return 112;
     if (!admittedSwitchHomes(target)) return 113;
     ReadContext velocityRead; PreparedRead velocityWork;
@@ -343,6 +388,22 @@ int main() {
         facts.state = state; facts.binding = binding; facts.loop = Tl::LoopMode::OPEN; facts.externalTriggersInhibited = true;
         facts.maximumRpm = 100; facts.minimumRampMs = 1; facts.maximumTravelPulses = 1000;
         AxisConfig axis; axis.target = target; axis.generation = binding.referenceGeneration; axis.supportedRelativeBases = 2;
+        // Both approximate inputs round to 3000 rpm. Only the second fits the limit.
+        VelocityRequest speed;
+        speed.frame = CoordinateFrame::MOTOR; speed.configurationGeneration = axis.generation;
+        speed.unit = VelocityUnit(PositionUnit::RADIANS, TimeUnit::MINUTE);
+        speed.rounding = Rounding::NEAREST; speed.approximate = true;
+        speed.maximumApproximationErrorRpm = speed.maximumQuantizationErrorRpm = 1e-8;
+        speed.stop.behavior = StopBehavior::PROFILE_NORMAL; speed.ramp = VelocityRamp::VERIFIED_CONFIGURED;
+        speed.durationUs = 100000;
+        jf.maximumRpm = 3000;
+        Tl::JogContext bounded;
+        speed.value = Rational(1884955592153875LL, 100000000000ULL);
+        if (Tl::prepareVelocity(bounded, speed, axis, 20, 30, jf, Tl::JogTiming(), 15, 230, 2000000) ||
+            Tl::nextJog(bounded, 230, jogWire)) return 135;
+        speed.value = Rational(1884955592153775LL, 100000000000ULL);
+        if (!Tl::prepareVelocity(bounded, speed, axis, 20, 30, jf, Tl::JogTiming(), 15, 230, 2000000) ||
+            !Tl::nextJog(bounded, 230, jogWire) || jogWire.reg != 48 || jogWire.value != 3000) return 136;
         AxisReference ref; ref.target = target; ref.configurationGeneration = axis.generation; ref.nativeKnown = true;
         ref.basis = RelativeBasis::COMMANDED; ref.nativePosition = state.rawPosition; ref.source = ScaleSource::READBACK;
         ref.observedUs = state.earliestUs; ref.maximumAgeUs = 1000;

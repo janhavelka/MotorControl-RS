@@ -5,6 +5,7 @@
 #include "../../ActionEvidence.h"
 #include "../../ProbeEvidence.h"
 #include <algorithm>
+#include <cmath>
 #include <new>
 
 namespace MotorControlRS { namespace Lichuan_TL57_RS485 {
@@ -106,9 +107,13 @@ Status prepareVelocity(JogContext& out, const VelocityRequest& request, const Ax
     const auto converted = prepareVelocityTarget(request,axis,velocity);
     if (!converted) return converted;
     const auto& exact = velocity.requestedRpm;
-    if (velocity.exactArithmetic ? (exact.integral > facts.maximumRpm || exact.integral < -int(facts.maximumRpm) ||
-        (exact.numerator && (exact.integral == facts.maximumRpm || exact.integral == -int(facts.maximumRpm)))) :
-        (velocity.approximateRequestedRpm > facts.maximumRpm || velocity.approximateRequestedRpm < -int(facts.maximumRpm)))
+    const int32_t limit = facts.maximumRpm;
+    // Adding the uncertainty to the magnitude can round a crossing back to the limit.
+    const bool requestedOutside = velocity.exactArithmetic ?
+        (exact.integral > limit || exact.integral < -limit ||
+         (exact.numerator && (exact.integral == limit || exact.integral == -limit))) :
+        velocity.approximationErrorBound > limit - std::fabs(velocity.approximateRequestedRpm);
+    if (requestedOutside)
         return error(VelocityError::INVALID_REQUEST,"requested velocity exceeds declared rpm limit");
     JogCommand jog;
     jog.rpm=velocity.nativeRpm; jog.accelerationMs=accel; jog.decelerationMs=decel; jog.durationUs=request.durationUs;

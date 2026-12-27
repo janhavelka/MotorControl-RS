@@ -44,6 +44,9 @@ readiness, serial input effects, explicit stop policy and finite duration before
 publishing a context. Configured ramp words are immutable snapshots. The public
 quantity path checks signed16 range; ESS additionally checks requested and
 rounded targets against the caller's qualified subset within -3000..3000.
+For radians the conversion error bound must fit the remaining margin
+to each limit. Adding the bound to the speed can round a crossing
+back to the limit.
 Preparation outputs remain unchanged on error. Jerk, blending and live updates
 return UNSUPPORTED. An acceleration or deceleration value with the CONFIGURED
 ramp returns INVALID_REQUEST; the ACCELERATION ramp maps both values to ramp
