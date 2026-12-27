@@ -3211,6 +3211,11 @@ class Console:
     def _check_motion_profile(self, handle: Command, item: dict) -> None:
         """Check the position-parameter snapshot and its explicit checked restoration."""
         action = motion_profile_arguments(handle.host_args)
+        self.motion_profile = self.checked_motion_profile(action, item, self.motion_profile)
+
+    @staticmethod
+    def checked_motion_profile(action: str, item: dict, old: dict | None = None) -> dict | None:
+        """Validate one snapshot reply, including retained write evidence when present."""
         def require(condition, message):
             if not condition:
                 raise BenchError("motion-profile: " + message)
@@ -3219,7 +3224,7 @@ class Console:
         if "phase" not in item:
             require(not item["ok"] and item.get("result") in ("unavailable", "invalid_arguments", "output_capacity"),
                     "reply omitted profile evidence without an explicit refusal")
-            return
+            return old
         require(item.get("result") == "accepted" if item["ok"] else
                 item.get("result") in ("busy", "recovery_required", "unavailable", "failed", "invalid", "target_range"),
                 "invalid command disposition")
@@ -3332,7 +3337,6 @@ class Console:
             if item["error"] == "stationary_required":
                 require(phase == 3 and not item["session_ok"] and not item["restored"] and item["restore_unsettled"] and
                         item["current"][1:] == item["original"][1:], "stationary refusal lacks matching readback/interlock")
-        old = self.motion_profile
         if old and old["saved"] and not forgotten:
             require(item["saved"] and item["original"] == old["original"] and item["address"] == old["address"] and
                     (item["serial_generation"] == old["serial_generation"] or
@@ -3352,7 +3356,7 @@ class Console:
                     "write_closure_qualified", "write_closure_earliest_us", "write_closure_latest_us",
                     "write_delivered_us", "write_execution_unknown")
             require(all(item[key] == old[key] for key in keys), "immutable restoration evidence changed")
-        self.motion_profile = json.loads(json.dumps(item))
+        return json.loads(json.dumps(item))
 
     def _check_profile_stage(self, item: dict, original: Command | None, *, pending: bool = False) -> None:
         """Validate candidate results from their copied prior/write/readback frames."""

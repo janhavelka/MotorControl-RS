@@ -8,6 +8,7 @@ import sys
 import types
 import unittest
 from unittest import mock
+from bench_probe_test import motion_profile_reply, typed_terminal
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,12 +177,22 @@ class UsbStopTests(UsbStopFixture):
         self.assertEqual(run.anomalies[-1]["kind"], "CONSOLE_UNRESPONSIVE")
 
 
+def profile_view(**overrides):
+    return motion_profile_reply(1) | overrides
+
+
+CHANGED = dict(current=[30, 50, 50, 60, 0, 5001], rx_hex="01030c001e00320032003c000013893169")
+
+
 class ScriptedConsole:
     """Answers the selection and read commands of the multi-drive stress mode."""
-    def __init__(self, states=None, saved=True):
+    def __init__(self, states=None, saved=False):
         self.sent, self.retained, self.ring = [], [], []
         self.states = states or {}
         self.saved = saved
+        self.profile = {}
+        self.inverse = {}
+        self.binding = 9
         self.next_id = 1
         self.selected, self.boards, self.fixture, self.legacy = 1, {}, "absent", False
 
@@ -196,14 +207,21 @@ class ScriptedConsole:
         ident = self.next_id
         self.next_id += 1
         if command == "motion-profile inspect":
-            return dict(ok=True, pending=False, saved=self.saved, _id=ident)
+            return profile_view(saved=self.saved, _id=ident) | self.profile
+        if command == "motion-profile read":
+            self.saved = True
+            return dict(ok=True, pending=True, _id=ident)
+        if command == "motion-profile restore":
+            self.profile = motion_profile_reply(ident, restored=True) | self.inverse
+            return dict(ok=True, pending=True, _id=ident)
         if command == "motion-profile forget":
             self.saved = False
-            return dict(ok=True, _id=ident)
+            return dict(ok=True, saved=False, _id=ident)
         if command == "wiring" and self.legacy:
             return dict(ok=True, result="done", _id=ident)
         if command == "wiring":
-            return dict(ok=True, result="done", _id=ident, board=self.boards.get(self.selected), fixture=self.fixture,
+            return dict(ok=True, result="done", _id=ident, address=self.selected, generation=self.binding,
+                        board=self.boards.get(self.selected), fixture=self.fixture,
                         **({"fixture_error": "duplicate_address"} if self.fixture == "invalid" else {}))
         if command.startswith("useaddr "):
             self.selected = int(command.split()[1])
@@ -221,12 +239,36 @@ class ScriptedConsole:
 
 
 class MultiDriveTests(unittest.TestCase):
+    def test_prepare_cannot_infer_a_minimum_from_a_profile(self):
+        run = self.run_fixture(mock.Mock())
+        run.read, run.state = mock.Mock(), mock.Mock(return_value=idle())
+        view = profile_view()
+        accepted = dict(ok=True, pending=True)
+        for reply, result in ((accepted, view), (dict(ok=False), view),
+                              (accepted, dict(view, address=4)), (accepted, dict(view, pending=True)),
+                              (accepted, dict(view, session_ok=False)), (accepted, dict(view, rx_hex="")),
+                              (accepted, dict(view, closure_qualified=False))):
+            with self.subTest(reply=reply, result=result):
+                run.console.send.reset_mock()
+                run.console.send.side_effect = lambda name: ({"ok": True, "address": 1, "generation": 9}
+                    if name == "wiring" else reply if name == "motion-profile read" else result)
+                if reply["ok"] and result is view:
+                    self.assertEqual(run.prepare(), run.state.return_value)
+                else:
+                    with self.assertRaises(bench.Anomaly):
+                        run.prepare()
+                self.assertTrue(all(c.args[0] in ("motion-profile read", "motion-profile inspect", "wiring")
+                                    for c in run.console.send.call_args_list))
+
     @staticmethod
     def run_fixture(console, addresses=(1, 2, 4), cross_reads=True):
         run = bench.Run.__new__(bench.Run)
         run.console = console
         run.args = types.SimpleNamespace(cross_reads=cross_reads)
         run.addresses, run.address, run.selected = list(addresses), addresses[0], addresses[0]
+        run.profile_pin = None
+        run.profile_checks = {}
+        run.restore_pending = run.profile_due = False
         run.auxiliary_ready, run.positions = set(addresses), {}
         run.counts = collections.Counter()
         run.random = random.Random(3)
@@ -291,15 +333,148 @@ class MultiDriveTests(unittest.TestCase):
         self.assertIn("interrupts=2 delta=3000 refused=None", run.case_double_interrupt())
         self.assertEqual(run.counts["interrupt_refused"], 1)
 
-    def test_selection_releases_the_snapshot_and_selects_the_drive(self):
+    def test_selection_verifies_the_snapshot_before_selecting_the_drive(self):
         console = ScriptedConsole()
         run = self.run_fixture(console)
+        run.read_profile()
+        console.sent.clear()
         run.select(4)
-        self.assertEqual(console.sent[:3], ["motion-profile inspect", "motion-profile forget", "useaddr 4"])
+        self.assertEqual(console.sent[:6], ["motion-profile inspect", "wiring", "motion-profile read",
+                                            "motion-profile inspect", "motion-profile forget", "useaddr 4"])
+        self.assertIsNone(run.profile_pin)
         self.assertEqual((run.address, run.selected), (4, 4))
         console.sent.clear()
         run.select(4)
         self.assertEqual(console.sent, [])
+
+    def test_profile_loss_or_uncertainty_never_discards_the_source(self):
+        for action in ("select", "reset_interlock"):
+            for change in (None, dict(serial_generation=2), dict(address=2), dict(original=[0] * 6),
+                           dict(restore_unsettled=True), dict(write_execution_unknown=True),
+                           dict(execution_unknown=True), dict(pending=True), dict(closure_qualified=False)):
+                with self.subTest(action=action, change=change):
+                    console = ScriptedConsole()
+                    run = self.run_fixture(console)
+                    run.read_profile()
+                    pin = run.profile_pin
+                    console.saved = change is not None
+                    console.profile = change or {}
+                    console.sent.clear()
+                    with self.assertRaises(bench.Anomaly):
+                        run.select(2) if action == "select" else run.reset_interlock()
+                    self.assertEqual(run.profile_pin, pin)
+                    self.assertTrue(all(c in ("motion-profile inspect", "motion-profile read", "wiring") for c in console.sent))
+        console = ScriptedConsole(saved=True)
+        with self.assertRaises(bench.Anomaly):
+            self.run_fixture(console).select(4)
+        self.assertEqual(console.sent, ["motion-profile inspect"])
+
+    def test_new_read_detects_changed_words_despite_a_clean_cached_snapshot(self):
+        for operation in ("select", "case_mcu_reset", "case_simple_boot", "recover"):
+            with self.subTest(operation=operation):
+                console = ScriptedConsole()
+                run = self.run_fixture(console)
+                run.prepare = mock.Mock(return_value=idle())
+                run.read_profile()
+                console.reset_mcu = mock.Mock()
+                sent = console.send
+                def change_after_inspect(command):
+                    if command == "motion-profile read":
+                        console.profile = CHANGED
+                    return sent(command)
+                console.send = change_after_inspect
+                with self.assertRaises(bench.Anomaly) as caught:
+                    run.select(4) if operation == "select" else getattr(run, operation)()
+                self.assertEqual(caught.exception.kind, "PROFILE_CHANGED")
+                console.reset_mcu.assert_not_called()
+                self.assertNotIn("motion-profile forget", console.sent)
+                self.assertNotIn("useaddr 4", console.sent)
+                self.assertNotIn("motion-profile restore", console.sent)
+                self.assertEqual(run.profile_pin[2][-1], 5000)
+
+    def profile_case(self, inverse=None):
+        console = ScriptedConsole()
+        run = self.run_fixture(console)
+        run.read, run.state = mock.Mock(), mock.Mock(return_value=idle())
+        run.prepare()
+        console.profile = CHANGED
+        console.inverse = inverse or {}
+        send = console.send
+        def commands(command, wait=None):
+            if command == "motion-profile read" and console.profile.get("restored"):
+                console.profile = {}
+            return send(command, wait)
+        console.send = commands
+        return run
+
+    def test_completed_case_restores_once_and_checks_a_separate_read(self):
+        run = self.profile_case()
+        run.finish_profile()
+        self.assertFalse(run.restore_pending or run.profile_due)
+        self.assertTrue(run.profile_checks[1]["verified"])
+        self.assertEqual(run.profile_checks[1]["before"][-1], 5001)
+        self.assertEqual(run.profile_checks[1]["readback"][-1], 5000)
+        self.assertEqual(run.console.sent.count("motion-profile restore"), 1)
+        self.assertEqual(run.console.sent[-3:], ["wiring", "motion-profile read", "motion-profile inspect"])
+        run.select(4)
+        self.assertEqual(run.selected, 4)
+        run = self.profile_case()
+        run.console.profile = {}
+        run.finish_profile()
+        self.assertNotIn("motion-profile restore", run.console.sent)
+
+    def test_failed_restore_blocks_reset_rebinding_and_replay(self):
+        for change in (dict(write_execution_unknown=True), dict(write_binding_generation=10),
+                       dict(write_reply_hex=""), dict(write_serial_generation=9), CHANGED):
+            with self.subTest(change=change):
+                run = self.profile_case(change)
+                for action in (run.finish_profile, run.finish_profile, run.reset_interlock, lambda: run.select(2)):
+                    with self.assertRaises(bench.Anomaly):
+                        action()
+                self.assertTrue(run.restore_pending)
+                self.assertFalse(run.profile_checks[1]["verified"])
+                self.assertEqual(run.console.sent.count("motion-profile restore"), 1)
+                self.assertNotIn("motion-profile forget", run.console.sent)
+
+    def test_no_inverse_on_changed_binding_speed_or_drift(self):
+        for fault in ("binding", "speed", "drift"):
+            run = self.profile_case()
+            if fault == "binding":
+                run.console.binding += 1
+            elif fault == "speed":
+                run.console.profile = motion_profile_reply(1, current_start=31)
+            else:
+                run.state.side_effect = [idle(1), idle(2)]
+            with self.assertRaises(bench.Anomaly):
+                run.finish_profile()
+            self.assertNotIn("motion-profile restore", run.console.sent)
+
+    def test_inverse_needs_checked_config_and_state_for_its_drive(self):
+        for kind in ("config", "state"):
+            for mismatch in ("target", "address", "operation_id", "command_id", "rx"):
+                with self.subTest(kind=kind, mismatch=mismatch):
+                    run = self.profile_case()
+                    run.read = bench.Run.read.__get__(run)
+                    run.state = bench.Run.state.__get__(run)
+                    sent = run.console.send
+                    def send(command):
+                        reply = sent(command)
+                        if command in ("read state", "read config"):
+                            reply.update(result="accepted", operation_id=reply["_id"] + 100, kind=command.split()[1])
+                        return reply
+                    def terminal(reply, wait):
+                        item = typed_terminal(reply["_id"], reply["kind"])
+                        if reply["kind"] == kind:
+                            if mismatch == "rx":
+                                item["steps"][0]["rx"] = ""
+                            else:
+                                item[mismatch] += 1
+                        return item
+                    run.console.send, run.console.terminal = send, terminal
+                    with self.assertRaises(bench.Anomaly) as caught:
+                        run.finish_profile()
+                    self.assertEqual(caught.exception.kind, "READ_FAILED")
+                    self.assertNotIn("motion-profile restore", run.console.sent)
 
     def test_declared_wiring_follows_each_selection(self):
         console = ScriptedConsole()
@@ -340,9 +515,25 @@ class MultiDriveTests(unittest.TestCase):
         console = ScriptedConsole()
         run = self.run_fixture(console)
         run.select(2)
-        console.terminal = lambda reply, wait: dict(ok=True)
+        send = console.send
+        console.send = lambda command: send(command) | dict(result="accepted", operation_id=51)
+        console.terminal = lambda reply, wait: stopped(id=reply["_id"], command_id=reply["_id"],
+            operation_id=51, stop_policy="fast", target=2, address=2)
         run.stop("fast")
         self.assertEqual(console.sent[-1], "stop fast 2")
+        self.assertIsNone(run.pending_stop)
+
+    def test_unconfirmed_stop_is_not_replayed_by_anomaly_or_exit_cleanup(self):
+        console = ScriptedConsole()
+        run = self.run_fixture(console)
+        console.terminal = lambda reply, wait: None
+        with self.assertRaises(bench.Anomaly):
+            run.stop("fast")
+        run.safety_stop()
+        run.safety_stop()
+        with self.assertRaises(bench.Anomaly):
+            run.reset_interlock()
+        self.assertEqual(console.sent, ["stop fast 1", "stop fast 2", "stop fast 4"])
 
     def test_cross_read_accepts_a_still_drive_and_records_its_position(self):
         console = ScriptedConsole(states={2: (1, 0, 500), 4: (1, 0, 500)})
@@ -479,8 +670,11 @@ class UsbModeTests(unittest.TestCase):
         def dead(command, wait=None):
             raise bench.Unresponsive(command)
         console.send = dead
+        run = MultiDriveTests.run_fixture(console)
         run.safety_stop()
         self.assertEqual([s[1] for s in run.safety_stops], ["failed"] * 3)
+        with self.assertRaisesRegex(bench.Anomaly, "unconfirmed stop"):
+            run.reset_interlock()
 
     def test_safety_stop_binds_an_unavailable_drive_and_sends_one_new_stop(self):
         run = bench.Run.__new__(bench.Run)
@@ -637,14 +831,15 @@ class WiringAndOptionTests(unittest.TestCase):
 
     def test_declared_wiring_is_checked_after_each_selection(self):
         console = ScriptedConsole()
-        console.send = mock.Mock(side_effect=lambda c, wait=None: self.wiring(2) if c == "wiring" else dict(ok=True))
+        send = console.send
+        console.send = mock.Mock(side_effect=lambda c, wait=None: self.wiring(2) if c == "wiring" else send(c, wait))
         run = MultiDriveTests.run_fixture(console)
         run.args.wiring = "declared"
         run.select(2)
         sent = [call.args[0] for call in console.send.call_args_list]
         self.assertIn("wiring", sent)
         self.assertFalse([c for c in sent if c.startswith("wiring ")])  # Checked, never declared.
-        console.send = mock.Mock(side_effect=lambda c, wait=None: self.wiring(4) if c == "wiring" else dict(ok=True))
+        console.send = mock.Mock(side_effect=lambda c, wait=None: self.wiring(4) if c == "wiring" else send(c, wait))
         with self.assertRaisesRegex(bench.Anomaly, "drive 1"):
             run.select(1)
 
@@ -665,6 +860,8 @@ class InterlockConsole(ScriptedConsole):
         self.functions = functions
 
     def send(self, command, wait=None):
+        if command.startswith("motion-profile "):
+            return super().send(command, wait)
         self.sent.append(command)
         words = command.split()
         return dict(ok=True, result="accepted", _id=len(self.sent), kind=words[1], address=int(words[2]))
@@ -773,6 +970,7 @@ class SoakSafetyTests(unittest.TestCase):
         run.relays, run.completed, run.by_design, run.group_active = bench.RelayCounter(), 0, set(), False
         run.counts, run.anomalies, run.usb_stalls, run.moved = collections.Counter(), [], [], 0
         run.select, run.sample_health, run.summary = mock.Mock(), mock.Mock(), mock.Mock()
+        run.profile_due = False
         run.state = mock.Mock(return_value=idle())
         run.case_plain = case
         return run
@@ -809,6 +1007,15 @@ class SoakSafetyTests(unittest.TestCase):
         run.postmortem = mock.Mock(return_value=[])
         self.assertEqual(run.loop(), 3)
         self.assertEqual((run.completed, run.counts["plain"], run.per_drive[1]), (0, 0, 0))
+
+    def test_profile_verification_precedes_case_credit(self):
+        run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)
+        run.finish_profile = mock.Mock(side_effect=bench.Anomaly("PROFILE_CHANGED", "missing ACK"))
+        run.incident = mock.Mock(return_value=Path("incident"))
+        run.postmortem = mock.Mock(return_value=[])
+        self.assertEqual(run.loop(), 3)
+        self.assertEqual((run.completed, run.counts["plain"], run.per_drive[1]), (0, 0, 0))
+        run.finish_profile.assert_called_once()
 
     def test_no_boot_zero_on_selected_drives_is_excluded_before_draw(self):
         run = self.loop_fixture(mock.Mock(return_value="ok"), cases=1)

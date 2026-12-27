@@ -39,6 +39,8 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bench_records as records  # noqa: E402  (no pyserial import)
+import bench_probe as probe  # noqa: E402
+from _bench_evidence import check_typed_read  # noqa: E402
 
 IDENTITY = (0x303A, 0x1001, "3C:0F:02:CD:6B:98")
 HOME_FACTS = "mechanics rates ramp zero-offset auxiliary inputs"
@@ -467,14 +469,14 @@ def stationary(fields):
     return alarm_free(fields) and not fields["raw_motion"] & RUNNING and type(speed) is int and speed == 0
 
 
-def stop_confirmed(reply, item, address):
-    """A fresh normal stop of ``address`` whose terminal proves observed standstill."""
+def stop_confirmed(reply, item, address, policy="normal"):
+    """A checked stop of the requested drive and policy with RUNNING clear."""
     return bool(
         reply.get("ok") and reply.get("result") == "accepted"
         and item and item.get("ok") is True and item.get("type") == "action"
         and item.get("id") == reply.get("_id") and item.get("command_id") == reply.get("_id")
         and reply.get("operation_id") and item.get("operation_id") == reply["operation_id"]
-        and item.get("action_kind") == "stop" and item.get("stop_policy") == "normal"
+        and item.get("action_kind") == "stop" and item.get("stop_policy") == policy
         and item.get("target") == address and item.get("address") == address
         and item.get("state") == "succeeded" and item.get("outcome") == "observed"
         and item.get("execution") == "acknowledged" and item.get("completion") == "observed"
@@ -483,12 +485,19 @@ def stop_confirmed(reply, item, address):
 
 class Run:
     address = 1  # Selected drive; tools built without __init__ keep node 1.
+    pending_stop = None
+    safety_attempted = False
+    safety_confirmed = False
 
     def __init__(self, args):
         self.args = args
         self.addresses = args.addresses
         self.address = self.addresses[0]
         self.selected = None
+        self.profile_pin = None
+        self.profile_checks = {}
+        self.profile_due = False
+        self.restore_pending = False
         self.auxiliary_ready = set()
         self.positions = {}
         self.per_drive = collections.Counter()
@@ -527,6 +536,16 @@ class Run:
         self.console.release_all()
         if item is None or not item.get("ok"):
             raise Anomaly("READ_FAILED", f"read {kind}: {item and item.get('outcome')}")
+        if kind in ("config", "state"):
+            if (reply.get("result") != "accepted" or item.get("type") != "read" or
+                    not reply.get("operation_id") or item.get("operation_id") != reply["operation_id"] or
+                    item.get("id") != reply["_id"] or item.get("command_id") != reply["_id"] or
+                    item.get("target") != self.address):
+                raise Anomaly("READ_FAILED", f"unmatched read {kind} receipt")
+            try:
+                check_typed_read(item, kind, self.address)
+            except probe.BenchError as error:
+                raise Anomaly("READ_FAILED", str(error)) from error
         return item
 
     def state(self, check=True):
@@ -596,21 +615,119 @@ class Run:
             position = current
             self.console.pump(0.25)
 
+    def profile_view(self):
+        """Bounded observation of the existing request. Never retry a write."""
+        for _ in range(100):
+            view = self.console.send("motion-profile inspect")
+            if (view.get("ok") is not True or type(view.get("pending")) is not bool or
+                    type(view.get("saved")) is not bool or
+                    view.get("execution_unknown") is not False or view.get("write_execution_unknown") is not False):
+                raise Anomaly("PROFILE_READ", view)
+            if not view["pending"]:
+                if view.get("restore_unsettled") is not False:
+                    raise Anomaly("PROFILE_READ", view)
+                return view
+            self.console.pump(0.01)
+        raise Anomaly("PROFILE_READ", "profile read still pending")
+
+    def profile_binding(self):
+        wiring = self.console.send("wiring")
+        if (wiring.get("ok") is not True or wiring.get("address") != self.selected or
+                type(wiring.get("generation")) is not int or wiring["generation"] <= 0):
+            raise Anomaly("PROFILE_BINDING", wiring)
+        return wiring["generation"]
+
+    def read_profile(self, *, restore=False):
+        """Keep the original six words across all cases on this selection."""
+        if restore and (not self.profile_pin or not self.profile_due or self.restore_pending):
+            raise Anomaly("PROFILE_CHANGED", "no eligible inverse")
+        binding = self.profile_binding()
+        if self.profile_pin and self.profile_pin[3] != binding:
+            raise Anomaly("PROFILE_BINDING", binding)
+        action = "restore" if restore else "read"
+        if restore:
+            self.restore_pending = True
+        reply = self.console.send("motion-profile " + action)
+        if reply.get("ok") is not True or reply.get("pending") is not True:
+            raise Anomaly("PROFILE_READ", reply)
+        self.console.pump(0.05)
+        view = self.profile_view()
+        try:
+            probe.Console.checked_motion_profile("inspect", view)
+        except probe.BenchError as error:
+            raise Anomaly("PROFILE_READ", str(error)) from error
+        if (not view["session_ok"] or view["address"] != self.selected or
+                view["restored"] != restore or (restore and (
+                    view["write_binding_generation"] != binding or
+                    view["write_serial_generation"] != view["serial_generation"] or
+                    not view["write_reply_hex"].lower().startswith(f"{self.selected:02x}1000210005")))):
+            raise Anomaly("PROFILE_READ", view)
+        pin = (self.selected, view["serial_generation"], tuple(view["original"]), binding)
+        if self.profile_pin is None:
+            if restore or view["original"] != view["current"]:
+                raise Anomaly("PROFILE_CHANGED", view)
+            self.profile_pin = pin
+        elif self.profile_pin != pin:
+            raise Anomaly("PROFILE_CHANGED", view)
+        return view
+
+    def finish_profile(self):
+        """Only a successful, settled case can restore its own five profile words."""
+        if not self.profile_due:
+            return
+        if self.restore_pending or not self.profile_pin:
+            raise Anomaly("PROFILE_CHANGED", self.profile_pin)
+        self.read("config")
+        before = self.read_profile()
+        evidence = self.profile_checks[self.address] = {
+            "pin": self.profile_pin, "before": before["current"], "verified": False}
+        if before["current"][0] != before["original"][0]:
+            raise Anomaly("PROFILE_CHANGED", before)
+        if before["current"] != before["original"]:
+            first, second = self.state(), self.state()
+            if (any(not stationary(s) or s["raw_motion"] & RELEASED for s in (first, second)) or
+                    type(first.get("position")) is not int or first["position"] != second.get("position")):
+                raise Anomaly("PROFILE_STANDSTILL", [first, second])
+            result = self.read_profile(restore=True)
+            evidence.update(write=result["write_tx_hex"], echo=result["write_reply_hex"])
+            if result["current"] != result["original"]:
+                raise Anomaly("PROFILE_CHANGED", result)
+            self.read("config")
+            fresh = self.read_profile()
+            if fresh["current"] != fresh["original"]:
+                raise Anomaly("PROFILE_CHANGED", fresh)
+            self.restore_pending = False
+            self.counts["profile_restores"] += 1
+        else:
+            fresh = before
+        evidence.update(readback=fresh["current"], rx=fresh["rx_hex"], verified=True)
+        self.profile_due = False
+
+    def check_saved_profile(self):
+        """Require a fresh match before losing the only restoration source."""
+        if self.restore_pending:
+            raise Anomaly("PROFILE_CHANGED", "unconfirmed restoration")
+        view = self.profile_view()
+        if not view["saved"] and self.profile_pin is None:
+            return False
+        if (not view["saved"] or self.profile_pin is None or view.get("address") != self.selected or
+                view.get("serial_generation") != self.profile_pin[1] or view.get("original") != list(self.profile_pin[2])):
+            raise Anomaly("PROFILE_CHANGED", view)
+        fresh = self.read_profile()
+        if fresh["current"] != fresh["original"]:
+            raise Anomaly("PROFILE_CHANGED", fresh)
+        return True
+
     def select(self, address, force=False):
-        """Local drive selection. The stress run never restores profiles, so its snapshot is released."""
+        """Never discard an unverified profile to select another drive."""
         if address == self.selected and not force:
             return
         self.console.release_all()
-        view = self.console.send("motion-profile inspect")
-        for _ in range(100):
-            if not view.get("pending"):
-                break
-            self.console.pump(0.01)
-            view = self.console.send("motion-profile inspect")
-        if view.get("saved"):
+        if self.check_saved_profile():
             forgotten = self.console.send("motion-profile forget")
-            if not forgotten.get("ok"):
+            if forgotten.get("ok") is not True or forgotten.get("saved") is not False:
                 raise Anomaly("SELECT", ("motion-profile forget", forgotten.get("result")))
+            self.profile_pin = None
         reply = self.console.send(f"useaddr {address}")
         if not reply.get("ok"):
             raise Anomaly("SELECT", (f"useaddr {address}", reply.get("result")))
@@ -649,33 +766,19 @@ class Run:
     def after_reset(self):
         """A controller reset selects node 1 again; restore this run's selection."""
         self.selected = None
+        self.profile_pin = None
+        self.profile_due = False
         self.auxiliary_ready.clear()
         self.select(self.address, force=True)
 
     def prepare(self):
         self.read("config")
         before = self.state()
-        self.console.send("motion-profile read")
-        self.console.pump(0.05)
-        for _ in range(100):
-            self.console.pump(0.01)
-            view = self.console.send("motion-profile inspect")
-            if not view.get("pending"):
-                if not view.get("session_ok", True):
-                    raise Anomaly("PROFILE_READ", view.get("error"))
-                break
-        self.relation(view)
+        view = self.read_profile()
+        if view["original"] != view["current"]:
+            raise Anomaly("PROFILE_CHANGED", view)
+        self.profile_due = True
         return before
-
-    def relation(self, view):
-        """A profile write or start-speed drift can revoke the relation.
-        State it for the stored word from the fresh profile read."""
-        current = view.get("current") if isinstance(view, dict) else None
-        if not (isinstance(current, list) and current):
-            return
-        reply = self.console.send(f"motion-profile start-speed relation {current[0]} {current[0]}")
-        if not reply.get("ok"):
-            raise Anomaly("START_SPEED_RELATION", reply.get("result"))
 
     def settle(self, limit):
         """Sample until not RUNNING. Returns samples; never sends a stop."""
@@ -694,14 +797,20 @@ class Run:
             self.console.pump(self.random.uniform(0.05, 0.25))
 
     def stop(self, policy):
+        if self.pending_stop is not None:
+            raise Anomaly("STOP_FAILED", "previous stop still unconfirmed")
+        self.pending_stop = self.address
         reply = self.console.send(f"stop {policy} {self.address}")
         if not reply.get("ok"):
+            if reply.get("result") == "unavailable" and not records._uncertain(reply):
+                self.pending_stop = None
             raise Anomaly("STOP_REFUSED", reply.get("result"))
         item = self.console.terminal(reply, 7.0)
         if item is None:
             raise Anomaly("STOP_NO_TERMINAL", policy)
-        if not item.get("ok"):
+        if not stop_confirmed(reply, item, self.address, policy):
             raise Anomaly("STOP_FAILED", {k: item.get(k) for k in ("outcome", "execution", "completion", "raw_motion", "raw_alarm")})
+        self.pending_stop = None
         self.console.pump(0.05)
         return item
 
@@ -852,6 +961,9 @@ class Run:
         """COMMON "Before every flash or controller reset", read back just before
         the reset: drives 1, 2 and 4 stopped, alarm-free, at zero speed and with
         no input function 7-17. RESET_INTERLOCK otherwise; nothing is reset."""
+        if self.pending_stop is not None or (self.safety_attempted and not self.safety_confirmed):
+            raise Anomaly("RESET_INTERLOCK", "unconfirmed stop")
+        self.check_saved_profile()
         rows = {}
         for address in DRIVES:
             config = self.read(f"config {address}")
@@ -910,7 +1022,7 @@ class Run:
     def case_simple(self):
         """The ordinary route: stated speed and ramps, then moveby, with ramps across the admitted range."""
         ramps = self.simple_ramps()
-        before = self.prepare()  # Fresh profile read and start-speed relation, as before ordinary moves.
+        before = self.prepare()  # Refresh the profile as before ordinary moves.
         steps = self.random.choice([100, 1000, 3000]) * self.random.choice([1, -1])
         self.simple_move(f"moveby {steps}", steps, ramps)
         after = self.state()
@@ -930,6 +1042,7 @@ class Run:
         self.console.reset_mcu()
         self.console.send("debug " + self.args.debug, 3.0)
         self.after_reset()
+        self.prepare()  # Pin the post-reset profile before the first moveto.
         ramps = self.simple_ramps()
         zero = self.state()["position"]
         for target in sorted([self.random.randrange(-3000, 3000), self.random.randrange(-3000, 3000)]) + [0]:
@@ -1147,12 +1260,20 @@ class Run:
                     record["group_stop"] = dict(reply=reply, terminal=item,
                                                 confirmed=bool(item and item.get("ok") is True))
                 for address in [self.address] + sorted(set(getattr(self, "by_design", ())) - {self.address}):
+                    if address == self.pending_stop:
+                        record["stops"].append(dict(address=address, confirmed=False, skipped="unconfirmed stop"))
+                        continue
+                    if address == self.address:
+                        self.pending_stop = address
                     reply = c.send(f"stop normal {address}", 3.0)
                     item = c.terminal(reply, 7.0) if reply.get("ok") and reply.get("result") == "accepted" else None
                     record["stops"].append(dict(address=address, reply=reply, terminal=item,
                                                 confirmed=stop_confirmed(reply, item, address)))
                     if address == self.address:
                         record["stop_reply"], record["stop_terminal"] = reply, item
+                        if record["stops"][-1]["confirmed"] or (reply.get("result") == "unavailable"
+                                                               and not records._uncertain(reply)):
+                            self.pending_stop = None
                 record["stop_confirmed"] = (all(s["confirmed"] for s in record["stops"]) and
                                             record.get("group_stop", {}).get("confirmed", True))
             except Unresponsive as exc:
@@ -1199,6 +1320,7 @@ class Run:
         """Bounded software recovery, then the verification ladder."""
         log = []
         log.append(("interlock", self.reset_interlock()))
+        self.safety_attempted = False
         self.console.reset_mcu()
         log.append("mcu_reset")
         self.after_reset()
@@ -1230,6 +1352,7 @@ class Run:
                 if abs(delta - steps) > 20 or after["raw_motion"] & RUNNING:
                     healthy = False
                     break
+                self.finish_profile()
             except (Anomaly, Unresponsive) as exc:
                 ladder.append((steps, str(exc)))
                 healthy = False
@@ -1321,11 +1444,19 @@ class Run:
     def safety_stop(self):
         """Attempt one fresh stop fast per drive and retain each result.
         A failed console leaves the state unknown."""
+        if self.safety_attempted:
+            return
+        self.safety_attempted = True
+        self.safety_confirmed = False
+        confirmed = []
         self.safety_stops = []
         for address in self.addresses:
+            if address == self.pending_stop:
+                self.safety_stops.append((address, "prior stop unconfirmed", None))
+                continue
             try:
                 reply = self.console.send(f"stop fast {address}", 3.0)
-                if reply.get("result") == "unavailable":
+                if reply.get("result") == "unavailable" and not records._uncertain(reply):
                     # Refused before TX: an older image, or an address that is not configured (D21
                     # admits a stop to the selected drive, a group member or a board-table address
                     # without a checked reply; wired bench 20 b4). One read binds it; the new stop
@@ -1336,9 +1467,12 @@ class Run:
                     self.safety_stops.append((address, "unavailable, bound by read", bound.get("result")))
                     reply = self.console.send(f"stop fast {address}", 3.0)
                 item = self.console.terminal(reply, 7.0) if reply.get("ok") else None
+                if stop_confirmed(reply, item, address, "fast"):
+                    confirmed.append(address)
                 self.safety_stops.append((address, reply.get("result"), (item or {}).get("outcome")))
             except Exception as error:  # A dead console cannot stop anything; say so.
                 self.safety_stops.append((address, "failed", str(error)))
+        self.safety_confirmed = confirmed == list(self.addresses)
         try:  # Free the stop results, so a later strict session finds no foreign retained stop.
             self.console.release_all()
         except Exception as error:
@@ -1346,6 +1480,8 @@ class Run:
 
     def summary(self, final=None):
         data = dict(elapsed_s=round(time.time() - self.started), moved_increments=self.moved, counts=dict(self.counts),
+                    profile_pin=self.profile_pin, profile_due=self.profile_due, restore_pending=self.restore_pending,
+                    pending_stop=self.pending_stop, latest_profile_checks=self.profile_checks,
                     addresses=self.addresses, per_drive=dict(self.per_drive),
                     anomalies=self.anomalies, usb_stalls=self.usb_stalls, health=self.health, final=final, seed=self.args.seed,
                     host=getattr(self, "host", None), usb=getattr(self.args, "usb", "off"),
@@ -1403,6 +1539,7 @@ class Run:
                 self.by_design.clear()
                 self.group_active = False
                 self.positions[self.address] = self.settled_position(hold=hold)
+                self.finish_profile()
                 self.completed += 1
                 self.counts[name] += 1
                 self.per_drive[self.address] += 1
