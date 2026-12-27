@@ -8,7 +8,8 @@ The [implementation handoff](reports/2026-12-27_ess_prompt_review.md)
 assigns the remaining gaps. [Selected](reports/2026-12-27_ess_13.md) and
 [group](reports/2026-12-27_ess_14.md) position checks have offline
 coverage. [Active target restoration](reports/2026-12-27_ess_15.md)
-passed on both simulated frontends. Stages 16–18 remain open.
+passed on both simulated frontends. [PT restoration](reports/2026-12-27_ess_16.md)
+now has offline runner tests. Stages 17 and 18 remain open.
 The [individual review](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 separates premature PT returns, repeated host stop calls and actual
 console writes. Preserve the [PV6 cases](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions)
@@ -313,9 +314,13 @@ is proven.
   and persistence also lack qualification.
 - **Trigger evidence.** [Stage 06](reports/2026-12-26_ess_06.md)
   checked 24 P1 trials from 15–16 December. Six changed by a count after first
-  completion. P11 and P9s lack the later pre-edge stored reads. Keep
-  PT runs excluded pending verified same-drive return restoration,
-  abort cleanup and renewed group readiness. P2 and multi-drive runs
+  completion. P11 and P9s lack the later pre-edge stored reads.
+  [Stage 16](reports/2026-12-27_ess_16.md) verifies serial returns, stops,
+  and restoration on simulated drives 1, 2 and 4. In all eight P11
+  returns the first feedback was one increment above the requested
+  endpoint. Preserve the successful terminals. Stage 06 needs synchronized
+  feedback, shaft observation and timing to distinguish causes. P2,
+  P9, P10, P9s and multi-drive runs
   are plan-only. The [A2-F5 tests](reports/2026-12-27_offline_followup.md#input-assignments)
   cover selector and velocity terminal permutations on simulated wiring.
   Edge timing and physical qualification remain open.
@@ -501,8 +506,8 @@ Neither method establishes shaft-to-shaft timing.
 ## Coverage by release image
 
 The [crosswalk](reports/2026-12-20_ess_01/crosswalk.csv) has **1,720 distinct keys**
-per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 15. The software
-classifications are 1,502 implemented, 68 partial, 119 unsupported and
+per [1.2.0 image](reports/2026-12-16_release_1.2.0.md) through stage 16. The software
+classifications are 1,503 implemented, 67 partial, 119 unsupported and
 31 unresolved. Hardware rows include repeated observations and shared
 evidence. PASS applies to the recorded case and evidence level. A refusal or a reproduced fault can be the
 expected result of a check.

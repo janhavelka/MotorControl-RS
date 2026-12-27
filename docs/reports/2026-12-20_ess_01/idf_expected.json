@@ -9940,56 +9940,64 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 1 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 1. Verify selector levels, five pre-edge words, +400 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-2": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 2 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 2. Verify selector levels, five pre-edge words, +800 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-3": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 3 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 3. Verify selector levels, five pre-edge words, +1200 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-4": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 4 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 4. Verify selector levels, five pre-edge words, +1600 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-5": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 5 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 5. Verify selector levels, five pre-edge words, +2000 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-6": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 6 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 6. Verify selector levels, five pre-edge words, +2400 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-7": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 7 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 7. Verify selector levels, five pre-edge words, +2800 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-8": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 8 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1",
+   "step": "Drive 1 P1 slot 8. Verify selector levels, five pre-edge words, +3200 displacement, return and original profile"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-9": {
    "drive": 1,
@@ -10060,7 +10068,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need checked selector levels, slot 1 read before ON, bounded effect and original restore"
+   "case": "pt-segments B1",
+   "step": "Check slot 1 and both selector levels, pre-edge reads, lapse and stop before +4000. Restore X0 first, X3 polarity last"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pt2-deadman-2": {
    "drive": 1,
@@ -10571,7 +10580,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments P1",
-   "step": "Slots 1-8 at +400*N. Check mode 0, five stored words, selectors, pre-edge state, first completion, arrival and later feedback. Prove same-drive return restore first"
+   "step": "Drive 1, +400*N slots 1-8. Match trigger rereads, completion and settled feedback. Verify each exact return and all six profile words before reuse"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P2r": {
    "drive": 1,
@@ -10579,7 +10588,7 @@
    "level": "local",
    "gate": "G2",
    "case": "pt-segments P2r",
-   "step": "Refuse absolute PT with no TX, operation or trigger ON. No mode write required"
+   "step": "Absolute arm refusal only. No TX, operation, trigger ON or setting writes. Abort on unexpected admission"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P7": {
    "drive": 4,
@@ -10594,21 +10603,22 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments P11",
-   "step": "Drive 1 level 21+, slots 1-8 at -400*N. Check trigger rereads, completion, arrival and later feedback. Prove same-drive return restore first"
+   "step": "Drive 1 level 21+, -400*N slots 1-8. Preserve terminal and actual endpoint separately. Abort on any return mismatch"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9s": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Plan only. Restore each serial return profile before reselection and prove fresh group readiness on 1, 2 and 4"
+   "exclusion": "Plan only. Stage 16 simulated P9s. Stage 06 needs measured member readiness, pre-edge reads, stops and exact returns on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3s": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need P11 in this session with -1500 sentinels and verified return restoration. Group alternative P9s remains plan-only"
+   "case": "pt-segments P11 P3s",
+   "step": "Require eight valid P11 trials in this session with -1500 sentinels and verified cleanup. P9s remains plan-only"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#W0b": {
    "drive": 1,
@@ -10616,7 +10626,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments W0b",
-   "step": "Check signed stored target, selected path and final standstill"
+   "step": "Check -200 at 60 rpm with dead-man held. Release the layout safely, verify return and all originals"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#W0c": {
    "drive": 1,
@@ -10624,7 +10634,7 @@
    "level": "drive-reported",
    "gate": "G2",
    "case": "pt-segments W0c",
-   "step": "Check signed stored target, selected path and final standstill"
+   "step": "Check -70000 at 300 rpm with dead-man held and signed guard. Verify the return and all originals"
   },
   "io_settings_write:InputFunction.PV_TRIGGER#PV1": {
    "drive": 1,
@@ -11492,7 +11502,8 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G2",
-   "exclusion": "Need P1 in this session with +100 sentinels, all eight displacements and verified return restoration"
+   "case": "pt-segments P1 P3",
+   "step": "Require eight valid P1 trials in this session with +100 sentinels. Check all changes and verified cleanup"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#setup-hold": {
    "drive": 1,
@@ -12469,7 +12480,7 @@
    "gate": "G2",
    "level": "drive-reported",
    "case": "pt-segments B1",
-   "step": "Check dead-man stop before +4000 at slot 1. Restore original words"
+   "step": "Require the lapse, stop input and a valid short terminal before releasing the layout. Verify the return and all originals"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P5": {
    "drive": 1,
@@ -12477,7 +12488,7 @@
    "gate": "G2",
    "level": "drive-reported",
    "case": "pt-segments P5",
-   "step": "Count starts on one 2000 ms trigger at slot 2. Restore original words"
+   "step": "Check the 2000 ms trigger, observed start, repeats and ambiguity. No serial return after a failed observation"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P8": {
    "drive": 1,
@@ -12485,21 +12496,21 @@
    "gate": "G2",
    "level": "drive-reported",
    "case": "pt-segments P8",
-   "step": "Check normal and fast stop separately in slot 8 and verify no restart. Restore original words"
+   "step": "Require normal and fast stop IDs, observed terminals and independent rest. Verify each return and original"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9": {
    "drive": 1,
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P9"
+   "exclusion": "Plan only. Stage 16 simulated P9. Stage 06 needs measured member readiness, pre-edge reads, stops and exact returns on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P10": {
    "drive": 1,
    "firmware": "0x0029",
    "gate": "G2",
    "level": "drive-reported",
-   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P10"
+   "exclusion": "Plan only. Stage 16 simulated P10. Stage 06 needs measured member readiness, pre-edge reads, stops and exact returns on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P12": {
    "drive": 1,

@@ -242,6 +242,11 @@ readback failure remain open; passing later reads do not resolve them.
 
 ## Strict coverage matrix
 
+[Stage 16](reports/2026-12-27_ess_16.md) updates 22 existing PT keys per
+image. P3 checks this session's P1 and P3s checks P11. Slot and sentinel
+checks now include return and restoration. P2r still tests refusal only.
+P9, P10 and P9s remain plan-only. No hardware verdict changed.
+
 [Stage 15](reports/2026-12-27_ess_15.md) brings both plans to 1,720 keys.
 The two stage 02 pair checks now have a software route. Five new keys cover
 the field and commands for update, restore and read-only settlement. All

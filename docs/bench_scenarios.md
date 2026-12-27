@@ -3,7 +3,8 @@
 Check the [current fixture state](hardware_bench.md#latest-recorded-image-and-settings).
 Drive 4 still needs [independent start-speed evidence](#selected-position-evidence)
 before positioning.
-Keep PT trials, PV6 and USB saturation offline pending the
+Use [offline PT plans](#pt-segments-wired-bench-13) until stage 06.
+Keep PV6 and USB saturation offline pending the
 [cleanup regressions](reports/2026-12-27_ess_prompt_review.md#offline-cleanup-reproductions).
 Never use deferred profile restoration or a controller reset to recover
 move eligibility.
@@ -579,8 +580,9 @@ reply blocks restoration. Keep the other drives' independent results
 while the console remains synchronized. A changed profile requires a same-drive
 readback of all six words. Never retry an uncertain stop or restore.
 A verified inverse can leave a requirement on the next declaration.
-[PT returns](prompts/ess_driver/16_pt_restoration.md) need their own
-record and displacement checks before using this route.
+[PT returns](#pt-segments-wired-bench-13) check the stored record and
+displacement before any serial return. Rebuild the declaration on every
+new group trial.
 
 To inspect the B1 write list without opening a port, use a local build
 and keep `--plan-only`. The plan cannot prove current readiness.
@@ -673,7 +675,8 @@ campaign, physical stop behavior or USB driver timing. See the
 
 Drive 4 L1 requires an independent minimum for its ordinary start word.
 Use `--position-relation PATH` for one selected position case in `limits`
-or `stop-inputs`. Use firmware with the [binding-checked install](cli_contract.md#qualification-routes).
+or `stop-inputs`, or a single-drive [PT return](#pt-segments-wired-bench-13).
+Use firmware with the [binding-checked install](cli_contract.md#qualification-routes).
 The file is one JSON object. The following **synthetic fixture is for planning
 and tests only**. Save it as `build/synthetic-l1.json` for this offline check.
 
@@ -841,12 +844,22 @@ require an exact match to the [end rule](ess_homing.md#auxiliary-choices-and-off
 
 ## PT segments (wired bench 13)
 
-Use `--plan-only --scenario pt-segments --cases ID... --address A --image-level 21`.
-Keep the
-[return and cleanup exclusions](reports/2026-12-26_ess_06.md#return-and-cleanup-gates).
-The parser rejects live P2, P9, P10, P9s and drive lists other than
-the single selected address. W0a requires the historical level 12
-image. Cases run in order. The default layout uses X0 = 12 (`mosfet1`, the
+[Stage 16](reports/2026-12-27_ess_16.md) is offline only. Use this plan
+with a local image, substituting the desired cases.
+
+```text
+python scripts/bench_scenarios.py --scenario pt-segments --plan-only --cases P1 P3 --address 1 --image-level 21 --firmware .pio/build/bench_s3_load_timer/firmware.bin --evidence-mib 64 --evidence-records 200000
+```
+
+Plan P1 P3 first. Then plan P11 P3s on drive 1 and P9s P3s on all
+members in separate sessions. A sentinel check uses the complete source
+earlier in that same run. P2r alone has no settings or motion. W0a
+(level 12) and P2 are historical. The parser also rejects live P9,
+P10, P9s and any drive list other than the selected address. Keep the
+[stage 06 exclusions](reports/2026-12-26_ess_06.md#return-and-cleanup-gates).
+W0b and W0c require the signed setter at level 21 for any future live run.
+
+Cases run in order. The default layout uses X0 = 12 (`mosfet1`, the
 trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 `io set` with ASSIGN facts and read-back, and its records through the promoted
 `segment position N set target` and the segment speed setter; records 9-16 hold
@@ -855,6 +868,7 @@ trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 | Case | Work |
 | --- | --- |
 | W0a | Word-order witness: record 1 = [`0x0001`,`0x0000`] at 300 rpm, selectors off. Needs the recorded experimental image (`driver experiment`), which later images refuse |
+| W0b / W0c | Signed witnesses on slot 1 at −200 and 60 rpm, then −70000 and 300 rpm. Hold the dead-man throughout. A guard stop fails the trial. |
 | P1 | Relative slots 1–8 on one drive. Address 1 uses +400·N at 60 rpm, 2 uses +200·N at 90 and 4 uses +300·N at 120. A separate serial move returns to the start. |
 | P2 | The same with `0x0050` = 1 and a repeated record (ran on image C; `absolute` is now refused) |
 | P2r | `arm segment x0 absolute 1` refused `pt_absolute_unresolved`, no operation, no pulse |
@@ -862,12 +876,18 @@ trigger), X1 = 14 (`relay2`), X2 = 15 (`relay1`), X3 = 16 (`mosfet2`) through
 | P11 | Level 21 or later, drive 1, −400·N at 60 rpm. Slots 9–16 hold −1500 at 15 rpm. |
 | P9s | Level 21 or later, addresses 1, 2 and 4 together at +400·N, −400·N and +300·N respectively. Sentinels −1500, +1500 and −1500. Plan only. |
 | P3s | Follow P11 or P9s in the same session. Require complete source trials and no sentinel displacement on any member. |
-| P5 | Record 2 with a 2000 ms trigger |
+| P5 | Record 2 with a 2000 ms trigger. Keep the observed start, repeat indication and ambiguity separate. Incomplete evidence blocks the return. |
 | P8 | `stop normal` and `stop fast` during record 8 (stop hook at 1.2 s) |
 | P9 | Drives 1, 2, 4 as one group, records 1-8, one selector state and one edge per record |
 | P10 | `group stop fast` during record 8 of the group (stop hook at 0.6 s) |
 | P12 | Record 1 at 2500 rpm: the arm refuses `record_rate_ceiling` with no operation and no pulse |
 | B1 | Wired bench 21: `pt2-deadman` on each drive (X0 = 12, X1 = 14, X2 = 15, X3 = 5 with polarity 1 held by `mosfet2`, set up and restored through `bench_velocity`'s dead-man route), record 1 = +4000 at 60 rpm, one 50 ms trigger, the dead-man renewed until 0.5 s and then let lapse. PASS: `stop_input_observed` after the ON, `finite_stopped`, a change short of the target, no further start, standstill. The layout is restored (the stop released) before the return move |
+
+Each case reserves space for the table, trials and cleanup. Read and
+compare identity, configuration, drive and control settings, I/O, mode,
+all 16 PT and shared START records and all six serial profile words.
+Keep the first source for each address and record its selection and
+serial generations. Any open profile or incomplete inverse blocks setup.
 
 After the evidence-headroom check the PIN helper `select_record` sets
 the selector levels (record minus one, bit 0 on
@@ -887,6 +907,30 @@ min(D, v·t) + 400 above and min(D, v·(t - 0.4 s)) - 400 below, at the sample's
 `last_request_us`/`last_reply_us` bracket, and sends the prepared stop when it
 leaves the band. If a trial loop raises, the prepared `stop fast` (`group stop
 fast` for a group) is sent; every stop turns all bench outputs off first.
+
+Before a serial return require a valid trial on **every** member,
+two matching stationary reads and the exact bounded reference. P8 and
+P10 also require the expected interruption and a matching confirmed
+stop ID per drive. On a guarded drive supply independent
+[session evidence](#selected-position-evidence) before setup. Match the
+return layout, [12, 14, 15, 16] for the ordinary table or the original
+[1, 2, 3, 0] after the dead-man layout is released. The minimum must
+allow 300 rpm. The soak has no selected-drive override. Missing
+qualification there refuses the case before setup.
+
+Keep the measured displacement, requested start, return terminal, first
+feedback and two later stationary reads. A one-count return difference
+ends the sequence. Never correct it with another move. Verify the entire
+profile on the selected drive before releasing it. Only five words can
+be restored. Any change at `0x0020` blocks the inverse.
+
+The case owns cleanup through interruptions. Stop each outstanding drive
+once. A group terminal can identify untransmitted members for independent
+stops. Uncertain stops or settings hold selection and forbid inverses.
+On confirmed rest, release X0 first. Restore inverted X3 under the held
+dead-man, with polarity last. Check each inverse by acknowledgement,
+built-in readback and separate read, then compare the complete original.
+The soak records these receipts in `cases.jsonl` or `pt_interrupted.json`.
 
 `bench_records` adds the named *selection member* (row P): a stationary drive
 whose PIN selector (14-16) the case switches while its trigger terminal holds

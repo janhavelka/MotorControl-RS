@@ -8033,28 +8033,28 @@
    "exclusion": "Need timed edge, assignment and fresh state comparison for polarity-normal"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-1": {
-   "exclusion": "Need checked selector levels, slot 1 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-2": {
-   "exclusion": "Need checked selector levels, slot 2 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-3": {
-   "exclusion": "Need checked selector levels, slot 3 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-4": {
-   "exclusion": "Need checked selector levels, slot 4 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-5": {
-   "exclusion": "Need checked selector levels, slot 5 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-6": {
-   "exclusion": "Need checked selector levels, slot 6 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-7": {
-   "exclusion": "Need checked selector levels, slot 7 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-8": {
-   "exclusion": "Need checked selector levels, slot 8 read before ON, bounded effect and original restore"
+   "case": "pt-segments P1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pin3-9": {
    "case": "input_start_app_test.cpp"
@@ -8081,7 +8081,7 @@
    "case": "input_start_app_test.cpp"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pt2-deadman-1": {
-   "exclusion": "Need checked selector levels, slot 1 read before ON, bounded effect and original restore"
+   "case": "pt-segments B1"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#pt2-deadman-2": {
    "exclusion": "Need checked selector levels, slot 2 read before ON, bounded effect and original restore"
@@ -8291,10 +8291,10 @@
    "case": "pt-segments P11"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9s": {
-   "exclusion": "Plan only. Restore each serial return profile before reselection and prove fresh group readiness on 1, 2 and 4"
+   "exclusion": "Plan only. Stage 16 simulated P9s. Stage 06 needs measured member readiness, pre-edge reads, stops and exact returns on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3s": {
-   "exclusion": "Need P11 in this session with -1500 sentinels and verified return restoration. Group alternative P9s remains plan-only"
+   "case": "pt-segments P11 P3s"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#W0b": {
    "case": "pt-segments W0b"
@@ -8648,7 +8648,7 @@
    "exclusion": "No second trigger on an active arm. Need bounded retrigger during observed motion and independent stop"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P3": {
-   "exclusion": "Need P1 in this session with +100 sentinels, all eight displacements and verified return restoration"
+   "case": "pt-segments P1 P3"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#setup-hold": {
    "exclusion": "Need 5 ms both sides versus 60 ms setup and 50 ms extra hold"
@@ -9044,10 +9044,10 @@
    "case": "pt-segments P8"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P9": {
-   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P9"
+   "exclusion": "Plan only. Stage 16 simulated P9. Stage 06 needs measured member readiness, pre-edge reads, stops and exact returns on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P10": {
-   "exclusion": "Need verified return profiles, start-speed readiness and checked restoration for every member before P10"
+   "exclusion": "Plan only. Stage 16 simulated P10. Stage 06 needs measured member readiness, pre-edge reads, stops and exact returns on 1, 2 and 4"
   },
   "io_settings_write:InputFunction.PT_TRIGGER#P12": {
    "case": "input_start_app_test.cpp"

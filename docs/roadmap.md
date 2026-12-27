@@ -14,7 +14,9 @@ identify the existing controls to preserve.
 [group readiness](reports/2026-12-27_ess_14.md) have offline coverage.
 [Active target update and inverse](reports/2026-12-27_ess_15.md)
 passed offline. Carry the [isolated G2 trial](ess_pair_writes.md#stage-12-offline-plan-for-g2)
-into 12. Next verify PT return restoration in 16. Before the corresponding
+into 12. [PT restoration](reports/2026-12-27_ess_16.md) passed in the
+simulator. Use the same cleanup in 17 for K1. Stage 06 retains physical
+endpoint and selection checks. Before the corresponding
 live cases require the nested SAVE quiet period in 18 and discovery
 identity checks in 10. Keep L9 plan-only under 05.
 

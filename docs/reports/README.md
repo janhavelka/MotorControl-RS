@@ -15,6 +15,7 @@ maps cases to their evidence. Earlier records are in the [archive](../archive/RE
 
 ### 27 December
 
+- [ESS driver 16, PT returns and same-drive restoration](2026-12-27_ess_16.md)
 - [ESS driver 15, active target update and inverse without a start](2026-12-27_ess_15.md)
 - [ESS driver 14, group readiness and shared position starts](2026-12-27_ess_14.md)
 - [ESS driver 13, selected position readiness and function 7](2026-12-27_ess_13.md)
