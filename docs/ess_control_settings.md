@@ -129,7 +129,7 @@ before:
 
 | Field | Row | Reason | Bench effect |
 | --- | --- | --- | --- |
-| `algorithm` | refused | No current tuple is qualified for algorithm 1 or 2: the percent base and the effective-current ceiling are unresolved and open loop drives its set current continuously | T10, T11 NOT RUN; `control set algorithm 1` and `2` refuse with no frame |
+| `algorithm` | refused | Neither target mode has a qualified current tuple. The percent base and effective-current ceiling remain unresolved | T10 NOT RUN. T11 passed refusal only for 1 and 2. Neither transition ran |
 | `encoder-resolution` | refused (`encoder_change_refused`) | T12 (5 December 2026): 2000 in RAM made drive 4 hunt and `stop fast` did not end it, so encoder changes are refused again (`44f7417`) | T12 FAIL |
 | `maximum-effective-current`, `closed-base-current`, `open-maximum-current` | refused | Effective-current ceiling and percent base unresolved; open loop only applies under algorithm 1 | Current needs an instrument (standalone 08) |
 | `closed-maximum-current` | listed: 50, 25, 10 % of the pinned word, alone, pin and prior read at algorithm 3 | Core `listedCurrent*` qualification (A2-F12): one field, one value, bound to the prior read and the algorithm word; no lower-current claim | T9 |
@@ -160,6 +160,13 @@ the source (`exact_restore_source`). `tuning candidates check control FIELD
 VALUE` runs the same admission without a frame; wired bench 15 ran it with the
 baseline word before every listed change.
 
+The pin can predate recovery and a binding generation change. Its times
+must be ordered within each exchange and end by admission. Age limits
+apply to the current prior read, stopped state, identity and qualifications.
+Verified writes update the comparison baseline. They leave the original
+pin intact. An ordinary candidate takes precedence when it also matches
+the pin. See the [D7 review](reports/2026-12-27_ess_08.md#source-and-freshness).
+
 ### Measured effects (wired bench 15)
 
 Model `0x4EEA`, firmware `0x0029`, 19 November 2026, drive 4 with Y0 on the
@@ -170,7 +177,7 @@ board input `aux1` (read inverted), reference move M (+2000 native steps at
 | --- | --- | --- |
 | `lock-delay` | 1000, 3000 (stored 200) | Brake output (Y0 = 5, on after an enable) did not change during M or within the lock time plus 1.5 s after the stop, at 200, 1000 and 3000: function 5 follows enable and release (p28), not the lock time. Lock transition and holding torque need an instrument |
 | `lock-current` | 20 (50 % of 40), listed row | Stored word only: M completed as at 40 (in-position sample 1136-1144 ms after the move request); holding torque needs an instrument |
-| `closed-maximum-current` | 50, 25, 10 (of 100), listed rows, restore proven before each | M at 600 rpm, ramp 100: every move reached +2000 with no alarm on drives 4 and 2, so 10 is the lowest word tried and it passed. Drive 4's running output lasted 489 ms at 100 and 500, 324 and 378 ms at 50, 25 and 10 (spread under 3 ms each); this is not a current measurement and the cause is not established |
+| `closed-maximum-current` | 50, 25, 10 (of 100), listed rows, restore proven before each | M completed without alarm at 600 rpm. Drive 4 reported +2000 and returned exactly. Drive 2 reported +2001 and returned one count short in all 26 trials including controls. Drive 4's running output lasted 489 ms at 100 and 500, 324 and 378 ms at 50, 25 and 10. Cause and current remain unknown |
 | `algorithm` | 1, 2 | Refused before any frame (T11); the open-loop maximum (T10) and the `0x000A` meaning per mode were not exercised |
 | `encoder-resolution` | 2000 | Not run on 19 November (owner away). **FAIL on 5 December 2026** (T12, owner present, image P from `50470bc`, 4000 stored): a +200 move changed the feedback by 240, then the motor hunted by about ±12 increments with loud vibration and reported RUNNING. `stop fast` did not end it; a controller reset and `motor-release 4` released the motor. The word stayed 2000 until the next power cycle reloaded 4000 ([owner session 2](reports/2026-12-05_owner_session_2.md)) |
 

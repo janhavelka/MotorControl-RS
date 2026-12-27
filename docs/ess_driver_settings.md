@@ -69,8 +69,8 @@ With board-declared connected terminals every DRIVE field, subdivision
 included, needs the four `CONFIGURE` records; a refusal they decide is
 `qualification_required` with a [named reason](cli_contract.md#settings-input-facts),
 before TX (wired bench 03). The same records admit the single settings
-(`motion-profile start-speed`, `home auxiliary`), the profile stage and the two
-tuning experiments.
+(`motion-profile start-speed`, `home auxiliary`), the profile stage and all four
+tuning groups.
 Possible writes revoke future qualification and dependent group-member facts.
 An admitted operation keeps its copied facts, original deadline and write
 evidence through completion or cancellation. No write is replayed.
@@ -192,6 +192,8 @@ checked prior/update/readback engine. Native 0..3000 and input/trigger
 prerequisites are documented in [position start speed](ess_position.md#native-position-start-speed-setting).
 Its effects expire motion readiness without changing coordinate interpretation;
 it rejects the optional unconfirmed-echo/readback policy.
+See the [stage 08 setting table](reports/2026-12-27_ess_08.md#settings-and-observations)
+for the prior words, admitted changes, restoration and activation limits.
 
 `DriverGroup::HOMING_AUXILIARY` likewise uses local bit0 and single-word
 prior/update/readback; [homing auxiliary](ess_homing.md#explicit-auxiliary-setting)

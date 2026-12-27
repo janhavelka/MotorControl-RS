@@ -331,7 +331,7 @@ def prepared_stop(live):
     return live.call("stop", stop_policy="fast", address=live.address)
 
 
-def write_field(live, key, value, index=None, mappings=None):
+def write_field(live, key, value, index=None, mappings=None, *, receipt=None, expected_prior=None):
     """One ordinary write with its planned facts (and stated mappings), read back."""
     address = live.address
     entry = {"drive": address, "key": key, "index": index, "candidate": value}
@@ -346,7 +346,17 @@ def write_field(live, key, value, index=None, mappings=None):
     command, kwargs, text = records.write_call({"key": key, "index": index}, value, address)
     step["write"] = {"command": command, "kwargs": kwargs, "text": text}
     records.use_drive(live.console, address, timeout_s=live.timeout)
-    outcome = records.apply_write(live.console, step, timeout_s=live.timeout)
+    def check_prior(reads):
+        group = reads.get("group") or {}
+        raw = (group.get("observation") or {}).get("raw")
+        if group.get("address") != address or records.field_value(step, raw) != expected_prior:
+            raise probe.BenchError("fresh prior differs for %s on drive %d" % (key, address))
+
+    outcome = records.apply_write(live.console, step, timeout_s=live.timeout,
+                                  check=check_prior if expected_prior is not None else None)
+    if receipt is not None:
+        reply = outcome["reply"]
+        receipt.update(operation_id=reply.get("operation_id"), exact_restore_source=reply.get("exact_restore_source"))
     live.run.field(entry, baseline=step["baseline"])
     ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
     live.events.append({"command": text, "ok": outcome["written"], "readback": ending})

@@ -127,6 +127,128 @@ class Run:
         self.out[(cid, level)] = (verdict, reason)
 
 
+class TuningEvidenceTest(unittest.TestCase):
+    def verdict(self, cid, case):
+        run = Run()
+        tun.case_verdicts(run, cid, {"cases": {cid: case}}, None)
+        return next(iter(run.out.values()))[0]
+
+    def test_baseline_polls_cannot_measure_y0(self):
+        trial = dict(rpm=120, steps=2000, start_position=0, final_position=2000, returned_to=0,
+                     alarm={"alarm": 0}, terminal=dict(ok=True, outcome="observed"), return_alarm={"alarm": 0})
+        trial["return"] = dict(steps=-2000, ok=True, outcome="observed")
+        run = Run()
+        tun.case_verdicts(run, "B", {"cases": {"B": {"polls": [trial] * 3}}}, None)
+        self.assertEqual(run.out[("B", "drive-reported")][0], "PASS")
+        self.assertEqual(run.out[("B", "controller-timestamped")][0], "indeterminate")
+
+    def test_incomplete_or_wrong_restore_is_not_a_pass(self):
+        self.assertNotEqual(self.verdict("T8", {"baseline": []}), "PASS")
+        proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=40, pin_operation_id=8)
+        row = dict(key="control.lock-current", value=20, restore_proof=proof, readback=20,
+                   baseline=40, restore=dict(readback=41, exact_restore_source=8))
+        self.assertFalse(tun.verified_change(row, proof))
+        self.assertEqual(self.verdict("T8", {row["key"]: [row]}), "FAIL")
+        self.assertEqual(self.verdict("T11", {"checks": {}, "writes": {}}), "FAIL")
+
+    def test_collision_needs_both_original_sources(self):
+        proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=0, pin_operation_id=8)
+        case = {key: dict(value=v, baseline=0, restore_proof=proof, readback=v, restored=0,
+                          restore=dict(readback=0, exact_restore_source=8))
+                for key, v in (("collision.threshold", 200), ("collision.current", 50))}
+        self.assertEqual(self.verdict("T13", case), "PASS")
+        row = case["collision.current"]
+        row.update(restore_proof=dict(proof, pin_operation_id=9), restore=dict(readback=0, exact_restore_source=9))
+        self.assertEqual(self.verdict("T13", case), "FAIL")
+        row.update(restore_proof=proof, restore=dict(readback=0, exact_restore_source=8))
+        for change in (dict(restore=dict(readback=0, exact_restore_source=9)), dict(restored=1), dict(value=49, readback=49),
+                       dict(restore_proof=dict(proof, pin_word=1))):
+            self.assertEqual(self.verdict("T13", dict(case, **{"collision.current": dict(row, **change)})), "FAIL")
+        del case["collision.current"]
+        self.assertEqual(self.verdict("T13", case), "FAIL")
+
+    def test_t9_needs_all_values_and_successful_returns(self):
+        trial = dict(rpm=600, steps=2000, start_position=10, final_position=2010, returned_to=10,
+                     alarm={"alarm": 0}, terminal=dict(ok=True, outcome="observed"),
+                     return_alarm={"alarm": 0})
+        trial["return"] = dict(steps=-2000, ok=True, outcome="observed")
+        proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=100, pin_operation_id=8)
+        rows = [dict(key="control.closed-maximum-current", value=v, percent=v, restore_proof=proof, readback=v,
+                     baseline=100, restore=dict(readback=100, exact_restore_source=8),
+                     changed=[trial] * 5, returned=[trial] * 2) for v in (50, 25, 10)]
+        case = dict(baseline=[trial] * 5, rows=rows)
+        self.assertEqual(self.verdict("T9", case), "PASS")
+        self.assertEqual(self.verdict("T9", dict(case, rows=rows[:1])), "FAIL")
+        for bad in (dict(terminal={"ok": False}), {"return": {"ok": False}}, dict(returned_to=9)):
+            rows[0]["changed"][0] = dict(trial, **bad)
+            self.assertEqual(self.verdict("T9", case), "FAIL")
+
+    def test_no_motion_profile_for_nonmoving_cases(self):
+        args = SimpleNamespace(address=4, image_level="21", cases=["T11", "T13"])
+        writes, plan, *_ = tun.plan(args, records.load_baseline(), tun.velocity.facts())
+        self.assertEqual({w["key"] for w in writes}, set(tun.COLLISION))
+        self.assertTrue(all(s["verify_only"] for s in plan["steps"]))
+
+    def test_alarm_needs_the_actual_move_and_reconciliation(self):
+        proof = dict(ok=True, admitted=True, rule="row", pin_known=True, pin_word=4000, pin_operation_id=8)
+        trial = dict(rpm=120, before_return=4000, alarm=dict(alarm=5, alarm_clear="observed"),
+                     reconcile=dict(stopped=True))
+        row = dict(value=1, rpm=120, baseline=4000, readback=1, alarm=5, trial=trial,
+                   restore=dict(readback=4000, exact_restore_source=0))
+        self.assertFalse(tun.threshold_trial(row, proof, 120))
+        trial.update(steps=2000, start_position=4, final_position=4,
+                     terminal=dict(ok=False, outcome="transport_error"), reconcile=dict(stopped=True, stop="observed"))
+        self.assertTrue(tun.threshold_trial(row, proof, 120))
+        self.assertFalse(tun.threshold_bracket(dict(steps=[row], lowest_passing=4000, highest_alarming=1), proof, 120))
+
+    def test_change_and_restore_check_fresh_values_and_terminal_source(self):
+        live = SimpleNamespace(address=4, baseline=records.load_baseline(), timeout=1, console=mock.Mock(),
+                               run=mock.Mock(), events=[], args=SimpleNamespace(image_level="21"),
+                               facts=tun.velocity.facts(), inverted=False)
+        prior = dict(address=4, observation={"raw": [0, 0]})
+        terminal = dict(operation_id=11, exact_restore_source=0)
+
+        def apply(console, step, timeout_s, check):
+            check({"group": prior})
+            return dict(written=True, uncertain=False, reply=terminal)
+
+        proof = dict(ok=True, admitted=True, rule="exact_restore", pin_known=True, pin_word=0, pin_operation_id=8)
+        with mock.patch.object(records, "use_drive"), mock.patch.object(records, "apply_write", side_effect=apply), \
+                mock.patch.object(records, "readback", side_effect=[(200, {}), (0, {})]) as readback:
+            row = dict(value=200)
+            self.assertEqual(tun.write(live, "collision.threshold", 200), 200)
+            with self.assertRaisesRegex(tun.probe.BenchError, "fresh prior"):
+                tun.restore_field(live, "collision.threshold", 0, proof, row)
+            prior["observation"]["raw"] = [200, 0]
+            terminal.update(operation_id=12, exact_restore_source=9)
+            with self.assertRaisesRegex(tun.probe.BenchError, "source differs"):
+                tun.restore_field(live, "collision.threshold", 0, proof, row)
+            self.assertEqual(row["restore"]["exact_restore_source"], 9)
+            self.assertEqual(readback.call_count, 2)
+
+    def test_wrong_pin_prevents_forward_write(self):
+        proof = dict(ok=True, admitted=True, rule="row", pin_known=True, pin_word=7, pin_operation_id=9)
+        rows = []
+        with mock.patch.object(tun, "baseline_value", return_value=5), mock.patch.object(
+                tun, "restore_check", return_value=proof), mock.patch.object(tun, "write") as write, mock.patch.object(
+                tun, "moves", return_value=[]):
+            tun.candidate_series(None, "filters.arrival-window", [1], 4, rows)
+            write.assert_not_called()
+            self.assertIn("not_run", rows[0])
+
+    def test_profile_read_never_invents_a_relation_or_forgets_the_original(self):
+        live = mock.Mock(snapshots={})
+        with mock.patch.object(tun.records, "use_drive"), mock.patch.object(
+                tun.motion, "profile_snapshot", return_value={"original": [30], "current": [30]}) as snapshot:
+            tun.motion_ready(live)
+            snapshot.side_effect = tun.probe.BenchError("stale")
+            with self.assertRaises(tun.probe.BenchError):
+                tun.motion_ready(live)
+            self.assertEqual(snapshot.call_count, 2)
+            live.call.assert_not_called()
+            self.assertNotIn(mock.call("motion-profile", host_args=("forget",)), live.checked.call_args_list)
+
+
 class T12AnalysisTest(unittest.TestCase):
     def test_runaway_rule(self):
         self.assertIsNone(tun.runaway(st(1400), 1000))

@@ -312,6 +312,10 @@ The Python host owns files; firmware stores none. See the
 
 The start-speed setting is implemented. Physical scaling, activation and
 persistence remain unqualified. The restricted interruption route is described below.
+The [stage 08 records](reports/2026-12-27_ess_08.md#ordinary-position-start-speed)
+show drive 1 stored 40, 31 and 0 in separate trials and read back 30
+after each restore. The shared PT/PV words at `0x0130–0x013F` use a
+different signed domain. They supply no evidence for this conversion.
 
 The start-speed setter uses `DriverContext`, a one-field
 `DriverGroup::POSITION_START_SPEED`, group-local selection bit 0 and a named
@@ -359,9 +363,12 @@ current/terminal context (`kind` distinguishes prior-read from update), and
 must accommodate the full context without a large transient MCU-stack copy.
 
 The ordinary standalone session uses an immutable three-second deadline and
-requires checked configuration, stopped state, zero-speed feedback and inactive
-logical inputs. Passive input assignments 0..3 are accepted; nonzero assignments
-also require declared unconnected wiring. No assignment or polarity changes.
+requires checked configuration, stopped state and zero-speed feedback.
+The passive route requires inactive inputs and functions 0..3. Nonzero
+functions require declared unconnected wiring on that route. Connected
+inputs can instead use four current `CONFIGURE` records with no active
+limit, stop or control input. The owner checks again after the prior read.
+Refresh the records for restoration. Neither route changes polarity or assignment.
 Pending profile transfers, motion, unsettled restores and full retained-result
 storage reject before traffic. Programmatic results require explicit terminal
 `releaseOperation` and are not recycled as human-command successes. A new

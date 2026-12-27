@@ -107,8 +107,7 @@ CASES = {
     "T13": dict(kind="collision", levels=["read back"],
                 assertion="collision 200 and 50 written and read back, then the D7 exact restore of 0/0, proven first"),
     "T14": dict(kind="not-run", levels=["read back"],
-                reason="no route reaches a codec-refused register: the FC03 0x003B/2 probe needs a ledger access field "
-                       "and a bounded read route first (D8); not built in this change",
+                reason="D8 experiment-read measured 200/50 on 4 December. No ordinary access or alias established",
                 assertion="FC03 0x003B/2 on drives 1, 2, 4"),
 }
 
@@ -342,7 +341,9 @@ def baseline_value(live, key):
 
 def write(live, key, value):
     """One ordinary write with its planned facts, read back (bench_velocity.write_field)."""
-    return velocity.write_field(live, key, value)
+    if key in ("io.y0", T12_KEY):
+        return velocity.write_field(live, key, value)
+    return velocity.write_field(live, key, value, expected_prior=baseline_value(live, key))
 
 
 def setter_step(live, key, value):
@@ -366,20 +367,35 @@ def restore_check(live, key, value):
                                       "pin_word", "core_status", "core_detail")}
 
 
+def proven_restore(proof, base, *, exact=False):
+    """The check names the original application pin, possibly older than this run."""
+    source = proof.get("pin_operation_id")
+    return (proof.get("ok") is True and proof.get("admitted") is True and proof.get("pin_known") is True
+            and type(source) is int and 0 < source <= 0xFFFFFFFF and proof.get("pin_word") == base
+            and (proof.get("rule") == "exact_restore" or (not exact and proof.get("rule") == "row")))
+
+
+def restored_source(proof, receipt):
+    expected = proof["pin_operation_id"] if proof["rule"] == "exact_restore" else 0
+    return receipt.get("exact_restore_source") == expected
+
+
+def restore_field(live, key, base, proof, row):
+    """Keep the setter's actual source independent of the earlier admission check."""
+    receipt = row.setdefault("restore", {})
+    receipt["readback"] = velocity.write_field(live, key, base, receipt=receipt, expected_prior=row["value"])
+    if not restored_source(proof, receipt):
+        raise probe.BenchError("restore source differs for %s" % key)
+    return receipt["readback"]
+
+
 def motion_ready(live):
-    """Selected drive: config, a profile read (snapshot kept once) and the start-speed relation."""
+    """Refresh the selected drive. Only the owner can qualify a speed relation."""
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
     live.checked("read-config", address=live.address)
     live.read_state(live.address)
-    try:
-        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    except probe.BenchError:
-        live.checked("motion-profile", host_args=("forget",))
-        profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-        live.snapshots["profile_replaced"] = True
+    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
     live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
-    word = str(profile["current"][0])
-    live.call("motion-profile-start-speed-relation", host_args=(word, word))
 
 
 def recover_alarm(live) -> dict:
@@ -594,16 +610,16 @@ def candidate_series(live, key, values, y0, rows, rpm=M_RPM, brake=False):
     base = baseline_value(live, key)
     for value in values:
         proof = restore_check(live, key, base)
-        row = {"key": key, "value": value, "restore_proof": proof}
+        row = {"key": key, "value": value, "baseline": base, "restore_proof": proof}
         rows.append(row)
-        if not proof.get("admitted"):
+        if not proven_restore(proof, base, exact=key == "control.lock-current"):
             row["not_run"] = "restore not proven: %s" % proof.get("reason")
             continue
-        write(live, key, value)
+        row["readback"] = write(live, key, value)
         try:
             row["changed"] = [slim(t) for t in moves(live, MOVES, y0, rpm, brake)]
         finally:
-            row["restore"] = {"readback": write(live, key, base), "rule": proof.get("rule")}
+            restore_field(live, key, base, proof, row)
         row["returned"] = [slim(t) for t in moves(live, RETURNS, y0, rpm, brake)]
         row["summary"] = summary(row["changed"])
         if any((t.get("alarm") or {}).get("alarm") for t in row["changed"]):
@@ -651,12 +667,13 @@ def case_candidates(live, cid, out):
 
 def case_gains(live, cid, out):
     case = CASES[cid]
+    out["fields"] = [name for _, name in case["keys"] if not live.args.fields or name in live.args.fields]
     set_y0(live, case["y0"])
     out["baseline"] = [slim(t) for t in moves(live, MOVES, case["y0"])]
     try:
         for group, name in case["keys"]:
             key = "%s.%s" % (group, name)
-            if live.args.fields and name not in live.args.fields:
+            if name not in out["fields"]:
                 continue
             base = baseline_value(live, key)
             values = [percent(base, 75), percent(base, 125)]  # Decrease first.
@@ -669,12 +686,13 @@ def case_gains(live, cid, out):
     return out
 
 
-def threshold_move(live, value, rpm):
+def threshold_move(live, value, rpm, base, proof):
     """M at ``rpm`` with the threshold ``value``; the baseline word is back before the return."""
     key = "filters.deviation-threshold"
-    write(live, key, value)
-    t = move_m(live, rpm, before_return=lambda l: write(l, key, baseline_value(l, key)))
-    return {"value": value, "rpm": rpm, "alarm": (t.get("alarm") or {}).get("alarm"), "trial": slim(t)}
+    row = {"value": value, "rpm": rpm, "baseline": base, "readback": write(live, key, value), "restore": {}}
+    t = move_m(live, rpm, before_return=lambda l: restore_field(l, key, base, proof, row))
+    row.update(alarm=(t.get("alarm") or {}).get("alarm"), trial=slim(t))
+    return row
 
 
 def case_threshold(live, out):
@@ -684,18 +702,22 @@ def case_threshold(live, out):
     key = "filters.deviation-threshold"
     base = baseline_value(live, key)
     out.update(restore_proof=restore_check(live, key, base), brackets={})
+    proof = out["restore_proof"]
+    if base != 4000 or not proven_restore(proof, base):
+        out["not_run"] = "threshold baseline or restoration pin differs"
+        return out
     try:
         for rpm in (M_RPM, M_FAST_RPM):
             passing, alarming, steps = base, 0, []
             out["brackets"][rpm] = {"steps": steps}
-            first = threshold_move(live, base, rpm)
+            first = threshold_move(live, base, rpm, base, proof)
             steps.append(first)
             if first["alarm"]:
                 out["brackets"][rpm] = {"steps": steps, "note": "alarm at the baseline word"}
                 continue
             candidate = 1
             while len(steps) < THRESHOLD_STEPS and candidate is not None:
-                row = threshold_move(live, candidate, rpm)
+                row = threshold_move(live, candidate, rpm, base, proof)
                 steps.append(row)
                 if row["alarm"]:
                     alarming = candidate
@@ -703,20 +725,18 @@ def case_threshold(live, out):
                     passing = candidate
                 candidate = bisect_next(passing, alarming)
             out["brackets"][rpm].update(lowest_passing=passing, highest_alarming=alarming)
-        write(live, key, base)
         # D6/D12: above 4000 refuses without the call, before any frame.
         out["without_call"] = refused_write(live, key, 8000)
         out["raised"] = []
         for value in (8000, 65535):
             call = live.checked("tuning-candidates", host_args=("threshold", str(value)))
-            row = threshold_move(live, value, M_RPM)
+            row = threshold_move(live, value, M_RPM, base, proof)
             row["call"] = {k: call.get(k) for k in ("threshold_active", "threshold_value")}
             out["raised"].append(row)
         live.checked("tuning-candidates", host_args=("reset",))
         out["after_reset"] = refused_write(live, key, 65535)
     finally:
         live.call("tuning-candidates", host_args=("reset",))
-        write(live, key, base)
     return out
 
 
@@ -753,16 +773,16 @@ def case_closed_loop(live, out):
         for share in (50, 25, 10):
             value = percent(base, share)
             proof = restore_check(live, key, base)
-            row = {"percent": share, "value": value, "restore_proof": proof}
+            row = {"key": key, "percent": share, "value": value, "baseline": base, "restore_proof": proof}
             out["rows"].append(row)
-            if not proof.get("admitted") or proof.get("rule") != "exact_restore":
+            if not proven_restore(proof, base, exact=True):
                 row["not_run"] = "restore not proven: %s %s" % (proof.get("rule"), proof.get("reason"))
                 break
-            write(live, key, value)
+            row["readback"] = write(live, key, value)
             try:
                 row["changed"] = [slim(t) for t in moves(live, MOVES, y0, M_FAST_RPM)]
             finally:
-                row["restore"] = write(live, key, base)
+                restore_field(live, key, base, proof, row)
             row["summary"] = summary(row["changed"])
             row["returned"] = [slim(t) for t in moves(live, RETURNS, y0, M_FAST_RPM)]
             if row["summary"]["alarms"]:
@@ -783,18 +803,20 @@ def case_algorithm(live):
     return out
 
 
-def case_collision(live):
-    out = {}
-    for key, value in (("collision.threshold", 200), ("collision.current", 50)):
+COLLISION = {"collision.threshold": 200, "collision.current": 50}
+
+
+def case_collision(live, out):
+    for key, value in COLLISION.items():
         base = baseline_value(live, key)
         proof = restore_check(live, key, base)
         row = {"value": value, "baseline": base, "restore_proof": proof}
         out[key] = row
-        if not proof.get("admitted") or proof.get("rule") != "exact_restore":
+        if base != 0 or not proven_restore(proof, base, exact=True):
             row["not_run"] = "D7 restore not proven: %s %s" % (proof.get("rule"), proof.get("reason"))
             continue
         row["readback"] = write(live, key, value)
-        row["restored"] = write(live, key, base)
+        row["restored"] = restore_field(live, key, base, proof, row)
     return out
 
 
@@ -1057,7 +1079,7 @@ def run_cases(live, args, cases):
     live.partial = detail["cases"]
     live.record["input_agreement"] = records.check_input_agreement(live.console, timeout_s=live.timeout)
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
-    # The pinned reads (the D7 sources): every control and tuning group read once before any write.
+    # Run-entry reads. The application may already hold earlier pins for this session.
     detail["pins"] = {}
     for group in ("control", "tuning.filters", "tuning.current-loop", "tuning.la", "tuning.collision"):
         entry = records.read_group(live.console, live.address, group, timeout_s=live.timeout)
@@ -1088,7 +1110,7 @@ def run_cases(live, args, cases):
             elif kind == "algorithm":
                 detail["cases"][cid] = case_algorithm(live)
             elif kind == "collision":
-                detail["cases"][cid] = case_collision(live)
+                case_collision(live, detail["cases"].setdefault(cid, {}))
         except BaseException:
             prepared_stop(live)
             raise
@@ -1111,7 +1133,7 @@ def plan(args, baseline, facts_):
         for key, _ in case.get("keys", ()) if case["kind"] == "candidates" else ():
             keys.add(key)
         if case["kind"] == "gains":
-            keys.update("%s.%s" % k for k in case["keys"])
+            keys.update("%s.%s" % k for k in case["keys"] if not getattr(args, "fields", None) or k[1] in args.fields)
         if case["kind"] == "threshold":
             keys.add("filters.deviation-threshold")
         if case["kind"] == "closed-loop":
@@ -1123,21 +1145,28 @@ def plan(args, baseline, facts_):
         if address == OWNER and (case.get("y0") or case["kind"] in ("baseline", "closed-loop")):
             keys.add("io.y0")
     write_list = [{"drive": address, "key": k, "index": None, "candidate": None} for k in sorted(keys)]
-    write_list += [{"drive": address, "key": k, "index": None, "candidate": None}
-                   for k in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target")]
+    if any(CASES[c]["kind"] in ("baseline", "candidates", "gains", "threshold", "closed-loop")
+           or (c == "T12" and owner_present(args)) for c in args.cases):
+        write_list += [{"drive": address, "key": k, "index": None, "candidate": None}
+                       for k in ("profile.acceleration", "profile.deceleration", "profile.speed", "profile.target")]
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts_)
+    # Each case owns its setter and restore. Cleanup checks the ending value
+    # without replaying an uncertain restore or writing an untouched setting.
+    for step in restoration["steps"]:
+        if not records.stage_step(step):
+            step["verify_only"] = True
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
-    commands = ["control read A; tuning filters|current-loop|la|collision read A (the pinned D7 sources)",
+    commands = ["control read A; tuning filters|current-loop|la|collision read A (session pins can predate these reads)",
                 "tuning candidates reset",
                 "per candidate: tuning candidates check GROUP FIELD BASELINE A (restore proof, no frame); the setter "
                 "(control set / tuning GROUP set) with its fresh reads and facts; M x5; the setter back to the "
                 "baseline word; read back; M x2",
-                "M: read config, read state, motion-profile read, start-speed relation, bench, move relative 2000 "
+                "M only: read config, read state, motion-profile read, owner-qualified relation if required, bench, move relative 2000 "
                 "steps native RPM configured, read state to the end, bench; the return move to the start position",
                 "alarm 5 (T3, T9; drives 2, 4): 2 s, recover only if needed, stop fast, alarm-clear, enable if released",
                 "T3: deviation threshold bisection at 120 and 600 rpm; tuning candidates threshold 8000|65535; reset",
-                "restoration: stop fast, alarm-clear/enable if needed, the plan (Y0, settings, profile stage)"]
+                "cleanup: stop fast, check Y0 and settings without replay, check the pinned profile for motion cases"]
     if "T12" in args.cases:
         commands.insert(-1, (
             "T12 (--owner-present): control read A (algorithm word = baseline and not 1, encoder word = baseline); "
@@ -1153,7 +1182,7 @@ def plan(args, baseline, facts_):
             if owner_present(args) else "T12: NOT RUN without --owner-present (no frame)"))
     bounds = {"address": address, "move_steps": M_STEPS, "rpm": [M_RPM, M_FAST_RPM], "moves_per_candidate": MOVES,
               "returns": RETURNS, "threshold_steps": THRESHOLD_STEPS, "alarm_drives": list(ALARM_DRIVES),
-              "exposure": "every move is finite (2000 steps); the controller's own position move ends it"}
+              "exposure": "M commands +2000. Return uses start minus observed position. Qualify its bounds before live use"}
     if "T12" in args.cases:
         bounds["t12"] = {"owner_present": owner_present(args), "value": T12_VALUE, "steps": T12_STEPS, "rpm": T12_RPM,
                          "poll_ms": int(T12_POLL_S * 1000), "watch_s": T12_WATCH_S,
@@ -1169,6 +1198,96 @@ def plan(args, baseline, facts_):
 def _not_reached(run, cid, reason, ev):
     for level in CASES[cid]["levels"]:
         run.verdict(cid, level, "NOT RUN", reason, ev)
+
+
+def verified_change(row, proof, *, exact=False):
+    base = row.get("baseline")
+    receipt = row.get("restore") or {}
+    return (type(base) is int and proven_restore(proof, base, exact=exact)
+            and type(row.get("value")) is int and row.get("readback") == row["value"]
+            and receipt.get("readback") == base and restored_source(proof, receipt))
+
+
+def zero_traffic(w):
+    return (w.get("accepted") is False and w.get("result") == "invalid"
+            and type(w.get("latest_before")) is int and w["latest_before"] == w.get("latest_after"))
+
+
+def complete_move(t, rpm):
+    start = t.get("start_position")
+    forward, back = t.get("terminal") or {}, t.get("return") or {}
+    return (t.get("rpm") == rpm and t.get("steps") == M_STEPS and type(start) is int
+            and forward.get("ok") is True and forward.get("outcome") == "observed" and not forward.get("refused")
+            and (t.get("alarm") or {}).get("alarm") == 0 and t.get("final_position") == start + M_STEPS
+            and back.get("ok") is True and back.get("outcome") == "observed" and back.get("steps") == -M_STEPS
+            and (t.get("return_alarm") or {}).get("alarm") == 0 and t.get("returned_to") == start)
+
+
+def threshold_trial(row, proof, rpm):
+    trial = row.get("trial") or {}
+    alarm = trial.get("alarm") or {}
+    if (not verified_change(row, proof) or row.get("rpm") != rpm or trial.get("rpm") != rpm
+            or trial.get("before_return") != 4000 or row.get("alarm") != alarm.get("alarm")):
+        return False
+    if row["alarm"] == 0:
+        return complete_move(trial, rpm)
+    start, back = trial.get("start_position"), trial.get("return")
+    terminal, reconcile = trial.get("terminal") or {}, trial.get("reconcile") or {}
+    returned = (trial.get("final_position") == start if back is None else
+                back.get("ok") is True and back.get("outcome") == "observed"
+                and trial.get("returned_to") == start and (trial.get("return_alarm") or {}).get("alarm") == 0)
+    return (row["alarm"] == 5 and alarm.get("alarm_clear") == "observed" and returned
+            and trial.get("steps") == M_STEPS and type(start) is int and not terminal.get("refused")
+            and terminal.get("ok") is False and terminal.get("outcome") in ("transport_error", "cancelled", "observation_limit")
+            and reconcile.get("stopped") is True and reconcile.get("stop") == "observed")
+
+
+def expected_candidates(cid, out, rows):
+    case = CASES[cid]
+    if cid == "T9":
+        return ([r.get("percent") for r in rows] == [50, 25, 10]
+                and all(r.get("key") == "control.closed-maximum-current" for r in rows))
+    if cid == "T8":
+        return len(rows) == 1 and rows[0].get("key") == case["key"]
+    if case["kind"] == "gains":
+        keys = ["%s.%s" % k for k in case["keys"] if k[1] in out.get("fields", [])]
+        return (bool(keys) and [r.get("key") for r in rows] == [key for key in keys for _ in range(2)]
+                and all(type(r.get("baseline")) is int and r.get("value") == percent(r["baseline"], share)
+                        for r, share in zip(rows, [75, 125] * len(keys))))
+    pairs = case["keys"] if "keys" in case else [(case["key"], case["values"])]
+    return [(r.get("key"), r.get("value")) for r in rows] == [(k, v) for k, values in pairs for v in values]
+
+
+def valid_watch(trial, delay):
+    stop, end = trial.get("stop_view_us"), trial.get("t1_us")
+    return (type(stop) is int and type(end) is int and end - stop >= (delay + 1500) * 1000
+            and isinstance(trial.get("brake_edges"), list))
+
+
+def threshold_bracket(b, proof, rpm):
+    steps = b.get("steps") or []
+    passing, alarming, expected = 4000, 0, 4000
+    for i, row in enumerate(steps):
+        if row.get("value") != expected or not threshold_trial(row, proof, rpm):
+            return False
+        if row["alarm"]:
+            if not i:
+                return False
+            alarming = expected
+        else:
+            passing = expected
+        expected = 1 if not i else bisect_next(passing, alarming)
+    return ((len(steps) == THRESHOLD_STEPS or (len(steps) < THRESHOLD_STEPS and expected is None))
+            and b.get("lowest_passing") == passing and b.get("highest_alarming") == alarming)
+
+
+def measured_interval(trial, y0):
+    if trial.get("lost_edges") != []:
+        return False
+    if y0 == 5:
+        return isinstance(trial.get("edges"), list)
+    return (trial.get("interval_ms") is not None and bool(trial.get("edges"))
+            and "t0_us" in trial and "t1_us" in trial and y0_interval(trial, y0) == trial["interval_ms"])
 
 
 def case_verdicts(run, cid, detail, error):
@@ -1192,67 +1311,96 @@ def case_verdicts(run, cid, detail, error):
         run.verdict(cid, "drive-reported", "PASS" if passed else "FAIL", reason, ev)
         return
     if kind == "algorithm":
-        ok = all(not w["accepted"] and w["latest_before"] == w["latest_after"] for w in out["writes"].values()) and \
-            all(not c.get("admitted") and c.get("reason") == "algorithm_refused" for c in out["checks"].values())
-        run.verdict(cid, "sent", "PASS" if ok else "FAIL", "algorithm 1/2: %s" % {
-            v: (w.get("result"), c.get("reason")) for (v, w), c in zip(out["writes"].items(), out["checks"].values())}, ev)
+        writes = {str(v): w for v, w in out.get("writes", {}).items()}
+        checks = {str(v): c for v, c in out.get("checks", {}).items()}
+        ok = (writes.keys() == checks.keys() == {"1", "2"} and all(map(zero_traffic, writes.values()))
+              and all(c.get("admitted") is False and c.get("reason") == "algorithm_refused" for c in checks.values()))
+        run.verdict(cid, "sent", "PASS" if ok else "FAIL", "algorithm 1/2: %s" % writes, ev)
         return
     if kind == "collision":
-        notes, ok = [], True
+        notes, ok = [], out.keys() == COLLISION.keys()
+        pins = set()
         for key, row in out.items():
             if row.get("not_run"):
                 ok = False
                 notes.append("%s %s" % (key, row["not_run"]))
                 continue
-            good = row.get("readback") == row["value"] and row.get("restored") == row["baseline"]
+            proof = row.get("restore_proof") or {}
+            pins.add(proof.get("pin_operation_id"))
+            good = (row.get("value") == COLLISION.get(key) and row.get("baseline") == row.get("restored") == 0
+                    and verified_change(row, proof, exact=True))
             ok = ok and good
-            notes.append("%s %s read back %s, D7 restore to %s (source %s)" % (key, row["value"], row.get("readback"),
-                                                                             row.get("restored"),
-                                                                             row["restore_proof"].get("pin_operation_id")))
-        run.verdict(cid, "read back", "PASS" if ok else "FAIL", "; ".join(notes), ev)
+            notes.append("%s %s read back %s, restore %s (source %s, expected %s)" % (
+                key, row.get("value"), row.get("readback"), row.get("restored"),
+                (row.get("restore") or {}).get("exact_restore_source"), proof.get("pin_operation_id")))
+        run.verdict(cid, "read back", "PASS" if ok and len(pins) == 1 else "FAIL", "; ".join(notes), ev)
         return
     if kind == "baseline":
         sets = {k: v for k, v in out.items() if k.startswith("y0_") or k == "polls"}
         trials = [t for v in sets.values() for t in v]
-        ok = trials and all(not t["terminal"].get("refused") and t["terminal"].get("ok") and
-                            not (t.get("alarm") or {}).get("alarm") for t in trials)
+        wired = sets.keys() == {"y0_2", "y0_4"} and all(len(v) == BASELINE_MOVES for v in sets.values())
+        polls = sets.keys() == {"polls"} and len(trials) == 3
+        ok = (wired or polls) and all(complete_move(t, M_RPM) for t in trials)
         notes = ["%s: %s" % (k, summary(v)) for k, v in sets.items()]
-        measured = all(t.get("interval_ms") is not None for k, v in sets.items() if k != "polls" for t in v)
+        measured = wired and all(measured_interval(t, y0) for y0 in (2, 4) for t in sets["y0_%d" % y0])
         for level in case["levels"]:
             verdict = "PASS" if ok and (measured or level != "controller-timestamped") else "FAIL" if not ok else "indeterminate"
             run.verdict(cid, level, verdict, "; ".join(notes), ev)
         return
     if kind == "threshold":
-        notes, ok = [], not error
+        proof = out.get("restore_proof") or {}
+        notes, ok = [], not error and {str(r) for r in out.get("brackets", {})} == {"120", "600"}
         for rpm, b in (out.get("brackets") or {}).items():
             notes.append("%s rpm: lowest passing %s, highest alarming %s, %d steps" % (
                 rpm, b.get("lowest_passing"), b.get("highest_alarming"), len(b.get("steps", []))))
-            ok = ok and b.get("lowest_passing") is not None
+            ok = ok and threshold_bracket(b, proof, int(rpm))
         raised = out.get("raised") or []
         notes.append("raised: %s" % [(r["value"], r["alarm"]) for r in raised])
-        run.verdict(cid, "drive-reported", "PASS" if ok and len(raised) == 2 else "FAIL", "; ".join(notes), ev)
+        ok = (ok and [r["value"] for r in raised] == [8000, 65535]
+              and all(threshold_trial(r, proof, M_RPM) and r["alarm"] == 0
+                      and r.get("call") == {"threshold_active": True, "threshold_value": r["value"]} for r in raised))
+        run.verdict(cid, "drive-reported", "PASS" if ok else "FAIL", "; ".join(notes), ev)
         w = out.get("without_call") or {}
-        sent = not w.get("accepted", True) and w.get("latest_before") == w.get("latest_after") and \
-            not (out.get("after_reset") or {}).get("accepted", True)
+        sent = zero_traffic(w) and zero_traffic(out.get("after_reset") or {})
         run.verdict(cid, "sent", "PASS" if sent else "FAIL", "8000 without the call %s, 65535 after reset %s" % (
             w.get("result"), (out.get("after_reset") or {}).get("result")), ev)
         return
-    rows = out.get("rows") or [r for k, v in out.items() if isinstance(v, list) and k != "baseline" for r in v]
+    rows = out.get("rows") or [r for k, v in out.items() if isinstance(v, list) and k not in ("baseline", "fields") for r in v]
     base = summary(out.get("baseline") or [])
-    notes, ok, missing = [], not error, False
+    notes, ok, missing = [], bool(rows) and not error and len(out.get("baseline", [])) == MOVES, False
+    rpm = M_FAST_RPM if cid == "T9" else M_RPM
+    trials = list(out.get("baseline", []))
+    ok = ok and expected_candidates(cid, out, rows)
+    if case.get("brake"):
+        ok = ok and (out.get("brake_setup") or {}).get("aux1_active") is False
+    pins = set()
     for row in rows:
         if row.get("not_run"):
             missing = True
             notes.append("%s %s NOT RUN (%s)" % (row.get("key", ""), row.get("value"), row["not_run"]))
             continue
-        s = row.get("summary") or summary(row.get("changed") or [])
+        s = summary(row.get("changed") or [])
+        trials.extend(row.get("changed") or [])
+        trials.extend(row.get("returned") or [])
+        pins.add((row.get("restore_proof") or {}).get("pin_operation_id"))
         restored = row.get("restore")
         readback = restored.get("readback") if isinstance(restored, dict) else restored
         trend = beyond([t.get("interval_ms") for t in row.get("changed") or []], base["interval_ms"])
         notes.append("%s %s: interval %s (%s baseline %s), in-position %s, alarms %d, restored %s" % (
             row.get("key", ""), row.get("value"), s["interval_ms"], trend, base["interval_ms"], s["in_position_ms"],
             s["alarms"], readback))
-        ok = ok and readback is not None
-    verdict = "NOT RUN" if missing and not [r for r in rows if not r.get("not_run")] else "PASS" if ok else "FAIL"
+        ok = (ok and verified_change(row, row.get("restore_proof") or {}, exact=cid in ("T8", "T9"))
+              and len(row.get("changed", [])) == MOVES and len(row.get("returned", [])) == RETURNS)
+        if ok and cid in ("T8", "T9"):
+            share = row["percent"] if cid == "T9" else 50
+            ok = row["value"] == percent(row["baseline"], share)
+        if ok and cid == "T7":
+            ok = (all(valid_watch(t, row["baseline"]) for t in out["baseline"] + row["returned"])
+                  and all(valid_watch(t, row["value"]) for t in row["changed"]))
+    ok = ok and len(pins) == 1 and all(complete_move(t, rpm) for t in trials)
+    verdict = "NOT RUN" if missing and not [r for r in rows if not r.get("not_run")] else "PASS" if ok and not missing else "FAIL"
     for level in case["levels"]:
+        if verdict == "PASS" and level == "controller-timestamped" and not all(
+                measured_interval(t, case["y0"]) for t in trials):
+            verdict = "indeterminate"
         run.verdict(cid, level, verdict, "; ".join(notes) or None, ev)

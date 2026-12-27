@@ -279,7 +279,9 @@ ESS::DriverRequest control(uint8_t slot, uint16_t value) {
     switch (slot) {
     case 0: r.controlAlgorithm = static_cast<ESS::ControlAlgorithm>(value); break;
     case 1: r.encoderResolution = value; break;
+    case 2: r.maximumEffectiveCurrentMa = value; break;
     case 3: r.closedMaximumPercent = value; break;
+    case 5: r.openMaximumPercent = value; break;
     case 6: r.lockPercent = value; break;
     default: r.lockDelayMs = value; break;
     }
@@ -320,6 +322,8 @@ void listedCurrentAndRestore() {
     auto two = control(3,50); two.fields |= static_cast<uint32_t>(ESS::DriverField::LOCK_CURRENT); two.lockPercent = 20;
     assert(refusedBeforeTx(two));
     for (const uint16_t algorithm : {1, 2}) assert(refusedBeforeTx(control(0,algorithm)));
+    assert(refusedBeforeTx(control(2,2200)));
+    assert(refusedBeforeTx(control(5,50))); // T10 has no qualified open-loop tuple.
     assert(refusedBeforeTx(control(1,2000))); // Encoder change refused: 2000 hunted (T12).
     ESS::DriverRequest base; base.group = ESS::DriverGroup::CONTROL_SETTINGS; base.configurationGeneration = app->axis.generation;
     base.fields = static_cast<uint32_t>(ESS::DriverField::CLOSED_BASE_CURRENT); base.closedBasePercent = 20;

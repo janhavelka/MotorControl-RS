@@ -275,6 +275,31 @@ void testFactsAdmitEveryRoute() {
     assert(drives[1].regs[0x0107] == 201);
 }
 
+void testStartSpeedApiRoundTrip() {
+    boardStartup();
+    const uint16_t original = drives[1].regs[0x0020];
+    assert(original == 30);
+    for (uint16_t value : {uint16_t(31), original}) {
+        freshReads();
+        install("configure");
+        const auto before = frames.size();
+        const auto previous = drives[1].regs[0x0020];
+        uint32_t id = 0;
+        assert(submitPositionStartSpeed(value, id) && id);
+        settle();
+        ESS::DriverContext result;
+        assert(copySettingsResult(id, result) && result.outcome == ESS::DriverOutcome::SUCCESS);
+        const auto& field = result.progress[0];
+        assert(field.previous == previous && field.acknowledged && field.readbackKnown &&
+               field.readback == value && !field.activeKnown);
+        assert(frames.size() == before + 3 && drives[1].regs[0x0020] == value);
+        for (auto i = before; i < frames.size(); ++i)
+            assert(word(frames[i], 2) == 0x0020 && frames[i][1] == (i == before + 1 ? 6 : 3));
+        assert(app->positionStartSpeedRelationRequired && !app->positionStartSpeedRelation.target.id);
+        assert(releaseOperation(id));
+    }
+}
+
 // Revalidation after the admitted prior read: no FC06, the reason retained.
 void testRevalidationAfterPriorRead() {
     const char* reasons[] = {"input_facts_required", "input_facts_stale", "input_active"};
@@ -387,6 +412,7 @@ void testPassivePathUnchanged() {
 int main() {
     testConnectedWithoutFactsRefusedBeforeTx();
     testFactsAdmitEveryRoute();
+    testStartSpeedApiRoundTrip();
     testRevalidationAfterPriorRead();
     testStaleAndIncompleteFacts();
     testActiveInputsAndTriggerFunctions();

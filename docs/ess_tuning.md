@@ -214,13 +214,13 @@ active. Without either, a connected bench refuses before TX with
 
 | Field | Row | Reason |
 | --- | --- | --- |
-| `input-filter` | `MEASURED_INPUT_FILTERS` = {0, 1, 2, 3, 5, 10, 20, 50} | Measured debounce (wired bench 05) |
+| `input-filter` | `MEASURED_INPUT_FILTERS` = {0, 1, 2, 3, 5, 10, 20, 50} | A listed candidate is allowed from an unlisted prior. [F9](backlog.md#filter-review) remains open for the owner's decision |
 | `pulse-low-pass` | 1..1024 | Documented 0..1024; 0 is unmeasured |
 | `deviation-threshold` | 1..4000; above 4000 only the value of `tuning candidates threshold VALUE` (D6) | 4000 is the documented default, so the ordinary route only lowers the tolerance or restores it (D12); the caller of the call owns the reduced protection. This is the single production table; wired bench 16 used its lowest value, 1, to provoke alarm 5 ([actions](ess_actions.md#alarm-5-on-firmware-0x0029)) |
 | `arrival-window` | 1..256 | Documented range |
 | `arrival-time` | 0..200 | Documented range |
 | `pulse-mean` | 1..512 | Documented 0..512, but a written 0 reads back 1 on firmware `0x0029` (twice, drive 4) |
-| current loop (4), LA (8) | 75 % and 125 % of the pinned word | Bounded perturbation; no gain claim |
+| current loop (4), LA (8) | 75 % and 125 % of the pinned word, rounded half up | LA position Ki 2 rounds back to 2 at 75 %. Both restores used the ordinary row. The other 22 used D7 |
 | `collision threshold`, `current` | 200 and 50 | Stored only: no mechanical stop on the bench |
 
 Every row also admits the D7 exact restore: the same field's word of the pinned
@@ -251,7 +251,7 @@ function 2 from on to off, function 4 from off (left the position) to on.
 
 | Field | Values | Result |
 | --- | --- | --- |
-| Arrival time `0x010C` | 0, 50, 200 (stored 10) | **Measured: about 1 ms per unit.** Function 4 interval 1092.0, 1143.1, 1291.1 ms (spread 0.2 ms each) against 1102.3 ms at 10: the arrival edge comes the arrival time after the move ends (p78 gives no unit) |
+| Arrival time `0x010C` | 0, 50, 200 (stored 10) | Function 4 intervals 1092.0, 1143.1, 1291.1 ms against 1102.3 ms at 10 suggest about 1 ms per unit. [All 15 changed trials have edge warnings](reports/2026-12-27_ess_08.md#settings-and-observations). Edge completeness and timing relative to physical arrival remain unverified |
 | Arrival window `0x010B` | 1, 50, 256 (stored 5) | No change on these serial moves: 1102.3 ms for each, inside the baseline spread |
 | Pulse low-pass `0x0109` | 1, 1024 (stored 5) | No change on serial moves (1102.3 ms); the pulse input is not wired |
 | Pulse mean `0x010D` | 1, 256 (stored 512) | No change on serial moves (1102.3 ms). A written 0 reads back 1 (twice): the row starts at 1 |

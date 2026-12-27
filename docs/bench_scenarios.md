@@ -788,18 +788,27 @@ subdivision). Results: [wired bench 14](reports/2026-11-19_wired_bench_14_veloci
 
 ## Control and tuning (wired bench 15)
 
+**Offline only under the [stage 05 hold](reports/2026-12-26_ess_05.md).**
+See the [stage 08 review](reports/2026-12-27_ess_08.md) for exclusions.
 `--scenario control-tuning --cases ID... --address A --image-level 15`
 uses `scripts/bench_tuning.py`. T3 and T9 require `--address 2` or `4`.
 `--fields` resumes T5/T6 with named gain fields. Use
 `--evidence-records 200000 --evidence-mib 64`. The run reads every control and
-tuning group of drive A first (the pinned D7 sources), then per candidate:
+tuning group of drive A first. The session pins may be older than those
+reads. Each candidate requires
 `tuning candidates check` of the baseline word after the setter's fresh reads
 and facts (the restore proof, no frame), the setter, reference move M five
 times (+2000 steps at 120 rpm, or 600 rpm for T9, configured ramps, then the
 return), the setter back to the baseline word with readback, M twice. Y0
 intervals come from drive 4's `aux1` edges; alarm 5 (T3, T9) is recovered
 after 1 s of silence, then `stop fast`, `alarm-clear` and a reconciling stop.
-`tuning.json` keeps every trial; `result.json` and both run checks follow.
+The harness checks the fresh prior before the setter, the changed word
+before restoring and the terminal source against the admission check.
+Final settings checks are read-only. A mismatch needs separate resolution.
+Motion cases require the planned original profile. No automatic relation
+is supplied. A return uses the observed displacement and needs its own
+travel bound. Preserve partial trials and inspect the JSONL on an abort.
+The separate `0x0020` setter has no case here.
 
 | Case | Work |
 | --- | --- |

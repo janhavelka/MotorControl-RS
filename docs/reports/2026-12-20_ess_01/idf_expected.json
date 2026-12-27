@@ -7344,7 +7344,7 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated CLOSED_LOOP_CURRENT_PERCENT candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need listed candidate at pin and current algorithm 3 with same-drive restore to the original source ID"
   },
   "control_settings_update:BASE_CURRENT_PERCENT": {
    "drive": 1,
@@ -7365,7 +7365,7 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated LOCK_CURRENT_PERCENT candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement"
   },
   "control_settings_update:ControlAlgorithm.OPEN_LOOP": {
    "drive": 1,
@@ -8037,7 +8037,7 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated LA_POSITION_KI candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated changed word and same-drive restore. 75 percent of 2 rounds to 2 and gives no change credit"
   },
   "tuning_la_update:tuning la set FIELD INTEGER": {
    "drive": 1,
@@ -8123,14 +8123,14 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated COLLISION_THRESHOLD_0122 candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated 200 with checked D7 restore to raw 0 on the same drive. No alias to 003B"
   },
   "tuning_collision_update:COLLISION_CURRENT_0123": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated COLLISION_CURRENT_0123 candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated 50 with checked D7 restore to raw 0 on the same drive. No alias to 003C"
   },
   "tuning_collision_update:tuning collision set FIELD INTEGER": {
    "drive": 1,
@@ -8144,7 +8144,7 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated INPUT_FILTER candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated measured candidate and checked same-drive restore. F9 starting word decision remains open"
   },
   "tuning_input_filter_update:tuning filters set input-filter INTEGER": {
    "drive": 1,
@@ -8533,14 +8533,14 @@
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated POSITION_START_SPEED candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated 0020 candidate with fresh prior and own setter restore. Profile restore covers only 0021/5"
   },
   "position_start_speed_write:motion-profile start-speed NATIVE": {
    "drive": 1,
    "firmware": "0x0029",
    "level": "read back",
    "gate": "G1",
-   "exclusion": "Need isolated motion-profile start-speed NATIVE candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated same-drive setter round trip with four current CONFIGURE records per write on connected inputs"
   },
   "homing_auxiliary_write:HOMING_AUXILIARY": {
    "drive": 1,
@@ -10783,7 +10783,7 @@
    "firmware": "0x0029",
    "level": "drive-reported",
    "gate": "G3",
-   "exclusion": "Need vendor meaning or instrumented isolated effect for start-speed-relation"
+   "exclusion": "Need independently qualified 0020 raw to minimum rpm relation and activation point for this drive and configuration"
   },
   "communication_setting:CUSTOM_NODE#D1": {
    "drive": 2,
@@ -12007,7 +12007,7 @@
    "level": "local",
    "gate": "G0",
    "case": "control_app_test.cpp",
-   "step": "Example refusal for unqualified candidate. No motor trial"
+   "step": "Example refuses encoder 2000 before TX. Preserve drive 4 hunting on the earlier image"
   },
   "control_settings_update:control set#T10": {
    "drive": 1,
@@ -12015,7 +12015,7 @@
    "level": "local",
    "gate": "G0",
    "case": "control_app_test.cpp",
-   "step": "Example refusal for unqualified candidate. No motor trial"
+   "step": "Example refuses open maximum 50 at raw 3 before TX. No mode or current qualification"
   },
   "control_settings_update:control set#T11": {
    "drive": 1,
@@ -12023,7 +12023,7 @@
    "level": "local",
    "gate": "G0",
    "case": "control_app_test.cpp",
-   "step": "Example refusal for unqualified candidate. No motor trial"
+   "step": "Example refuses both algorithm 1 and 2 before TX. No target-mode tuple qualified"
   },
   "velocity_start:velocity#V1": {
    "drive": 4,

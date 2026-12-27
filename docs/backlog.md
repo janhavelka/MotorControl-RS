@@ -322,6 +322,13 @@ is proven.
 
 ### Collision, current and filter settings
 
+- **[Stage 08](reports/2026-12-27_ess_08.md) blocked.** Keep the 05
+  restoration hold. Reconcile drive 2 T9 feedback (+2001 then one
+  count short), gain and pulse trial offsets and Y0 edge warnings before
+  endpoint or timing credit. Bound the observed-position return and
+  verify same-drive cleanup on abort. Qualify `0x0020` scaling and
+  activation independently. Persistence belongs to 09.
+
 - **T14.** The [experimental read](reports/2026-12-04_ess_core_gaps.md)
   of `0x003B/2` returned 200/50 on all three drives. Meaning, write
   access and any alias to `0x0122/2` remain unknown. Keep ordinary

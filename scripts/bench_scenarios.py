@@ -2734,7 +2734,8 @@ def _stop_restore(console, live, run, plan, timeout, owner=None):
             time.sleep(1.1)
     pin = live.snapshots.get('action_profile')
     run.hold_selection = action_trial or bool(pin)
-    console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
+    if pin or not isinstance(live, bench_tuning.Live):
+        console.command('motion-profile', host_args=('forget',), timeout_s=timeout)
     snapshots = {k: v for k, v in live.snapshots.items() if k in ('home', 'velocity')}
     plan = snapshot_steps_first(plan)
     if isinstance(live, bench_sw.Live) and live.pending_auxiliary is not None:
@@ -3283,6 +3284,8 @@ def _tuning(console, args, record, run, baseline):
     if declarations['verdict'] != 'PASS' or any(d['status'] != 'equal' for d in diff):
         raise probe.BenchError('I/O words differ from the baseline or declarations disagree; no write')
     live = bench_tuning.Live(console, run, baseline, args, timeout)
+    if any(records.stage_step(step) for step in plan['steps']):
+        _pin_action_profile(live, plan, args.address)
     detail = {'cases_requested': list(args.cases), 'declarations': declarations['verdict']}
     error = None
     try:

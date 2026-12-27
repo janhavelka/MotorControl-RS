@@ -9268,7 +9268,7 @@
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
   },
   "control_settings_update:CLOSED_LOOP_CURRENT_PERCENT": {
-   "exclusion": "Need isolated CLOSED_LOOP_CURRENT_PERCENT candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need listed candidate at pin and current algorithm 3 with same-drive restore to the original source ID"
   },
   "control_settings_update:BASE_CURRENT_PERCENT": {
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
@@ -9277,7 +9277,7 @@
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
   },
   "control_settings_update:LOCK_CURRENT_PERCENT": {
-   "exclusion": "Need isolated LOCK_CURRENT_PERCENT candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need listed half-pin candidate at raw 3 with original D7 restore. Holding current requires measurement"
   },
   "control_settings_update:ControlAlgorithm.OPEN_LOOP": {
    "exclusion": "Example refuses. Need qualified current ceiling, percentage basis and compatible algorithm before a changed value"
@@ -10168,7 +10168,7 @@
    "exclusion": "Need isolated LA_SPEED_FEEDFORWARD_KVF candidate, matching prior words and checked same-drive restore"
   },
   "tuning_la_update:LA_POSITION_KI": {
-   "exclusion": "Need isolated LA_POSITION_KI candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated changed word and same-drive restore. 75 percent of 2 rounds to 2 and gives no change credit"
   },
   "tuning_la_update:tuning la set FIELD INTEGER": {
    "exclusion": "Need isolated tuning la set FIELD INTEGER candidate, matching prior words and checked same-drive restore"
@@ -10291,16 +10291,16 @@
    }
   },
   "tuning_collision_update:COLLISION_THRESHOLD_0122": {
-   "exclusion": "Need isolated COLLISION_THRESHOLD_0122 candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated 200 with checked D7 restore to raw 0 on the same drive. No alias to 003B"
   },
   "tuning_collision_update:COLLISION_CURRENT_0123": {
-   "exclusion": "Need isolated COLLISION_CURRENT_0123 candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated 50 with checked D7 restore to raw 0 on the same drive. No alias to 003C"
   },
   "tuning_collision_update:tuning collision set FIELD INTEGER": {
    "exclusion": "Need isolated tuning collision set FIELD INTEGER candidate, matching prior words and checked same-drive restore"
   },
   "tuning_input_filter_update:INPUT_FILTER": {
-   "exclusion": "Need isolated INPUT_FILTER candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated measured candidate and checked same-drive restore. F9 starting word decision remains open"
   },
   "tuning_input_filter_update:tuning filters set input-filter INTEGER": {
    "exclusion": "Need isolated tuning filters set input-filter INTEGER candidate, matching prior words and checked same-drive restore"
@@ -10666,10 +10666,10 @@
    "exclusion": "B11 unchanged had no write. Need changed candidate and checked five-word restore without start"
   },
   "position_start_speed_write:POSITION_START_SPEED": {
-   "exclusion": "Need isolated POSITION_START_SPEED candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated 0020 candidate with fresh prior and own setter restore. Profile restore covers only 0021/5"
   },
   "position_start_speed_write:motion-profile start-speed NATIVE": {
-   "exclusion": "Need isolated motion-profile start-speed NATIVE candidate, matching prior words and checked same-drive restore"
+   "exclusion": "Need isolated same-drive setter round trip with four current CONFIGURE records per write on connected inputs"
   },
   "homing_auxiliary_write:HOMING_AUXILIARY": {
    "exclusion": "Need isolated HOMING_AUXILIARY candidate, matching prior words and checked same-drive restore"
@@ -12018,7 +12018,7 @@
    "exclusion": "Need vendor meaning or instrumented isolated effect for LA-effect"
   },
   "control_settings_read:control read#start-speed-relation": {
-   "exclusion": "Need vendor meaning or instrumented isolated effect for start-speed-relation"
+   "exclusion": "Need independently qualified 0020 raw to minimum rpm relation and activation point for this drive and configuration"
   },
   "communication_setting:CUSTOM_NODE#D1": {
    "exclusion": "Require physical restart, independent saved comparison and restoration for D1"
