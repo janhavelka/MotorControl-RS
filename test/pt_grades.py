@@ -38,14 +38,15 @@ def sample(cid, n=None, policy="fast", drive=1):
                      levels={a: dict(inputs=bits, record=n) for a in members})
     rows, armed, observed = [], [], []
     expected, words, results, start, after = {}, {}, {}, {}, {}
-    for a in [1, 2, 4]:
+    order = [a for a in pt.DRIVES if a not in members] + members
+    for i, a in enumerate(order, 1):
         member = a in members
         io = [8, 12, 14, 15, 5] if deadman else [0, 12, 14, 15, 16]
         inputs = bits if member or not deadman else bits | 8
         row = dict(address=a, member=member, admit=True, io=io if member else [0, 1, 2, 3, 0],
                    state=[0, 1, inputs, 0, 0, 100+a, 0], io_known=True, state_known=True,
-                   io_started_us=50000+a*8000, state_started_us=53000+a*8000, state_reply_us=56000+a*8000,
-                   io_age_us=50000-a*8000, state_age_us=47000-a*8000)
+                   io_started_us=50000+i*8000, state_started_us=53000+i*8000, state_reply_us=56000+i*8000,
+                   io_age_us=50000-i*8000, state_age_us=47000-i*8000)
         rows.append(row)
         if not member:
             continue
@@ -84,8 +85,10 @@ def sample(cid, n=None, policy="fast", drive=1):
     if cid == "B1":
         t["lapse"] = dict(lapse_at_s=0.5, last_renewal_s=0.09)
     if interrupt:
-        t["stop_sent"] = dict(policy=policy, running_seen=True, reply=stopped(members, policy),
-                              outputs_after={pin: dict(active=False) for pin in (*pt.PIN_OUTPUTS, pt.TRIGGER_OUTPUT)})
+        t["stop_sent"] = dict(policy=policy, running_seen=True, view_us=1350000,
+                              reply=dict(stopped(members, policy), started_us=1360000),
+                              outputs_after={pin: dict(active=False, off_reason="motor_stop", off_us=1360000)
+                                             for pin in (*pt.PIN_OUTPUTS, pt.TRIGGER_OUTPUT)})
     return t
 
 
@@ -170,6 +173,47 @@ class TrialGateTests(unittest.TestCase):
             pt.case_verdicts(run, "P5", dict(address=1, cases={"P5": dict(trials=[t])}), None)
             self.assertEqual(run.verdict.call_args.args[2], "FAIL", outcome)
 
+    def test_stop_must_interrupt_each_member_and_drop_selectors(self):
+        for cid in ("P8", "P10"):
+            for fault in ("late", "late_dispatch", "first_near", "last_near", "pin_fault", "early_off"):
+                with self.subTest(case=cid, fault=fault):
+                    t = sample(cid, policy="normal" if cid == "P8" else "fast")
+                    a = t["members"][-1]
+                    sent, r = t["stop_sent"], t["results"][a]
+                    pin = sent["outputs_after"][pt.PIN_OUTPUTS[1]]
+                    if fault == "late":
+                        sent["view_us"] = r["completed_us"] + 1
+                    elif fault == "late_dispatch":
+                        sent["reply"]["started_us"] = r["completed_us"]
+                    elif fault == "pin_fault":
+                        pin["off_reason"] = "timer_fault"
+                    elif fault == "early_off":
+                        pin["off_us"] = sent["view_us"] - 1
+                    else:
+                        r["completed_change"] = t["expected"][a] - 1
+                        if fault == "last_near":
+                            r.update(position_change=r["completed_change"], settled=True, settled_us=1600100,
+                                     further="not_excluded", completed_change=100)
+                        else:
+                            r.update(settled=True, settled_us=1600100, further="not_excluded")
+                        t["after"][a] = t["start"][a] + r["position_change"]
+                    self.exercise(cid, t)
+                    self.back.assert_not_called()
+                    self.assertEqual(self.start.call_count, 1)
+
+    def test_trigger_checks_store_before_io_and_idle_peers_before_members(self):
+        group = sample("P9")
+        rows = group["session"]["isolation"]["rows"]
+        rows[-1].update(stored_started_us=73000, stored_age_us=27000)
+        self.assertIsNotNone(pt.table_trial_problem("P9", group, 1))
+        single = sample("P1")
+        rows = single["session"]["isolation"]["rows"]
+        for i, row in enumerate(sorted(rows, key=lambda x: x["address"]), 1):
+            row.update(io_started_us=50000+i*8000, state_started_us=53000+i*8000, state_reply_us=56000+i*8000,
+                       io_age_us=50000-i*8000, state_age_us=47000-i*8000)
+        rows.sort(key=lambda x: x["address"])
+        self.assertIsNotNone(pt.table_trial_problem("P1", single, 1))
+
     def test_refused_arm_and_bad_stop_prevent_return(self):
         for cid in ("P8", "P10"):
             for failure in ("arm", "unavailable", "failed", "unknown", "wrong_id", "output", "uncertain", "alarm", "late"):
@@ -237,13 +281,15 @@ class TrialGateTests(unittest.TestCase):
 
     def test_regression_control_then_short_hold_refusal(self):
         t = sample("G1")
-        pt.arm_reads.return_value = t["record_words"][1], t["start"][1]
+        pt.arm_reads.return_value = t["record_words"][1], t["start"][1], 40
         snapshot = dict(outputs={pt.TRIGGER_OUTPUT: dict(ons=3), pt.PIN_OUTPUTS[0]: dict(on_us=123)})
         decided = dict(source=dict(state="not_commanded"), isolation=dict(
             admitted=False, row="L4", reason="a PIN output's hold ends before the trigger pulse and its margin"))
         order = []
         self.back.side_effect = lambda *a, **k: order.append("return") or {"position": 101}
-        self.live.call.side_effect = lambda name, **k: order.append(name) or dict(ok=True, session={"operation_id": 45})
+        member = dict(t["session"]["members"][0], record_operation_id=40)
+        arm = dict(t["session"], phase="armed", operation_id=45, members=[member])
+        self.live.call.side_effect = lambda name, **k: order.append(name) or dict(ok=True, operation_id=45, session=arm)
         with patch.object(pt.records, "_bench_view", return_value=snapshot), patch.object(pt.records, "bench_renew"), \
                 patch.object(pt.starts, "wait_phase", return_value=decided), \
                 patch.object(pt, "_finish_trial") as settled, patch.object(pt, "_abort_trial") as abort:
@@ -256,6 +302,11 @@ class TrialGateTests(unittest.TestCase):
             runs, verdicts = self.exercise("G1", t)
             self.assertEqual(verdicts, ["FAIL", "FAIL"])
             abort.assert_called_once_with(self.live, runs[0], [1], False)
+            member["record_operation_id"] += 1
+            order.clear()
+            runs, verdicts = self.exercise("G1", t)
+            self.assertEqual(order, ["return", "arm-segment"])
+            self.assertEqual(verdicts, ["FAIL", "FAIL"])
 
     def test_regression_rechecks_the_record_and_position_before_short_hold(self):
         for field in ("words", "position"):
@@ -263,7 +314,7 @@ class TrialGateTests(unittest.TestCase):
             words = t["record_words"][1].copy()
             if field == "words":
                 words[0] += 1
-            pt.arm_reads.return_value = words, t["start"][1] + int(field == "position")
+            pt.arm_reads.return_value = words, t["start"][1] + int(field == "position"), 40
             _, verdicts = self.exercise("G1", t)
             self.assertEqual(verdicts, ["FAIL", "FAIL"])
             self.back.assert_called_once()
@@ -355,10 +406,12 @@ class TrialGateTests(unittest.TestCase):
 
     def test_refusal_probes_disarm_unexpected_success_and_block_next_case(self):
         for cid, reason in (("P2r", "pt_absolute_unresolved"), ("P12", "record_rate_ceiling")):
-            for mode in ("refused", "admitted", "lost_release", "traffic", "wrong_id", "reason", "missing"):
+            for mode in ("refused", "admitted", "lost_release", "traffic", "wrong_id", "reason", "missing", "pulse"):
                 with self.subTest(case=cid, mode=mode):
                     self.live.run.hold_selection = False
-                    self.live.view.return_value = {"outputs": [dict(name=pt.TRIGGER_OUTPUT, ons=3)]}
+                    self.live.view.side_effect = [
+                        {"outputs": [dict(name=k, ons=3 + int(after and mode == "pulse" and k == "relay2"))
+                                     for k in pt.probe.BENCH_OUTPUTS]} for after in (False, True)]
                     self.live.checked.return_value = dict(saved=False, pending=False, restore_unsettled=False,
                                                           operation_id=7, session=dict(phase="armed"))
                     self.live.call.reset_mock()

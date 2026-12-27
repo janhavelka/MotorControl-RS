@@ -34,21 +34,28 @@ def select(live, address):
     generation = bound.get("generation")
     if bound.get("address") != address or not generation:
         raise probe.BenchError("wrong PT selection")
-    if len(case["addresses"]) == 1 and case.get("binding", generation) != generation:
+    if "selected" in case and len(case["addresses"]) == 1 and case["binding"] != generation:
         raise probe.BenchError("PT binding changed")
     case["binding"] = generation
     case["selected"] = address
 
 
-def receipt(live, address, reply):
-    return checked_id(live.pt_case, address, reply)
+def receipt(live, address, reply, *, selected=True):
+    """New PT reads and stops have increasing operation IDs across all members."""
+    case = live.pt_case
+    operation = checked_id(case, address, reply, selected=selected)
+    if operation <= case.get("last_id", 0):
+        raise probe.BenchError("stale PT receipt on drive %d" % address)
+    case["last_id"] = operation
+    return operation
 
 
-def checked_id(case, address, reply):
+def checked_id(case, address, reply, *, selected=True):
+    """All replies share the bus binding. Peer observations need no reselection."""
     serial = (reply.get("host_serial") or {}).get("generation")
     if (reply.get("ok") is not True or reply.get("address") != address or reply.get("target", address) != address
-            or not reply.get("operation_id")
-            or address != case["selected"] or reply.get("generation") != case["binding"]
+            or type(reply.get("operation_id")) is not int or reply["operation_id"] <= 0
+            or (selected and address != case["selected"]) or reply.get("generation") != case["binding"]
             or not serial or serial != case.setdefault("serial", serial)):
         raise probe.BenchError("drive %d reply has wrong member, binding or serial generation" % address)
     return reply["operation_id"]

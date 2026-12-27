@@ -34,7 +34,7 @@ import bench_pt_settings as settings
 import bench_group
 import bench_input_starts as starts
 import bench_probe as probe
-from bench_pt_stop import prepared_stop, request_stop, reset_stops, stop_and_verify, stop_confirmed, verify_stopped
+from bench_pt_stop import current_group, prepared_stop, request_stop, reset_stops, stop_and_verify, stop_confirmed, verify_stopped
 import bench_records as records
 import bench_stop_inputs as stops
 import bench_switch
@@ -511,20 +511,59 @@ def select_record(live, record, members, count=3):
 def arm_reads(live, address, record, group=False, layout="pin3"):
     """The fresh reads and FINITE_MOVE records of one member (the arm needs them);
     the pt2-deadman X3 is recorded as function 5, polarity 1, recorded mapping.
-    Returns the record words and the feedback position."""
+    Returns the record words, feedback position and selected record read ID."""
+    def check(reply):
+        return settings.receipt(live, address, reply, selected=not group)
+
     if not group:
         settings.select(live, address)
-    live.checked("driver", driver_args=("read",), address=address)
+    driver = live.checked("driver", driver_args=("read",), address=address)
+    check(driver)
+    if driver["observation"]["raw"][6] != 0:
+        raise probe.BenchError("PT relative mode changed before arm")
     if not group:
-        live.checked("read-config", address=address)
-    words = live.checked("segment", driver_args=("position", str(record), "read"), address=address)["observation"]["raw"][:5]
-    s = live.read_state(address)
+        check(live.checked("read-config", address=address))
+    segment = live.checked("segment", driver_args=("position", str(record), "read"), address=address)
+    source = check(segment)
+    state = live.checked("read-state", address=address)
+    check(state)
+    s = stops.sample(state)
+    if (segment.get("segment_index") != record or not s or stops.position(s) is None
+            or not probe.drive_reported_stopped(state)):
+        raise probe.BenchError("wrong PT record or missing stationary position before arm")
+    words = segment["observation"]["raw"][:5]
+    live.samples.append(s)
     for i, terminal in enumerate(records.TERMINALS):
         inverted = (POLARITY[layout] >> i) & 1
         tokens = (("member",) if group else ()) + (str(address), terminal, str(LAYOUTS[layout][terminal]), str(inverted),
                                                    "finite-move", "recorded" if inverted else "unknown", "triggers-inhibited")
         live.checked("io-qualification-install", host_args=tokens)
-    return list(words), stops.position(s) if s else None
+    return list(words), stops.position(s), source
+
+
+def check_arm(reply, trial, record, reads, positions, sources, layout):
+    """Keep the session for cleanup before checking whether it can be triggered."""
+    session = reply["session"]
+    operation = trial["session_id"] = session["operation_id"]
+    fields = ("address", "function", "position_mode", "layout", "record", "record_operation_id", "record_words",
+              "record_target", "expected_displacement", "expected_endpoint", "baseline_position", "selector_terminals")
+    armed = trial["armed"] = [{k: m.get(k) for k in fields} for m in session.get("members", [])]
+    if (not operation or operation <= max(sources.values()) or operation != reply.get("operation_id")
+            or session.get("phase") != "armed"
+            or session.get("kind") != "segment" or session.get("terminal") != TRIGGER_TERMINAL
+            or session.get("mode") != "relative" or session.get("group") != (len(reads) > 1)
+            or [m["address"] for m in armed] != list(reads)):
+        raise probe.BenchError("unexpected PT arm session or members")
+    for m in armed:
+        a = m["address"]
+        target = signed(reads[a][3:5])
+        if (m["function"] != 12 or m["position_mode"] != 0 or m["layout"] != layout
+                or m["selector_terminals"] != ([1, 2, 3] if layout == "pin3" else [1, 2, 0])
+                or m["record"] != record or m["record_operation_id"] != sources[a] or m["record_words"] != reads[a]
+                or m["record_target"] != target or m["expected_displacement"] != target
+                or m["baseline_position"] != positions[a] or m["expected_endpoint"] != positions[a] + target):
+            raise probe.BenchError("drive %d armed a different PT record or endpoint" % a)
+    return operation
 
 
 # Wired bench 21 (2026-12-10_wb21_w0bc2): W0b on drives 1, 2 and 4 in one
@@ -617,11 +656,13 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
         trial = {}
     trial.update(record=record, mode=mode, members=list(members), group=group, width_ms=width_ms, layout=layout)
     trial["selection"] = select_record(live, record, members, SELECTORS[layout])
-    reads, positions = {}, {}
+    reads, positions, sources = {}, {}, {}
     if group:
-        live.checked("group-read-state", timeout_s=max(live.timeout, 10))
+        state = live.checked("group-read-state", timeout_s=max(live.timeout, 10))
+        if not current_group(live.pt_case, state):
+            raise probe.BenchError("PT group changed before arm")
     for address in members:
-        reads[address], positions[address] = arm_reads(live, address, record, group=group, layout=layout)
+        reads[address], positions[address], sources[address] = arm_reads(live, address, record, group=group, layout=layout)
         table = live.tables[address]
         if reads[address] != table[record]:
             raise probe.BenchError("drive %d record %d changed before arm: %s -> %s" %
@@ -631,7 +672,7 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
         if problem:
             trial["refused"] = "selection consequence on drive %d: %s" % (address, problem)
             return trial
-    trial["record_words"], trial["start"] = reads, positions
+    trial.update(record_words=reads, start=positions, record_sources=sources)
     tokens = [TRIGGER_TERMINAL, "absolute" if mode else "relative", str(record)] + (["group"] if group else []) + \
         ([layout] if layout != "pin3" else []) + ["poll-ms", str(poll_ms), "window-ms", str(window_ms)]
     reset_stops(live, members)
@@ -641,13 +682,8 @@ def pt_trial(live, record, mode, members, *, group=False, width_ms=TRIGGER_WIDTH
         if not reply.get("ok"):
             trial["refused"] = "arm %s %s (drive %s)" % (reply.get("result"), reply.get("reason"), reply.get("refused_address"))
             return trial
-        session = reply["session"]["operation_id"]
-        trial["session_id"] = session
-        trial["armed"] = [{k: m.get(k) for k in ("address", "record", "record_words", "record_target", "expected_displacement",
-                                                 "expected_endpoint", "baseline_position", "selector_terminals")}
-                          for m in reply["session"].get("members", [])]
-        trial["expected"] = {m["address"]: (m["expected_displacement"] if not mode else m["expected_endpoint"] - m["baseline_position"])
-                             for m in reply["session"].get("members", [])}
+        session = check_arm(reply, trial, record, reads, positions, sources, layout)
+        trial["expected"] = {m["address"]: m["expected_displacement"] for m in trial["armed"]}
         lapse = velocity.deadman_lapse_at(lapse_at_s) if deadman and lapse_at_s is not None else None
         live.view()
         if deadman:
@@ -794,12 +830,8 @@ def case_scope(live, cid, out, addresses):
     live.run.hold_selection = True
     try:
         reset_stops(live, DRIVES)
-        for address, reads in verify_stopped(live, DRIVES).items():
-            for reply in reads:
-                blocks = records._blocks(reply)
-                if (blocks[0].get("enabled") is not True or blocks[0].get("released") is not False
-                        or blocks[1].get("raw_inputs") != 0):
-                    raise probe.BenchError("drive %d not ready before PT setup" % address)
+        case["binding"] = live.checked("wiring")["generation"]
+        verify_stopped(live, DRIVES, idle_inputs=True)
         for address in addresses:
             settings.select(live, address)
             settings.read_settings(live, address, case["before"].setdefault(address, {}))
@@ -810,6 +842,9 @@ def case_scope(live, cid, out, addresses):
         yield
     except BaseException as error:
         case["error"] = repr(error)
+        if not case["started"]:
+            for address in addresses:
+                _case_fields(live, address, False, case["error"])
         raise
     finally:
         if case["started"]:
@@ -978,10 +1013,16 @@ def stop_verdict(trial, members) -> tuple:
             not stop_confirmed(reply, members) or sent.get("policy") not in ("normal", "fast") or
             reply.get("stop_policy") != sent["policy"]):
         return "FAIL", "PT interruption or stop not confirmed"
+    view, started = sent.get("view_us") or 0, reply.get("started_us") or 0
+    if not trial.get("on_us") or not trial["on_us"] <= view <= started:
+        return "FAIL", "stop timing does not follow the PT trigger"
     outputs = sent.get("outputs_after") or {}
     for output in (TRIGGER_OUTPUT, *PIN_OUTPUTS):
         if (outputs.get(output) or {}).get("active") is not False:
             return "FAIL", "%s not confirmed off after stop" % output
+    for pin, selected in pin_levels(trial["record"]).items():
+        if selected and (outputs[pin].get("off_reason") != "motor_stop" or (outputs[pin].get("off_us") or 0) < view):
+            return "FAIL", "%s did not drop with the PT stop" % pin
     ids = {row["address"]: row["operation_id"] for row in (reply["members"] if len(members) > 1 else [reply])}
     observed = (trial.get("session") or {}).get("members") or []
     if len(observed) != len(members) or {m.get("address") for m in observed} != set(members):
@@ -993,7 +1034,8 @@ def stop_verdict(trial, members) -> tuple:
         if (m.get("stop_result") != "confirmed" or m.get("stop_id") != ids[address] or
                 m.get("result") != r or not observed_run(r, "stopped") or r.get("stop_id") != ids[address] or
                 not r.get("stop_requested") or not r.get("stopped_after_stop") or
-                change is None or expected is None or not 0 < change < expected):
+                started >= (r.get("completed_us") or 0) or change is None or expected is None
+                or not 0 < change < expected - ENDPOINT_TOLERANCE):
             return "FAIL", "drive %d lacks a confirmed stop short of %s" % (address, expected)
     return "PASS", None
 
@@ -1031,7 +1073,10 @@ def declare_group(live):
     """group set 1 2 4 with the member references revoked. The return moves select
     each drive in turn, which ends the declaration's binding: declare it per trial."""
     live.group = True
-    live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
+    reply = live.checked("group-set", host_args=tuple(str(a) for a in DRIVES), timeout_s=max(live.timeout, 10))
+    live.pt_case["declaration"] = reply.get("declaration")
+    if not current_group(live.pt_case, reply) or [m["address"] for m in reply["members"]] != list(DRIVES):
+        raise probe.BenchError("PT group declaration does not match the fixture")
     for address in DRIVES:
         live.checked("group-reference", host_args=(str(address), "revoke"))
 
@@ -1073,7 +1118,7 @@ def run_regression(live, address, record, out=None):
     trial["return"] = return_member(live, trial, address)
     headroom(live)
     select_record(live, record, [address])
-    words, position = arm_reads(live, address, record)
+    words, position, source = arm_reads(live, address, record)
     if words != trial["record_words"][address] or position != trial["start"][address]:
         raise probe.BenchError("G1 record or position changed before the short hold")
     reset_stops(live, [address])
@@ -1083,7 +1128,7 @@ def run_regression(live, address, record, out=None):
         out["arm"] = {k: reply.get(k) for k in ("ok", "result", "reason")}
         if not reply.get("ok"):
             raise probe.BenchError("G1 short hold arm refused")
-        session = out["session_id"] = reply["session"]["operation_id"]
+        session = check_arm(reply, out, record, {address: words}, {address: position}, {address: source}, "pin3")
         view = records._bench_view(live.checked("bench", host_args=()))
         out["ons_before"] = view["outputs"][TRIGGER_OUTPUT]["ons"]
         # The PIN0 hold now ends 2 s from here: inside the interlock reads, before 3000 ms + 50 ms.
@@ -1125,11 +1170,11 @@ def short_hold_refused(out):
 def arm_refused(trial, kind):
     reply = trial.get("reply") or {}
     want = "record_rate_ceiling" if kind == "ceiling" else "pt_absolute_unresolved"
-    ons = trial.get("ons_before", {}).get(TRIGGER_OUTPUT)
+    ons = trial.get("ons_before") or {}
     return (reply.get("ok") is False and reply.get("reason") == want and reply.get("bus_traffic") is False
             and reply.get("operation_id") == 0 and trial.get("latest_before") is not None
-            and trial["latest_before"] == trial.get("latest_after") and ons is not None
-            and ons == trial.get("ons_after", {}).get(TRIGGER_OUTPUT))
+            and trial["latest_before"] == trial.get("latest_after")
+            and all(type(ons.get(k)) is int for k in probe.BENCH_OUTPUTS) and ons == trial.get("ons_after"))
 
 
 def run_cases(live, args, cases):
@@ -1313,7 +1358,7 @@ def table_result_matches(r, source, expected, *, serial_stop=False, interrupted=
             or first is None or final is None):
         return False
     if interrupted:
-        if not (0 < first < expected and 0 < final < expected):
+        if not (0 < first < expected - ENDPOINT_TOLERANCE and 0 < final < expected - ENDPOINT_TOLERANCE):
             return False
     elif (abs(first - expected) > ENDPOINT_TOLERANCE or not r.get("arrived")
           or not on <= (r.get("arrived_us") or 0) <= end):
@@ -1355,16 +1400,24 @@ def table_trial_problem(cid, t, address, index=None):
         if any(len(group) != len(members) or {x.get("address") for x in group} != set(members)
                for group in (armed, observed)):
             return "%s record %d missing armed member" % (cid, n)
+        # The owner reads stored records first, then idle peers and finally
+        # the members. No later stored read may age a pre-edge state sample.
+        if [m["address"] for m in rows] != [a for a in DRIVES if a not in members] + members:
+            return "%s record %d wrong trigger read order" % (cid, n)
         previous = session["armed_us"]
+        for m in rows:
+            if m["address"] in members:
+                if (m.get("stored_started_us") or 0) < previous:
+                    return "%s record %d stale or reordered stored read" % (cid, n)
+                previous = m["stored_started_us"]
         for m in rows:
             member = m["address"] in members
             state = m.get("state") or []
             # Shared X0..3. Only IN_POSITION and HOMING_COMPLETE may be set at rest.
             if (m.get("member") != member or not fresh_trigger_row(m, member, t["on_us"])
                     or m["io_started_us"] < previous
-                    or (member and m["stored_started_us"] < session["armed_us"])
-                    or len(state) != 7 or state[0] or state[1] & 0x7C or state[6]
-                    or (state[2] & 15) != (n - 1) * 2 + (8 if deadman and not member else 0)
+                    or len(state) != 7 or state[0] or state[1] & ~3 or state[6]
+                    or state[2] != (n - 1) * 2 + (8 if deadman and not member else 0)
                     or (not member and m.get("io") != [0, 1, 2, 3, 0])):
                 return "%s record %d drive %d invalid trigger row" % (cid, n, m["address"])
             previous = m["state_reply_us"]
@@ -1556,10 +1609,10 @@ def plan(args, baseline, facts):
     """Scenario-record fields of one pt-segments run (bench step 1), before any port access."""
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
-    refusal = "P2r: arm segment x0 absolute 1 must refuse without TX, operation or trigger ON"
+    refusal = "P2r: arm segment x0 absolute 1 must refuse without TX, operation or any output ON"
     if list(args.cases) == ["P2r"]:
         commands = ["check declarations, I/O, config and idle state on 1, 2, 4",
-                    "read trigger count and latest operation before and after arm segment x0 absolute 1",
+                    "read all four output ON counts and latest operation before and after arm segment x0 absolute 1",
                     "verify unchanged operation and output counts, then ending reads on all drives"]
         return ([], records.restoration_plan(baseline, [], args.image_level, facts), cases, commands,
                 {"trigger_count_change": 0}, {"sent": refusal}, [])
@@ -1581,10 +1634,10 @@ def plan(args, baseline, facts):
                 "W0a and P2 historical only. P9/P10/P9s and multi-drive runs remain offline for 06",
                 "production image: segment position N set target V (promoted, order 0; signed since wired bench 21), speed, driver set "
                 "position-mode, io set x1 14 / x2 15 / x0 12 / x3 16 with ASSIGN facts, each read back",
-                "per trial: selection-consequence check over records 1-16; interlocked bench on of the PIN outputs (named "
+                "triggered trials only (never P2r/P12): check records 1-16, interlocked bench on of the PIN outputs (named "
                 "selection members); 60 ms; read state shows the PIN levels; driver read, read config, segment position N "
                 "read, read state, io qualification install x0..x3 finite-move; arm segment x0 MODE N [group]; arm trigger "
-                "ID mosfet1 50; arm inspect loop with the path guard (W0) -> stop fast; bench off; settle",
+                "ID mosfet1 50 only after matching every member, record read ID, words, start and endpoint; arm inspect loop with the path guard (W0) -> stop fast; bench off; settle",
                 "B1 pt2-deadman: io set input-polarity 8 (X3 = 0), interlocked bench on mosfet2, io set x3 5 (recorded "
                 "mapping), x1 14, x2 15, x0 12; arm segment x0 relative 1 pt2-deadman; renewals until 0.5 s, then the "
                 "lapse asserts the stop; restore X3 with mosfet2 on, polarity last",
@@ -1593,9 +1646,12 @@ def plan(args, baseline, facts):
                 "[0xFFFE,0xEE90]); the dead-man renewed for the whole run; the signed path guard -> stop fast",
                 "P11/P9s (promoted signed image): drive 1 -400*N at 60 rpm (P11), or +400*N, drive 2 -400*N at 90 rpm "
                 "and drive 4 +300*N (P9s); records 9-16 = -1500 (1, 4) or +1500 (2) at 15 rpm as sentinels (P3s)",
+                "P8/P10 require a confirmed stop requested before each first standstill, selected PINs off by motor_stop "
+                "and both observed endpoints short of the completion band",
                 "only after a valid run, qualify the selected drive, speed and reference for one bounded 300 rpm return. "
                 "Require a successful terminal, exact feedback and two further stable reads. No corrective move",
-                "verify the original six words before reselection. One stop per outstanding member, two idle reads, "
+                "check any profile inverse FC10 echo and readback, then compare all six original words before reselection. "
+                "One stop per outstanding member, two idle reads, "
                 "trigger first, X3 polarity last, inverse each known change and compare the entire source",
                 "progression: P1/P3 before P11/P3s and P9s/P3s. Each sentinel requires its own same-session source"]
     bounds = {"subdivision": SUBDIVISION, "record_rpm_max": MAX_RPM, "relative_bound": REL_BOUND, "absolute_bound": ABS_BOUND,
@@ -1608,9 +1664,13 @@ def plan(args, baseline, facts):
                           "W0a run continues to its own end (+65536 at 300 rpm, about 13.2 s; or the swapped +1) and a "
                           "table run to its record's end (at most 3200 increments); D11"}
     expected = {"drive-reported": "session samples (position change, RUNNING, completion, further start) per member and run",
-                "controller-timestamped": "PIN and trigger GPIO times, stop request and output-off times",
-                "sent": "P12: no operation and no trigger ON after the refused arm"}
+                "controller-timestamped": "PIN and trigger GPIO times, stop request and output-off times"}
+    refusals = []
     if "P2r" in args.cases:
-        commands.append(refusal)
-        expected["sent"] = refusal + (". " + expected["sent"] if "P12" in args.cases else "")
+        refusals.append(refusal)
+    if "P12" in args.cases:
+        refusals.append("P12: 2500 rpm must refuse the arm without TX, operation or any output ON")
+    if refusals:
+        commands.extend(refusals)
+        expected["sent"] = ". ".join(refusals)
     return write_list, restoration, cases, commands, bounds, expected, left

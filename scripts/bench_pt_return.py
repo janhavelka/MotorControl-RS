@@ -76,7 +76,7 @@ def verify_profile(live, address):
 def _positions(live, address, reads):
     positions = []
     for read in reads:
-        settings.receipt(live, address, read)
+        settings.checked_id(live.pt_case, address, read)
         value = feedback.position(feedback.sample(read) or {})
         if value is None or not probe.drive_reported_stopped(read):
             raise probe.BenchError("missing stationary PT position on drive %d" % address)
@@ -93,7 +93,7 @@ def _motion_ready(live, address, pin, route, row):
         live.profile_unsettled = True
         raise probe.BenchError("lost PT selection before serial return")
     settings.select(live, address)
-    stops.verify_stopped(live, records.FIXTURE["input_drives"])
+    stops.verify_stopped(live, records.FIXTURE["input_drives"], idle_inputs=True)
     live.profile_unsettled = True
     group.require_closed_profile(live)
     relation = route["relation"]
@@ -123,7 +123,7 @@ def _motion_ready(live, address, pin, route, row):
                                                           "finite-move", "unknown", "triggers-inhibited"))
     io = live.checked("io", driver_args=("read",), address=address)
     config = live.checked("read-config", address=address)
-    reads = stops.verify_stopped(live, [address])[address]
+    reads = stops.verify_stopped(live, [address], idle_inputs=True)[address]
     if relation:
         position.check_pre_start(live, address, io, config, reads[-1])
     else:
@@ -164,8 +164,10 @@ def _restore(live, address, pin, route, row, binding):
         reply = motion.restore_profile(live.console, timeout_s=live.timeout,
                                        on_command=lambda _, args, r: row.update(inverse=r))
         after = _check_profile(live, address, pin, reply, original)
+        ack = bytes.fromhex(reply.get("write_reply_hex", ""))
         if (reply.get("phase") != 3 or reply.get("write_tx_complete") is not True
                 or reply.get("write_closure_qualified") is not True or reply.get("write_tx_accepted") != 19
+                or len(ack) != 8 or ack[:6] != bytes((address, 16, 0, 0x21, 0, 5)) or probe.wire_crc(ack)
                 or any(reply.get("write_" + k) != binding[k] for k in
                        ("binding_generation", "configuration_generation", "serial_generation"))
                 or after["configuration_generation"] != binding["configuration_generation"] + 1):
@@ -214,6 +216,7 @@ def _dispatch(live, row, binding):
             or terminal.get("execution") != "acknowledged" or terminal.get("status") != "OK"):
         raise probe.BenchError("unconfirmed PT return on drive %d" % address)
     first = row["feedback"] = live.checked("read-state", address=address)
+    settings.receipt(live, address, first)
     row["position"] = _positions(live, address, [first])[0]
     row["stable"] = _positions(live, address, stops.verify_stopped(live, [address])[address])
     if row["position"] != target or row["stable"] != [target, target]:

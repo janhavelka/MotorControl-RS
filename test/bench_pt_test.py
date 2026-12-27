@@ -81,7 +81,8 @@ class EvidenceTest(unittest.TestCase):
 
     def test_absolute_requires_no_operation_and_observed_counters(self):
         t = dict(reply=dict(ok=False, reason="pt_absolute_unresolved", operation_id=0, bus_traffic=False),
-                 latest_before=9, latest_after=9, ons_before={"mosfet1": 8}, ons_after={"mosfet1": 8})
+                 latest_before=9, latest_after=9, ons_before=dict.fromkeys(pt.probe.BENCH_OUTPUTS, 8),
+                 ons_after=dict.fromkeys(pt.probe.BENCH_OUTPUTS, 8))
         self.assertEqual(self.verdict("P2r", [t]), "PASS")
         for bad in (dict(t, ons_before={}, ons_after={}), dict(t, latest_before=None, latest_after=None),
                     dict(t, reply=dict(t["reply"], operation_id=10))):
@@ -214,7 +215,7 @@ class EvidenceTest(unittest.TestCase):
             changed = words.copy()
             changed[i] += 1
             with patch.object(pt, "headroom"), patch.object(pt, "select_record"), \
-                    patch.object(pt, "arm_reads", return_value=(changed, 0)), self.assertRaisesRegex(pt.probe.BenchError, "changed"):
+                    patch.object(pt, "arm_reads", return_value=(changed, 0, 5)), self.assertRaisesRegex(pt.probe.BenchError, "changed"):
                 pt.pt_trial(live, 1, 0, [1])
             live.call.assert_not_called()
 

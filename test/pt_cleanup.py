@@ -36,7 +36,7 @@ class DriveConsole:
         args = kwargs.get("driver_args", kwargs.get("host_args", ()))
         self.calls.append((name, address, args))
         data = self.drives[address]
-        row = dict(ok=True, address=address, generation=self.generation, operation_id=len(self.calls),
+        row = dict(ok=True, address=address, target=address, generation=self.generation, operation_id=len(self.calls),
                    configuration_generation=1, host_serial=dict(known=True, generation=1, baud=115200, format="8N1"))
         if name == "stop":
             self.stops.append(address)
@@ -44,6 +44,9 @@ class DriveConsole:
                        stop_policy="fast", uncertain=False)
             if self.stop_error:
                 self.stop_error(address, row)
+        elif name == "group-set":
+            row.update(declaration=len(self.calls), binding_generation=self.generation,
+                       members=[dict(address=a) for a in pt.DRIVES])
         elif name == "useaddr":
             self.selected = address
             self.generation += 1
@@ -55,6 +58,7 @@ class DriveConsole:
         elif name == "read-identity":
             row["identity"] = data["identity"]
         elif name == "read-state":
+            row["steps"] = [dict(first=6, attempted_us=10, latest_us=20)]
             row["state_blocks"] = copy.deepcopy(data["state"])
             row["state_blocks"][0].update(running=False, alarm_flag=False, enabled=True, released=False)
         elif name == "read-config":
@@ -181,6 +185,86 @@ class CleanupTest(unittest.TestCase):
                     self.assertEqual(c.selected, 1)
                     self.assertTrue(self.run.hold_selection)
                     self.assertFalse(self.run.workload_verified())
+
+    def test_stale_stop_or_standstill_blocks_inverse_and_reselection(self):
+        for member in pt.DRIVES:
+            for fault in ("stop-binding", "stop-serial", "old-stop", "idle-binding", "idle-serial", "duplicate", "stale"):
+                with self.subTest(member=member, fault=fault):
+                    self.start()
+                    c = self.console
+                    send = c.command
+
+                    def inject(name, **kwargs):
+                        row = send(name, **kwargs)
+                        if c.stops and row["address"] == member:
+                            if name == "stop" and fault == "old-stop":
+                                row["operation_id"] = 1
+                            if ((name == "stop" and fault.startswith("stop")) or
+                                    (name == "read-state" and fault.startswith("idle"))):
+                                if fault.endswith("binding"):
+                                    row["generation"] += 1
+                                else:
+                                    row["host_serial"]["generation"] += 1
+                            if name == "read-state" and fault in ("duplicate", "stale"):
+                                row["operation_id"] = 9999 if fault == "duplicate" else 1
+                        return row
+
+                    def partial(live, address, *args, **kwargs):
+                        pt.write_field(live, address, "io.x0", 12)
+                        raise probe.BenchError("partial layout")
+
+                    c.command = inject
+                    self.run_outer(partial)
+                    self.assertEqual(c.stops, [1, 2, 4])
+                    self.assertEqual(c.writes, [(1, "io.x0", None, 12)])
+                    self.assertTrue(self.run.hold_selection)
+                    self.assertEqual(c.selected, 1)
+
+    def test_later_preflight_drift_revokes_earlier_restoration(self):
+        self.start()
+        live = pt.Live(self.console, self.run, self.baseline, self.args, 5)
+        with pt.case_scope(live, "P1", {}, [1]):
+            pt.write_field(live, 1, "io.x0", 12)
+        self.console.drives[1]["io"][1] = 9
+        with self.assertRaises(probe.BenchError), pt.case_scope(live, "P5", {}, [1]):
+            self.fail("unexpected setup")
+        field = self.run.fields[(1, "io.x0", None)]
+        self.assertTrue(field["uncertain"])
+        self.assertFalse(field["restored"])
+        self.assertTrue(self.run.hold_selection)
+
+    def test_selected_record_read_is_current_and_bound_before_arm(self):
+        for member in pt.DRIVES:
+            for fault in ("none", "wrong-index", "mode", "old-driver", "active", "binding"):
+                with self.subTest(member=member, fault=fault):
+                    self.start(member)
+                    live = pt.Live(self.console, self.run, self.baseline, self.args, 5)
+                    with pt.case_scope(live, "P1", {}, [member]):
+                        send = self.console.command
+
+                        def inject(name, **kwargs):
+                            row = send(name, **kwargs)
+                            if name == "segment" and fault == "wrong-index":
+                                row["segment_index"] += 1
+                            if name == "driver" and fault == "mode":
+                                row["observation"]["raw"][6] = 1
+                            if name == "driver" and fault == "old-driver":
+                                row["operation_id"] = 1
+                            if name == "read-state" and fault == "active":
+                                row["state_blocks"][0]["running"] = True
+                            if name == "segment" and fault == "binding":
+                                row["generation"] += 1
+                            return row
+
+                        with patch.object(self.console, "command", side_effect=inject):
+                            if fault == "none":
+                                words, position, source = pt.arm_reads(live, member, 1)
+                                self.assertEqual(words, self.console.drives[member]["segment.position.1"])
+                                self.assertIsNotNone(position)
+                                self.assertGreater(source, 1)
+                            else:
+                                with self.assertRaises(probe.BenchError):
+                                    pt.arm_reads(live, member, 1)
 
     def test_before_setup_requires_exact_originals(self):
         for key in ("driver", "config", "identity", "segment.position.16", "segment.start.9", "motion-profile"):

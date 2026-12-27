@@ -2,6 +2,8 @@
 
 import bench_group
 import bench_probe as probe
+import bench_pt_settings as settings
+import bench_records as records
 import bench_stop_inputs as stops
 
 
@@ -38,6 +40,12 @@ def reset_stops(live, members):
         live.pt_attempts.pop(address, None)
 
 
+def current_group(case, reply):
+    return (reply.get("binding_generation") == case["binding"] and case.get("declaration")
+            and reply.get("declaration") == case["declaration"]
+            and (reply.get("host_serial") or {}).get("generation") == case["serial"])
+
+
 def request_stop(live, addresses, policy, attempt):
     """Record the attempt before calling the console, including on interruption."""
     attempts = live.pt_attempts
@@ -57,10 +65,13 @@ def request_stop(live, addresses, policy, attempt):
         else:
             reply = live.call("stop", stop_policy=policy, address=addresses[0])
         attempt["reply"] = reply
-        if not stop_confirmed(reply, addresses) or reply.get("stop_policy") != policy:
+        case = live.pt_case
+        group = len(addresses) > 1
+        bound = not group or (current_group(case, reply) and reply.get("operation_id", 0) > case.get("last_id", 0))
+        if not bound or not stop_confirmed(reply, addresses) or reply.get("stop_policy") != policy:
             # The group terminal can prove that some unicasts never went out.
             # Only those drives still need their first independent stop.
-            if len(addresses) > 1:
+            if group and (bound or "members" not in reply):
                 for address in bench_group._unsent_stops(reply):
                     if address not in addresses or not live.console.synchronized:
                         continue
@@ -70,6 +81,12 @@ def request_stop(live, addresses, policy, attempt):
                     except BaseException as error:
                         attempt.setdefault("independent_errors", {})[address] = repr(error)
             raise probe.BenchError("unconfirmed PT stop on %s" % list(addresses))
+        if group:
+            if any(row["operation_id"] <= reply["operation_id"] for row in reply["members"]):
+                raise probe.BenchError("stale PT group stop member")
+            case["last_id"] = max(row["operation_id"] for row in reply["members"])
+        else:
+            settings.receipt(live, addresses[0], reply, selected=False)
         attempt["confirmed"] = True
         live.stop_unconfirmed = prior_unconfirmed
         return reply
@@ -100,7 +117,7 @@ def prepared_stop(live, members, group=False):
     return replies
 
 
-def verify_stopped(live, members):
+def verify_stopped(live, members, *, idle_inputs=False):
     """Two immediate consecutive stopped reads at identical raw position per drive."""
     observations = {}
     for address in members:
@@ -111,9 +128,14 @@ def verify_stopped(live, members):
         def capture(row):
             rows.append(row)
             sample = stops.sample(row)
-            evidence["samples"].append(sample or row)
-            if row.get("address") != address:
-                raise probe.BenchError("wrong drive in PT standstill read")
+            evidence["samples"].append(dict(sample or {}, operation_id=row.get("operation_id"),
+                                            binding=row.get("generation"), serial=(row.get("host_serial") or {}).get("generation")))
+            settings.receipt(live, address, row, selected=False)
+            if idle_inputs:
+                blocks = records._blocks(row)
+                if (blocks[0].get("enabled") is not True or blocks[0].get("released") is not False
+                        or blocks[1].get("raw_inputs") != 0):
+                    raise probe.BenchError("drive %d not ready before PT motion or setup" % address)
             if sample:
                 live.samples.append(sample)
 

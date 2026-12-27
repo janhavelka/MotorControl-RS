@@ -22,7 +22,7 @@ class Fixture(pt.Live):
         self.frames, self.calls, self.trace = [], [], []
         self.active_trial = {}
         self.clock = Clock()
-        actions = ActionSerial()
+        actions = ActionSerial(lambda row: row.update(host_serial=dict(known=True, generation=1, baud=115200, format="8N1")))
 
         def simulate(i, command, args):
             if command == "stop":
@@ -37,6 +37,7 @@ class Fixture(pt.Live):
         console = pt.probe.Console(self.serial, clock=self.clock, sleeper=self.clock.sleep)
         console.identify()
         super().__init__(console, None, {}, SimpleNamespace(address=1), 1)
+        self.pt_case = dict(binding=9, serial=1, selected=1, declaration=1)
         self.reads = []
         send = console.command
 
@@ -44,7 +45,9 @@ class Fixture(pt.Live):
             if name == "read-state":
                 address = kwargs["address"]
                 self.reads.append(address)
-                return stopped(address, position=1 if fault == "drift" and len(self.reads) == 2 else 0)
+                return dict(stopped(address, position=1 if fault == "drift" and len(self.reads) == 2 else 0),
+                            operation_id=(200 if self.calls else 50)+len(self.reads), generation=9,
+                            target=address, host_serial=dict(generation=1))
             return send(name, **kwargs)
 
         console.command = commands
@@ -53,15 +56,23 @@ class Fixture(pt.Live):
         if guard:
             self.tables[1][1][3:] = [65535, 65336]  # -200
         result = dict(known=True, position_change=1000 if guard else 40, running_observed=True,
-                      last_request_us=20000, last_reply_us=20100, outcome="stopped",
+                      last_request_us=20000, last_reply_us=20100, completed_us=1500, outcome="stopped",
                       state="succeeded", execution="observed", start="observed",
                       position_known=True, completion="finite_stopped", missing=[], further="none_seen")
-        self.session = dict(operation_id=1, phase="done", members=[
+        self.session = dict(operation_id=6, phase="done", members=[
             dict(address=1, expected_displacement=-200 if guard else 100, result=result)],
-            isolation=dict(admitted=True), source=dict(on_us=10000))
+            isolation=dict(admitted=True), source=dict(on_us=500))
+        target = -200 if guard else 100
+        self.arm = dict(address=1, record=1, function=12, position_mode=0, record_operation_id=5,
+                        record_words=self.tables[1][1], record_target=target, expected_displacement=target,
+                        baseline_position=0, expected_endpoint=target, layout="pt2-deadman" if guard else "pin3",
+                        selector_terminals=[1, 2, 0] if guard else [1, 2, 3])
 
     def call(self, name, **kwargs):
         self.trace.append(name)
+        if name == "arm-segment":
+            return dict(ok=True, operation_id=6, session=dict(operation_id=6, phase="armed", kind="segment",
+                        group=False, terminal="x0", mode="relative", members=[self.arm]))
         if name == "stop":
             self.calls.append(kwargs["address"])
             reply = super().call(name, **kwargs)
@@ -76,7 +87,7 @@ class Fixture(pt.Live):
         if name == "bench" and self.calls and self.fault == "view" and not kwargs.get("host_args"):
             self.fault = None
             raise pt.probe.BenchError("post-stop view")
-        return dict(ok=True, session=self.session, now_us=30000,
+        return dict(ok=True, session=self.session, now_us=900,
                     outputs=[dict(name=n, active=False) for n in pt.probe.BENCH_OUTPUTS])
 
     def read_state(self, address):
@@ -84,13 +95,27 @@ class Fixture(pt.Live):
 
 
 class PtStopsTest(unittest.TestCase):
+    def test_wrong_arm_is_released_without_a_trigger(self):
+        for change in (dict(address=2), dict(record=2), dict(record_operation_id=3),
+                       dict(record_words=[60, 100, 100, 0, 500]), dict(baseline_position=3),
+                       dict(expected_endpoint=500), dict(expected_displacement=500)):
+            with self.subTest(change=change):
+                live = Fixture(None, False)
+                live.arm.update(change)
+                with patch.object(pt, "headroom"), patch.object(pt, "select_record", return_value={}), \
+                        patch.object(pt, "arm_reads", return_value=(live.tables[1][1], 0, 5)), \
+                        self.assertRaises(pt.probe.BenchError):
+                    pt.pt_trial(live, 1, 0, [1])
+                self.assertNotIn("arm-trigger", live.trace)
+                self.assertIn("release", live.trace)
+
     def trial(self, fault, guard, error=pt.probe.BenchError):
         live = Fixture(fault, guard)
         options = (dict(layout="pt2-deadman", guard=(-200, 60), bounds=pt.signed_bounds(-200))
                    if guard else dict(hook=pt.stop_hook("fast", 0, [1], False)))
         with patch.object(pt, "headroom"), patch.object(pt, "select_record", return_value={}), \
                 patch.object(pt.velocity, "deadman_renew"), \
-                patch.object(pt, "arm_reads", return_value=(live.tables[1][1], 0)), \
+                patch.object(pt, "arm_reads", return_value=(live.tables[1][1], 0, 5)), \
                 self.assertRaises(error):
             pt.pt_trial(live, 1, 0, [1], **options)
         return live
@@ -134,8 +159,9 @@ class PtStopsTest(unittest.TestCase):
     def test_timed_stop_terminal_reaches_grader_once(self):
         for policy in ("normal", "fast"):
             live = Fixture(None, False)
+            live.arm.update(baseline_position=-40, expected_endpoint=60)
             with patch.object(pt, "headroom"), patch.object(pt, "select_record", return_value={}), \
-                    patch.object(pt, "arm_reads", return_value=(live.tables[1][1], -40)):
+                    patch.object(pt, "arm_reads", return_value=(live.tables[1][1], -40, 5)):
                 trial = pt.pt_trial(live, 1, 0, [1], hook=pt.stop_hook(policy, 0, [1], False))
             self.assertEqual(pt.stop_verdict(trial, [1]), ("PASS", None))
             self.assertEqual(trial["after"][1], 0)
@@ -168,7 +194,7 @@ class PtStopsTest(unittest.TestCase):
     def test_group_attempt_covers_every_member_once(self):
         live = Fixture(None, False)
         members = [1, 2, 4]
-        with patch.object(live, "call", return_value=GROUP_STOP_TERMINAL) as send:
+        with patch.object(live, "call", return_value=dict(GROUP_STOP_TERMINAL, binding_generation=9)) as send:
             pt.prepared_stop(live, members, True)
             pt.stop_and_verify(live, members)
             send.assert_called_once_with("group-stop", host_args=("fast",), timeout_s=10)
@@ -178,12 +204,22 @@ class PtStopsTest(unittest.TestCase):
         pt.stop_and_verify(live, members)
         self.assertEqual(live.calls, [1])
 
+    def test_group_stop_requires_the_current_declaration(self):
+        for change in (dict(declaration=2), dict(binding_generation=1), dict(host_serial=dict(generation=2))):
+            live = Fixture(None, False)
+            reply = dict(GROUP_STOP_TERMINAL, binding_generation=9)
+            reply.update(change)
+            with patch.object(live, "call", return_value=reply) as send, self.assertRaises(pt.probe.BenchError):
+                pt.prepared_stop(live, pt.DRIVES, True)
+            self.assertEqual(send.call_count, 1)
+            self.assertTrue(live.stop_unconfirmed)
+
     def test_failed_group_stop_only_dispatches_explicitly_unsent_members(self):
         for member in (1, 2, 4):
             with self.subTest(member=member):
                 live = Fixture(None, False)
                 reply = deepcopy(GROUP_STOP_TERMINAL)
-                reply.update(ok=False, state="failed")
+                reply.update(ok=False, state="failed", binding_generation=9)
                 for row in reply["members"]:
                     if row["address"] == member:
                         row.update(execution="not_transmitted", uncertain=False, state="failed")
@@ -207,6 +243,7 @@ class PtStopsTest(unittest.TestCase):
                 with self.subTest(member=member, change=change):
                     live = Fixture(None, False)
                     reply = deepcopy(GROUP_STOP_TERMINAL)
+                    reply.update(binding_generation=9)
                     reply["members"][i].update(change)
                     with patch.object(live, "call", return_value=reply) as send:
                         with self.assertRaises(pt.probe.BenchError):
@@ -231,7 +268,8 @@ class PtStopsTest(unittest.TestCase):
                         live.calls.append(address)
                         if injected and address == member:
                             raise injected()
-                        return dict(ok=address != member, address=address, operation_id=address,
+                        return dict(ok=address != member, address=address, operation_id=address, generation=9,
+                                    host_serial=dict(generation=1), target=address,
                                     state="succeeded", outcome="observed", completion="observed",
                                     execution="acknowledged", stop_policy="fast")
 

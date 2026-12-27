@@ -55,12 +55,15 @@ class ReturnBench(PositionBench):
         if name == "segment":
             row["segment_index"] = int(driver[1])
         if name == "stop":
-            row.update(address=address, state="succeeded", completion="observed", stop_policy=kwargs["stop_policy"])
+            row.update(address=address, target=address, generation=self.binding, host_serial=dict(generation=self.serial),
+                       state="succeeded", completion="observed", stop_policy=kwargs["stop_policy"])
             if self.fail_at == "stop":
                 row["ok"] = False
         if name == "motion-profile":
             row.update(saved=self.saved)
             if host == ("restore",):
+                ack = bytes([self.selected, 0x90, 2] if self.fail_at == "exception" else [self.selected, 16, 0, 0x21, 0, 5])
+                row["write_reply_hex"] = (ack + pt.probe.wire_crc(ack).to_bytes(2, "little")).hex()
                 row.update(restored=True, phase=3, write_tx_complete=True, write_closure_qualified=True,
                            write_tx_accepted=19, write_binding_generation=self.binding,
                            write_serial_generation=self.serial, write_configuration_generation=self.configuration-1)
@@ -230,7 +233,7 @@ class ReturnTest(unittest.TestCase):
 
     def test_no_return_after_bad_reference_binding_qualification_or_active_peer(self):
         for fault in ("missing", "drift", "far", "binding", "serial", "stale", "active", "peer", "lost-speed",
-                      "wrong", "layout", "blocked", "profile"):
+                      "wrong", "layout", "blocked", "profile", "disabled-peer", "active-input"):
             with self.subTest(fault=fault):
                 live = ready(required=fault == "stale")
                 console = live.console
@@ -251,6 +254,10 @@ class ReturnTest(unittest.TestCase):
                     console.outputs["mosfet1"]["active"] = True
                 if fault == "peer":
                     console.state[4]["running"] = True
+                if fault == "disabled-peer":
+                    console.state[4]["enabled"] = False
+                if fault == "active-input":
+                    console.state_faults[1] = dict(raw_inputs=1)
                 if fault == "lost-speed":
                     console.required = True
                 if fault == "wrong":
@@ -270,7 +277,7 @@ class ReturnTest(unittest.TestCase):
     def test_incomplete_move_or_inverse_never_replays_or_selects(self):
         for address in pt.DRIVES:
             for fault in ("admission", "refusal", "terminal", "uncertain", "release", "stop", "replaced",
-                          "start-word", "inverse", "ack", "final"):
+                          "start-word", "inverse", "ack", "exception", "final"):
                 with self.subTest(address=address, fault=fault):
                     live = ready(address)
                     live.console.fail_at = fault
@@ -287,7 +294,7 @@ class ReturnTest(unittest.TestCase):
                     with self.assertRaises(pt.probe.BenchError):
                         pt.return_to(live, address, 2000, expected_position=1000)
                     self.assertEqual(count(live, "move-absolute"), 1)
-                    self.assertEqual(count(live, "motion-profile", "restore"), int(fault in ("inverse", "ack", "final")))
+                    self.assertEqual(count(live, "motion-profile", "restore"), int(fault in ("inverse", "ack", "exception", "final")))
                     self.assertEqual(count(live, "useaddr"), 0)
                     self.assertEqual(count(live, "stop"), int(fault in ("admission", "refusal", "terminal", "uncertain",
                                                                          "release", "stop")))
