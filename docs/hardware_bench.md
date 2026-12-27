@@ -55,6 +55,14 @@ requested operation. Follow the [session checklist](#starting-and-ending-a-test-
 
 ## Latest recorded image and settings
 
+On 27 December 2026 [stage 09 S0](reports/2026-12-27_ess_09.md#g1-s0)
+read all 573 baseline fields on the retained Arduino 1.2.0 image
+(`8320447`). All matched. All three drives ended enabled, stopped
+and alarm-free at 115200 8N1. Positions remained 176468, 260231 and
+−558. Outputs stayed off, selection returned to 4 and COM13 closed.
+No motor write, SAVE, reset, flash or drive cycle. The per-address
+L1 gate remains active.
+
 On 27 December 2026 the [recovery check](reports/2026-12-27_offline_followup.md#bench-recovery)
 verified the original binding and restored drive 4 home RAM from 3807.
 S4 mode 0 passed on Arduino 1.2.0 (`8320447`). L1 refused before

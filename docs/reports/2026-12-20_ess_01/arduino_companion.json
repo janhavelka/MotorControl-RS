@@ -9825,5 +9825,19 @@
   "level": "local",
   "firmware": "0x0029",
   "record": "docs/reports/2026-12-27_ess_14_records.json#s14-guard-4"
+ },
+ "ess09-s0-drive1": {
+  "keys": [
+   "save_parameters:persistence begin save#S0"
+  ],
+  "date": "2026-12-27",
+  "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+  "verdict": "PASS",
+  "case": "comm-persistence S0",
+  "step": "Read identity, configuration, state and every baseline field. Record the RAM table hash and backup token. Zero drive writes",
+  "drive": 1,
+  "level": "read back",
+  "firmware": "0x0029",
+  "record": "docs/reports/2026-12-27_ess_09_records.json#ess09-s0-drive1"
  }
 }

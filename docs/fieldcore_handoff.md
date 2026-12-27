@@ -121,6 +121,13 @@ nothing there needs it today. Rechecked on 10 December at `origin/rodtester`
 `include`, `config` or `scripts`. Implement it in RodTester when it adds one of
 those routes.
 
+[Stage 09](reports/2026-12-27_ess_09.md) rechecked the local checkout at
+`4a27885eed18bc3b25ed947f806608099aa8f0fe`. The RodTester device module
+and bus owner still have no motor persistence or commissioning write.
+Future integration needs to retain the selected physical drive, active
+tuple, checked before and requested routes, write evidence, deadline and
+confirmation budget through host reconfiguration or recovery.
+
 This is drive-specific behavior of the ESS-RS profile (ESS23-RS20, firmware
 `0x0029`), not a bus or common-API rule. The save (`FC06 0x002D = 0x0042`)
 reply is the echo only, sent before the drive's internal write ends. The
@@ -133,8 +140,12 @@ What RodTester must do:
 - After a save that may have executed (echo confirmed, or a timeout after
   TX), send nothing to that drive for `ESS_RS::SAVE_QUIET_US` (2 s) after the
   write's outcome. `ESS_RS::persistenceQuietUntilUs(context)` returns that
-  time when the core persistence sequencer is used; a custom save route uses
-  `deliveredUs + SAVE_QUIET_US`. Schedule the first read for that time.
+  time when the core persistence sequencer is used. Calculate
+  `writeEvidence.deliveredUs + SAVE_QUIET_US` if the consumer manages
+  the save directly. Gate every route to that drive, including both
+  commissioning parent confirmations. Early refusals preserve the
+  confirmation budget. Keep the same hold and UNKNOWN execution when
+  the host recovers from a lost reply.
 - Do not cover the silence with retries or a longer timeout. FieldCore's
   sensor backoff (75/150/300 ms) ends inside it, and a late reply can match a
   retried request.
@@ -144,12 +155,18 @@ What RodTester must do:
   simplest safe rule is to hold the whole RS485 bus for the 2 s; a save is a
   rare commissioning step. Relax this only after a bench test with sensor
   traffic during the silence.
-- Stops are never delayed by this rule, but a stop sent in the silence may be
-  dropped. The drive must be stopped before a save anyway (function manual
-  p26).
+- Require standstill before a SAVE (function manual p. 26). Keep the
+  independent stop route available. The drive may drop an in-band stop
+  during the silence.
 
 The rule needs MotorControl-RS at or after `ba36fa3` for the constant and
-helper; the RodTester pin (`4125a09`) predates it.
+helper. The RodTester pin cited in the December review (`4125a09`) predates it.
+The standalone restart witness also needs an independent stored-value
+baseline and drive-cycle observation on one continuous controller clock.
+The consumer owns those observations, storage and route back. Retain the
+lease on unresolved endpoint or write outcomes. A controller reset or
+UART repair earns zero field survival credit. Factory restore needs a
+complete independent backup and a verified recommissioning path.
 
 ## Verification and continued integration
 

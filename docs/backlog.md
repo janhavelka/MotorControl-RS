@@ -22,10 +22,10 @@ on start-word drift or expiry. Group installations bind to one
 declaration. Stages 11 and 12 need a compatible firmware image,
 [measured minima](bench_scenarios.md#group-position-evidence) for
 affected members, verified inverses and separate stop evidence.
-[Nested SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period)
-can admit early parent reads. [D2/D3](reports/2026-12-27_ess_prompt_review.md#discovery-identity)
-can credit contradictory identities. Stages 18 and 10 own these
-corrections respectively. The reproductions used simulated inputs.
+Stage 18 fixed [early parent reads after SAVE](reports/2026-12-27_ess_prompt_review.md#nested-save-quiet-period).
+[Stage 09](reports/2026-12-27_ess_09.md#verification) checks both routes after
+acknowledgement and loss. Stage 10 owns
+[D2/D3 contradictory discovery identities](reports/2026-12-27_ess_prompt_review.md#discovery-identity).
 
 | Where to start | What remains |
 | --- | --- |
@@ -449,8 +449,9 @@ traffic, exhaustion, duplicate physical responders and D2/D3 against
   that an endpoint change during a failed capture blocks further credit
   and finish. Keep the lease and reconcile the endpoint independently.
   Require a known stored JOG baseline and a continuous controller clock.
-  Stage 09 owns the non-motion controls. A real drive restart remains G3
-  and deferred. The [example](ess_persistence.md#standalone-save-witness)
+  [Stage 09](reports/2026-12-27_ess_09.md#gates-and-disposition) records the
+  non-motion controls. A real drive restart remains G3 and deferred.
+  The [example](ess_persistence.md#standalone-save-witness)
   refuses factory restore pending complete backup and verified recommissioning.
   F1/F2 remain blocked. Hand off unresolved routes when confirmation
   slots run out.

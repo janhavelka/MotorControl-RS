@@ -8369,16 +8369,16 @@
    "exclusion": "Need independently qualified 0020 raw to minimum rpm relation and activation point for this drive and configuration"
   },
   "communication_setting:CUSTOM_NODE#D1": {
-   "exclusion": "Require physical restart, independent saved comparison and restoration for D1"
+   "exclusion": "Historical node 20 activation passed on image T. Require owner switch and power access, current wiring view and checked saved rollback"
   },
   "communication_setting:CUSTOM_NODE#D2": {
-   "exclusion": "Require physical restart, independent saved comparison and restoration for D2"
+   "exclusion": "Historical DIP 2 and saved node 0 restored on image T. Require owner switch and power access and a pinned original node on this image"
   },
   "communication_setting:CUSTOM_NODE#C2": {
-   "exclusion": "Require physical restart, independent saved comparison and restoration for C2"
+   "exclusion": "Historical C2 covers baud and format, with checked return after a shared cycle. No custom-node change in C2"
   },
   "communication_setting:CUSTOM_NODE#P0": {
-   "exclusion": "Require physical restart, independent saved comparison and restoration for P0"
+   "exclusion": "Historical plug pull witnessed drive 2 restart and return to S1. No custom-node change. Plug pulls are deferred"
   },
   "communication_setting:CUSTOM_NODE#factory-restart": {
    "exclusion": "Require physical restart, independent saved comparison and restoration for factory-restart"
@@ -8699,7 +8699,7 @@
    "exclusion": "Require verified backup, unchanged JOG triplet, correlated restart, fresh matching fields and verified rollback for S2"
   },
   "save_parameters:AUXILIARY_COMMAND#P2": {
-   "exclusion": "Require the P2 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
+   "exclusion": "Historical unsaved writes reverted to S1. Require independent stored original, witnessed drive cycle and fresh comparison on this image"
   },
   "save_parameters:AUXILIARY_COMMAND#P3": {
    "exclusion": "Require the P3 saved image, independent drive restart and fresh verification. Retain endpoint changes across failed reads. Check rollback against S1 and keep the fifteen-word mask partial"
@@ -8717,13 +8717,13 @@
    "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for 0050-absolute"
   },
   "save_parameters:AUXILIARY_COMMAND#address-wiring": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for address-wiring"
+   "exclusion": "Image T failed the D1 wiring view. Native rebind passed. Require owner DIP and power access and checked saved rollback to repeat D1 on a corrected image"
   },
   "restore_factory:AUXILIARY_COMMAND#F1": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for F1"
+   "exclusion": "Need complete retained backup including a checked start-record 1 return, known post-restore endpoint, tested restricted route and owner power access"
   },
   "restore_factory:AUXILIARY_COMMAND#F2": {
-   "exclusion": "Need verified backup, restart, observed route and independent rollback comparison for F2"
+   "exclusion": "Need F1 defaults and endpoint evidence, a restricted single-lease inverse, one quiet SAVE, independent drive restart and full S1 comparison"
   },
   "bounded_discovery:discover#transport-silent": {
    "case": "runner_test.cpp"

@@ -18,13 +18,22 @@ stopped-state save-all command, implemented separately by the
 | Baud | `0x0014`: 0=115200, 1=38400, 2=19200, 3=9600 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029`: a save is also needed. An unsaved 38400 was lost at the power cycle (wired bench 17 C1, 5 December 2026); saved values took effect at the next power cycle. |
 | Format | `0x0015`: 0=8N1, 1=8N2, 2=8E1, 3=8O1 | Power-on again is explicitly required. Measured on `0x4EEA`/`0x0029` (C2, 9-10 December 2026): saved 8E1, 8O1, 8N2 and 8N1 took effect at the next power cycle and not before. Whether a save is required is unresolved: the unsaved case was not tried. |
 
-All address switches ON mean factory restore, not address 15. Raw DIP/default
-readback does not establish the exact physical switch/model applicability:
-p68's bit map with hardware p11 predicts DIP word 2 at address 1, while the
-12 November bus check read 1, 2 and 4 equal to the addresses (inferred; the
-switch inspection waits for the owner). Optional unwired external inputs do not
-block these operations by themselves. No input assignment, persistence command
-or restart is implicit.
+Hardware p. 11 assigns SW1 to 120 Ω termination and SW2–SW5 to address
+weights 1, 2, 4 and 8. All address switches ON request factory restore.
+The [owner's photos](reports/2026-12-09_owner_session_3.md#dip-switches)
+show SW1 OFF and SW2, SW3 or SW4 ON on drives 1, 2 and 4 respectively.
+The function manual's p. 68 labels raw `0x0003` bits 0–6 as SW1–SW7.
+That map predicts 2, 4 and 8 for these switches, while the drives returned
+1, 2 and 4. D1 read 0 with all address switches OFF. Keep the bit mapping
+unresolved and use checked `0x0002` and actual responding traffic for
+the active node. Unused external inputs may remain unwired. A
+communication write changes only its requested word.
+
+The [route and activation matrix](reports/2026-12-27_ess_09.md#route-and-activation)
+separates the before and echo routes, RAM, saved values, observed
+restarts and rollback. D1 proved address activation on image T.
+Its subsequent wiring snapshot failed. The later declaration fix
+has native coverage and still needs an address-change trial on hardware.
 
 **DIP fact (wired bench 17).** `addressDipOffQualified` states that the
 operator will set SW2–SW5 OFF before the activation restart. `0x0013` is
@@ -195,6 +204,11 @@ after save or recovery. Both confirmation routes refuse until
 An early refusal leaves the confirmation count unchanged. A scheduled
 VERIFY also holds the parent until its capture settles. The JOG witness
 requires a separate standalone SAVE at an unchanged responding endpoint.
+After loss, explicit host recovery can restore the UART. It preserves
+SAVE uncertainty and the original quiet deadline. With one confirmation
+left, use it only at a known candidate after the hold. If neither
+explicit confirmation proves a serving endpoint, retain the lease and
+evidence for operator reconciliation.
 Native tests cover both original/requested responding
 addresses and host setup failure/restoration. Physical saved-address
 activation passed in D1 with the owner's power cycle (10 December 2026).

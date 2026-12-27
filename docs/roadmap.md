@@ -6,8 +6,9 @@ The [findings and qualification backlog](backlog.md) records the current
 bench state, software defects and evidence needed to close each issue.
 The [ESS driver plan](prompts/ess_driver/README.md#status) assigns the work.
 Use the [AgentCore handoff](prompts/ess_driver/README.md#agentcore-handoff).
-Run 09 and 10 first under G1. Both can proceed independently of drive 4
-L1. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
+Stages 09 and 10 are independent of drive 4 L1. The
+[stage 09 record](reports/2026-12-27_ess_09.md) carries forward the route,
+SAVE and restart limits. The [preparation review](reports/2026-12-27_ess_prompt_review.md)
 maps open software work to later hardware checks. The
 [individual findings](reports/2026-12-27_ess_prompt_review.md#individual-findings)
 identify the existing controls to preserve.
@@ -26,8 +27,8 @@ and both non-home K2 runs on each eligible image. Stage 06 retains physical
 endpoint and selection checks. [Stage 18](reports/2026-12-27_ess_18.md)
 tested both parent confirmations and the optional JOG witness offline.
 Carry the [17 and 18 audit](reports/2026-12-27_ess_17_18_audit.md)
-checks for per-case restoration into 12 and for endpoint changes during
-failed captures into 09. Actual restart work stays deferred. Keep the
+checks for per-case restoration into 12. Stage 09 rechecks endpoint
+changes during failed captures. Actual restart work stays deferred. Keep the
 discovery identity checks in 10 and L9 plan-only under 05.
 
 Use the [stage 01 inventory](reports/2026-12-20_ess_01.md) for each image.

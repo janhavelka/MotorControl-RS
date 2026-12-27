@@ -232,8 +232,9 @@ execution the first eligible time is
 and the marker refuse early requests. An early parent refusal retains
 the remaining confirmation and the lease. A lost reply or host recovery
 does not shorten the hold. A pending VERIFY keeps the parent busy.
-Check the actual candidate under 09. Other applications enforce their
-own quiet period. See the
+The [stage 09 verification](reports/2026-12-27_ess_09.md#verification)
+separates the parent FC03 boundary from ordinary VERIFY scheduling.
+Other applications enforce their own quiet period. See the
 [FieldCore handoff](fieldcore_handoff.md#pending-consumer-change-quiet-time-after-a-save).
 
 There are two nonvolatile invocation attempts per firmware boot, one retained
@@ -298,3 +299,13 @@ Factory restore remains NOT RUN (F1, F2) and factory defaults are not
 measured. All these restart results remain host-only. Their original
 verified mask stays zero. The timed-out 4 December marker restore was
 refused. The stored word reappeared after the later power cycle.
+
+The [durability matrix](reports/2026-12-27_ess_09.md#durability-and-factory-cases)
+records which RAM and saved words were compared after restart and the
+rollback for each trial. An S0 capture provides a live field table and
+names missing routes. A complete factory backup needs all restored
+fields, a known post-restore endpoint, and a tested restricted
+recommissioning sequence through a subsequent observed drive restart.
+Until these are proven, keep both F1 and F2 refused before TX. Soft-limit
+enable `0x0018`, absolute PT with `0x0050` after restart, and held-input
+power-up behavior remain open.

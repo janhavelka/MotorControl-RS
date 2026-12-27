@@ -1,0 +1,19 @@
+{
+ "ess09-s0-drive1": {
+  "source": "build/bench/2026-12-27_wb17_ess09_s0/s0_drive1.json",
+  "observed": "Selected drive 1 identity 5191, configuration 5192 and state 5193. 191/191 live fields equal to the baseline. Table SHA-256 81919789748d07bb154580bfbedb79bc10a3cd65097ae9ffba49cbdaf0599a4d, backup token 81919789. Stored words unobserved, one unresolved restoration field, and 18 ledger words outside the S0 reads. Zero drive writes. All three drives ended enabled, stationary and alarm-free. COM13 closed.",
+  "result": {
+   "keys": [
+    "save_parameters:persistence begin save#S0"
+   ],
+   "date": "2026-12-27",
+   "image": "af272f9fadef75a760714bdfea83d116855ea503ab8202ffdca8ea6f92f8482d",
+   "verdict": "PASS",
+   "case": "comm-persistence S0",
+   "step": "Read identity, configuration, state and every baseline field. Record the RAM table hash and backup token. Zero drive writes",
+   "drive": 1,
+   "level": "read back",
+   "firmware": "0x0029"
+  }
+ }
+}
