@@ -12,6 +12,7 @@
 #include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -715,7 +716,11 @@ void refusedRestoreKeepsPreviousResult() {
 }
 #include "persistence_witness.h"
 }
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--emit-witness")) {
+        retainedWitnessReports(true);
+        return 0;
+    }
     using C = Probe::CommunicationCommandKind;
     for (bool lost : {false, true}) {
         for (auto route : {C::CONFIRM_BEFORE, C::CONFIRM_REQUESTED}) {

@@ -4310,7 +4310,9 @@ Probe::Action startRecovery(App& a, uint32_t commandId, bool automatic, uint32_t
         a.discovery.boundaryRecoveryId = id;
     a.commissioningConfirmedGeneration = 0; // Recovery requires a new explicit candidate observation.
     a.persistenceConfirmedGeneration = 0;
-    a.persistenceBaselineKnown = false;
+    // A witness still needs its historical snapshot. The binding change
+    // invalidates its use for SAVE or any further witness request.
+    if (!a.witness.lease) a.persistenceBaselineKnown = false;
     ++a.bindingGeneration;
     // Recovery invalidates every earlier probe, including results delivered
     // later. A reserved recovery ID need not be the newest allocated ID.
@@ -6473,7 +6475,13 @@ void serviceApplication() {
         serviceLc57DueStops(a, sampled);
         serviceTl57DueStops(a, sampled);
         const auto* previous = a.owner.activeExpectation();
+        // Only one commissioning request can own the UART. Pass its evidence
+        // deadline to the final FIFO check, including the unsaved JOG inverse.
+        if (a.persistenceRequest.owner) uart.setWriteDeadline(a.persistenceDispatchDeadline);
+        else if (a.witness.writing && a.parameterWrite.phase == 1)
+            uart.setWriteDeadline(std::min(a.parameterWrite.expiresUs, a.parameterWrite.view.deadlineUs));
         a.owner.service(sampled, recoveryReady);
+        uart.setWriteDeadline(0);
         invalidateFactsForWrite(a, previous, sampled);
         serviceLc57(a, sampled);
         serviceTl57(a, sampled);

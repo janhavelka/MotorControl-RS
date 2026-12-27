@@ -373,9 +373,16 @@ Rtu::WriteResult Esp32S3Uart::write(void* ctx, const uint8_t* bytes, std::size_t
     Guard guard;
     if (!self.ready_ || self.failed_ || self.configurationBlocked_ || !self.transmitting_)
         return Rtu::WriteResult(0, true);
-    const uint64_t before = now();
     if (!uart_ll_is_tx_idle(hw) || uart_ll_get_txfifo_len(hw) < length) {
         return Rtu::WriteResult(0, true);
+    }
+    const uint64_t before = now();
+    // The task's earlier RX watermark can predate setup and interrupt delays.
+    // Require a full microsecond tick before expiry at the last FIFO check.
+    if (self.writeDeadlineUs_ && before + 1 >= self.writeDeadlineUs_) {
+        Rtu::WriteResult refused;
+        refused.expired = true;
+        return refused;
     }
     uart_ll_write_txfifo(hw, local, length);
     const uint64_t after = now();

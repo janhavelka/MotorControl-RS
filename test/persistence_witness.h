@@ -369,7 +369,88 @@ void saveExpiresInRunner() {
     assert(command(Kind::FINISH) == Probe::Action::OK);
 }
 
+// The first service clock sample precedes the FIFO fill. The source can
+// expire between that sample and the first accepted write byte.
+void expiresDuringSetup() {
+    for (unsigned route = 0; route < 3; ++route) {
+        uint64_t expires;
+        if (route == 0) {
+            pinBaseline();
+            expires = inspect().baseline->beforeIdentity.provenance.attemptedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US;
+            advanceHardware(expires - 2200);
+            qualify(); app->persistencePrerequisites.maxAgeUs = 0;
+            assert(command(Kind::BEGIN) == Probe::Action::OK);
+        } else {
+            saveWitness();
+            if (route == 2) writeMarker();
+            app->options.observationMaxAgeMs = 100;
+            assert(witnessCommand(route == 2 ? powerFact(false) : markerCommand()) == Probe::Action::OK);
+            checkedCapture();
+            capturedRead(29, {static_cast<uint16_t>(route == 2 ? 7 : 120),100,100});
+            expires = app->parameterWrite.expiresUs;
+            advanceHardware(expires - 2200);
+        }
+        const auto count = hardware.writes;
+        for (unsigned i = 0; i < 2500 && app->runner.phase() != Rtu::Phase::SETUP; ++i) step(1);
+        assert(app->runner.phase() == Rtu::Phase::SETUP && hardware.time < expires - 4);
+        advanceHardware(expires - 4);
+        serviceApplication(); pump();
+        if (hardware.writes != count)
+            std::fprintf(stderr, "route %u enqueued %lld us after expiry\n", route,
+                         static_cast<long long>(hardware.writeStarted) - static_cast<long long>(expires));
+        assert(hardware.writes == count && !inspect().pending && !app->runner.transmitEnabled());
+        if (!route) {
+            assert(!app->persistence.effects && command(Kind::FINISH) == Probe::Action::OK);
+        } else {
+            assert(witness().phase == Phase::FAILED && inspect().owned);
+            assert(command(Kind::FINISH) != Probe::Action::OK);
+        }
+    }
+}
+
+void retainedWitnessReports(bool emit) {
+    auto report = [emit]() {
+        if (!emit) return;
+        Serial.output.clear();
+        for (char c : std::string("@167 persistence inspect\n")) app->console.feed(c);
+        pump();
+        std::printf("%s", Serial.output.c_str());
+    };
+
+    // A failed second capture must not rewrite the first comparison or permit finish.
+    for (bool cycle : {true, false}) {
+        saveWitness(); writeMarker();
+        assert(witnessCommand(powerFact(cycle)) == Probe::Action::OK);
+        if (cycle) capturedRead(29, {120,100,100});
+        else {
+            checkedCapture(); capturedRead(29, {7,100,100});
+            jogFrame(120,true); jogFrame(120,false);
+        }
+        verify();
+        report();
+        assert(command(Kind::VERIFY) == Probe::Action::OK);
+        checkedCapture(0,0,0,0,2);
+        report();
+        assert(inspect().snapshotFailed && inspect().verificationAttempts == 2);
+        assert(app->persistence.verificationCount == 1 && app->persistence.verifiedFields == (cycle ? 0x7FFF : 0));
+        assert(command(Kind::FINISH) != Probe::Action::OK && inspect().owned);
+    }
+
+    // Keep the original read for inspection after recovery, without authorizing SAVE.
+    pinBaseline();
+    const auto source = witness().snapshotId;
+    const auto writes = hardware.writes;
+    recoverHost();
+    report();
+    assert(inspect().snapshotFailed && inspect().baseline && witness().phase == Phase::FAILED);
+    assert(inspect().baseline->beforeConfig.operationId == source && witness().priorId);
+    qualify(); assert(command(Kind::BEGIN) != Probe::Action::OK);
+    assert(command(Kind::FINISH) == Probe::Action::OK && hardware.writes == writes);
+}
+
 void persistenceWitnessTests() {
+    expiresDuringSetup();
+    retainedWitnessReports(false);
     witnessSuccess(true,false);
     witnessSuccess(true,true);
     witnessSuccess(false,false);

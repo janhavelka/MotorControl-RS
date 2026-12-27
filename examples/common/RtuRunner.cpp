@@ -560,6 +560,11 @@ void Runner::poll(uint64_t nowUs) noexcept {
             !elapsed(nowUs, assertedUs_, timing_.setupUs)) return;
         queuedUs_ = nowUs;
         const WriteResult sent = port_.write(port_.context, storage_.tx, txLength_);
+        if (sent.expired && !sent.accepted) {
+            if (!direction(false, nowUs)) return;
+            finish(Reason::REQUEST_DEADLINE, nowUs, false);
+            return;
+        }
         result_.txAccepted = static_cast<uint16_t>(sent.accepted <= txLength_ ? sent.accepted : txLength_);
         if (traffic_) traffic_->transmitted(storage_.tx, result_.txAccepted,
             !sent.error && sent.accepted == txLength_, nowUs);

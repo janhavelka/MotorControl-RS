@@ -231,7 +231,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/${name}_test.py)
             endforeach()
             add_test(NAME discovery_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/discovery_harness_test.py $<TARGET_FILE:discovery_console_test>)
-            add_test(NAME persistence_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/persistence_harness_test.py)
+            add_test(NAME persistence_harness COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/persistence_harness_test.py
+                --fixtures $<TARGET_FILE:persistence_app_test> $<TARGET_FILE:idf_persistence_app_test>)
             add_test(NAME version_generated COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_version.py check)
             add_test(NAME registers_generated COMMAND ${Python3_EXECUTABLE}

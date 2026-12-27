@@ -39,6 +39,7 @@ struct RxByte {
 struct WriteResult {
     std::size_t accepted;
     bool error;
+    bool expired = false; ///< Adapter refused before enqueue at its local deadline.
     WriteResult(std::size_t count = 0, bool failed = false) : accepted(count), error(failed) {}
 };
 

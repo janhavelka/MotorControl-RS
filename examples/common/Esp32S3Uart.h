@@ -54,6 +54,8 @@ public:
     bool stopCapture() noexcept; ///< Idle-only, retryable cleanup; no motor configuration change.
     Rtu::Port port() noexcept;
     uint64_t sample() noexcept;
+    /** Owner only. Bound FIFO enqueue in this service pass. Zero clears the bound. */
+    void setWriteDeadline(uint64_t deadlineUs) noexcept { writeDeadlineUs_ = deadlineUs; }
     bool clear() noexcept; ///< Explicit idle-only host RX/error reset; never transmits.
     struct CaptureStats {
         uint64_t samples = 0, timerCallbacks = 0, busyUs = 0, txEndUs = 0;
@@ -95,7 +97,7 @@ private:
     unsigned head_ = 0, count_ = 0;
     uint64_t sampled_ = 0, emptySince_ = 0, idleThrough_ = 0;
     uint64_t txBusyAt_ = 0, txEnd_ = 0;
-    uint64_t directionAt_ = 0;
+    uint64_t directionAt_ = 0, writeDeadlineUs_ = 0;
     uint64_t releasedAt_ = 0, samples_ = 0, timerCallbacks_ = 0, busyUs_ = 0;
     uint32_t releaseWidth_ = 0, holdUs_ = 0, highWater_ = 0;
     uint32_t periodUs_ = 20, actualBaud_ = 0;

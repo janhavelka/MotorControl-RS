@@ -123,6 +123,8 @@ void cancelInvalidPersistence(App& a, uint64_t now) {
 void serviceNode(App& a, uint64_t now);
 void servicePersistence(App& a, uint64_t now) {
     serviceNode(a, now);
+    if (a.witness.view.phase == WitnessPhase::READY && !witnessCurrent(a, now))
+        witnessFailed(a, "stale_binding");
     if (a.witness.writing && !a.parameterWrite.view.pending) witnessWriteComplete(a, now);
     if (a.persistenceRequest.owner) {
         if (!a.persistenceInvalidated && a.owner.txAccepted(a.persistenceRequest)) {

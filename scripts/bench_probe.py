@@ -1579,6 +1579,7 @@ class Console:
         self.communication = None
         self.persistence = None
         self.persistence_witness = None
+        self.persistence_baseline = None
         self.persistence_boot = None
         self.persistence_marker = None
         self.persistence_finished = False
@@ -2442,7 +2443,7 @@ class Console:
         if old or (item["ok"] and expected["action"] in (1,2)):
             require(isinstance(c,dict), "retained context disappeared")
         if c is not None:
-            require(isinstance(c,dict) and self._operation_id(c.get("operation_id")), "invalid context ID")
+            require(item["invocations"] and isinstance(c,dict) and self._operation_id(c.get("operation_id")), "invalid context ID")
             new = old is None or c["operation_id"] != old["operation_id"]
             require(new and old is None or not new or expected["action"] == 1, "session replaced without begin")
             require(c.get("kind") in ("save","factory-restore") and c.get("register") == 45 and
@@ -2546,6 +2547,9 @@ class Console:
                 if old["state"] != 1:
                     require(all(c[k] == old[k] for k in ("state","outcome","execution","write_evidence","uncertain")), "write result changed")
                 require(c["verification_count"] >= old["verification_count"], "verification disappeared")
+                if c["verification_count"] == old["verification_count"]:
+                    require(c["verification"] == old["verification"] and c["restart_observed"] == old["restart_observed"],
+                            "comparison changed without a new verification")
         self._check_persistence_witness(expected, item, require)
         if item["ok"] and expected["action"] == 3:
             require(not item["pending"] and item["owned"] == item["parent_session"] and item["finished"] and host["active_known"] and not host["blocked"], "finish did not settle host/ownership")
@@ -2558,6 +2562,7 @@ class Console:
             require(host["active"] == dict(baud=endpoint["baud"],format=fmt), "host differs from before tuple")
         self.persistence = json.loads(json.dumps(c))
         self.persistence_witness = json.loads(json.dumps(item.get("witness")))
+        self.persistence_baseline = json.loads(json.dumps(baseline))
         if item["ok"] and expected["action"] in (1, 4):
             self.persistence_marker = None
         elif item["ok"] and expected["action"] == PERSISTENCE_WITNESS["marker"]:
@@ -2574,7 +2579,7 @@ class Console:
         require(write["kind"] == kind and write["address"] == witness["address"] and
                 write["target_generation"] == witness["binding"] and
                 write["serial_generation"] == witness["serial_generation"] and
-                write["configuration_generation"] >= witness["configuration_generation"] and
+                write["configuration_generation"] == witness["configuration_generation"] + (2 if kind == "velocity_restore" else 1) and
                 write["snapshot_id"] < write["operation_id"] <= 0xFFFFFFFF and
                 earliest <= write["started_us"] < write["deadline_us"], "wrong JOG source, target or interval")
         if not write["session_ok"]:
@@ -2600,7 +2605,10 @@ class Console:
         admitted = item["ok"] and expected["action"] in PERSISTENCE_WITNESS.values()
         if w is None:
             require(not admitted and not (c and c["restart_observed"]), "missing JOG witness")
-            require(not old or not old["save_id"] or self.persistence_finished, "open witness disappeared")
+            if old:
+                closing = item["ok"] and expected["action"] == 3 and not old["save_id"]
+                replacing = item["ok"] and expected["action"] == 4 and self.persistence_finished
+                require(closing or replacing, "open witness disappeared")
             return
         require(isinstance(w, dict) and w.get("phase") in ("baseline", "ready", "saved", "marking", "marked",
                 "restarting", "restarted", "restoring", "restored", "failed"), "invalid witness phase")
@@ -2650,15 +2658,16 @@ class Console:
         if phase == "ready" or w["save_id"]:
             require(w["prior_id"] > w["snapshot_id"] and w["prior"] == stored and w["prior_us"] >= w["baseline_us"],
                     "RAM differs from the stated stored baseline")
-        if not w["save_id"]:
-            require(phase in ("baseline", "ready", "failed") and marker is None and restore is None and
-                    not (c and c["restart_observed"]), "unbound marker or restart")
-            return
-        require(c["kind"] == "save" and c["operation_id"] == w["save_id"] > w["prior_id"] and
-                w["prior_us"] <= c["started_us"] < w["baseline_us"] + 60_000_000, "wrong or stale SAVE invocation")
-        if old and old["snapshot_id"] == w["snapshot_id"]:
-            for key in ("baseline_source", "baseline_us", "stored", "prior_id", "prior_us", "prior", "serial_generation"):
+        if old:
+            require(old["snapshot_id"] == w["snapshot_id"] and
+                    (old["save_id"] or before == self.persistence_baseline), "changed witness snapshot")
+            require(old["phase"] != "failed" or w == old, "failed witness changed")
+            require(not old["save_id"] or old["save_id"] == w["save_id"], "lost witness invocation")
+            for key in ("baseline_source", "baseline_us", "stored", "serial_generation"):
                 require(w[key] == old[key], "changed witness " + key)
+            if old["prior_id"]:
+                for key in ("prior_id", "prior_us", "prior"):
+                    require(w[key] == old[key], "changed JOG prior " + key)
             if old["marker"] and old["marker"]["session_ok"]:
                 require(marker == old["marker"], "confirmed marker changed")
             if old["observation_source"]:
@@ -2667,8 +2676,23 @@ class Console:
             if old["after_id"]:
                 for key in ("after_id", "after_us", "after", "restore"):
                     require(w[key] == old[key], "changed JOG result " + key)
+        if not w["save_id"]:
+            require(phase in ("baseline", "ready", "failed") and marker is None and restore is None and
+                    not (c and c["restart_observed"]), "unbound marker or restart")
+            return
+        require(c["kind"] == "save" and c["operation_id"] == w["save_id"] > w["prior_id"] and
+                w["prior_us"] <= c["started_us"] < before["provenance"][5][3] + 60_000_000,
+                "wrong or stale SAVE invocation")
+        if item["finished"]:
+            require(not item["snapshot_failed"] and phase in ("saved", "restored", "restarted"),
+                    "finished an unsettled witness")
+        # A later endpoint failure leaves the completed JOG check and any earlier
+        # comparison intact. Check that evidence without clearing the failure.
+        if phase == "failed" and w["error"] == "endpoint_changed" and w["after_id"]:
+            require(item["snapshot_failed"] and item["owned"], "lost failed capture")
+            phase = "restarted" if w["power_cycle"] else "restored"
         if marker is not None:
-            require(isinstance(marker, dict) and c["effects"] and c["state"] != 1 and phase != "saved",
+            require(isinstance(marker, dict) and c["effects"] and c["execution"] in (1, 3) and phase != "saved",
                     "invalid marker or SAVE")
             self._check_witness_write(marker, w, "velocity_jog_set", c["write_evidence"]["delivered_us"] + SAVE_QUIET_US, require)
             speed = marker["words"][0]
@@ -2695,16 +2719,15 @@ class Console:
         if c["restart_observed"]:
             require(phase == "restarted" and w["observation_source"] == c["restart_source"] and
                     w["observed_us"] == c["restart_us"], "restart differs from the witnessed drive cycle")
-        if marker and c["verification_known"] and not c["restart_observed"] and phase != "restored":
-            require(max(p[6] for p in c["verification"]["provenance"]) <= marker["started_us"],
-                    "unwitnessed live verification after the marker")
-        if c["restart_observed"] or (item["finished"] and marker):
-            after = c["verification"]
+        after = c["verification"]
+        post_marker = marker and after and max(p[6] for p in after["provenance"]) > marker["started_us"]
+        if c["restart_observed"] or post_marker or (item["finished"] and marker):
             require(phase in ("restarted", "restored") and after and c["restart_observed"] == w["power_cycle"] and
                     min(p[3] for p in after["provenance"]) >= w["after_us"] and min(after["operation_ids"]) > w["after_id"] and
                     after["identity_words"] == before["identity_words"] and after["config_words"][2:5] == words[2:5] and
                     not after["motion_words"][1] & ~0x13 and bytes.fromhex(after["provenance"][6][2])[15:17] == bytes(2) and
-                    after["configuration_generation"] > marker["configuration_generation"],
+                    len(set(after["operation_ids"])) == 1 and
+                    after["configuration_generation"] == w["configuration_generation"] + 3,
                     "missing fresh verification on the original endpoint")
 
     @staticmethod

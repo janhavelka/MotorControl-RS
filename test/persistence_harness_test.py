@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 import unittest
@@ -11,6 +12,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bench_persistence as campaign  # noqa: E402
 spec=importlib.util.spec_from_file_location("bench_persistence",ROOT/"scripts/bench_probe.py")
 bench=importlib.util.module_from_spec(spec);spec.loader.exec_module(bench)
+FIXTURES = []
+if __name__ == "__main__" and sys.argv[1:2] == ["--fixtures"]:
+    FIXTURES = sys.argv[2:]
+    del sys.argv[1:]
+
 WINDOWS=((16,2),(19,3),(23,3),(64,5),(256,2),(0,4),(6,7))  # State: one 0x0006/7 read (image S).
 REGS=(16,17,19,20,21,23,24,25,64,65,66,67,68,256,257)
 
@@ -261,6 +267,62 @@ class PersistenceTests(unittest.TestCase):
                 self.assertEqual(result["context"]["verified_fields"], 0 if restore else 32767)
                 self.assertEqual([x.decode().split()[2] for x in p.sent],
                                  ["baseline", "inspect", "begin", "marker", "inspect", fact[0], "inspect", "verify", "finish"])
+    @unittest.skipUnless(FIXTURES, "native fixtures supplied by CTest")
+    def test_retained_owner_reports(self):
+        for path in FIXTURES:
+            trace = subprocess.check_output([path, "--emit-witness"], text=True)
+            rows = iter(json.loads(line) for line in trace.splitlines() if line.strip())
+            for mask in (0x7fff, 0):
+                with self.subTest(path=path, mask=mask):
+                    c, _ = self.console(lambda t: next(rows))
+                    first = c.command("persistence", host_args=("inspect",), timeout_s=.1)
+                    failed = c.command("persistence", host_args=("inspect",), timeout_s=.1)
+                    self.assertEqual(failed["context"], first["context"])
+                    self.assertEqual(failed["context"]["verified_fields"], mask)
+                    self.assertEqual(failed["context"]["verification_count"], 1)
+                    self.assertEqual(failed["verification_attempts"], 2)
+                    self.assertEqual(failed["witness"]["error"], "endpoint_changed")
+                    self.assertTrue(failed["owned"] and failed["snapshot_failed"])
+                    self.assertFalse(failed["finished"])
+            c, _ = self.console(lambda t: next(rows))
+            recovered = c.command("persistence", host_args=("inspect",), timeout_s=.1)
+            self.assertEqual(recovered["witness"]["error"], "stale_binding")
+            self.assertEqual(recovered["witness"]["snapshot_id"], recovered["baseline"]["operation_ids"][0])
+            self.assertIsNone(next(rows, None))
+
+    def test_pinned_baseline_cannot_disappear_or_change_before_save(self):
+        for fault in ("missing", "changed", "different_read"):
+            w = witness()
+            w.update(phase="ready", save_id=0, marker=None, observation_source=0, observed_us=0,
+                     power_cycle=False, after_id=0, after_us=0, after=[0]*3)
+            record = response(owned=True, baseline=snapshot(), snapshot_known=True, witness=w)
+            c, _ = self.console(lambda t: record)
+            c.command("persistence", host_args=("inspect",), timeout_s=.1)
+            if fault == "missing":
+                del record["witness"]
+            elif fault == "different_read":
+                record["baseline"] = snapshot(101)
+            else:
+                w["snapshot_id"] = record["baseline"]["operation_ids"][0] = 4
+            with self.subTest(fault=fault), self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("inspect",), timeout_s=.1)
+
+    def test_retained_verification_cannot_change_without_a_new_capture(self):
+        record = response(owned=True, context=context(verified=True, restarted=True), witness=witness(), invocations=1)
+        c, _ = self.console(lambda t: record)
+        c.command("persistence", host_args=("inspect",), timeout_s=.1)
+        record["context"]["verification"]["operation_ids"] = [22] * 3
+        with self.assertRaises(bench.BenchError):
+            c.command("persistence", host_args=("inspect",), timeout_s=.1)
+
+    def test_failed_second_capture_cannot_finish_on_the_first(self):
+        for inverse in (False, True):
+            record = response(("finish",), finished=True, snapshot_failed=True, verification_attempts=2,
+                              context=context(verified=True, restarted=not inverse), witness=witness(inverse), invocations=1)
+            c, _ = self.console(lambda t: record)
+            with self.subTest(inverse=inverse), self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("finish",), timeout_s=.1)
+
     def test_prior_verification_cannot_release_an_unconfirmed_marker(self):
         w = witness()
         w.update(phase="failed", error="write_unknown", power_cycle=False, observed_us=0, observation_source=0,
@@ -273,6 +335,10 @@ class PersistenceTests(unittest.TestCase):
                                                context=retained, witness=w, invocations=1))
         inspected = c.command("persistence", host_args=("inspect",), timeout_s=.1)
         self.assertTrue(inspected["witness"]["marker"]["unsettled"])
+        with self.assertRaises(bench.BenchError):
+            c.command("persistence", host_args=("finish",), timeout_s=.1)
+        # A later report cannot erase the lost write and reuse the older verification.
+        w.update(phase="saved", error="none", marker=None)
         with self.assertRaises(bench.BenchError):
             c.command("persistence", host_args=("finish",), timeout_s=.1)
     def test_failed_power_check_or_inverse_keeps_unknown_save(self):
@@ -313,6 +379,10 @@ class PersistenceTests(unittest.TestCase):
                lambda r: r["witness"]["marker"]["write_evidence"].update(rx_hex="0110001D00030000"),
                lambda r: r["witness"]["marker"]["read_evidence"].update(tx_complete=False),
                lambda r: r["witness"]["marker"]["words"].__setitem__(1,99),
+               lambda r: r["witness"]["marker"].update(configuration_generation=2),
+               lambda r: r["context"]["verification"].update(configuration_generation=4),
+               lambda r: r["context"]["verification"].update(operation_ids=[11,11,12]),
+               lambda r: r.update(invocations=0),
                lambda r: r.update(verification_attempts=0))
         for mutate in bad:
             row = copy.deepcopy(valid)
@@ -416,4 +486,5 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):bench.persistence_campaign(c,kind="save",timeout_s=1,verify=True)
         self.assertFalse(c.calls)
 
-if __name__=="__main__":unittest.main()
+if __name__ == "__main__":
+    unittest.main()
