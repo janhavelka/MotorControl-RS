@@ -74,12 +74,39 @@ class Policies(unittest.TestCase):
         self.assertIsNone(bp.address_problem(bp.CUSTOM_ADDRESS))
 
     def test_witness_plan_and_verdict(self):
+        self.assertEqual(bp.witness_plan(120)["scope"], "host-only")
+        self.assertEqual(bp.witness_plan(120)["verified_fields"], 0)
         self.assertEqual(bp.witness_plan(120)["marker"], 7)
         self.assertEqual(bp.witness_plan(7)["marker"], 8)
         self.assertEqual(bp.witness_verdict(7, 120, 7, 120), "witnessed")
         self.assertEqual(bp.witness_verdict(7, 7, 7, 120), "no_restart")
         self.assertEqual(bp.witness_verdict(120, 120, 7, 120), "contradicted")
         self.assertEqual(bp.witness_verdict(7, 99, 7, 120), "contradicted")
+
+    def test_explicit_step_polls_only_the_same_owner_and_never_replays(self):
+        tokens = ("marker", "1", "3", "7", "123")
+        for outcome in ("marked", "failed", "changed", "refused", "timeout"):
+            sent = []
+
+            def command(name, *, host_args, timeout_s):
+                self.assertEqual(name, "persistence")
+                sent.append(host_args)
+                pending = len(sent) == 1 or outcome == "timeout"
+                witness = dict(address=1, boot_id=123, save_id=4 if outcome == "changed" and not pending else 3,
+                               phase="marking" if pending else "marked" if outcome == "changed" else outcome)
+                return dict(witness=witness, ok=outcome != "refused", result="busy", pending=pending)
+
+            console = types.SimpleNamespace(command=command, clock=lambda: 0.0, sleep=lambda _: None)
+            with self.subTest(outcome=outcome):
+                if outcome == "marked":
+                    self.assertEqual(bp.witness_step(console, tokens, 1)["witness"]["phase"], "marked")
+                else:
+                    with self.assertRaises(probe.BenchError):
+                        bp.witness_step(console, tokens, 1)
+                inspections = 100 if outcome == "timeout" else 0 if outcome == "refused" else 1
+                self.assertEqual(sent, [tokens] + [("inspect",)] * inspections)
+        with self.assertRaises(ValueError):
+            bp.witness_step(None, ("begin", "save"), 1)
 
     def test_factory_guard(self):
         self.assertIsNone(bp.factory_guard(["@4 persistence plan factory-restore", "@5 persistence begin save"]))

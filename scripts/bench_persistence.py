@@ -5,8 +5,8 @@ each drive. Additional cases record NOT RUN with no case-specific traffic.
 
 The helpers support the separate console procedures with the field table and its
 token, the live/stored difference, the gate before a save, the address policy
-for this bus, the host-side restart witness and the guard against a second
-factory command in one run.
+for this bus, the historical host-only witness, individual in-lease witness
+steps and the guard against a second factory command in one run.
 """
 from __future__ import annotations
 
@@ -197,18 +197,14 @@ def address_problem(address: int, in_use=(1, 2, 4)) -> str | None:
 
 
 def witness_plan(stored_word: int, maximum: int = probe.VELOCITY_LEGACY_MAX_RPM) -> dict:
-    """Host-side restart witness (wired bench 17 after the audit): the
-    application admits no restart fact, so a restart is proven from ordinary
-    reads only. After `persistence finish`, prompt 14's JOG setter writes a
-    speed distinct from the drive's stored JOG word (its S1 value), unsaved;
-    after the owner power cycle `velocity read` must return the stored word.
-    Without the restart, `velocity restore` puts the stored words back. The
-    evidence is labelled host-only."""
+    """Historical host-only plan after finish. Its proposed restore was refused
+    in the 4 December session. These reads cannot verify a SAVE invocation."""
     speed = stored_word if stored_word < 0x8000 else stored_word - 0x10000
     marker = 7 if speed != 7 else 8
     if not 1 <= marker <= maximum:
         raise ValueError("no witness speed inside the input velocity limit")
-    return {"key": WITNESS_KEY, "register": "0x001D", "stored": stored_word, "marker": marker,
+    return {"scope": "host-only", "verified_fields": 0,
+            "key": WITNESS_KEY, "register": "0x001D", "stored": stored_word, "marker": marker,
             "steps": ["persistence finish (the save session releases its lease)",
                       "velocity read (snapshot for the restore)", "velocity jog set %d ACCEL DECEL" % marker,
                       "velocity read: expect %d" % marker, "owner power cycle of this drive",
@@ -223,6 +219,35 @@ def witness_verdict(before_cycle: int, after_cycle: int, marker: int, stored: in
     if after_cycle == stored and stored != marker:
         return "witnessed"
     return "no_restart" if after_cycle == marker else "contradicted"
+
+
+def witness_step(console, tokens: tuple[str, ...], timeout_s: float) -> dict:
+    """One explicit in-lease step. Poll the checked owner record only.
+
+    The caller supplies the observation and time. A timeout or refusal ends
+    this step without a second write, automatic inverse, SAVE or finish.
+    """
+    expected = probe.persistence_arguments(tokens)
+    if expected["action"] not in probe.PERSISTENCE_WITNESS.values():
+        raise ValueError("expected baseline, marker, restart or restore")
+    deadline = console.clock() + probe.positive(timeout_s, "witness deadline")
+    target_phase = {"baseline": "ready", "marker": "marked", "restart": "restarted", "restore": "restored"}[tokens[0]]
+    for attempt in range(101):
+        remaining = deadline - console.clock()
+        if remaining <= 0:
+            break
+        result = console.command("persistence", host_args=("inspect",) if attempt else tokens, timeout_s=remaining)
+        if not result["ok"]:
+            raise probe.BenchError("witness refused: " + str(result.get("reason") or result.get("result")))
+        witness = result.get("witness") or {}
+        if not probe.witness_matches(expected, witness):
+            raise probe.BenchError("witness changed during inspection")
+        if not result["pending"]:
+            if witness.get("phase") != target_phase:
+                raise probe.BenchError("unconfirmed witness: " + str(witness.get("error")))
+            return result
+        console.sleep(min(.05, max(0, deadline - console.clock())))
+    raise probe.BenchError("witness remains pending, inspect before any further work")
 
 
 def factory_guard(lines) -> str | None:

@@ -8,6 +8,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import bench_persistence as campaign  # noqa: E402
 spec=importlib.util.spec_from_file_location("bench_persistence",ROOT/"scripts/bench_probe.py")
 bench=importlib.util.module_from_spec(spec);spec.loader.exec_module(bench)
 WINDOWS=((16,2),(19,3),(23,3),(64,5),(256,2),(0,4),(6,7))  # State: one 0x0006/7 read (image S).
@@ -15,7 +16,7 @@ REGS=(16,17,19,20,21,23,24,25,64,65,66,67,68,256,257)
 
 def snapshot(at=100):
     config=[0,1000,0,0,0,0,0,0,0,0,0,0,0,2,4000]
-    identity=[0x305,0x29,1,0];motion=[0,0]
+    identity=[0x4EEA,0x29,1,0];motion=[0,0]
     result=dict(endpoint=dict(target=1,address=1,generation=9,baud=115200,data_bits=8,parity=1,stop_bits=1,serial_known=True),
                 configuration_generation=2,operation_ids=[3,4,5],config_words=config,identity_words=identity,motion_words=motion,provenance=[])
     offset=0
@@ -40,20 +41,47 @@ def context(*,kind="save",failed=False,unconfirmed=False,verified=False,restarte
                 manual_intervention_required=kind=="factory-restore",communication_changed=False,configuration_invalidated=True,
                 matching_fields=32767 if verified else 0,verified_fields=32767 if restarted else 0,verification_count=int(verified),
                 started_us=1000,deadline_us=20000,backup_source=1,complete_backup=kind=="factory-restore",before=before,
-                write_evidence=wire,verification=snapshot(2000) if verified else None,restart_observed=restarted,restart_us=1500 if restarted else 0,
+                write_evidence=wire,verification=snapshot(2_004_000) if verified else None,restart_observed=restarted,restart_us=2_002_000 if restarted else 0,
                 restart_source=99 if restarted else 0,
                 fields=[[reg,value,value if verified else 0,"RW/S" if reg>=256 else "RW",verified,restarted] for reg,value in zip(REGS,before["config_words"])])
+    if verified:
+        result["verification"].update(operation_ids=[11,11,11], configuration_generation=5)
     return result
+
+def jog_write(restore=False):
+    def evidence(data, size, t):
+        return dict(event=0, tx_accepted=size, tx_complete=True, qualified=True, response_confirmed=True,
+                    execution_unknown=False, earliest_us=t, latest_us=t+1, delivered_us=t+2, status="OK", detail=0,
+                    rx_hex=(data+bench.wire_crc(data).to_bytes(2, "little")).hex().upper())
+    ts = 2_002_100 if restore else 2_001_100
+    words = [120 if restore else 7, 100, 100]
+    return dict(kind="velocity_restore" if restore else "velocity_jog_set", operation_id=10 if restore else 9,
+                snapshot_id=6 if restore else 8, address=1, target_generation=9, configuration_generation=4 if restore else 3,
+                serial_generation=1, first=29, count=3, words=words, readback=words[:], pending=False, session_ok=True,
+                readback_known=True, cancelled=False, unsettled=False, execution="acknowledged", error="none",
+                started_us=ts, deadline_us=ts+1_000_000, finished_us=ts+6,
+                write_evidence=evidence(bytes([1,16,0,29,0,3]),15,ts+1),
+                read_evidence=evidence(bytes([1,3,6])+b"".join(w.to_bytes(2,"big") for w in words),8,ts+4))
+
+def witness(restore=False):
+    return dict(phase="restored" if restore else "restarted", boot_id=123, address=1, binding=9, serial_generation=1,
+                configuration_generation=2, snapshot_id=3, save_id=7, baseline_source=44, baseline_us=150,
+                stored=[120,100,100], prior_id=6, prior_us=200, prior=[120,100,100], marker=jog_write(),
+                observation_source=99, observed_us=2_002_000, power_cycle=not restore, after_id=10,
+                after_us=2_002_106 if restore else 2_003_000, after=[120,100,100], error="none",
+                restore=jog_write(True) if restore else None)
 
 def response(tokens=(),**changes):
     expected=bench.persistence_arguments(tokens);plan=None
     if expected["action"] in (0,1):
         plan={k:v for k,v in expected.items() if k!="action"}
         plan.update(writes=1,scope="all_parameters",stopped_required=True,completion="unresolved",durability="unverified",restart="required_for_proof",backup="partial_standard_config")
-    item=dict(type="reply",profile="ess_rs",id=1,command="persistence",ok=True,result="done",action=expected["action"],pending=False,owned=False,
+    item=dict(type="reply",profile="ess_rs",id=1,command="persistence",ok=True,result="done",action=expected["action"],boot_id=123,pending=False,owned=False,
               route_ready=True,snapshot_known=False,snapshot_failed=False,verification_attempts=0,parent_session=False,finished=False,invocations=0,invocation_limit=2,
               restart_performed=False,write_replayed=False,plan=plan,baseline=None,context=None,
               host=dict(active=dict(baud=115200,format="8N1"),active_known=True,blocked=False,serial_generation=1,actual_baud=115200,failure="none"))
+    if "context" in changes:
+        item["verification_attempts"] = changes["context"]["verification_count"]
     item.update(changes);return item
 
 class Clock:
@@ -135,6 +163,29 @@ class PersistenceTests(unittest.TestCase):
     def test_real_wire_is_profile_route_and_inspect_does_not_create_motor_operation(self):
         c,p=self.console();c.command("persistence",host_args=("plan","save"),timeout_s=.1)
         self.assertEqual(p.sent,[b"@1 persistence plan save\n"]);self.assertFalse(c.operations)
+    def test_explicit_witness_steps_require_correlated_ids_and_a_clock(self):
+        baseline = ("baseline", "1", "3", "stored", "44", "18446744073709551615", "120", "100", "100")
+        for action, tokens in enumerate((baseline, ("marker", "1", "7", "60"),
+                                         ("restart", "1", "7", "9", "power-cycle", "99", "5000000000"),
+                                         ("restore", "1", "7", "9", "no-restart", "99", "5000000000")), 6):
+            with self.subTest(tokens=tokens):
+                parsed = bench.persistence_arguments(tokens + ("18446744073709551615",))
+                self.assertEqual(parsed["action"], action)
+                self.assertEqual(parsed["boot_id"], 0xffffffffffffffff)
+            for suffix in ((), ("0",), ("-1",), ("18446744073709551616",)):
+                with self.assertRaises(ValueError):
+                    bench.persistence_arguments(tokens + suffix)
+        for bad in ("marker 1 7 61", "marker 1 7 0", "marker 1 7 -1", "marker 1 0 7", "marker 0 7 7",
+                    "marker 248 7 7", "restart 1 7 9 power-cycle 99 18446744073709551616",
+                    "restart 1 7 9 no-restart 99 1", "restore 1 7 9 power-cycle 99 1",
+                    "restart 1 7 9 power-cycle 0 1", "restore 1 7 9 no-restart 99 0",
+                    "baseline 1 3 stored 44 1 0 100 100", "baseline 1 3 stored 44 1 120 2001 100",
+                    "baseline 1 3 stored 44 1 120 100 100 1", "baseline 1 3 stored 3 1 120 100 100",
+                    "restart 1 7 9 power-cycle 7 1", "restore 1 7 9 no-restart 9 1"):
+            c, p = self.console()
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                c.command("persistence", host_args=tuple(bad.split()) + ("123",), timeout_s=.1)
+            self.assertFalse(p.sent)
     def test_unavailable_begin_retains_diagnostic_reply_without_retry(self):
         c,p=self.console(lambda t:response(t,ok=False,result="unavailable",route_ready=False))
         self.assertFalse(c.command("persistence",host_args=("begin","save"),timeout_s=.1)["ok"]);self.assertEqual(len(p.sent),1)
@@ -157,7 +208,7 @@ class PersistenceTests(unittest.TestCase):
         c,p=self.console(lambda t:response(t,owned=True,context=context(unconfirmed=True),snapshot_known=True,invocations=1))
         self.assertEqual(c.command("persistence",host_args=("inspect",),timeout_s=.1)["context"]["execution"],3)
     def test_only_explicit_actual_restart_can_prove_matching_individual_fields(self):
-        c,p=self.console(lambda t:response(t,owned=True,context=context(verified=True,restarted=True),snapshot_known=True,invocations=1))
+        c,p=self.console(lambda t:response(t,owned=True,context=context(verified=True,restarted=True),witness=witness(),snapshot_known=True,invocations=1))
         self.assertEqual(c.command("persistence",host_args=("inspect",),timeout_s=.1)["context"]["verified_fields"],32767)
     def test_fabricated_proof_and_raw_readback_are_rejected(self):
         mutations=(lambda r:r.update(snapshot_complete=True),lambda r:r.update(verified_fields=1),lambda r:r["write_evidence"].update(response_confirmed=False),
@@ -165,8 +216,138 @@ class PersistenceTests(unittest.TestCase):
                    lambda r:r.update(restart_source=0),lambda r:r.update(kind="factory-restore",value=65))
         for mutate in mutations:
             retained=context(verified=True,restarted=True);mutate(retained)
-            c,p=self.console(lambda t:response(t,owned=True,context=retained,snapshot_known=True,invocations=1))
+            c,p=self.console(lambda t:response(t,owned=True,context=retained,witness=witness(),snapshot_known=True,invocations=1))
             with self.subTest(retained=retained),self.assertRaises(bench.BenchError):c.command("persistence",host_args=("inspect",),timeout_s=.1)
+    def test_marker_restore_stays_live_only(self):
+        c, _ = self.console(lambda t: response(t, finished=True, context=context(verified=True), witness=witness(True), invocations=1))
+        result = c.command("persistence", host_args=("finish",), timeout_s=.1)
+        self.assertEqual(result["context"]["verified_fields"], 0)
+    def test_explicit_witness_steps_keep_the_owner_until_fresh_verification(self):
+        baseline = ("baseline", "1", "3", "stored", "44", "150", "120", "100", "100", "123")
+        marker = ("marker", "1", "7", "7", "123")
+        for restore in (False, True):
+            fact = ("restore" if restore else "restart", "1", "7", "9", "no-restart" if restore else "power-cycle",
+                    "99", "2002000", "123")
+            phase = ""
+            def reply(tokens):
+                nonlocal phase
+                if tokens != ("inspect",):
+                    phase = tokens[0]
+                pending = tokens in (baseline, marker, fact)
+                w = witness(restore)
+                if phase in ("baseline", "begin", "marker"):
+                    w.update(phase={"baseline":"baseline" if pending else "ready", "begin":"saved",
+                                    "marker":"marking" if pending else "marked"}[phase],
+                             observation_source=0, observed_us=0, power_cycle=False, after_id=0, after_us=0, after=[0]*3,
+                             marker=w["marker"] if phase == "marker" and not pending else None, restore=None)
+                elif pending:
+                    w.update(phase="restoring" if restore else "restarting", after_id=0, after_us=0, after=[0]*3, restore=None)
+                if phase == "baseline":
+                    w.update(save_id=0)
+                    if pending:
+                        w.update(prior_id=0, prior_us=0, prior=[0]*3)
+                    return response(tokens, pending=pending, owned=True, baseline=snapshot(), snapshot_known=True, witness=w)
+                verified = phase in ("verify", "finish")
+                return response(tokens, pending=pending, owned=phase != "finish", finished=phase == "finish",
+                                context=context(verified=verified, restarted=verified and not restore), witness=w, invocations=1)
+            c, p = self.console(reply)
+            with self.subTest(restore=restore):
+                campaign.witness_step(c, baseline, 1)
+                c.command("persistence", host_args=("begin", "save"), timeout_s=.1)
+                campaign.witness_step(c, marker, 1)
+                campaign.witness_step(c, fact, 1)
+                c.command("persistence", host_args=("verify",), timeout_s=.1)
+                result = c.command("persistence", host_args=("finish",), timeout_s=.1)
+                self.assertEqual(result["context"]["verified_fields"], 0 if restore else 32767)
+                self.assertEqual([x.decode().split()[2] for x in p.sent],
+                                 ["baseline", "inspect", "begin", "marker", "inspect", fact[0], "inspect", "verify", "finish"])
+    def test_prior_verification_cannot_release_an_unconfirmed_marker(self):
+        w = witness()
+        w.update(phase="failed", error="write_unknown", power_cycle=False, observed_us=0, observation_source=0,
+                 after_id=0, after_us=0, after=[0]*3)
+        w["marker"].update(execution="unknown", unsettled=True, session_ok=False, error="write_unknown",
+                           readback_known=False, readback=[])
+        retained = context(verified=True)
+        retained["verification"] = snapshot(2_001_035)
+        c, _ = self.console(lambda t: response(t, owned=t==("inspect",), finished=t==("finish",),
+                                               context=retained, witness=w, invocations=1))
+        inspected = c.command("persistence", host_args=("inspect",), timeout_s=.1)
+        self.assertTrue(inspected["witness"]["marker"]["unsettled"])
+        with self.assertRaises(bench.BenchError):
+            c.command("persistence", host_args=("finish",), timeout_s=.1)
+    def test_failed_power_check_or_inverse_keeps_unknown_save(self):
+        for inverse in (False, True):
+            w = witness(inverse)
+            w.update(phase="failed", error="jog_mismatch", after=[7, 100, 100])
+            if inverse:
+                w.update(after_id=0, after_us=0, after=[0]*3)
+                w["restore"].update(execution="unknown", unsettled=True, session_ok=False,
+                                    error="write_unknown", readback_known=False, readback=[])
+            retained = context(failed=True)
+            c, _ = self.console(lambda t: response(t, owned=True, snapshot_failed=True, context=retained,
+                                                   witness=w, invocations=1))
+            with self.subTest(inverse=inverse):
+                result = c.command("persistence", host_args=("inspect",), timeout_s=.1)
+                self.assertEqual(result["context"], retained)
+                self.assertEqual(result["witness"], w)
+                self.assertFalse(result["context"]["restart_observed"])
+                self.assertEqual(result["context"]["verified_fields"], 0)
+    def test_power_source_must_survive_verification(self):
+        w = witness()
+        retained = context()
+        c, _ = self.console(lambda t: response(t, owned=True, context=retained, witness=w, invocations=1))
+        c.command("persistence", host_args=("inspect",), timeout_s=.1)
+        retained = context(verified=True, restarted=True)
+        w["observation_source"] = retained["restart_source"] = 987
+        with self.assertRaises(bench.BenchError):
+            c.command("persistence", host_args=("inspect",), timeout_s=.1)
+    def test_restart_requires_the_complete_in_lease_chain(self):
+        valid = response(owned=True, context=context(verified=True, restarted=True), witness=witness(), invocations=1)
+        bad = (lambda r: r.pop("witness"), lambda r: r.update(witness=witness(True)),
+               lambda r: r.update(boot_id=124), lambda r: r["witness"].update(boot_id=0), lambda r: r.pop("boot_id"),
+               lambda r: r["witness"].update(save_id=8), lambda r: r["witness"].update(serial_generation=2),
+               lambda r: r["witness"].update(snapshot_id=88), lambda r: r["witness"].update(prior=[120,99,100]),
+               lambda r: r["witness"].update(after=[7,100,100]), lambda r: r["witness"].update(after_us=2_005_000),
+               lambda r: r["witness"].update(observation_source=10), lambda r: r["witness"].update(power_cycle=False),
+               lambda r: r["witness"]["marker"].update(started_us=2_001_029),
+               lambda r: r["witness"]["marker"]["write_evidence"].update(rx_hex="0110001D00030000"),
+               lambda r: r["witness"]["marker"]["read_evidence"].update(tx_complete=False),
+               lambda r: r["witness"]["marker"]["words"].__setitem__(1,99),
+               lambda r: r.update(verification_attempts=0))
+        for mutate in bad:
+            row = copy.deepcopy(valid)
+            mutate(row)
+            c, _ = self.console(lambda t: row)
+            with self.subTest(mutate=mutate), self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("inspect",), timeout_s=.1)
+    def test_field_difference_and_unknown_execution_survive_restart(self):
+        retained = context(failed=True, verified=True, restarted=True)
+        after = retained["verification"]
+        after["config_words"][0] = 1
+        before_crc = bytes([1,3,4,0,1,3,232])
+        after["provenance"][0][2] = (before_crc+bench.wire_crc(before_crc).to_bytes(2,"little")).hex()
+        retained["fields"][0] = [16,0,1,"RW",True,False]
+        retained.update(matching_fields=0x7ffe, verified_fields=0x7ffe)
+        c, _ = self.console(lambda t: response(t, owned=True, context=retained, witness=witness(), invocations=1))
+        proven = c.command("persistence", host_args=("inspect",), timeout_s=.1)["context"]
+        self.assertEqual(proven["matching_fields"], 0x7ffe)
+        self.assertEqual(proven["verified_fields"], 0x7ffe)
+        self.assertTrue(proven["uncertain"])
+        self.assertEqual(proven["execution"], 3)
+    def test_new_boot_with_reused_ids_cannot_continue_the_witness(self):
+        record = response(owned=True, context=context(verified=True, restarted=True), witness=witness(), invocations=1)
+        c, _ = self.console(lambda t: copy.deepcopy(record))
+        c.command("persistence", host_args=("inspect",), timeout_s=.1)
+        record["boot_id"] = record["witness"]["boot_id"] = 124
+        with self.assertRaisesRegex(bench.BenchError, "boot changed"):
+            c.command("persistence", host_args=("inspect",), timeout_s=.1)
+    def test_external_id_must_not_be_a_snapshot_or_marker(self):
+        for source in (3, 7, 9, 44):
+            w, retained = witness(), context(verified=True, restarted=True)
+            w["observation_source"] = retained["restart_source"] = source
+            c, _ = self.console(lambda t: response(t, owned=True, context=retained, witness=w, invocations=1))
+            with self.subTest(source=source), self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("inspect",), timeout_s=.1)
     def test_inspect_cannot_replace_session_or_write_evidence(self):
         retained=context();c,p=self.console(lambda t:response(t,owned=True,context=copy.deepcopy(retained),snapshot_known=True,invocations=1))
         c.command("persistence",host_args=("inspect",),timeout_s=.1);retained["write_evidence"]["delivered_us"]+=1
@@ -209,8 +390,12 @@ class PersistenceTests(unittest.TestCase):
         r=response(("inspect",),owned=True,context=context(),invocations=1,snapshot_failed=True,verification_attempts=2)
         c,p=self.console(lambda t:copy.deepcopy(r));first=c.command("persistence",host_args=("inspect",),timeout_s=.1)
         self.assertTrue(first["snapshot_failed"]);self.assertEqual(first["verification_attempts"],2)
-        r["invocations"]=0
-        with self.assertRaises(bench.BenchError):c.command("persistence",host_args=("inspect",),timeout_s=.1)
+        for key in ("verification_attempts", "invocations"):
+            original = r[key]
+            r[key] = 0
+            with self.assertRaises(bench.BenchError):
+                c.command("persistence", host_args=("inspect",), timeout_s=.1)
+            r[key] = original
     def test_finish_without_post_action_snapshot_rejects(self):
         c,p=self.console(lambda t:response(t,finished=True,context=context(),invocations=1))
         with self.assertRaises(bench.BenchError):c.command("persistence",host_args=("finish",),timeout_s=.1)

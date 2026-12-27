@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # startup variant of each shared application suite (the idf_${suite} loop in CMakeLists.txt).
 SHARED_NATIVE = ("codec_independent", "probe_app_load", "host_app_enable_wait", "idf_app_enable_wait", *("idf_" + suite for suite in (
     "tl57_app", "tl57_scan", "lc57_app", "lc57_scan", "lc57_segments", "lc57_settings", "lc57_homing", "lc57_motor_settings",
-    "lc57_tuning", "lc57_io", "lc57_protection", "lc57_persistence", "lc57_communication", "move_app", "group_app",
+    "lc57_tuning", "lc57_io", "lc57_protection", "lc57_persistence", "lc57_communication", "persistence_app", "move_app", "group_app",
     "position_interrupt_app", "simple_motion_app", "control_app", "velocity_app", "home_app", "motion_profile_app",
     "position_start_speed_app", "homing_auxiliary_app", "stop_path_app", "io_qualification_app", "fixture_wiring_app",
     "connected_setters_app", "input_start_app", "exception_read_app")))

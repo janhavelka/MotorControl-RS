@@ -8,14 +8,17 @@
 namespace MotorControlRSExample { namespace Probe { namespace ConsoleNumbers {
 namespace Core = MotorControlRS;
 
-inline bool number(const char* text, uint32_t& value) noexcept {
+template<typename UInt>
+inline bool number(const char* text, UInt& value) noexcept {
+    static_assert(std::numeric_limits<UInt>::is_integer && !std::numeric_limits<UInt>::is_signed,
+                  "unsigned decimal input required");
     if (!*text) return false;
-    uint32_t result = 0;
+    UInt result = 0;
     for (const char* p = text; *p; ++p) {
         if (*p < '0' || *p > '9') return false;
-        const uint32_t digit = static_cast<uint32_t>(*p - '0');
-        if (result > (std::numeric_limits<uint32_t>::max() - digit) / 10) return false;
-        result = result * 10 + digit;
+        const UInt digit = static_cast<UInt>(*p - '0');
+        if (result > (std::numeric_limits<UInt>::max() - digit) / 10) return false;
+        result = static_cast<UInt>(result * 10 + digit);
     }
     value = result; return true;
 }

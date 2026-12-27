@@ -199,7 +199,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_test(NAME host_app_enable_wait COMMAND host_app_enable_wait_test)
         add_test(NAME idf_app_enable_wait COMMAND idf_app_enable_wait_test)
         # Reuse identical operation/failure assertions with both framework startup adapters.
-        foreach(suite tl57_app tl57_scan lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication move_app group_app position_interrupt_app simple_motion_app control_app velocity_app home_app motion_profile_app position_start_speed_app homing_auxiliary_app stop_path_app io_qualification_app fixture_wiring_app connected_setters_app input_start_app exception_read_app)
+        foreach(suite tl57_app tl57_scan lc57_app lc57_scan lc57_segments lc57_settings lc57_homing lc57_motor_settings lc57_tuning lc57_io lc57_protection lc57_persistence lc57_communication persistence_app move_app group_app position_interrupt_app simple_motion_app control_app velocity_app home_app motion_profile_app position_start_speed_app homing_auxiliary_app stop_path_app io_qualification_app fixture_wiring_app connected_setters_app input_start_app exception_read_app)
             add_executable(idf_${suite}_test test/${suite}_test.cpp ${APP_SOURCES})
             target_link_libraries(idf_${suite}_test PRIVATE MotorControlRS)
             target_include_directories(idf_${suite}_test PRIVATE test/fakes/esp32_uart examples/probe_cli)

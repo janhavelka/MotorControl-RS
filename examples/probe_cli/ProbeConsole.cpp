@@ -124,7 +124,10 @@ const Entry COMMANDS[] = {
     {"wiring", Command::WIRING, "wiring [x0|x1|x2|x3|y0|y1 unknown|unconnected|connected]", "declare_external_wiring_only_no_device_assignment_or_io", false, "Declare connected or unconnected terminals without changing their functions. Boot, useaddr and new group members start from the board table; sources show default, board, host or invalid_table."},
     {"host", Command::HOST, "host [baud RATE | fmt 8N1|8N2|8E1|8O1 | set RATE FORMAT | restore | caps]", "settled_host_serial_only_no_motor_settings", false, "Show or change host UART settings; drive settings stay separate."},
     {"communication", Command::COMMUNICATION, "communication [inspect | plan|begin address|baud|format VALUE [address] | host before|requested | confirm before|requested | finish] | communication qualification install FIELD VALUE stationary effects route-back [dip-off] | communication qualification inspect | communication qualification revoke", "explicit_communication_session_no_save_restart_or_replay", true, "Plan and apply a drive communication change, then check its responding endpoint."},
-    {"persistence", Command::PERSISTENCE, "persistence [inspect | snapshot | plan|begin save|factory-restore | verify | host before | finish] | persistence qualification install KIND stationary effects route-back backup TOKEN [complete-backup] | persistence qualification inspect | persistence qualification revoke | persistence node record | persistence node restore WORD SOURCE dip-observed | persistence node inspect", "one_explicit_save_or_factory_restore_no_retry_or_inferred_durability", true, "Inspect, plan or attempt an explicit save; factory restore is refused until its recommissioning sequence exists."},
+    {"persistence", Command::PERSISTENCE, "persistence [inspect | snapshot | plan|begin save|factory-restore | verify | host before | finish] | persistence qualification install KIND stationary effects route-back backup TOKEN [complete-backup] | persistence qualification inspect | persistence qualification revoke | persistence node record | persistence node restore WORD SOURCE dip-observed | persistence node inspect"
+        " | persistence baseline ADDRESS SNAPSHOT stored SOURCE US SPEED ACCEL DECEL BOOT | persistence marker ADDRESS SAVE SPEED BOOT"
+        " | persistence restart ADDRESS SAVE MARKER power-cycle SOURCE US BOOT | persistence restore ADDRESS SAVE MARKER no-restart SOURCE US BOOT",
+        "one_explicit_save_or_factory_restore_no_retry_or_inferred_durability", true, "Inspect or attempt an explicit save. Supply independent power-cycle evidence to verify fields. Factory restore stays refused."},
     {"status", Command::STATUS, "status", "show_cached_observations", false, "Show cached drive and transport observations, including their age."},
     {"health", Command::HEALTH, "health", "show_cached_health", false, "Show cached health; use read state to refresh observations."},
     {"stats", Command::STATS, "stats [reset]", "show_or_clear_host_counters", false, "Show diagnostic counters; stats reset clears host counters only."},
@@ -1353,6 +1356,51 @@ bool writeEvidence(char* out, std::size_t size, std::size_t& used, const char* n
         static_cast<unsigned long long>(e.latestUs), static_cast<unsigned long long>(e.deliveredUs),
         Core::errToString(e.status.code), static_cast<long>(e.status.detail), rx);
 }
+bool parameterWriteFields(char* out, std::size_t size, std::size_t& used, const ParameterWriteView& v) {
+    bool fits = append(out, size, used, "\"kind\":\"%s\",\"operation_id\":%lu,\"snapshot_id\":%lu,\"address\":%u,\"target_generation\":%lu,\"configuration_generation\":%lu,\"serial_generation\":%lu,\"first\":%u,\"count\":%u,\"words\":[",
+        parameterWriteKind(v.kind), static_cast<unsigned long>(v.operationId), static_cast<unsigned long>(v.snapshotId),
+        v.target.address, static_cast<unsigned long>(v.target.generation), static_cast<unsigned long>(v.configurationGeneration),
+        static_cast<unsigned long>(v.serialGeneration), v.first, v.count);
+    for (uint8_t i = 0; fits && i < v.count && i < 6; ++i) fits = append(out, size, used, i ? ",%u" : "%u", v.words[i]);
+    fits = fits && append(out, size, used, "],\"readback\":[");
+    for (uint8_t i = 0; fits && v.readbackKnown && i < v.count && i < 6; ++i)
+        fits = append(out, size, used, i ? ",%u" : "%u", v.readback[i]);
+    fits = fits && append(out, size, used,
+        "],\"pending\":%s,\"session_ok\":%s,\"readback_known\":%s,\"cancelled\":%s,\"unsettled\":%s,\"execution\":\"%s\",\"error\":\"%s\",\"started_us\":%llu,\"deadline_us\":%llu,\"finished_us\":%llu",
+        boolean(v.pending), boolean(v.ok), boolean(v.readbackKnown), boolean(v.cancelled), boolean(v.unsettled),
+        executionName(v.execution), v.error, static_cast<unsigned long long>(v.startedUs),
+        static_cast<unsigned long long>(v.deadlineUs), static_cast<unsigned long long>(v.finishedUs)) &&
+        writeEvidence(out, size, used, "write_evidence", v.writeEvidence) &&
+        writeEvidence(out, size, used, "read_evidence", v.readEvidence);
+    return fits;
+}
+bool persistenceWitness(char* out, std::size_t size, std::size_t& used, const PersistenceWitness* w) {
+    if (!w) return append(out, size, used, "null");
+    static const char* const names[] = {"none", "baseline", "ready", "saved", "marking", "marked",
+                                        "restarting", "restarted", "restoring", "restored", "failed"};
+    const unsigned phase = static_cast<unsigned>(w->phase);
+    auto parameter = [&](const ParameterWriteView& v) {
+        if (!v.operationId) return append(out, size, used, "null");
+        return append(out, size, used, "{") && parameterWriteFields(out, size, used, v) && append(out, size, used, "}");
+    };
+    return phase < sizeof(names) / sizeof(*names) && append(out, size, used,
+        "{\"phase\":\"%s\",\"boot_id\":%llu,\"address\":%u,\"binding\":%lu,\"serial_generation\":%lu,\"configuration_generation\":%lu,"
+        "\"snapshot_id\":%lu,\"save_id\":%lu,\"baseline_source\":%lu,\"baseline_us\":%llu,\"stored\":[%u,%u,%u],"
+        "\"prior_id\":%lu,\"prior_us\":%llu,\"prior\":[%u,%u,%u],\"marker\":",
+        names[phase], static_cast<unsigned long long>(w->bootId), w->address, static_cast<unsigned long>(w->binding),
+        static_cast<unsigned long>(w->serialGeneration),
+        static_cast<unsigned long>(w->configurationGeneration), static_cast<unsigned long>(w->snapshotId),
+        static_cast<unsigned long>(w->saveId), static_cast<unsigned long>(w->baselineSource),
+        static_cast<unsigned long long>(w->baselineUs), w->stored[0], w->stored[1], w->stored[2],
+        static_cast<unsigned long>(w->priorId), static_cast<unsigned long long>(w->priorUs), w->prior[0], w->prior[1], w->prior[2]) &&
+        parameter(w->marker) && append(out, size, used,
+        ",\"observation_source\":%lu,\"observed_us\":%llu,\"power_cycle\":%s,\"after_id\":%lu,\"after_us\":%llu,"
+        "\"after\":[%u,%u,%u],\"error\":\"%s\",\"restore\":",
+        static_cast<unsigned long>(w->observationSource), static_cast<unsigned long long>(w->observedUs), boolean(w->powerCycle),
+        static_cast<unsigned long>(w->afterId), static_cast<unsigned long long>(w->afterUs),
+        w->after[0], w->after[1], w->after[2], w->error) &&
+        parameter(w->restore) && append(out, size, used, "}");
+}
 } // namespace
 // One reply for admission and inspection: the result of this command and the
 // current session, which a refusal leaves unchanged. Poll with `... inspect`.
@@ -1362,22 +1410,9 @@ void Console::parameterWrite(uint32_t id, const char* command, const ParameterWr
     const Action result = host_.parameterWrite(host_.context, request, v);
     std::size_t used = 0;
     bool fits = append(output_, sizeof(output_), used,
-        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"request\":\"%s\",\"kind\":\"%s\",\"operation_id\":%lu,\"snapshot_id\":%lu,\"address\":%u,\"target_generation\":%lu,\"configuration_generation\":%lu,\"serial_generation\":%lu,\"first\":%u,\"count\":%u,\"words\":[",
-        static_cast<unsigned long>(id), command, boolean(result == Action::OK), actionName(result), request ? "write" : "inspect",
-        parameterWriteKind(v.kind), static_cast<unsigned long>(v.operationId), static_cast<unsigned long>(v.snapshotId),
-        v.target.address, static_cast<unsigned long>(v.target.generation), static_cast<unsigned long>(v.configurationGeneration),
-        static_cast<unsigned long>(v.serialGeneration), v.first, v.count);
-    for (uint8_t i = 0; fits && i < v.count && i < 6; ++i) fits = append(output_, sizeof(output_), used, i ? ",%u" : "%u", v.words[i]);
-    fits = fits && append(output_, sizeof(output_), used, "],\"readback\":[");
-    for (uint8_t i = 0; fits && v.readbackKnown && i < v.count && i < 6; ++i)
-        fits = append(output_, sizeof(output_), used, i ? ",%u" : "%u", v.readback[i]);
-    fits = fits && append(output_, sizeof(output_), used,
-        "],\"pending\":%s,\"session_ok\":%s,\"readback_known\":%s,\"cancelled\":%s,\"unsettled\":%s,\"execution\":\"%s\",\"error\":\"%s\",\"started_us\":%llu,\"deadline_us\":%llu,\"finished_us\":%llu",
-        boolean(v.pending), boolean(v.ok), boolean(v.readbackKnown), boolean(v.cancelled), boolean(v.unsettled),
-        executionName(v.execution), v.error, static_cast<unsigned long long>(v.startedUs),
-        static_cast<unsigned long long>(v.deadlineUs), static_cast<unsigned long long>(v.finishedUs)) &&
-        writeEvidence(output_, sizeof(output_), used, "write_evidence", v.writeEvidence) &&
-        writeEvidence(output_, sizeof(output_), used, "read_evidence", v.readEvidence);
+        "{\"type\":\"reply\",\"profile\":\"ess_rs\",\"id\":%lu,\"command\":\"%s\",\"ok\":%s,\"result\":\"%s\",\"request\":\"%s\",",
+        static_cast<unsigned long>(id), command, boolean(result == Action::OK), actionName(result), request ? "write" : "inspect") &&
+        parameterWriteFields(output_, sizeof(output_), used, v);
     // A refused write names its cause when the route recorded one (wired bench 14).
     SettingsRefusal refusal;
     if (fits && result != Action::OK && request && host_.settingsRefusal && host_.settingsRefusal(host_.context, refusal) &&
@@ -1953,7 +1988,6 @@ void Console::dispatch(std::size_t tokenLimit) noexcept {
     if (entry->command == Command::MOTION_PROFILE) { motionProfileRoute(id, tokens, first, count); return; }
     if (entry->command == Command::HOST) { hostRoute(id, tokens, first, count); return; }
     if (entry->command == Command::PERSISTENCE && count > first + 1 && (!std::strcmp(tokens[first + 1], "qualification") ||
-        !std::strcmp(tokens[first + 1], "restart") || !std::strcmp(tokens[first + 1], "marker") ||
         !std::strcmp(tokens[first + 1], "node"))) { persistenceSubcommandRoute(id, tokens, first, count); return; }
     if (entry->command == Command::COMMUNICATION && count > first + 1 && !std::strcmp(tokens[first + 1], "qualification")) { communicationQualificationRoute(id, tokens, first, count); return; }
     if (entry->command == Command::PERSISTENCE) { persistenceRoute(id, tokens, first, count); return; }
@@ -2011,12 +2045,7 @@ void Console::persistenceSubcommandRoute(uint32_t id, char** tokens, std::size_t
     if (outputPending()) { ++inputDropped_; return; }
     const char* sub = tokens[first + 1];
     if (!std::strcmp(sub, "qualification")) persistenceFactsRoute(id, tokens + first + 2, count - first - 2);
-    else if (!std::strcmp(sub, "node")) nodeRoute(id, tokens + first + 2, count - first - 2);
-    // Withdrawn after the wired bench 17 audit: the restart marker needs prompt
-    // 14's JOG setter inside the lease, and no restart is admitted without it.
-    else if (!std::strcmp(sub, "marker")) error(id, "persistence-marker", "marker_setter_unavailable");
-    else error(id, "persistence-restart", "restart_witness_unavailable");
-    return;
+    else nodeRoute(id, tokens + first + 2, count - first - 2);
 }
 void Console::communicationQualificationRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
     if (outputPending()) { ++inputDropped_; return; }
@@ -2985,6 +3014,35 @@ void Console::hostRoute(uint32_t id, char** tokens, std::size_t first, std::size
     if (!fits) { error(id, "host", "output_full"); return; }
     emit(); return;
 }
+namespace {
+bool witnessCommand(const char* const* args, std::size_t count, PersistenceCommand& request) {
+    using Kind = PersistenceCommandKind;
+    if (count < 5 || !number(args[1], request.address) || !request.address || request.address > 247 ||
+        !number(args[2], request.token) || !request.token ||
+        !number(args[count - 1], request.bootId) || !request.bootId) return false;
+    --count;
+    if (count == 4 && !std::strcmp(args[0], "marker")) {
+        request.kind = Kind::MARKER;
+        return number(args[3], request.speed) && request.speed && request.speed <= VELOCITY_LEGACY_MAX_RPM;
+    }
+    if (count == 9 && !std::strcmp(args[0], "baseline") && !std::strcmp(args[3], "stored")) {
+        request.kind = Kind::BASELINE;
+        return number(args[4], request.sourceId) && request.sourceId && request.sourceId != request.token &&
+            number(args[5], request.observedUs) &&
+            request.observedUs && number(args[6], request.speed) && request.speed && request.speed <= VELOCITY_CELL_MAX_RPM &&
+            number(args[7], request.acceleration) && request.acceleration <= VELOCITY_MAX_RAMP_WORD &&
+            number(args[8], request.deceleration) && request.deceleration <= VELOCITY_MAX_RAMP_WORD;
+    }
+    if (count != 7 || !number(args[3], request.markerId) || !request.markerId ||
+        !number(args[5], request.sourceId) || !request.sourceId ||
+        request.sourceId == request.token || request.sourceId == request.markerId ||
+        !number(args[6], request.observedUs) || !request.observedUs) return false;
+    if (!std::strcmp(args[0], "restart") && !std::strcmp(args[4], "power-cycle")) request.kind = Kind::RESTART;
+    else if (!std::strcmp(args[0], "restore") && !std::strcmp(args[4], "no-restart")) request.kind = Kind::RESTORE;
+    else return false;
+    return true;
+}
+} // namespace
 void Console::persistenceRoute(uint32_t id, char** tokens, std::size_t first, std::size_t count) noexcept {
     if (outputPending()) { ++inputDropped_; return; }
     if (!host_.persistence) { error(id,"persistence","unavailable"); return; }
@@ -3000,7 +3058,7 @@ void Console::persistenceRoute(uint32_t id, char** tokens, std::size_t first, st
         if(!std::strcmp(tokens[args+1],"save")) request.request=Ess::PersistenceKind::SAVE;
         else if(!std::strcmp(tokens[args+1],"factory-restore")) request.request=Ess::PersistenceKind::FACTORY_RESTORE;
         else { error(id,"persistence","invalid_kind");return; }
-    } else { error(id,"persistence","invalid_arguments");return; }
+    } else if (!witnessCommand(tokens + args, count - args, request)) { error(id,"persistence","invalid_arguments");return; }
     PersistenceView view;const Action result=host_.persistence(host_.context,inspect?nullptr:&request,view);
     std::size_t used=0;
     bool fits=append(output_,sizeof(output_),used,
@@ -3012,10 +3070,11 @@ void Console::persistenceRoute(uint32_t id, char** tokens, std::size_t first, st
             "{\"kind\":\"%s\",\"register\":45,\"value\":%u,\"writes\":1,\"scope\":\"all_parameters\",\"stopped_required\":true,\"completion\":\"unresolved\",\"durability\":\"unverified\",\"restart\":\"required_for_proof\",\"backup\":\"partial_standard_config\"}",
             persistenceKind(request.request),request.request==Ess::PersistenceKind::SAVE?66:65);
     } else fits=fits && append(output_,sizeof(output_),used,"null");
-    fits=fits && append(output_,sizeof(output_),used,",\"baseline\":");
+    fits=fits && append(output_,sizeof(output_),used,",\"boot_id\":%llu,\"baseline\":", static_cast<unsigned long long>(view.bootId));
     if(view.baseline) fits=fits && persistenceSnapshot(output_,sizeof(output_),used,view.baseline->beforeConfig,view.baseline->beforeIdentity,view.baseline->stationary,view.baseline->beforeSerial,view.baseline->configurationGeneration);
     else fits=fits && append(output_,sizeof(output_),used,"null");
     fits=fits && append(output_,sizeof(output_),used,",\"context\":") && persistenceContext(output_,sizeof(output_),used,view.context) &&
+        append(output_,sizeof(output_),used,",\"witness\":") && persistenceWitness(output_,sizeof(output_),used,view.witness) &&
         append(output_,sizeof(output_),used,",\"host\":{\"active\":") && hostTuple(output_,sizeof(output_),used,view.host.active) &&
         append(output_,sizeof(output_),used,",\"active_known\":%s,\"blocked\":%s,\"serial_generation\":%lu,\"actual_baud\":%lu,\"failure\":\"%s\"}",
             boolean(view.host.activeKnown),boolean(view.host.blocked),static_cast<unsigned long>(view.host.generation),static_cast<unsigned long>(view.host.actualBaud),hostFailure(view.host.failure)) &&

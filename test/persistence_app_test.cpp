@@ -2,8 +2,13 @@
 // The actual standalone application and SDK adapter; fixture evidence is simulated.
 #include "../examples/probe_cli/ProbeApp.cpp"
 #include "fakes/esp32_uart/UsbConsoleFixture.h"
+#if MOTORCONTROLRS_TEST_IDF
+#include "../examples/probe_idf/main/IdfPlatform.cpp"
+#include "../examples/common/BoardPins.h"
+#else
 #include "../examples/probe_cli/ArduinoPlatform.cpp"
 #include "../examples/probe_cli/main.cpp"
+#endif
 #include "TestCrc.h"
 #include <cassert>
 #include <cstdlib>
@@ -18,10 +23,16 @@ void fresh() {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = writeResponseConfirmed = false;
-    setup(); assert(app && !hardware.writes);
+#if MOTORCONTROLRS_TEST_IDF
+    assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
+        Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit));
+#else
+    setup();
+#endif
+    assert(app && !hardware.writes);
     hardware.txCharacterUs = 87; assert(uart.startCapture(20, timing().holdUs));
 }
-void step(uint32_t us = 10) { advanceHardware(hardware.time + us); loop(); }
+void step(uint32_t us = 10) { advanceHardware(hardware.time + us); serviceApplication(); }
 void pump(unsigned count = 200) { for (unsigned i = 0; i < count; ++i) step(); }
 using TestCrc::crc;
 std::vector<uint8_t> words(std::initializer_list<uint16_t> values, uint8_t address = 1) {
@@ -111,14 +122,17 @@ void quiet() {
     const auto until = ESS::persistenceQuietUntilUs(app->persistence); const auto writes = hardware.writes;
     while (hardware.time + 1000 < until) { step(1000); assert(hardware.writes == writes && !app->persistenceReadRequest.owner); }
 }
-void verify(uint16_t custom = 0) {
-    assert(command(Kind::VERIFY) == Probe::Action::OK); quiet();
-    // Existing identity/configuration/state reads, one owner and one lease.
-    reply(words({0x4EEA, 0x0029, 1, 0}));
+void verificationTail(uint16_t custom) {
     reply(words({0, 400})); reply(words({custom, 0, 0})); reply(words({1, 0, 0}));
     reply(words({0, 0, 0, 0, 0})); reply(words({0, 4000}));
     reply(words({0, 1, 0, 0, 0, 0, 0}));
     assert(!inspect().pending);
+}
+void verify(uint16_t custom = 0) {
+    assert(command(Kind::VERIFY) == Probe::Action::OK); quiet();
+    // Existing identity/configuration/state reads, one owner and one lease.
+    reply(words({0x4EEA, 0x0029, 1, 0}));
+    verificationTail(custom);
 }
 void snapshot(uint16_t custom = 0, uint8_t address = 1, uint16_t baud = 0, uint16_t active = 0) {
     assert(command(Kind::SNAPSHOT) == Probe::Action::OK);
@@ -336,6 +350,67 @@ void communicationReply(const std::vector<uint8_t>& supplied = {}) {
         hardware.time + app->serial.timing.replyGapUs + 500), bytes, character);
     for (unsigned i = 0; i < 50000 && app->commissioningRequest.owner; ++i) step();
     assert(!app->commissioningRequest.owner);
+}
+// An open communication session and its nested SAVE share a commissioning
+// lease. The initial candidate read has used one of the two confirmations.
+void parentConfirmationQuietTime(Probe::CommunicationCommandKind route, bool lost, bool pending, unsigned delayUs) {
+    using C = Probe::CommunicationCommandKind;
+    fresh(); baseline(); communicationFacts(addressRequest());
+    assert(communicationCommand(C::BEGIN) == Probe::Action::OK); communicationReply();
+    const auto lease = app->commissioningLease;
+    assert(communicationCommand(C::CONFIRM_BEFORE) == Probe::Action::OK); communicationReply(words({2}));
+    snapshot(2);
+    const auto before = hardware.writes;
+    begin(); waitTx();
+    assert(hardware.tx == crc({1, 6, 0, 0x2D, 0, 0x42}));
+    if (lost) {
+        for (unsigned i = 0; i < 1000 && inspect().pending; ++i) step(1000);
+        assert(!inspect().pending && app->persistence.execution == MotorControlRS::ActionExecution::UNKNOWN);
+        recoverHost();
+    } else {
+        reply();
+        assert(app->persistence.outcome == ESS::PersistenceOutcome::ACKNOWLEDGED);
+    }
+    const auto until = app->persistence.writeEvidence.deliveredUs + ESS::SAVE_QUIET_US;
+    assert(hardware.time < until && app->commissioning.confirmations == 1 && app->commissioningLease == lease);
+    if (pending) assert(command(Kind::VERIFY) == Probe::Action::OK);
+    assert(communicationCommand(route) == Probe::Action::BUSY);
+    assert(!app->commissioningRequest.owner && app->commissioning.confirmations == 1);
+    pump(100);
+    assert(hardware.writes == before + 1 && app->commissioningLease == lease && inspect().owned);
+    // Keep the fake clock fixed during admission so the command sees the
+    // exact boundary, independent of how many timestamps the adapter takes.
+    const auto tick = hardware.clockStep;
+    hardware.clockStep = 0;
+    advanceHardware(until - 1);
+    assert(communicationCommand(route) == Probe::Action::BUSY);
+    assert(!app->commissioningRequest.owner && app->commissioning.confirmations == 1);
+    advanceHardware(until + delayUs);
+    const auto result = communicationCommand(route);
+    hardware.clockStep = tick;
+    assert(hardware.writes == before + 1 && app->commissioningLease == lease);
+    if (pending) {
+        assert(result == Probe::Action::BUSY && app->commissioning.confirmations == 1);
+        reply(words({0x4EEA, 0x0029, 1, 0}));
+        assert(hardware.tx == crc({1, 3, 0, 0, 0, 4}));
+        assert(app->persistenceVerificationAttempts == 1);
+    } else {
+        assert(result == Probe::Action::OK && app->commissioning.confirmations == 2);
+        const uint8_t address = route == C::CONFIRM_BEFORE ? 1 : 2;
+        communicationReply(words({2}, address));
+        assert(hardware.tx == crc({address, 3, 0, 0x13, 0, 1}));
+        assert(app->commissioningConfirmedGeneration == app->serial.generation);
+        assert(communicationCommand(route) == Probe::Action::INVALID);
+        assert(!app->persistenceVerificationAttempts);
+    }
+    assert(hardware.writeStarted >= until + delayUs && hardware.writes == before + 2);
+    assert(app->commissioningLease == lease && inspect().owned && app->persistenceInvocations == 1);
+    if (pending) {
+        verificationTail(2);
+        assert(hardware.writes == before + 8 && app->commissioning.confirmations == 1);
+        assert(command(Kind::FINISH) == Probe::Action::OK && app->owner.commissioningOwned());
+        assert(app->commissioningLease == lease);
+    }
 }
 void pendingAddressSaveKeepsLease() {
     fresh(); baseline();
@@ -638,8 +713,18 @@ void refusedRestoreKeepsPreviousResult() {
     nodeReply(); nodeReply(words({0}, 2));
     assert(app->node.view.restore.ok && !std::strcmp(app->node.view.error, "none") && hardware.writes == writes + 2);
 }
+#include "persistence_witness.h"
 }
 int main() {
+    using C = Probe::CommunicationCommandKind;
+    for (bool lost : {false, true}) {
+        for (auto route : {C::CONFIRM_BEFORE, C::CONFIRM_REQUESTED}) {
+            parentConfirmationQuietTime(route, lost, false, 0);
+            parentConfirmationQuietTime(route, lost, false, 1);
+            parentConfirmationQuietTime(route, lost, true, 0);
+        }
+    }
+    persistenceWitnessTests();
     admissionGuards(); acknowledgementAndLiveEvidence(); quietTimeBeforeVerification(); exclusionAndUnconfirmedReply();
     lostReplyRetainsBackup(); failedVerificationDoesNotReplaceBefore();
     factoryRestoreRefusedBeforeTx();

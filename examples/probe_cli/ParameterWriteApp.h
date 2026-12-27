@@ -84,7 +84,36 @@ Probe::Action submitParameterFrame(App& a, bool write, uint64_t now) {
     request.expected.function = write ? 16 : 3;
     request.expected.first = v.first; request.expected.count = v.count;
     request.validator = Rtu::essValidator();
+    if (s.lease) {
+        if (s.lease != a.commissioningLease || !a.owner.commissioningOwned()) return Probe::Action::INVALID;
+        if (write) request.dispatchDeadlineUs = std::min(request.wire.deadlineUs, s.expiresUs);
+        return admissionResult(a.owner.admitCommissioning(request, s.lease, now, s.request));
+    }
     return admissionResult(a.owner.admit(request, now, s.request));
+}
+
+bool legalJogWords(App& a, const uint16_t* words) {
+    const int16_t speed = static_cast<int16_t>(words[0]);
+    const int32_t magnitude = speed < 0 ? -static_cast<int32_t>(speed) : speed;
+    if (words[1] > Probe::VELOCITY_MAX_RAMP_WORD || words[2] > Probe::VELOCITY_MAX_RAMP_WORD || !speed)
+        return false;
+    if (magnitude > inputVelocityMaximumRpm(a)) { noteVelocityLimitsRefusal(a); return false; }
+    return true;
+}
+
+Probe::Action dispatchParameterWrite(App& a, Probe::ParameterWriteView& v, uint32_t& operationId,
+                                     uint64_t now, uint64_t lease = 0, uint64_t expiresUs = 0) {
+    if (!a.nextOperationId || now > UINT64_MAX - 2 * REQUEST_US) return Probe::Action::INVALID;
+    auto& s = a.parameterWrite;
+    v.operationId = a.nextOperationId; v.startedUs = now; v.deadlineUs = now + 2 * REQUEST_US;
+    s.~ParameterWriteSession(); new (&s) App::ParameterWriteSession();
+    s.lease = lease; s.expiresUs = expiresUs;
+    s.view = v; s.phase = 1;
+    const auto admitted = submitParameterFrame(a, true, now);
+    if (admitted != Probe::Action::OK) { s.~ParameterWriteSession(); new (&s) App::ParameterWriteSession(); return admitted; }
+    s.view.pending = true;
+    operationId = a.nextOperationId++; a.latestOperationId = operationId;
+    return Probe::Action::OK;
 }
 Probe::Action startParameterWrite(App& a, const Probe::ParameterWriteRequest& r, uint32_t& operationId) {
     using Kind = Probe::ParameterWriteKind;
@@ -129,11 +158,7 @@ Probe::Action startParameterWrite(App& a, const Probe::ParameterWriteRequest& r,
             a.settingsRefusal.purpose = "configure"; a.settingsRefusal.terminal = -1;
             return Probe::Action::UNAVAILABLE;
         }
-        const int16_t speed = static_cast<int16_t>(r.words[0]);
-        const int32_t magnitude = speed < 0 ? -static_cast<int32_t>(speed) : speed;
-        if (r.words[1] > Probe::VELOCITY_MAX_RAMP_WORD || r.words[2] > Probe::VELOCITY_MAX_RAMP_WORD || !speed)
-            return Probe::Action::INVALID;
-        if (magnitude > inputVelocityMaximumRpm(a)) { noteVelocityLimitsRefusal(a); return Probe::Action::INVALID; }
+        if (!legalJogWords(a, r.words)) return Probe::Action::INVALID;
         // Inputs 8-10 run at the stored speed: none may read active, I/O must be fresh.
         const auto& io = a.stateCache.blocks[static_cast<uint8_t>(ESS::StateBlock::IO)];
         const auto& c = a.configuration;
@@ -161,15 +186,7 @@ Probe::Action startParameterWrite(App& a, const Probe::ParameterWriteRequest& r,
     v.first = home ? HOME_RESTORE_FIRST : VELOCITY_RESTORE_FIRST;
     v.count = home ? HOME_RESTORE_WORDS : VELOCITY_RESTORE_WORDS;
     std::memcpy(v.words, snapshot ? snapshot->words : r.words, v.count * sizeof(uint16_t));
-    if (now > UINT64_MAX - 2 * REQUEST_US) return Probe::Action::INVALID;
-    v.operationId = a.nextOperationId; v.startedUs = now; v.deadlineUs = now + 2 * REQUEST_US;
-    s.~ParameterWriteSession(); new (&s) App::ParameterWriteSession();
-    s.view = v; s.phase = 1;
-    const auto admitted = submitParameterFrame(a, true, now);
-    if (admitted != Probe::Action::OK) { s.~ParameterWriteSession(); new (&s) App::ParameterWriteSession(); return admitted; }
-    s.view.pending = true;
-    operationId = a.nextOperationId++; a.latestOperationId = operationId;
-    return Probe::Action::OK;
+    return dispatchParameterWrite(a, v, operationId, now);
 }
 // From the first accepted byte the words may have changed.
 void parameterWriteEffects(App& a, const Probe::ParameterWriteView& v, uint64_t now) {
@@ -190,6 +207,11 @@ void finishParameterWrite(App::ParameterWriteSession& s, const char* error, uint
 void cancelInvalidParameterWrite(App& a, uint64_t now) {
     auto& s = a.parameterWrite;
     if (!s.view.pending) return;
+    if (s.lease && (a.commissioningLease != s.lease || !a.owner.commissioningOwned() ||
+        a.witness.lease != s.lease || a.bindingGeneration != a.witness.view.binding ||
+        (s.phase == 1 && !a.owner.txAccepted(s.request) &&
+         (now >= s.expiresUs || now < s.view.startedUs || s.view.configurationGeneration != a.axis.generation))))
+        s.view.cancelled = true;
     if (!Probe::sameTarget(s.view.target, a.axis.target) || s.view.serialGeneration != a.serial.generation)
         s.view.cancelled = true;
     if (s.view.cancelled && s.request.owner && !a.owner.txAccepted(s.request)) a.owner.cancelUnsent(s.request, now);

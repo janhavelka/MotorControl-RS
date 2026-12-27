@@ -209,6 +209,8 @@ Probe::Action communication(void* context, const Probe::CommunicationCommand* co
         communicationView(a, out); return selected;
     }
     if (command->kind == Kind::CONFIRM_BEFORE || command->kind == Kind::CONFIRM_REQUESTED) {
+        // A nested SAVE shares this lease. Refuse before consuming a confirmation.
+        if (now < ESS::persistenceQuietUntilUs(a.persistence)) return Probe::Action::BUSY;
         const bool before = command->kind == Kind::CONFIRM_BEFORE;
         const auto& target = before ? a.commissioning.beforeTarget : a.commissioning.requestedTarget;
         const auto& serial = before ? a.commissioning.beforeSerial : a.commissioning.requestedSerial;

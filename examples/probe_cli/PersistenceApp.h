@@ -18,10 +18,12 @@ MotorControlRS::ReadTarget persistenceEndpoint(const App& a) {
     return a.axis.target;
 }
 void persistenceView(const App& a, Probe::PersistenceView& out) {
+    out.bootId = a.persistenceBootId;
     out.context = a.persistence.operationId ? &a.persistence : nullptr;
+    out.witness = a.witness.view.phase == Probe::WitnessPhase::NONE ? nullptr : &a.witness.view;
     out.baseline = a.persistenceBaselineKnown ? &a.persistenceBaseline : nullptr;
     out.snapshotKnown = a.persistenceBaselineKnown;
-    out.pending = a.persistenceRequest.owner || a.persistenceCapture || a.node.view.pending;
+    out.pending = a.persistenceRequest.owner || a.persistenceCapture || a.witness.writing || a.node.view.pending;
     out.owned = a.owner.commissioningOwned(); out.host = a.serial;
     // The open invocation's route, or a valid stated route for the next begin.
     out.routeReady = (persistenceSessionOpen(a) && a.persistencePrerequisites.routeBackQualified) ||
@@ -62,6 +64,9 @@ Probe::Action persistenceReadStep(App& a, uint64_t now) {
 bool persistencePrepareRead(App& a, uint64_t now) {
     auto& read = a.persistenceReads[a.persistenceReadIndex];
     const auto serial = communicationTuple(a.serial.active);
+    if (a.persistenceReadIndex == 3)
+        return ESS::prepareVelocityParameters(read, a.persistenceReadTarget, a.persistenceReadOperation,
+            a.axis.generation, now, a.persistenceReadDeadline, serial).isOk();
     if (a.persistenceReadIndex == 0)
         return ESS::prepareIdentity(read, a.persistenceReadTarget, a.persistenceReadOperation, now, a.persistenceReadDeadline, serial).isOk();
     if (a.persistenceReadIndex == 1)
@@ -70,7 +75,12 @@ bool persistencePrepareRead(App& a, uint64_t now) {
     return ESS::prepareState(read, a.persistenceReadTarget, a.persistenceReadOperation, now, a.persistenceReadDeadline,
                             serial, &a.persistenceVerification.config).isOk();
 }
+bool snapshotCurrent(const App& a);
+Probe::Action persistenceCaptureStart(App& a, uint64_t now, bool after);
+#include "PersistenceWitnessApp.h"
+
 void persistenceCaptureFailed(App& a) {
+    if (witnessReading(a)) witnessFailed(a, "capture_failed");
     a.persistenceCapture = false; a.persistenceSnapshotFailed = true;
     a.persistenceConfirmedGeneration = 0; a.persistenceCaptureStartUs = 0;
     // Failed partial reads remain in their caller-owned contexts. No new attempt
@@ -85,7 +95,9 @@ Probe::Action persistenceCaptureBegin(App& a, uint64_t now) {
 }
 Probe::Action persistenceCaptureStart(App& a, uint64_t now, bool after) {
     if (!a.nextOperationId) return Probe::Action::IDS_EXHAUSTED;
-    a.persistenceAfter = after; a.persistenceReadIndex = 0;
+    a.persistenceAfter = after;
+    const auto phase = a.witness.view.phase;
+    a.persistenceReadIndex = phase == WitnessPhase::BASELINE || phase == WitnessPhase::RESTARTING ? 3 : 0;
     a.persistenceCapture = true; a.persistenceSnapshotFailed = false;
     a.persistenceReadOperation = a.nextOperationId++;
     a.persistenceSnapshotSerialGeneration = a.serial.generation;
@@ -98,9 +110,20 @@ Probe::Action persistenceCaptureStart(App& a, uint64_t now, bool after) {
     a.persistenceCaptureStartUs = quiet > now ? quiet : 0;
     return a.persistenceCaptureStartUs ? Probe::Action::OK : persistenceCaptureBegin(a, now);
 }
+// The queue checks dispatchDeadlineUs once. The runner may then wait for
+// bus silence with no bytes sent. Check the same deadline up to first TX.
+void cancelInvalidPersistence(App& a, uint64_t now) {
+    if (a.persistenceRequest.owner && !a.owner.txAccepted(a.persistenceRequest) &&
+        (now >= a.persistenceDispatchDeadline || (a.witness.lease && !witnessCurrent(a, now))))
+        a.owner.cancelUnsent(a.persistenceRequest, now);
+    if (a.witness.lease && a.persistenceReadRequest.owner && !witnessCurrent(a, now))
+        a.owner.cancelUnsent(a.persistenceReadRequest, now);
+}
+
 void serviceNode(App& a, uint64_t now);
 void servicePersistence(App& a, uint64_t now) {
     serviceNode(a, now);
+    if (a.witness.writing && !a.parameterWrite.view.pending) witnessWriteComplete(a, now);
     if (a.persistenceRequest.owner) {
         if (!a.persistenceInvalidated && a.owner.txAccepted(a.persistenceRequest)) {
             a.persistenceInvalidated = true;
@@ -112,6 +135,7 @@ void servicePersistence(App& a, uint64_t now) {
             invalidateDriverAssumptions(a, a.persistenceParentSession ?
                 a.axis.target.address : a.persistence.target.address, UINT32_MAX, now);
             invalidateSerialConfidence(a, now);
+            if (a.witness.lease) ++a.witness.generation;
         }
         const auto* result = a.owner.result(a.persistenceRequest);
         if (result) {
@@ -139,14 +163,20 @@ void servicePersistence(App& a, uint64_t now) {
         a.owner.release(a.persistenceReadRequest); a.persistenceReadRequest = Rtu::RequestId();
     }
     if (a.persistenceSnapshotSerialGeneration != a.serial.generation ||
-        a.persistenceSnapshotBinding != a.bindingGeneration || read.state == ReadState::FAILED) {
+        a.persistenceSnapshotBinding != a.bindingGeneration || read.state == ReadState::FAILED ||
+        (a.witness.lease && !witnessCurrent(a, now))) {
         persistenceCaptureFailed(a); return;
     }
     if (read.state == ReadState::ACTIVE) {
         if (persistenceReadStep(a, now) != Probe::Action::OK) persistenceCaptureFailed(a);
         return;
     }
-    if (++a.persistenceReadIndex < 3) {
+    if (a.persistenceReadIndex == 3) {
+        a.persistenceCapture = false;
+        witnessReadComplete(a, now);
+        return;
+    }
+    if (++a.persistenceReadIndex < 3 || witnessReading(a)) {
         if (!persistencePrepareRead(a, now) || persistenceReadStep(a, now) != Probe::Action::OK)
             persistenceCaptureFailed(a);
         return;
@@ -160,12 +190,24 @@ void servicePersistence(App& a, uint64_t now) {
     verification.serial = communicationTuple(a.serial.active);
     verification.configurationGeneration = a.axis.generation;
     verification.maxAgeUs = a.persistencePrerequisites.maxAgeUs;
-    // No motor restart evidence in this application: the restart marker needs
-    // prompt 14's JOG setter inside the lease (wired bench 17 audit). MCU restart
-    // and host restoration never mark a field as proven durable.
     verification.restartObserved = false; verification.restartUs = 0; verification.restartSourceId = 0;
     a.persistenceCapture = false;
     if (a.persistenceAfter) {
+        if (a.witness.lease) {
+            const auto& v = a.witness.view;
+            if (!witnessEndpoint(a, verification.identity, verification.config)) {
+                witnessFailed(a, "endpoint_changed"); return;
+            }
+            if (!witnessSettled(a) || !witnessStationary(a, verification.config, false) || verification.identity.provenance.attemptedUs < v.afterUs) {
+                persistenceCaptureFailed(a); return;
+            }
+            if (v.phase == WitnessPhase::RESTARTED) {
+                verification.restartObserved = true;
+                verification.restartUs = v.observedUs;
+                verification.restartSourceId = v.observationSource;
+            }
+            a.witness.lastUs = now;
+        }
         if (!ESS::verifyPersistence(a.persistence, verification, now)) { persistenceCaptureFailed(a); return; }
         a.persistenceConfirmedGeneration = a.serial.generation;
     } else {
@@ -188,7 +230,9 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
     const uint64_t now = uart.sample();
     if (!platformReady) return Probe::Action::UNAVAILABLE;
     if (command->kind == Kind::PREVIEW) return Probe::Action::OK;
-    if (a.persistenceRequest.owner || a.persistenceCapture || a.commissioningRequest.owner || a.node.view.pending)
+    if (a.persistenceRequest.owner || a.persistenceCapture || a.witness.writing || a.commissioningRequest.owner || a.node.view.pending)
+        return Probe::Action::BUSY;
+    if (a.witness.lease && (command->kind == Kind::SNAPSHOT || command->kind == Kind::SELECT_BEFORE))
         return Probe::Action::BUSY;
     if (command->kind == Kind::SELECT_BEFORE) {
         if (!a.owner.commissioningOwned() || !a.commissioningLease) return Probe::Action::INVALID;
@@ -202,6 +246,11 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
     }
     if (a.serial.blocked || !a.serial.activeKnown || a.owner.needsRecovery() || uart.needsRecovery())
         return Probe::Action::RECOVERY_REQUIRED;
+    if (command->kind >= Kind::BASELINE && command->kind <= Kind::RESTORE) {
+        const auto result = startWitness(a, *command, now);
+        persistenceView(a, out);
+        return result;
+    }
     if (command->kind == Kind::SNAPSHOT) {
         if (a.persistence.operationId && !a.persistenceFinished) return Probe::Action::BUSY;
         if (a.owner.commissioningOwned()) {
@@ -220,6 +269,15 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
             a.persistenceParentSession = false; a.persistenceReadTarget = a.axis.target;
             a.persistenceBaseline.beforeSerial = communicationTuple(a.serial.active);
         }
+        // A fresh snapshot replaces a finished witness and its SAVE together.
+        // Ordinary historical SAVE results remain visible alongside a new baseline.
+        if (a.persistenceFinished && a.witness.view.saveId) {
+            a.persistence.~PersistenceContext();
+            new (&a.persistence) ESS::PersistenceContext();
+            a.persistenceFinished = false;
+            a.persistenceVerificationAttempts = 0;
+        }
+        clearWitness(a);
         const auto result = persistenceCaptureStart(a, now, false); persistenceView(a, out); return result;
     }
     if (command->kind == Kind::BEGIN) {
@@ -229,6 +287,7 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
             out.reason = "recommissioning_unavailable"; return Probe::Action::UNAVAILABLE;
         }
         if (a.persistence.operationId && !a.persistenceFinished) return Probe::Action::BUSY;
+        if (a.witness.lease && !witnessCanSave(a, now)) return Probe::Action::INVALID;
         if (a.persistenceInvocations == PERSISTENCE_MAX_INVOCATIONS) return Probe::Action::RESULTS_FULL;
         if (!a.nextOperationId || a.bindingGeneration == UINT32_MAX) return Probe::Action::IDS_EXHAUSTED;
         if (!a.owner.commissioningOwned() && (reading(a) || acting(a) || axisReserved(a) || a.monitorState.settings.enabled ||
@@ -268,6 +327,11 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
         a.persistence = a.persistencePrepared; ++a.nextOperationId; ++a.persistenceInvocations;
         a.persistenceFinished = false; a.persistenceInvalidated = false; a.persistenceConfirmedGeneration = 0;
         a.persistenceVerificationAttempts = 0;
+        if (a.witness.lease) {
+            a.witness.view.saveId = a.persistence.operationId;
+            a.witness.view.phase = WitnessPhase::SAVED;
+            a.witness.lastUs = now;
+        } else clearWitness(a);
         ESS::PreparedPersistence work;
         if (!ESS::nextPersistence(a.persistence, now, work)) return Probe::Action::INVALID;
         Rtu::BusRequest request;
@@ -279,6 +343,9 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
         request.expected.first = work.reg; request.expected.count = 1; request.expected.value = work.value;
         request.validator = Rtu::essValidator();
         capDispatch(request, facts.installedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US);
+        if (a.witness.lease)
+            capDispatch(request, p.beforeIdentity.provenance.attemptedUs + Probe::COMMISSIONING_FACTS_MAX_AGE_US);
+        a.persistenceDispatchDeadline = request.dispatchDeadlineUs;
         const auto admitted = a.owner.admitCommissioning(request, a.commissioningLease, now, a.persistenceRequest);
         if (admitted != Rtu::BusAdmission::ACCEPTED) {
             MotorControlRS::ActionEvent failed;
@@ -290,6 +357,8 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
         persistenceView(a, out); return admissionResult(admitted);
     }
     if (!a.owner.commissioningOwned() || !a.commissioningLease) return Probe::Action::INVALID;
+    if (a.witness.lease && a.witness.view.saveId && (!witnessCurrent(a, now) || !witnessSettled(a)))
+        return Probe::Action::RECOVERY_REQUIRED;
     if (command->kind == Kind::VERIFY) {
         if (!a.persistence.operationId || a.persistenceFinished || a.persistenceVerificationAttempts >= 2) return Probe::Action::INVALID;
         if (!sameTuple(a.serial.active, communicationHost(a.persistence.before.beforeSerial))) return Probe::Action::INVALID;
@@ -316,6 +385,8 @@ Probe::Action persistence(void* context, const Probe::PersistenceCommand* comman
         a.persistenceBaselineKnown = false;
         if (!noWrite) { ++a.bindingGeneration; a.axis.target.generation = a.bindingGeneration; invalidateSerialConfidence(a, now); }
     }
+    if (!a.witness.view.saveId) clearWitness(a);
+    a.witness.lease = 0;
     a.persistenceFinished = true;
     p.stationaryQualified = p.effectsQualified = p.routeBackQualified = p.completeBackupQualified = false;
     p.backupSourceId = 0;
@@ -456,7 +527,7 @@ Probe::QualificationReply persistenceNodeWork(App& a, const Probe::NodeCommand& 
     if (c.kind == K::INSPECT) return Probe::QualificationReply(Probe::Action::OK);
     if (c.kind > K::RESTORE) return Probe::QualificationReply(Probe::Action::INVALID);
     if (!platformReady) return Probe::QualificationReply(Probe::Action::UNAVAILABLE);
-    if (v.pending || a.persistenceRequest.owner || a.persistenceCapture || a.commissioningRequest.owner || a.discovery.owned)
+    if (a.witness.lease || v.pending || a.persistenceRequest.owner || a.persistenceCapture || a.commissioningRequest.owner || a.discovery.owned)
         return Probe::QualificationReply(Probe::Action::BUSY);
     if (!a.owner.commissioningOwned() || !a.commissioningLease) return factsRefusal(Probe::Action::INVALID, "lease_required");
     if (!snapshotCurrent(a)) return factsRefusal(Probe::Action::INVALID, "snapshot_required");

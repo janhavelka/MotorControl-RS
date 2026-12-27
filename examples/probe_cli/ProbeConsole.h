@@ -216,18 +216,47 @@ struct CommunicationView {
     HostSnapshot host;
 };
 
-enum class PersistenceCommandKind : uint8_t { PREVIEW, BEGIN, VERIFY, FINISH, SNAPSHOT, SELECT_BEFORE };
+enum class PersistenceCommandKind : uint8_t { PREVIEW, BEGIN, VERIFY, FINISH, SNAPSHOT, SELECT_BEFORE,
+                                               BASELINE, MARKER, RESTART, RESTORE };
 /** One explicit persistence session action; null input inspects cached evidence.
  * BEGIN needs stated persistence facts and consumes them; BEGIN of
  * FACTORY_RESTORE is refused before TX (view reason recommissioning_unavailable). */
 struct PersistenceCommand {
     PersistenceCommandKind kind = PersistenceCommandKind::PREVIEW;
     MotorControlRS::ESS_RS::PersistenceKind request = MotorControlRS::ESS_RS::PersistenceKind::SAVE;
+    uint8_t address = 0;
+    uint64_t bootId = 0; ///< Required on all four JOG witness commands.
+    uint32_t token = 0, markerId = 0; ///< Snapshot for BASELINE, invocation thereafter. RESTART/RESTORE also name the marker.
+    uint32_t sourceId = 0; ///< Independent stored baseline or drive power observation.
+    uint64_t observedUs = 0; ///< Observation completion on the continuous controller clock.
+    uint16_t speed = 0, acceleration = 0, deceleration = 0;
+};
+
+/** One optional JOG witness under the current standalone SAVE lease. */
+enum class WitnessPhase : uint8_t {
+    NONE, BASELINE, READY, SAVED, MARKING, MARKED, RESTARTING, RESTARTED, RESTORING, RESTORED, FAILED
+};
+struct PersistenceWitness {
+    uint64_t bootId = 0;
+    WitnessPhase phase = WitnessPhase::NONE;
+    uint8_t address = 0;
+    uint32_t binding = 0, serialGeneration = 0, configurationGeneration = 0;
+    uint32_t snapshotId = 0, saveId = 0, baselineSource = 0, priorId = 0;
+    uint64_t baselineUs = 0, priorUs = 0;
+    uint16_t stored[3] = {}, prior[3] = {};
+    uint32_t observationSource = 0, afterId = 0;
+    uint64_t observedUs = 0, afterUs = 0;
+    uint16_t after[3] = {};
+    bool powerCycle = false;
+    ParameterWriteView marker, restore;
+    const char* error = "none";
 };
 /** Borrowed context is valid through synchronous formatting. Verification is
  * register/state evidence, never a claim that nonvolatile saving completed. */
 struct PersistenceView {
+    uint64_t bootId = 0; ///< Controller instance for correlation across reused operation IDs.
     const MotorControlRS::ESS_RS::PersistenceContext* context = nullptr;
+    const PersistenceWitness* witness = nullptr;
     const MotorControlRS::ESS_RS::PersistencePrerequisites* baseline = nullptr;
     bool pending = false, owned = false, routeReady = false;
     bool snapshotKnown = false;

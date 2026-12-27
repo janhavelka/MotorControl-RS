@@ -409,7 +409,13 @@ MotorControlRS::Status communicationSession(const Probe::CommunicationCommand* c
  * `persistence` routes, which call this function; this is the explicit save. A
  * null command inspects. SNAPSHOT reads the drive's before-values; BEGIN of SAVE
  * takes the stated facts (installPersistenceFacts) and sends the save command;
- * VERIFY reads the values back; FINISH ends the session. At most two save admissions per
+ * VERIFY reads the values back. FINISH ends the session. The standalone
+ * witness takes BASELINE after SNAPSHOT and before SAVE, then MARKER after
+ * the quiet interval. RESTART states an independently observed power cycle.
+ * RESTORE instead states no restart and requests the exact checked inverse.
+ * Both require the current SAVE and marker IDs, a fresh observation ID and
+ * the controller completion time. Neither route starts the motor.
+ * Copy the retained evidence before a new snapshot. At most two save admissions per
  * controller boot. BEGIN of FACTORY_RESTORE is refused before TX. output holds
  * the current view, also on refusal; its pointers are valid until the next
  * serviceApplication turn or session call. Rejection detail is the

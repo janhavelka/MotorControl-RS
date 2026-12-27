@@ -8,6 +8,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_heap_caps.h>
+#include <esp_random.h>
 #include <esp_timer.h>
 #include <esp_attr.h>
 #include <new>
@@ -185,7 +186,16 @@ struct App {
     bool discoveryIdentityPending = false, discoveryOriginalKnown = false;
     ESS::PersistencePrerequisites persistencePrerequisites, persistenceBaseline;
     ESS::PersistenceVerification persistenceVerification;
-    ESS::ReadContext persistenceReads[3];
+    ESS::ReadContext persistenceReads[4]; // Identity, configuration, state, optional JOG.
+    struct SaveWitness {
+        Probe::PersistenceWitness view;
+        uint64_t lease = 0, lastUs = 0;
+        uint32_t generation = 0;
+        uint16_t speed = 0;
+        bool writing = false;
+    } witness;
+    uint64_t persistenceBootId = 0, persistenceDispatchDeadline = 0;
+    uint32_t usedPowerSource = 0; // At most one earlier SAVE in this boot.
     Rtu::RequestId persistenceRequest, persistenceReadRequest;
     MotorControlRS::ReadTarget persistenceReadTarget;
     uint64_t persistenceReadDeadline = 0, persistenceCaptureStartUs = 0;
@@ -539,6 +549,7 @@ struct App {
     struct ParameterWriteSession {
         Probe::ParameterWriteView view;
         Rtu::RequestId request;
+        uint64_t lease = 0, expiresUs = 0; // Only the in-lease JOG witness supplies these.
         uint8_t phase = 0; ///< 0 none, 1 write, 2 FC03 readback.
         uint8_t tx[32] = {};
     } parameterWrite;
@@ -689,6 +700,8 @@ struct App {
         const auto& commandScale = axis.units.commandStepsPerMotorTurn;
         simple.desired.scaleKnown = commandScale.numerator != 0;
         simple.desired.stepsPerTurn = MotorControlRS::Rational(commandScale.numerator, commandScale.denominator);
+        // Operation IDs restart from one. Bind the external witness to this controller lifetime too.
+        esp_fill_random(&persistenceBootId, sizeof(persistenceBootId));
         persistencePrerequisites.maxAgeUs = observationAgeUs();
         axis.supportedRelativeBases = 1;
         if (options.fixtureWiringSupplied) {
@@ -4737,7 +4750,7 @@ Probe::Action benchIoCommand(void* context, const BenchIo::Request* requested, B
     const BenchIo::Request show;
     // An input-start session owns the outputs mapped to its terminal: no other
     // ON reaches them until it is done. OFF always works.
-    if (requested && requested->op == BenchIo::Op::ON && (pairHeld(a) || inputStartOwnsOutput(a, requested->output))) {
+    if (requested && requested->op == BenchIo::Op::ON && (a.witness.lease || pairHeld(a) || inputStartOwnsOutput(a, requested->output))) {
         view = BenchIo::View(); // Review F10: a refused ON makes no port call (prompt 08).
         return Probe::Action::BUSY;
     }
@@ -6409,6 +6422,7 @@ void serviceApplication() {
         cancelInvalidProfileCandidate(a, sampled);
         cancelInvalidTargetPair(a, sampled);
         cancelInvalidParameterWrite(a, sampled);
+        cancelInvalidPersistence(a, sampled);
         cancelInvalidInputStart(a, sampled);
         cancelInvalidLc57(a, sampled);
         for (auto& r : a.tl57) {
