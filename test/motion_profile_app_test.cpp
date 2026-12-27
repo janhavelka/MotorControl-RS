@@ -171,7 +171,7 @@ void candidateSnapshot(uint16_t a=0,uint16_t b=7,uint16_t speed=30) {
     fixtureReply(words({10,100,100,speed,a,b}));
     assert(app->motionProfile.view.ok && app->motionProfile.view.saved);
 }
-void candidateFresh(ESS::WordOrder order=ESS::WordOrder::HIGH_WORD_FIRST,uint16_t a=0,uint16_t b=7) {
+void candidateSetup(ESS::WordOrder order) {
     captureCandidateFrames=false;
     if(app) { app->~App(); std::free(app); app=nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
@@ -183,6 +183,9 @@ void candidateFresh(ESS::WordOrder order=ESS::WordOrder::HIGH_WORD_FIRST,uint16_
     writeResponseConfirmed=true; candidateReadiness(order);
     candidateCommand("@603 read identity\n"); const auto identity=app->latestOperationId;
     candidateReadReply(identity,words({0x4EEA,0x0029,1,0})); candidatePump(); assert(releaseOperation(identity));
+}
+void candidateFresh(ESS::WordOrder order=ESS::WordOrder::HIGH_WORD_FIRST,uint16_t a=0,uint16_t b=7) {
+    candidateSetup(order);
     candidateSnapshot(a,b);
     candidateFrames.clear(); captureCandidateFrames=true;
 }
@@ -483,6 +486,50 @@ void testCandidateNeedsNewRelationAndKeepsMotionLimits() {
         candidateNoMotion();
     }
 }
+void testBaselineStageStillGuardsMoveAfterReselection() {
+    // ESS 05 L1, 27 December. Restore -4000 to 5000 at 0021/5 without changing 0020.
+    candidateSetup(ESS::WordOrder::HIGH_WORD_FIRST);
+    Probe::MotionProfileView profile;
+    assert(motionProfileCommand(app,Probe::MotionProfileCommand::SNAPSHOT,profile)==Probe::Action::OK);
+    fixtureReply(words({30,100,100,60,0xFFFF,0xF060}));
+    assert(!app->positionStartSpeedRelationRequired);
+    auto c=candidate(); c.words[1]=100; c.words[4]=5000;
+    const auto id=candidateSubmit(c);
+    candidateReply(id,words({30,100,100,60,0xFFFF,0xF060}));
+    candidateReply(id,crc({1,16,0,0x21,0,5}));
+    assert(hardware.tx==crc({1,16,0,0x21,0,5,10,0,100,0,100,0,60,0,0,0x13,0x88}));
+    candidateReply(id,words({100,100,60,0,5000}));
+    candidatePump();
+    const auto result=candidateResult(id);
+    assert(result.stage.staged && result.stage.readbackKnown && !result.unchanged);
+    assert(releaseProfileCandidate(id));
+    assert(motionProfileCommand(app,Probe::MotionProfileCommand::FORGET,profile)==Probe::Action::OK);
+    assert(selectTarget(app,2)==Probe::Action::OK && !app->positionStartSpeedRelationRequired);
+    assert(selectTarget(app,1)==Probe::Action::OK && app->positionStartSpeedRelationRequired);
+    candidateReadiness();
+    assert(motionProfileCommand(app,Probe::MotionProfileCommand::SNAPSHOT,profile)==Probe::Action::OK);
+    fixtureReply(words({30,100,100,60,0,5000}));
+    const auto frames=hardware.writes;
+    const auto latest=app->latestOperationId;
+    candidateCommand("@130 move relative 4000 steps native 60 configured 1\n");
+    assert(Serial.output.find("\"result\":\"unavailable\"")!=std::string::npos);
+    assert(Serial.output.find("\"operation_id\":0")!=std::string::npos);
+    assert(hardware.writes==frames && app->latestOperationId==latest && !app->owner.pending());
+
+    // Synthetic control isolates the missing relation. Cancel before the first frame.
+    PositionStartSpeedRelation relation;
+    relation.target=app->axis.target; relation.configurationGeneration=app->axis.generation;
+    relation.rawStartSpeed=30; relation.minimumPositionSpeedRpm=47; relation.qualifiedUs=hardware.time;
+    assert(installPositionStartSpeedRelation(relation));
+    PositionRequest position; position.value=Rational(4000); position.unit=PositionUnit::STEPS;
+    position.frame=CoordinateFrame::NATIVE; position.relative=true; position.basis=RelativeBasis::ACTUAL;
+    position.configurationGeneration=app->axis.generation;
+    uint32_t move=0;
+    assert(submitMove(position,60,move) && move);
+    assert(cancel(app,move)==Probe::Action::OK);
+    candidatePump();
+    assert(terminal(*app,*findRecord(*app,move)) && hardware.writes==frames);
+}
 void candidatePreservesSnapshotEvidence(bool restored) {
     candidateFresh();
     if(restored) {
@@ -639,6 +686,7 @@ int main(int argc,char** argv) {
     testCandidateStopRecoveryAndResultPressure();
     for(const auto phase:{"prior","write","readback"}) pendingCandidateStop(phase);
     testCandidateNeedsNewRelationAndKeepsMotionLimits();
+    testBaselineStageStillGuardsMoveAfterReselection();
     candidatePreservesSnapshotEvidence(false);
     candidatePreservesSnapshotEvidence(true);
     testTargetPairInProfileRestore();
