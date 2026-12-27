@@ -2,6 +2,7 @@
 import collections
 import importlib.util
 import io
+import json
 from pathlib import Path
 import random
 import sys
@@ -77,7 +78,7 @@ class Console:
         if self.timeout == "send":
             raise bench.Unresponsive(command)
         self.reply = dict(ok=self.accepted, result="accepted" if self.accepted else "recovery_required",
-                          _id=ident, operation_id=91 if self.accepted else None)
+                          _id=ident, id=ident, command="stop", address=1, operation_id=91 if self.accepted else 0)
         if self.accepted:
             self.retained.append(91)
         return self.reply
@@ -255,6 +256,73 @@ class ScriptedConsole:
 
 
 class MultiDriveTests(unittest.TestCase):
+    def test_only_release_copied_terminal_results(self):
+        for fault in ("lost", "mismatched", "none"):
+            with self.subTest(fault=fault):
+                c = bench.Console.__new__(bench.Console)
+                c.next_id, c.retained, c.ring, c.port = 7, [], [], mock.Mock()
+                c.replies, c.terminals, c.pause_chance = {}, {}, 0
+
+                def pump(seconds):
+                    if c.next_id == 8:
+                        c.feed(json.dumps(dict(id=7, type="reply", command="stop", address=1,
+                                               ok=True, result="accepted", operation_id=100)))
+                    else:
+                        c.feed(json.dumps(dict(id=8, type="reply", command="release", ok=True, result="done")))
+
+                c.pump = pump
+                reply = c.send("stop fast 1")
+                if fault != "lost":
+                    c.feed(json.dumps(stopped(id=7, command_id=7, operation_id=101 if fault == "mismatched" else 100)))
+                c.terminal(reply, 0)
+                c.release_all()
+                expected = [mock.call(b"@7 stop fast 1\n")]
+                if fault == "none":
+                    expected.append(mock.call(b"@8 release 100\n"))
+                self.assertEqual(c.port.write.call_args_list, expected)
+
+    def test_subdivision_pending_result_is_not_the_terminal(self):
+        # ProbeConsole::formatSimpleMotion emits the inspection form on admission.
+        for fault in ("none", "separate", "wrong_id", "missing", "refused"):
+            with self.subTest(fault=fault):
+                c = bench.Console.__new__(bench.Console)
+                c.next_id, c.retained, c.ring, c.port = 7, [], [], mock.Mock()
+                c.replies, c.terminals = {}, {}
+                common = dict(id=7, profile="ess_rs", command_id=7, requested=1600, ok=True,
+                              status="OK", uncertain=False, operation_id=100)
+                first = dict(common, type="reply", command="result", pending=True, readback=0, driver_operation_id=0)
+                last = dict(common, type="subdivision", command="subdivision", pending=False,
+                            readback=1600, driver_operation_id=106)
+                if fault == "wrong_id":
+                    last["operation_id"] += 1
+                if fault == "refused":
+                    first = dict(id=7, type="reply", command="subdivision", ok=False, result="busy")
+                batches = {"separate": [[first], [last]], "missing": [[last]], "refused": [[first]]}
+                lines = iter(batches.get(fault, [[first, last]]))
+                c.pump = lambda seconds: [c.feed(json.dumps(row)) for row in next(lines)]
+                if fault in ("wrong_id", "missing"):
+                    with self.assertRaises(bench.Anomaly):
+                        c.simple("subdivision 1600", 8)
+                elif fault == "refused":
+                    self.assertEqual(c.simple("subdivision 1600", 8), first)
+                else:
+                    self.assertEqual(c.simple("subdivision 1600", 8), last)
+                    self.assertEqual(c.retained, [100])
+                c.port.write.assert_called_once_with(b"@7 subdivision 1600\n")
+
+    def test_profile_requires_supported_inverse_before_a_move(self):
+        for order, index, value in ((1, 0, 30), (0, 1, 2001), (0, 2, 2001), (0, 3, 3001)):
+            with self.subTest(order=order, index=index):
+                run = self.run_fixture(mock.Mock())
+                config = checked_read(10, "config", 1)
+                config["config"]["raw"]["word_order"] = order
+                original = [30, 50, 50, 60, 0, 1]
+                original[index] = value
+                run.checked_profile = mock.Mock(return_value=(config, idle(), profile_view(original=original)))
+                with self.assertRaises(bench.Anomaly):
+                    run.prepare()
+                self.assertFalse(run.profile_due)
+
     def test_prepare_cannot_infer_a_minimum_from_a_profile(self):
         run = self.run_fixture(mock.Mock())
         config = checked_read(10, "config", 1)
@@ -560,7 +628,8 @@ class MultiDriveTests(unittest.TestCase):
         run = self.run_fixture(console)
         run.select(2)
         send = console.send
-        console.send = lambda command: send(command) | dict(result="accepted", operation_id=51)
+        console.send = lambda command: send(command) | dict(result="accepted", operation_id=51,
+                                                            command="stop", address=2, id=console.next_id - 1)
         console.terminal = lambda reply, wait: stopped(id=reply["_id"], command_id=reply["_id"],
             operation_id=51, stop_policy="fast", target=2, address=2)
         run.stop("fast")
@@ -1005,8 +1074,10 @@ class UsbModeTests(unittest.TestCase):
         class BindingConsole(ScriptedConsole):
             def send(self, command, wait=None):
                 reply = super().send(command, wait)
+                if command.startswith("stop "):
+                    reply.update(command="stop", id=reply["_id"], address=int(command.split()[-1]))
                 if command == "stop fast 2" and self.sent.count(command) == 1:
-                    return dict(reply, ok=False, result="unavailable")
+                    return dict(reply, ok=False, result="unavailable", operation_id=0)
                 if command.startswith("stop "):
                     reply.update(result="accepted", operation_id=reply["_id"] + 100,
                                  stop_address=int(command.split()[-1]))

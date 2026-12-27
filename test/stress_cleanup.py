@@ -109,7 +109,10 @@ class WorkloadConsole:
         if words[0] == "subdivision":
             # The child setting gets the next operation ID before the independent config read.
             return dict(reply, result="accepted", operation_id=ident + 99, command=command)
-        if words[0] in ("read", "stop"):
+        if words[0] == "stop":
+            return dict(reply, result="accepted", operation_id=ident + 100, command="stop",
+                        address=int(words[2]), policy=words[1])
+        if words[0] == "read":
             return dict(reply, result="accepted", operation_id=ident + 100, command=command)
         return reply
 
@@ -124,9 +127,9 @@ class WorkloadConsole:
             return checked_read(ident, words[1], address, subdivision=self.subdivision,
                                 motion=self.motion[address], position=self.position[address])
         if words[0] == "stop":
-            address = int(words[-1])
+            address = reply["address"]
             from bench_probe_test import action_terminal
-            return addressed(action_terminal(ident, "stop", words[1]), address)
+            return addressed(action_terminal(ident, "stop", reply["policy"]), address)
         if words[0] == "subdivision":
             self.subdivision = int(words[1])
             item = dict(ok=True, type="subdivision", command="subdivision", id=ident, command_id=ident,
@@ -138,7 +141,8 @@ class WorkloadConsole:
     def simple(self, command, wait):
         reply = self.send(command)
         if command == "settings":
-            return dict(ok=True, type="motor_settings", pending=False, address=self.selected, status="OK",
+            return dict(ok=True, type="motor_settings", command="settings", id=reply["id"], command_id=reply["id"],
+                        operation_id=reply["id"] + 100, pending=False, address=self.selected, status="OK",
                         actual=dict(config_known=True, subdivision=self.subdivision),
                         maximum_position_rpm=min(2000, 3000000 // self.subdivision))
         return self.terminal(reply, wait)
@@ -250,13 +254,16 @@ class ComparisonConsole(WorkloadConsole):
         if name not in ("moveby", "moveto"):
             return super().simple(command, wait)
         ident = self.send(command)["_id"]
+        self.next_id += 1  # Leave a distinct child ID before the next simulated read.
         a = self.selected
         self.position[a] = ((self.position[a] if name == "moveby" else self.boot_zero) + int(command.split()[1])) & 0xFFFFFFFF
         target = self.position[a] if name == "moveto" else int(command.split()[1])
         self.profile[a] = [30, *(self.ramps[k] for k in ("accel", "decel", "speed")),
                            (target >> 16) & 65535, target & 65535]
         return dict(ok=True, command=name, type="simple_move", id=ident, command_id=ident, address=a,
-                    operation_id=ident + 100, pending=False, uncertain=False, execution="acknowledged",
+                    operation_id=ident + 100, move_operation_id=ident + 101, pending=False, uncertain=False,
+                    state="succeeded", status="OK", outcome="observed", execution="acknowledged",
+                    already_at_target=False, no_motion_sent=False, raw_alarm=0, interrupted_by_stop=False,
                     effective_native=target, completion="observed")
 
     def terminal(self, reply, wait):
@@ -304,6 +311,133 @@ class StressCleanupTests(unittest.TestCase):
                 with self.assertRaises(bench.Anomaly):
                     run.reset_interlock()
                 self.assertIn(f"read {kind} 4", self.console.sent)
+
+    def test_reset_stops_an_unselected_moving_peer_first(self):
+        for fault in ("running", "speed", "drift"):
+            with self.subTest(fault=fault):
+                c = self.console = ComparisonConsole()
+                terminal = c.terminal
+
+                def peer(reply, wait):
+                    if reply["command"] == "read state 2":
+                        return checked_read(reply["_id"], "state", 2, motion=4 if fault == "running" else 1,
+                                            speed=12 if fault == "speed" else 0,
+                                            position=c.next_id if fault == "drift" else 0)
+                    return terminal(reply, wait)
+
+                c.terminal = peer
+                data = self.invoke("--mix", "extended", "--only", "mcu_reset", "--cases", "1")
+                self.assertEqual(data["completed"], 0)
+                self.assertNotEqual(data["final"], 0)
+                self.assertNotIn("simulated reset", c.sent)
+                checks = c.sent.index("read state 2") + (2 if fault == "drift" else 1)
+                self.assertEqual(c.sent[checks], "stop fast 2")
+                self.assertEqual(c.sent.count("stop fast 2"), 1)
+                self.assertIn("2", data["stops"])
+                self.assertFalse(data["safety_confirmed"])
+                self.assertTrue(data["cleanup_errors"])
+
+    def test_stop_admission_must_match_its_command_before_recovery(self):
+        for change in (dict(address=4), dict(id=1), dict(command="probe"),
+                       dict(ok=False, result="unavailable", address=4, operation_id=0),
+                       dict(ok=False, result="unavailable")):
+            with self.subTest(change=change):
+                c = self.console = ComparisonConsole()
+                send = c.send
+
+                def command(text, wait=None):
+                    reply = send(text, wait)
+                    if text.startswith("stop "):
+                        reply.update(change)
+                    return reply
+
+                c.send = command
+                data = self.invoke("--only", "stop_moving", "--cases", "1")
+                self.assertEqual(data["completed"], 0)
+                self.assertFalse(data["safety_confirmed"])
+                self.assertEqual(data["pending_stop"], 1)
+                self.assertEqual(sum(cmd.startswith("stop ") for cmd in c.sent), 1)
+                self.assertNotIn("motion-profile restore", c.sent)
+
+    def test_recovery_interlock_keeps_peer_stop_available(self):
+        c = self.console = ComparisonConsole()
+        send = c.send
+
+        def unexpected(text, wait=None):
+            reply = send(text, wait)
+            if text.startswith("move relative"):
+                c.position[1] += 500  # Position discrepancy permits a recovery check.
+            if text == "read config 2":
+                c.motion[2] = bench.RUNNING
+            return reply
+
+        c.send = unexpected
+        data = self.invoke("--only", "plain", "--cases", "1", "--recover")
+        self.assertEqual(data["final"], 5)
+        self.assertEqual(data["anomalies"][0]["kind"], "POSITION")
+        self.assertNotIn("simulated reset", c.sent)
+        self.assertEqual([cmd for cmd in c.sent if cmd.startswith("stop ")], ["stop fast 1", "stop fast 2"])
+        self.assertFalse(data["safety_confirmed"])
+        self.assertTrue(data["cleanup_errors"])
+
+    def test_retrigger_must_use_the_acknowledged_stage(self):
+        for fault in ("ramp", "generation", "speed"):
+            with self.subTest(fault=fault):
+                c = self.console = ComparisonConsole()
+                terminal = c.terminal
+
+                def corrupt(reply, wait):
+                    item = terminal(reply, wait)
+                    if reply["command"] == "position-interrupt":
+                        stored = item["stored"]
+                        if fault == "ramp":
+                            stored["acceleration_time"] += 1
+                            item["staging_words"] = [51, *item["staging_words"][1:]]
+                        elif fault == "generation":
+                            stored["configuration_generation"] += 1
+                            item["configuration_generation"] += 1
+                        else:
+                            stored["start_speed"] += 1
+                    return item
+
+                c.terminal = corrupt
+                data = self.invoke("--only", "interrupt_stop", "--cases", "1")
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(data["completed"], 0)
+                self.assertTrue(data["pending_write"])
+                self.assertEqual(sum(cmd.startswith("stop ") for cmd in c.sent), 1)
+                self.assertNotIn("motion-profile restore", c.sent)
+
+    def test_simple_move_requires_checked_parent_and_child(self):
+        for change in (dict(no_motion_sent=True), dict(state="failed"), dict(raw_alarm=1),
+                       dict(move_operation_id=0), dict(move_operation_id=1), dict(already_at_target=True)):
+            with self.subTest(change=change):
+                c = self.console = ComparisonConsole()
+                simple = c.simple
+                c.simple = lambda command, wait: simple(command, wait) | change
+                data = self.invoke("--mix", "extended", "--only", "simple", "--cases", "1")
+                self.assertEqual(data["completed"], 0)
+                self.assertTrue(data["pending_write"])
+                self.assertNotIn("motion-profile restore", c.sent)
+
+    def test_release_drift_blocks_credit(self):
+        for when in ("motor-release 1", "enable 1"):
+            with self.subTest(when=when):
+                c = self.console = ComparisonConsole()
+                send = c.send
+
+                def command(text, wait=None):
+                    reply = send(text, wait)
+                    if text == when:
+                        c.position[1] += 800
+                    return reply
+
+                c.send = command
+                data = self.invoke("--only", "release_enable", "--cases", "1")
+                self.assertEqual(data["completed"], 0)
+                self.assertNotEqual(data["final"], 0)
+                self.assertEqual(c.sent.count("enable 1"), int(when == "enable 1"))
+                self.assertTrue(data["release_due"])
 
     def test_wrong_inverse_never_dispatches(self):
         with mock.patch.object(bench.Run, "case_plain", return_value="control"):
@@ -370,6 +504,28 @@ class StressCleanupTests(unittest.TestCase):
                 self.assertNotIn("simulated reset", self.console.sent)
                 self.assertNotIn("motion-profile restore", self.console.sent)
                 self.assertNotIn("motion-profile forget", self.console.sent)
+
+    def test_second_move_loss_supersedes_verified_profile_in_summary(self):
+        console = self.console = ComparisonConsole()
+        send = console.send
+
+        def lose_second(command, wait=None):
+            if command.startswith("move relative ") and hasattr(console, "move_id"):
+                console.lost = "move-relative"
+            return send(command, wait)
+
+        console.send = lose_second
+        data = self.invoke("--only", "plain", "--cases", "2")
+        self.assertEqual(data["completed"], 1)
+        self.assertNotEqual(data["final"], 0)
+        self.assertTrue(data["pending_write"] and data["profile_due"])
+        first = json.loads((self.out / "cases.jsonl").read_text().splitlines()[0])["profile"]
+        current = data["latest_profile_checks"]["1"]
+        self.assertTrue(first["verified"])
+        self.assertFalse(current["verified"])
+        self.assertGreater(current["configuration_id"], first["configuration_id"])
+        self.assertEqual(current["pin"], first["pin"])
+        self.assertEqual(console.sent.count("motion-profile restore"), 1)
 
     def test_known_and_lost_subdivision(self):
         for fault in ("none", "lost", "inverse"):
@@ -447,7 +603,7 @@ class StressCleanupTests(unittest.TestCase):
         self.assertFalse(data["safety_confirmed"])
 
     def test_subdivision_checks_setup_and_each_readback(self):
-        for fault in ("inputs", "ceiling", "serial", "stale", "stale_driver", "readback", "inverse"):
+        for fault in ("inputs", "ceiling", "serial", "stale", "stale_driver", "stale_settings", "readback", "inverse"):
             with self.subTest(fault=fault):
                 console = self.console = ComparisonConsole()
                 send, terminal, simple = console.send, console.terminal, console.simple
@@ -475,6 +631,8 @@ class StressCleanupTests(unittest.TestCase):
                         result["driver_operation_id"] = 1
                     if fault == "ceiling" and command == "settings" and console.subdivision == 1600:
                         result["maximum_position_rpm"] += 1
+                    if fault == "stale_settings" and command == "settings" and console.subdivision == 1600:
+                        result["operation_id"] = 1
                     return result
 
                 console.send, console.terminal, console.simple = responses, checked, settings
@@ -483,9 +641,9 @@ class StressCleanupTests(unittest.TestCase):
                 self.assertEqual(data["completed"], 0)
                 if fault == "inputs":
                     self.assertFalse(self.changes())
-                elif fault in ("ceiling", "inverse"):
+                elif fault in ("ceiling", "inverse", "stale_settings"):
                     self.assertEqual(self.changes(), ["subdivision 1600", "subdivision 1000"])
-                    self.assertEqual(data["subdivision"]["verified"], fault == "ceiling")
+                    self.assertEqual(data["subdivision"]["verified"], fault != "inverse")
                 else:
                     self.assertEqual(self.changes(), ["subdivision 1600"])
                     self.assertTrue(data["pending_write"])
@@ -515,6 +673,22 @@ class StressCleanupTests(unittest.TestCase):
         self.assertTrue(data["profile_due"])
         self.assertNotIn("motion-profile restore", console.sent)
         self.assertNotIn("simulated reset", console.sent)
+
+    def test_drift_after_settling_blocks_profile_inverse(self):
+        c = self.console = ComparisonConsole()
+        send = c.send
+
+        def drift(text, wait=None):
+            result = send(text, wait)
+            if text == "motion-profile read" and c.sent.count(text) == 2:
+                c.position[1] += 500
+            return result
+
+        c.send = drift
+        data = self.invoke("--only", "plain", "--cases", "1")
+        self.assertEqual(data["completed"], 0)
+        self.assertTrue(data["profile_due"])
+        self.assertNotIn("motion-profile restore", c.sent)
 
     def test_motion_needs_fresh_state_and_stop_receipts(self):
         for fault in ("binding", "serial", "no_serial", "stale_state", "move_format", "stale_stop"):
