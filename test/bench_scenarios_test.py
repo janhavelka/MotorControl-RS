@@ -1660,8 +1660,8 @@ class ReferenceReadsTest(unittest.TestCase):
         out = starts.reference_reads(console, 4, 5.0)
         names = [(n, a[0] if a else None) for n, a in console.calls if n != 'wiring']
         self.assertEqual(names, [('read-config', None), ('driver', 'read'), ('motion-profile', 'forget'),
-                                 ('motion-profile', 'read'), ('motion-profile-start-speed-relation', '30'),
-                                 ('read-state', None)])
+                                 ('motion-profile', 'read'), ('read-state', None)])
+        self.assertNotIn('relation', out)
         read = names.index(('motion-profile', 'read'))
         self.assertNotIn(('motion-profile', 'forget'), names[read:])
         self.assertEqual(out['motion-profile'], [30, 100, 100, 60, 0, 5000])
@@ -2443,8 +2443,7 @@ class LimitsOtherDrivesTest(unittest.TestCase):
                 return dict(ok=False, result='unavailable', reason='limit_input_active',
                             terminal='x1', address=4, purpose='motion', operation_id=0)
             live.console.wait.side_effect = wait
-            live.call = lambda name, **kwargs: (dict(ok=True) if name == 'motion-profile-start-speed-relation'
-                                                else wait(live.console.begin(name, **kwargs), release=True))
+            live.call = lambda name, **kwargs: wait(live.console.begin(name, **kwargs), release=True)
             with self.subTest(admit_at=admit_at), patch.object(limits.stop, 'motion_ready'), \
                     patch.object(limits, 'pin_velocity'), patch.object(limits, 'pulse', return_value=(42, 4000042)), \
                     patch.object(limits.stop, 'pre_start', return_value={'state': baseline}), \
@@ -2789,7 +2788,7 @@ class LimitsOtherDrivesTest(unittest.TestCase):
                          [(2, 'limit', 2, 8)])
         self.assertEqual((observed, trial['finish'], trial['address']), ([[2]], [2], 2))
         self.assertEqual([c for c in live.calls if c[0] == 'read-config'], [('read-config', {'address': 2})])
-        self.assertIn(('motion-profile-start-speed-relation', {'host_args': ('7', '7')}), live.calls)
+        self.assertNotIn('motion-profile-start-speed-relation', [name for name, _ in live.calls])
 
 
 
@@ -2888,6 +2887,85 @@ class WiredBench09MinorTest(unittest.TestCase):
         moved_on = dict(trial, continued_motion=[4])
         self.assertEqual(starts.fixed_length_verdict([moved_on], 300)['drive-reported'][0], 'FAIL')
         self.assertEqual(starts.fixed_length_analysis({'samples': samples}, 300, 30)['missing'], 'no ON')
+
+    def test_v1_requires_drive_specific_restoration_evidence(self):
+        base = ['--scenario', 'velocity-jog-pv', '--firmware', str(ROOT / 'README.md'), '--plan-only',
+                '--address', '1', '--image-level', '14', '--cases']
+        args = scenarios.arguments(base + ['V1'])
+        plan = scenarios.folder_plan(args, fakes.BASELINE)
+        self.assertFalse(plan['restoration_plan']['admissible'])
+        run = scenarios._Run(plan, Mock())
+        bench = fakes.SpeedBench()
+        scenarios._velocity(bench, args, {}, run, fakes.BASELINE)
+        self.assertEqual(run.cases['V1']['verdicts'], {'drive-reported': 'NOT RUN'})
+        self.assertEqual(bench.speed_calls(), [])
+        args.plan_only = False
+        board, opener = Mock(), Mock()
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(probe.BenchError, 'before opening the port'):
+            scenarios.run_folder(args, port_opener=opener, check_board=board)
+        board.assert_not_called()
+        opener.assert_not_called()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'relation.json'
+            option = ['--v1-restore-relation', str(path)]
+            path.write_text(json.dumps(fakes.START_RELATION), encoding='utf-8')
+            args = scenarios.arguments(base + ['V1'] + option)
+            plan = scenarios.folder_plan(args, fakes.BASELINE)
+            self.assertTrue(plan['restoration_plan']['admissible'])
+            self.assertEqual(plan['facts']['1']['start_speed_relation'], fakes.START_RELATION)
+            self.assertNotIn('start_speed_relation', plan['facts']['2'])
+            baseline = copy.deepcopy(fakes.BASELINE)
+            records.baseline_field(baseline, 1, 'profile.start-speed')['value'] = 0
+            args.v1_restore_relation = dict(fakes.START_RELATION, raw_word=0)
+            self.assertFalse(scenarios.folder_plan(args, baseline)['restoration_plan']['admissible'])
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                scenarios.arguments(base + ['R1'] + option)
+            for bad in ('{"address":1,"address":1}', '{"address":2}', '{"address":true}'):
+                path.write_text(bad, encoding='utf-8')
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    scenarios.arguments(base + ['V1'] + option)
+
+    def test_velocity_cleanup_stops_once_then_requires_stable_enabled_drives(self):
+        for failure in ('stop', 'alarm', 'disabled', 'setting', 'action', 'trial-stop', None):
+            with self.subTest(failure=failure):
+                bench = fakes.SpeedBench()
+                run = Mock()
+                live = scenarios.bench_velocity.Live(bench, run, fakes.BASELINE,
+                                                     Mock(address=1, v1_restore_relation=None), 5)
+                if failure == 'stop':
+                    bench.fail_stop = 1
+                elif failure == 'alarm':
+                    bench.state[2]['raw_alarm'] = 5
+                elif failure == 'disabled':
+                    bench.state[4]['enabled'] = False
+                elif failure == 'setting':
+                    live.start_speed_state = 'uncertain'
+                elif failure == 'action':
+                    live.action_unconfirmed = 'alarm-clear'
+                elif failure == 'trial-stop':
+                    live.stop_unconfirmed = True
+                with patch.object(scenarios.bench_velocity, 'restore_layout') as layout, \
+                        patch.object(records, 'restore', return_value=[]) as restore, \
+                        patch.object(scenarios, 'checked', return_value={'ok': True}):
+                    call = lambda: scenarios._stop_restore(bench, live, run, {'steps': [{}]}, 5,
+                                                           owner=1, velocity_layout=True)
+                    if failure:
+                        with self.assertRaises(probe.BenchError):
+                            call()
+                        self.assertTrue(run.hold_selection)
+                        layout.assert_not_called()
+                        restore.assert_not_called()
+                    else:
+                        call()
+                        self.assertFalse(run.hold_selection)
+                        layout.assert_called_once()
+                        restore.assert_called_once()
+                        for address in (1, 2, 4):
+                            self.assertEqual(sum(name == 'read-state' and kw['address'] == address
+                                                 for name, kw in bench.calls), 2)
+                    self.assertEqual([kw['address'] for name, kw in bench.calls if name == 'stop'],
+                                     [] if failure == 'trial-stop' else [1, 2, 4])
+                    self.assertFalse(any(name in ('enable', 'alarm-clear') for name, _ in bench.calls))
 
     def test_pv6_runs_alone(self):
         # 2026-12-16 camera JPV: PV6 selected drives 2 and 4, so drive 1's

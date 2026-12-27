@@ -556,17 +556,6 @@ def profile_refresh(live):
         live.snapshots['profile_replacement'] = _profile(live, 'read')
 
 
-def relation_refresh(live):
-    """A profile stage earlier in this controller session revokes the drive's
-    start-speed relation, and a home's generation change expires an installed
-    one. Restate the startup policy (stored start word W, minimum W rpm) after
-    a fresh profile read; the moves run at 60 rpm. A stated fact, recorded."""
-    word = str((live.snapshots.get('profile_replacement') or live.snapshots['profile'])['current'][0])
-    reply = live.call('motion-profile-start-speed-relation', host_args=(word, word))
-    live.events.append({'command': 'motion-profile start-speed relation %s %s' % (word, word), 'reply': reply.get('result'),
-                        'ok': reply.get('ok')})
-
-
 def run_arrival(live):
     """O6: Y0 = 4; complete moves, a stop fast short of target, position clear."""
     io_write(live, 'io.y0', 4)
@@ -629,7 +618,6 @@ def run_homing(live):
     io_write(live, 'io.y0', 3)
     _fresh_motion_reads(live)
     live.snapshots['profile'] = _profile(live, 'read')
-    relation_refresh(live)
     live.view()
     first = state_sample(live.state())
     if first and not first['motion'] & HOMED:
@@ -641,7 +629,6 @@ def run_homing(live):
         steps = 200 if index % 2 == 0 else -200
         _fresh_motion_reads(live)
         profile_refresh(live)
-        relation_refresh(live)
         terminal, _ = move(live, steps)
         live.rows.append({'label': 'move %+d (%d)' % (steps, index + 1), 'start_us': terminal['started_us'], 'expect': None})
         terminal = _home(live, 33)
@@ -683,7 +670,6 @@ def run_home_homed(live):
     io_write(live, 'io.y0', 3)
     _fresh_motion_reads(live)
     live.snapshots['profile'] = _profile(live, 'read')
-    relation_refresh(live)
     live.view()
     if not homed_state(state_sample(live.state())).get('homed'):
         terminal = _home(live, 35)  # From not homed: the ordinary completion (HOMED low to high).
@@ -692,7 +678,6 @@ def run_home_homed(live):
         steps = 200 if index % 2 == 0 else -200
         _fresh_motion_reads(live)
         profile_refresh(live)
-        relation_refresh(live)
         terminal, _ = move(live, steps)
         live.rows.append({'label': 'move %+d (%d)' % (steps, index + 1), 'start_us': terminal['started_us'], 'expect': None})
         trial = {'index': index + 1, 'move': {'ok': terminal.get('ok'), 'outcome': terminal.get('outcome')},

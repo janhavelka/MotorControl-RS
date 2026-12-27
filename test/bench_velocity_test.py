@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_records as records  # noqa: E402
 import bench_velocity as vel  # noqa: E402
+from bench_records_test import BASELINE, START_RELATION, SpeedBench  # noqa: E402
 
 
 def sample(t_s, position, motion=1, speed=0, alarm=0):
@@ -36,6 +37,115 @@ class PlanCheckerTest(unittest.TestCase):
     def test_layout_functions(self):
         self.assertEqual(vel.LAYOUTS["pv2-deadman"]["x3"], ("deadman", 5, 1))
         self.assertEqual([vel.LAYOUTS["pin3"][t][1] for t in ("x0", "x1", "x2", "x3")], [13, 14, 15, 16])
+
+
+class StartSpeedTest(unittest.TestCase):
+    def setUp(self):
+        self.bench = SpeedBench()
+        args = mock.Mock(address=1, image_level=14, cases=["V1"], v1_restore_relation=START_RELATION)
+        self.live = vel.Live(self.bench, mock.Mock(), BASELINE, args, 5)
+        self.plan = vel.plan(args, BASELINE, self.live.facts)[1]
+        self.assertTrue(self.plan["admissible"], self.plan["refused"])
+        self.plan["steps"] = [s for s in self.plan["steps"] if s["key"].startswith("profile.start-speed")]
+
+    def trials(self, *, abort=False, fail=None):
+        words = [[speed, ramp, ramp] for _ in range(2) for ramp in (100, 300, 500) for speed in (30, 60)]
+        if fail == "ramp":
+            words[0][1] += 1
+        setting = lambda _, speed, a, d: {"ok": fail != "setter", "readback": [speed, a, d]}
+        terminal = {"ok": True, "uncertain": fail == "terminal"}
+        with mock.patch.object(vel, "jog_set", side_effect=setting), mock.patch.object(vel, "qualify_velocity", side_effect=words), \
+                mock.patch.object(vel, "velocity_run", return_value={"samples": [], "terminal": terminal},
+                                  side_effect=records.BenchError("abort") if abort else None), \
+                mock.patch.object(vel, "settle"), mock.patch.object(vel, "run_slope"):
+            return vel.case_v1(self.live)
+
+    def test_no_default_start_speed_facts_or_temporary_relation(self):
+        for facts in vel.facts().values():
+            self.assertNotIn("start_speed_min_rpm", facts)
+            self.assertNotIn("start_speed_relation", facts)
+        self.assertNotIn("start_speed_relation", self.live.facts["2"])
+        self.assertEqual(len(self.trials()["trials"]), 12)
+        self.assertEqual(self.bench.speed_calls(), [("motion-profile-start-speed", ("0",)),
+                                                   ("motion-profile-start-speed", ("30",))])
+        results = records.restore(self.bench, vel.v1_cleanup(self.live, self.plan))
+        self.assertTrue(all(entry["restored"] for entry in results), results)
+        self.assertEqual(self.bench.speed_calls()[-1], ("motion-profile-start-speed-relation", ("30", "47")))
+
+    def test_no_trial_write_after_stale_config_or_mismatched_word(self):
+        for word, subdivision in ((31, 1000), (30, 2000)):
+            self.live = vel.Live(self.bench, mock.Mock(), BASELINE, self.live.args, 5)
+            self.bench.settings[1]["motion-profile"][0] = word
+            self.bench.settings[1]["config"]["subdivision"] = subdivision
+            with self.assertRaises(records.BenchError):
+                self.trials()
+            records.restore(self.bench, vel.v1_cleanup(self.live, self.plan))
+            self.assertEqual(self.bench.speed_calls(), [])
+
+    def test_abort_after_confirmed_zero_leaves_one_checked_inverse_to_cleanup(self):
+        with self.assertRaisesRegex(records.BenchError, "abort"):
+            self.trials(abort=True)
+        self.assertEqual(len(self.bench.speed_calls()), 1)
+        results = records.restore(self.bench, vel.v1_cleanup(self.live, self.plan))
+        self.assertTrue(all(entry["restored"] for entry in results), results)
+        self.assertEqual([tokens for _, tokens in self.bench.speed_calls()], [("0",), ("30",), ("30", "47")])
+
+    def test_uncertain_inverse_is_never_repeated_or_qualified(self):
+        original = self.bench._command
+
+        def lose_inverse(name, address, host, driver, kwargs):
+            if name == "motion-profile-start-speed" and host == ("30",):
+                return {"ok": False, "uncertain": True}
+            return original(name, address, host, driver, kwargs)
+
+        self.bench._command = lose_inverse
+        with self.assertRaisesRegex(records.BenchError, "uncertain"):
+            self.trials()
+        results = records.restore(self.bench, vel.v1_cleanup(self.live, self.plan))
+        self.assertTrue(results[0]["uncertain"])
+        self.assertEqual([tokens for _, tokens in self.bench.speed_calls()], [("0",), ("30",)])
+
+    def test_matching_readback_cannot_resolve_lost_ack_for_either_trial_write(self):
+        for word in (0, 30):
+            for raises in (False, True):
+                with self.subTest(word=word, raises=raises):
+                    self.bench = SpeedBench()
+                    self.live = vel.Live(self.bench, mock.Mock(), BASELINE, self.live.args, 5)
+                    original = self.bench._command
+
+                    def lose_ack(name, address, host, driver, kwargs):
+                        reply = original(name, address, host, driver, kwargs)
+                        if name == "motion-profile-start-speed" and host == (str(word),):
+                            if raises:
+                                raise records.BenchError("lost reply")
+                            return {"ok": False, "uncertain": True}
+                        return reply
+
+                    self.bench._command = lose_ack
+                    with self.assertRaises(records.BenchError):
+                        self.trials()
+                    results = records.restore(self.bench, vel.v1_cleanup(self.live, self.plan))
+                    self.assertTrue(results[0]["uncertain"])
+                    self.assertFalse(results[0]["restored"])
+                    self.assertEqual(results[0]["ending"], word)
+                    calls = [tokens for _, tokens in self.bench.speed_calls()]
+                    self.assertEqual(calls, [("0",), ("30",)] if word else [("0",)])
+
+    def test_prepared_stop_cannot_be_replayed_or_followed_by_layout_writes(self):
+        self.bench.fail_stop = 1
+        for function in (vel.prepared_stop, vel.prepared_stop, vel.restore_layout):
+            with self.assertRaisesRegex(records.BenchError, "unconfirmed"):
+                function(self.live)
+        self.assertEqual([name for name, _ in self.bench.calls], ["stop"])
+
+    def test_refused_setter_stale_ramp_or_uncertain_terminal_ends_trials(self):
+        for fail in ("setter", "ramp", "terminal"):
+            with self.subTest(fail=fail):
+                self.bench = SpeedBench()
+                self.live = vel.Live(self.bench, mock.Mock(), BASELINE, self.live.args, 5)
+                with self.assertRaisesRegex(records.BenchError, "V1"):
+                    self.trials(fail=fail)
+                self.assertEqual(self.bench.speed_calls(), [("motion-profile-start-speed", ("0",))])
 
 
 class SlopeTest(unittest.TestCase):

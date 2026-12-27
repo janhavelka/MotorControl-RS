@@ -303,22 +303,26 @@ class Live(starts.Live):
 
     def __init__(self, console, run, baseline, args, timeout):
         starts.Live.__init__(self, console, run, baseline, args, timeout)
-        self.facts = facts()
+        self.facts = facts(getattr(args, "v1_restore_relation", None))
         self.address = args.address
+        self.start_speed_state = "unchanged"
+        self.stop_unconfirmed = False
+        self.action_unconfirmed = None
+        self.pending_write = None
         self.deadman_on_us = None
         self.relay_operations = 0
         self.inverted = False  # X3 holds input polarity 1 (a dead-man layout).
 
 
-def facts() -> dict:
+def facts(restore_relation=None) -> dict:
     """Facts the scenario record states per drive and purpose."""
     assign = {"x0": ["triggers-inhibited"], "x1": ["triggers-inhibited", "protection-removal"],
               "x2": ["triggers-inhibited", "protection-removal"], "x3": ["triggers-inhibited", "protection-removal"],
               "y0": ["indicator", "either"]}
     segment = {t: ["triggers-inhibited"] for t in records.TERMINALS}
     out = {str(a): {"assign": dict(assign), "segment": dict(segment), "configure": dict(segment)} for a in DRIVES}
-    for a in DRIVES:
-        out[str(a)]["start_speed_min_rpm"] = 30
+    if restore_relation is not None:
+        out[str(restore_relation["address"])]["start_speed_relation"] = restore_relation
     return out
 
 
@@ -328,11 +332,21 @@ headroom = bench_switch.require_headroom
 def prepared_stop(live):
     """The prepared independent stop: stop fast (every bench output drops first)."""
     live.deadman_on_us = None
-    return live.call("stop", stop_policy="fast", address=live.address)
+    return records.trial_command(live, live.call, "stop", stop_policy="fast", address=live.address)
+
+
+def require_settled(live):
+    if not isinstance(live, Live):
+        return
+    if live.stop_unconfirmed or live.action_unconfirmed:
+        raise probe.BenchError("unconfirmed action; no further writes")
+    if live.pending_write:
+        raise probe.BenchError("unconfirmed %s; no further writes" % live.pending_write)
 
 
 def write_field(live, key, value, index=None, mappings=None, *, receipt=None, expected_prior=None):
     """One ordinary write with its planned facts (and stated mappings), read back."""
+    require_settled(live)
     address = live.address
     entry = {"drive": address, "key": key, "index": index, "candidate": value}
     steps, refusal = records.plan_entry(live.baseline, entry, live.args.image_level, live.facts, restore=False)
@@ -356,6 +370,14 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
         if group.get("address") != address or records.field_value(step, raw) != expected_prior:
             raise probe.BenchError("fresh prior differs for %s on drive %d" % (key, address))
 
+    if key == "profile.start-speed" and expected_prior is not None:
+        step["expected_prior"] = expected_prior  # Checked by records against the fresh profile.
+        expected_prior = None
+    if isinstance(live, Live):
+        live.pending_write = key
+    if key == "profile.start-speed":
+        live.run.field(entry, baseline=step["baseline"], uncertain=True, restored=False, ending=None,
+                       reason="start-speed write unconfirmed; qualification unconfirmed")
     outcome = records.apply_write(live.console, step, timeout_s=live.timeout,
                                   check=check_prior if expected_prior is not None else None)
     if receipt is not None:
@@ -365,10 +387,13 @@ def write_field(live, key, value, index=None, mappings=None, *, receipt=None, ex
     ending, _ = records.readback(live.console, step, timeout_s=live.timeout)
     live.events.append({"command": text, "ok": outcome["written"], "readback": ending})
     if outcome["uncertain"] or not outcome["written"] or ending != value:
-        live.run.field(entry, uncertain=outcome["uncertain"], reason="write %s %s read back %s" % (key, value, ending))
+        live.run.field(entry, uncertain=outcome["uncertain"] or ending != value,
+                       reason="write %s %s read back %s" % (key, value, ending))
         raise probe.BenchError("write %s %s on %d: written %s uncertain %s readback %s" % (
             key, value, address, outcome["written"], outcome["uncertain"], ending))
-    live.run.field(entry, ending=ending)
+    live.run.field(entry, ending=ending, uncertain=False, reason=None)
+    if isinstance(live, Live):
+        live.pending_write = None
     return ending
 
 
@@ -448,6 +473,7 @@ def set_layout(live, layout):
 def restore_layout(live):
     """Functions back to the baseline words, the trigger first; X3 polarity last
     (X3 = 0 then), with mosfet2 on while X3 still holds 5 with polarity 1."""
+    require_settled(live)
     words = io_words(live)
     base = {t: records.baseline_field(live.baseline, live.address, "io." + t)["value"] for t in records.TERMINALS}
     polarity = records.baseline_field(live.baseline, live.address, "io.input-polarity")["value"]
@@ -494,6 +520,7 @@ def velocity_snapshot(live):
 
 def jog_set(live, speed, acceleration=100, deceleration=100):
     """velocity jog set (0x001D/3, no start), polled to its end, read back by its own readback."""
+    require_settled(live)
     records.use_drive(live.console, live.address, timeout_s=live.timeout)
     live.checked("read-config", address=live.address)
     velocity_snapshot(live)
@@ -505,10 +532,14 @@ def jog_set(live, speed, acceleration=100, deceleration=100):
                                                                 str((words[0] >> i) & 1), "configure",
                                                                 "recorded" if (words[0] >> i) & 1 else "unknown",
                                                                 "triggers-inhibited"))
+    live.pending_write = "velocity-jog"
     reply = live.call("velocity-jog", host_args=("set", str(speed), str(acceleration), str(deceleration)))
     entry = {"drive": live.address, "key": "jog.speed", "index": None, "candidate": speed}
     live.run.field(entry, baseline=records.baseline_field(live.baseline, live.address, "jog.speed")["value"])
     if not reply.get("ok"):
+        if records._uncertain(reply):
+            raise probe.BenchError("JOG setter uncertain; no replay")
+        live.pending_write = None
         return {"admitted": False, "result": reply.get("result"), "reason": reply.get("reason")}
     final = reply
     deadline = time.monotonic() + 5
@@ -521,6 +552,7 @@ def jog_set(live, speed, acceleration=100, deceleration=100):
         live.run.field(entry, uncertain=True, reason="JOG setter %s did not read back: %s" % (speed, out))
         raise probe.BenchError("JOG setter %s: %s" % (speed, out))
     live.run.field(entry, ending=final.get("readback"))
+    live.pending_write = None
     return out
 
 
@@ -852,51 +884,57 @@ def case_g2(live):
 
 
 def case_v1(live):
+    """Compare two native words. Only the final restored word has a position qualification."""
     trials = []
-    start_speed = records.baseline_field(live.baseline, live.address, "profile.start-speed")["value"]
-    try:
-        for initial in (0, start_speed):
-            if stored_start_speed(live) != initial:
-                write_start_speed(live, initial)
-            for ramp in (100, 300, 500):
-                jog_set(live, 30, ramp, ramp)
-                for rpm in (60, -60):
-                    qualify_velocity(live)
-                    trial = velocity_run(live, rpm, 1000)
-                    trial.update(ramp=ramp, start_speed=initial)
-                    trial["settle"] = settle(live, 0.8)
-                    pts = points(trial["samples"])
-                    v = rate(rpm) * (1 if rpm > 0 else -1)
-                    v0 = rate(initial) * (1 if rpm > 0 else -1)
-                    if pts and trial.get("start_us"):
-                        window = [(t, p) for t, p in pts if t <= trial["stop_due_us"] / 1e6]
-                        trial["fit_v0_0"] = ramp_fit(window, v, 0.0, trial["start_us"] / 1e6 - 0.05, trial["start_us"] / 1e6 + 0.2)
-                        if initial:
-                            trial["fit_v0_start"] = ramp_fit(window, v, v0, trial["start_us"] / 1e6 - 0.05,
-                                                             trial["start_us"] / 1e6 + 0.2)
-                    trial["slope_verdict"] = run_slope(trial, rpm, SUBDIVISION, ramp, SLOPE_TOLERANCE_B)
-                    trials.append(trial)
-    finally:
-        if stored_start_speed(live) != start_speed:
-            write_start_speed(live, start_speed)
+    baseline = records.baseline_field(live.baseline, live.address, "profile.start-speed")["value"]
+    if baseline != 30:
+        raise probe.BenchError("V1 compares native words 0 and 30 and requires baseline 30")
+    for prior, initial in ((baseline, 0), (0, baseline)):
+        live.start_speed_state = "uncertain"
+        write_field(live, "profile.start-speed", initial, expected_prior=prior)
+        live.start_speed_state = "restored" if initial == baseline else "changed"
+        for ramp in (100, 300, 500):
+            setting = jog_set(live, 30, ramp, ramp)
+            if not setting.get("ok") or setting.get("readback") != [30, ramp, ramp]:
+                raise probe.BenchError("V1 JOG ramp %d not confirmed" % ramp)
+            for rpm in (60, -60):
+                # The first velocity run writes +60 over the JOG setter's +30.
+                prior_speed = 30 if rpm > 0 else 60
+                if qualify_velocity(live) != [prior_speed, ramp, ramp]:
+                    raise probe.BenchError("V1 velocity words differ from the expected speed and ramps")
+                trial = velocity_run(live, rpm, 1000)
+                terminal = trial.get("terminal") or {}
+                if not terminal.get("ok") or terminal.get("uncertain"):
+                    if not trial.get("refused"):
+                        live.pending_write = "velocity"
+                    raise probe.BenchError("V1 velocity run not confirmed")
+                trial.update(ramp=ramp, start_speed=initial)
+                trial["settle"] = settle(live, 0.8)
+                pts = points(trial["samples"])
+                v = rate(rpm) * (1 if rpm > 0 else -1)
+                if pts and trial.get("start_us"):
+                    window = [(t, p) for t, p in pts if t <= trial["stop_due_us"] / 1e6]
+                    trial["fit_v0_0"] = ramp_fit(window, v, 0.0, trial["start_us"] / 1e6 - 0.05, trial["start_us"] / 1e6 + 0.2)
+                trial["slope_verdict"] = run_slope(trial, rpm, SUBDIVISION, ramp, SLOPE_TOLERANCE_B)
+                trials.append(trial)
     return {"trials": trials}
 
 
-def stored_start_speed(live):
-    """0x0020 from a fresh profile read; the host profile session is forgotten again
-    (a later readback opens its own)."""
-    import bench_motion as motion
-    live.checked("read-config", address=live.address)
-    live.checked("motion-profile", host_args=("forget",))
-    word = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)["current"][0]
-    live.checked("motion-profile", host_args=("forget",))
-    return word
-
-
-def write_start_speed(live, value):
-    """motion-profile start-speed with CONFIGURE facts, then the start-speed relation the moves need."""
-    write_field(live, "profile.start-speed", value)
-    live.call("motion-profile-start-speed-relation", host_args=(str(value), str(max(value, 1))))
+def v1_cleanup(live, plan):
+    """Allow one inverse only after a confirmed change and no inverse attempt."""
+    if live.start_speed_state == "changed":
+        return plan
+    if live.start_speed_state == "uncertain":
+        return dict(plan, steps=[dict(s, verify_only=True, prior_uncertain=True)
+                                 for s in plan["steps"] if s["key"] == "profile.start-speed"])
+    steps = []
+    for step in plan["steps"]:
+        if step["key"] == "profile.start-speed":
+            step = dict(step, verify_only=True)
+        if step["route"] == "relation" and live.start_speed_state != "restored":
+            continue
+        steps.append(step)
+    return dict(plan, steps=steps)
 
 
 def case_jog(live, cid):
@@ -1205,8 +1243,12 @@ def alarm_check(live) -> dict:
         out["alarm"] = s["alarm"] or "flag"
         if live.address in (2, 4):
             time.sleep(0.5)
-            out["alarm_clear"] = live.call("alarm-clear", address=live.address).get("result")
-            probe.observe_stopped(live.console, address=live.address, timeout_s=live.timeout)
+            records.require_stopped_err5([s, live.read_state(live.address)], live.address)
+            reply = records.trial_command(live, live.call, "alarm-clear", address=live.address)
+            if not probe.action_observed(reply):
+                raise probe.BenchError("alarm clear not observed")
+            out["alarm_clear"] = reply.get("result")
+            records.enabled_idle(live, live.address)
     return out
 
 
@@ -1697,6 +1739,10 @@ def plan(args, baseline, facts_):
         write_list.append({"drive": address, "key": "drive.subdivision", "index": None, "candidate": C3_SUBDIVISION})
     restoration = records.restoration_plan(baseline, write_list, args.image_level, facts_,
                                            context={"snapshots": {"velocity": True}})
+    if "V1" in args.cases and (records.baseline_field(baseline, address, "profile.start-speed") or {}).get("value") != 30:
+        restoration["admissible"] = False
+        restoration["refused"].append({"drive": address, "key": "profile.start-speed", "index": None,
+                                       "reason": "V1 compares native words 0 and 30 and requires baseline 30"})
     cases = [{"id": c, "required": True, "assertion": CASES[c]["assertion"], "required_levels": list(CASES[c]["levels"])}
              for c in args.cases]
     plans = {c: {"uses": CASES[c]["uses"], "layout": CASES[c]["layout"],

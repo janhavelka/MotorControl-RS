@@ -17,6 +17,8 @@ import bench_records as records  # noqa: E402
 
 CASES = json.loads((ROOT / "test" / "line_isolation_cases.json").read_text(encoding="utf-8"))
 BASELINE = records.load_baseline(records.DEFAULT_BASELINE)
+START_RELATION = dict(address=1, config=BASELINE["drives"]["1"]["reads"]["config"]["raw"],
+                      input_functions=[1, 2, 3, 0], raw_word=30, minimum_rpm=47, evidence="synthetic fixture A")
 POWER_UP = [0, 1, 2, 3, 0, 0, 0, 0, 0]
 MAPPING = {"mosfet1": 0, "relay2": 1, "relay1": 2, "mosfet2": 3}
 
@@ -924,17 +926,163 @@ class PlanTest(unittest.TestCase):
         self.assertIn("protection-removal", refusal["reason"])
         start = records.restoration_plan(BASELINE, [{"drive": 1, "key": "profile.start-speed", "index": None, "candidate": 31},
                                                     {"drive": 1, "key": "profile.target", "index": None, "candidate": [0, 100]}],
-                                         "03", {"1": {"configure": {}, "start_speed_min_rpm": 30}})
+                                         "03", {"1": {"configure": {}, "start_speed_relation": START_RELATION}})
         self.assertTrue(start["admissible"], start["refused"])
         self.assertEqual([s["key"] for s in start["steps"]],
                          ["profile.target", "profile.start-speed", "profile.start-speed-relation"])
         self.assertEqual(start["steps"][0]["write"]["text"], "motion-profile stage 100 100 60 0 5000 0 1")
+        self.assertEqual(start["steps"][2]["write"]["text"], "motion-profile start-speed relation 30 47")
+
+    def test_start_speed_evidence_required_in_both_directions(self):
+        entry = {"drive": 1, "key": "profile.start-speed", "index": None, "candidate": 0}
+        for change in (None, dict(address=2), dict(address=True), dict(raw_word=31), dict(raw_word=30.0),
+                       dict(minimum_rpm=True), dict(minimum_rpm=0), dict(minimum_rpm=3001), dict(evidence="  "),
+                       dict(input_functions=None), dict(input_functions=[1, 2, 3, False]), dict(input_functions=[0, 2, 3, 0]),
+                       dict(config={}), dict(config=dict(START_RELATION["config"], subdivision=2000)),
+                       dict(config=dict(START_RELATION["config"], direction=False))):
+            facts = {"1": {"configure": {}, "start_speed_min_rpm": 30}}
+            if change:
+                facts["1"]["start_speed_relation"] = dict(START_RELATION, **change)
+            for restore in (False, True):
+                with self.subTest(change=change, restore=restore):
+                    steps, refusal = records.plan_entry(BASELINE, entry, "14", facts, restore=restore)
+                    self.assertFalse(steps)
+                    self.assertIn("independent evidence", refusal["reason"])
+
+
+class SpeedBench(FakeBench):
+    profile_override = {}
+    setter_override = {}
+    relation_ok = True
+    fail_stop = None
+
+    def _command(self, name, address, host, driver, kwargs):
+        if name == "motion-profile-start-speed":
+            prior = self.settings[self.selected]["motion-profile"][0]
+            self.settings[self.selected]["motion-profile"][0] = int(host[0])
+            return {"ok": True, "address": self.selected, "prior": {"raw": prior}, **self.setter_override}
+        if name == "motion-profile-start-speed-relation":
+            return dict(ok=self.relation_ok)
+        reply = super()._command(name, address, host, driver, kwargs)
+        if name == "stop" and address != self.fail_stop:
+            reply.update(execution="acknowledged", outcome="observed")
+        if name in ("read-identity", "read-config", "io"):
+            reply.update(address=address)
+        if name == "motion-profile":
+            reply.update(address=self.selected, closure_qualified=True, write_execution_unknown=False)
+            reply.update(self.profile_override)
+        return reply
+
+    def speed_calls(self):
+        return [(name, kw["host_args"]) for name, kw in self.calls if name.startswith("motion-profile-start-speed")]
 
 
 class RestoreTest(unittest.TestCase):
     def plan(self, key="filters.input-filter", candidate=3, facts=None):
         return records.restoration_plan(BASELINE, [{"drive": 1, "key": key, "index": None, "candidate": candidate}],
                                         "03", facts or {"1": {"configure": {}}})
+
+    def start_plan(self):
+        plan = self.plan("profile.start-speed", 0, {"1": {"configure": {}, "start_speed_relation": START_RELATION}})
+        return json.loads(json.dumps(plan))
+
+    def test_restore_installs_only_the_explicit_relation_after_a_fresh_matching_read(self):
+        bench = SpeedBench()
+        bench.settings[1]["motion-profile"][0] = 0
+        results = records.restore(bench, self.start_plan())
+        self.assertTrue(all(entry["restored"] for entry in results), results)
+        self.assertEqual(bench.speed_calls(), [("motion-profile-start-speed", ("30",)),
+                                                ("motion-profile-start-speed-relation", ("30", "47"))])
+        self.assertEqual((bench.calls[-2][0], bench.calls[-2][1]["host_args"]), ("motion-profile", ("read",)))
+
+    def test_unqualified_profile_or_unconfirmed_word_blocks_restoration(self):
+        for word, stale, override in ((20, False, {}), (0, True, {}), (30, True, {}),
+                                      (0, False, {"address": 2}), (30, False, {"closure_qualified": False}),
+                                      (0, False, {"restore_unsettled": True}), (30, False, {"write_execution_unknown": True}),
+                                      (30, False, {"ok": False})):
+            with self.subTest(word=word, stale=stale, override=override):
+                bench = SpeedBench()
+                bench.settings[1]["motion-profile"][0] = word
+                if stale:
+                    bench.settings[1]["config"]["subdivision"] += 1
+                bench.profile_override = override
+                results = records.restore(bench, self.start_plan())
+                self.assertFalse(results[-1]["restored"])
+                self.assertEqual(bench.speed_calls(), [])
+
+    def test_start_speed_rechecks_identity_and_all_configuration_words(self):
+        for change in ("function", "agreement", "identity", "direction", "subdivision"):
+            with self.subTest(change=change):
+                bench = SpeedBench()
+                if change == "function":
+                    bench.config_functions[1] = [0, 2, 3, 0]
+                elif change == "agreement":
+                    bench.settings[1]["io"][1] = 0  # Config and I/O agree, but differ from evidence.
+                elif change == "identity":
+                    bench.settings[1]["identity"]["raw_version"] += 1
+                else:
+                    bench.settings[1]["config"][change] = False if change == "direction" else 1000.0
+                results = records.restore(bench, self.start_plan())
+                self.assertFalse(results[-1]["restored"])
+                self.assertEqual(bench.speed_calls(), [])
+
+    def test_changed_input_after_preflight_blocks_the_setting(self):
+        class LateChange(SpeedBench):
+            def _command(self, name, *args):
+                reply = super()._command(name, *args)
+                if name == "read-config" and any(n == "io" for n, _ in self.calls):
+                    reply["config"]["inputs"][1]["function"] = 0
+                return reply
+
+        bench = LateChange()
+        bench.settings[1]["motion-profile"][0] = 0
+        results = records.restore(bench, self.start_plan())
+        self.assertIn("prerequisites", results[0]["reason"])
+        self.assertFalse(results[-1]["restored"])
+        self.assertEqual(bench.speed_calls(), [])
+
+    def test_setter_prior_mismatch_after_handoff_blocks_qualification(self):
+        for override in (dict(address=2), dict(prior={"raw": 10}), dict(prior=None)):
+            with self.subTest(override=override):
+                bench = SpeedBench()
+                bench.settings[1]["motion-profile"][0] = 0
+                bench.setter_override = override
+                results = records.restore(bench, self.start_plan())
+                self.assertTrue(results[0]["uncertain"])
+                self.assertEqual(results[0]["ending"], 30)
+                self.assertFalse(results[-1]["restored"])
+                self.assertEqual(bench.speed_calls(), [("motion-profile-start-speed", ("30",))])
+
+    def test_relation_refusal_and_missing_restore_have_no_retry(self):
+        bench = SpeedBench()
+        bench.relation_ok = False
+        plan = self.start_plan()
+        results = records.restore(bench, plan)
+        self.assertFalse(results[-1]["restored"])
+        self.assertIn("relation refused", results[-1]["reason"])
+        results = records.restore(bench, dict(plan, steps=plan["steps"][1:]))
+        self.assertFalse(results[-1]["restored"])
+        self.assertEqual(len(bench.speed_calls()), 1)
+
+    def test_lost_inverse_ack_after_handoff_prevents_qualification_or_further_writes(self):
+        class LostAck(SpeedBench):
+            def _command(self, name, *args):
+                reply = super()._command(name, *args)
+                if name == "motion-profile-start-speed":
+                    raise probe.BenchError("lost reply")
+                return reply
+
+        bench = LostAck()
+        bench.settings[1]["motion-profile"][0] = 0
+        bench.settings[1]["tuning.filters"][0] = 3
+        plan = self.start_plan()
+        plan["steps"].extend(self.plan()["steps"])
+        results = records.restore(bench, plan)
+        self.assertTrue(results[0]["uncertain"])
+        self.assertFalse(any(entry["restored"] for entry in results))
+        self.assertEqual(bench.settings[1]["motion-profile"][0], 30)
+        self.assertEqual(bench.settings[1]["tuning.filters"][0], 3)
+        self.assertEqual(bench.speed_calls(), [("motion-profile-start-speed", ("30",))])
 
     def test_equal_or_unknown_fields_are_never_written(self):
         bench = FakeBench()

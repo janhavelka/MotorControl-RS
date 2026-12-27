@@ -254,43 +254,36 @@ class FunctionalCampaignTest(unittest.TestCase):
                 self.assertTrue(any(name == 'stop' for name, _ in console.calls[:restored_at]))
                 self.assertTrue(record['restoration']['restored'])
 
-    def test_motion_phases_state_the_start_speed_relation_before_the_move(self):
-        # Standalone 18 G2: an earlier profile stage revokes the relation, so the
-        # legacy position and stop phases state it from their own profile read.
+    def test_motion_phases_cannot_qualify_position_speed_from_the_word(self):
         class Profile(FakeConsole):
             word = 30
-            refuse = False
             def command(self, name, **kwargs):
                 result = super().command(name, **kwargs)
                 if name == 'motion-profile':
                     result['current'] = result['original'] = [self.word] + result['current'][1:]
-                if name == 'motion-profile-start-speed-relation' and self.refuse:
-                    return dict(ok=False, result='invalid')
                 return result
         for phase in campaign.MOTION_PHASES:
-            for word, minimum in ((30, '30'), (0, '1')):
+            for word in (30, 0):
                 with self.subTest(phase=phase, word=word):
                     console = Profile(states=(False, False, True) if phase.startswith('stop-') else (),
                                       move_ok=not phase.startswith('stop-'))
                     console.word = word
                     record = {}
                     campaign.run_phase(console, phase, record)
-                    self.assertEqual([args['host_args'] for args in console.commands('motion-profile-start-speed-relation')],
-                                     [(str(word), minimum)])
+                    self.assertFalse(console.commands('motion-profile-start-speed-relation'))
                     names = [name for name, _ in console.calls]
-                    relation = names.index('motion-profile-start-speed-relation')
-                    self.assertLess(names.index('motion-profile'), relation)
-                    self.assertLess(relation, next(i for i, name in enumerate(names) if name.startswith('move-')))
-                    self.assertTrue(record['start_speed_relation']['ok'])
+                    self.assertLess(names.index('motion-profile'), next(i for i, name in enumerate(names) if name.startswith('move-')))
+                    self.assertNotIn('start_speed_relation', record)
                     plan = campaign.phase_plan(phase)
-                    self.assertEqual(plan.index('motion-profile read') + 1,
-                                     plan.index('motion-profile start-speed relation WORD max(WORD,1) (WORD from that read)'))
-        console = Profile()
-        console.refuse = True
+                    self.assertNotIn('start-speed relation', str(plan))
+        # A previous change can revoke readiness. Never retry a refused move
+        # or install a guessed relation to make it work.
+        console = Profile(accepted=False, move_ok=False)
         record = {}
-        with self.assertRaisesRegex(campaign.BenchError, 'motion-profile-start-speed-relation refused/failed: invalid'):
+        with self.assertRaisesRegex(campaign.BenchError, 'move refused before transmission'):
             campaign.run_phase(console, 'forward', record)
-        self.assertEqual([name for name, _ in console.calls if name.startswith('move')], [])
+        self.assertEqual([name for name, _ in console.calls if name.startswith('move')], ['move-relative'])
+        self.assertFalse(console.commands('motion-profile-start-speed-relation'))
         self.assertEqual(console.commands('stop'), [])
 
     def test_uncertain_move_stays_failed_after_successful_restoration(self):

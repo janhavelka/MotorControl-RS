@@ -298,7 +298,6 @@ class HomeFromHomedTest(unittest.TestCase):
         patches = [mock.patch.object(outputs, "io_write", lambda live_, key, value: calls.append(("write", key, value))),
                    mock.patch.object(outputs, "_fresh_motion_reads", lambda live_: None),
                    mock.patch.object(outputs, "_profile", lambda live_, action: {"current": [30]}),
-                   mock.patch.object(outputs, "relation_refresh", lambda live_: None),
                    mock.patch.object(outputs, "profile_refresh", lambda live_: None),
                    mock.patch.object(outputs, "state_sample", lambda reply: reply["sample"]),
                    mock.patch.object(outputs, "_home", home), mock.patch.object(outputs, "move", move)]

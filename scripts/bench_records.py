@@ -2048,6 +2048,57 @@ def candidate_route(key: str) -> dict | None:
     return None
 
 
+def _same_raw_words(expected, observed):
+    return (isinstance(expected, dict) and bool(expected) and observed == expected and
+            all(type(value) is int for words in (expected, observed) for value in words.values()))
+
+
+def start_speed_matches(relation, address, word, config, functions):
+    """Only explicit evidence can relate a native word to a minimum position speed."""
+    return (isinstance(relation, dict) and
+            type(relation.get("address")) is int and relation["address"] == address and
+            type(relation.get("raw_word")) is int and type(word) is int and relation["raw_word"] == word and
+            0 <= word <= 3000 and
+            type(relation.get("minimum_rpm")) is int and 1 <= relation["minimum_rpm"] <= 3000 and
+            isinstance(relation.get("evidence"), str) and bool(relation["evidence"].strip()) and
+            _same_raw_words(relation.get("config"), config) and
+            isinstance(functions, list) and len(functions) == 4 and relation.get("input_functions") == functions and
+            all(type(f) is int and 0 <= f <= 17 for f in functions + relation["input_functions"]))
+
+
+def _check_start_config(step, config, io):
+    address = step["drive"]
+    if (type(config.get("address")) is not int or config["address"] != address or
+            type(io.get("address")) is not int or io["address"] != address or input_agreement(address, io, config) or
+            not start_speed_matches(step.get("start_speed_relation"), address, step["baseline"],
+                                    config["config"]["raw"], io["observation"]["raw"][1:5])):
+        raise BenchError("no start-speed qualification for the current drive, configuration, inputs and baseline word")
+
+
+def check_start_speed(console, step, expected_word, *, timeout_s, keep_profile=False):
+    """Check the selected drive, configuration and fresh 0x0020 before a write or qualification."""
+    import bench_motion as motion
+    address = step["drive"]
+    if _ok(console, "wiring", timeout_s=timeout_s).get("address") != address:
+        raise BenchError("start-speed qualification belongs to another selected drive")
+    identity = _ok(console, "read-identity", address=address, timeout_s=timeout_s)
+    if (type(identity.get("address")) is not int or identity["address"] != address or
+            not _same_raw_words(step.get("start_speed_identity"), raw_of("identity", identity))):
+        raise BenchError("start-speed drive identity differs from baseline")
+    config = _ok(console, "read-config", address=address, timeout_s=timeout_s)
+    io = _ok(console, "io", driver_args=("read",), address=address, timeout_s=timeout_s)
+    _check_start_config(step, config, io)
+    probe.observe_stopped(console, address=address, timeout_s=timeout_s, stable=True)
+    profile = motion.profile_snapshot(console, timeout_s=timeout_s)
+    if (type(profile.get("address")) is not int or profile["address"] != address or
+            profile.get("closure_qualified") is not True or type(profile["current"][0]) is not int or
+            profile.get("restore_unsettled") or profile.get("write_execution_unknown") or
+            profile["current"] != profile["original"] or profile["current"][0] != expected_word):
+        raise BenchError("fresh start-speed profile does not match the expected drive and word")
+    if not keep_profile:
+        _ok(console, "motion-profile", host_args=("forget",), timeout_s=timeout_s)
+
+
 def plan_entry(baseline: dict, entry: dict, image_level: str, facts: dict, *, restore: bool,
                experiments=(), context=None) -> tuple[list, dict | None]:
     """Steps for one field, or a refusal. ``restore`` plans candidate ->
@@ -2131,13 +2182,25 @@ def plan_entry(baseline: dict, entry: dict, image_level: str, facts: dict, *, re
               "rank": _rank(field["key"], old)}]
     if restore and text.split() != route["command"].split():
         steps[0]["note"] = "baseline route text %r differs from the generated command" % route["command"]
-    if field["key"] == "profile.start-speed" and restore:
-        minimum = stated.get("start_speed_min_rpm")
-        if minimum is None:
-            return [], {**ident, "reason": "start-speed relation needs a stated minimum rpm"}
+    if field["key"] == "profile.start-speed":
+        relation = stated.get("start_speed_relation")
+        config = (drive.get("reads", {}).get("config") or {}).get("raw")
+        io = (drive.get("reads", {}).get("io") or {}).get("raw")
+        identity = (drive.get("live", {}).get("identity") or {}).get("raw")
+        if (not isinstance(identity, dict) or identity.get("raw_active_node") != address or
+                any(type(identity.get(k)) is not int for k in ("raw_model", "raw_version", "raw_active_node", "raw_dip")) or
+                not isinstance(io, list) or len(io) != 9 or
+                not start_speed_matches(relation, address, field["value"], config, io[1:5])):
+            return [], {**ident, "reason": "start-speed restoration needs independent evidence for this drive, "
+                                           "configuration, input functions and raw word"}
+        steps[0].update(start_speed_relation=copy.deepcopy(relation), start_speed_identity=dict(identity), expected_prior=old)
+        if not restore:
+            return steps, None
+        minimum = relation["minimum_rpm"]
         steps.append({**ident, "key": "profile.start-speed-relation", "route": "relation", "purpose": None,
                       "facts": {}, "baseline": field["value"], "candidate": None, "target": None, "read": None,
-                      "register": field["register"],
+                      "register": field["register"], "start_speed_relation": copy.deepcopy(relation),
+                      "start_speed_identity": dict(identity),
                       "write": {"command": "motion-profile-start-speed-relation",
                                 "kwargs": {"host_args": (str(field["value"]), str(minimum))},
                                 "text": "motion-profile start-speed relation %s %s" % (field["value"], minimum)},
@@ -2279,7 +2342,8 @@ def _prerequisites(console, step: dict, *, timeout_s: float, check=None) -> dict
     """Fresh reads and stated facts one ordinary write needs, in the documented order.
 
     ``check(out)``, when given, sees the fresh reads before any record is
-    installed and raises to stop the write. ASSIGN records use the status
+    installed and raises to stop the write. A profile stage checks after
+    the final snapshot read, immediately before staging. ASSIGN records use the status
     mapping ``step["mappings"][terminal]`` (default ``unknown``); an input
     polarity write installs one record per changed input bit, carrying that
     terminal's current function.
@@ -2287,6 +2351,8 @@ def _prerequisites(console, step: dict, *, timeout_s: float, check=None) -> dict
     address, purpose = step["drive"], step["purpose"]
     out = {}
     group = step["read"]
+    if step["key"] == "profile.start-speed":
+        check_start_speed(console, step, step["expected_prior"], timeout_s=timeout_s)
     # Control and every tuning group need a fresh exact identity (validateModelAndEffects).
     if group in ("control", "driver") or group.startswith(("tuning.", "segment.")):
         out["identity"] = _ok(console, "read-identity", address=address, timeout_s=timeout_s)
@@ -2297,19 +2363,23 @@ def _prerequisites(console, step: dict, *, timeout_s: float, check=None) -> dict
             out["group"] = _ok(console, name, address=address, timeout_s=timeout_s, **kwargs)
     out["io"] = _ok(console, "io", driver_args=("read",), address=address, timeout_s=timeout_s)
     if purpose in ("configure", "segment"):
-        if check is not None:
+        if check is not None and not stage_step(step):
             check(out)
         # ``step["input_mapping"]`` (default ``unknown``): ``recorded`` while an
         # inverted function terminal (a wired bench 14 dead-man) needs the mapping.
         out["facts"] = probe.install_input_facts(console, address, purpose, step.get("input_mapping", "unknown"),
                                                  facts={t: tuple(v) for t, v in step["facts"].items()},
                                                  timeout_s=timeout_s)
+        if step["key"] == "profile.start-speed":
+            _check_start_config(step, out["facts"]["config"], out["io"])
         if stage_step(step):
             # The stage writes against a live profile session of this binding;
             # a readback's read-and-forget leaves none.
             import bench_motion as motion
-            out["profile"] = {k: v for k, v in motion.profile_snapshot(console, "read", timeout_s=timeout_s).items()
-                              if k in ("original", "current", "session_ok")}
+            out["profile"] = motion.profile_snapshot(console, "read", timeout_s=timeout_s)
+            if check is not None:
+                check(out)
+            out["profile"] = {k: v for k, v in out["profile"].items() if k in ("original", "current", "session_ok")}
         return out
     out["config"] = _ok(console, "read-config", address=address, timeout_s=timeout_s)
     out["state"] = probe.observe_stopped(console, address=address, timeout_s=timeout_s)
@@ -2352,17 +2422,31 @@ def _prerequisites(console, step: dict, *, timeout_s: float, check=None) -> dict
     return out
 
 
+class PrerequisiteError(BenchError):
+    """The ordinary write has not been submitted."""
+
+
 def apply_write(console, step: dict, *, timeout_s=5.0, check=None) -> dict:
     """One ordinary write of the step's target after its fresh prerequisites
     and stated facts (``check`` as in ``_prerequisites``). Returns the
     outcome; never retries."""
     outcome = {"text": step["write"]["text"], "target": step["target"]}
-    outcome["prerequisites"] = _summary(_prerequisites(console, step, timeout_s=timeout_s, check=check))
+    try:
+        outcome["prerequisites"] = _summary(_prerequisites(console, step, timeout_s=timeout_s, check=check))
+    except BenchError as error:
+        raise PrerequisiteError(str(error)) from error
     result = call(console, step["write"], timeout_s=timeout_s)
     outcome["result"] = {k: result.get(k) for k in ("ok", "result", "outcome", "state", "operation_id",
                                                     "uncertain", "status", "detail", "reason")}
     outcome["written"] = bool(result.get("ok"))
     outcome["uncertain"] = _uncertain(result)
+    if step["key"] == "profile.start-speed" and outcome["written"]:
+        prior = (result.get("prior") or {}).get("raw")
+        # The setter reads 0x0020 again. A contradiction after handoff requires reconciliation.
+        if (type(result.get("address")) is not int or result["address"] != step["drive"] or
+                type(prior) is not int or prior != step["expected_prior"]):
+            outcome.update(uncertain=True, prior_mismatch={"address": result.get("address"), "word": prior,
+                                                           "expected": step["expected_prior"]})
     outcome["reply"] = result
     return outcome
 
@@ -2471,10 +2555,20 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
             entry["reason"] = "soft-limit disable not confirmed on this drive"
             continue
         if step["route"] == "relation":
-            reply = call(console, step["write"], timeout_s=timeout_s)
-            entry.update(restored=bool(reply.get("ok")), ending=step["baseline"] if reply.get("ok") else None,
-                         reason=None if reply.get("ok") else "relation refused: %s" % reply.get("result"),
-                         storage="RAM")
+            if not any(r["drive"] == step["drive"] and r["key"] == "profile.start-speed" and
+                       r["restored"] and not r["uncertain"] and r["ending"] == step["baseline"] for r in results):
+                entry["reason"] = "start-speed restoration not confirmed on this drive"
+                continue
+            try:
+                # The ordinary readback forgets its profile. Keep this fresh, bound read for admission.
+                check_start_speed(console, step, step["baseline"], timeout_s=timeout_s, keep_profile=True)
+                relation = step["start_speed_relation"]
+                _ok(console, "motion-profile-start-speed-relation", timeout_s=timeout_s,
+                    host_args=(str(relation["raw_word"]), str(relation["minimum_rpm"])))
+            except BenchError as error:
+                entry.update(reason="relation refused: %s" % error)
+            else:
+                entry.update(restored=True, ending=step["baseline"])
             continue
         use_drive(console, step["drive"], timeout_s=timeout_s)
         if step["route"] == "snapshot":
@@ -2514,6 +2608,10 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
         current, before = (readback(console, step, timeout_s=timeout_s) if step["route"] == "ordinary"
                            else _experiment_read(console, step, timeout_s))
         entry["before"] = current
+        if step.get("prior_uncertain"):
+            entry.update(ending=current, uncertain=True, reason="unconfirmed trial write; readback only, no replay")
+            stop = True
+            continue
         if step.get("verify_only") and current != _target(step):
             entry.update(ending=current, uncertain=True, reason="unconfirmed trial write of the restore target, no replay")
             stop = True
@@ -2531,8 +2629,12 @@ def restore(console, plan: dict, *, timeout_s=5.0, snapshots=None) -> list:
         else:
             try:
                 outcome = apply_write(console, step, timeout_s=timeout_s)
-            except BenchError as error:
+            except PrerequisiteError as error:
                 entry["reason"] = "prerequisites refused before the write: %s" % error
+                continue
+            except (BenchError, OSError) as error:
+                entry.update(uncertain=True, reason="restore command failed after handoff; no replay: %s" % error)
+                stop = True
                 continue
         entry["written"] = outcome["written"]
         entry["write"] = {k: v for k, v in outcome.items() if k != "reply"}

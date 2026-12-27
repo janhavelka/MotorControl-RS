@@ -137,8 +137,7 @@ class Live(stop.Live):
 
 def motion_ready(live):
     """``bench_stop_inputs.motion_ready`` for the run's drive (that helper is
-    bound to drive 4): selection, config, a profile read (snapshot kept once)
-    and the start-speed relation."""
+    bound to drive 4): selection, config and a profile read (snapshot kept once)."""
     if live.address == OWNER:
         return stop.motion_ready(live)
     address = live.address
@@ -152,8 +151,6 @@ def motion_ready(live):
         profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
         live.snapshots["profile_replaced"] = True
     live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
-    word = str(profile["current"][0])
-    live.call("motion-profile-start-speed-relation", host_args=(word, word))
     return profile
 
 
@@ -465,8 +462,6 @@ def held_trial(live, limit, hold_ms):
         if (not trial["state"] or trial["state"]["inputs"] != LIMITS[limit]["bit"] or
                 not stationary(trial["state"], OWNER, baseline["position"])):
             raise probe.BenchError("held limit input not confirmed")
-        word = str(live.snapshots["profile"]["current"][0])
-        live.call("motion-profile-start-speed-relation", host_args=(word, word))
         for label, name, kwargs in (
                 ("move +500", "move-relative", {"move_args": ("500", "steps", "native", "60", "configured")}),
                 ("move -500", "move-relative", {"move_args": ("-500", "steps", "native", "60", "configured")}),

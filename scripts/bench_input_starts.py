@@ -750,8 +750,8 @@ def line_check(live, name, skip=(), rows=None):
 
 def reference_reads(console, address, timeout):
     """The documented fresh sequence after the last write (docs/ess_input_start.md),
-    selected axis: read config, driver read (0x0050), motion-profile read, the
-    start-speed relation of the stored word, read state. The profile session
+    selected axis: read config, driver read (0x0050), motion-profile read,
+    read state. A read cannot qualify a speed relation. The profile session
     stays open: ``bench_records.read_group`` forgets it after its read, which
     unbinds the move readiness (the arm then refuses ``move_readiness``;
     measured on the bench, wired bench 09). Raises on a refused read."""
@@ -766,9 +766,6 @@ def reference_reads(console, address, timeout):
     console.command("motion-profile", host_args=("forget",), timeout_s=timeout)
     profile = motion.profile_snapshot(console, "read", timeout_s=timeout)
     out["motion-profile"] = list(profile["current"])
-    word = str(profile["current"][0])
-    relation = console.command("motion-profile-start-speed-relation", host_args=(word, word), timeout_s=timeout)
-    out["relation"] = relation.get("ok")
     state = console.command("read-state", address=address, timeout_s=timeout)
     if not state.get("ok"):
         raise probe.BenchError("read state refused/failed: %s" % state.get("result", state.get("outcome")))
@@ -781,11 +778,11 @@ def selected_reference(live, address=OWNER):
     (installed last: a later record for the terminal replaces it)."""
     reads = reference_reads(live.console, address, live.timeout)
     live.events.append({"command": "reference reads", "address": address, "driver": reads["driver"]["raw"],
-                        "profile": reads["motion-profile"], "relation": reads["relation"]})
+                        "profile": reads["motion-profile"]})
     s = stops.sample(reads["read-state"])
     if s:
         live.samples.append(s)
-    out = {"driver": reads["driver"]["raw"], "profile": reads["motion-profile"], "relation": reads["relation"],
+    out = {"driver": reads["driver"]["raw"], "profile": reads["motion-profile"],
            "position": stops.position(s) if s else None, "state": s}
     live.checked("io-qualification-install",
                  host_args=(str(address), START_TERMINAL, "7", "0", "finite-move", "unknown", "triggers-inhibited"))
@@ -1719,8 +1716,6 @@ def interrupt_trial(live, form, steps, at_s, index, read_before=True):
         raise probe.BenchError("interrupt requires the baseline scale and order")
     plan = live.run.scenario["restoration_plan"]
     pin = pin_interrupt_profile(live, plan)
-    word = str(pin["words"][0])
-    live.checked("motion-profile-start-speed-relation", host_args=(word, word))
     before = probe.observe_stopped(live.console, address=OWNER, timeout_s=live.timeout, stable=True)
     start = stops.position(stops.sample(before))
     if start is None or abs(start) + 2 * abs(steps) > 0x0fffffff:

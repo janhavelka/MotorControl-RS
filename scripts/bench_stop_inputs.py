@@ -440,7 +440,7 @@ def recover_released(live, address=OWNER):
 
 
 def motion_ready(live):
-    """Selected drive 4: config, a profile read (snapshot kept once) and the start-speed relation."""
+    """Refresh config and profile on drive 4. Keep the first snapshot."""
     records.use_drive(live.console, OWNER, timeout_s=live.timeout)
     live.checked("read-config", address=OWNER)
     live.state()
@@ -451,8 +451,6 @@ def motion_ready(live):
         profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
         live.snapshots["profile_replaced"] = True
     live.snapshots.setdefault("profile", {k: profile.get(k) for k in ("original", "current")})
-    word = str(profile["current"][0])
-    live.call("motion-profile-start-speed-relation", host_args=(word, word))
     return profile
 
 
@@ -643,8 +641,6 @@ def held_trial(live, function, hold_ms):
     trial["state"] = st
     if group.get("ok"):
         live.call("group-read-state", timeout_s=max(live.timeout, 10))
-    word = str(live.snapshots["profile"]["current"][0])
-    live.call("motion-profile-start-speed-relation", host_args=(word, word))
     refused_before_tx(live, "move", "move-relative", move_args=("200", "steps", "native", "60", "configured"), address=OWNER)
     refused_before_tx(live, "velocity", "velocity", velocity_args=("30", "rpm", "native", "200", "configured", "normal"),
                       address=OWNER)

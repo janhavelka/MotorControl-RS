@@ -722,14 +722,12 @@ def return_to(live, address, target, rpm=300):
 
 
 def _motion_ready(live, address):
-    """Config, state, a profile read and the start-speed relation of the selected drive."""
+    """Refresh the selected drive. A profile read cannot qualify a speed relation."""
     import bench_motion as motion
     live.checked("read-config", address=address)
     live.read_state(address)
     live.checked("motion-profile", host_args=("forget",))
-    profile = motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
-    word = str(profile["current"][0])
-    live.call("motion-profile-start-speed-relation", host_args=(word, word))
+    motion.profile_snapshot(live.console, "read", timeout_s=live.timeout)
     # FINITE_MOVE records for the functions the drive holds now (the layout or the baseline words).
     words = io_words(live, address)
     for i, terminal in enumerate(records.TERMINALS):
