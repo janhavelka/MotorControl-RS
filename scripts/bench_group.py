@@ -254,14 +254,10 @@ def fast_stop(live):
     return reply
 
 
-def cleanup_stops(live):
-    """Keep independent replies even if one command fails on a synchronized console."""
-    if live.detail.get("cleanup_started") or live.stop_unconfirmed:
-        raise probe.BenchError("prior stop on an aborted plan, no replay or restoration writes")
-    live.detail["cleanup_started"] = True
-    observed = live.detail["cleanup_stops"] = {}
-    replies = live.snapshots["cleanup_stops"] = {}
-    for address in DRIVES:
+def addressed_stops(live, addresses, replies, detail):
+    """Keep each stop reply and continue with other drives while synchronized."""
+    observed = {}
+    for address in addresses:
         if not live.console.synchronized:
             break
         observed[address] = False
@@ -271,7 +267,16 @@ def cleanup_stops(live):
             replies[address] = reply
             observed[address] = probe.stop_observed(reply)
         except Exception as error:  # noqa: BLE001 - never repeat this address.
-            live.detail.setdefault("prepared_stop_errors", []).append("stop %d: %s" % (address, error))
+            detail.setdefault("prepared_stop_errors", []).append("stop %d: %s" % (address, error))
+    return observed
+
+
+def cleanup_stops(live):
+    if live.detail.get("cleanup_started") or live.stop_unconfirmed:
+        raise probe.BenchError("prior stop on an aborted plan, no replay or restoration writes")
+    live.detail["cleanup_started"] = True
+    replies = live.snapshots["cleanup_stops"] = {}
+    observed = live.detail["cleanup_stops"] = addressed_stops(live, DRIVES, replies, live.detail)
     failed = [a for a in DRIVES if not observed.get(a)]
     if failed:
         raise probe.BenchError("unconfirmed cleanup stop on %s, no replay or restoration writes" % failed)

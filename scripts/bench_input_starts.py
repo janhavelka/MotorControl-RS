@@ -944,6 +944,7 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
     try:
         if armed["phase"] != "armed":
             trial["refused"] = "session %s: %s" % (armed["phase"], armed.get("error"))
+            trial["refused_session"] = armed
             return trial
         trial["armed"] = {"members": [{k: m.get(k) for k in ("address", "staged_words", "expected_displacement",
                                                              "expected_endpoint", "baseline_position", "position_mode")}
@@ -967,11 +968,12 @@ def armed_trial(live, form, value, width_ms, *, group=False, hook=None, limit_s=
             guard.case["pending"] = None
         isolation = decided.get("isolation") or {}
         trial["isolation"] = {"admitted": isolation.get("admitted"), "row": isolation.get("row"),
-                              "reason": isolation.get("reason"),
+                              "address": isolation.get("address"), "reason": isolation.get("reason"),
                               "rows": [{k: r.get(k) for k in ("address", "member", "row", "reason", "io", "state",
                                                                "io_age_us", "state_age_us", "io_started_us")}
                                        for r in isolation.get("rows", [])]}
         if not trigger.get("ok") or not isolation.get("admitted"):
+            trial["refused_session"] = decided
             trial["refused"] = "trigger %s %s (%s %s)" % (trigger.get("result"), trigger.get("reason"),
                                                           isolation.get("row"), isolation.get("reason"))
             return trial

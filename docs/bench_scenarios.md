@@ -602,6 +602,12 @@ addressed fallback only for an explicitly unsent member. A lost cleanup
 reply blocks restoration. Keep the other drives' independent results
 while the console remains synchronized. A changed profile requires a same-drive
 readback of all six words. Never retry an uncertain stop or restore.
+For G1/G2 stop-input reconciliation, inspect `reconcile_stops` in the
+snapshots. While synchronized, the runner sends each drive its own
+prepared stop once, even if a different stop was unconfirmed. Verify
+all stops and fresh stationary observations before restoration.
+For input starts, inspect `refused_session` for the failed staging or
+trigger result and `isolation.address` for the refusing participant.
 A verified inverse can leave a requirement on the next declaration.
 [PT returns](#pt-segments-wired-bench-13) check the stored record and
 displacement before any serial return. Rebuild the declaration on every

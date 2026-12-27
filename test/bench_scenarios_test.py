@@ -2287,6 +2287,63 @@ class GroupLayoutBench(PositionBench):
 
 
 class GroupLayoutTest(unittest.TestCase):
+    def test_group_terminal_survives_failed_reconciliation(self):
+        stop = scenarios.bench_stop
+        live = stop.Live(Mock(), Mock(), fakes.BASELINE, Mock(case='G1'), {}, 5)
+        live.checked = Mock(side_effect=[{}, *[dict(operation_id=i, observation=dict(raw=[])) for i in (1, 2, 3)]])
+        live.state = Mock(return_value=None)
+        live.console.begin.return_value = Mock(accepted=True, operation_id=7, address=4)
+        terminal = dict(members=[dict(address=1, operation_id=8, execution="unknown")])
+        live.console.wait.return_value = terminal
+        with patch.object(stop.bench_group, "check"), patch.object(stop, "pulse", return_value=(100, 200)), \
+                patch.object(stop, "observe"), patch.object(stop, "off_us", return_value=200), \
+                patch.object(stop, "reconcile", side_effect=probe.BenchError("lost stop")), \
+                self.assertRaisesRegex(probe.BenchError, "lost stop"):
+            stop.group_trial(live, 5, 3000, 200, 0, "staged")
+        trial, = live.trials
+        self.assertEqual(trial["index"], 1)
+        self.assertEqual(trial["terminal"], terminal)
+        stop.case_verdicts(live.run, 'G1', live.case, dict(trials=live.trials), "lost stop")
+        self.assertEqual([c.args[2] for c in live.run.verdict.call_args_list], ["indeterminate"] * 2)
+
+    def test_group_reconciliation_retains_each_stop_and_never_replays(self):
+        for failure in ("unknown", "exception", "desync", None):
+            console = Mock(synchronized=True)
+            live = scenarios.bench_stop.Live(console, Mock(), fakes.BASELINE, Mock(case='G1'), {}, 5)
+
+            def stop(name, *, address, **kwargs):
+                self.assertEqual(name, "stop")
+                if address == 1 and failure:
+                    if failure == "unknown":
+                        return dict(ok=False, address=1, execution="unknown")
+                    console.synchronized = failure != "desync"
+                    raise probe.BenchError("lost reply")
+                return dict(ok=True, address=address, execution="acknowledged", outcome="observed")
+
+            console.command.side_effect = stop
+            with self.subTest(failure=failure), patch.object(probe, "observe_stopped") as observe, \
+                    patch.object(probe, "drive_reported_stopped", return_value=True):
+                if failure:
+                    for _ in range(2):
+                        with self.assertRaises(probe.BenchError):
+                            scenarios.bench_stop.reconcile(live, [1, 2, 4])
+                    self.assertTrue(live.stop_unconfirmed)
+                    with self.assertRaisesRegex(probe.BenchError, "no replay"):
+                        scenarios._stop_restore(console, live, live.run, {}, 5)
+                    observe.assert_not_called()
+                else:
+                    result = scenarios.bench_stop.reconcile(live, [1, 2, 4])
+                    self.assertEqual(list(result), [1, 2, 4])
+                    self.assertFalse(live.stop_unconfirmed)
+                    self.assertEqual(observe.call_count, 3)
+                expected = [1] if failure == "desync" else [1, 2, 4]
+                self.assertEqual([c.kwargs["address"] for c in console.command.call_args_list], expected)
+                replies, = live.snapshots["reconcile_stops"]
+                self.assertEqual(list(replies), expected)
+                if failure == "unknown":
+                    self.assertEqual(replies[1]["execution"], "unknown")
+                    self.assertEqual(replies[4]["execution"], "acknowledged")
+
     def test_stop_input_partial_group_stop_retains_the_trial_latch(self):
         console = Mock(synchronized=True)
         live = scenarios.bench_stop.Live(console, None, fakes.BASELINE, Mock(case='G1'), {}, 5)

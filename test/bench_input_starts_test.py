@@ -3,6 +3,7 @@ threshold table and the report-only verdicts (no port)."""
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import bench_input_starts as starts  # noqa: E402
@@ -265,6 +266,30 @@ class VerdictTest(unittest.TestCase):
         v = starts.case_verdicts("E1S", {"trials": trials, "table": starts.enable_wait_table(trials)}, None)
         self.assertEqual(set(v), set(self.LEVELS))
         self.assertEqual(v["drive-reported"][0], "PASS")
+
+
+class RefusedSessionTest(unittest.TestCase):
+    def test_member_and_stages_survive_release(self):
+        for during_stage in (True, False):
+            live = Mock(current="NB", snapshots={"memory_three_armed": True})
+            live.call.return_value = {"ok": True, "refused_address": 0}
+            members = [dict(address=1, staged=True, stage_operation_id=31, stage_execution="acknowledged"),
+                       dict(address=4, staged=not during_stage, stage_operation_id=32,
+                            stage_execution="not_transmitted" if during_stage else "acknowledged")]
+            refused = dict(operation_id=30, phase="done" if during_stage else "armed", members=members,
+                           isolation=dict(admitted=False, row="L4", address=4, reason="start_speed_relation"))
+            armed = refused if during_stage else dict(phase="armed", members=members)
+            with self.subTest(during_stage=during_stage), patch.object(starts, "require_headroom"), \
+                    patch.object(starts, "group_reference", return_value={}), patch.object(starts, "line_check"), \
+                    patch.object(starts, "arm", return_value=(30, armed)), \
+                    patch.object(starts, "wait_phase", return_value=refused), \
+                    patch.object(starts, "finish_session", return_value={"release": True}) as finish:
+                trial = starts.armed_trial(live, "absolute", 500, 20, group=True, settle=False)
+                finish.assert_called_once_with(live, 30)
+                self.assertIn("refused", trial)
+                self.assertEqual(trial["refused_session"], refused)
+                if not during_stage:
+                    self.assertEqual(trial["isolation"]["address"], 4)
 
 
 class HeadroomTest(unittest.TestCase):

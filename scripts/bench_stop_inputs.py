@@ -420,15 +420,29 @@ def reconcile(live, addresses):
     """The prepared stop fast per drive (turns every bench output off), then a
     fresh stopped read; an uncertain axis after an input stop needs it."""
     out = {}
-    for address in addresses:
-        stop = live.call("stop", stop_policy="fast", address=address)
+    if len(addresses) > 1:
+        # Latch the set before dispatch. One unknown stop must not suppress
+        # a different drive's first stop or permit another cleanup attempt.
+        if live.stop_unconfirmed:
+            raise probe.BenchError("stop unconfirmed, no replay")
         live.stop_unconfirmed = True
-        if not probe.stop_observed(stop):
+        replies = {}
+        live.snapshots.setdefault("reconcile_stops", []).append(replies)
+        observed = bench_group.addressed_stops(live, addresses, replies, live.snapshots)
+        failed = [a for a in addresses if not observed.get(a)]
+        if failed:
+            raise probe.BenchError("unconfirmed stop on %s, no replay or restoration writes" % failed)
+    else:
+        address, = addresses
+        replies = {address: live.call("stop", stop_policy="fast", address=address)}
+        live.stop_unconfirmed = True
+        if not probe.stop_observed(replies[address]):
             raise probe.BenchError("unconfirmed stop on drive %d" % address)
+    for address in addresses:
         st = probe.observe_stopped(live.console, address=address, timeout_s=live.timeout, stable=True,
                                    on_sample=lambda r: live.samples.append(sample(r)) if sample(r) else None)
-        live.stop_unconfirmed = False
-        out[address] = {"stop": stop.get("outcome"), "stopped": probe.drive_reported_stopped(st)}
+        out[address] = {"stop": replies[address].get("outcome"), "stopped": probe.drive_reported_stopped(st)}
+    live.stop_unconfirmed = False
     return out
 
 
@@ -860,7 +874,9 @@ def group_trial(live, function, steps, hold_ms, delay_s, mode):
     handle = live.console.begin("group-move", host_args=("relative", str(steps), "steps", "native", "60", "configured",
                                                          "start", mode, "on-failure", "leave"),
                                 timeout_s=max(live.timeout, 40))
-    trial = {"function": function, "mode": mode, "steps": steps, "hold_ms": hold_ms, "start_positions": positions}
+    trial = {"index": len(live.trials) + 1, "function": function, "mode": mode, "steps": steps,
+             "hold_ms": hold_ms, "start_positions": positions}
+    live.trials.append(trial)  # Keep the terminal and any partial evidence if reconciliation fails.
     if not handle.accepted:
         trial["refused"] = live.console.wait(handle)
         return trial
@@ -1065,7 +1081,6 @@ def run_case(live, args):
             for index in range(runs):
                 trial = group_trial(live, function, case["steps"] if index % 2 == 0 else -case["steps"], case["hold_ms"],
                                     case["delay_s"], case["mode"])
-                detail["trials"].append(dict(trial, index=index + 1))
                 if trial.get("refused"):
                     raise probe.BenchError("group move refused, no replay")
                 if trial.get("continued_motion"):
