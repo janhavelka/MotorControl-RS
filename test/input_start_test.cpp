@@ -3,6 +3,7 @@
 // ATTRIBUTED outcome has a case here that turns INDETERMINATE (or another named
 // outcome) when the witness is missing. Synthetic words only; no bench claim.
 #include <MotorControlRS/profiles/ess_rs/InputStart.h>
+#include "TestCrc.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -40,7 +41,7 @@ struct Run {
                                static_cast<uint16_t>(position), speed};
         frame[0] = 4; frame[1] = 3; frame[2] = 14;
         for (unsigned i = 0; i < 7; ++i) { frame[3 + 2 * i] = static_cast<uint8_t>(w[i] >> 8); frame[4 + 2 * i] = static_cast<uint8_t>(w[i]); }
-        const uint16_t crc = calcCrc16(frame, 17);
+        const uint16_t crc = TestCrc::modbus(frame, 17);
         frame[17] = static_cast<uint8_t>(crc); frame[18] = static_cast<uint8_t>(crc >> 8);
     }
     InputStartEvent event(InputStartEventKind kind) {

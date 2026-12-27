@@ -17,6 +17,7 @@
 #include "../examples/probe_cli/main.cpp"
 #endif
 #include "TestCrc.h"
+#include <algorithm>
 #include <cassert>
 #include <cctype>
 #include <cstdio>
@@ -37,6 +38,7 @@ using Outcome = ESS::InputStartOutcome;
 // ------------------------------------------------------------ fake bench port
 const int8_t OUTPUT_TERMINAL[4] = {2, 1, 0, 3}; // relay1 X2, relay2 X1, mosfet1 X0, mosfet2 X3.
 struct FakeBench final : BenchIo::Port {
+    const int8_t* terminals = OUTPUT_TERMINAL;
     BenchIo::OutputView outputs[BenchIo::OUTPUTS];
     unsigned applies = 0, onCalls = 0, offCalls = 0, quiesces = 0, showCalls = 0;
     bool failOn = false, stuck = false;
@@ -87,7 +89,7 @@ struct FakeBench final : BenchIo::Port {
     }
     uint16_t inputs() const {
         uint16_t bits = 0;
-        for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) if (outputs[i].active) bits |= static_cast<uint16_t>(1u << OUTPUT_TERMINAL[i]);
+        for (uint8_t i = 0; i < BenchIo::OUTPUTS; ++i) if (outputs[i].active) bits |= static_cast<uint16_t>(1u << terminals[i]);
         return bits;
     }
 } bench;
@@ -170,12 +172,13 @@ void startVelocity(Drive& d, uint8_t terminal) {
     d.velocityRun = true; d.velocityTerminal = terminal; ++d.starts;
 }
 void edge(uint8_t output) {
+    const auto terminal = static_cast<uint8_t>(bench.terminals[output]);
     for (auto& entry : drives) {
         auto& d = entry.second;
-        const uint16_t function = d.regs[0x0041 + OUTPUT_TERMINAL[output]];
+        const uint16_t function = d.regs[0x0041 + terminal];
         if (d.present && function == 7) startOn(d);
         if (d.present && function == 12) startPt(d);
-        if (d.present && ((function >= 8 && function <= 10) || function == 13)) startVelocity(d, static_cast<uint8_t>(OUTPUT_TERMINAL[output]));
+        if (d.present && ((function >= 8 && function <= 10) || function == 13)) startVelocity(d, terminal);
     }
 }
 // The effective level of terminal t: the source, inverted by polarity 1.
@@ -252,12 +255,13 @@ template <typename Done> void runUntil(Done done, unsigned limit = 600000) {
     for (unsigned i = 0; i < limit && !done(); ++i) step(20);
     assert(done());
 }
-void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS) {
+void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWaitMs = ENABLE_WAIT_DEFAULT_MS,
+           const int8_t* terminals = OUTPUT_TERMINAL) {
     if (app) { app->~App(); std::free(app); app = nullptr; }
     uart.~Esp32S3Uart(); new (&uart) Esp32S3Uart;
     resetHardware(); resetUsbConsole(); platformReady = false;
     drives.clear(); frames.clear(); replyDelay = nullptr; servedWrites = 0;
-    bench.~FakeBench(); new (&bench) FakeBench(); bench.rising = edge;
+    bench.~FakeBench(); new (&bench) FakeBench(); bench.rising = edge; bench.terminals = terminals;
     for (const auto address : present) addDrive(address);
     ApplicationOptions options; options.moveTimeoutMs = 3000; options.benchIo = &bench;
     options.enableWaitMs = enableWaitMs;
@@ -265,7 +269,7 @@ void fresh(const std::vector<uint8_t>& present = {1, 2, 4, 5}, uint32_t enableWa
     const FixtureWiringEntry table[4] = {{1, 0xF, 0x0}, {2, 0xF, 0x0}, {4, 0xF, 0x1}, {5, 0xF, 0x0}};
     for (unsigned i = 0; i < 4; ++i) options.fixtureWiring[i] = table[i];
     options.benchOutputTerminalsSupplied = true;
-    for (unsigned i = 0; i < 4; ++i) options.benchOutputTerminals[i] = OUTPUT_TERMINAL[i];
+    for (unsigned i = 0; i < 4; ++i) options.benchOutputTerminals[i] = terminals[i];
     assert(beginApplication({Board::kRs485TxPin, Board::kRs485RxPin, Board::kRs485DeRePin,
         Board::kRs485DeReActiveHigh}, Board::kRs485ReceiverDisabledDuringTransmit, options));
     hardware.txCharacterUs = 87;
@@ -540,16 +544,13 @@ void testArmRefusalsBeforeTx() {
 // The shared pre-checks of every arm kind refuse before any frame and before
 // the per-drive facts, in their fixed order (period A review 3a item 1).
 void testArmPreflightRefusals() {
-    const char* const lines[] = {"@8 arm position x3 relative 1000 60\n", "@8 arm segment x3 relative 1\n", "@8 arm velocity x3\n"};
-    // Every frame since `from` is an armed-session sample: FC03 of the sample words at ERROR_CODE.
-    const auto onlySamples = [](std::size_t from) {
-        return count([](const std::vector<uint8_t>& f) {
-            return !(f.size() == 8 && f[1] == 3 && word(f, 2) == ESS::Registers::ERROR_CODE && word(f, 4) == ESS::INPUT_START_SAMPLE_WORDS);
-        }, from) == 0;
-    };
+    const char* const lines[] = {"@8 arm position x3 relative 1000 60\n", "@8 arm segment x3 relative 1\n",
+                                 "@8 arm velocity x3\n", "@8 arm pv x3 1 pin3\n"};
+    const auto stateRead = crc({1, 3, 0, 6, 0, 7});
     const auto otherAddress = [&](Probe::InputStartKind kind) { // The console always names the selected axis.
         Probe::InputStartRequest r;
         r.kind = kind; r.terminal = 3; r.record = 1; r.count = 1; r.members[0].address = 2;
+        if (kind == Probe::InputStartKind::PV) r.layout = Probe::InputStartLayout::PIN3;
         auto& move = r.members[0].move;
         move.position.unit = PositionUnit::STEPS; move.position.frame = CoordinateFrame::NATIVE; move.position.relative = true;
         move.position.value = Rational(1000); move.speedRpm = 60; move.ramp = MoveRamp::VERIFIED_CONFIGURED;
@@ -557,18 +558,19 @@ void testArmPreflightRefusals() {
         uint32_t id = 0;
         assert(armInputStartIn(*app, r, id) == Probe::Action::INVALID && !id);
         assert(!std::strcmp(app->inputStartRefusal.reason, "not_selected") && app->inputStartRefusal.address == 2);
-        pump(200); // An armed session keeps its own samples; nothing else reaches the bus.
-        assert(!count(isWrite, before) && (sessionId ? onlySamples(before) : frames.size() == before));
+        pump(200);
+        assert(frames.size() == before);
         assert(bench.onCalls == ons && session().operationId == sessionId);
     };
     const auto refusedWhileArmed = [&](const char* line) {
         const auto before = frames.size(); const auto ons = bench.onCalls; const auto sessionId = session().operationId;
         command(line); contains("\"reason\":\"session_active\""); contains("\"ok\":false"); contains("\"bus_traffic\":false");
         pump(200);
-        assert(!count(isWrite, before) && onlySamples(before));
+        assert(frames.size() == before);
         assert(bench.onCalls == ons && session().operationId == sessionId && session().phase == Phase::ARMED);
     };
-    const Probe::InputStartKind kinds[] = {Probe::InputStartKind::POSITION, Probe::InputStartKind::SEGMENT, Probe::InputStartKind::VELOCITY};
+    using Kind = Probe::InputStartKind;
+    const Kind kinds[] = {Kind::POSITION, Kind::SEGMENT, Kind::VELOCITY, Kind::PV};
     for (const char* line : lines) {
         // X3 has no bench output; then the fixture table is missing as well (checked first).
         fresh(); selectedFacts(1);
@@ -586,17 +588,32 @@ void testArmPreflightRefusals() {
         const auto read = latest();
         command(line); contains("\"reason\":\"bus_busy\""); contains("\"ok\":false");
         finish(read);
-        assert(frames.size() == before + 1 && !count(isWrite, before)); // The one-step state read only.
+        assert(frames.size() == before + 1 && frames.back() == stateRead);
         assert(bench.onCalls == ons && !session().operationId);
     }
     // An armed session refuses a second arm of any kind, also with the fixture
     // table missing; a request for another address refuses before that.
     fresh(); selectedFacts(1);
-    const auto armed = arm("x3 relative 1000 60");
-    for (const char* line : lines) refusedWhileArmed(line);
+    // Keep refusals between scheduled samples. Even an identical extra FC03 must fail.
+    const auto armed = arm("x3 relative 1000 60 poll-ms 500");
+    const auto& member = app->inputStart.members[0];
+    const auto& c = member.context;
+    runUntil([&] { return c.samples == 1 && !member.sample.owner; });
+    assert(frames.back() == stateRead);
+    auto sample = frames.size();
+    auto due = c.last.requestUs + 500000;
+    const auto nextSample = [&] {
+        assert(hardware.time < due && frames.size() == sample);
+        const auto n = c.samples;
+        runUntil([&] { return c.samples > n && !member.sample.owner; });
+        assert(c.last.requestUs >= due && frames.size() == sample + 1 && frames.back() == stateRead);
+        sample = frames.size();
+        due = c.last.requestUs + 500000;
+    };
+    for (const char* line : lines) { refusedWhileArmed(line); nextSample(); }
     app->fixtureState = FixtureState::ABSENT;
-    refusedWhileArmed(lines[0]);
-    for (const auto kind : kinds) otherAddress(kind);
+    refusedWhileArmed(lines[0]); nextSample();
+    for (const auto kind : kinds) { otherAddress(kind); nextSample(); }
     assert(session().operationId == armed && session().phase == Phase::ARMED);
     fresh();
     for (const auto kind : kinds) otherAddress(kind);
@@ -1150,7 +1167,7 @@ void testAux1RingWrapIsNotLostEvidence() {
 // rising edge. Says nothing about the real drive; the bench measures that.
 // PIN outputs: bit 0 relay2 (X1), bit 1 relay1 (X2), bit 2 mosfet2 (X3).
 const uint8_t PIN_OUTPUT[3] = {1, 0, 3};
-const char* const PIN_NAME[3] = {"relay2", "relay1", "mosfet2"};
+const char* const OUTPUT_NAME[4] = {"relay1", "relay2", "mosfet1", "mosfet2"};
 void ptLayout(Drive& d) {
     d.regs[0x0041] = 12; d.regs[0x0042] = 14; d.regs[0x0043] = 15; d.regs[0x0044] = 16; d.regs[0x0019] = 0;
 }
@@ -1159,11 +1176,13 @@ void setRecord(Drive& d, uint8_t n, int32_t target, uint16_t speed = 60) {
     d.regs[base] = static_cast<uint16_t>(static_cast<uint32_t>(target) >> 16); d.regs[base + 1] = static_cast<uint16_t>(target);
     d.regs[base + 2] = speed; d.regs[base + 3] = 100; d.regs[base + 4] = 100;
 }
-void selectPins(uint8_t record) {
+void selectPins(uint8_t record, const uint8_t* pins = PIN_OUTPUT) {
     for (uint8_t b = 0; b < 3; ++b) {
         const bool want = ((record - 1u) >> b) & 1u;
-        if (want && !bench.outputs[PIN_OUTPUT[b]].active) { command(std::string("@15 bench on ") + PIN_NAME[b] + " 60000\n"); contains("\"ok\":true"); }
-        if (!want && bench.outputs[PIN_OUTPUT[b]].active) { command(std::string("@15 bench off ") + PIN_NAME[b] + "\n"); contains("\"ok\":true"); }
+        if (want == bench.outputs[pins[b]].active) continue;
+        const std::string name = OUTPUT_NAME[pins[b]];
+        command(want ? "@15 bench on " + name + " 60000\n" : "@15 bench off " + name + "\n");
+        contains("\"ok\":true");
     }
 }
 // The fresh reads and FINITE_MOVE records a PT arm needs, as the bench helper sends them.
@@ -1557,26 +1576,45 @@ void testRecoverDuringVelocityArm() {
         assert(releaseOperation(id));
     }
 }
+// A2-F5. X1 and X2 only have relays on the reference bench. Check their
+// refusal there, then use a second simulated map to exercise them as triggers.
+const int8_t SIMULATED_TERMINALS[4] = {3, 0, 1, 2};
+struct TriggerCase {
+    const int8_t* terminals;
+    uint8_t output;
+    std::string input() const { return "x" + std::to_string(terminals[output]); }
+};
+const TriggerCase TRIGGERS[] = {
+    {OUTPUT_TERMINAL, 0}, {OUTPUT_TERMINAL, 1}, {OUTPUT_TERMINAL, 2}, {OUTPUT_TERMINAL, 3},
+    {SIMULATED_TERMINALS, 2}, {SIMULATED_TERMINALS, 3}
+};
 void testVelocityInputArms() {
-    // JOG+ (9) on X0, JOG- (10) on X3, speed input (8) with a negative 0x001D: direction, level end, no write.
-    struct Case { uint8_t terminal; uint16_t function; int16_t stored; const char* output; int8_t direction; };
-    for (const Case c : {Case{0, 9, -30, "mosfet1", 1}, Case{3, 10, 30, "mosfet2", -1}, Case{0, 8, -30, "mosfet1", -1}, Case{0, 8, 30, "mosfet1", 1}}) {
-        fresh(); auto& d = drives[1];
-        d.regs[0x0041 + c.terminal] = c.function; setJog(d, c.stored);
+    // Both signs for every function and terminal. JOG+ and JOG- force direction.
+    struct Case { uint16_t function; int16_t stored; int8_t direction; };
+    const Case cases[] = {{8, 30, 1}, {8, -30, -1}, {9, 30, 1}, {9, -30, 1}, {10, 30, -1}, {10, -30, -1}};
+    for (const auto& t : TRIGGERS) for (const auto& c : cases) {
+        fresh({1, 2, 4, 5}, ENABLE_WAIT_DEFAULT_MS, t.terminals);
+        auto& d = drives[1];
+        d.regs[0x0041 + t.terminals[t.output]] = c.function; setJog(d, c.stored);
         velocityFacts(1, "@4 velocity read\n");
-        const auto writes = count(isWrite);
-        const auto id = armVelocity("velocity x" + std::to_string(c.terminal));
+        if (t.output < 2) {
+            refusedBeforeTx("@8 arm velocity " + t.input() + "\n", "no_mosfet_for_terminal");
+            assert(!d.starts && !count(isWrite));
+            continue;
+        }
+        const auto id = armVelocity("velocity " + t.input());
         const auto& mv = session().members[0];
         assert(session().kind == Probe::InputStartKind::VELOCITY && mv.function == c.function && mv.storedRpm == c.stored);
         assert(mv.expectedDirection == c.direction && mv.stagedWords[0] == static_cast<uint16_t>(c.stored) && mv.stagedWords[1] == 100);
-        trigger(id, c.output, 300);
+        trigger(id, OUTPUT_NAME[t.output], 300);
         assert(session().admitted && !std::strcmp(session().rows[3].row, "M"));
+        assert(session().terminal == t.terminals[t.output] && session().output == t.output && bench.onCalls == 1);
         done();
         const auto& r = result();
         if (r.outcome != Outcome::ATTRIBUTED) std::fprintf(stderr, "velocity arm %u: %s %s\n", c.function, Probe::inputStartOutcomeName(r.outcome), session().error);
         assert(r.outcome == Outcome::ATTRIBUTED && r.effect == ESS::InputStartEffect::VELOCITY_RUN);
         assert(r.completion == ESS::InputStartCompletion::VELOCITY_STOPPED && (r.positionChange > 0) == (c.direction > 0) && r.positionChange);
-        assert(count(isWrite) == writes && !count(isStart) && d.starts == 1); // The drive input ran it; the host wrote nothing.
+        assert(!count(isWrite) && d.starts == 1 && !bench.inputs());
         assert(releaseOperation(id));
     }
     // Refusals before any frame.
@@ -1716,6 +1754,54 @@ void testPtDeadman() {
 void setPv(Drive& d, uint8_t n, int16_t speed) {
     const uint16_t base = static_cast<uint16_t>(0x00C0 + 3 * (n - 1));
     d.regs[base] = static_cast<uint16_t>(speed); d.regs[base + 1] = 100; d.regs[base + 2] = 100;
+}
+// Every placement of trigger, PIN0, PIN1 and PIN2 on X0..X3. Exercise
+// the actual output levels, cached record, trigger reread and terminal result.
+void testSelectorPermutations() {
+    for (const auto& t : TRIGGERS) for (bool pv : {false, true}) {
+        uint8_t pins[3], used = 0;
+        for (uint8_t o = 0; o < 4; ++o) if (o != t.output) pins[used++] = o;
+        do {
+            fresh({1, 2, 4, 5}, ENABLE_WAIT_DEFAULT_MS, t.terminals);
+            auto& d = drives[1];
+            d.regs[0x0041 + t.terminals[t.output]] = pv ? 13 : 12;
+            for (uint8_t b = 0; b < 3; ++b) d.regs[0x0041 + t.terminals[pins[b]]] = 14 + b;
+            for (uint8_t n = 1; n <= 8; ++n) {
+                selectPins(n, pins);
+                const auto record = std::to_string(n);
+                const int16_t rpm = static_cast<int16_t>((n % 2 ? 5 : -5) * n);
+                if (pv) {
+                    setPv(d, n, rpm);
+                    velocityFacts(1, "@4 segment speed " + record + " read\n");
+                } else {
+                    setRecord(d, n, 100 * n);
+                    ptFacts(1, n);
+                }
+                const auto args = t.input() + (pv ? " " : " relative ") + record + " pin3";
+                if (t.output < 2) {
+                    refusedBeforeTx((pv ? "@8 arm pv " : "@8 arm segment ") + args + "\n", "no_mosfet_for_terminal");
+                    assert(!d.starts && !count(isWrite));
+                    continue;
+                }
+                const auto levels = bench.inputs();
+                const auto ons = bench.onCalls;
+                const auto id = pv ? armVelocity("pv " + args) : armPt(args);
+                const auto& mv = session().members[0];
+                assert(mv.record == n && mv.selectorCount == 3 && mv.function == (pv ? 13 : 12));
+                for (uint8_t b = 0; b < 3; ++b) assert(mv.selectorTerminals[b] == t.terminals[pins[b]]);
+                trigger(id, OUTPUT_NAME[t.output], pv ? 300 : 50);
+                assert(session().admitted && session().output == t.output && session().terminal == t.terminals[t.output]);
+                done();
+                assert(bench.inputs() == levels && bench.onCalls == ons + 1 && d.starts == n && d.lastRecord == n);
+                assert(!count(isWrite) && result().outcome == Outcome::ATTRIBUTED);
+                if (pv) {
+                    assert(mv.storedRpm == rpm && mv.expectedDirection == (rpm > 0 ? 1 : -1));
+                    assert(result().completion == ESS::InputStartCompletion::VELOCITY_STOPPED && result().positionChange * rpm > 0);
+                } else assert(mv.recordTarget == 100 * n && result().positionMatches && result().positionChange == 100 * n);
+                assert(releaseOperation(id));
+            }
+        } while (std::next_permutation(pins, pins + 3));
+    }
 }
 void testPvArms() {
     // pin3 layout (X0 = 13, X1-X3 PIN0-PIN2): every record its own speed, level mode ends with the trigger.
@@ -2189,6 +2275,7 @@ int main() {
     testPtArmTravelBound();
     testTriggerRereadsMemberWords();
     testPtGroupMembers();
+    testSelectorPermutations();
     testVelocityInputArms();
     testVelocityDeadman();
     testPtDeadman();
