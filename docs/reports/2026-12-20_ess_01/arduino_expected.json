@@ -12229,7 +12229,7 @@
    "gate": "G0",
    "level": "local",
    "case": "group_app_test.cpp",
-   "step": "Accept only a matching prepared stage. Reject an unrelated or invalidated stored profile"
+   "step": "Check later profile and candidate reads against the latest stage. Reject stale stored moves and retain the original"
   },
   "finite_position_staging:move relative#candidate-no-witness": {
    "drive": 1,
@@ -13113,7 +13113,7 @@
    "level": "local",
    "gate": "G0",
    "case": "K2",
-   "step": "position qualification at dispatch"
+   "step": "Bound selected move and stage dispatch by both the profile and qualification. Cover cached prerequisites and the simple origin step"
   },
   "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word": {
    "drive": 1,
@@ -13121,7 +13121,7 @@
    "level": "local",
    "gate": "G0",
    "case": "L5b",
-   "step": "selected start word before ON"
+   "step": "Read 0020 and five staged words. Refuse changed I/O or active limits before ON and retain staging"
   },
   "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word-d2": {
    "drive": 2,
@@ -13129,7 +13129,7 @@
    "level": "local",
    "gate": "G0",
    "case": "B1",
-   "step": "second member start word before ON"
+   "step": "Read every member start word before final I/O and state. Refuse later member drift and retain the failed session"
   },
   "io_settings_write:InputFunction.POSITION_MOVE#trigger-qualification-age": {
    "drive": 1,
@@ -13177,7 +13177,7 @@
    "level": "local",
    "gate": "G0",
    "case": "G1",
-   "step": "Bind the independent minimum to this drive and profile before staging"
+   "step": "Check each binding independently. Invalidate contradicted identity or configuration even after reading another drive"
   },
   "finite_position_staging:group move relative#member-expiry": {
    "drive": 4,
@@ -13185,7 +13185,7 @@
    "level": "local",
    "gate": "G0",
    "case": "G3",
-   "step": "Cancel queued setup and later starts when a required member expires"
+   "step": "Name stale plan members. Block later starts on failure or expiry. Keep timely final acknowledgements and independent stops"
   },
   "io_settings_write:InputFunction.POSITION_MOVE#member-expiry": {
    "drive": 2,
@@ -13193,7 +13193,7 @@
    "level": "local",
    "gate": "G0",
    "case": "B1",
-   "step": "Recheck the original member qualification immediately before shared ON"
+   "step": "Check the original qualification and all inputs before ON. Expire contradicted state on both bindings"
   },
   "move_relative:group move relative#R1-return": {
    "drive": 1,

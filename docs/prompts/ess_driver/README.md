@@ -104,8 +104,8 @@ record that blocker. Continue independent cases with explicit exclusions.
 | 01 | Complete | [20 December inventory](../../reports/2026-12-20_ess_01.md) · 1,675 keys per image. The count is for stage 01. Keep the three B08v first-sample failures. Staged B08 and endurance remain open. |
 | 02 | Complete | [20 December stops](../../reports/2026-12-20_ess_02.md) · G2 qualification remains partial. Retain cleanup, endpoint and I3K failures, incomplete frame counts and the original pair-only NOT RUN. See 15 for the offline inverse. |
 | 03 | Complete | [21 December actions](../../reports/2026-12-21_ess_03.md) · Drive 4 measured. Retain R2a failures, timing limits and deferred brake force and other alarms. |
-| 13 | Complete | [27 December selected readiness](../../reports/2026-12-27_ess_13.md) · G0 firmware, host and function 7 checks passed. Live L1 still needs independent minimum-rpm evidence for drive 4. |
-| 14 | Complete | [27 December group readiness](../../reports/2026-12-27_ess_14.md) · G0 per-member checks, shared position starts and cleanup passed. Drive 4 still needs a measured minimum. |
+| 13 | Complete | [Selected readiness](../../reports/2026-12-27_ess_13.md) · [G0 audit](../../reports/2026-12-27_ess_13_14_audit.md) passed after fixes to profile deadlines and stale bindings. L1 still needs a measured minimum for drive 4. |
+| 14 | Complete | [Group readiness](../../reports/2026-12-27_ess_14.md) · [G0 audit](../../reports/2026-12-27_ess_13_14_audit.md) passed after fixes to queued starts, shared input refusal and independent stops. Physical group checks remain open. |
 | 15 | Complete | [27 December active pair](../../reports/2026-12-27_ess_15.md) · G0 update, explicit inverse and read-only settlement passed on both frontends. Physical trial remains NOT RUN for 12. |
 | 16 | Complete | [27 December PT restoration](../../reports/2026-12-27_ess_16.md) · G0 setup, returns and abort cleanup passed on simulated 1, 2 and 4. Stage 06 retains physical checks and group exclusions. |
 | 17 | Complete | [Endurance cleanup](../../reports/2026-12-27_ess_17.md) passed offline. Stage 12 owns the smoke, physical runs and remaining speed evidence. |

@@ -12,6 +12,8 @@ maps open software work to later hardware checks. The
 identify the existing controls to preserve.
 [Selected readiness](reports/2026-12-27_ess_13.md) and
 [group readiness](reports/2026-12-27_ess_14.md) have offline coverage.
+Use the [audited evidence and stop checks](reports/2026-12-27_ess_13_14_audit.md)
+for L1 and each eligible group trial. Keep mode 1 deferred until L1 passes.
 [Active target update and inverse](reports/2026-12-27_ess_15.md)
 passed offline. Carry the [isolated G2 trial](ess_pair_writes.md#stage-12-offline-plan-for-g2)
 into 12. [PT restoration](reports/2026-12-27_ess_16.md) passed in the

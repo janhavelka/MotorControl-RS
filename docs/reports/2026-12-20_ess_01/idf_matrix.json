@@ -38628,7 +38628,7 @@
    "variant": "finite_position_staging:move relative#stored-witness",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Accept only a matching prepared stage. Reject an unrelated or invalidated stored profile",
+   "step": "Check later profile and candidate reads against the latest stage. Reject stale stored moves and retain the original",
    "software": "IMPLEMENTED",
    "owner": "02"
   },
@@ -41250,7 +41250,7 @@
    "variant": "finite_position_staging:move relative#qualification-age",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "position qualification at dispatch",
+   "step": "Bound selected move and stage dispatch by both the profile and qualification. Cover cached prerequisites and the simple origin step",
    "software": "IMPLEMENTED",
    "owner": "08"
   },
@@ -41273,7 +41273,7 @@
    "variant": "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "selected start word before ON",
+   "step": "Read 0020 and five staged words. Refuse changed I/O or active limits before ON and retain staging",
    "software": "IMPLEMENTED",
    "owner": "05"
   },
@@ -41296,7 +41296,7 @@
    "variant": "io_settings_write:InputFunction.POSITION_MOVE#trigger-start-word-d2",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "second member start word before ON",
+   "step": "Read every member start word before final I/O and state. Refuse later member drift and retain the failed session",
    "software": "IMPLEMENTED",
    "owner": "11"
   },
@@ -41434,7 +41434,7 @@
    "variant": "finite_position_staging:group move relative#host-group-start-speed-install",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Bind the independent minimum to this drive and profile before staging",
+   "step": "Check each binding independently. Invalidate contradicted identity or configuration even after reading another drive",
    "software": "IMPLEMENTED",
    "owner": "11"
   },
@@ -41457,7 +41457,7 @@
    "variant": "finite_position_staging:group move relative#member-expiry",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Cancel queued setup and later starts when a required member expires",
+   "step": "Name stale plan members. Block later starts on failure or expiry. Keep timely final acknowledgements and independent stops",
    "software": "IMPLEMENTED",
    "owner": "11"
   },
@@ -41480,7 +41480,7 @@
    "variant": "io_settings_write:InputFunction.POSITION_MOVE#member-expiry",
    "image": "028ff6f15f38608baae93cf8f3e10f8fc08b101f01a4322d40dc10ed843a66aa",
    "firmware": "0x0029",
-   "step": "Recheck the original member qualification immediately before shared ON",
+   "step": "Check the original qualification and all inputs before ON. Expire contradicted state on both bindings",
    "software": "IMPLEMENTED",
    "owner": "11"
   },

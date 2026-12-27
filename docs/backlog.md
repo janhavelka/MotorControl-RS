@@ -80,6 +80,12 @@ the next seven items. It covers the host tools' start-speed assumptions,
 restoration checks, stop timing, input assignments and test evidence.
 Physical qualification remains open beyond the recorded checks.
 
+The [13 and 14 audit](reports/2026-12-27_ess_13_14_audit.md) reproduced
+stale position evidence across selected and group reads, input changes
+after arming, serial dispatch past profile expiry and later group starts
+after an earlier member failed. The fixes and independent stop checks
+are software only. Drive 4 still needs a measured minimum for word 30.
+
 The 25 December audit reviewed [`f79b579`](https://github.com/janhavelka/MotorControl-RS/commit/f79b579c7967d02f98ca47bc4be1950df65383e1).
 Both cases reproduced on 26 December at
 [`fa68a24`](https://github.com/janhavelka/MotorControl-RS/commit/fa68a242d51957145eacb2a88465e3132de41970)
