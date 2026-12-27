@@ -19,8 +19,9 @@ keep the evidence levels apart: the session result is drive-reported (its
 samples), source and ``aux1`` edges are controller-timestamped GPIO and
 interrupt times, and an interval is a bracket on the controller clock.
 """
-import statistics
+import json
 import re
+import statistics
 import time
 
 import bench_motion as motion
@@ -32,8 +33,6 @@ OWNER = records.FIXTURE["y0_owner"]
 DRIVES = list(records.FIXTURE["input_drives"])
 RUNNING, IN_POSITION, ALARM, RELEASED = 4, 1, 8, 16
 POST_RELEASE_S = 2.0
-TRAFFIC = re.compile(r'"kind":"TX","at_us":(\d+).*?"raw_hex":"([0-9A-Fa-f]*)"')
-TRAFFIC_SEQUENCE = re.compile(r'"type":"traffic".*?"sequence":(\d+).*?"at_us":(\d+)')
 POST_GAP_US = 500_000      # Longest gap between post-request reads that still covers the window.
 POST_COVER_US = 2_000_000  # Post-request reads must reach this far past the request marker.
 STALE_US = 300_000         # A newest pre-request read older than this at the marker is stale.
@@ -532,8 +531,8 @@ def stationary_endpoint(samples, marker, end):
 def interrupt_analysis(trial: dict) -> dict:
     """I1-I4: final position against start + steps (relative: the original
     displacement), against the interrupt sample position + steps (a restart of
-    the stored displacement) and against the absolute target; Y0 edges after
-    the interrupt TX; ARRIVED (0x0007 bit 0) transitions."""
+    the stored displacement) and against the absolute target. Report Y0 edges
+    after the pre-request marker and ARRIVED (0x0007 bit 0) transitions."""
     samples = trial.get("samples") or []
     final = next((stops.position(s) for s in reversed(samples) if stops.position(s) is not None), None)
     start, at_interrupt, steps = trial.get("start_position"), trial.get("interrupt_position"), trial.get("steps")
@@ -1583,6 +1582,35 @@ def restore_debug(live, prior, out):
     return mode
 
 
+def _interrupt_request(record: dict) -> bytes | None:
+    """Return a complete ESS request from a passive TX copy."""
+    # Compact test records omit both labels. A tagged TX must identify both.
+    if ("mode" in record or "profile" in record) and (
+            record.get("mode") != "raw" or record.get("profile") != "ess_rs"):
+        return None
+    raw = record.get("raw_hex")
+    if (record.get("complete") is not True
+            or type(record.get("length")) is not int or not isinstance(raw, str)
+            or not re.fullmatch(r"(?:[0-9A-Fa-f]{2}){8,256}", raw)):
+        return None
+    frame = bytes.fromhex(raw)
+    if len(frame) != record["length"] or not 1 <= frame[0] <= 247 or probe.wire_crc(frame):
+        return None
+    function = frame[1]
+    first = int.from_bytes(frame[2:4], "big")
+    count = 1 if function == 6 else int.from_bytes(frame[4:6], "big")
+    if function not in (3, 6, 16) or not 1 <= count <= 16:
+        return None
+    if function == 16:
+        if len(frame) != 9 + 2 * count or frame[6] != 2 * count:
+            return None
+    elif len(frame) != 8:
+        return None
+    if not probe.traffic_window_allowed("ess_rs", function, first, count, frame):
+        return None
+    return frame
+
+
 def start_frames(lines: list, address: int, start_us: int, end_us: int) -> dict:
     """FC06 0x0027 writes with the start bit (start or interrupt, not stop) to
     ``address`` in raw TX traffic inside the window, as {"observed": n,
@@ -1592,28 +1620,38 @@ def start_frames(lines: list, address: int, start_us: int, end_us: int) -> dict:
     after (the raw observer drops records under read-state load), or with a TX
     record in the window that cannot be decoded."""
     records = []
+    starts = set()
     for line in lines:
-        m = TRAFFIC_SEQUENCE.search(line)
-        if m:
-            records.append((int(m.group(1)), int(m.group(2)), line))
-    inside = [i for i, r in enumerate(records) if start_us <= r[1] <= end_us]
+        if '"traffic"' not in line:
+            continue
+        try:
+            item = json.loads(line[line.index("{"):], object_pairs_hook=probe.unique_object,
+                              parse_constant=probe.invalid_constant)
+        except ValueError:
+            records.append(None)  # Keep a damaged record as a break in coverage.
+            continue
+        if not isinstance(item, dict) or item.get("type") != "traffic":
+            continue
+        seq, at, kind = item.get("sequence"), item.get("at_us"), item.get("kind")
+        if (type(seq) is not int or not 0 < seq < 2**64 or type(at) is not int or not 0 <= at < 2**64
+                or kind not in ("TX", "RX", "TX_END", "DIRECTION", "END")):
+            records.append(None)
+            continue
+        if kind == "TX" and start_us <= at <= end_us:
+            frame = _interrupt_request(item)
+            if frame is None:
+                records.append(None)
+                continue
+            if frame[0] == address and frame[1:4] == b"\x06\x00\x27" and frame[5] & 1:
+                starts.add(seq)
+        records.append((seq, at))
+
+    inside = [i for i, item in enumerate(records) if item and start_us <= item[1] <= end_us]
     complete = bool(inside) and inside[0] > 0 and inside[-1] < len(records) - 1
     if complete:
-        bounded = [records[i][0] for i in range(inside[0] - 1, inside[-1] + 2)]
-        complete = all(b == a + 1 for a, b in zip(bounded, bounded[1:]))
-    count = 0
-    for i in inside:
-        line = records[i][2]
-        if '"kind":"TX"' not in line:
-            continue
-        m = TRAFFIC.search(line)
-        raw = m.group(2).upper() if m else ""
-        if len(raw) < 4 or len(raw) % 2:
-            complete = False
-            continue
-        if len(raw) == 16 and int(raw[:2], 16) == address and raw[2:8] == "060027" and int(raw[8:12], 16) & 1:
-            count += 1
-    return {"observed": count, "complete": complete}
+        bounded = records[inside[0] - 1:inside[-1] + 2]
+        complete = all(a and b and b[0] == a[0] + 1 and a[1] <= b[1] for a, b in zip(bounded, bounded[1:]))
+    return {"observed": len(starts), "complete": complete}
 
 
 def interrupt_stage(plan):
@@ -1731,6 +1769,7 @@ def run_retrigger(live, trial, read_before, handles):
     trial["interrupt_position"] = stops.position(last) if last else None
     trial["interrupt_sample_running"] = bool(last and stops.running(last))
     view = live.view()
+    # Retain the log key. This clock sample precedes the request, even on refusal.
     trial["interrupt_tx_us"] = view.get("now_us")
     interrupt = live.console.begin("position-interrupt", host_args=(str(handle.operation_id),),
                                    timeout_s=max(live.timeout, 10))
@@ -2107,10 +2146,10 @@ def sent_class(trial: dict) -> str:
     needs complete traffic."""
     expected = {"refused": 0, "not_transmitted": 0, "transmitted": 1}.get(interrupt_execution(trial))
     frames = trial.get("start_frames")
-    observed = frames.get("observed", 0) if isinstance(frames, dict) else 0
-    complete = isinstance(frames, dict) and frames.get("complete") is True
-    if expected is None:
+    observed = frames.get("observed") if isinstance(frames, dict) else None
+    if expected is None or type(observed) is not int or observed < 0:
         return "indeterminate"
+    complete = frames.get("complete") is True
     if observed > expected or (complete and observed != expected):
         return "fail"
     return "ok" if complete else "indeterminate"

@@ -1817,14 +1817,18 @@ class InterruptRefusalTest(unittest.TestCase):
     """Queue prompt 4 and stage (c): refused interrupts, frame evidence and verdict levels."""
 
     @staticmethod
-    def tx(seq, at, raw):
-        return '< {"type":"traffic","mode":"raw","sequence":%d,"kind":"TX","at_us":%d,"raw_hex":"%s"}' % (seq, at, raw)
+    def tx(seq, at, raw, **changes):
+        record = dict(type="traffic", profile="ess_rs", mode="raw", sequence=seq, transaction=1,
+                      kind="TX", at_us=at, start_us=at, end_us=at, uncertainty_us=0,
+                      length=len(raw) // 2, code=0, complete=True, raw_hex=raw)
+        record.update(changes)
+        return '< ' + json.dumps(record, separators=(',', ':'))
 
     def test_start_frames_lower_bound_and_completeness(self):
         tx = self.tx
-        lines = [tx(1, 5, '0403000600020000'), tx(2, 10, '040600270009F9C7'), tx(3, 20, '0406002701003851'),
-                 tx(4, 30, '0106002700010000'), tx(5, 40, '0403000600020000'), tx(6, 90, '040600270001F801'),
-                 tx(7, 200, '0403000600020000')]
+        lines = [tx(1, 5, '040300060002245F'), tx(2, 10, '040600270009F992'), tx(3, 20, '0406002701003804'),
+                 tx(4, 30, '010600270001F801'), tx(5, 40, '040300060002245F'), tx(6, 90, '040600270001F854'),
+                 tx(7, 200, '040300060002245F')]
         self.assertEqual(starts.start_frames(lines, 4, 8, 50), {'observed': 1, 'complete': True})
         self.assertEqual(starts.start_frames(lines, 4, 8, 100), {'observed': 2, 'complete': True})
         self.assertEqual(starts.start_frames(lines, 4, 41, 89), {'observed': 0, 'complete': False})
@@ -1834,6 +1838,73 @@ class InterruptRefusalTest(unittest.TestCase):
         self.assertEqual(starts.start_frames(gap, 4, 35, 100), {'observed': 1, 'complete': True})
         bad = lines[:4] + ['< {"type":"traffic","mode":"raw","sequence":5,"kind":"TX","at_us":40,"raw_hex":"04Z3"}'] + lines[5:]
         self.assertEqual(starts.start_frames(bad, 4, 8, 50)['complete'], False)
+
+    def test_refusal_needs_complete_decodable_tx(self):
+        probe_frame = '010300000001840A'
+        before, after = self.tx(1, 1, probe_frame), self.tx(3, 60, probe_frame)
+
+        def check(middle, complete, verdict):
+            frames = starts.start_frames([before, middle, after], 4, 8, 50)
+            self.assertEqual(frames, {'observed': 0, 'complete': complete})
+            self.assertEqual(starts.sent_class(self.refused([], start_frames=frames)), verdict)
+
+        for raw in (probe_frame, '040300060002245F', '0410002400020400000064E063',
+                    '0406002701003804', '010600270001F801'):
+            with self.subTest(valid=raw):
+                check(self.tx(2, 10, raw), True, 'ok')
+        # Metadata and RX are sequence evidence only. Neither confirms a TX.
+        check(self.tx(2, 10, '', kind='TX_END', complete=False), True, 'ok')
+        check(self.tx(2, 10, '040600270009F992', kind='RX'), True, 'ok')
+        for raw, changes in (
+                ('040600270009', dict(complete=False)), ('040600270009', {}),
+                ('040600270009F992', dict(complete=False)), ('040600270009F992', dict(length=6)),
+                ('040600270009F992', dict(complete=1)), ('0406002700090000', {}),
+                ('040600270009F99Z', {}), ('040600270009F99', {}),
+                ('040300060000A59E', {}), ('040300060002005F1B', {}),
+                ('04100024000202000000646863', {}), ('040700270001C594', {})):
+            with self.subTest(raw=raw, changes=changes):
+                check(self.tx(2, 10, raw, **changes), False, 'indeterminate')
+        line = self.tx(2, 10, '040600270009F992')
+        for field in ('type', 'profile', 'mode', 'sequence', 'kind', 'at_us', 'length', 'complete', 'raw_hex'):
+            with self.subTest(missing=field):
+                partial = json.loads(line[2:])
+                del partial[field]
+                check('< ' + json.dumps(partial, separators=(',', ':')), False, 'indeterminate')
+        check(line[:-1], False, 'indeterminate')
+        compact = dict(type='traffic', sequence=2, kind='TX', at_us=10, length=8, complete=True, raw_hex=probe_frame)
+        check(json.dumps(compact), True, 'ok')
+        check(json.dumps(dict(compact, complete=False)), False, 'indeterminate')
+        check(line.replace('"complete":true', '"complete":false,"complete":true'), False, 'indeterminate')
+        for change in (dict(sequence=True), dict(at_us=-1), dict(kind='?'), dict(profile='unknown'),
+                       dict(mode='off'), dict(length=8.0)):
+            with self.subTest(malformed=change):
+                check(self.tx(2, 10, '040600270009F992', **change), False, 'indeterminate')
+
+    def test_invalid_start_count_cannot_certify_a_refusal(self):
+        for frames in [{'complete': True}] + [
+                {'complete': True, 'observed': n} for n in (False, 0.0, -1, None, '0')]:
+            with self.subTest(frames=frames):
+                self.assertEqual(starts.sent_class(self.refused([], start_frames=frames)), 'indeterminate')
+
+    def test_sent_starts_survive_incomplete_coverage(self):
+        before = self.tx(1, 1, '010300000001840A')
+        start = self.tx(2, 10, '040600270009F992')
+        after = self.tx(3, 60, '010300000001840A')
+        for lines, complete in (([before, start, after], True), ([before, start], False),
+                                ([before, start, start, after], False),
+                                ([start, after], False), ([before, start, self.tx(4, 60, '010300000001840A')], False),
+                                ([before, start, self.tx(3, 20, '040600270009', complete=False),
+                                  self.tx(4, 60, '010300000001840A')], False)):
+            frames = starts.start_frames(lines, 4, 8, 50)
+            self.assertEqual(frames, {'observed': 1, 'complete': complete})
+            trial = self.refused(self.samples([1000] * 9), start_frames=frames)
+            self.assertEqual(starts.sent_class(trial), 'fail')
+            self.assertEqual(starts.interrupt_execution(trial), 'refused')
+            self.assertEqual(starts.interrupt_class(trial), 'refused')
+        frames = starts.start_frames([before, start, self.tx(4, 50, '040600270001F854'),
+                                      self.tx(5, 60, '010300000001840A')], 4, 8, 50)
+        self.assertEqual(frames, {'observed': 2, 'complete': False})
+        self.assertEqual(starts.sent_class(self.accepted(1900, frames=frames)), 'fail')
 
     @staticmethod
     def samples(positions, tx=1_000_000, step=250_000, motion=1, before=True):

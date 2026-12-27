@@ -1361,6 +1361,22 @@ static void testNonzeroOffset() {
     auto p = offsetPrerequisites(static_cast<Order>(2)); auto r = request(); r.offset = 500;
     const Saved<Ess::HomeContext> saved(c);
     assert(!Ess::prepareHome(c, axis(), 12, r, p, 100, 10000, options())); saved.check(c);
+    // Auxiliary 7 sets zero. A zero offset puts two zero words on the wire in either order.
+    for (auto method : {Ess::HomingMethod::METHOD_33, Ess::HomingMethod::METHOD_35}) {
+        const auto expected = TestCrc::crc({1, 16, 0, 0x31, 0, 6, 12, 0, static_cast<uint8_t>(method),
+                                            0, 60, 0, 30, 0, 100, 0, 0, 0, 0});
+        for (auto order : {Order::HIGH_WORD_FIRST, Order::LOW_WORD_FIRST}) {
+            auto q = prerequisites(method);
+            q.auxiliary = Aux::KEEP_POSITION_SET_ZERO;
+            q.offsetOrder = order;
+            Ess::HomeContext admitted;
+            assert(Ess::prepareHome(admitted, axis(), 12, request(method), q, 100, 10000, options()));
+            Ess::PreparedHome work;
+            assert(Ess::nextHome(admitted, 100, work));
+            assert(work.write && work.reg == 0x31 && work.count == 6 && work.length == expected.size());
+            assert(std::memcmp(work.bytes, expected.data(), work.length) == 0);
+        }
+    }
     // Order 1 is refused before TX wherever the order is used: wired bench 10 E1
     // staged [500,0] at order 1 and the drive held 0x01F40000. Method 35 with
     // auxiliary 6, a moving method with a nonzero offset and auxiliary 7, and a

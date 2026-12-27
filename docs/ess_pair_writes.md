@@ -107,9 +107,12 @@ Measured on drives 1, 2 and 4 (model `0x4EEA`, firmware `0x0029`) on
   neither the position words `0x000A/0B` nor the active target `0x0024/25`
   changed their words within the same power cycle. A +500 home offset staged
   low word first [500,0] ended with the coordinate [500,0], which is
-  `0x01F40000` read high first: the offset does not follow `0x0019`. Every typed pair write
-  refuses order 1 before TX in the library: moves, native position commands,
-  `buildWritePositionProfile`, the home offset, limits and stored targets.
+  `0x01F40000` read high first. The offset does not follow `0x0019`.
+  Order-dependent typed writes refuse order 1 before TX. This includes
+  moves, native position commands, `buildWritePositionProfile`, nonzero
+  home offsets, limits and stored targets. With auxiliary 7 and zero offset,
+  methods 33 and 35 can prepare the same 21-byte `0x0031/6` request in
+  either order. Both offset words are zero. This adds no write permission.
   [Owner session 2](reports/2026-12-05_owner_session_2.md) observed a
   position word swap after restart. That read does not qualify target
   interpretation, offset handling or typed writes at order 1.

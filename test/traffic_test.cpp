@@ -2,6 +2,7 @@
 #include "MotorControlRS/Traffic.h"
 #include "MotorControlRS/profiles/ess_rs/Traffic.h"
 #include "../examples/common/RtuRunner.h"
+#include "TestCrc.h"
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -91,13 +92,13 @@ void decode() {
     assert(Ess::decodeTraffic(rx, &tx, decoded));
     assert(decoded.function == 6 && decoded.start == 0x23 && decoded.words[0] == 60);
     rx.bytes[5] ^= 1;
-    const uint16_t crc = Ess::calcCrc16(rx.bytes, 6); rx.bytes[6] = static_cast<uint8_t>(crc); rx.bytes[7] = static_cast<uint8_t>(crc >> 8);
+    const uint16_t crc = TestCrc::modbus(rx.bytes, 6); rx.bytes[6] = static_cast<uint8_t>(crc); rx.bytes[7] = static_cast<uint8_t>(crc >> 8);
     assert(!Ess::decodeTraffic(rx, &tx, decoded, &error) && error == Ess::FrameError::ECHO);
     const uint16_t words[] = {0,100};
     tx.length = static_cast<uint16_t>(Ess::buildWriteMultipleRegisters(1,0x24,words,2,tx.bytes,sizeof(tx.bytes)));
     assert(Ess::decodeTraffic(tx, nullptr, decoded) && decoded.wordCount == 2 && decoded.words[1] == 100);
     rx = tx; rx.kind = TrafficKind::RX; rx.length = 8; rx.sequence = 2;
-    const uint16_t crc2 = Ess::calcCrc16(rx.bytes, 6); rx.bytes[6] = static_cast<uint8_t>(crc2); rx.bytes[7] = static_cast<uint8_t>(crc2 >> 8);
+    const uint16_t crc2 = TestCrc::modbus(rx.bytes, 6); rx.bytes[6] = static_cast<uint8_t>(crc2); rx.bytes[7] = static_cast<uint8_t>(crc2 >> 8);
     assert(Ess::decodeTraffic(rx, &tx, decoded) && decoded.wordCount == 0);
     tx.complete = false; assert(!Ess::decodeTraffic(tx, nullptr, decoded));
     rx.kind = TrafficKind::END; assert(Ess::decodeTraffic(rx, &tx, decoded).code == Err::UNSUPPORTED);
@@ -105,12 +106,10 @@ void decode() {
     tx = record(TrafficKind::TX, PROBE, sizeof(PROBE));
     tx.length = static_cast<uint16_t>(Ess::buildExperimentRead(4, 0x3B, 2, tx.bytes, sizeof(tx.bytes)));
     assert(tx.length == 8 && Ess::decodeTraffic(tx, nullptr, decoded) && decoded.start == 0x3B && decoded.count == 2);
-    const uint8_t collision[] = {4, 3, 4, 0, 200, 0, 50};
-    rx = record(TrafficKind::RX, collision, sizeof(collision) + 2);
-    const uint16_t crc3 = Ess::calcCrc16(rx.bytes, sizeof(collision));
-    rx.bytes[7] = static_cast<uint8_t>(crc3); rx.bytes[8] = static_cast<uint8_t>(crc3 >> 8);
+    const auto collision = TestCrc::crc({4, 3, 4, 0, 200, 0, 50});
+    rx = record(TrafficKind::RX, collision.data(), collision.size());
     assert(Ess::decodeTraffic(rx, &tx, decoded) && decoded.wordCount == 2 && decoded.words[0] == 200 && decoded.words[1] == 50);
-    tx.bytes[5] = 1; const uint16_t crc4 = Ess::calcCrc16(tx.bytes, 6);
+    tx.bytes[5] = 1; const uint16_t crc4 = TestCrc::modbus(tx.bytes, 6);
     tx.bytes[6] = static_cast<uint8_t>(crc4); tx.bytes[7] = static_cast<uint8_t>(crc4 >> 8);
     assert(Ess::decodeTraffic(tx, nullptr, decoded).code == Err::UNSUPPORTED);
 }
